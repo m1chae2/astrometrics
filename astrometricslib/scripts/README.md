@@ -28,6 +28,7 @@ A script here may import astrometricslib's internal modules. It never imports an
 ## One-time migrations and cleanups
 
 - `migrate_camera_profiles.py` — moves a camera's old single gain and read noise into a setting-keyed `sensor_noise` entry (a camera that is already migrated is reported and left alone, exit code 0). You give the camera and the gain setting, offset, binning and temperature the values were measured at. It prints what it would change and writes nothing unless you add `--apply`; a write is preceded by a timestamped config backup.
+- `migrate_background_sky_names.py` — renames the stored stacking metric `stacking.background_model_level_stack_unit` to `stacking.background_sky_level_stack_unit`, in the quality database and in stored stack summaries, and the sky map files `*_background_model.fits` to `*_background_sky_map.fits` under `--stacks-folder` (`--expected-map-count` stops the run if the number found differs). It counts and writes nothing unless you add `--apply`; a write is preceded by a checked database backup, and the run ends by counting what still holds an old name (it must be 0).
 - `migrate_config_to_toml.py` — migrates the INI configuration file and JSON camera profiles into the current TOML configuration format.
 - `merge_duplicate_catalog_stars.py`, `merge_spectroscopy_star_rows.py` — fold duplicate or split stellar catalog rows for the same real star back into one row.
 - `reconcile_position_only_star_catalog.py` — the one-time cleanup of star ids, run on the library after a backup.

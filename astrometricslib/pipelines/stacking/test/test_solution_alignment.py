@@ -17,6 +17,7 @@ from astropy.io import fits
 from astropy.wcs import WCS, Sip
 
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import PlateSolveHeader
+from astrometricslib._internal.drivers.siril.astrometry.plate_solve import PlateSolveOutcome
 from astrometricslib.pipelines.stacking.post_processing import solution_alignment
 from astrometricslib.pipelines.stacking.post_processing.solution_alignment import (
     GridPlacement,
@@ -206,17 +207,19 @@ def test_solve_stack_gives_the_new_solution_and_starts_from_the_stored_center(
     new_wcs = make_wcs((200, 300), 1.5, 0.0, shift=(1.0, 2.0))
     seen: dict[str, object] = {}
 
-    def fake_solve(image_path: str, executable: str, hints: dict[str, float]) -> PlateSolveHeader:
+    def fake_solve(image_path: str, executable: str, hints: dict[str, float]) -> PlateSolveOutcome:
         """Record what the caller asked and answer with the new solution.
 
         Returns
         -------
-        header : `PlateSolveHeader`
+        outcome : `PlateSolveOutcome`
             The new solution with its fit numbers.
         """
         seen.update(path=image_path, executable=executable, hints=hints)
-        return PlateSolveHeader.from_header(
-            new_wcs.to_header(), fit_residual_rms_arcsec=0.3, matched_star_count=700
+        return PlateSolveOutcome(
+            PlateSolveHeader.from_header(
+                new_wcs.to_header(), fit_residual_rms_arcsec=0.3, matched_star_count=700
+            )
         )
 
     monkeypatch.setattr(solution_alignment, "solve_image", fake_solve)
@@ -240,12 +243,17 @@ def test_a_stack_siril_cannot_solve_gives_a_reason(tmp_path: Path, monkeypatch: 
     """No solution gives no aligned stack, and the stack is named."""
     path = tmp_path / "stack.fits"
     write_stack(path, (100, 100))
-    monkeypatch.setattr(solution_alignment, "solve_image", lambda *arguments: None)
+    monkeypatch.setattr(
+        solution_alignment,
+        "solve_image",
+        lambda *arguments: PlateSolveOutcome(None, "Siril found only 3 stars"),
+    )
 
     solved, reason = solve_stack(str(path), "siril-cli")
 
     assert solved is None
     assert "Siril could not solve" in reason and "stack.fits" in reason
+    assert "Siril found only 3 stars" in reason
 
 
 def test_the_combined_residual_adds_the_two_fits_in_reference_pixels() -> None:

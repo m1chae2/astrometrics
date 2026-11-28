@@ -143,6 +143,7 @@ photometry.minimum_vetting_candidates,PHO-D05,exclusion criteria,Design estimate
 photometry.neighbor_profile_width_px,PHO-D35,measurement,Design estimate
 photometry.night_gap_days,PHO-D34,judgment,Design estimate
 photometry.one_sided_five_percent_z,PHO-D14,judgment,Design estimate
+photometry.outlier_trend_window_frames,PHO-26,exclusion criteria,Partly measured
 photometry.period_checks.samples_per_peak,PHO-D23,measurement,Design estimate
 photometry.permutation_count,PHO-D34,judgment,Design estimate
 photometry.points_in_dip_for_possible,PHO-D33,judgment,Design estimate

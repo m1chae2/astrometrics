@@ -442,6 +442,7 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | Between-session flag: significance; amplitude | above 3; at least 0.02 mag | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 6) |
 | Comparison stars: brightest skipped; band ends at; candidates vetted; minimum and cap | 2%; 30%; 100; 5 and 20 | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 4) |
 | Vetting limit; usable-frame share; frame and per-star outlier clips | 3σ; nine tenths; 3σ (at least 5 frames), 5σ | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 4) |
+| Frame outlier neighbor window | 31 frames | Partly measured ([PHO-26](validation/photometry.md#pho-26)) | §5.2 (concept 4) |
 | Noise model: minimum stars; stars per bin; most bins | 20; 10; 10 | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 5) |
 | Thresholds: excess scatter; chi-square and Stetson J | 1.5; field median + 2.326 robust σ | Partly measured ([PHO-06](validation/photometry.md#pho-06)); synthetic only | §5.2 (concept 5) |
 | Small-field cutoff on the coefficient of variation | median + 7.4 MAD (about 5 robust σ), never below 0.02 | Measured ([PHO-10](validation/photometry.md#pho-10)) | §5.2 (concept 5) |
@@ -465,6 +466,8 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.photometry.processing.comparison_ensemble.EXCESS_SCATTER_SIGMA -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.comparison_ensemble.MINIMUM_USABLE_FRAME_FRACTION -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_analyzer.VariabilityAnalyzer._reject_outlier_frames -->
+<!-- impl: astrometricslib.pipelines.photometry.processing.variability_analyzer.OUTLIER_TREND_WINDOW_FRAMES -->
+<!-- impl: astrometricslib.pipelines.photometry.processing.variability_analyzer.clipped_against_local_trend -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.MINIMUM_STARS_FOR_NOISE_MODEL -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.MINIMUM_STARS_PER_NOISE_BIN -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.MAXIMUM_NOISE_BINS -->

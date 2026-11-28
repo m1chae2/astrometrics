@@ -279,17 +279,16 @@ def resolve_solved_stack_center_hint(
 
     A spectral stack has no plate solution of its own, and the position in
     its FITS header is only the mount's report, which can be far from the
-    truth: on the Vega session it named a spot 24 arcminutes from Vega, so
-    the star at the frame centre was labelled with a faint neighbour of that
-    spot (TYC 3105-827-1, magnitude 10.6) instead of Vega. The same target's
-    plate-solved standard stack, taken with the same camera and telescope,
-    knows where the frame centre is on the sky: Vega fell 13 pixels from the
-    solved centre and 3 pixels from the same star's zero order in the
-    spectral stack.
+    truth: on the Vega session it named a spot 24 arcminutes from Vega. The
+    same target's plate-solved standard stack, taken with the same camera and
+    telescope, knows where the frame centre is on the sky: Vega fell 13
+    pixels from the solved centre and 3 pixels from the same star's zero
+    order in the spectral stack.
 
     So the centre of the target's solved stack with the same camera and focal
-    length as the spectral stack is used as the hint. Nothing is guessed when
-    no such stack exists.
+    length as the spectral stack is used as where the spectral frame points
+    (to pick the reference stars near it). No star is named from it. Nothing
+    is guessed when no such stack exists.
 
     Parameters
     ----------
@@ -319,7 +318,7 @@ def resolve_solved_stack_center_hint(
     centre_y = header.get("NAXIS2", 0) / 2.0
     center_ra, center_dec = wcs.pixel_to_world_values(centre_x, centre_y)
     logger.info(
-        "Using the centre of the solved stack %s as the spectral position hint: %.4f, %.4f.",
+        "Using the centre of the solved stack %s as the spectral field centre: %.4f, %.4f.",
         os.path.basename(candidate_path),
         float(center_ra),
         float(center_dec),

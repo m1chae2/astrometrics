@@ -14,7 +14,7 @@ the database, replacing temporary labels so duplicates are not saved.
 `StarIdentifier` runs the steps for one image (`process_image`) and holds the
 run's results. It builds on three layers, each in its own module, and each
 may use the layers below it: `gaia_field_matching` (the run's state and the
-Gaia naming), `simbad_matching` (the SIMBAD naming and the center-star rule)
+Gaia naming), `simbad_matching` (the SIMBAD naming)
 and `plate_solution_steps` (the solver's scale hints and the Gaia match). The
 detection is in `star_detection` and the Gaia downloads in
 `gaia_tile_queries`.
@@ -80,30 +80,6 @@ logger = logging.getLogger(__name__)
 MAXIMUM_PLATE_SOLVE_SOURCES = 100
 
 
-def _brightest_pixel(data: Any) -> float | None:
-    """Find the brightest pixel of an image, if it has a usable one.
-
-    Parameters
-    ----------
-    data : `numpy.ndarray` or `None`
-        The image pixels.
-
-    Returns
-    -------
-    peak : `float` or `None`
-        The largest finite pixel value, or `None` when the image is missing,
-        empty or holds no finite value.
-    """
-    try:
-        with warnings.catch_warnings():
-            # An all-NaN image is expected here and handled below.
-            warnings.simplefilter("ignore", RuntimeWarning)
-            peak = float(np.nanmax(data))
-    except TypeError, ValueError:
-        return None
-    return peak if math.isfinite(peak) else None
-
-
 class StarIdentifier(PlateSolutionSteps):
     """The main tool for finding stars, mapping the image, and naming them."""
 
@@ -142,9 +118,6 @@ class StarIdentifier(PlateSolutionSteps):
         # them next to a stack for the viewer's Detections overlay.
         self.detected_unique_sources: list[dict] = []
         self.solve_attempted: bool = False
-        # The brightest pixel of the last image processed, used to tell a real
-        # star from a noise detection (see `_select_target_star`).
-        self.frame_peak: float | None = None
         # The distance between where we calculated a star is and where the
         # database says it should be (measured in arcseconds). We use this
         # to figure out how accurate our image alignment is.
@@ -297,37 +270,57 @@ class StarIdentifier(PlateSolutionSteps):
         """
         return find_unique_stars(self.detector, data, is_color_frame=is_color_frame)
 
+    def find_stars_in_image(
+        self, image_data_or_path: Any, maximum_identified_stars: int | None = None
+    ) -> list[StellarObject]:
+        """Find the stars of an image and name none of them.
+
+        Nothing is solved and no catalog is asked: a star is named only with
+        a plate solution (see `process_image`). The stars keep their
+        ``Star_<n>`` ids. The run's detection state (`sources_detected`,
+        `detected_unique_sources`) is set as `process_image` sets it.
+
+        Parameters
+        ----------
+        image_data_or_path : `AstrometricsImage`, `numpy.ndarray`, or `str`
+            The image to search.
+        maximum_identified_stars : `int`, optional
+            A cap on how many stars to keep, brightest first. `None` takes
+            the configured cap, and 0 means no cap.
+
+        Returns
+        -------
+        stellar_objects : `list` [`StellarObject`]
+            The detected stars, brightest first.
+        """
+        stellar_objects, _wcs = self._run(
+            image_data_or_path, False, None, None, maximum_identified_stars, False
+        )
+        return stellar_objects
+
     def process_image(
         self,
         image_data_or_path: Any,
-        attempt_plate_solving: bool = True,
         center_ra: float | None = None,
         center_dec: float | None = None,
         maximum_identified_stars: int | None = None,
-        target_name: str | None = None,
         solve_only: bool = False,
     ) -> tuple[list[StellarObject], WCS | None]:
         """Run the full process: find the stars, map the image, and name them.
 
         With `solve_only`, the process stops as soon as the solver has
         answered: no SIMBAD or Gaia naming, no Gaia match and no online query
-        of any kind.
+        of any kind. A field the solver cannot solve raises
+        `PlateSolveFailedError`.
 
         Parameters
         ----------
         image_data_or_path : `AstrometricsImage`, `numpy.ndarray`, or `str`
             The image we are analyzing.
-        attempt_plate_solving : `bool`, optional
-            If True, figure out exactly where the telescope was pointing.
         center_ra, center_dec : `float`, optional
             Hints about where the telescope was pointing.
         maximum_identified_stars : `int`, optional
             A cap on how many stars we look up in the database.
-        target_name : `str`, optional
-            The name of the target being imaged. Used only when the field is
-            not solved: it names the star at the frame centre (see
-            `_identify_stars_with_simbad`) and stops a planet from being
-            given a star's name.
         solve_only : `bool`, optional
             If True, return the solver's solution as it is and skip every
             step that asks an online catalog. The stars come back unnamed.
@@ -337,12 +330,50 @@ class StarIdentifier(PlateSolutionSteps):
         stellar_objects : `list` [`StellarObject`]
             The final list of named stars (unnamed when `solve_only`).
         wcs : `astropy.wcs.WCS` or `None`
-            The map data, or None if the mapping process failed.
+            The map data.
+        """
+        return self._run(
+            image_data_or_path, True, center_ra, center_dec, maximum_identified_stars, solve_only
+        )
+
+    def _run(
+        self,
+        image_data_or_path: Any,
+        attempt_plate_solving: bool,
+        center_ra: float | None,
+        center_dec: float | None,
+        maximum_identified_stars: int | None,
+        solve_only: bool,
+    ) -> tuple[list[StellarObject], WCS | None]:
+        """Detect the stars and, when asked, solve the field and name them.
+
+        The one body behind `process_image` and `find_stars_in_image`.
+
+        Parameters
+        ----------
+        image_data_or_path : `AstrometricsImage`, `numpy.ndarray`, or `str`
+            The image.
+        attempt_plate_solving : `bool`
+            Whether to solve the field and name the stars with the solution.
+        center_ra, center_dec : `float` or `None`
+            Hints about where the telescope was pointing.
+        maximum_identified_stars : `int` or `None`
+            A cap on how many stars to keep.
+        solve_only : `bool`
+            Whether to stop right after the solver has answered.
+
+        Returns
+        -------
+        stellar_objects : `list` [`StellarObject`]
+            The stars, named only when the field was solved and not
+            `solve_only`.
+        wcs : `astropy.wcs.WCS` or `None`
+            The solution, or `None` when none was made.
 
         Raises
         ------
         PlateSolveFailedError
-            If plate solving is attempted and the field cannot be solved.
+            If the field cannot be solved.
         """
         # 1. Load Image
         header = None
@@ -364,7 +395,6 @@ class StarIdentifier(PlateSolutionSteps):
         is_color_frame = data is not None and data.ndim == 3
         if is_color_frame:
             data = collapse_to_2d(data)
-        self.frame_peak = _brightest_pixel(data)
 
         # 2. Detect Stars
         logger.info("Detecting stars...")
@@ -471,18 +501,11 @@ class StarIdentifier(PlateSolutionSteps):
                     if solve_only:
                         return self.stellar_objects, wcs
                     self._measure_wcs_against_gaia(wcs, all_detected_sources, h, w)
-                    self._identify_stars_with_simbad(wcs, center_ra, center_dec, w, h)
+                    self.identify_stars_with_wcs(self.stellar_objects, wcs, w, h)
                 else:
                     reason = solve_failure_reason(self.solver) or "could not solve field"
                     logger.error("Could not solve field: %s", reason)
                     raise PlateSolveFailedError(f"Plate solving failed: {reason}.")
-        else:
-            # Not attempting plate solving, but we can still identify
-            # if we have hints
-            if center_ra is not None and center_dec is not None:
-                logger.info("Using RA/Dec hints for center star identification (skipping solve)...")
-                h, w = data.shape
-                self._identify_stars_with_simbad(None, center_ra, center_dec, w, h, target_name=target_name)
 
         return self.stellar_objects, wcs
 
@@ -518,9 +541,7 @@ def solve_image(image_path: str, *, config: Any = None, drivers: Any = None) -> 
     from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
     from astrometricslib.pipelines.shared.header_wcs import describe_plate_solution
 
-    _, wcs = StarIdentifier(config=config, drivers=drivers).process_image(
-        image_path, attempt_plate_solving=True
-    )
+    _, wcs = StarIdentifier(config=config, drivers=drivers).process_image(image_path)
     if wcs is None:
         return None
     if wcs.pixel_shape:

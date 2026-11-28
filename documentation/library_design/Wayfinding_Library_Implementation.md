@@ -315,7 +315,7 @@ All in `tasks/control_tasks/` unless noted.
 
 ### 6.7 Mount-mechanical models and bulk modes
 
-`guiding_log_ingestion.py` (`fetch_and_ingest_new_guide_logs`) stores the periodic-error and backlash analysis as standing mount state. `pointing_log_ingestion.py` fits a session pointing model and never stores it. `analyze_guiding_telemetry` (`analytics/guiding_spectrum.py`) runs Lomb-Scargle on each guiding stretch. Bulk modes: Section 2.3.
+`guiding_log_ingestion.py` (`fetch_and_ingest_new_guide_logs`) stores periodic error and backlash as mount state. `pointing_log_ingestion.py` fits an unstored pointing model on the true hour angle; weak fits are refused (WAY-D149). `analyze_guiding_telemetry` (`analytics/guiding_spectrum.py`) runs Lomb-Scargle per guiding stretch. Bulk modes: Section 2.3.
 
 <!-- impl: wayfindinglib.analytics.unguided_mount_error.measure_run -->
 <!-- impl: wayfindinglib.analytics.unguided_mount_error.reconstruct_unguided_error -->

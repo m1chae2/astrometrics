@@ -7,10 +7,10 @@ the spectral stack), else the spectral stack's own when an astrometry run
 has solved it (see `resolve_spectral_stack_solution`). The stage runner
 skips spectroscopy when there is neither (`tasks.missing_astrometry_reason`).
 
-The adapter still calls `AstrometryPipeline.process` in its
-blind-detection-only mode (no plate solve, nothing stored), to find where the
-stars are in the frame and to name the star at the frame centre from the
-position hint. Then it names the stars with the solution, runs
+Without either, the stage is skipped and no star is named from the mount's
+reported position. The adapter calls `AstrometryPipeline.detect_stars` only to
+find the stars (no plate solve, no names, nothing stored). Then it names the
+stars with the solution, runs
 `SpectroscopyPipeline` to pull a spectrum out of each one, records the
 result as a `SpectroscopyQualitySummary`, and saves the stars.
 """
@@ -578,15 +578,12 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         else:
             hint_ra, hint_dec = resolve_solved_stack_center_hint(target, request.path)
         astrometry = AstrometryPipeline(drivers=request.options.get("drivers"))
-        # The target's name picks the star at the frame centre when the
-        # mount's position is minutes of arc off, and keeps a planet from
-        # being named after a background star.
-        context = astrometry.process(
+        # Detection only: no star is named here. The names come from the
+        # solution below.
+        context = astrometry.detect_stars(
             request.path,
-            attempt_plate_solving=False,
             target_ra=hint_ra,
             target_dec=hint_dec,
-            target_name=target.id,
             known_target=resolve_known_target(target),
         )
 

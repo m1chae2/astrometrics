@@ -444,7 +444,7 @@ def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture
         mock_context = AnalysisContext(image=img, stellar_objects=[StellarObject(id="Vega_Star")], wcs=None)
 
         mocker.patch(
-            "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline.prepare_image",
+            "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline.detect_stars",
             return_value=mock_context,
         )
         mocker.patch(
@@ -528,7 +528,7 @@ def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns
         mock_context = AnalysisContext(image=img, stellar_objects=[StellarObject(id="Vega_Star")], wcs=None)
 
         mocker.patch(
-            "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline.prepare_image",
+            "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline.detect_stars",
             return_value=mock_context,
         )
         mocker.patch(

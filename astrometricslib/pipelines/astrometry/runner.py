@@ -351,7 +351,6 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         with bind_plate_solve_attempts(plate_solve_attempt_tally):
             context = pipeline.process(
                 path,
-                attempt_plate_solving=True,
                 target_ra=target.ra,
                 target_dec=target.dec,
                 known_target=resolve_known_target(target),

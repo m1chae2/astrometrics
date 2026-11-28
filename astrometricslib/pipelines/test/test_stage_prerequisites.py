@@ -703,6 +703,91 @@ def test_a_spectral_only_target_is_told_to_solve_its_spectral_stack(
     )
 
 
+def _bright_star_spectral_target(tmp_path: Path, name: str) -> Target:
+    """Build a target with only a spectral stack and no solution.
+
+    It is like Sirius or Arcturus. The stack's header holds the mount's
+    reported position, the target's name and the sky map INDI writes from the
+    mount's pointing (no ``PLTSOLVD``). The target has no normal stack to
+    borrow a solution from.
+
+    Parameters
+    ----------
+    tmp_path : `Path`
+        The test folder.
+    name : `str`
+        The target's name, also written to the header's ``OBJECT`` card.
+
+    Returns
+    -------
+    target : `Target`
+        A target whose spectral stack is its only image.
+    """
+    path = tmp_path / f"{name}_SPEC_Stacked.fits"
+    header = fits.Header()
+    header["INSTRUME"] = "ZWO ASI533MM Pro"
+    header["FOCALLEN"] = 405.0
+    header["OBJECT"] = name
+    header["RA"] = 101.287
+    header["DEC"] = -16.716
+    header["CTYPE1"] = "RA---TAN"
+    header["CTYPE2"] = "DEC--TAN"
+    header["CRVAL1"] = 101.287
+    header["CRVAL2"] = -16.716
+    header["CRPIX1"] = 8.0
+    header["CRPIX2"] = 8.0
+    header["CD1_1"] = -0.0005
+    header["CD2_2"] = 0.0005
+    fits.PrimaryHDU(data=np.zeros((16, 16), dtype=np.float32), header=header).writeto(path)
+    return Target(id=name, stacked_spectral_target=str(path))
+
+
+@pytest.mark.parametrize("name", ["Sirius", "Arcturus"])
+def test_a_bright_star_with_only_the_mounts_position_is_skipped_not_named(
+    runner: _StageRunner,
+    recorder: _RecordingPipelineMatch,
+    quality_store: QualityStore,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    """Verify Sirius and Arcturus are skipped with a status, not named.
+
+    The skip is one warning and one log line. Their spectral stacks get no
+    solution (no normal stack, and Siril fails on their own). The mount's
+    position in the header must not name a star, and astrometry must not run.
+    """
+    from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
+
+    def _must_not_run(*_args: object, **_kwargs: object) -> None:
+        """Fail the test when astrometry is started.
+
+        Raises
+        ------
+        AssertionError
+            Always.
+        """
+        raise AssertionError("spectroscopy must never start astrometry")
+
+    monkeypatch.setattr(AstrometryPipeline, "process", _must_not_run)
+    monkeypatch.setattr(AstrometryPipeline, "solve_wcs", _must_not_run)
+    target = _bright_star_spectral_target(tmp_path, name)
+    spectral = target.spectral_stacking.stacked_image
+    assert resolve_spectral_stack_solution(target, spectral) is None
+
+    with caplog.at_level(logging.INFO, logger=tasks.logger.name):
+        result = runner.run(target, ["spectroscopy"], measured_at=_NOW)
+
+    reason = result.stages_skipped["spectroscopy"]
+    assert recorder.calls == []
+    assert reason.startswith("needs astrometry: no imaging stack of the same camera and optic")
+    assert result.results["spectroscopy"] == {"status": "skipped", "reason": reason}
+    assert len(_skip_lines(caplog, "spectroscopy")) == 1
+    assert [row.reason for row in _notice_rows(quality_store, "spectroscopy")] == [reason]
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
 def test_spectroscopy_with_no_spectral_data_is_skipped_for_that_reason(
     runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
 ) -> None:

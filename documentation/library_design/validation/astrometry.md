@@ -1,6 +1,6 @@
 # Astrometry Validation and Tuning
 
-*Version 1.1 · 2026-11-27 · Status: current*
+*Version 1.2 · 2026-11-28 · Status: current*
 
 This file records how the tuned values of the astrometry pipeline were checked. The astrometry pipeline finds the stars in an image, works out where the image points on the sky (plate solving) and names the stars from the SIMBAD and Gaia DR3 catalogs. Each entry gives the library calls behind a number, so you can repeat the check on your own frames and keep or change the value. Terms are defined in the [glossary](../../Glossary.md), and the status labels in [index.md](index.md).
 
@@ -409,59 +409,10 @@ for tile in tiles_for_cone(250.42, 36.46, 0.3, 7):  # M 13
 
 **Naming the center star of an unsolved spectral frame**
 
-- **Claim:** The mount's reported position was within 2.5 arcmin of the target on every spectral stack seen. The target's zero order is the brightest compact source near the center, while noise detections there are far fainter. The three limits sit between the cases seen.
-- **Settings it supports:**
-  - code constant `POINTING_ERROR_SEARCH_RADIUS_ARCSEC` = 300.0 (5 arcmin) in `astrometricslib/pipelines/astrometry/processing/simbad_matching.py` (changing it means editing the code). Relation: derived from this entry. <!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.POINTING_ERROR_SEARCH_RADIUS_ARCSEC -->
-  - code constant `CENTRE_STAR_SEARCH_RADIUS_FRACTION` = 0.10 of the frame's shorter side, same file. Relation: derived from this entry. <!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.CENTRE_STAR_SEARCH_RADIUS_FRACTION -->
-  - code constant `CENTRE_STAR_MINIMUM_PEAK_FRACTION` = 0.10 of the frame's brightest pixel, same file. Relation: derived from this entry. <!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.CENTRE_STAR_MINIMUM_PEAK_FRACTION -->
-- **Status:** Partly measured. Four spectral stacks of one night and one earlier mislabel.
-- **Data you need:** Spectral (grating) stacks of bright named stars with the mount's RA and Dec in the header, ideally including one where the zero order was not detected.
-- **Procedure:**
-  1. For each stack, run the identifier without a solve, with the mount's position and the target name (internal class, not part of the public API; may change). <!-- impl: astrometricslib.pipelines.astrometry.processing.star_identifier.StarIdentifier.process_image -->
-  2. Measure the distance between the mount's position and the named star's catalog position (the pointing error), and the pixel distance of the named detection from the frame center.
-  3. Divide the named detection's peak by the frame's brightest pixel, and do the same for the detections near the center that are not the target.
-
-```python
-from astropy import units as u
-from astropy.coordinates import SkyCoord
-
-from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
-from astrometricslib.pipelines.shared.star_kinds import stored_position_degrees
-
-identifier = StarIdentifier()
-mount_ra, mount_dec = 101.287, -16.716  # the header's RA and DEC
-stars, _ = identifier.process_image(
-    "/path/to/spectral_stack.fits",
-    attempt_plate_solving=False,
-    center_ra=mount_ra,
-    center_dec=mount_dec,
-    target_name="Sirius",
-)
-hint = SkyCoord(mount_ra * u.deg, mount_dec * u.deg)
-for star in stars:
-    position = stored_position_degrees(star)
-    if star.name and position:
-        print(star.name, hint.separation(SkyCoord(*position, unit="deg")).arcsec, "arcsec from the hint")
-```
-
-  The function `stored_position_degrees` is internal (not part of the public API; may change). <!-- impl: astrometricslib.pipelines.shared.star_kinds.stored_position_degrees -->
-
-- **Acceptance criterion:** The search radius covers the largest pointing error with margin, the center radius covers the zero order, and the target's peak fraction is well above the limit and the noise well below.
-- **What to look at:** The pointing error in arcseconds (the search radius should cover the largest with margin). The distance of the zero order from the frame center in pixels (the center radius should cover it). The peak fractions (the target's should be well above the limit and the noise well below).
-- **Our result:** 2026-10-04 spectral stacks, ASI 533MM at about 1.9 arcsec/pixel, 3008 pixel frames:
-
-  | Quantity | Values seen | Limit |
-  | --- | --- | --- |
-  | Pointing error | Aldebaran 24, Sirius 24, Mars 22, Alhena 138 arcsec; a wrong Vega match in an earlier session was 145 arcsec from the mount's position | 300 arcsec |
-  | Zero order from the frame center | Sirius 151 px | 10% of the shorter side, about 300 px |
-  | Peak / brightest pixel | zero orders 0.64 to 1.0; noise detections near the center of the Sirius stack (zero order not detected) 0.00003 | 0.10 |
-
-- **Verdict:** Not judged.
-- **Limits:** One night of spectral stacks and one mount. A mount with worse pointing needs a wider radius, and the 12 arcmin SIMBAD region searched on this path caps how far it can go. The rule is for stars. An extended target is a different case: on the M 57 (Ring Nebula) spectral stack of 2026-11-22, the SIMBAD entry for the nebula passed the star filter, which keeps any row that has a spectral type. It was chosen by target name, no detection near the center reached the peak limit, and the run logged that the entry was not applied to any star (4 runs). The star filter now drops every galaxy, nebula and cluster row (by `target_object_category`) before any matching, so such an entry is never put on a star. The nebula's position and size come from the extended-source hint instead.
-- **To tune for your setup:** If your mount's pointing error exceeds about half of 300 arcsec, raise `POINTING_ERROR_SEARCH_RADIUS_ARCSEC`, and raise `CENTRE_STAR_SEARCH_RADIUS_FRACTION` so it covers the same angle in pixels. Re-run the procedure. Tuner `astrometry.pointing_error` sets the search radius and center fraction from the stored pointing errors of spectral stacks; `build/config/tune_parameters.py` runs it.
-- **Regenerate with:** No script; measured by hand on 2026-10-04.
-- **Guarded by tests:** `astrometricslib/pipelines/astrometry/test/processing/test_center_star_naming.py` checks the selection rules, not the values. `test_extended_catalog_entry.py` and `test_extended_source_hint.py` in the same folder check the extended-object test and the hint (including the record that stands in when SIMBAD cannot be reached).
-- **Raw record:** None kept.
+- **Claim:** The mount's reported position was within 2.5 arcmin of the target on every spectral stack seen, and the target's zero order was the brightest compact source near the center. On that evidence the pipeline named the star at the center of a spectral frame that had no plate solution, from the mount's position, with three limits (5 arcmin, 10% of the shorter side, 10% of the brightest pixel). The rule, its limits (`POINTING_ERROR_SEARCH_RADIUS_ARCSEC`, `CENTRE_STAR_SEARCH_RADIUS_FRACTION`, `CENTRE_STAR_MINIMUM_PEAK_FRACTION`) and its tuner (`astrometry.pointing_error`) were removed on 2026-11-28, with the user's decision that a spectral stack with no plate solution is skipped instead (issue 182). The same entry also showed that an extended target's catalog entry, which SIMBAD may give a spectral type, must not be put on a star; the star filter now drops every galaxy, nebula and cluster row before any matching (`_filter_stellar_rows`), and that part is kept.
+- **Status:** Retired. Superseded by [AST-24](#ast-24).
+- **Our result:** 2026-10-04 spectral stacks, ASI 533MM at about 1.9 arcsec/pixel, 3008 pixel frames: pointing error Aldebaran 24, Sirius 24, Mars 22 and Alhena 138 arcsec, and a wrong Vega match in an earlier session 145 arcsec from the mount's position; the Sirius zero order 151 px from the frame center; zero orders reached 0.64 to 1.0 of the brightest pixel and noise detections near the center of the Sirius stack 0.00003. On the M 57 (Ring Nebula) spectral stack of 2026-11-22 the SIMBAD entry for the nebula passed the star filter, no detection near the center reached the peak limit, and the run logged that the entry was not applied to any star (4 runs).
+- **Limits:** One night of spectral stacks and one mount. Nothing in the library uses these numbers now. The tests of the retired rule were removed with it; the extended-target hint is still checked by `test_extended_source_hint.py` and `test_extended_catalog_entry.py` in `astrometricslib/pipelines/astrometry/test/processing/`.
 
 ### AST-10
 
@@ -1140,6 +1091,74 @@ python summarize.py --study <study folder>
 - **Guarded by tests:** `astrometricslib/_internal/drivers/siril/test/test_siril_plate_solve.py` (the command, the inputs read from header and hints, the fit numbers, the retry order, a blind frame never started in Siril, and one real solve of the M 13 sample frame, marked `golden`) and `test_siril_plate_solve_driver.py` (Siril tried first, the online path for what Siril cannot solve, the choice of driver).
 - **Raw record:** Not in the repository. The study folder's `out/` folder on the observatory computer (`~/.cache/astrometrics/solver-study/out/`) holds `results.csv`, `results.json`, `runs.jsonl`, `judge.jsonl`, `compare.jsonl`, `centering_timing.json`, `extras.json`, `manifest.json`, the saved solutions and every run's log.
 
+### AST-24
+
+**Plate solutions for spectral stacks**
+
+- **Claim:** Spectroscopy names a star only with a plate solution, and 15 of the 17 spectral stacks in the user's library get one without the mount's position. 11 borrow the solution of the target's solved normal stack of the same camera and optic. 4 solve on their own with Siril (Alhena, Alcor, Aldebaran and Mars). Sirius and Arcturus get neither, so spectroscopy skips them with a status ("needs astrometry"), not an error, until the user takes a normal stack of them. A planet gets no star name by design. The user chose this on 2026-11-28 over keeping the mount-position naming of [AST-09](#ast-09).
+- **Settings it supports:** None. The entry backs the removal of the center-star naming and its limits (retired [AST-09](#ast-09) and [AST-D14](#design-estimates)); no value is tuned from it.
+- **Status:** Partly measured. One day, 17 stacks of one camera and optic, run on a copy of the library.
+- **Data you need:** The spectral stacks of your targets and, for each, the target's normal (non-spectral) stack from the same camera and optic, solved by astrometry. The stacks must carry `INSTRUME` and `FOCALLEN` in their headers.
+- **Procedure:**
+  1. For each spectral stack, ask which solution it would be read with. The first source is the solved normal stack of the same camera and focal length, the second the spectral stack's own header solution when it is marked plate solved. <!-- impl: astrometricslib.pipelines.shared.target_center_hint.resolve_spectral_stack_solution -->
+  2. For a stack that has neither, run astrometry on the spectral stack itself (`processing.astrometry.run(target, path)`) and note whether Siril solves it, its matched-star count and its fit residual, and the RMS against Gaia from the run's quality summary.
+  3. Run spectroscopy (`processing.spectroscopy.run`) and read which star came out first and whether the target's own star is named. A stack with no solution must come back skipped.
+- **Acceptance criterion:** Every spectral stack ends with a solution, or is skipped with a stated reason and one job warning.
+- **What to look at:** The solution source of each stack (borrowed, own, none). For an own solve, the matched-star count and the residual in arcseconds. The reason Siril gives for each failure. Whether the target's own star is named.
+- **Our result:** 2026-11-28, on a copy of the library, branch `182-plate-solver-trade-study` (commit ec546f39). ZWO ASI 533MM Pro on the 405 mm Apertura 75Q, 17 spectral stacks. Siril ran only through the app's driver.
+
+  | Source | Stacks |
+  | --- | --- |
+  | Borrowed from the solved normal stack | Navi, Alnath, Deneb, Mirach, Schedar, Mirfak, Albireo, Vega, M 13, M 27, M 57 |
+  | Own solve with Siril | Alhena (372 stars matched, fit 0.20 arcsec, Gaia RMS 0.38 arcsec), Alcor (179; 0.31; 0.45), Aldebaran (118; 0.29; 0.41), Mars (71; 0.23; 0.54, flag `gaia_depth_exceeded`) |
+  | None | Sirius, Arcturus |
+
+  Sirius and Arcturus have no normal stack and Siril fails on their own stacks, and on single grating frames of each, with the same reasons. Sirius: no solution from the header position, which was right to within 25 arcsec, or at 4 other focal lengths (64% to 156%); the stack holds 20 frames of 2 s, 32% of its pixels are zero, and it has almost no stars besides the bright trails. Arcturus: fewer than the 6 stars Siril needs, because the frame is dominated by the star's trail and glare. Each failure took 14 to 17 s. Own solves took 216 to 282 s on a loaded computer. In the 11 borrowed cases and for Alhena and Alcor the target's own star came out first in spectroscopy; the three extended targets (M 13, M 27, M 57) are named through the extended-source path. Aldebaran solved, but its zero order, the target's own star, was not detected and so not named. Mizar, in the field of Alcor, was not named either. Both had one cause, fixed on the same day ([AST-25](#ast-25)); after the fix both are named. The mount-position naming that existed on that day named Sirius (at pixel 1352, 1529 of the stack) and nothing on Arcturus.
+- **Verdict:** Fail. 15 of 17 stacks get a solution; Sirius and Arcturus do not. The user accepted the two skips on 2026-11-28.
+- **Limits:** One camera and optic, one day, a copy of the library. The borrowed stacks' own fit was not measured again. The Gaia archive was down for maintenance during the run; the Gaia RMS came from cached tiles. A longer exposure of a bright star, or a normal stack, may let Siril solve it; that was not tried.
+- **To tune for your setup:** Nothing is tuned. Take a normal stack of every spectral target, or a spectral stack with more faint stars, so that a solution exists.
+- **Regenerate with:** The scripts in `~/.cache/astrometrics/phase_e_copy/spectral_scripts/` on the observatory computer (not in the repository): `prepare_copy.py`, `list_stacks.py`, `solve_one.py` and `name_check.py`, run through `build/agent_tools/realrun.sh` on a copy of the library.
+- **Guarded by tests:** `astrometricslib/pipelines/test/test_stage_prerequisites.py` checks the borrowed, own and missing solution and the skip with its reason, one job warning and one log line, including a spectral stack that carries only the mount's position.
+- **Raw record:** Not in the repository. `~/.cache/astrometrics/solver-study/spectral_solve_check/` on the observatory computer holds `REPORT.md`, `stage1.json`, `solve_<target>.json` and `names_<target>.json`.
+
+### AST-25
+
+**Bright sources too wide for the star finder's kernel**
+
+- **Claim:** The star finder drops a very bright source that is wider than its kernel, because the finder reads the wide, flat top as lopsided and the source fails the roundness window. The zero order of a bright star in a spectral stack is such a source. Looking again at twice the kernel width, for sources whose peak reaches 0.3 of the frame's brightest pixel, finds these sources, and on the 28 stacks measured it added only bright stars.
+- **Settings it supports:**
+  - code constant `WIDE_SOURCE_KERNEL_FACTOR` = 2.0 times the kernel width, in `astrometricslib/pipelines/astrometry/pre_processing/source_detection.py` (changing it means editing the code). Relation: sanity check only. The Aldebaran zero order passed the finder at 2, 3 and 4 times the 4 px kernel and failed at 1; no other factor was compared on other stacks. <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.source_detection.WIDE_SOURCE_KERNEL_FACTOR -->
+  - code constant `WIDE_SOURCE_MINIMUM_PEAK_FRACTION` = 0.3 of the frame's brightest pixel, same file. Relation: derived from this entry. <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.source_detection.WIDE_SOURCE_MINIMUM_PEAK_FRACTION -->
+- **Status:** Partly measured. 28 stacks of one camera and optic, one day; only the cases below were seen.
+- **Data you need:** Stacks with a bright star whose star the finder misses: the spectral stacks of bright stars, or normal stacks of a bright star. At least the stack the finder misses and a set of other stacks to show the second look adds nothing else.
+- **Procedure:**
+  1. Run the finder as the astrometry run does (`find_unique_stars`) and note the sources near the star that is missing. <!-- impl: astrometricslib.pipelines.astrometry.processing.star_detection.find_unique_stars -->
+  2. Run the star finder (photutils `DAOStarFinder`) on the same background-subtracted picture with no sharpness or roundness window, at the frame's kernel and at 2, 3 and 4 times it, and read the sharpness and the two roundness values of the missing source.
+  3. On every stack, run the second look (`SourceDetector.detect_bright_wide_sources`) and list the sources it adds with each one's peak as a fraction of the frame's brightest pixel. <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.source_detection.SourceDetector.detect_bright_wide_sources -->
+  4. Run spectroscopy on the stacks where it added a source and on a sample of the others, and compare the stars named with those before.
+- **Acceptance criterion:** The missing source is found; every added source with a peak of 0.3 or more of the brightest pixel is a bright star; no stack gains a source that is not a bright star.
+- **What to look at:** The roundness of the missing source at each kernel width against the window of -0.6 to 0.6. The peak fraction of each added source. The names the spectroscopy stage gives, before and after.
+- **Our result:** 2026-11-28, on a copy of the library, ZWO ASI 533MM Pro on the 405 mm Apertura 75Q. The Aldebaran spectral stack's zero order (pixel 1507, 1481; peak 0.9 of a frame whose median is 0.0003; half of its peak out to about 6 px; 21 pixels at 0.95 of the maximum) is found by the finder with no window at the 4 px kernel, with roundness 0.64 and 0.56, outside the window of -0.6 to 0.6. At 8, 12 and 16 px it passes with roundness 0.06 or less and sharpness 0.26, 0.42 and 0.62. With the second look the spectroscopy stage names it first: `* alf Tau` (Aldebaran), 63 stars named in all.
+
+  | Stack | Sources the second look added with a peak of 0.3 or more of the brightest pixel |
+  | --- | --- |
+  | Aldebaran spectral | the zero order, 1.00 |
+  | Alcor spectral | Mizar, 0.53 (named `Mizar A` now) |
+  | Arcturus spectral | the zero order, 1.00 |
+  | M 57 spectral | one bright star, 1.00 |
+  | Alnath, Mirach and M 57 normal stacks | one, one and two bright stars, 0.85 to 1.00 |
+  | The other 20 stacks | none (the largest added peak was 0.10, the globular cluster core of M 13) |
+
+  Names on 12 other spectral stacks (Alhena, Navi, Alnath, Deneb, Mirach, Schedar, Mirfak, Albireo, Vega, M 13, M 27, M 57) were read again after the change, 5 stars each: the target's own star came out first as before, and the first five names of Alhena, Navi, Alnath, Deneb, Schedar, Mirfak, Albireo and Vega are the same. M 57 gained one star named from its position (`FIELD_J282.5198+33.3620`), the bright star the second look added. Mirach, M 13 and M 27 listed other position-named stars than the first run, though the second look added nothing there. That came from the copy's star table, not the code: run on one snapshot of the table, the code before the second look, the code after it, and the code after it a second time named identical stars (5, 26 and 56) on all three. The second look only adds sources, and the survey lists every stack where it added one at 0.3 or more. Mizar had the same cause as Aldebaran.
+
+  Siril's own star finder (`findstar`, Siril 1.4.5 headless, offline, with the private settings file) was run on the Aldebaran and Alcor spectral stacks and the Alnath, Mirach and M 57 normal stacks, to see whether Siril could replace the second look. With its default settings it found the Aldebaran zero order, the Alnath and Mirach stars, the M 57 spectral star and one of the two M 57 normal-stack stars (within 1.3 px of ours, flagged saturated), but not Mizar (the nearest detection was 155 px away) and not the second M 57 star (25 px away). With `setfindstar -relax=on -sigma=0.5 -roundness=0.3` it found Mizar and the second star too, within 1.2 px, but returned 1,765 stars on the Alcor stack (202 by default) and 13,754 on the M 57 normal stack (7,648 by default). Its saturated flag marks 49 stars on the M 57 normal stack, against the 2 that the second look added, so a rule such as a peak fraction would still be needed to pick the bright wide ones. Each run needs a Siril start (a few seconds) on top of ours.
+- **Verdict:** Pass. The missing zero orders are found, and no added source on the 28 stacks is anything but a bright star.
+- **Limits:** One camera and optic. A blob wider still (a bloated, saturated star in a long normal exposure) may need a larger factor; a source wider than the 2 times kernel and flatter than sharpness 0.2 is still missed (a made-up flat blob of 5 px width was). The 0.3 limit lies between 0.10 (a cluster core) and 0.53 (Mizar); nothing was seen in between. The second look adds sources to a normal stack's list when it is re-run (Alnath, Mirach, M 57), so a re-run astrometry of those stacks names one more bright star each.
+- **To tune for your setup:** If a bright star is still missed, run steps 1 and 2 on it and raise `WIDE_SOURCE_KERNEL_FACTOR` until it passes. If a cluster core or a galaxy nucleus is taken for a star, raise `WIDE_SOURCE_MINIMUM_PEAK_FRACTION`.
+- **Regenerate with:** The scripts in `~/.cache/astrometrics/phase_e_copy/spectral_scripts/` on the observatory computer (not in the repository): `ald_detect.py` (steps 1 and 2), `ald_rescue.py` (step 3) and `fix_name_check.py` (step 4), run through `build/agent_tools/realrun.sh` on a copy of the library.
+- **Guarded by tests:** `astrometricslib/pipelines/astrometry/test/pre_processing/test_bright_wide_sources.py` checks, on a made-up frame, that the plain pass misses a wide bright source, that the second look finds only it, and that a faint wide source is left out. It does not check the two values.
+- **Raw record:** Not in the repository. `~/.cache/astrometrics/solver-study/spectral_solve_check/aldebaran/` on the observatory computer holds `ald_detect.json`, `rescue_survey.json`, `rescue_survey2.json` and the `fix_names_<target>.json` files.
+
 ## Design estimates
 
 These values have not been measured. Each is a code constant unless the table says otherwise; changing a code constant means editing the code. Paths are relative to `astrometricslib/`.
@@ -1158,7 +1177,7 @@ These values have not been measured. Each is a code constant unless the table sa
 | AST-D10 | Failures in a row before the gateway pauses a service | 2 (refused connections or server errors; a timeout, 429, 503, 404 or 410 pauses at once) | `FAILURES_BEFORE_BACKOFF` in `_internal/drivers/outside_services/services.py` <!-- impl: astrometricslib._internal.drivers.outside_services.services.FAILURES_BEFORE_BACKOFF --> | Pauses start too late, so runs wait out many timeouts, or too early, so one network hiccup silences a service. Before 2026-11-22 the Gaia tile fetcher used 3 failures in a row per run; the gateway now keeps the count for every process (see AST-D27). | Read `get_gaia_query_statistics()` after batch runs and `CatalogUseLog.summary()` per job, and count how often a run recovered after 1 failure. |
 | AST-D11 | Gaia depth when the header gives no prediction; fewest Gaia-matched stars for the depth check | G 18; 5 | `GAIA_DEFAULT_MAGNITUDE_LIMIT` in `pipelines/astrometry/processing/gaia_tile_queries.py`, `MINIMUM_STARS_FOR_DEPTH_ESTIMATE` in `pipelines/astrometry/processing/star_detection.py` <!-- impl: astrometricslib.pipelines.astrometry.processing.gaia_tile_queries.GAIA_DEFAULT_MAGNITUDE_LIMIT --> <!-- impl: astrometricslib.pipelines.astrometry.processing.star_detection.MINIMUM_STARS_FOR_DEPTH_ESTIMATE --> | Too few Gaia stars to match on a frame with no camera profile or exposure, or a depth check that rests on too few stars. The frame's own estimate of its faint end (`estimate_faintest_detected_magnitude`, the flux 99 percent of detections exceed, on a zero point from Gaia G magnitudes only, not SIMBAD's V) no longer sets the depth; it only checks the prediction and records `gaia_depth_exceeded`. | Count how often runs record `gaia_depth_exceeded`, and compare the estimate with the faintest Gaia-matched G over several frames. |
 | AST-D12 | Gaia rows per tile download | 50,000 | `GAIA_ROW_LIMIT` in `pipelines/astrometry/processing/gaia_tile_queries.py` <!-- impl: astrometricslib.pipelines.astrometry.processing.gaia_tile_queries.GAIA_ROW_LIMIT --> | A tile at the limit is fetched again as four smaller tiles; a smaller tile at the limit stays incomplete and its stars go unmatched. | Count how often runs record `gaia_tiles_missing` in `astrometry_flags` on dense fields (see AST-D22 for the measured row counts). |
-| AST-D14 | Warning distance between the center star and the position hint | 30 arcsec | `HINT_MATCH_WARNING_ARCSEC` in `pipelines/astrometry/processing/simbad_matching.py` <!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.HINT_MATCH_WARNING_ARCSEC --> | Wrong center-star matches pass without a warning. | Lies between one correct match (Vega, 25 arcsec from the solved center) and one wrong one (145 arcsec); log the distance on more spectral stacks with the procedure of [AST-09](#ast-09). Tuner `astrometry.pointing_error` sets the warning from the same stored pointing errors. |
+| AST-D14 | Retired: the warning distance between the center star and the position hint (30 arcsec) went with the center-star naming on 2026-11-28 ([AST-09](#ast-09), retired; [AST-24](#ast-24)). A spectral stack with no plate solution is now skipped, so no center star is named from a hint | None | None | None: no value remains. | None. |
 | AST-D15 | Margin around the solved frame for a catalog position | 15 arcmin | `FOOTPRINT_MARGIN_ARCMIN` in `pipelines/shared/target_position.py` <!-- impl: astrometricslib.pipelines.shared.target_position.FOOTPRINT_MARGIN_ARCMIN --> | A catalog answer for the wrong object is accepted, or a right one (a mosaic panel, an offset spectral frame) is rejected. | Log the distance from each solved frame's center to its target's catalog position and look at the largest ones by eye. |
 | AST-D16 | Target clipping check: disc inside the image, sky ring around the disc, fewest ring pixels | At least 0.5 of the disc inside the image; ring from 1.5 to 2.5 disc radii; at least 100 ring pixels | `MINIMUM_DISC_SHARE_INSIDE`, `SKY_RING_INNER_FACTOR`, `SKY_RING_OUTER_FACTOR` and `SKY_RING_MINIMUM_PIXELS` in `pipelines/astrometry/post_processing/target_clipping.py` <!-- impl: astrometricslib.pipelines.astrometry.post_processing.target_clipping.MINIMUM_DISC_SHARE_INSIDE --> <!-- impl: astrometricslib.pipelines.astrometry.post_processing.target_clipping.SKY_RING_INNER_FACTOR --> <!-- impl: astrometricslib.pipelines.astrometry.post_processing.target_clipping.SKY_RING_OUTER_FACTOR --> <!-- impl: astrometricslib.pipelines.astrometry.post_processing.target_clipping.SKY_RING_MINIMUM_PIXELS --> | A frame with a cut disc is measured on too few pixels, or a good frame is left out. A ring that touches the target's wings or lies too far away gives a wrong sky level, and a ring with too few pixels gives a noisy sky bar. | Repeat the [AST-19](#ast-19) run with the ring edges and the pixel minimum changed, and see whether the share of frames with a measured disc, the sky level and the sky scatter change. |
 | AST-D17 | Star-width estimator: candidates, fit refinements and what is skipped | 400 unsaturated candidates (a saturated star is passed over without counting, so a crowded frame whose brightest several hundred stars are saturated still reaches stars it can fit: NGC 6888, Nikon D5300, 180 s at ISO 800, 2026-11-24, first unsaturated star the 717th brightest; 57 of 60 frames had no width before); a fit that moves the center over 2.5 px is dropped; stars over 1.5 times as long as wide are dropped; candidates under 5% of the brightest flux are skipped; a refit in a 15 px box when the fitted sigma is over 3 px; 3 or more pixels at the top value mark saturation | `FWHM_MEASUREMENT_CANDIDATE_COUNT`, `FWHM_MAXIMUM_CENTRE_SHIFT_PX`, `FWHM_MEASUREMENT_MAX_ELONGATION`, `FWHM_MEASUREMENT_MIN_RELATIVE_FLUX`, `FWHM_REFIT_SIGMA_PX`, `FWHM_REFIT_BOX_RADIUS_PX` and `FWHM_SATURATED_PLATEAU_PX` in `pipelines/astrometry/pre_processing/fwhm.py` <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_MEASUREMENT_CANDIDATE_COUNT --> <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_MAXIMUM_CENTRE_SHIFT_PX --> <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_MEASUREMENT_MAX_ELONGATION --> <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_MEASUREMENT_MIN_RELATIVE_FLUX --> <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_REFIT_SIGMA_PX --> <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_REFIT_BOX_RADIUS_PX --> <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.fwhm.FWHM_SATURATED_PLATEAU_PX --> | The median star width reads too wide (trails, neighbors, noise peaks or clipped cores are kept) or too narrow, or too few stars are left. Soft stars are fitted in a box that cuts their wings. | Measure the width of a sparse field, a crowded field and a grating frame with each limit changed in turn, and see which limit changes the median by more than its spread (see [AST-07](#ast-07)). |

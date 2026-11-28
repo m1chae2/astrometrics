@@ -179,9 +179,6 @@ astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_DEPTH_TOLER
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ROW_LIMIT,Plumbing: query size
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_VIZIER_TIMEOUT_SECONDS,Network timeout; affects only failure handling
-astrometricslib/pipelines/astrometry/processing/pointing_tuning.py,ARCSEC_PER_DEGREE,Unit conversion
-astrometricslib/pipelines/astrometry/processing/simbad_matching.py,SimbadMatching._identify_stars_with_simbad.height,Fallback image size used only when the caller gives none
-astrometricslib/pipelines/astrometry/processing/simbad_matching.py,SimbadMatching._identify_stars_with_simbad.width,Fallback image size used only when the caller gives none
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_LIMIT,"Most missed catalog stars sent to the viewer; display limit, changes no name"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_MARGIN_MAG,"Which missed catalog stars the viewer shows; display choice, changes no name or measurement"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,IDENTIFICATION_FILE_VERSION,Version number of a saved file layout; plumbing
@@ -460,7 +457,7 @@ astrometricslib/pipelines/stacking/post_processing/normalization_scale.py,EXPOSU
 astrometricslib/pipelines/stacking/post_processing/odd_even_apertures.py,APERTURE_RECORD_VERSION,software plumbing
 astrometricslib/pipelines/stacking/post_processing/preview_cosmic_clarity.py,COSMIC_CLARITY_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_UNIT_LIMIT,"GraXpert's own rescale threshold (it leaves an image alone when its brightest pixel is 1.0 or less); not a choice. Measured 2026-11-28."
+astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_UNIT_LIMIT,GraXpert's own rescale threshold (it leaves an image alone when its brightest pixel is 1.0 or less); not a choice. Measured 2026-11-28.
 astrometricslib/pipelines/stacking/post_processing/quarter_turn.py,_TURNS_DEGREES,The four quarter turns of an image; geometry
 astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,IDENTITY_TOLERANCE_PX,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,MAXIMUM_SLOPE_PAIRS,"Sampling, numerics, plumbing or math constant."
@@ -738,6 +735,9 @@ wayfindinglib/tasks/control_tasks/alignment_history.py,query_alignment_nights.of
 wayfindinglib/tasks/control_tasks/centering.py,IMAGE_WAIT_SECONDS,Wait timeout; plumbing
 wayfindinglib/tasks/control_tasks/centering.py,SETTLE_SECONDS,Decided not tuning in the #175 review (WAY-D139): operational wait after a slew
 wayfindinglib/tasks/control_tasks/centering_exposure.py,ARCSEC_PER_RADIAN,unit or physical constant
+wayfindinglib/tasks/control_tasks/centering_exposure.py,GAIA_COLLECTING_AREA_M2,Published constant: the light-collecting area of Gaia's telescope (WAY-77)
+wayfindinglib/tasks/control_tasks/centering_exposure.py,GAIA_G_ZERO_POINT_ELECTRONS_MAG,Published constant: Gaia's own G zero point (Riello et al. 2021; WAY-77)
+wayfindinglib/tasks/control_tasks/centering_exposure.py,ZERO_POINT_CEILING_MARGIN_MAG,Plausibility margin of a physical upper limit; a check on a stored value and not a tuned measurement (WAY-77)
 wayfindinglib/tasks/control_tasks/control_records.py,MAXIMUM_BACKLASH_STEPS,Input sanity limit
 wayfindinglib/tasks/control_tasks/control_records.py,MAXIMUM_GUIDE_RATE_ARCSEC_PER_SEC,Input sanity limit
 wayfindinglib/tasks/control_tasks/control_records.py,MAXIMUM_PLATE_SCALE_ARCSEC_PER_PIXEL,Input sanity limit
@@ -754,6 +754,9 @@ wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARG
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,_POLL_SECONDS,Poll interval
 wayfindinglib/tasks/control_tasks/guiding_log_ingestion.py,_REFIT_SAMPLE_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/control_tasks/guiding_log_ingestion.py,refit_and_persist_guiding_spectrum.limit,Row or item cap that callers pass; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_DONE_LOOKS,Looks in a row that end a wait; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_POLL_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_WAIT_TIMEOUT_SECONDS,Timeout of a wait for the mount; the wait ends with a status
 wayfindinglib/tasks/control_tasks/imaging_capture.py,READOUT_SECONDS,Decided not tuning in the #175 review (WAY-D139): operational wait for the readout
 wayfindinglib/tasks/control_tasks/imaging_capture.py,capture_frames.count,Frame count; 1 means one frame
 wayfindinglib/tasks/control_tasks/imaging_capture.py,capture_frames.delay_s,Delay between frames; 0 means none

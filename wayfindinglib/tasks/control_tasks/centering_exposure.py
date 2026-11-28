@@ -192,23 +192,10 @@ GAIA_COLLECTING_AREA_M2 = 0.7278
 `GAIA_G_ZERO_POINT_ELECTRONS_MAG` holds."""
 
 ZERO_POINT_CEILING_MARGIN_MAG = 0.5
-"""How far above its physical ceiling a stored zero point may sit before it is
-treated as wrong. Half a magnitude covers a gain, an aperture and a catalog
-band that differ a little from the ones assumed. Judgment, register entry
-WAY-77."""
-
-STORED_ZERO_POINT_CORRECTION_MAG = -5.79
-"""What is added to a stored zero point that lies above its physical ceiling.
-Measured on four real M 31 frames of the ASI533MM Pro on the 75 mm f/5.4
-telescope (20, 30, 60 and 120 s): the stored zero point was 25.24 to 25.27
-(the same for every exposure, so the photometry run did divide by the
-exposure) and the photometry code's own per-frame worker, run on the same
-frames, gave 19.46, so the stored value is 5.79 magnitudes too bright. The
-cause is not found. The photometry pipeline is not changed here (stored values
-change only by agreement), so this module corrects the value where it uses
-it. The correction applies only to a value above the ceiling, so it drops out
-by itself when photometry stores a correct value. Measured, register entry
-WAY-77."""
+"""How far above its physical ceiling a stored zero point may sit before the
+calculator refuses it. Half a magnitude covers a gain, an aperture and a
+catalog band that differ a little from the ones assumed. Judgment, register
+entry WAY-77."""
 
 
 @dataclass(frozen=True)
@@ -473,35 +460,35 @@ def zero_point_ceiling(aperture_mm: float, gain_e_per_adu: float) -> float:
     )
 
 
-def zero_point_for_use(
+def zero_point_above_ceiling(
     stored_mag: float, aperture_mm: float | None, gain_e_per_adu: float
-) -> tuple[float, bool]:
-    """Give the zero point the exposure model should use.
+) -> float | None:
+    """Say whether a stored zero point is higher than any telescope could give.
 
-    The stored value is used as it is, unless it lies more than
-    `ZERO_POINT_CEILING_MARGIN_MAG` above `zero_point_ceiling`, which no real
-    telescope can reach. Then `STORED_ZERO_POINT_CORRECTION_MAG` is added.
+    The stored value is used as it is. This only checks it: a value more than
+    `ZERO_POINT_CEILING_MARGIN_MAG` above `zero_point_ceiling` cannot be a
+    true zero point, so the stored frames were measured wrongly (for example
+    with the apertures on the wrong stars).
 
     Parameters
     ----------
     stored_mag : `float`
         The median stored Gaia G zero point.
     aperture_mm : `float` or `None`
-        The objective's diameter. Without it the stored value is used.
+        The objective's diameter. Without it there is no ceiling to check.
     gain_e_per_adu : `float`
         Electrons per ADU.
 
     Returns
     -------
-    zero_point_mag, corrected : `tuple`
-        The value to use, and whether the correction was applied.
+    ceiling_mag : `float` or `None`
+        The ceiling when the stored value lies above it plus the margin,
+        otherwise `None`.
     """
     if aperture_mm is None or aperture_mm <= 0.0 or gain_e_per_adu <= 0.0:
-        return stored_mag, False
+        return None
     ceiling = zero_point_ceiling(aperture_mm, gain_e_per_adu)
-    if stored_mag > ceiling + ZERO_POINT_CEILING_MARGIN_MAG:
-        return stored_mag + STORED_ZERO_POINT_CORRECTION_MAG, True
-    return stored_mag, False
+    return ceiling if stored_mag > ceiling + ZERO_POINT_CEILING_MARGIN_MAG else None
 
 
 def _active_equipment(context: ControlContext) -> _Equipment:
@@ -679,9 +666,15 @@ def _sensor_numbers(
     if prediction.sky_rate_e_per_s_per_px is None:
         raise _MissingInputError(f"no sky rate prediction ({prediction.message.strip()})")
     gain = float(entry.gain_e_per_adu.value)
-    zero_point_mag, zero_point_corrected = zero_point_for_use(zero_point[0], equipment.aperture_mm, gain)
+    ceiling = zero_point_above_ceiling(zero_point[0], equipment.aperture_mm, gain)
+    if ceiling is not None:
+        raise _MissingInputError(
+            f"the stored Gaia G zero point, {zero_point[0]:.2f}, lies above the {ceiling:.2f} that this "
+            "telescope and camera could physically give, so the frames behind it were measured wrongly "
+            "(run photometry again on a target imaged with them)"
+        )
     sensor = SensorAndSky(
-        zero_point_mag=zero_point_mag,
+        zero_point_mag=zero_point[0],
         gain_e_per_adu=gain,
         read_noise_e=float(entry.read_noise_e.value),
         sky_rate_e_per_s_per_px=prediction.sky_rate_e_per_s_per_px,
@@ -694,7 +687,6 @@ def _sensor_numbers(
         "pixel_scale_arcsec": pixel_scale,
         "field_radius_deg": field_radius,
         "zero_point_frame_count": zero_point[1],
-        "zero_point_corrected": zero_point_corrected,
         "star_width_arcsec": width[0],
         "setting_key": baseline_key(setting),
     }
@@ -933,7 +925,6 @@ def choose_centering_exposure(
         catalog_is_lower_bound=lower_bound,
         catalog_limit_magnitude=catalog_limit,
         zero_point_mag=sensor.zero_point_mag,
-        zero_point_corrected=facts["zero_point_corrected"],
         zero_point_frame_count=facts["zero_point_frame_count"],
         star_width_arcsec=facts["star_width_arcsec"],
         sky_rate_e_per_s_per_px=sensor.sky_rate_e_per_s_per_px,

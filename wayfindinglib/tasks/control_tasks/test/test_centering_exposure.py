@@ -24,7 +24,6 @@ from wayfindinglib.models.session.sky_rate_prediction import SkyRatePrediction
 from wayfindinglib.tasks.control_tasks import centering_exposure
 from wayfindinglib.tasks.control_tasks.centering_exposure import (
     EXPOSURE_LADDER_SECONDS,
-    STORED_ZERO_POINT_CORRECTION_MAG,
     SensorAndSky,
     choose_centering_exposure,
     choose_exposure,
@@ -32,8 +31,8 @@ from wayfindinglib.tasks.control_tasks.centering_exposure import (
     point_source_signal_to_noise,
     predict_star_counts,
     star_electrons,
+    zero_point_above_ceiling,
     zero_point_ceiling,
-    zero_point_for_use,
 )
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 
@@ -462,38 +461,35 @@ def test_the_ceiling_rises_with_the_area_and_falls_with_the_gain() -> None:
     assert zero_point_ceiling(75.0, 2.0) == pytest.approx(zero_point_ceiling(75.0, 1.0) - 2.5 * math.log10(2))
 
 
-def test_a_possible_zero_point_is_used_as_stored() -> None:
+def test_a_possible_zero_point_passes_the_guard() -> None:
     """The measured 19.46 of the 75 mm telescope is below its ceiling."""
-    assert zero_point_for_use(19.46, 75.0, 0.783) == (19.46, False)
+    assert zero_point_above_ceiling(19.46, 75.0, 0.783) is None
 
 
-def test_a_zero_point_above_the_ceiling_is_corrected() -> None:
-    """The stored 25.25 of that telescope is not real, so it is corrected."""
-    value, corrected = zero_point_for_use(25.25, 75.0, 0.783)
-    assert corrected is True
-    assert value == pytest.approx(25.25 + STORED_ZERO_POINT_CORRECTION_MAG)
-    assert value == pytest.approx(19.46, abs=0.01)
+def test_a_zero_point_above_the_ceiling_fails_the_guard() -> None:
+    """A stored 25.25 for the same telescope cannot be real."""
+    assert zero_point_above_ceiling(25.25, 75.0, 0.783) == pytest.approx(20.411, abs=1e-3)
 
 
-def test_the_correction_waits_for_the_margin() -> None:
-    """A value a little above the ceiling is left alone."""
+def test_the_guard_waits_for_the_margin() -> None:
+    """A value a little above the ceiling passes."""
     ceiling = zero_point_ceiling(75.0, 0.783)
-    assert zero_point_for_use(ceiling + 0.3, 75.0, 0.783)[1] is False
-    assert zero_point_for_use(ceiling + 0.7, 75.0, 0.783)[1] is True
+    assert zero_point_above_ceiling(ceiling + 0.3, 75.0, 0.783) is None
+    assert zero_point_above_ceiling(ceiling + 0.7, 75.0, 0.783) is not None
 
 
-def test_without_an_aperture_the_stored_value_is_used() -> None:
-    """No aperture means no ceiling, so no correction."""
-    assert zero_point_for_use(25.25, None, 0.783) == (25.25, False)
+def test_without_an_aperture_there_is_no_guard() -> None:
+    """No aperture means no ceiling, so the value passes."""
+    assert zero_point_above_ceiling(25.25, None, 0.783) is None
 
 
-def test_a_stored_zero_point_above_the_ceiling_is_reported_corrected(stand_ins: dict[str, Any]) -> None:
-    """The choice uses the corrected zero point and says so."""
+def test_a_stored_zero_point_above_the_ceiling_gives_the_fallback(stand_ins: dict[str, Any]) -> None:
+    """The result is the fixed exposure, and the reason says why."""
     result = _choose(_context(_Quality([25.0] * 10, [3.6] * 10)), [16.5] * 900)
-    assert result.source == "computed"
-    assert result.zero_point_corrected is True
-    assert result.zero_point_mag == pytest.approx(25.0 + STORED_ZERO_POINT_CORRECTION_MAG)
-    assert _choose(_context(GOOD), [16.5] * 900).zero_point_corrected is False
+    assert result.source == "fallback"
+    assert result.exposure_s == pytest.approx(5.0)
+    assert "physically give" in result.reason
+    assert _choose(_context(GOOD), [16.5] * 900).source == "computed"
 
 
 def test_the_default_target_is_the_measured_one() -> None:

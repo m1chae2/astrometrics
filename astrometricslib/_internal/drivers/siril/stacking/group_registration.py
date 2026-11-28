@@ -225,7 +225,14 @@ def restore_row_order(
     """
     lined_up = _determinant(header)
     solved = _determinant(reference_header)
-    if lined_up is None or solved is None or lined_up * solved > 0:
+    if lined_up is None or solved is None:
+        # Not silent: an unreadable sky map here once hid a mirrored stack.
+        logger.warning(
+            "The row order of a lined-up group stack could not be checked: %s has no readable sky map",
+            "the lined-up stack" if lined_up is None else "the solved stack",
+        )
+        return image, header
+    if lined_up * solved > 0:
         return image, header
     fixed = header.copy()
     rows = image.shape[-2]

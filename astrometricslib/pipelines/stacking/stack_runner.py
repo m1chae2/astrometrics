@@ -1651,6 +1651,9 @@ def _describe_groups(
                 ]
                 if moved
                 else None,
+                alignment_zero_order_reason=None
+                if alignment is None or alignment.method != "zero_order"
+                else alignment.siril_reason,
                 left_out_reason=result.left_out_reason,
                 gain_measurement=result.gain_measurement,
                 gain_applied=result.gain_applied,

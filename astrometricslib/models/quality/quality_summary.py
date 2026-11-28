@@ -95,6 +95,11 @@ class ExposureGroupSummary(BaseModel):
     gain_not_judged_reason: str | None = Field(default=None, alias="gainNotJudgedReason")
     # Why the group is not in the combined image, or `None` if it is.
     left_out_reason: str | None = Field(default=None, alias="leftOutReason")
+    # Set when Siril could not line the group up and its zero-order star was
+    # used instead (a spectral group with too few stars to solve): Siril's own
+    # reason. `None` when Siril lined the group up, or the group was not
+    # lined up by the zero order.
+    alignment_zero_order_reason: str | None = Field(default=None, alias="alignmentZeroOrderReason")
     # How close the brightest star is to the camera's ceiling at this exposure
     # (see `pipelines/stacking/post_processing/exposure_group_report.py`,
     # `GroupPeak`). The values come from up to 3 raw frames spread through the

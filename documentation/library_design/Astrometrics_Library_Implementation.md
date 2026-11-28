@@ -366,7 +366,7 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | --- | --- | --- | --- |
 | Detection threshold; sharpness; roundness | 5σ; 0.2 to 1.0; ±0.6 | Design estimate ([table](validation/astrometry.md#design-estimates)) | §4.2 (step 1) |
 | Fewest stars for a solve | 4 | Design estimate ([table](validation/astrometry.md#design-estimates)) | §4.4.1 |
-| Siril retry factors; run limit | 0.8, 1.25, 0.64, 1.5625; 60 s | Partly measured ([AST-23](validation/astrometry.md#ast-23)) | §4.2 (step 2) |
+| Siril retry factors; run limit (also the time a whole solve gets by default) | 0.8, 1.25, 0.64, 1.5625; 60 s | Partly measured ([AST-23](validation/astrometry.md#ast-23)) | §4.2 (step 2) |
 | Bright wide source: second kernel; faintest peak | 2× the kernel; 0.3 of the brightest pixel | Partly measured ([AST-25](validation/astrometry.md#ast-25)) | §4.2 (step 1) |
 | Pixel-scale window | ±5% | Design estimate ([table](validation/astrometry.md#design-estimates)) | §4.4.1 |
 | Stars sent online | 100 | Design estimate ([table](validation/astrometry.md#design-estimates)) | §4.2 (step 2) |

@@ -82,6 +82,7 @@ def _context(tolerance_arcsec: float = 30.0, from_equipment: bool = False) -> Si
         motion_stop=threading.Event(),
         records=_RecordingLogs(),
         observer_latitude_deg=lambda: 45.0,
+        observer_longitude_deg=lambda: -111.0,
     )
 
 

@@ -187,7 +187,7 @@ def _determinant(header: fits.Header) -> float | None:
         header has no usable sky map.
     """
     try:
-        matrix = WCS(header).pixel_scale_matrix
+        matrix = WCS(header, naxis=2).pixel_scale_matrix
     except ValueError, KeyError:
         return None
     determinant = float(np.linalg.det(matrix))

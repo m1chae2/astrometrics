@@ -226,6 +226,7 @@ def summarize_stack(target: Target, kind: StackKind) -> StackSummary:
                 "gain_applied": group.gain_applied,
                 "gain_nonlinear": group.gain_nonlinear,
                 "gain_not_judged_reason": group.gain_not_judged_reason,
+                "alignment_zero_order_reason": group.alignment_zero_order_reason,
                 "left_out_reason": group.left_out_reason,
             }
             for group in metrics.exposure_groups

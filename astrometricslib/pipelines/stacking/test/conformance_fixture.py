@@ -194,6 +194,7 @@ def fixture_summary() -> StackQualitySummary:
             darkApplied=True,
             stackPath="/stacks/lights/M 99/groups/M99_Stacked_exp120s.fits",
             alignmentShiftPixels=[3.0, 4.0],
+            alignmentZeroOrderReason="Siril found 2 star(s) in the stack and could not match them",
             gainMidRange=2.0,
             gainBrightEndRatio=2.02,
             gainDisagreement=0.01,

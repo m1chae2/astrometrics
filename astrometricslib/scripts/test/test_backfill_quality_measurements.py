@@ -621,7 +621,7 @@ def test_what_the_json_never_held_is_counted_not_written(tmp_path: Path) -> None
     # The stack's star-direction coherence
     # (`stacking.star_elongation_coherence`) is measured on the stack image,
     # which a summary never held either.
-    assert report.skipped["stacking", backfill.SkipReason.NOT_HELD] == 82 + 5 + 8 + 1 + 9 + 1 + 1
+    assert report.skipped["stacking", backfill.SkipReason.NOT_HELD] == 82 + 5 + 8 + 1 + 9 + 1 + 1 + 1
     assert report.skipped["astrometry", backfill.SkipReason.NOT_HELD] == 6 + 1 + 1
     # The photometry count's last term is the "needs astrometry" notice
     # (`photometry.notice_needs_astrometry`), stored only when the stage is

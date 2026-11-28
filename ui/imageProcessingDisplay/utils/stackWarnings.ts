@@ -40,6 +40,7 @@ const STACK_WARNING_TITLES: Record<string, string> = {
     'stacking.notice_stack_cropped': 'Stack cropped at the edges',
     'stacking.notice_exposure_group_left_out': 'Exposure group left out',
     'stacking.notice_exposure_group_not_judged': 'Exposure group not judged',
+    'stacking.notice_exposure_group_zero_order': 'Exposure group lined up by its zero-order star',
     'stacking.notice_flat_calibration_note': 'Flat frame problem',
 };
 

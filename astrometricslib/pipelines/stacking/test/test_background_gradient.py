@@ -19,7 +19,7 @@ from astropy.io import fits
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.stack_preview_path import (
-    background_model_path_for,
+    background_sky_map_path_for,
     preview_path_for,
 )
 from astrometricslib.pipelines.stacking.post_processing import (
@@ -251,7 +251,7 @@ def test_the_binned_map_is_saved_with_its_crop_cards_and_the_sky_level(tmp_path:
     outcome = BackgroundGradientOutcome(
         outcome.gradient, outcome.reason, outcome.binned_sky, {"CROPX0": 10, "CROPY0": 8}
     )
-    side_path = tmp_path / "stack_background_model.fits"
+    side_path = tmp_path / "stack_background_sky_map.fits"
 
     assert write_binned_sky(outcome, str(side_path))
     with fits.open(side_path, memmap=False) as hdul:
@@ -301,10 +301,10 @@ def test_nothing_is_saved_for_a_stack_that_was_not_measured(tmp_path: Path) -> N
 def test_the_side_file_is_named_after_the_stack_and_moves_with_it() -> None:
     """The side file is named after the stack and is a stack companion."""
     assert (
-        background_model_path_for("/lib/M 52/M_52_L_Stacked.fits")
-        == "/lib/M 52/M_52_L_Stacked_background_model.fits"
+        background_sky_map_path_for("/lib/M 52/M_52_L_Stacked.fits")
+        == "/lib/M 52/M_52_L_Stacked_background_sky_map.fits"
     )
-    assert "_background_model.fits" in STACK_COMPANION_SUFFIXES
+    assert "_background_sky_map.fits" in STACK_COMPANION_SUFFIXES
 
 
 def _context() -> PipelineRunContext:
@@ -550,7 +550,7 @@ def test_the_plane_path_measures_the_stacks_own_sky_in_its_units(
     assert outcomes[0].gradient.level == pytest.approx(0.05, rel=0.02)
     assert outcomes[0].gradient.tilt_fraction == pytest.approx(0.01, rel=0.1)
     assert outcomes[0].gradient.tilt_position_angle_deg == pytest.approx(270.0, abs=2.0)
-    with fits.open(background_model_path_for(str(stack)), memmap=False) as hdul:
+    with fits.open(background_sky_map_path_for(str(stack)), memmap=False) as hdul:
         assert hdul[0].data.shape == (BACKGROUND_BIN_COUNT, BACKGROUND_BIN_COUNT)
         assert hdul[0].header["BGLEVEL"] == pytest.approx(0.05, rel=0.02)
 
@@ -598,14 +598,14 @@ def test_without_graxpert_the_sky_is_still_measured(stack: Path, monkeypatch: py
     assert write_stack_preview(str(stack), background_outcomes=outcomes) is not None
 
     assert outcomes[0].gradient is not None
-    assert Path(background_model_path_for(str(stack))).exists()
+    assert Path(background_sky_map_path_for(str(stack))).exists()
 
 
 def test_an_old_side_file_is_removed_when_the_new_sky_is_not_measured(
     stack: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A stack with no sky bins never leaves an older stack's map."""
-    side_path = Path(background_model_path_for(str(stack)))
+    side_path = Path(background_sky_map_path_for(str(stack)))
     side_path.write_bytes(b"old map")
     fits.writeto(stack, np.zeros((ROWS, COLUMNS), dtype=np.float32), overwrite=True)
     _configure(monkeypatch, None)
@@ -649,4 +649,4 @@ def test_without_a_request_the_sky_is_not_measured(stack: Path, monkeypatch: pyt
 
     assert write_stack_preview(str(stack)) is not None
 
-    assert not Path(background_model_path_for(str(stack))).exists()
+    assert not Path(background_sky_map_path_for(str(stack))).exists()

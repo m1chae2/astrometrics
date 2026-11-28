@@ -95,6 +95,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
     STACKING_NOTICE_EXPOSURE_GROUP_LEFT_OUT,
     STACKING_NOTICE_EXPOSURE_GROUP_NOT_JUDGED,
+    STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER,
     STACKING_NOTICE_FLAT_CALIBRATION_NOTE,
     STACKING_NOTICE_FRAMES_MOVED_TO_EXCLUDED,
     STACKING_NOTICE_SINGLE_FRAME_STACK,
@@ -111,6 +112,7 @@ from astrometricslib.pipelines.stacking.metrics import (
 from astrometricslib.pipelines.stacking.notice_reasons import (
     exposure_group_left_out_reason,
     exposure_group_not_judged_reason,
+    exposure_group_zero_order_reason,
     flat_calibration_issue_reason,
     frames_moved_to_excluded_reason,
     single_frame_stack_reason,
@@ -580,6 +582,18 @@ def stacking_notice_measurements(
                     exposure_group_subject(context, stack_file_name, group, index),
                     exposure_group_not_judged_reason(group.exposure_s, group.gain_not_judged_reason),
                     action_taken="exposure group kept without a brightness check",
+                )
+            )
+    for index, group in enumerate(summary.stacking_metrics.exposure_groups):
+        if group.alignment_zero_order_reason and not group.left_out_reason:
+            rows.append(
+                notice_measurement(
+                    _SPEC_BY_NAME[STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER],
+                    float(group.frames_submitted),
+                    context,
+                    exposure_group_subject(context, stack_file_name, group, index),
+                    exposure_group_zero_order_reason(group.exposure_s, group.alignment_zero_order_reason),
+                    action_taken="exposure group lined up by its zero-order star",
                 )
             )
     flat_issues = uncovered_flat_calibration_issues(summary.stacking_metrics.flat_calibration_issues)

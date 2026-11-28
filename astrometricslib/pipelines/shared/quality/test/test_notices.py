@@ -27,6 +27,7 @@ from astrometricslib.pipelines.shared.quality.notices import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.notice_reasons import (
     exposure_group_left_out_reason,
+    exposure_group_zero_order_reason,
     frames_moved_to_excluded_reason,
     single_frame_stack_reason,
 )
@@ -175,12 +176,20 @@ def test_stacking_notice_rows_follow_the_summary() -> None:
             gainNonlinear=True,
             leftOutReason="gain ratios disagree",
         ),
+        ExposureGroupSummary(
+            exposureS=0.1,
+            framesSubmitted=20,
+            framesStacked=20,
+            darkApplied=True,
+            alignmentZeroOrderReason="Siril found 2 star(s) in the stack and could not match them",
+        ),
     ]
     record_camera_profile(summary, "Acme Imager 9000")
     rows = stacking_notice_measurements(summary, _context("stacking"), "M31_Stacked.fits")
     assert sorted(row.metric for row in rows) == [
         "stacking.notice_camera_without_profile",
         "stacking.notice_exposure_group_left_out",
+        "stacking.notice_exposure_group_zero_order",
         "stacking.notice_flat_calibration_note",
         "stacking.notice_frames_moved_to_excluded",
         "stacking.notice_single_frame_stack",
@@ -190,6 +199,7 @@ def test_stacking_notice_rows_follow_the_summary() -> None:
         frames_moved_to_excluded_reason(2),
         single_frame_stack_reason(),
         exposure_group_left_out_reason(30.0, "was left out because it has no dark frames"),
+        exposure_group_zero_order_reason(0.1, "Siril found 2 star(s) in the stack and could not match them"),
         "flat calibration: flats are bright: 95% of full scale; "
         "flat calibration: not smoothed: blurring a colour sensor's flat would mix its colours",
         "camera 'Acme Imager 9000' has no camera profile; generic assumptions about the sensor were used",

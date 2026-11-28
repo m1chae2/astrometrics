@@ -145,7 +145,7 @@ from astrometricslib.foundation.paths import siril_work_directory
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.pipelines.shared.registration_record import read_registration_record
 from astrometricslib.pipelines.shared.stack_preview_path import (
-    background_model_path_for,
+    background_sky_map_path_for,
     is_preview_path,
     is_processed_fits_path,
     preview_path_for,
@@ -746,8 +746,8 @@ def write_stack_preview(
     background_outcomes : `list` [`BackgroundGradientOutcome`], optional
         If given, the stack's own sky bins are measured and the result is
         added to it (see `background_gradient`), and the 64 by 64 map is saved
-        beside the picture (`background_model_path_for`). Left out, the sky is
-        not measured. A preview that was not made adds nothing.
+        beside the picture (`background_sky_map_path_for`). Left out, the sky
+        is not measured. A preview that was not made adds nothing.
     object_category : `str` or `None`, optional
         The target's kind (`Target.object_category`), for the masked stretch
         (see `masked_stretch`). Left out, the stack is of an unknown kind and
@@ -770,12 +770,12 @@ def write_stack_preview(
     """
     preview_path = preview_path_for(stacked_path)
     processed_path = processed_fits_path_for(stacked_path)
-    background_model_path = background_model_path_for(stacked_path)
+    background_sky_map_path = background_sky_map_path_for(stacked_path)
     for old_picture in (
         preview_path,
         processed_path,
         preview_settings_path_for(stacked_path),
-        background_model_path,
+        background_sky_map_path,
     ):
         if os.path.exists(old_picture):
             os.remove(old_picture)
@@ -834,7 +834,7 @@ def write_stack_preview(
             _copy_observation_header(scratch_stack, processed_path)
         write_preview_settings(stacked_path, settings or PreviewSettings(), settings_used, steps_taken)
         for background_outcome in background_outcomes or []:
-            write_binned_sky(background_outcome, background_model_path)
+            write_binned_sky(background_outcome, background_sky_map_path)
     except RunAbandonedError:
         # The job was cancelled. A picture only partly made is not left
         # beside the stack; the caller of a remake puts the old one back.
@@ -842,7 +842,7 @@ def write_stack_preview(
             preview_path,
             processed_path,
             preview_settings_path_for(stacked_path),
-            background_model_path,
+            background_sky_map_path,
         ):
             if os.path.exists(partial_picture):
                 os.remove(partial_picture)

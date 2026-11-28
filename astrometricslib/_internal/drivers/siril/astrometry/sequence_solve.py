@@ -217,9 +217,12 @@ def solve_frames(
         logger.warning("Siril's Gaia astrometry catalog is not installed; no local plate solve.")
         return {path: FrameSolve(None, "Siril's Gaia catalog is not installed") for path in paths}
 
-    first_solved = solve_image(paths[0], siril_executable, hints, catalog_path, timeout_seconds)
+    first_outcome = solve_image(paths[0], siril_executable, hints, catalog_path, timeout_seconds)
+    first_solved = first_outcome.header
     if first_solved is None:
         reason = "Siril could not solve the reference frame, so no frame has a position"
+        if first_outcome.failure_reason:
+            reason = f"{reason}: {first_outcome.failure_reason}"
         return {path: FrameSolve(None, reason) for path in paths}
     solves = {paths[0]: FrameSolve(first_solved)}
     # Siril writes the focal length its solution fits into the header. It is

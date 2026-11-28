@@ -18,7 +18,10 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import PlateSolveHeader
 from astrometricslib._internal.drivers.siril.astrometry import sequence_solve
-from astrometricslib._internal.drivers.siril.astrometry.plate_solve import seqplatesolve_command
+from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
+    PlateSolveOutcome,
+    seqplatesolve_command,
+)
 from astrometricslib._internal.drivers.siril.astrometry.sequence_solve import solve_frames
 from astrometricslib._internal.drivers.siril.core import script_run
 
@@ -147,9 +150,11 @@ def first_frame_solves(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """
     calls: list[dict[str, Any]] = []
 
-    def fake_solve_image(image_path: str, siril_executable: str, hints: dict, *args: Any) -> PlateSolveHeader:
+    def fake_solve_image(
+        image_path: str, siril_executable: str, hints: dict, *args: Any
+    ) -> PlateSolveOutcome:
         calls.append({"path": image_path, "executable": siril_executable, "hints": hints})
-        return PlateSolveHeader.from_header(solved_header())
+        return PlateSolveOutcome(header=PlateSolveHeader.from_header(solved_header()), failure_reason=None)
 
     monkeypatch.setattr(sequence_solve, "solve_image", fake_solve_image)
     return calls
@@ -235,7 +240,13 @@ def test_when_the_first_frame_cannot_be_solved_no_frame_is(
 ) -> None:
     """Verify every frame is mapped through the first, so none is solved."""
     paths = [write_frame(tmp_path / f"f{index}.fits") for index in range(3)]
-    monkeypatch.setattr(sequence_solve, "solve_image", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        sequence_solve,
+        "solve_image",
+        lambda *args, **kwargs: PlateSolveOutcome(
+            header=None, failure_reason="Plate solving failed: no match"
+        ),
+    )
     fake = FakeSiril()
     fake.install(monkeypatch)
 

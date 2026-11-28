@@ -322,7 +322,7 @@ class FaithfulSiril(FakeSiril):
     sky map had the other sign than the solved one).
     """
 
-    def __init__(self, image: np.ndarray, reverses_rows: bool = True) -> None:
+    def __init__(self, image: np.ndarray, reverses_rows: bool = True, with_distortion: bool = False) -> None:
         """Keep the picture every stack holds.
 
         Parameters
@@ -333,10 +333,14 @@ class FaithfulSiril(FakeSiril):
         reverses_rows : `bool`, optional
             Whether the run reverses the rows as Siril 1.4.5 does. Default
             `True`.
+        with_distortion : `bool`, optional
+            Whether the solved header carries distortion terms (``-SIP``), as
+            Siril's solution of a stack does. Default `False`.
         """
         super().__init__(SEQUENCE_LOG, [2, 3])
         self.image = image
         self.reverses_rows = reverses_rows
+        self.with_distortion = with_distortion
 
     def __call__(self, directory: str, commands: list[str], siril_executable: str, **options: Any) -> bool:
         """Write the solved and the lined-up files the way Siril does.
@@ -346,8 +350,15 @@ class FaithfulSiril(FakeSiril):
         succeeded : `bool`
             Always `True`.
         """
-        rows, columns = self.image.shape
+        rows, columns = self.image.shape[-2:]
         solved = sky_header(rows, columns)
+        if self.with_distortion:
+            solved["CTYPE1"] = "RA---TAN-SIP"
+            solved["CTYPE2"] = "DEC--TAN-SIP"
+            for key in ("A_ORDER", "B_ORDER"):
+                solved[key] = 2
+            solved["A_2_0"] = 1e-9
+            solved["B_0_2"] = 1e-9
         fixed = solved.copy()
         if self.reverses_rows:
             fixed["CRPIX2"] = rows + 1.0 - float(fixed["CRPIX2"])
@@ -355,7 +366,7 @@ class FaithfulSiril(FakeSiril):
             fixed["PC2_2"] = -float(fixed["PC2_2"])
         for number in self.solved_numbers:
             fits.PrimaryHDU(self.image, solved).writeto(Path(directory) / f"s_{number:05d}.fits")
-            lined_up = self.image[::-1] if self.reverses_rows else self.image
+            lined_up = self.image[..., ::-1, :] if self.reverses_rows else self.image
             lined_up_path = Path(directory) / f"r_s_{number:05d}.fits"
             fits.PrimaryHDU(np.ascontiguousarray(lined_up), fixed).writeto(lined_up_path)
         script_run._last_siril_output.set(self.log)
@@ -371,12 +382,13 @@ def sky_determinant(header: fits.Header) -> float:
     determinant : `float`
         Positive for the sky as the app's frames show it.
     """
-    return float(np.linalg.det(WCS(header).pixel_scale_matrix))
+    return float(np.linalg.det(WCS(header, naxis=2).pixel_scale_matrix))
 
 
+@pytest.mark.parametrize("colour", [False, True], ids=["mono", "colour"])
 @pytest.mark.parametrize("reverses_rows", [True, False])
 def test_a_lined_up_stack_keeps_the_handedness_of_the_stack(
-    stacks: list[str], monkeypatch: pytest.MonkeyPatch, reverses_rows: bool
+    stacks: list[str], monkeypatch: pytest.MonkeyPatch, reverses_rows: bool, colour: bool
 ) -> None:
     """Verify the lined-up stack is not a mirror image of the group stack.
 
@@ -386,7 +398,11 @@ def test_a_lined_up_stack_keeps_the_handedness_of_the_stack(
     place on the sky. A Siril that does not reverse the rows is left alone.
     """
     image = np.arange(8 * 8, dtype=np.float32).reshape(8, 8)
-    FaithfulSiril(image, reverses_rows).install(monkeypatch)
+    if colour:
+        # A colour stack has a third axis, and its solved sky map has
+        # distortion terms that astropy reads only for two axes.
+        image = np.stack([image, image + 100, image + 200])
+    FaithfulSiril(image, reverses_rows, with_distortion=colour).install(monkeypatch)
 
     groups = register_group_stacks(stacks, 2, "siril", catalog_path="/data/catalog.dat")
 
@@ -398,7 +414,7 @@ def test_a_lined_up_stack_keeps_the_handedness_of_the_stack(
     assert sky_determinant(group.solved_header) > 0
     assert sky_determinant(group.aligned_header) > 0
     # The brightest pixel lies at the same sky position in both.
-    row, column = np.unravel_index(int(np.argmax(group.aligned_image)), group.aligned_image.shape)
-    solved_sky = WCS(group.solved_header).all_pix2world([column], [row], 0)
-    aligned_sky = WCS(group.aligned_header).all_pix2world([column], [row], 0)
+    row, column = np.unravel_index(int(np.argmax(group.aligned_image[-1])), group.aligned_image.shape[-2:])
+    solved_sky = WCS(group.solved_header, naxis=2).all_pix2world([column], [row], 0)
+    aligned_sky = WCS(group.aligned_header, naxis=2).all_pix2world([column], [row], 0)
     assert np.allclose(solved_sky, aligned_sky)

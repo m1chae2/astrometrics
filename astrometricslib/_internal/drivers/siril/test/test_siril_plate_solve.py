@@ -10,6 +10,7 @@ user's own Siril settings are never read or changed.
 
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -21,6 +22,7 @@ from astrometricslib._internal.drivers.siril.astrometry import plate_solve
 from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
     FOCAL_LENGTH_RETRY_FACTORS,
     SolveInputs,
+    missing_inputs,
     parse_fit,
     platesolve_command,
     read_inputs,
@@ -28,6 +30,7 @@ from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
 )
 from astrometricslib._internal.drivers.siril.core import script_run
 from astrometricslib._internal.drivers.siril.core.program import find_local_gaia_catalog
+from astrometricslib._internal.drivers.siril.core.script_run import SirilScriptTimeout
 
 SIRIL_OUTPUT = (
     "log: Using 454 detected stars from image.\n"
@@ -79,7 +82,7 @@ class FakeSiril:
         folder's contents when it started.
     """
 
-    def __init__(self, outcomes: list[bool]) -> None:
+    def __init__(self, outcomes: list[bool], error: BaseException | None = None) -> None:
         """Say which runs solve.
 
         Parameters
@@ -87,8 +90,13 @@ class FakeSiril:
         outcomes : `list` [`bool`]
             One entry per run, in order: `True` to solve, `False` to fail.
             The last entry repeats.
+        error : `BaseException`, optional
+            Raised by every run instead of solving, to act like a Siril that
+            cannot be started (`OSError`) or runs out of time
+            (`SirilScriptTimeout`).
         """
         self.outcomes = outcomes
+        self.error = error
         self.calls: list[dict[str, Any]] = []
 
     def __call__(self, directory: str, commands: list[str], siril_executable: str, **options: Any) -> bool:
@@ -106,6 +114,8 @@ class FakeSiril:
             "executable": siril_executable,
             "files": sorted(path.name for path in Path(directory).iterdir()),
         })
+        if self.error is not None:
+            raise self.error
         if solves:
             header = fits.Header()
             for key, value in {
@@ -191,6 +201,19 @@ def test_inputs_are_none_without_a_position_or_a_pixel_size(missing: str) -> Non
     cards = {"RA": 10.0, "DEC": 20.0, "FOCALLEN": 300.0, "XPIXSZ": 3.9}
     del cards[missing]
     assert read_inputs(fits.Header(cards), {}) is None
+
+
+def test_the_missing_parts_of_the_inputs_are_named() -> None:
+    """Verify `missing_inputs` says which part an image lacks."""
+    full = {"RA": 10.0, "DEC": 20.0, "FOCALLEN": 300.0, "XPIXSZ": 3.9}
+    assert missing_inputs(fits.Header(full), {}) == []
+    no_position = {k: v for k, v in full.items() if k != "RA"}
+    assert missing_inputs(fits.Header(no_position), {}) == ["start position"]
+    assert missing_inputs(fits.Header({k: v for k, v in full.items() if k != "XPIXSZ"}), {}) == ["pixel size"]
+    assert missing_inputs(fits.Header({k: v for k, v in full.items() if k != "FOCALLEN"}), {}) == [
+        "focal length"
+    ]
+    assert missing_inputs(fits.Header({}), {}) == ["start position", "pixel size", "focal length"]
 
 
 def test_the_fit_is_read_from_siril_s_output() -> None:
@@ -299,6 +322,82 @@ def test_every_attempt_failing_gives_no_solution(
     assert len(fake.calls) == 1 + len(factors)
     assert "-focal=192.000" in fake.calls[3]["commands"][3]
     assert "-focal=468.750" in fake.calls[4]["commands"][3]
+
+
+def test_siril_running_out_of_time_is_not_solved_and_ends_the_solve(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a timeout gives a reason that names the limit, with no retry."""
+    frame = write_frame(tmp_path / "frame.fits", FOCALLEN=300.0)
+    fake = FakeSiril([False], error=SirilScriptTimeout("siril", 60))
+    fake.install(monkeypatch)
+
+    outcome = solve_image(str(frame), "siril-cli", {}, catalog_path=catalog, timeout_seconds=45)
+
+    assert outcome.header is None
+    assert outcome.failure_reason is not None
+    assert "45 s" in outcome.failure_reason and "did not finish" in outcome.failure_reason
+    assert len(fake.calls) == 1
+
+
+def test_siril_that_cannot_be_started_ends_the_solve_without_a_retry(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a start error is final: no other focal length is tried."""
+    frame = write_frame(tmp_path / "frame.fits", FOCALLEN=300.0)
+    fake = FakeSiril([False], error=FileNotFoundError("no siril"))
+    fake.install(monkeypatch)
+
+    outcome = solve_image(str(frame), "siril-cli", {}, catalog_path=catalog)
+
+    assert outcome.header is None
+    assert outcome.failure_reason is not None and "could not be started" in outcome.failure_reason
+    assert len(fake.calls) == 1
+
+
+def test_the_retries_share_the_callers_time_limit(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the attempts together get no more than the caller's time."""
+    frame = write_frame(tmp_path / "frame.fits", FOCALLEN=300.0)
+    clock = [1000.0]
+    monkeypatch.setattr(plate_solve, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    fake = FakeSiril([False])
+
+    def slow_attempt(directory: str, commands: list[str], siril_executable: str, **options: Any) -> bool:
+        """Fail like Siril, after a failed run that took 20 s.
+
+        Returns
+        -------
+        succeeded : `bool`
+            Always `True`.
+        """
+        result = fake(directory, commands, siril_executable, **options)
+        clock[0] += 20.0
+        return result
+
+    monkeypatch.setattr(plate_solve, "run_siril_script", slow_attempt)
+
+    outcome = solve_image(str(frame), "siril-cli", {}, catalog_path=catalog, timeout_seconds=50)
+
+    # 20 s each: the third run gets the 10 s that remain, and no fourth runs.
+    assert [call["options"]["timeout_seconds"] for call in fake.calls] == [50, 30, 10]
+    assert outcome.header is None
+    assert outcome.failure_reason is not None
+    assert "50 s" in outcome.failure_reason and "3 of 5" in outcome.failure_reason
+
+
+def test_one_attempt_is_cut_at_the_run_limit_when_the_caller_gives_more_time(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a long total does not let one run pass the run limit."""
+    frame = write_frame(tmp_path / "frame.fits")
+    fake = FakeSiril([True])
+    fake.install(monkeypatch)
+
+    solve_image(str(frame), "siril-cli", {}, catalog_path=catalog, timeout_seconds=300)
+
+    assert fake.calls[0]["options"]["timeout_seconds"] == plate_solve.SOLVE_TIMEOUT_SECONDS
 
 
 def test_a_failed_solve_carries_siril_s_own_reason(

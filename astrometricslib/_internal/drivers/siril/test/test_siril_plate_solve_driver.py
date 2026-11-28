@@ -175,10 +175,10 @@ def test_a_blind_frame_falls_back_to_the_whole_image_online(
     assert record["image"] == [frame]
 
 
-def test_siril_runs_are_limited_to_its_own_time_limit(
+def test_the_callers_time_limit_is_the_total_for_the_solve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify a long time limit is cut to Siril's and a short one is kept."""
+    """Verify the caller's limit is passed on whole, long or short."""
     driver, record = make_driver(monkeypatch, fits.Header({"CRVAL1": 3.0}))
     frame = write_frame(tmp_path / "d.fits")
 
@@ -187,7 +187,37 @@ def test_siril_runs_are_limited_to_its_own_time_limit(
     driver.solve(image_path=frame)
 
     limits = [call["timeout_seconds"] for call in record["siril"]]
-    assert limits == [SOLVE_TIMEOUT_SECONDS, 20.0, SOLVE_TIMEOUT_SECONDS]
+    assert limits == [300.0, 20.0, SOLVE_TIMEOUT_SECONDS]
+
+
+def test_a_frame_with_a_position_but_no_pixel_size_names_the_missing_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Verify the log says what is missing, not always the position."""
+    driver, record = make_driver(monkeypatch, None)
+    header = fits.Header({"FOCALLEN": 405.0, "RA": 250.4, "DEC": 36.4})
+    path = tmp_path / "no_pixel_size.fits"
+    fits.PrimaryHDU(np.zeros((4, 4), dtype=np.float32), header).writeto(path)
+
+    with caplog.at_level(logging.INFO):
+        driver.solve(image_path=str(path))
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("no pixel size" in message and "online solver" in message for message in messages)
+    assert not any("no start position" in message for message in messages)
+    assert record["siril"] == []
+
+
+def test_a_blind_frame_is_logged_as_having_no_start_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Verify a frame with no position still says so."""
+    driver, _record = make_driver(monkeypatch, None)
+
+    with caplog.at_level(logging.INFO):
+        driver.solve(image_path=write_frame(tmp_path / "blind.fits", with_position=False))
+
+    assert any("no start position" in record.getMessage() for record in caplog.records)
 
 
 def test_the_default_plate_solver_is_siril() -> None:

@@ -24,6 +24,7 @@ from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
 )
 from astrometricslib._internal.drivers.siril.astrometry.sequence_solve import solve_frames
 from astrometricslib._internal.drivers.siril.core import script_run
+from astrometricslib._internal.drivers.siril.core.script_run import SirilScriptTimeout
 
 SOLVED_FOCAL_LENGTH = 404.0
 
@@ -218,6 +219,132 @@ def test_a_frame_siril_cannot_solve_gets_a_reason_and_the_others_are_solved(
     assert solves[paths[1]].header is not None
     assert solves[paths[3]].header is not None
     assert len(fake.group_calls) == 1
+
+
+def test_siril_that_cannot_be_started_gives_every_frame_a_reason(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch, first_frame_solves: list[dict[str, Any]]
+) -> None:
+    """Verify a start error is a reason for each frame, not an exception."""
+    paths = [write_frame(tmp_path / f"f{index}.fits") for index in range(3)]
+
+    def refuse(*args: Any, **options: Any) -> bool:
+        """Fail like a missing program.
+
+        Raises
+        ------
+        OSError
+            Always.
+        """
+        raise OSError("no such program")
+
+    monkeypatch.setattr(sequence_solve, "run_siril_script", refuse)
+
+    solves = solve_frames(paths, "siril-cli", {}, catalog_path=catalog)
+
+    assert solves[paths[0]].header is not None
+    assert all("could not be started" in (solves[path].reason or "") for path in paths[1:])
+
+
+class TimedOutSiril(FakeSiril):
+    """A stand-in for a Siril that is stopped after it solved some frames.
+
+    It writes the converted frames and the conversion list as `FakeSiril`
+    does, but marks only the frames before ``solved_count`` as plate solved,
+    prints nothing a caller could read, and then raises the timeout.
+    """
+
+    def __init__(self, solved_count: int) -> None:
+        """Say how many frames Siril solved before it was stopped.
+
+        Parameters
+        ----------
+        solved_count : `int`
+            The number of frames, counted from the first of the group, with
+            a solution when the run is stopped.
+        """
+        super().__init__()
+        self.solved_count = solved_count
+
+    def __call__(self, directory: str, commands: list[str], siril_executable: str, **options: Any) -> bool:
+        """Write what Siril had written by then and run out of time.
+
+        Raises
+        ------
+        SirilScriptTimeout
+            Always.
+        """
+        super().__call__(directory, commands, siril_executable, **options)
+        for number in range(1, 10):
+            converted = Path(directory) / f"frames_{number:05d}.fits"
+            if not converted.exists():
+                break
+            if number > self.solved_count:
+                # An unsolved copy is the original frame: no solution marks.
+                original = fits.getheader(Path(directory) / f"frame_{number:05d}.fits")
+                fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32), original).writeto(
+                    converted, overwrite=True
+                )
+            else:
+                header = solved_header()
+                header["PLTSOLVD"] = True
+                header["CRPIX1"] = header["CRPIX2"] = 4.0
+                fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32), header).writeto(converted, overwrite=True)
+        raise SirilScriptTimeout("siril", options["timeout_seconds"])
+
+
+def test_a_group_that_runs_out_of_time_keeps_the_solutions_already_written(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch, first_frame_solves: list[dict[str, Any]]
+) -> None:
+    """Verify frames solved before the stop keep their solutions."""
+    paths = [write_frame(tmp_path / f"f{index}.fits") for index in range(5)]
+    timed_out = TimedOutSiril(solved_count=2)
+    timed_out.install(monkeypatch)
+
+    solves = solve_frames(paths, "siril-cli", {}, catalog_path=catalog)
+
+    assert solves[paths[0]].header is not None
+    assert solves[paths[1]].header is not None and solves[paths[2]].header is not None
+    for path in paths[3:]:
+        assert solves[path].header is None
+        reason = solves[path].reason or ""
+        assert "ran out of time" in reason
+        limit = (
+            sequence_solve.SEQUENCE_BASE_TIMEOUT_SECONDS
+            + sequence_solve.SEQUENCE_TIMEOUT_SECONDS_PER_FRAME * 4
+        )
+        assert f"{limit} s" in reason
+
+
+def test_a_timed_out_group_does_not_count_a_frame_that_was_solved_before(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch, first_frame_solves: list[dict[str, Any]]
+) -> None:
+    """Verify an older solution is not taken for a new one."""
+    paths = [write_frame(tmp_path / f"f{index}.fits") for index in range(3)]
+    old_header = fits.getheader(paths[1])
+    old_header.update(solved_header())
+    old_header["PLTSOLVD"] = True
+    old_header["CRPIX1"] = old_header["CRPIX2"] = 4.0
+    fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32), old_header).writeto(paths[1], overwrite=True)
+    timed_out = TimedOutSiril(solved_count=0)
+    timed_out.install(monkeypatch)
+
+    solves = solve_frames(paths, "siril-cli", {}, catalog_path=catalog)
+
+    assert solves[paths[1]].header is None
+    assert "ran out of time" in (solves[paths[1]].reason or "")
+
+
+def test_the_group_time_limit_lets_a_group_of_failed_frames_finish() -> None:
+    """Verify a group in which every frame fails fits in its limit.
+
+    A failed frame took about 5 s on the M 13 frame (AST-23). The limit has
+    to cover a full group of them, and it has to grow with the group.
+    """
+    full_group = sequence_solve.SEQUENCE_BASE_TIMEOUT_SECONDS + (
+        sequence_solve.SEQUENCE_TIMEOUT_SECONDS_PER_FRAME * sequence_solve.FRAMES_PER_GROUP
+    )
+    assert full_group >= sequence_solve.FRAMES_PER_GROUP * 5
+    assert sequence_solve.SEQUENCE_TIMEOUT_SECONDS_PER_FRAME >= 10
 
 
 def test_a_long_session_is_solved_in_groups(

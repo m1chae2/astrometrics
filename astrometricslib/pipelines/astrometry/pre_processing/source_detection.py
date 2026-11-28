@@ -109,6 +109,43 @@ VIEWING_SEPARATION_KERNEL_WIDTHS = TunedParameter(
     register_entry="AST-D23",
 )
 
+# A bright, wide source (the zero order of a bright star in a spectral stack
+# is the case seen) can fail the finder's roundness window at the frame's own
+# kernel width, because the source is wider than the kernel and the finder
+# reads its flat, wide top as lopsided. On the Aldebaran spectral stack of
+# 2026-11-28 the zero order (peak 0.9, half of its peak out to about 6 px)
+# had roundness 0.64 and 0.56 at the 4 px kernel, outside the window of
+# +-0.6, and passed at 8 px (AST-25). So a second look is taken at this many
+# times the kernel width, for the brightest sources only. Same finder, same
+# sharpness and roundness windows.
+WIDE_SOURCE_KERNEL_FACTOR = TunedParameter(
+    name="astrometry.wide_source_kernel_factor",
+    default=2.0,
+    unit="× kernel width",
+    description="Kernel width, as a multiple of the frame's, of the second look for bright wide sources.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="AST-25",
+)
+
+# The second look keeps a source only when its peak reaches this fraction of
+# the frame's brightest pixel. It must be a bright source, because at the
+# wider kernel the finder also finds clusters, nebula knots and galaxy cores.
+# On the 28 stacks of AST-25 the sources that this look added with a peak of
+# 0.5 or more of the frame's brightest pixel were all bright stars; the
+# globular cluster core of M 13 reached 0.10. 0.3 lies between the two.
+WIDE_SOURCE_MINIMUM_PEAK_FRACTION = TunedParameter(
+    name="astrometry.wide_source_minimum_peak_fraction",
+    default=0.3,
+    unit="× brightest pixel",
+    description="Smallest peak, as a fraction of the frame's brightest pixel, of a bright wide source.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="AST-25",
+)
+
 # Below this pixel count, background stats are computed on the full
 # array -- subsampling only pays off once the full-array cost is
 # large enough to matter, and small arrays don't have enough pixels
@@ -385,6 +422,9 @@ class SourceDetector:
         # `None` before any call. The expected position error of a star needs
         # it: a star's peak over this noise is its signal-to-noise ratio.
         self.last_background_noise: float | None = None
+        # The picture the last `detect` call searched, with its background
+        # removed. `detect_bright_wide_sources` looks at it again.
+        self._last_background_subtracted: np.ndarray | None = None
 
     def detect(
         self, data: np.ndarray, mask: np.ndarray | None = None, with_radius: bool = True
@@ -463,6 +503,7 @@ class SourceDetector:
             )
 
         self.last_background_noise = float(std)
+        self._last_background_subtracted = data - background_map
 
         # 2. Find the sources. roundness_range is tightened from
         # DAOStarFinder's full (-1.0, 1.0) default to reject elongated
@@ -493,6 +534,75 @@ class SourceDetector:
                 float(source.get("y_centroid", source.get("ycentroid"))),
             )
         return detected
+
+    def detect_bright_wide_sources(
+        self, data: np.ndarray, found: list[dict[str, Any]], with_radius: bool = True
+    ) -> list[dict[str, Any]]:
+        """Find the bright sources that are too wide for the frame's kernel.
+
+        Call it right after `detect`, with the same picture and the sources
+        `detect` returned. It looks again at `WIDE_SOURCE_KERNEL_FACTOR` times
+        the kernel width, with the same background, noise, threshold,
+        sharpness window and roundness window. It keeps a source only when its
+        peak reaches `WIDE_SOURCE_MINIMUM_PEAK_FRACTION` of the picture's
+        brightest pixel, and when no source in `found` lies within the wider
+        kernel width of it (a bright star's own wings are not a second star).
+
+        Parameters
+        ----------
+        data : `numpy.ndarray`
+            The picture `detect` searched.
+        found : `list` [`dict`]
+            What `detect` returned for it.
+        with_radius : `bool`, optional
+            Whether to measure each source's ``radius_px``, as `detect` does.
+
+        Returns
+        -------
+        sources : `list` [`dict`]
+            The extra sources, brightest first, in the finder's format. Empty
+            when `detect` has not run or the picture has no finite pixel.
+        """
+        subtracted = self._last_background_subtracted
+        if subtracted is None or self.last_background_noise is None:
+            return []
+        data = collapse_to_2d(data)
+        if not np.isfinite(data).any():
+            return []
+        wide_fwhm = float(resolve(WIDE_SOURCE_KERNEL_FACTOR).value) * self.fwhm
+        peak_limit = float(resolve(WIDE_SOURCE_MINIMUM_PEAK_FRACTION).value) * float(np.nanmax(data))
+        wide = find_sources_above_background(
+            subtracted,
+            noise=self.last_background_noise,
+            expected_fwhm_px=wide_fwhm,
+            threshold_sigma=self.threshold_sigma,
+            roundness_range=resolve(SOURCE_DETECTOR_ROUNDNESS_RANGE).value,
+        )
+        wide = [source for source in wide if float(source["peak"]) >= peak_limit]
+        if not wide:
+            return []
+        if found:
+            from scipy.spatial import cKDTree
+
+            known_positions = [
+                (
+                    float(s.get("x_centroid", s.get("xcentroid"))),
+                    float(s.get("y_centroid", s.get("ycentroid"))),
+                )
+                for s in found
+            ]
+            tree = cKDTree(known_positions)
+            wide = [
+                source
+                for source in wide
+                if tree.query((float(source["x_centroid"]), float(source["y_centroid"])))[0] >= wide_fwhm
+            ]
+        if with_radius:
+            for source in wide:
+                source["radius_px"] = measure_star_radius_px(
+                    data, float(source["x_centroid"]), float(source["y_centroid"])
+                )
+        return wide
 
     def deduplicate(
         self, sources: list[dict[str, Any]], separation_px: float | None = None

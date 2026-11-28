@@ -2,7 +2,8 @@
 
 `StarIdentifier.detect_stars` uses `find_unique_stars`: it runs the source
 detector, bins a color (Bayer) frame first so the detector sees whole stars,
-and removes duplicate detections. `estimate_faintest_detected_magnitude`
+looks again at a wider kernel for bright wide sources, and removes
+duplicate detections. `estimate_faintest_detected_magnitude`
 reads how faint the detected stars go from their catalog magnitudes, so the
 Gaia query depth can be checked against it.
 """
@@ -228,5 +229,12 @@ def find_unique_stars(
         detector.fwhm = blob_width
 
     sources = detector.detect(data, with_radius=with_radius)
+    # A bright source wider than the kernel (the zero order of a bright star
+    # in a spectral stack) can fail the finder's roundness window; look again
+    # at a wider kernel for such sources (AST-25).
+    extra_sources = detector.detect_bright_wide_sources(data, sources, with_radius=with_radius)
+    if extra_sources:
+        logger.info("Found %s bright wide source(s) the frame's kernel missed.", len(extra_sources))
+        sources = sorted([*sources, *extra_sources], key=lambda source: source.get("flux", 0.0), reverse=True)
     unique_sources = detector.deduplicate(sources)
     return sources, unique_sources

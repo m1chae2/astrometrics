@@ -2017,6 +2017,7 @@ export interface ExposureGroupSummary {
   gainNonlinear?: boolean;
   gainNotJudgedReason?: string | null;
   leftOutReason?: string | null;
+  alignmentZeroOrderReason?: string | null;
   brightestStarPeakFraction?: number | null;
   brightestStarPeakAboveSkyAdu?: number | null;
   peakSkyAdu?: number | null;

@@ -303,6 +303,7 @@ def build_group_summary(
     stack_path: str | None = None,
     clipped_at_zero: bool = False,
     alignment_shift_pixels: list[float] | None = None,
+    alignment_zero_order_reason: str | None = None,
     left_out_reason: str | None = None,
     gain_measurement: GroupGainMeasurement | None = None,
     gain_applied: float | None = None,
@@ -325,6 +326,9 @@ def build_group_summary(
         Whether the group's raw frames are clipped at zero.
     alignment_shift_pixels : `list` [`float`], optional
         The (rows, columns) shift that lined the group up with the reference.
+    alignment_zero_order_reason : `str`, optional
+        Siril's reason, when Siril did not line the group up and its
+        zero-order star was used instead.
     left_out_reason : `str`, optional
         Why the group is not in the combined image. A group with a reason
         reports ``frames_stacked`` as 0.
@@ -378,6 +382,7 @@ def build_group_summary(
         "clipped_at_zero": bool(clipped_at_zero),
         "stack_path": stack_path,
         "alignment_shift_pixels": alignment_shift_pixels,
+        "alignment_zero_order_reason": alignment_zero_order_reason,
         **gain_fields,
         "gain_applied": None if gain_applied is None else float(gain_applied),
         "left_out_reason": left_out_reason,

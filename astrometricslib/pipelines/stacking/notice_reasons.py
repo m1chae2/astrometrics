@@ -8,6 +8,7 @@ are the one place that writes them.
 __all__ = [
     "exposure_group_left_out_reason",
     "exposure_group_not_judged_reason",
+    "exposure_group_zero_order_reason",
     "flat_calibration_issue_reason",
     "frames_moved_to_excluded_reason",
     "single_frame_stack_reason",
@@ -60,6 +61,27 @@ def exposure_group_left_out_reason(exposure_s: float, left_out_reason: str) -> s
         The sentence.
     """
     return f"the {exposure_s:g} s exposure group {left_out_reason}"
+
+
+def exposure_group_zero_order_reason(exposure_s: float, siril_reason: str) -> str:
+    """Write the sentence for a group shifted onto its zero-order star.
+
+    Parameters
+    ----------
+    exposure_s : `float`
+        The exposure length of the group.
+    siril_reason : `str`
+        Why Siril did not line the group up, in Siril's own words.
+
+    Returns
+    -------
+    reason : `str`
+        The sentence.
+    """
+    return (
+        f"the {exposure_s:g} s exposure group was lined up by its zero-order star, "
+        f"not by Siril: {siril_reason}"
+    )
 
 
 def exposure_group_not_judged_reason(exposure_s: float, not_judged_reason: str) -> str:

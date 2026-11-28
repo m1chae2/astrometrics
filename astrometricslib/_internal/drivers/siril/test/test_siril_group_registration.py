@@ -19,6 +19,7 @@ from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.siril.core import script_run
 from astrometricslib._internal.drivers.siril.core.output_parsing import parse_sequence_solve
+from astrometricslib._internal.drivers.siril.core.script_run import SirilScriptTimeout
 from astrometricslib._internal.drivers.siril.stacking import group_registration
 from astrometricslib._internal.drivers.siril.stacking.group_registration import (
     build_group_registration_commands,
@@ -272,6 +273,32 @@ def test_siril_that_cannot_start_fails_every_stack(
     groups = register_group_stacks(stacks, 0, "siril", catalog_path="/data/catalog.dat")
     assert not any(group.solved for group in groups)
     assert all("could not be started" in str(group.failure_reason) for group in groups)
+
+
+def test_siril_that_runs_out_of_time_fails_every_stack_and_names_the_limit(
+    stacks: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a timeout becomes a reason that names the limit."""
+    limits: list[float] = []
+
+    def hang(directory: str, commands: list[str], siril_executable: str, **options: Any) -> bool:
+        """Run past the time limit like a hung Siril.
+
+        Raises
+        ------
+        SirilScriptTimeout
+            Always.
+        """
+        limits.append(options["timeout_seconds"])
+        raise SirilScriptTimeout("siril", options["timeout_seconds"])
+
+    monkeypatch.setattr(group_registration, "run_siril_script", hang)
+    groups = register_group_stacks(stacks, 0, "siril", catalog_path="/data/catalog.dat")
+    assert not any(group.solved for group in groups)
+    assert len(limits) == 1
+    expected = f"{limits[0]:.0f} s"
+    assert all(expected in str(group.failure_reason) for group in groups)
+    assert all("did not finish" in str(group.failure_reason) for group in groups)
 
 
 def test_one_stack_has_nothing_to_line_up_with(tmp_path: Path) -> None:

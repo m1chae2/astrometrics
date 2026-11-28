@@ -26,6 +26,7 @@ from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve, PlateSolveDriver
 from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
     SOLVE_TIMEOUT_SECONDS,
+    missing_inputs,
     read_inputs,
     solve_image,
 )
@@ -82,8 +83,8 @@ class SirilPlateSolveDriver(PlateSolveDriver):
         image_width, image_height : `int`, optional
             The image size, needed for the online solve from `sources`.
         **hints
-            The hints of `PlateSolveDriver.solve`. ``solve_timeout`` is cut
-            to Siril's own limit.
+            The hints of `PlateSolveDriver.solve`. ``solve_timeout`` is the
+            time for the whole solve, with its retries.
 
         Returns
         -------
@@ -99,13 +100,17 @@ class SirilPlateSolveDriver(PlateSolveDriver):
                 self._record_failure(image_path, f"the image cannot be read: {read_error}")
                 return None
             if read_inputs(header, hints) is not None:
-                timeout = hints.get("solve_timeout")
-                limit = min(float(timeout), SOLVE_TIMEOUT_SECONDS) if timeout else SOLVE_TIMEOUT_SECONDS
-                outcome = solve_image(image_path, self.siril_executable, hints, timeout_seconds=limit)
+                outcome = solve_image(
+                    image_path, self.siril_executable, hints, timeout_seconds=self._solve_time_limit(hints)
+                )
                 if outcome.header is None:
                     self._record_failure(image_path, outcome.failure_reason or "Siril gave no reason")
                 return outcome.header
-            logger.info("%s has no start position; asking the online solver.", image_path)
+            logger.info(
+                "%s has no %s that Siril needs; asking the online solver.",
+                image_path,
+                " or ".join(missing_inputs(header, hints)),
+            )
         if sources:
             online = self.online_client.solve_sources(sources, image_width, image_height, **hints)
             if online:
@@ -138,9 +143,29 @@ class SirilPlateSolveDriver(PlateSolveDriver):
             has none.
         """
         hints.setdefault("verbose", False)
+        return solve_frames(
+            image_paths, self.siril_executable, hints, timeout_seconds=self._solve_time_limit(hints)
+        )
+
+    @staticmethod
+    def _solve_time_limit(hints: dict[str, Any]) -> float:
+        """Give the total time the caller allows for one Siril solve.
+
+        Parameters
+        ----------
+        hints : `dict`
+            The hints of `PlateSolveDriver.solve`.
+
+        Returns
+        -------
+        seconds : `float`
+            The caller's ``solve_timeout``, or `SOLVE_TIMEOUT_SECONDS` when
+            it gave none. It is the limit for the whole solve, all its
+            focal-length attempts together; `solve_image` also cuts each
+            Siril run at `SOLVE_TIMEOUT_SECONDS`.
+        """
         timeout = hints.get("solve_timeout")
-        limit = min(float(timeout), SOLVE_TIMEOUT_SECONDS) if timeout else SOLVE_TIMEOUT_SECONDS
-        return solve_frames(image_paths, self.siril_executable, hints, timeout_seconds=limit)
+        return float(timeout) if timeout else float(SOLVE_TIMEOUT_SECONDS)
 
     def _record_failure(self, image_path: str, reason: str) -> None:
         """Keep a failure's reason and log it as a warning.

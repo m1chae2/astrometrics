@@ -1459,7 +1459,8 @@ def build_astrometry_doc() -> str:
             "`SOLVE_TIMEOUT_SECONDS`",
             f"`{values['solve_limit']}` s",
             status_cell(STATUS_PARTLY_MEASURED, "AST-23"),
-            "The longest one Siril run may take (Section 3.3).",
+            "The longest one Siril run may take, and the time a whole solve gets when its caller names "
+            "none (Section 3.3).",
         ],
         [
             "`SourceDetector` threshold",
@@ -1615,11 +1616,14 @@ size in μm and $f_\text{tel}$ the focal length in mm. The constant is the numbe
 
 **Siril first, online for an image with no position.** An image with a start position (the hints
 or the header's `RA` and `DEC`) is solved by Siril alone, in a short Siril process of its own, with
-its Gaia catalog on the disk. A run is limited to <<solve_limit>> s. If the solve fails, Siril
-retries with other focal lengths, because camera programs often write a wrong one (a zoom lens's
-longest value, or a value that is too short). The retries use <<retry_factors>> times the header's
-focal length, in that order, shorter then longer, so the nearer guesses go first. No other solver
-is tried after Siril fails. An image with no start position, which Siril cannot solve, goes to the
+its Gaia catalog on the disk. A run is limited to <<solve_limit>> s. If Siril ran and found no
+match, it retries with other focal lengths, because camera programs often write a wrong one (a zoom
+lens's longest value, or a value that is too short). The retries use <<retry_factors>> times the
+header's focal length, in that order, shorter then longer, so the nearer guesses go first. The
+header's focal length and all the retries share one time limit, the one the caller allows, so
+the retries never add up to more than that. A Siril that cannot be started or that runs out of
+time ends the solve at once, with a reason that names the limit. No other solver is tried after
+Siril fails. An image with no start position, which Siril cannot solve, goes to the
 online Astrometry.net service in two ways, in order:
 
 1. The online service is sent the brightest <<solver_sources>> of the pipeline's own detections.

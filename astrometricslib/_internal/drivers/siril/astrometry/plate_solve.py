@@ -22,10 +22,14 @@ colour calibration (`preview.color_calibration`) uses it with only a catalog.
    own, started with the private settings file and in offline mode. It never
    waits for the stack's Siril slot (`script_run.run_siril_script` with
    ``wait_for_slot=False``), so a centering solve is not held up by a stack.
-3. If the solve fails, it solves again with a shorter and then a longer focal
-   length (`FOCAL_LENGTH_RETRY_FACTORS`). Camera programs often write the
-   longest focal length of a zoom lens, and some write a value that is too
-   short. Siril accepts a scale error of only about 10% to 20%.
+3. If Siril ran and found no match, it solves again with a shorter and then a
+   longer focal length (`FOCAL_LENGTH_RETRY_FACTORS`). Camera programs often
+   write the longest focal length of a zoom lens, and some write a value that
+   is too short. Siril accepts a scale error of only about 10% to 20%. All
+   the attempts together share one time limit, the one the caller passes in,
+   and no attempt runs longer than `SOLVE_TIMEOUT_SECONDS`. A Siril that
+   cannot be started or that hangs past its limit ends the solve at once:
+   another focal length would meet the same problem.
 4. It reads the solution from the file Siril saved and the fit's size from
    what Siril printed (`parse_fit`), and returns them as a `PlateSolveHeader`
    in a `PlateSolveOutcome`. A run that fails carries Siril's own reason in
@@ -38,6 +42,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -48,7 +53,11 @@ from astrometricslib._internal.drivers.file_staging import stage_file
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import PlateSolveHeader
 from astrometricslib._internal.drivers.siril.core.program import find_local_gaia_catalog
-from astrometricslib._internal.drivers.siril.core.script_run import last_siril_output, run_siril_script
+from astrometricslib._internal.drivers.siril.core.script_run import (
+    SirilScriptTimeout,
+    last_siril_output,
+    run_siril_script,
+)
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import scratch_directory
 from astrometricslib.models.tuned_parameter import (
@@ -67,9 +76,11 @@ ONLINE_GAIA_CATALOG = "gaia"
 # Siril's plate solve needs the 1.4 release for ``-catalog=localgaia``.
 PLATE_SOLVE_MINIMUM_SIRIL_VERSION = "1.4.0"
 
-# The most a plate-solve run may take, in seconds. Siril's own search limit is
-# 30 s (its default), and it starts in about a second, so a run that is still
-# going after 60 s has hung. The study (AST-23) solved in 0.5 to 1.6 s.
+# The most one plate-solve run of Siril may take, in seconds, and the time a
+# whole solve (all its focal-length attempts) gets when the caller names no
+# limit. Siril's own search limit is 30 s (its default), and it starts in
+# about a second, so a run that is still going after 60 s has hung. The study
+# (AST-23) solved in 0.5 to 1.6 s.
 SOLVE_TIMEOUT_SECONDS = 60
 
 # The focal lengths the retries try, each as a fraction of the header's.
@@ -223,6 +234,28 @@ class SolveInputs:
 
 
 @dataclass(frozen=True)
+class _Attempt:
+    """What one Siril run with one focal length gave.
+
+    Attributes
+    ----------
+    header : `PlateSolveHeader` or `None`
+        The solved header, or `None` if the run gave no solution.
+    failure : `str`
+        Why there is no solution. Empty when the run solved.
+    can_retry : `bool`
+        Whether another focal length may do better. It is `True` only when
+        Siril ran to the end and found no match. A Siril that could not be
+        started, that ran out of time or whose solved file could not be read
+        is not helped by another focal length.
+    """
+
+    header: PlateSolveHeader | None
+    failure: str
+    can_retry: bool = False
+
+
+@dataclass(frozen=True)
 class PlateSolveOutcome:
     """The result of `solve_image`: the solution, or why there is none.
 
@@ -323,6 +356,48 @@ def _header_position(header: fits.Header) -> tuple[float, float] | None:
     return None
 
 
+def _read_input_parts(
+    header: fits.Header, hints: dict[str, Any]
+) -> tuple[tuple[float, float] | None, float | None, float | None]:
+    """Read the three things a solve needs, each `None` when it is missing.
+
+    The caller's hints come first, then the header.
+
+    Parameters
+    ----------
+    header : `astropy.io.fits.Header`
+        The image header.
+    hints : `dict`
+        The hints the plate-solve interface gives (see `read_inputs`).
+
+    Returns
+    -------
+    position : `tuple` [`float`, `float`] or `None`
+        Right ascension and declination in degrees.
+    pixel_size_um : `float` or `None`
+        The pixel size in micrometers, binning included.
+    focal_length_mm : `float` or `None`
+        The focal length: the header's, or one worked out from the scale
+        hints and the pixel size. `None` when neither is possible.
+    """
+    position: tuple[float, float] | None = None
+    if hints.get("center_ra") is not None and hints.get("center_dec") is not None:
+        try:
+            position = (float(hints["center_ra"]), float(hints["center_dec"]))
+        except TypeError, ValueError:
+            position = None
+    if position is None:
+        position = _header_position(header)
+    pixel_size = _header_pixel_size(header)
+    focal_length = _positive_number(header.get("FOCALLEN"))
+    if focal_length is None and pixel_size is not None:
+        low, high = _positive_number(hints.get("scale_lower")), _positive_number(hints.get("scale_upper"))
+        if low is not None and high is not None:
+            # The pixel scale is 206.265 * pixel size / focal length.
+            focal_length = 206.265 * pixel_size / ((low + high) / 2.0)
+    return position, pixel_size, focal_length
+
+
 def read_inputs(header: fits.Header, hints: dict[str, Any]) -> SolveInputs | None:
     """Gather the start position, focal length and pixel size of an image.
 
@@ -342,27 +417,41 @@ def read_inputs(header: fits.Header, hints: dict[str, Any]) -> SolveInputs | Non
     -------
     inputs : `SolveInputs` or `None`
         What Siril needs, or `None` when any part is missing. An image with
-        no position is the blind case, which Siril cannot solve.
+        no position is the blind case, which Siril cannot solve. Use
+        `missing_inputs` to learn which part is missing.
     """
-    position: tuple[float, float] | None = None
-    if hints.get("center_ra") is not None and hints.get("center_dec") is not None:
-        try:
-            position = (float(hints["center_ra"]), float(hints["center_dec"]))
-        except TypeError, ValueError:
-            position = None
-    if position is None:
-        position = _header_position(header)
-    pixel_size = _header_pixel_size(header)
-    if position is None or pixel_size is None:
+    position, pixel_size, focal_length = _read_input_parts(header, hints)
+    if position is None or pixel_size is None or focal_length is None:
         return None
-    focal_length = _positive_number(header.get("FOCALLEN"))
-    if focal_length is None:
-        low, high = _positive_number(hints.get("scale_lower")), _positive_number(hints.get("scale_upper"))
-        if low is None or high is None:
-            return None
-        # The pixel scale is 206.265 * pixel size / focal length.
-        focal_length = 206.265 * pixel_size / ((low + high) / 2.0)
     return SolveInputs(position[0], position[1], focal_length, pixel_size)
+
+
+def missing_inputs(header: fits.Header, hints: dict[str, Any]) -> list[str]:
+    """Name the parts of a solve that an image lacks.
+
+    Parameters
+    ----------
+    header : `astropy.io.fits.Header`
+        The image header.
+    hints : `dict`
+        The hints the plate-solve interface gives (see `read_inputs`).
+
+    Returns
+    -------
+    missing : `list` [`str`]
+        Words for each missing part, such as ``"start position"``,
+        ``"pixel size"`` and ``"focal length"``. Empty when `read_inputs`
+        would give inputs.
+    """
+    position, pixel_size, focal_length = _read_input_parts(header, hints)
+    missing = []
+    if position is None:
+        missing.append("start position")
+    if pixel_size is None:
+        missing.append("pixel size")
+    if focal_length is None:
+        missing.append("focal length")
+    return missing
 
 
 def parse_fit(output: str) -> tuple[float | None, int | None]:
@@ -400,7 +489,7 @@ def _solve_once(
     siril_executable: str,
     catalog_path: str,
     timeout_seconds: float,
-) -> tuple[PlateSolveHeader | None, str]:
+) -> _Attempt:
     """Run Siril once with one focal length.
 
     Parameters
@@ -420,12 +509,11 @@ def _solve_once(
 
     Returns
     -------
-    solved : `PlateSolveHeader` or `None`
-        The solved header with the fit's size, or `None` if Siril found no
-        solution or could not be started.
-    failure : `str`
-        Why there is no solution: Siril's own failure line when it printed
-        one. Empty when it solved.
+    attempt : `_Attempt`
+        The solved header with the fit's size, or why there is none:
+        Siril's own failure line when it printed one, a note that Siril
+        could not be started, or a note that it ran out of time and was
+        stopped (naming the limit).
     """
     work_folder = tempfile.mkdtemp(prefix="plate_solve_", dir=scratch_directory())
     try:
@@ -459,7 +547,16 @@ def _solve_once(
             )
         except OSError as start_error:
             logger.warning("Siril could not be started for a plate solve: %s", start_error)
-            return None, f"Siril could not be started: {start_error}"
+            return _Attempt(None, f"Siril could not be started: {start_error}")
+        except SirilScriptTimeout:
+            logger.warning(
+                "Siril did not finish a plate solve of %s within %.0f s and was stopped.",
+                image_path,
+                timeout_seconds,
+            )
+            return _Attempt(
+                None, f"Siril did not finish within the {timeout_seconds:.0f} s allowed and was stopped"
+            )
         output = last_siril_output(include_errors=True)
         solved_path = os.path.join(work_folder, f"{_SOLVED_STEM}.fits")
         if _SUCCESS_TEXT not in output or not os.path.isfile(solved_path):
@@ -471,19 +568,19 @@ def _solve_once(
                 focal_length_mm,
                 failure_text,
             )
-            return None, failure_text
+            return _Attempt(None, failure_text, can_retry=True)
         try:
             solved_header = read_header(solved_path, first_hdu_only=True)
         except FITS_READ_ERRORS as read_error:
             logger.warning("Could not read Siril's solved image %s: %s", solved_path, read_error)
-            return None, f"Siril's solved image could not be read: {read_error}"
+            return _Attempt(None, f"Siril's solved image could not be read: {read_error}")
         residual_rms_arcsec, matched_star_count = parse_fit(output)
         solved = PlateSolveHeader.from_header(
             solved_header,
             fit_residual_rms_arcsec=residual_rms_arcsec,
             matched_star_count=matched_star_count,
         )
-        return solved, ""
+        return _Attempt(solved, "")
     finally:
         shutil.rmtree(work_folder, ignore_errors=True)
 
@@ -509,8 +606,9 @@ def solve_image(
         Siril's Gaia catalog file on the disk. By default
         `find_local_gaia_catalog` looks for it.
     timeout_seconds : `float`, optional
-        The longest one Siril run may take. Default
-        `SOLVE_TIMEOUT_SECONDS`.
+        The longest the whole solve may take, all its focal-length attempts
+        together. One Siril run is also cut at `SOLVE_TIMEOUT_SECONDS`.
+        Default `SOLVE_TIMEOUT_SECONDS`.
 
     Returns
     -------
@@ -519,7 +617,10 @@ def solve_image(
         astrometry pipeline reads. The header is `None` if the image has no
         start position or pixel size (the caller sends it to the online
         service, and there is no failure reason), if the Gaia catalog is not
-        installed, or if every attempt failed (both give a failure reason).
+        installed, if Siril could not be started or ran out of time (the
+        reason names the limit), or if every attempt found no match (each
+        gives a failure reason). Only a run in which Siril found no match is
+        tried again with another focal length, and only while time is left.
     """
     try:
         header = read_header(image_path, first_hdu_only=True)
@@ -529,7 +630,7 @@ def solve_image(
     inputs = read_inputs(header, hints)
     if inputs is None:
         logger.info(
-            "%s has no start position, focal length or pixel size; Siril cannot solve it.", image_path
+            "%s has no %s; Siril cannot solve it.", image_path, " or ".join(missing_inputs(header, hints))
         )
         return PlateSolveOutcome(None)
     if catalog_path is None:
@@ -538,17 +639,23 @@ def solve_image(
         logger.warning("Siril's Gaia astrometry catalog is not installed; no local plate solve.")
         return PlateSolveOutcome(None, "Siril's Gaia astrometry catalog is not installed")
     factors = (1.0, *(float(factor) for factor in resolve(FOCAL_LENGTH_RETRY_FACTORS).value))
+    deadline = time.monotonic() + timeout_seconds
     first_failure = ""
+    attempts_made = 0
     for attempt_number, factor in enumerate(factors):
-        solved, failure = _solve_once(
+        time_left = deadline - time.monotonic()
+        if time_left <= 0:
+            break
+        attempt = _solve_once(
             image_path,
             inputs,
             inputs.focal_length_mm * factor,
             siril_executable,
             catalog_path,
-            timeout_seconds,
+            min(time_left, SOLVE_TIMEOUT_SECONDS),
         )
-        if solved is not None:
+        attempts_made += 1
+        if attempt.header is not None:
             if attempt_number > 0:
                 logger.info(
                     "Siril solved %s with a focal length of %.1f mm, %.0f%% of the header's %.1f mm.",
@@ -557,8 +664,20 @@ def solve_image(
                     factor * 100,
                     inputs.focal_length_mm,
                 )
-            return PlateSolveOutcome(solved)
-        first_failure = first_failure or failure
+            return PlateSolveOutcome(attempt.header)
+        if not attempt.can_retry:
+            # Siril did not start, ran out of time or left a file that could
+            # not be read: another focal length would meet the same problem.
+            return PlateSolveOutcome(None, attempt.failure)
+        first_failure = first_failure or attempt.failure
+    if attempts_made < len(factors):
+        return PlateSolveOutcome(
+            None,
+            f"Siril found no solution from the header position in the {timeout_seconds:.0f} s allowed; "
+            f"it tried {attempts_made} of {len(factors)} focal lengths (the header's "
+            f"{inputs.focal_length_mm:.1f} mm and shorter or longer ones) before the time was up; "
+            f"Siril said: {first_failure}",
+        )
     return PlateSolveOutcome(
         None,
         f"Siril found no solution from the header position with the header's focal length of "

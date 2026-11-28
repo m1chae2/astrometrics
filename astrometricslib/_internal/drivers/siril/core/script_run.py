@@ -23,6 +23,7 @@ import contextlib
 import contextvars
 import logging
 import os
+import subprocess
 
 from astrometricslib._internal.drivers.siril.core.lock import siril_process_lock
 from astrometricslib._internal.drivers.siril.core.program import script_arguments
@@ -30,6 +31,11 @@ from astrometricslib._internal.drivers.siril.core.settings import prepare_privat
 from astrometricslib.foundation.run_abandonment import run_registered
 
 logger = logging.getLogger(__name__)
+
+# What `run_siril_script` raises when Siril runs past its time limit. The
+# callers catch this name, so only the folder that starts Siril imports
+# `subprocess`.
+SirilScriptTimeout = subprocess.TimeoutExpired
 
 
 # The longest a single short Siril script may run, in seconds. The M 13
@@ -88,8 +94,9 @@ def run_siril_script(
     Notes
     -----
     `OSError` comes back to the caller if Siril cannot be started, and
-    `subprocess.TimeoutExpired` if the script ran longer than
-    ``timeout_seconds``.
+    `SirilScriptTimeout` (`subprocess.TimeoutExpired`) if the script ran
+    longer than ``timeout_seconds``. A caller that runs Siril for an answer
+    catches both and turns them into "not solved" with a reason.
     """
     script_path = os.path.join(directory, f"{script_name}{os.getpid()}.ssf")
     with open(script_path, "w", encoding="utf-8") as script_file:

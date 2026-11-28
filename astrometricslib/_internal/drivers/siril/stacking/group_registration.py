@@ -62,7 +62,11 @@ from astrometricslib._internal.drivers.siril.core.output_parsing import (
     parse_sequence_solve,
 )
 from astrometricslib._internal.drivers.siril.core.program import find_local_gaia_catalog
-from astrometricslib._internal.drivers.siril.core.script_run import last_siril_output, run_siril_script
+from astrometricslib._internal.drivers.siril.core.script_run import (
+    SirilScriptTimeout,
+    last_siril_output,
+    run_siril_script,
+)
 from astrometricslib.foundation.paths import scratch_directory
 
 logger = logging.getLogger(__name__)
@@ -316,8 +320,8 @@ def register_group_stacks(
     -------
     groups : `list` [`RegisteredGroup`]
         One entry for each stack, in order. A run that fails as a whole
-        (Siril could not start, no catalog) gives every stack the same
-        failure reason.
+        (Siril could not start or ran out of time, no catalog) gives every
+        stack the same failure reason.
     """
     count = len(stack_paths)
     if count < 2:
@@ -335,18 +339,29 @@ def register_group_stacks(
                 os.path.join(work_folder, f"{_SEQUENCE_NAME}_{number:05d}.fit"),
             )
         commands = build_group_registration_commands(reference_index + 1, catalog_path, count)
+        time_limit = _BASE_TIMEOUT_SECONDS + _TIMEOUT_SECONDS_PER_GROUP * count
         try:
             run_siril_script(
                 work_folder,
                 commands,
                 siril_executable,
-                timeout_seconds=_BASE_TIMEOUT_SECONDS + _TIMEOUT_SECONDS_PER_GROUP * count,
+                timeout_seconds=time_limit,
                 offline=True,
                 script_name="group_registration",
             )
         except OSError as start_error:
             logger.warning("Siril could not be started to line up the groups: %s", start_error)
             return _all_unsolved(count, f"Siril could not be started: {start_error}")
+        except SirilScriptTimeout:
+            # Siril was stopped part way, so the apply step may not have run
+            # and the files in the folder are not a result to trust.
+            logger.warning(
+                "Siril did not finish lining up the groups within %.0f s and was stopped.", time_limit
+            )
+            return _all_unsolved(
+                count,
+                f"Siril did not finish lining up the groups within {time_limit:.0f} s and was stopped",
+            )
         records = parse_sequence_solve(last_siril_output(include_errors=True))
         return [_read_group(work_folder, number, records.get(number)) for number in range(1, count + 1)]
     finally:

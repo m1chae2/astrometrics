@@ -1074,7 +1074,10 @@ def _siril_alignment(
     aligned, covered, alignments : `list`
         The lined-up stacks, their data masks and the moves, from
         `align_group_stacks_with_siril`. An entry is `None` (and its move
-        carries Siril's reason) for a stack Siril could not solve.
+        carries Siril's reason) for a stack Siril could not solve. When
+        Siril could not solve the reference, every entry is `None`: nothing
+        is lined up with a reference that has no position, whatever Siril
+        wrote for the other stacks, and each move names that reason.
     """
     from astrometricslib.foundation.config import get_configuration
     from astrometricslib.pipelines.stacking.processing.siril_group_alignment import (
@@ -1085,6 +1088,18 @@ def _siril_alignment(
     aligned, covered, alignments = align_group_stacks_with_siril(
         [result.path for result in results], reference_index, siril_executable
     )
+    if aligned[reference_index] is None:
+        reference_reason = alignments[reference_index].failure_reason or "Siril did not solve the stack"
+        for index, alignment in enumerate(alignments):
+            if index == reference_index:
+                continue
+            aligned[index] = None
+            covered[index] = None
+            if alignment.failure_reason is None:
+                alignment.failure_reason = (
+                    f"Siril could not solve the reference group, so no group could be lined up with it "
+                    f"({reference_reason})"
+                )
     for result, alignment in zip(results, alignments, strict=True):
         if alignment.failure_reason is None:
             logger.info(
@@ -1114,7 +1129,8 @@ def _keep_reference_unmoved(
     """Keep a reference group that Siril could not solve as it is.
 
     Every other stack is lined up with the reference, so when Siril cannot
-    solve the reference no stack is lined up and the others are left out. The
+    solve the reference no stack is lined up and the others are left out
+    (`_siril_alignment` has already set them to `None`, with the reason). The
     reference itself still stands, unmoved, so the combined stack is the
     reference group alone instead of nothing. The reference's alignment keeps
     Siril's reason and the group's own image becomes its lined-up image.
@@ -1163,7 +1179,8 @@ def _line_up_spectral_groups(
        is logged with Siril's reason.
 
     When the reference itself is not solved, Siril lines nothing up and every
-    group takes the zero-order path.
+    group takes the zero-order path: `_siril_alignment` treats every other
+    group as unsolved by Siril, so a stack Siril wrote anyway is not used.
 
     Parameters
     ----------
@@ -1249,6 +1266,9 @@ def _line_up_spectral_groups(
             aligned[reference_index] = sub_aligned[0]
             covered[reference_index] = sub_covered[0]
             alignments[reference_index] = sub_alignments[0]
+    # A group Siril solved keeps Siril's lined-up image, turned onto the common
+    # tilt. Every other group (all of them when the reference is unsolved)
+    # keeps the zero-order shift set above.
     for index in range(count):
         if solved[index]:
             aligned[index] = np.asarray(images[index], dtype=np.float32)

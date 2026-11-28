@@ -100,3 +100,17 @@ def test_apply_renames_every_stored_name_and_backs_up(tmp_path: Path) -> None:
     assert (tmp_path / "stacks" / "M 1" / "M_1_Stacked_background_sky_map.fits").exists()
     assert not (tmp_path / "stacks" / "M 1" / "M_1_Stacked_background_model.fits").exists()
     assert len(list(backups.glob("astrometrics_before_background_sky_rename_*.db"))) == 1
+
+
+def test_table_counts_cover_tables_with_unusual_names(tmp_path: Path) -> None:
+    """Verify a table named with a space and quotes is counted too."""
+    database = tmp_path / "counts.db"
+    connection = sqlite3.connect(database)
+    connection.execute("CREATE TABLE plain (value INTEGER)")
+    connection.execute('CREATE TABLE "odd ""name"" here" (value INTEGER)')
+    connection.executemany("INSERT INTO plain VALUES (?)", [(1,), (2,), (3,)])
+    connection.execute('INSERT INTO "odd ""name"" here" VALUES (1)')
+    connection.commit()
+    connection.close()
+
+    assert migration._table_counts(database) == {"plain": 3, 'odd "name" here': 1}

@@ -122,12 +122,14 @@ def _table_counts(path: Path) -> dict[str, int]:
     """
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
-        # The names come from the database's own table list, not from a user.
-        return {
-            name: int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])  # ruff: ignore[hardcoded-sql-expression]
-            for name in names
-        }
+        # SQLite writes each count statement itself, with the table name quoted
+        # (a quote inside a name is doubled). No SQL text is built from a name
+        # in Python, and the names come from the database's own table list.
+        statements = connection.execute(
+            "SELECT name, 'SELECT COUNT(*) FROM \"' || replace(name, '\"', '\"\"') || '\"' "
+            "FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+        return {name: int(connection.execute(statement).fetchone()[0]) for name, statement in statements}
     finally:
         connection.close()
 

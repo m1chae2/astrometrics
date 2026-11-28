@@ -40,7 +40,7 @@ from typing import Any
 
 import numpy as np
 from astropy.stats import mad_std, sigma_clip
-from scipy.stats import median_abs_deviation
+from scipy.stats import median_abs_deviation, theilslopes
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_header_and_data
@@ -227,6 +227,68 @@ MINIMUM_RUN_LENGTH_KEPT_AS_REAL_CHANGE = TunedParameter(
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-D08",
 )
+
+
+# How many neighboring frames, in time order, make the local trend a frame is
+# compared with before it is rejected as a global outlier. A drift out of
+# focus lowers every star's light inside a fixed circle a little more each
+# frame: on M 31 (2026-11-05, 120 frames of 60 s) the ensemble level fell by
+# about 5 percent over 50 frames, and the clip against the whole night's
+# median rejected 47 frames for it. A cloud takes the level down within a
+# few frames. A frame is therefore rejected only when it is an outlier
+# against the whole night and also against the trend of its 31 neighbors,
+# so a change that builds over more than about 15 frames is a trend and a
+# faster one is still rejected. A night of 31 frames or fewer has no
+# separate trend, and the rule is the whole-night clip alone.
+OUTLIER_TREND_WINDOW_FRAMES = TunedParameter(
+    name="photometry.outlier_trend_window_frames",
+    default=31,
+    unit="frames",
+    description="Neighboring frames whose local trend a frame is also compared with.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="PHO-26",
+)
+
+
+def clipped_against_local_trend(levels: np.ndarray, window_frames: int) -> np.ndarray:
+    """Find the frames whose level is an outlier against their neighbors.
+
+    Each level is divided by the value of a straight line at that frame. The
+    line is fitted to the levels of the `window_frames` frames centered on
+    it (shorter at the ends of the night) with the Theil-Sen method, the
+    median of the slopes between all pairs of points, which a few dips do not
+    move. The ratios are clipped at 3 sigma about their median with the
+    median absolute deviation, as the whole-night clip does. A slow drift is
+    then part of the line and is not an outlier, while a sudden change is. A
+    line, not a median, keeps the first and last frames of a drift from
+    standing out.
+
+    Parameters
+    ----------
+    levels : `numpy.ndarray`
+        The ensemble level of each frame, in time order.
+    window_frames : `int`
+        The width of the window, in frames.
+
+    Returns
+    -------
+    clipped : `numpy.ndarray`
+        A boolean array, True for a frame that is an outlier against its
+        neighbors.
+    """
+    half = window_frames // 2
+    ratios = np.empty(len(levels))
+    for index, level in enumerate(levels):
+        first, last = max(0, index - half), min(len(levels), index + half + 1)
+        slope, intercept, _, _ = theilslopes(levels[first:last], np.arange(first, last))
+        ratios[index] = level / (intercept + slope * index)
+    if mad_std(ratios) == 0:
+        return np.zeros(len(levels), dtype=bool)
+    return np.asarray(
+        sigma_clip(ratios, sigma=3.0, maxiters=3, cenfunc="median", stdfunc="mad_std").mask, dtype=bool
+    )
 
 
 def flux_mean_and_coefficient_of_variation(photometry: Any) -> tuple[float, float] | None:
@@ -1861,7 +1923,10 @@ class VariabilityAnalyzer:
         frame's is more likely a clouded-out or otherwise bad frame than a
         real brightness signal, so it is rejected outright (its path is
         added to `self.rejected_files`). The test is a 3-sigma clip about the
-        median, using the median absolute deviation. It needs at least
+        median, using the median absolute deviation. A frame is kept when it
+        is not an outlier against its neighbors either (see
+        `clipped_against_local_trend`), so a slow drift of the level, such
+        as a drift out of focus, does not reject frames. It needs at least
         `MINIMUM_FRAMES_FOR_OUTLIER_REJECTION` frames.
 
         Parameters
@@ -1896,6 +1961,10 @@ class VariabilityAnalyzer:
         else:
             clipped_factors = sigma_clip(factors, sigma=3.0, maxiters=3, cenfunc="median", stdfunc="mad_std")
             mask = ~clipped_factors.mask
+            # A frame that is an outlier against the whole night but not
+            # against its neighbors is part of a slow trend (a drift out of
+            # focus, say), and stays.
+            mask |= ~clipped_against_local_trend(factors, int(resolve(OUTLIER_TREND_WINDOW_FRAMES).value))
 
         kept: set[datetime] = set()
         for timestamp, valid in zip(times, mask.tolist(), strict=True):

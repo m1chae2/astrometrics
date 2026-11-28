@@ -138,8 +138,10 @@ def align_group_stacks_with_siril(
     -------
     aligned : `list` [`numpy.ndarray` or `None`]
         Each stack on the common grid (the reference's too: Siril undistorts
-        it with the others), or `None` for a stack Siril could not solve, or
-        for every stack when the reference could not be solved.
+        it with the others), or `None` for a stack Siril could not solve.
+        This function does not look at the reference: when the reference
+        has no solution, the stacking run (`_siril_alignment` in
+        `stack_runner`) sets every other stack to `None` itself.
     covered : `list` [`numpy.ndarray` or `None`]
         The mask of pixels that hold real data, `None` where `aligned` is.
     results : `list` [`AlignmentResult`]

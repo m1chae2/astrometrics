@@ -170,6 +170,36 @@ def test_an_imaging_stack_keeps_its_reference_when_siril_cannot_solve_it(
     assert alignments[0].is_reference
 
 
+def test_an_imaging_group_is_left_out_when_the_reference_is_unsolved_even_if_siril_wrote_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every other group is unsolved, with the reason, not lined up."""
+    images = [star_image(80, 80), star_image(80, 83), star_image(80, 78)]
+    reason = "Siril found 3 star(s) in the stack and could not match them"
+    install(
+        monkeypatch,
+        [
+            RegisteredGroup(False, reason, 3),
+            solved_group(images[1], 3.0),
+            solved_group(images[2], -2.0),
+        ],
+    )
+
+    aligned, covered, alignments = stack_runner._line_up_groups(
+        make_results(images, [60.0, 30.0, 10.0]), 0, "NGC 1", False
+    )
+
+    assert aligned[0] is not None and covered[0] is not None
+    assert alignments[0].is_reference
+    for index in (1, 2):
+        assert aligned[index] is None
+        assert covered[index] is None
+        failure = alignments[index].failure_reason
+        assert failure is not None
+        assert "reference group" in failure and "3 star(s)" in failure
+        assert "reference group" in stack_runner.alignment_left_out_reason(60.0, alignments[index])
+
+
 def test_the_moon_is_shifted_by_correlation_without_asking_siril(monkeypatch: pytest.MonkeyPatch) -> None:
     """A body of the solar system has no stars to solve."""
     calls = install(monkeypatch, [])
@@ -231,6 +261,36 @@ def test_when_only_the_reference_solves_every_spectral_group_uses_the_zero_order
     assert alignments[1].method == "zero_order"
     assert aligned[0] is not None
     assert aligned[1] is not None
+
+
+def test_a_spectral_group_keeps_its_zero_order_shift_when_the_reference_is_unsolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Siril's image of a group is not used when the reference has no position.
+
+    The stand-in returns a Siril result for the second group even though the
+    reference is unsolved. The group must take the zero-order path: its
+    lined-up image is its own stack shifted onto the reference's star, and
+    its move and its image agree.
+    """
+    reference = star_image(80, 80)
+    own_stack = star_image(84, 77)
+    siril_image = np.zeros((SIZE, SIZE), dtype=np.float32)
+    reason = "Siril found 3 star(s) in the stack and could not match them"
+    install(monkeypatch, [RegisteredGroup(False, reason, 3), solved_group(siril_image)])
+
+    aligned, covered, alignments = stack_runner._line_up_groups(
+        make_results([reference, own_stack], [5.0, 4.0]), 0, "Alnath", True
+    )
+
+    assert alignments[1].method == "zero_order"
+    assert alignments[1].siril_reason is not None and "reference group" in alignments[1].siril_reason
+    assert aligned[1] is not None and covered[1] is not None
+    assert float(aligned[1].max()) > 50.0
+    row, column = np.unravel_index(int(np.argmax(aligned[1])), aligned[1].shape)
+    assert (row, column) == pytest.approx((80, 80), abs=1)
+    assert alignments[1].shift_rows_pixels == pytest.approx(-4.0, abs=0.3)
+    assert alignments[0].is_reference and aligned[0] is not None
 
 
 def test_zero_pixels_inside_a_stack_are_still_data() -> None:

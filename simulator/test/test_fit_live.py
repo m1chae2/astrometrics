@@ -72,11 +72,13 @@ CAMERA_KEYS = {
     "sensor_width_px": f'"{SENSOR_PX}"',
     "sensor_height_px": f'"{SENSOR_PX}"',
     "sensor_noise": (
-        '[{ gain_setting = "0", offset = "10", binning = "1x1", gain_e_per_adu = { value = 0.783 }, '
-        "read_noise_e = { value = 3.8 } }]"
+        '[{ gain_setting = "0", offset = "10", binning = "1x1", '
+        "gain_e_per_adu = { value = 0.783, kind = 'assumed', source = 'test' }, "
+        "read_noise_e = { value = 3.8, kind = 'assumed', source = 'test' } }]"
     ),
     "bias_levels": (
-        '[{ gain_setting = "0", offset = "10", binning = "1x1", bias_level_adu = { value = 394.85 } }]'
+        '[{ gain_setting = "0", offset = "10", binning = "1x1", '
+        "bias_level_adu = { value = 394.85, kind = 'assumed', source = 'test' } }]"
     ),
 }
 
@@ -215,10 +217,10 @@ def test_every_property_equals_the_value_in_the_results_file(world: SimulatedObs
 
 
 def test_frames_measure_the_sky_and_star_width_the_fit_aimed_at(
-    world: SimulatedObservatory, config_in_tmp_path: object
+    world: SimulatedObservatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Short frames give the target sky rate and star width (see above)."""
-    from astrometricslib import Astrometrics
+    from astrometricslib import AppConfiguration, Astrometrics
 
     pictures = world.standin_home / "Pictures" / world.sky_target_name / "Light"
     deadline = time.time() + FRAMES * (EXPOSURE_SECONDS + 60) + 60
@@ -226,7 +228,12 @@ def test_frames_measure_the_sky_and_star_width_the_fit_aimed_at(
         time.sleep(2)
     frames = sorted(pictures.glob("*.fits"))
     assert len(frames) >= FRAMES, f"only {len(frames)} frames appeared"
-    astrometrics = Astrometrics(config_in_tmp_path)
+    # The world's own settings hold the camera's noise and bias entries and
+    # the simulator's name as an alias of the camera; the test suite's shared
+    # settings file does not, so a frame would be measured with the generic
+    # camera profile and have no sky rate.
+    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: world.config_path)
+    astrometrics = Astrometrics(AppConfiguration())
     # The frames name the simulator's camera in their headers; the world's
     # settings list that name as an alias of CAMERA, so the frame metrics use
     # CAMERA's profile.

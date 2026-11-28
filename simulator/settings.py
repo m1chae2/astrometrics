@@ -192,8 +192,8 @@ OTHER_EQUIPMENT_SETTINGS = """
 available = "NONE, L, SPEC"
 
 ["Observatory.Location"]
-latitude = "45.76"
-longitude = "-110.74"
+latitude = "45.68"
+longitude = "-111.04"
 elevation = "1500"
 
 ["Observatory.Camera"]

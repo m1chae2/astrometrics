@@ -52,6 +52,7 @@ def mount_calls(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[SkyPosition]]
     monkeypatch.setattr(
         hardware_operations, "sync_mount", lambda context, position: calls["sync"].append(position)
     )
+    monkeypatch.setattr(hardware_operations, "wait_for_slew_end", lambda context: True)
     monkeypatch.setattr(centering, "time", SimpleNamespace(sleep=lambda seconds: None, time=lambda: 1000.0))
     monkeypatch.setattr(
         centering,
@@ -411,3 +412,45 @@ def test_the_choice_is_logged_once_per_run(
     with caplog.at_level("INFO", logger=centering.logger.name):
         centering.center_on(_context(), SkyPosition(ra_deg=180.0, dec_deg=45.0))
     assert sum("Centering exposure" in message for message in caplog.messages) == 1
+
+
+def test_wait_for_slew_end_returns_when_the_mount_says_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify the wait ends when the mount is found not slewing."""
+    monkeypatch.setattr(hardware_operations, "SLEW_POLL_SECONDS", 0.0)
+    answers = iter([True, False, True, False, False])
+
+    class _Mount:
+        async def is_slewing(self) -> bool:
+            """Give the next made-up answer.
+
+            Returns
+            -------
+            slewing : `bool`
+                The next answer.
+            """
+            return next(answers)
+
+    context = SimpleNamespace(mount_driver=_Mount(), motion_stop=threading.Event())
+
+    assert hardware_operations.wait_for_slew_end(context) is True
+    assert next(answers, "used up") == "used up"
+
+
+def test_wait_for_slew_end_times_out_as_a_status_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a mount that never says done gives `False`, not a raise."""
+    monkeypatch.setattr(hardware_operations, "SLEW_POLL_SECONDS", 0.0)
+
+    class _Mount:
+        async def is_slewing(self) -> bool:
+            """Say the mount is always slewing.
+
+            Returns
+            -------
+            slewing : `bool`
+                Always `True`.
+            """
+            return True
+
+    context = SimpleNamespace(mount_driver=_Mount(), motion_stop=threading.Event())
+
+    assert hardware_operations.wait_for_slew_end(context, timeout_s=0.05) is False

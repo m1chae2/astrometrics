@@ -754,6 +754,9 @@ wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARG
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,_POLL_SECONDS,Poll interval
 wayfindinglib/tasks/control_tasks/guiding_log_ingestion.py,_REFIT_SAMPLE_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/control_tasks/guiding_log_ingestion.py,refit_and_persist_guiding_spectrum.limit,Row or item cap that callers pass; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_DONE_LOOKS,Looks in a row that end a wait; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_POLL_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_WAIT_TIMEOUT_SECONDS,Timeout of a wait for the mount; the wait ends with a status
 wayfindinglib/tasks/control_tasks/imaging_capture.py,READOUT_SECONDS,Decided not tuning in the #175 review (WAY-D139): operational wait for the readout
 wayfindinglib/tasks/control_tasks/imaging_capture.py,capture_frames.count,Frame count; 1 means one frame
 wayfindinglib/tasks/control_tasks/imaging_capture.py,capture_frames.delay_s,Delay between frames; 0 means none

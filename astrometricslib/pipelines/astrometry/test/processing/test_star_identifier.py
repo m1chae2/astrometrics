@@ -106,9 +106,8 @@ def test_wcs_based_identification_skips_closer_galaxy_and_uses_star(monkeypatch:
 def test_identify_stars_with_wcs_public_api_identifies_every_star(monkeypatch: pytest.MonkeyPatch) -> None:
     """The public identify_stars_with_wcs() API works decoupled.
 
-    Unlike process_image's attempt_plate_solving=False fallback (which only
-    ever identifies the single star nearest the image center), this API
-    should attempt identification for every star in the supplied list.
+    This API should attempt identification for every star in the supplied
+    list.
     """
     identifier = _make_star_identifier()
     center_star = _make_center_stellar_object(1000, 1000)
@@ -162,7 +161,7 @@ def test_process_image_names_the_stars_with_the_solution_it_finds(monkeypatch: p
         lambda stellar_objects, wcs, width, height: named.append((stellar_objects, wcs)),
     )
 
-    identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True)
+    identifier.process_image(np.zeros((100, 100)))
 
     assert len(named) == 1
     assert named[0][0] is identifier.stellar_objects
@@ -178,14 +177,8 @@ def test_a_frame_with_no_solution_gets_no_star_names(monkeypatch: pytest.MonkeyP
     query_region = MagicMock(return_value=_build_simbad_table())
     monkeypatch.setattr(identifier.simbad, "query_region", query_region)
 
-    stellar_objects, wcs = identifier.process_image(
-        MagicMock(data=MagicMock(ndim=2, shape=(1000, 1000))),
-        attempt_plate_solving=False,
-        center_ra=VEGA_RA_DEG,
-        center_dec=VEGA_DEC_DEG,
-    )
+    stellar_objects = identifier.find_stars_in_image(MagicMock(data=MagicMock(ndim=2, shape=(1000, 1000))))
 
-    assert wcs is None
     assert [star.id for star in stellar_objects] == ["Star_1"]
     assert stellar_objects[0].is_catalog_identified is False
     query_region.assert_not_called()

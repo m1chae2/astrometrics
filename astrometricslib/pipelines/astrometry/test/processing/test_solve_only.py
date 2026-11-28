@@ -112,7 +112,7 @@ def test_solve_only_returns_the_solvers_solution_and_asks_no_catalog(
     )
     identifier = _identifier(header)
 
-    _, wcs = identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True, solve_only=True)
+    _, wcs = identifier.process_image(np.zeros((100, 100)), solve_only=True)
 
     assert wcs is not None
     assert wcs.wcs.crval[0] == pytest.approx(FIELD_RA_DEG)
@@ -129,7 +129,7 @@ def test_solve_only_with_an_unsolved_field_still_raises(monkeypatch: pytest.Monk
     identifier = _identifier(None)
 
     with pytest.raises(PlateSolveFailedError):
-        identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True, solve_only=True)
+        identifier.process_image(np.zeros((100, 100)), solve_only=True)
 
 
 def test_an_unsolved_field_raises_with_the_solvers_own_reason(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,7 +141,7 @@ def test_an_unsolved_field_raises_with_the_solvers_own_reason(monkeypatch: pytes
     identifier.solver.last_failure_reason = "Plate solving failed: no match over the search radius"
 
     with pytest.raises(PlateSolveFailedError, match="no match over the search radius"):
-        identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True, solve_only=True)
+        identifier.process_image(np.zeros((100, 100)), solve_only=True)
 
 
 def test_the_pipeline_solve_wcs_skips_the_gaia_match_and_naming(

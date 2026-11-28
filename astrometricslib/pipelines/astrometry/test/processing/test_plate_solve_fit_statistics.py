@@ -97,7 +97,7 @@ def run_identifier(monkeypatch: pytest.MonkeyPatch, answer: fits.Header | None) 
     identifier.detector = MagicMock()
     identifier.detector.detect.return_value = sources
     identifier.detector.deduplicate.return_value = sources
-    identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True)
+    identifier.process_image(np.zeros((100, 100)))
     return identifier
 
 
@@ -141,7 +141,7 @@ def test_the_statistics_reset_between_images(monkeypatch: pytest.MonkeyPatch) ->
     identifier = run_identifier(monkeypatch, header)
     identifier.solver = FakeSolver(make_wcs_header())
 
-    identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True)
+    identifier.process_image(np.zeros((100, 100)))
 
     assert identifier.plate_solve_fit_residual_rms_arcsec is None
     assert identifier.plate_solve_matched_star_count is None
@@ -187,7 +187,7 @@ def test_the_gaia_match_gets_every_detection_not_only_the_identified_ones(
     identifier.detector.detect.return_value = sources
     identifier.detector.deduplicate.return_value = sources
 
-    identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True)
+    identifier.process_image(np.zeros((100, 100)))
 
     assert len(identifier.stellar_objects) == 3
     assert seen == [10]

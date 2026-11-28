@@ -47,7 +47,7 @@ def analyze_frame_spectroscopy(
 
     config = get_configuration()
     astrometry = AstrometryPipeline(config, drivers=drivers)
-    context = astrometry.prepare_image(path, attempt_plate_solving=False)
+    context = astrometry.detect_stars(path)
 
     from astrometricslib.utilities import ConfigLoader
 

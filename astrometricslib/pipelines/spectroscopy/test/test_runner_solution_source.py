@@ -90,7 +90,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         def __init__(self, drivers: Any = None) -> None:
             """Take no drivers."""
 
-        def process(self, path: str, **kwargs: Any) -> SimpleNamespace:
+        def detect_stars(self, path: str, **kwargs: Any) -> SimpleNamespace:
             """Record the hint and return an empty context.
 
             Returns

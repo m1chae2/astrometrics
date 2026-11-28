@@ -190,7 +190,7 @@ def run_derivation(argv: list[str] | None = None) -> int:
         print(f"Target {arguments.target!r} has no master stacked spectral image.")
         return 1
 
-    context = AstrometryPipeline().process(stacked_path, attempt_plate_solving=False)
+    context = AstrometryPipeline().detect_stars(stacked_path)
     pipeline = SpectroscopyPipeline()
     try:
         star = select_standard_star(

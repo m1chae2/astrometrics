@@ -54,38 +54,45 @@ class AstrometryPipeline:
         self.drivers = drivers or Drivers()
         self.star_identifier = StarIdentifier(app_config, drivers=self.drivers)
 
-    def prepare_image(
+    def detect_stars(
         self,
         image_or_path: AstrometricsImage | str,
-        attempt_plate_solving: bool = True,
         target_ra: float | None = None,
         target_dec: float | None = None,
+        known_target: KnownTarget | None = None,
     ) -> AnalysisContext:
-        """Old name for the 'process' function (kept so old code still works).
+        """Find the stars of an image and name none of them.
+
+        There is no plate solve and no catalog lookup, because a star is
+        named only with a plate solution (see `process`). The stars keep their
+        ``Star_<n>`` ids. Spectroscopy and the scripts that work on stacks
+        call this to learn where the stars are.
 
         Parameters
         ----------
         image_or_path : `AstrometricsImage` or `str`
             The image to look at, or the file path to it.
-        attempt_plate_solving : `bool`, optional
-            Whether an attempt should be made to figure out the map
-            coordinates.
         target_ra : `float`, optional
-            A hint for the horizontal coordinate (Right Ascension).
+            A hint for where the telescope was pointing horizontally.
         target_dec : `float`, optional
-            A hint for the vertical coordinate (Declination).
+            A hint for where the telescope was pointing vertically.
+        known_target : `KnownTarget`, optional
+            What the library's own target record says about the target (see
+            `process`).
 
         Returns
         -------
         analysis_context : `AnalysisContext`
-            The results of running the pipeline on this image.
+            The image and the detected stars.
         """
-        return self.process(image_or_path, attempt_plate_solving, target_ra, target_dec)
+        image = self._load_image(image_or_path)
+        logger.info("Detecting stars...")
+        stellar_objects = self.star_identifier.find_stars_in_image(image)
+        return self._build_context(image, stellar_objects, None, target_ra, target_dec, known_target)
 
     def process(
         self,
         image_or_path: AstrometricsImage | str,
-        attempt_plate_solving: bool = True,
         target_ra: float | None = None,
         target_dec: float | None = None,
         known_target: KnownTarget | None = None,
@@ -96,11 +103,6 @@ class AstrometryPipeline:
         ----------
         image_or_path : `AstrometricsImage` or `str`
             The image to look at, or the file path to it.
-        attempt_plate_solving : `bool`, optional
-            Whether an attempt should be made to figure out the exact
-            map coordinates. Default is True. When False, the stars are only
-            detected and none is named, because a star is named only with a
-            plate solution.
         target_ra : `float`, optional
             A hint for where the telescope was pointing horizontally.
         target_dec : `float`, optional
@@ -123,10 +125,40 @@ class AstrometryPipeline:
 
         stellar_objects, wcs = self.star_identifier.process_image(
             image,
-            attempt_plate_solving=attempt_plate_solving,
             center_ra=ra_hint,
             center_dec=dec_hint,
         )
+        return self._build_context(image, stellar_objects, wcs, target_ra, target_dec, known_target)
+
+    def _build_context(
+        self,
+        image: AstrometricsImage,
+        stellar_objects: list,
+        wcs: Any,
+        target_ra: float | None,
+        target_dec: float | None,
+        known_target: KnownTarget | None,
+    ) -> AnalysisContext:
+        """Gather what a run found into one `AnalysisContext`.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The image.
+        stellar_objects : `list` [`StellarObject`]
+            The stars the run found.
+        wcs : `astropy.wcs.WCS` or `None`
+            The plate solution, or `None` when none was made.
+        target_ra, target_dec : `float` or `None`
+            The position hint for the extended-source hint.
+        known_target : `KnownTarget` or `None`
+            What the target record says, for the extended-source hint.
+
+        Returns
+        -------
+        analysis_context : `AnalysisContext`
+            The image, the stars and the run's facts.
+        """
         solved_wcs = wcs
         wcs = self._fallback_to_header_wcs(image, wcs)
 
@@ -193,7 +225,6 @@ class AstrometryPipeline:
         ra_hint, dec_hint = self._resolve_coordinate_hint(image, target_ra, target_dec)
         _, wcs = self.star_identifier.process_image(
             image,
-            attempt_plate_solving=True,
             center_ra=ra_hint,
             center_dec=dec_hint,
             solve_only=True,

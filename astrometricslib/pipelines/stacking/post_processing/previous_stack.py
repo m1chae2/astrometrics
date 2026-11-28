@@ -58,7 +58,7 @@ STACK_COMPANION_SUFFIXES = (
     "_preview.jpg",
     "_processed.fits",
     "_preview_settings.json",
-    "_background_model.fits",
+    "_background_sky_map.fits",
     "_color_preview.jpg",
     "_color_preview.json",
     "_inputs.json",

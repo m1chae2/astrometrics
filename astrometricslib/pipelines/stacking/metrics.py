@@ -253,7 +253,7 @@ STACKING_NOTICE_EXPOSURE_GROUP_LEFT_OUT = "stacking.notice_exposure_group_left_o
 STACKING_NOTICE_EXPOSURE_GROUP_NOT_JUDGED = "stacking.notice_exposure_group_not_judged"
 STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER = "stacking.notice_exposure_group_zero_order"
 STACKING_NOTICE_FLAT_CALIBRATION_NOTE = "stacking.notice_flat_calibration_note"
-STACKING_BACKGROUND_MODEL_LEVEL_STACK_UNIT = "stacking.background_model_level_stack_unit"
+STACKING_BACKGROUND_SKY_LEVEL_STACK_UNIT = "stacking.background_sky_level_stack_unit"
 STACKING_BACKGROUND_SPREAD_FRACTION = "stacking.background_spread_fraction"
 STACKING_BACKGROUND_RANGE_FRACTION = "stacking.background_range_fraction"
 STACKING_BACKGROUND_TILT_FRACTION = "stacking.background_tilt_fraction"
@@ -3331,7 +3331,7 @@ def _background_metric(name: str, unit: str, meaning: str, estimator: str) -> Me
 
 _BACKGROUND_METRICS: tuple[MetricSpec, ...] = (
     _background_metric(
-        STACKING_BACKGROUND_MODEL_LEVEL_STACK_UNIT,
+        STACKING_BACKGROUND_SKY_LEVEL_STACK_UNIT,
         "stack_unit",
         "The sky level of the stack, from its own sky bins.",
         "The median of the 64 by 64 sky bins, in the stack's units. The other background values are "

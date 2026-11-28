@@ -1379,7 +1379,7 @@ _STACKING_NOT_HELD: tuple[str, ...] = (
     "stacking.empty_aperture_noise_stack_unit",
     "stacking.noise_reference_flux_stack_unit",
     "stacking.empty_aperture_noise_normalized",
-    "stacking.background_model_level_stack_unit",
+    "stacking.background_sky_level_stack_unit",
     "stacking.background_plane_fit_rms_fraction",
     "stacking.background_radial_fit_rms_fraction",
     "stacking.background_radial_fraction",

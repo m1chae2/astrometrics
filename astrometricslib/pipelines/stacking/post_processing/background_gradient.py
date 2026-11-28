@@ -35,8 +35,7 @@ The steps are these.
    describes the sky.
 
 The 64 by 64 map is also saved as a small FITS file next to the stack's
-preview files (`background_model_path_for`; the file name says "model" for
-historical reasons, and it holds the sky map). A later night of the same field
+preview files (`background_sky_map_path_for`). A later night of the same field
 has the same array coordinates, so the maps can be compared pixel by pixel.
 The header keyword ``BGLEVEL`` is the sky level.
 
@@ -70,11 +69,11 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     record_run_measurements,
 )
 from astrometricslib.pipelines.stacking.metrics import (
-    STACKING_BACKGROUND_MODEL_LEVEL_STACK_UNIT,
     STACKING_BACKGROUND_PLANE_FIT_RMS_FRACTION,
     STACKING_BACKGROUND_RADIAL_FIT_RMS_FRACTION,
     STACKING_BACKGROUND_RADIAL_FRACTION,
     STACKING_BACKGROUND_RANGE_FRACTION,
+    STACKING_BACKGROUND_SKY_LEVEL_STACK_UNIT,
     STACKING_BACKGROUND_SPREAD_FRACTION,
     STACKING_BACKGROUND_TILT_ANGLE_DEG,
     STACKING_BACKGROUND_TILT_FRACTION,
@@ -403,7 +402,7 @@ def write_binned_sky(outcome: BackgroundGradientOutcome, path: str) -> bool:
     outcome : `BackgroundGradientOutcome`
         The measurement. Nothing is written when it has no map.
     path : `str`
-        The file to write (see `background_model_path_for`).
+        The file to write (see `background_sky_map_path_for`).
 
     Returns
     -------
@@ -458,7 +457,7 @@ def background_gradient_measurements(
         "of the stack's own sky"
     )
     rows = (
-        (STACKING_BACKGROUND_MODEL_LEVEL_STACK_UNIT, None if gradient is None else gradient.level, reason),
+        (STACKING_BACKGROUND_SKY_LEVEL_STACK_UNIT, None if gradient is None else gradient.level, reason),
         (STACKING_BACKGROUND_SPREAD_FRACTION, None if gradient is None else gradient.spread_fraction, reason),
         (STACKING_BACKGROUND_RANGE_FRACTION, None if gradient is None else gradient.range_fraction, reason),
         (STACKING_BACKGROUND_TILT_FRACTION, None if gradient is None else gradient.tilt_fraction, reason),

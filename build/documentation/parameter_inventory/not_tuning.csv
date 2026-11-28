@@ -573,6 +573,9 @@ wayfindinglib/analytics/line_fit.py,MINIMUM_POINTS_FOR_SLOPE_ERROR,"Mathematical
 wayfindinglib/analytics/package_suggestions.py,RANKING_FINGERPRINT_VERSION,software plumbing
 wayfindinglib/analytics/performance_envelope.py,MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/analytics/performance_envelope.py,SIDEREAL_RATE_ARCSEC_PER_SECOND,Physical sidereal rate
+wayfindinglib/analytics/pointing_model.py,MINIMUM_POINTS,Fewest points a fit is tried with: the structure of a six-term fit
+wayfindinglib/analytics/pointing_model.py,RANK_TOLERANCE,Numerical rank cutoff of the least-squares solve
+wayfindinglib/analytics/pointing_model.py,_TERM_COUNT,Number of fitted terms: structure of the model
 wayfindinglib/analytics/result_quality/capture_overheads.py,wall_clock_estimate.autofocus_runs,Count of autofocus runs; 0 means none
 wayfindinglib/analytics/result_quality/efficiency.py,ARCSEC_PER_RADIAN,unit or physical constant
 wayfindinglib/analytics/result_quality/efficiency.py,BASELINE_REFERENCE_VERSION,software plumbing

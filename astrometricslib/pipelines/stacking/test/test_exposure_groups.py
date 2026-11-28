@@ -60,6 +60,7 @@ from astrometricslib.pipelines.stacking.processing.group_gains import (
     saturated_pixel_mask,
     stack_data_fraction,
 )
+from astrometricslib.pipelines.stacking.processing.group_position_map import GroupPositionMap
 
 
 def _frames(*exposures: object) -> list[SimpleNamespace]:
@@ -1055,8 +1056,19 @@ def test_rejection_map_of_a_group_turned_half_a_turn_is_turned_too(tmp_path: Pat
     rejection_map[2:5, 2:5] = 1.0  # a marked block near the top-left corner
     path = tmp_path / "flipped.fits"
     fits.writeto(path, rejection_map)
-    # A half turn about the centre, with no shift.
-    alignment = AlignmentResult(0.0, 0.0, 1.0, rotation_degrees=180.0)
+    # A half turn about the centre, with no shift, as Siril's sky-based move
+    # gives it: each grid pixel reads the pixel opposite the center. The
+    # turn lives in the position map; `rotation_degrees` only reports it.
+    nodes = np.arange(21, dtype=np.float64)
+    rows, columns = np.meshgrid(20.0 - nodes, 20.0 - nodes, indexing="ij")
+    alignment = AlignmentResult(
+        0.0,
+        0.0,
+        1.0,
+        method="siril",
+        position_map=GroupPositionMap((21, 21), node_rows=rows, node_columns=columns),
+        rotation_degrees=180.0,
+    )
 
     merge_rejection_maps([str(path)], [1], str(tmp_path / "merged.fits"), alignments=[alignment])
 

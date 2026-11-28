@@ -29,6 +29,16 @@ spread could not be given to the right group.
 The reference stack comes out of ``seqapplyreg`` too: it is moved onto an
 undistorted grid like the others, so all outputs share one grid and one sky
 map (a plain tangent projection).
+
+Siril turns the rows of a stack stored top-down upside down when
+``seqapplyreg`` writes it (Siril 1.4.5, found on the M 27 group stacks): the
+pixels come out with row 0 at the bottom, with a sky map that fits them, but
+the file still says ``ROWORDER = TOP-DOWN``. The app reads a ``TOP-DOWN`` file
+with row 0 at the top, as it does every other image. Left as it is, the
+combined stack comes out upside down, the mirror image of the frames (the
+determinant of its sky-map matrix changes sign). `restore_row_order` reverses
+the rows again, and the sky map with them, when the sign of the determinant of
+the lined-up stack differs from that of the solved stack.
 """
 
 import logging
@@ -39,6 +49,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from astropy.io import fits
+from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.file_staging import stage_file
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_data, read_header
@@ -156,6 +167,73 @@ def build_group_registration_commands(reference_number: int, catalog_path: str, 
         f"seqapplyreg {_SEQUENCE_NAME} -framing=current -interp=la -noclamp",
         "close",
     ]
+
+
+def _determinant(header: fits.Header) -> float | None:
+    """Give the determinant of the matrix of a header's sky map.
+
+    Its sign says whether the image shows the sky the way the frames do or
+    as a mirror image.
+
+    Parameters
+    ----------
+    header : `astropy.io.fits.Header`
+        A header with a sky map (``PCi_j`` and ``CDELTi``, or ``CDi_j``).
+
+    Returns
+    -------
+    determinant : `float` or `None`
+        The determinant of the pixel-to-sky matrix, or `None` when the
+        header has no usable sky map.
+    """
+    try:
+        matrix = WCS(header).pixel_scale_matrix
+    except ValueError, KeyError:
+        return None
+    determinant = float(np.linalg.det(matrix))
+    return determinant if np.isfinite(determinant) and abs(determinant) > 0.0 else None
+
+
+def restore_row_order(
+    image: np.ndarray, header: fits.Header, reference_header: fits.Header
+) -> tuple[np.ndarray, fits.Header]:
+    """Give a lined-up stack the row order of the stack it came from.
+
+    When the sign of the determinant of the lined-up stack's sky map differs
+    from the solved stack's, Siril wrote the rows in the other order (see the
+    module description). The rows are then reversed and the sky map follows:
+    the second pixel axis changes sign (``PCi_2`` or ``CDi_2``) and the
+    reference pixel moves to the same pixel counted from the other edge. The
+    sky is the same, so the stars keep their sky positions.
+
+    Parameters
+    ----------
+    image : `numpy.ndarray`
+        The lined-up stack, 2-D or colour (channels first).
+    header : `astropy.io.fits.Header`
+        The lined-up stack's header, with its sky map.
+    reference_header : `astropy.io.fits.Header`
+        The header of the solved stack, made by the same run.
+
+    Returns
+    -------
+    image : `numpy.ndarray`
+        The stack with its rows in the order of the solved stack.
+    header : `astropy.io.fits.Header`
+        The header with the sky map to match. A copy; the input is not
+        changed.
+    """
+    lined_up = _determinant(header)
+    solved = _determinant(reference_header)
+    if lined_up is None or solved is None or lined_up * solved > 0:
+        return image, header
+    fixed = header.copy()
+    rows = image.shape[-2]
+    fixed["CRPIX2"] = rows + 1.0 - float(fixed["CRPIX2"])
+    for key in ("PC1_2", "PC2_2", "CD1_2", "CD2_2"):
+        if key in fixed:
+            fixed[key] = -float(fixed[key])
+    return np.ascontiguousarray(image[..., ::-1, :]), fixed
 
 
 def _failure_reason(record: SequenceSolveRecord | None) -> str:
@@ -308,6 +386,9 @@ def _read_group(work_folder: str, number: int, record: SequenceSolveRecord | Non
         return RegisteredGroup(False, f"Siril's output could not be read: {read_error}", record.stars_found)
     if aligned is None:
         return RegisteredGroup(False, "Siril's lined-up image holds no pixels", record.stars_found)
+    aligned, aligned_header = restore_row_order(
+        np.asarray(aligned, dtype=np.float32), aligned_header, solved_header
+    )
     return RegisteredGroup(
         True,
         None,
@@ -316,6 +397,6 @@ def _read_group(work_folder: str, number: int, record: SequenceSolveRecord | Non
         record.fit_residual_rms_arcsec,
         record.fit_order,
         solved_header,
-        np.asarray(aligned, dtype=np.float32),
+        aligned,
         aligned_header,
     )

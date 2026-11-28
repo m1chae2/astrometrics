@@ -230,9 +230,13 @@ def restore_row_order(
     fixed = header.copy()
     rows = image.shape[-2]
     fixed["CRPIX2"] = rows + 1.0 - float(fixed["CRPIX2"])
-    for key in ("PC1_2", "PC2_2", "CD1_2", "CD2_2"):
-        if key in fixed:
-            fixed[key] = -float(fixed[key])
+    second_axis_keys = [key for key in ("PC1_2", "PC2_2", "CD1_2", "CD2_2") if key in fixed]
+    for key in second_axis_keys:
+        fixed[key] = -float(fixed[key])
+    if not second_axis_keys and "CDELT2" in fixed:
+        # A sky map of scales alone (no PC or CD matrix) flips with the
+        # sign of its second scale.
+        fixed["CDELT2"] = -float(fixed["CDELT2"])
     return np.ascontiguousarray(image[..., ::-1, :]), fixed
 
 

@@ -804,3 +804,6 @@ wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_RATE,unit or ph
 wayfindinglib/analytics/pointing_model.py,MINIMUM_POINTS,Fewest points a fit is tried with: the structure of a six-term fit
 wayfindinglib/analytics/pointing_model.py,RANK_TOLERANCE,Numerical rank cutoff of the least-squares solve
 wayfindinglib/analytics/pointing_model.py,_TERM_COUNT,Number of fitted terms: structure of the model
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_WAIT_TIMEOUT_SECONDS,Timeout of a wait for the mount; the wait ends with a status
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_POLL_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/tasks/control_tasks/hardware_operations.py,SLEW_DONE_LOOKS,Looks in a row that end a wait; plumbing

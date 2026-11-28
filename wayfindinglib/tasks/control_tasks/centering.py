@@ -52,7 +52,8 @@ IMAGE_WAIT_SECONDS = 15.0
 and readout, in seconds. The frame may cross a slow Wi-Fi link."""
 
 SETTLE_SECONDS = 1.5
-"""Wait after a slew before the centering frame, so the mount is still."""
+"""Wait after the mount says its slew is done, before the centering frame, so
+the mount is still."""
 
 
 def _centering_image_path(context: ControlContext) -> Path:
@@ -219,6 +220,7 @@ def center_on(
         logger.info("Centering exposure %.1f s (the alignment_exposure_s setting)", exposure_s)
     hardware_operations.slew(context, position)
     for iteration in range(1, iterations + 1):
+        hardware_operations.wait_for_slew_end(context)
         time.sleep(SETTLE_SECONDS)
         if context.motion_stop.is_set():
             logger.info("Centering stopped before iteration %s", iteration)

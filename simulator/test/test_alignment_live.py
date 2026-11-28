@@ -122,8 +122,6 @@ SENSOR_PX = 1024
 #: How far (arcseconds) a centering solve may be from the commanded position
 #: for the run to count as centered.
 TOLERANCE_ARCSEC = 60.0
-#: The most centering rounds.
-MAXIMUM_ITERATIONS = 8
 #: The size of the go-to scatter: the median absolute deviations of the first
 #: attempts the user recorded (51 first attempts, night 2026-10-03: 1485
 #: arcsec in right ascension, 1372 in declination), times 1.4826. The middle
@@ -264,10 +262,9 @@ def test_alignment_finds_each_scattered_offset_syncs_and_centers(world: World) -
 
     For each destination the driver draws one offset. The first centering solve
     that Siril makes has to measure that offset, the mount is synced to the
-    solved position, and the last solve has to be within the tolerance. Frames
-    taken while the mount is still slewing cannot be solved (the app waits
-    only `centering.SETTLE_SECONDS` after a slew); the run goes on to the next
-    frame, which is why the rounds are more than the default of three.
+    solved position, and the last solve has to be within the tolerance. The app
+    waits for the mount to say the slew is done before each frame, so no round
+    fails, and the app's default of three rounds is enough.
     """
     control = world.wayfinder.control
     scatter = world.driver.go_to_scatter
@@ -277,9 +274,7 @@ def test_alignment_finds_each_scattered_offset_syncs_and_centers(world: World) -
         draws_before = len(scatter.draws)
         started = time.time()
 
-        control.mount.slew(
-            destination, center=True, tolerance_arcsec=TOLERANCE_ARCSEC, max_iterations=MAXIMUM_ITERATIONS
-        )
+        control.mount.slew(destination, center=True, tolerance_arcsec=TOLERANCE_ARCSEC)
 
         assert len(scatter.draws) == draws_before + 1, "expected one new offset for this destination"
         drawn_ra_arcsec, drawn_dec_arcsec = scatter.draws[-1]
@@ -291,6 +286,7 @@ def test_alignment_finds_each_scattered_offset_syncs_and_centers(world: World) -
         drawn_sky_arcsec = math.hypot(
             drawn_ra_arcsec * math.cos(math.radians(destination.dec_deg)), drawn_dec_arcsec
         )
+        assert len(solved) == len(attempts), "the mount said done before the frame, so no round fails"
         assert len(solved) >= 2, "a solve that finds the offset and a solve that confirms it are needed"
         assert solved[0].pointing_error_arcsec == pytest.approx(
             drawn_sky_arcsec, rel=FIRST_SOLVE_AGREEMENT_FRACTION, abs=FIRST_SOLVE_AGREEMENT_ARCSEC

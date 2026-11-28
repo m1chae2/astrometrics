@@ -177,9 +177,11 @@ def solve_stack(stack_path: str, siril_executable: str) -> tuple[SolvedStack | N
     if stored is not None and isinstance(columns, int) and isinstance(rows, int):
         center_ra, center_dec = stored.all_pix2world([(columns - 1) / 2.0], [(rows - 1) / 2.0], 0)
         hints = {"center_ra": float(center_ra[0]), "center_dec": float(center_dec[0])}
-    solved_header = solve_image(stack_path, siril_executable, hints)
+    outcome = solve_image(stack_path, siril_executable, hints)
+    solved_header = outcome.header
     if solved_header is None:
-        return None, f"Siril could not solve the stack {stack_path}"
+        why = f" ({outcome.failure_reason})" if outcome.failure_reason else ""
+        return None, f"Siril could not solve the stack {stack_path}{why}"
     wcs = celestial_wcs(solved_header)
     if wcs is None:
         return None, f"Siril's solution of the stack {stack_path} has no sky map"

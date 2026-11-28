@@ -74,15 +74,15 @@ def solve_header(path: str) -> fits.Header | None:
     Returns
     -------
     header : `astropy.io.fits.Header` or `None`
-        The solved header, or `None` when Siril did not solve it. Since
-        2026-11-28 `solve_image` returns an outcome that holds the header.
+        The solved header, or `None` when Siril did not solve it (the
+        header of the outcome that `solve_image` returns).
     """
     from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
         solve_image,
     )
 
     outcome = solve_image(path, SIRIL, {})
-    return getattr(outcome, "header", outcome)
+    return outcome.header
 
 
 def detect(pixels: np.ndarray) -> tuple[Any, float, float]:

@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 from astropy.io import fits
+from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.siril.core import script_run
 from astrometricslib._internal.drivers.siril.core.output_parsing import parse_sequence_solve
@@ -278,3 +279,126 @@ def test_one_stack_has_nothing_to_line_up_with(tmp_path: Path) -> None:
     groups = register_group_stacks([write_stack(tmp_path / "only.fits")], 0, "siril", catalog_path="/x")
     assert len(groups) == 1
     assert not groups[0].solved
+
+
+def sky_header(rows: int, columns: int, projection: str = "RA---TAN") -> fits.Header:
+    """Write the header of a stack with a plain sky map.
+
+    The determinant of its matrix is positive, as for the app's frames, which
+    count rows from the top.
+
+    Parameters
+    ----------
+    rows, columns : `int`
+        The stack's size.
+    projection : `str`, optional
+        The first axis type. Default ``RA---TAN``.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header`
+        The header, with ``ROWORDER = TOP-DOWN``.
+    """
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = [projection, projection.replace("RA---", "DEC--")]
+    wcs.wcs.crval = [150.0, 20.0]
+    wcs.wcs.crpix = [columns / 2.0 + 0.5, rows / 4.0]
+    wcs.wcs.cdelt = [-0.0005, 0.0005]
+    wcs.wcs.pc = [[-0.96, 0.27], [0.27, 0.96]]
+    header = wcs.to_header()
+    header["ROWORDER"] = "TOP-DOWN"
+    return header
+
+
+class FaithfulSiril(FakeSiril):
+    """A stand-in that lines up like Siril 1.4.5 does.
+
+    The stacks are stored top-down.
+
+    The solved file keeps the stack's rows and its sky map. The lined-up file
+    has its rows reversed, with a sky map that fits the reversed rows, and
+    keeps the ``ROWORDER = TOP-DOWN`` of the stack. This is what the real
+    Siril wrote for the M 27 group stacks (the determinant of the lined-up
+    sky map had the other sign than the solved one).
+    """
+
+    def __init__(self, image: np.ndarray, reverses_rows: bool = True) -> None:
+        """Keep the picture every stack holds.
+
+        Parameters
+        ----------
+        image : `numpy.ndarray`
+            The pixels of every stack (not the same left to right and top to
+            bottom, so a mirror shows).
+        reverses_rows : `bool`, optional
+            Whether the run reverses the rows as Siril 1.4.5 does. Default
+            `True`.
+        """
+        super().__init__(SEQUENCE_LOG, [2, 3])
+        self.image = image
+        self.reverses_rows = reverses_rows
+
+    def __call__(self, directory: str, commands: list[str], siril_executable: str, **options: Any) -> bool:
+        """Write the solved and the lined-up files the way Siril does.
+
+        Returns
+        -------
+        succeeded : `bool`
+            Always `True`.
+        """
+        rows, columns = self.image.shape
+        solved = sky_header(rows, columns)
+        fixed = solved.copy()
+        if self.reverses_rows:
+            fixed["CRPIX2"] = rows + 1.0 - float(fixed["CRPIX2"])
+            fixed["PC1_2"] = -float(fixed["PC1_2"])
+            fixed["PC2_2"] = -float(fixed["PC2_2"])
+        for number in self.solved_numbers:
+            fits.PrimaryHDU(self.image, solved).writeto(Path(directory) / f"s_{number:05d}.fits")
+            lined_up = self.image[::-1] if self.reverses_rows else self.image
+            lined_up_path = Path(directory) / f"r_s_{number:05d}.fits"
+            fits.PrimaryHDU(np.ascontiguousarray(lined_up), fixed).writeto(lined_up_path)
+        script_run._last_siril_output.set(self.log)
+        script_run._last_siril_messages.set(self.log)
+        return True
+
+
+def sky_determinant(header: fits.Header) -> float:
+    """Give the determinant of a header's sky-map matrix.
+
+    Returns
+    -------
+    determinant : `float`
+        Positive for the sky as the app's frames show it.
+    """
+    return float(np.linalg.det(WCS(header).pixel_scale_matrix))
+
+
+@pytest.mark.parametrize("reverses_rows", [True, False])
+def test_a_lined_up_stack_keeps_the_handedness_of_the_stack(
+    stacks: list[str], monkeypatch: pytest.MonkeyPatch, reverses_rows: bool
+) -> None:
+    """Verify the lined-up stack is not a mirror image of the group stack.
+
+    Siril 1.4.5 writes the rows of a top-down stack upside down; the stand-in
+    does the same. The pixels must come back as the stack's own, the
+    determinant of the sky map must keep its sign, and a star must keep its
+    place on the sky. A Siril that does not reverse the rows is left alone.
+    """
+    image = np.arange(8 * 8, dtype=np.float32).reshape(8, 8)
+    FaithfulSiril(image, reverses_rows).install(monkeypatch)
+
+    groups = register_group_stacks(stacks, 2, "siril", catalog_path="/data/catalog.dat")
+
+    group = groups[2]
+    assert group.aligned_image is not None
+    assert group.aligned_header is not None
+    assert group.solved_header is not None
+    assert np.array_equal(group.aligned_image, image)
+    assert sky_determinant(group.solved_header) > 0
+    assert sky_determinant(group.aligned_header) > 0
+    # The brightest pixel lies at the same sky position in both.
+    row, column = np.unravel_index(int(np.argmax(group.aligned_image)), group.aligned_image.shape)
+    solved_sky = WCS(group.solved_header).all_pix2world([column], [row], 0)
+    aligned_sky = WCS(group.aligned_header).all_pix2world([column], [row], 0)
+    assert np.allclose(solved_sky, aligned_sky)

@@ -228,7 +228,6 @@ class GaiaFieldMatching:
     sources_detected: int
     detected_unique_sources: list[dict]
     solve_attempted: bool
-    frame_peak: float | None
     catalog_match_separations_arcsec: list[float]
     _nearest_catalog_by_star: dict[int, float]
     plate_solve_fit_residual_rms_arcsec: float | None

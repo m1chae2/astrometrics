@@ -1,11 +1,11 @@
 """Purpose: Regression tests for SIMBAD-based star identification.
 
-Description: Verifies that StarIdentifier._identify_stars_with_simbad never
-assigns a non-stellar catalog entry (e.g. a LEDA/PGC galaxy designation) to a
-detected point source, even when that entry is closer to the hint/plate-solved
-coordinates than the actual star, or is listed first in the SIMBAD result
-table. Covers both the plate-solved (WCS) matching path and the RA/Dec-hint
-fallback path used when plate solving is skipped.
+Description: Verifies that StarIdentifier never assigns a non-stellar catalog
+entry (e.g. a LEDA/PGC galaxy designation or a nebula) to a detected point
+source, even when that entry is closer to the plate-solved coordinates than
+the actual star, or is listed first in the SIMBAD result table. Also checks
+that a frame with no plate solution gets no star names, whatever position the
+mount reported.
 """
 
 import logging
@@ -14,7 +14,9 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from astropy.io import fits
 from astropy.table import Column, MaskedColumn, Table
+from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.outside_services import ServicePausedError
 from astrometricslib.foundation.errors import ExternalServiceError
@@ -52,6 +54,22 @@ def _build_simbad_table() -> Table:
     })
 
 
+def _solved_header() -> fits.Header:
+    """Build the sky-map header a plate solver answers with.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header`
+        A tangent-plane map of a 100 by 100 pixel image centered on Vega.
+    """
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = [VEGA_RA_DEG, VEGA_DEC_DEG]
+    wcs.wcs.crpix = [50.0, 50.0]
+    wcs.wcs.cdelt = [-0.0005, 0.0005]
+    return wcs.to_header()
+
+
 def _make_star_identifier() -> StarIdentifier:
     config = MagicMock()
     config.get_value.return_value = None
@@ -65,42 +83,6 @@ def _make_center_stellar_object(width: int, height: int) -> StellarObject:
     return obj
 
 
-def test_hint_based_identification_skips_closer_galaxy_and_uses_star(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No-WCS path: must not fall back to result_table[0]."""
-    identifier = _make_star_identifier()
-    identifier.stellar_objects = [_make_center_stellar_object(1000, 1000)]
-
-    monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=_build_simbad_table()))
-
-    identifier._identify_stars_with_simbad(
-        wcs=None, center_ra=VEGA_RA_DEG, center_dec=VEGA_DEC_DEG, width=1000, height=1000
-    )
-
-    identified = identifier.stellar_objects[0]
-    assert "LEDA" not in identified.name
-    assert "PGC" not in identified.name
-    assert identified.name in ("Vega", "* alf Lyr")
-
-
-def test_hint_based_identification_stores_the_catalog_stars_own_position(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The star gets SIMBAD's position, not the (slightly off) hint."""
-    identifier = _make_star_identifier()
-    identifier.stellar_objects = [_make_center_stellar_object(1000, 1000)]
-    monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=_build_simbad_table()))
-    # The Vega session's hint was the solved stack's centre, 22 arcsec away.
-    hint_ra, hint_dec = VEGA_RA_DEG + 0.0079, VEGA_DEC_DEG + 0.0032
-
-    identifier._identify_stars_with_simbad(
-        wcs=None, center_ra=hint_ra, center_dec=hint_dec, width=1000, height=1000
-    )
-
-    identified = identifier.stellar_objects[0]
-    assert identified.right_ascension == pytest.approx(VEGA_RA_DEG, abs=1e-6)
-    assert identified.declination == pytest.approx(VEGA_DEC_DEG, abs=1e-6)
-
-
 def test_wcs_based_identification_skips_closer_galaxy_and_uses_star(monkeypatch: pytest.MonkeyPatch) -> None:
     """WCS path: nearest-neighbor matching must not consider galaxies."""
     identifier = _make_star_identifier()
@@ -112,38 +94,13 @@ def test_wcs_based_identification_skips_closer_galaxy_and_uses_star(monkeypatch:
     fake_wcs.wcs.crval = [VEGA_RA_DEG, VEGA_DEC_DEG]
     fake_wcs.all_pix2world.return_value = (VEGA_RA_DEG, VEGA_DEC_DEG)
 
-    identifier._identify_stars_with_simbad(
-        wcs=fake_wcs, center_ra=VEGA_RA_DEG, center_dec=VEGA_DEC_DEG, width=1000, height=1000
-    )
+    identifier.identify_stars_with_wcs(identifier.stellar_objects, fake_wcs, width=1000, height=1000)
 
     identified = identifier.stellar_objects[0]
     assert "LEDA" not in identified.name
     assert "PGC" not in identified.name
     assert identified.name in ("Vega", "* alf Lyr")
     assert identified.is_catalog_identified is True
-
-
-def test_is_catalog_identified_stays_false_without_a_simbad_match(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A star with no SIMBAD match must not be marked catalog-identified."""
-    identifier = _make_star_identifier()
-    identifier.stellar_objects = [_make_center_stellar_object(1000, 1000)]
-
-    galaxy_only_table = Table({
-        "main_id": Column(["LEDA 2131369"], dtype=object),
-        "ids": Column(["LEDA 2131369"], dtype=object),
-        "sp_type": MaskedColumn([""], mask=[True], dtype=object),
-        "otype": Column(["G"], dtype=object),
-        "V": MaskedColumn([0.0], mask=[True]),
-        "ra": [VEGA_RA_DEG],
-        "dec": [VEGA_DEC_DEG],
-    })
-    monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=galaxy_only_table))
-
-    identifier._identify_stars_with_simbad(
-        wcs=None, center_ra=VEGA_RA_DEG, center_dec=VEGA_DEC_DEG, width=1000, height=1000
-    )
-
-    assert identifier.stellar_objects[0].is_catalog_identified is False
 
 
 def test_identify_stars_with_wcs_public_api_identifies_every_star(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,32 +144,51 @@ def test_identify_stars_with_wcs_returns_input_unchanged_when_empty() -> None:
     assert result == []
 
 
-def test_process_image_delegates_to_identify_stars_with_wcs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify process_image delegates WCS-given path to public API."""
+def test_process_image_names_the_stars_with_the_solution_it_finds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a solved image's stars are named with its solution."""
     identifier = _make_star_identifier()
-    identifier.stellar_objects = [_make_center_stellar_object(1000, 1000)]
-
-    called_with = {}
-    original = identifier.identify_stars_with_wcs
-
-    def _spy(stellar_objects, wcs, width, height):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
-        called_with["stellar_objects"] = stellar_objects
-        called_with["wcs"] = wcs
-        return original(stellar_objects, wcs, width, height)
-
-    monkeypatch.setattr(identifier, "identify_stars_with_wcs", _spy)
-    monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=_build_simbad_table()))
-
-    fake_wcs = MagicMock()
-    fake_wcs.wcs.crval = [VEGA_RA_DEG, VEGA_DEC_DEG]
-    fake_wcs.all_pix2world.return_value = (VEGA_RA_DEG, VEGA_DEC_DEG)
-
-    identifier._identify_stars_with_simbad(
-        wcs=fake_wcs, center_ra=VEGA_RA_DEG, center_dec=VEGA_DEC_DEG, width=1000, height=1000
+    sources = [{"x_centroid": 10.0 * i, "y_centroid": 10.0 * i, "flux": 1000.0 - i} for i in range(1, 8)]
+    identifier.detector = MagicMock()
+    identifier.detector.detect.return_value = sources
+    identifier.detector.deduplicate.return_value = sources
+    identifier.solver = MagicMock()
+    identifier.solver.solve.return_value = _solved_header()
+    monkeypatch.setattr(identifier, "_calculate_scale_hints", lambda _image: (1.0, 3.0))
+    monkeypatch.setattr(identifier, "_measure_wcs_against_gaia", lambda *_args: None)
+    named = []
+    monkeypatch.setattr(
+        identifier,
+        "identify_stars_with_wcs",
+        lambda stellar_objects, wcs, width, height: named.append((stellar_objects, wcs)),
     )
 
-    assert called_with["stellar_objects"] is identifier.stellar_objects
-    assert called_with["wcs"] is fake_wcs
+    identifier.process_image(np.zeros((100, 100)), attempt_plate_solving=True)
+
+    assert len(named) == 1
+    assert named[0][0] is identifier.stellar_objects
+
+
+def test_a_frame_with_no_solution_gets_no_star_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify detection only: no SIMBAD query, no name from the mount."""
+    identifier = _make_star_identifier()
+    sources = [{"x_centroid": 500.0, "y_centroid": 500.0, "flux": 50000.0}]
+    identifier.detector = MagicMock()
+    identifier.detector.detect.return_value = sources
+    identifier.detector.deduplicate.return_value = sources
+    query_region = MagicMock(return_value=_build_simbad_table())
+    monkeypatch.setattr(identifier.simbad, "query_region", query_region)
+
+    stellar_objects, wcs = identifier.process_image(
+        MagicMock(data=MagicMock(ndim=2, shape=(1000, 1000))),
+        attempt_plate_solving=False,
+        center_ra=VEGA_RA_DEG,
+        center_dec=VEGA_DEC_DEG,
+    )
+
+    assert wcs is None
+    assert [star.id for star in stellar_objects] == ["Star_1"]
+    assert stellar_objects[0].is_catalog_identified is False
+    query_region.assert_not_called()
 
 
 def test_filter_stellar_rows_excludes_galaxy_type() -> None:
@@ -221,6 +197,17 @@ def test_filter_stellar_rows_excludes_galaxy_type() -> None:
 
     assert len(filtered) == 1
     assert filtered["main_id"][0] == "* alf Lyr"
+
+
+def test_filter_stellar_rows_drops_a_nebula_even_with_a_spectral_type() -> None:
+    """The Ring Nebula (SIMBAD type PN, with a spectral type) is not a star."""
+    table = _build_simbad_table()
+    table["otype"][0] = "PN"
+    table["sp_type"] = Column(["B", "A0Va"], dtype=object)
+
+    filtered = StarIdentifier._filter_stellar_rows(table)
+
+    assert list(filtered["main_id"]) == ["* alf Lyr"]
 
 
 def test_no_stellar_matches_leaves_generic_name_and_logs_warning(
@@ -245,12 +232,10 @@ def test_no_stellar_matches_leaves_generic_name_and_logs_warning(
     monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=galaxy_only_table))
 
     with caplog.at_level("WARNING", logger=plate_solution_steps.logger.name):
-        identifier._identify_stars_with_simbad(
-            wcs=None, center_ra=VEGA_RA_DEG, center_dec=VEGA_DEC_DEG, width=1000, height=1000
-        )
+        result_table, _ = identifier._query_simbad_region(VEGA_RA_DEG, VEGA_DEC_DEG, None, 1000, 1000)
 
-    identified = identifier.stellar_objects[0]
-    assert identified.name == "Star 1"
+    assert result_table is None
+    assert identifier.stellar_objects[0].name == "Star 1"
     assert any("no stellar-type simbad entries" in record.message.lower() for record in caplog.records)
 
 

@@ -176,9 +176,6 @@ astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_DEPTH_TOLER
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ROW_LIMIT,Plumbing: query size
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_VIZIER_TIMEOUT_SECONDS,Network timeout; affects only failure handling
-astrometricslib/pipelines/astrometry/processing/pointing_tuning.py,ARCSEC_PER_DEGREE,Unit conversion
-astrometricslib/pipelines/astrometry/processing/simbad_matching.py,SimbadMatching._identify_stars_with_simbad.height,Fallback image size used only when the caller gives none
-astrometricslib/pipelines/astrometry/processing/simbad_matching.py,SimbadMatching._identify_stars_with_simbad.width,Fallback image size used only when the caller gives none
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_LIMIT,"Most missed catalog stars sent to the viewer; display limit, changes no name"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_MARGIN_MAG,"Which missed catalog stars the viewer shows; display choice, changes no name or measurement"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,IDENTIFICATION_FILE_VERSION,Version number of a saved file layout; plumbing

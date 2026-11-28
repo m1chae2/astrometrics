@@ -58,7 +58,7 @@ def _forbid_catalog_work(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     for name in (
         "_measure_wcs_against_gaia",
-        "_identify_stars_with_simbad",
+        "identify_stars_with_wcs",
         "_prepare_field_gaia_stars",
         "_query_simbad_region",
     ):

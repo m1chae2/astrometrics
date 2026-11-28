@@ -85,7 +85,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     recorded = _Calls()
 
     class _StandInAstrometry:
-        """Stands in for the blind-detection pass."""
+        """Stands in for the star-detection pass."""
 
         def __init__(self, drivers: Any = None) -> None:
             """Take no drivers."""

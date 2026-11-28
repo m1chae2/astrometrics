@@ -2,9 +2,9 @@
 
 Most spectroscopy processing works through a whole observing session at
 once, but some callers just want to point at a single FITS file and get
-its spectrum. This runs the astrometry step (to find the frame's stars
-and orientation) followed by the spectroscopy step, then saves whatever
-stars it found a spectrum for.
+its spectrum. This runs the star detection of the astrometry step (it
+names no star, because a star is named only with a plate solution) followed
+by the spectroscopy step, then saves whatever stars it found a spectrum for.
 """
 
 from typing import Any

@@ -123,7 +123,7 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 *Code:* `astrometricslib/pipelines/spectroscopy/`
 
 - **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`, `batch.py`.
-- **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`, `shared/target_center_hint.py`.
+- **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`; the solution it reads, `resolve_spectral_stack_solution` in `shared/target_center_hint.py`. A stack with none is skipped ([AST-24](validation/astrometry.md#ast-24)).
 - **Extraction (§6.2).** `pre_processing/spectrum_extractor.py`, `_extractor_c.c`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py`.
 - **Wavelength calibration (§6.2).** `pre_processing/spectrum_calibrator.py`, `optics_physics.py`, `differential_refraction.py`, `wavelength_zero_point.py`.
 - **Flux and resolution (§6.2).** `pre_processing/quantum_efficiency_correction.py`, `instrument_response.py`, `atmospheric_extinction.py`, `measured_line_spread.py`, `spectral_resolution.py`; `record_measured_spectral_bases` runs in `_process_target_stars` after extraction ([SPE-05](validation/spectroscopy.md#spe-05)). <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution.record_measured_spectral_bases -->
@@ -377,7 +377,6 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | Same-star tolerance; no Gaia number | 2″; 3″ | Measured ([AST-11](validation/astrometry.md#ast-11)) | §4.2 (step 4) |
 | Unresolved companions radius | 3″ | Partly measured ([AST-10](validation/astrometry.md#ast-10)) | §4.2 (step 4) |
 | Variable-star match radius | 3″ | Partly measured ([AST-12](validation/astrometry.md#ast-12)) | §5.2 (concept 4) |
-| Unsolved spectral center star: radius; area; faintest peak | 5′; 0.10 of shorter side; 0.10 of peak | Partly measured ([AST-09](validation/astrometry.md#ast-09)) | §6.2 (concept 6) |
 | Fewest catalog-matched stars | 20 | Partly measured ([AST-05](validation/astrometry.md#ast-05)) | §4.4.2 |
 | Residual limit | 0.5 of a star width | Partly measured ([AST-04](validation/astrometry.md#ast-04)) | §4.4.2 |
 | Failed lookups allowed | under 50% | Design estimate ([table](validation/astrometry.md#design-estimates)) | §4.4.2 |
@@ -428,9 +427,6 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.shared.session_identification.SOLUTION_CHECK_RADIUS_FACTOR -->
 <!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.UNRESOLVED_COMPANION_RADIUS_ARCSEC -->
 <!-- impl: astrometricslib.pipelines.shared.variable_star_catalogs.MATCH_RADIUS_ARCSEC -->
-<!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.POINTING_ERROR_SEARCH_RADIUS_ARCSEC -->
-<!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.CENTRE_STAR_SEARCH_RADIUS_FRACTION -->
-<!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.CENTRE_STAR_MINIMUM_PEAK_FRACTION -->
 
 ### 5.3 Photometry settings
 

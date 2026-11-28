@@ -148,7 +148,6 @@ def main() -> None:
     (study / "out").mkdir(parents=True, exist_ok=True)
     (study / "frames").mkdir(exist_ok=True)
     from astrometricslib import SkyPosition
-    from astrometricslib._internal.drivers.siril.astrometry.plate_solve import solve_image
     from astrometricslib.parameters import resolve_parameter
     from wayfindinglib import Wayfinder
     from wayfindinglib.drivers.catalog import deep_star_store
@@ -180,7 +179,7 @@ def main() -> None:
         work = study / "frames" / f"calc_{label}.fits"
         reference_path = study / "frames" / f"calc_{label}_ref.fits"
         needs.write_frame(reference_path, pixels.astype(np.float32), header, exposure)
-        reference = solve_image(str(reference_path), needs.SIRIL, {})
+        reference = needs.solve_header(str(reference_path))
         reference_path.unlink(missing_ok=True)
         exposures = [exposure * ratio for ratio in PREDICT_RATIOS]
         trials, _, missing = predict_star_counts(context, position, exposures, epoch_seconds=moment)
@@ -218,7 +217,7 @@ def main() -> None:
                 data = needs.thin(pixels, reached.exposure_s / exposure, gain, read_noise, rng)
                 table, _, _ = needs.detect(data.astype(np.float64))
                 needs.write_frame(work, data, header, reached.exposure_s)
-                solved = solve_image(str(work), needs.SIRIL, {})
+                solved = needs.solve_header(str(work))
                 row = {
                     "frame": label,
                     "check": "at_target",
@@ -244,7 +243,7 @@ def main() -> None:
         data = needs.thin(pixels, min(choice.exposure_s / exposure, 1.0), gain, read_noise, rng)
         table, _, _ = needs.detect(data.astype(np.float64))
         needs.write_frame(work, data, header, choice.exposure_s)
-        solved = solve_image(str(work), needs.SIRIL, {}) if reference is not None else None
+        solved = needs.solve_header(str(work)) if reference is not None else None
         row = {
             "frame": label,
             "check": "choice",

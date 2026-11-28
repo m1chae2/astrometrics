@@ -63,6 +63,28 @@ CENTER_TOLERANCE_PX = 3.0
 SCALE_TOLERANCE = 0.01
 
 
+def solve_header(path: str) -> fits.Header | None:
+    """Solve a frame with the app's Siril operation and give the header.
+
+    Parameters
+    ----------
+    path : `str`
+        The frame.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header` or `None`
+        The solved header, or `None` when Siril did not solve it. Since
+        2026-11-28 `solve_image` returns an outcome that holds the header.
+    """
+    from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
+        solve_image,
+    )
+
+    outcome = solve_image(path, SIRIL, {})
+    return getattr(outcome, "header", outcome)
+
+
 def detect(pixels: np.ndarray) -> tuple[Any, float, float]:
     """Find stars with the 5-sigma finder of the centering-exposure check.
 
@@ -300,8 +322,6 @@ def main() -> None:
         sys.exit("Refusing: the study folder looks like a library.")
     (study / "out").mkdir(parents=True, exist_ok=True)
     (study / "frames").mkdir(exist_ok=True)
-    from astrometricslib._internal.drivers.siril.astrometry.plate_solve import solve_image
-
     rng = np.random.default_rng(182)
     log = open(study / "out" / "solver_needs.jsonl", "a")
     for label, relative in FRAMES.items():
@@ -316,7 +336,7 @@ def main() -> None:
         gain, read_noise = sensor_numbers(str(header.get("INSTRUME", "")))
         work = study / "frames" / f"{label}.fits"
         write_frame(work, pixels.astype(np.float32), header, exposure)
-        reference = solve_image(str(work), SIRIL, {})
+        reference = solve_header(str(work))
         if reference is None:
             print(label, "reference did not solve", flush=True)
             continue
@@ -334,7 +354,7 @@ def main() -> None:
                 detected = 0 if table is None else len(table)
                 write_frame(work, data, header, shown)
                 started = time.time()
-                solved = solve_image(str(work), SIRIL, {})
+                solved = solve_header(str(work))
                 row = {
                     "frame": label,
                     "kind": kind,

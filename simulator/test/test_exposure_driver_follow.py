@@ -236,3 +236,25 @@ def test_names_are_folder_safe() -> None:
     assert position_name(16.695, -0.5) == "RA 16h42m Dec -00d30m"
     assert position_name(23.9999, 10.0).startswith("RA 00h00m")
     assert upload_prefix("RA 16h41m Dec +36d28m") == "RA_16h41m_Dec_36d28m_Light_XXX"
+
+
+def test_the_site_comes_from_the_worlds_settings_with_the_true_site_as_default() -> None:
+    """The mount simulator's site is the world's location, not a fixed one."""
+    from simulator.exposure_driver import DEFAULT_SITE, site_from_world
+
+    assert site_from_world({
+        "Observatory.Location": {"latitude": "10.5", "longitude": "-20.25", "elevation": "30"}
+    }) == (
+        10.5,
+        -20.25,
+        30.0,
+    )
+    # An elevation of 0 means unknown; a missing section gives the default.
+    assert (
+        site_from_world({
+            "Observatory.Location": {"latitude": "10.5", "longitude": "-20.25", "elevation": "0"}
+        })[2]
+        == DEFAULT_SITE[2]
+    )
+    assert site_from_world(None) == DEFAULT_SITE
+    assert DEFAULT_SITE[:2] == (45.68, -111.04)

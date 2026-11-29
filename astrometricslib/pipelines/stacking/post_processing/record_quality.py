@@ -1,8 +1,8 @@
 """Builds and records the quality measurements of one stack.
 
 The stacking stage keeps its checks where they are measured (the frame
-quarantine, the background check, the flat assessment and so on), and collects
-their results in the stack's quality summary. This file does not judge
+the set-aside check, the background check, the flat assessment and so on), and
+collects their results in the stack's quality summary. This file does not judge
 anything. It only turns that finished summary into quality measurements and
 stores them next to the summary, which stays as it is.
 
@@ -78,7 +78,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_FRAMES_ACCEPTED,
     STACKING_FRAMES_EXCLUDED_FOR_BACKGROUND,
     STACKING_FRAMES_EXCLUDED_FOR_GAIN,
-    STACKING_FRAMES_QUARANTINED,
+    STACKING_FRAMES_SET_ASIDE,
     STACKING_FRAMES_STACKED,
     STACKING_FRAMES_SUBMITTED,
     STACKING_GROUP_ALIGNMENT_SHIFT_PX,
@@ -95,6 +95,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
     STACKING_NOTICE_EXPOSURE_GROUP_LEFT_OUT,
     STACKING_NOTICE_EXPOSURE_GROUP_NOT_JUDGED,
+    STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER,
     STACKING_NOTICE_FLAT_CALIBRATION_NOTE,
     STACKING_NOTICE_FRAMES_MOVED_TO_EXCLUDED,
     STACKING_NOTICE_SINGLE_FRAME_STACK,
@@ -111,6 +112,7 @@ from astrometricslib.pipelines.stacking.metrics import (
 from astrometricslib.pipelines.stacking.notice_reasons import (
     exposure_group_left_out_reason,
     exposure_group_not_judged_reason,
+    exposure_group_zero_order_reason,
     flat_calibration_issue_reason,
     frames_moved_to_excluded_reason,
     single_frame_stack_reason,
@@ -205,7 +207,7 @@ _GATE_TIERS: dict[str, tuple[LimitTier, str | None]] = {
     # No limit at all: setting a minority gain aside corrects the stack.
     "gain_homogeneity": (LimitTier.GEOMETRY, None),
     # STK-03: the 25% warning threshold (13% is the largest normal share).
-    "frame_quarantine": (LimitTier.DESIGN_ESTIMATE, "STK-03"),
+    "frame_set_aside": (LimitTier.DESIGN_ESTIMATE, "STK-03"),
     # STK-04: the gap ratio of 4 rests on unit tests with made-up sky levels.
     "background_homogeneity": (LimitTier.DESIGN_ESTIMATE, "STK-04"),
     # The 10% and 90% of full scale are common practice, "design estimates"
@@ -304,7 +306,7 @@ _METRICS_FIELDS: dict[str, tuple[str, str]] = {
         STACKING_FRAMES_EXCLUDED_FOR_BACKGROUND,
         "the input checks did not run",
     ),
-    "frames_quarantined": (STACKING_FRAMES_QUARANTINED, "the input checks did not run"),
+    "frames_set_aside": (STACKING_FRAMES_SET_ASIDE, "the input checks did not run"),
     "dark_unique_frame_count": (
         STACKING_DARK_UNIQUE_FRAME_COUNT,
         "the stack used no dark, or the dark frames' numbers were not measured",
@@ -524,7 +526,7 @@ def stacking_notice_measurements(
     """
     stack_subject = context.stack_subject(stack_file_name)
     rows: list[QualityMeasurement] = []
-    moved = summary.stacking_metrics.frames_quarantined
+    moved = summary.stacking_metrics.frames_set_aside
     if moved:
         rows.append(
             notice_measurement(
@@ -580,6 +582,18 @@ def stacking_notice_measurements(
                     exposure_group_subject(context, stack_file_name, group, index),
                     exposure_group_not_judged_reason(group.exposure_s, group.gain_not_judged_reason),
                     action_taken="exposure group kept without a brightness check",
+                )
+            )
+    for index, group in enumerate(summary.stacking_metrics.exposure_groups):
+        if group.alignment_zero_order_reason and not group.left_out_reason:
+            rows.append(
+                notice_measurement(
+                    _SPEC_BY_NAME[STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER],
+                    float(group.frames_submitted),
+                    context,
+                    exposure_group_subject(context, stack_file_name, group, index),
+                    exposure_group_zero_order_reason(group.exposure_s, group.alignment_zero_order_reason),
+                    action_taken="exposure group lined up by its zero-order star",
                 )
             )
     flat_issues = uncovered_flat_calibration_issues(summary.stacking_metrics.flat_calibration_issues)

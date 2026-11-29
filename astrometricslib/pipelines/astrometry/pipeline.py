@@ -53,50 +53,48 @@ class AstrometryPipeline:
         self.config = app_config
         self.drivers = drivers or Drivers()
         self.star_identifier = StarIdentifier(app_config, drivers=self.drivers)
-        # Whether the last `solve_wcs` refit its solution to cached Gaia stars.
-        self.last_solve_was_refit = False
-        # One sentence saying what happened to that refit (see
-        # `StarIdentifier.wcs_refit_note`).
-        self.last_solve_refit_note = ""
 
-    def prepare_image(
+    def detect_stars(
         self,
         image_or_path: AstrometricsImage | str,
-        attempt_plate_solving: bool = True,
         target_ra: float | None = None,
         target_dec: float | None = None,
-        target_name: str | None = None,
+        known_target: KnownTarget | None = None,
     ) -> AnalysisContext:
-        """Old name for the 'process' function (kept so old code still works).
+        """Find the stars of an image and name none of them.
+
+        There is no plate solve and no catalog lookup, because a star is
+        named only with a plate solution (see `process`). The stars keep their
+        ``Star_<n>`` ids. Spectroscopy and the scripts that work on stacks
+        call this to learn where the stars are.
 
         Parameters
         ----------
         image_or_path : `AstrometricsImage` or `str`
             The image to look at, or the file path to it.
-        attempt_plate_solving : `bool`, optional
-            Whether an attempt should be made to figure out the map
-            coordinates.
         target_ra : `float`, optional
-            A hint for the horizontal coordinate (Right Ascension).
+            A hint for where the telescope was pointing horizontally.
         target_dec : `float`, optional
-            A hint for the vertical coordinate (Declination).
-        target_name : `str`, optional
-            The name of the target being imaged (see `process`).
+            A hint for where the telescope was pointing vertically.
+        known_target : `KnownTarget`, optional
+            What the library's own target record says about the target (see
+            `process`).
 
         Returns
         -------
         analysis_context : `AnalysisContext`
-            The results of running the pipeline on this image.
+            The image and the detected stars.
         """
-        return self.process(image_or_path, attempt_plate_solving, target_ra, target_dec, target_name)
+        image = self._load_image(image_or_path)
+        logger.info("Detecting stars...")
+        stellar_objects = self.star_identifier.find_stars_in_image(image)
+        return self._build_context(image, stellar_objects, None, target_ra, target_dec, known_target)
 
     def process(
         self,
         image_or_path: AstrometricsImage | str,
-        attempt_plate_solving: bool = True,
         target_ra: float | None = None,
         target_dec: float | None = None,
-        target_name: str | None = None,
         known_target: KnownTarget | None = None,
     ) -> AnalysisContext:
         """Run the whole pipeline on an image.
@@ -105,18 +103,10 @@ class AstrometryPipeline:
         ----------
         image_or_path : `AstrometricsImage` or `str`
             The image to look at, or the file path to it.
-        attempt_plate_solving : `bool`, optional
-            Whether an attempt should be made to figure out the exact
-            map coordinates. Default is True.
         target_ra : `float`, optional
             A hint for where the telescope was pointing horizontally.
         target_dec : `float`, optional
             A hint for where the telescope was pointing vertically.
-        target_name : `str`, optional
-            The name of the target being imaged. When the field is not
-            solved, it names the star at the frame centre, and a planet or
-            the Moon is left without a star's name (see
-            `StarIdentifier._identify_stars_with_simbad`).
         known_target : `KnownTarget`, optional
             What the library's own target record says about the target. It
             stands in for SIMBAD when SIMBAD cannot be reached (see
@@ -135,11 +125,40 @@ class AstrometryPipeline:
 
         stellar_objects, wcs = self.star_identifier.process_image(
             image,
-            attempt_plate_solving=attempt_plate_solving,
             center_ra=ra_hint,
             center_dec=dec_hint,
-            target_name=target_name,
         )
+        return self._build_context(image, stellar_objects, wcs, target_ra, target_dec, known_target)
+
+    def _build_context(
+        self,
+        image: AstrometricsImage,
+        stellar_objects: list,
+        wcs: Any,
+        target_ra: float | None,
+        target_dec: float | None,
+        known_target: KnownTarget | None,
+    ) -> AnalysisContext:
+        """Gather what a run found into one `AnalysisContext`.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The image.
+        stellar_objects : `list` [`StellarObject`]
+            The stars the run found.
+        wcs : `astropy.wcs.WCS` or `None`
+            The plate solution, or `None` when none was made.
+        target_ra, target_dec : `float` or `None`
+            The position hint for the extended-source hint.
+        known_target : `KnownTarget` or `None`
+            What the target record says, for the extended-source hint.
+
+        Returns
+        -------
+        analysis_context : `AnalysisContext`
+            The image, the stars and the run's facts.
+        """
         solved_wcs = wcs
         wcs = self._fallback_to_header_wcs(image, wcs)
 
@@ -162,9 +181,9 @@ class AstrometryPipeline:
             ),
             plate_solve_fit_residual_rms_arcsec=self.star_identifier.plate_solve_fit_residual_rms_arcsec,
             plate_solve_matched_star_count=self.star_identifier.plate_solve_matched_star_count,
-            wcs_refinement=self.star_identifier.wcs_refinement,
-            gaia_fit_peak_over_noise=self.star_identifier.gaia_fit_peak_over_noise,
-            gaia_fit_signal_reason=self.star_identifier.gaia_fit_signal_reason,
+            gaia_match=self.star_identifier.gaia_match,
+            gaia_match_peak_over_noise=self.star_identifier.gaia_match_peak_over_noise,
+            gaia_match_signal_reason=self.star_identifier.gaia_match_signal_reason,
             astrometry_flags=list(self.star_identifier.astrometry_flags),
             gaia_tiles_count=0 if field is None else len(field.tiles),
             gaia_tiles_missing_count=0 if field is None else len(field.missing_tiles),
@@ -175,19 +194,14 @@ class AstrometryPipeline:
         image_or_path: AstrometricsImage | str,
         target_ra: float | None = None,
         target_dec: float | None = None,
-        refit_from_cache: bool = False,
     ) -> Any | None:
         """Find only the image's sky coordinates (its WCS), and nothing else.
 
         This detects the stars and runs the plate solver, as `process` does,
-        then stops. It skips the refit to Gaia, the naming of stars from
+        then stops. It skips the Gaia match, the naming of stars from
         SIMBAD and Gaia and the extended-source hint, so it asks no online
         catalog. It is for callers that need only a
-        place to put apertures. By default the solution is returned unrefined
-        (see `process` for the refined one). With `refit_from_cache`, it is
-        refit to the Gaia stars of the cache tiles that are already complete,
-        using the cache alone; `last_solve_was_refit` then says whether that
-        happened, and `last_solve_refit_note` says why not.
+        place to put apertures.
         A field the solver cannot solve raises `PlateSolveFailedError`, as in
         `process`.
 
@@ -198,14 +212,11 @@ class AstrometryPipeline:
         target_ra, target_dec : `float`, optional
             A hint for where the telescope was pointing, in degrees. Left
             out, the image's FITS header supplies one.
-        refit_from_cache : `bool`, optional
-            If True, refit the solution to the Gaia stars of the cache tiles
-            that are already complete. Never sends a query.
 
         Returns
         -------
         wcs : `astropy.wcs.WCS` or `None`
-            The solver's solution (refit if asked and possible), or `None`
+            The solver's solution, or `None`
             when too few stars were found to try a solve.
 
         """
@@ -214,16 +225,9 @@ class AstrometryPipeline:
         ra_hint, dec_hint = self._resolve_coordinate_hint(image, target_ra, target_dec)
         _, wcs = self.star_identifier.process_image(
             image,
-            attempt_plate_solving=True,
             center_ra=ra_hint,
             center_dec=dec_hint,
             solve_only=True,
-            refit_from_cache=refit_from_cache,
-        )
-        refinement = self.star_identifier.wcs_refinement
-        self.last_solve_was_refit = bool(refinement is not None and refinement.applied)
-        self.last_solve_refit_note = (
-            self.star_identifier.wcs_refit_note if refit_from_cache else "not refit: it was not asked for"
         )
         return wcs
 

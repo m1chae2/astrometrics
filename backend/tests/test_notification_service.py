@@ -121,3 +121,41 @@ def test_bytes_that_are_not_text_count_as_a_corrupt_file(tmp_path: Path) -> None
 
     assert [n["message"] for n in service.get_notifications()] == ["Stack finished"]
     assert len(list(tmp_path.glob("notifications.json.corrupt-*"))) == 1
+
+
+def test_old_file_is_copied_once_and_kept(tmp_path: Path) -> None:
+    """An old queue file is copied to the new place, not moved."""
+    legacy = tmp_path / "code" / "notifications.json"
+    legacy.parent.mkdir()
+    legacy.write_text(json.dumps([{"id": "a", "message": "Old note", "read": False}]))
+    storage = tmp_path / "state" / "notifications.json"
+
+    service = NotificationService(str(storage), legacy_path=str(legacy))
+
+    assert [n["message"] for n in service.get_notifications()] == ["Old note"]
+    assert json.loads(legacy.read_text())[0]["id"] == "a"
+    # The new file now wins; a later change to the old one is ignored.
+    legacy.write_text("[]")
+    again = NotificationService(str(storage), legacy_path=str(legacy))
+    assert [n["message"] for n in again.get_notifications()] == ["Old note"]
+
+
+def test_bad_old_file_starts_an_empty_queue(tmp_path: Path) -> None:
+    """An old file that is not a list is left alone and not copied."""
+    legacy = tmp_path / "old.json"
+    legacy.write_text("{not json")
+
+    service = NotificationService(str(tmp_path / "new.json"), legacy_path=str(legacy))
+
+    assert service.get_notifications() == []
+    assert legacy.read_text() == "{not json"
+
+
+def test_container_keeps_the_queue_in_the_state_folder() -> None:
+    """The queue folder is the (test) state folder, not the code folder."""
+    from astrometricslib.foundation.config import get_configuration
+
+    state = get_configuration().get_state_path()
+
+    assert state.name == "astrometrics"
+    assert "xdg_state" in state.parts

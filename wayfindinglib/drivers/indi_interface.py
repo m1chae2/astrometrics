@@ -1239,6 +1239,25 @@ class IndiInterface(IndiClient):
         except INDI_ERRORS as extract_error:
             logger.debug("Failed to extract target from text property: %s", extract_error)
 
+    def is_mount_slewing(self) -> bool:
+        """Say whether the mount is still moving to a position.
+
+        The INDI mount sets the state of its coordinates property
+        (``EQUATORIAL_EOD_COORD``) to ``Busy`` while it slews and back to
+        ``Ok`` when it arrives.
+
+        Returns
+        -------
+        slewing : `bool`
+            `True` while the coordinates property is ``Busy``. `False` when
+            the mount or the property is not there.
+        """
+        telescope = self.connect_to_telescope()
+        if not telescope:
+            return False
+        coordinates = telescope.getNumber("EQUATORIAL_EOD_COORD")
+        return bool(coordinates) and coordinates.getState() == PyIndi.IPS_BUSY
+
     def get_coordinates(self) -> None:
         """Get the coordinates the telescope is pointing at."""
         # Connect to telescope device

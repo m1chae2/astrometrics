@@ -966,8 +966,9 @@ def describe_unbelievable_gain_group(
     -------
     reason : `str`
         A sentence that continues "the N s exposure group ...". It gives the
-        measured gain and the believable range, or says that nothing could be
-        compared, and that the group's scale is unknown.
+        measured ratio and the believable range and says the group may be
+        nonlinear or clipped, or says that nothing could be compared, and that
+        the group's scale is unknown.
     """
     reference = f"{reference_exposure_seconds:g} s"
     if measurement.measured_gain is None:
@@ -977,8 +978,10 @@ def describe_unbelievable_gain_group(
         )
     low, high = resolve(PLAUSIBLE_GAIN_RANGE).value
     return (
-        f"was left out: its brightness gain of {measurement.measured_gain:.3g} against the {reference} group "
-        f"lies outside the believable range {low:g} to {high:g}, so its scale is unknown"
+        f"was left out: its brightness ratio of {measurement.measured_gain:.3g} "
+        f"against the {reference} group lies outside the believable range {low:g} to {high:g}, "
+        "so no scale factor describes it "
+        "(the group may be nonlinear or clipped)"
     )
 
 

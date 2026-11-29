@@ -10,7 +10,7 @@ import type { StackWarning } from '../../common/services/imaging/stackReviewServ
 /** The titles of the stacking checks, by metric name. */
 const STACK_WARNING_TITLES: Record<string, string> = {
     'stacking.gate_gain_homogeneity': 'Frames of different gain',
-    'stacking.gate_frame_quarantine': 'Too many bad frames to set aside',
+    'stacking.gate_frame_set_aside': 'Too many bad frames to set aside',
     'stacking.gate_background_homogeneity': 'Sky background split into groups',
     'stacking.gate_flat_level': 'Flat frames too faint or too bright',
     'stacking.gate_flat_noise': 'Noisy flat frame',
@@ -40,6 +40,7 @@ const STACK_WARNING_TITLES: Record<string, string> = {
     'stacking.notice_stack_cropped': 'Stack cropped at the edges',
     'stacking.notice_exposure_group_left_out': 'Exposure group left out',
     'stacking.notice_exposure_group_not_judged': 'Exposure group not judged',
+    'stacking.notice_exposure_group_zero_order': 'Exposure group lined up by its zero-order star',
     'stacking.notice_flat_calibration_note': 'Flat frame problem',
 };
 

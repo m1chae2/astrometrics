@@ -70,8 +70,9 @@ from simulator.device_settings import (
     matches,
     merge_device_settings,
 )
-from simulator.fit.results import fitted_device_settings
+from simulator.fit.results import fitted_device_settings, fitted_go_to_scatter
 from simulator.frame_source import FrameSource
+from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
 from simulator.library_copy import nearest_target_id
 from simulator.rpc_client import call_rpc
@@ -83,6 +84,10 @@ FOCUSER = "Focuser Simulator"
 #: The camera simulator's property that holds the seeing and the best focus.
 FOCUS_SIMULATION_PROPERTY = "SIM_FOCUSING"
 MOUNT = "Telescope Simulator"
+#: The site used when the world's settings give none: latitude and longitude
+#: in degrees (east positive) and elevation in meters. The user's site, from
+#: the frame headers (confirmed 2026-11-22).
+DEFAULT_SITE = (45.68, -111.04, 1500.0)
 #: The INDI server is always on this computer.
 INDI_HOST = "127.0.0.1"
 #: Seconds one indi_setprop or indi_getprop call may take.
@@ -124,6 +129,34 @@ MOUNT_MOVE_THRESHOLD_DEGREES = 0.05
 #: user just added is found.
 TARGET_LIST_SECONDS = 300.0
 TARGET_RETRY_SECONDS = 30.0
+
+
+def site_from_world(world: dict | None) -> tuple[float, float, float]:
+    """Read the observatory's site from the world's settings.
+
+    Parameters
+    ----------
+    world : `dict` or `None`
+        The parsed settings (`load_world_settings`).
+
+    Returns
+    -------
+    site : `tuple` [`float`, `float`, `float`]
+        Latitude, longitude and elevation from ``Observatory.Location``, with
+        `DEFAULT_SITE`'s value for any that is missing or not a number. An
+        elevation of 0 means unknown and also gives the default.
+    """
+    location = (world or {}).get("Observatory.Location", {})
+    values = []
+    for key, default in zip(("latitude", "longitude", "elevation"), DEFAULT_SITE, strict=True):
+        try:
+            value = float(location[key])
+        except KeyError, TypeError, ValueError:
+            value = default
+        values.append(value if math.isfinite(value) else default)
+    if values[2] <= 0.0:
+        values[2] = DEFAULT_SITE[2]
+    return values[0], values[1], values[2]
 
 
 def position_name(ra_hours: float, dec_degrees: float) -> str:
@@ -364,6 +397,16 @@ class ExposureDriver:
     capture : `str`, optional
         ``driver`` (default): the driver starts every exposure. ``app``: the
         app starts them, and the driver only files the frames that appear.
+    go_to_scatter : `~simulator.goto_scatter.GotoScatterSettings`, optional
+        The size of the go-to scatter. With it, the driver draws a new
+        offset for the mount at each new destination
+        (`~simulator.goto_scatter.GotoScatter`). Default: none, so the
+        offset stays the constant one the fitted settings wrote.
+    site : `tuple` [`float`, `float`, `float`], optional
+        The observatory's latitude (degrees), longitude (degrees, east
+        positive) and elevation (meters), set on the mount simulator.
+        `main` reads the world's ``Observatory.Location``
+        (`site_from_world`). Default: `DEFAULT_SITE`.
     """
 
     def __init__(
@@ -380,6 +423,8 @@ class ExposureDriver:
         frame_source: FrameSource | None = None,
         find_target: Callable[[float, float], str | None] | None = None,
         capture: str = CAPTURE_DRIVER,
+        go_to_scatter: GotoScatterSettings | None = None,
+        site: tuple[float, float, float] = DEFAULT_SITE,
     ) -> None:
         """Keep the settings; nothing runs yet.
 
@@ -402,6 +447,8 @@ class ExposureDriver:
         self.device_settings = list(device_settings or [])
         self.frame_source = frame_source
         self.find_target = find_target
+        self.site = site
+        self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set) if go_to_scatter else None
         self._resolved_position: tuple[float, float] | None = None
         self._lookup_failure_reported = False
         self.cooling_seconds: float | None = None
@@ -584,7 +631,9 @@ class ExposureDriver:
                 break
             time.sleep(0.5)
         self.apply_device_settings()
-        self._set(f"{MOUNT}.GEOGRAPHIC_COORD.LAT;LONG;ELEV=45.76;249.26;1500")
+        latitude, longitude, elevation = self.site
+        # INDI wants the longitude east of Greenwich, 0 to 360.
+        self._set(f"{MOUNT}.GEOGRAPHIC_COORD.LAT;LONG;ELEV={latitude};{longitude % 360.0};{elevation}")
         # The simulated mount starts parked. A parked mount ignores slews.
         self._set(f"{MOUNT}.TELESCOPE_PARK.UNPARK=On")
         for _ in range(20):
@@ -1005,6 +1054,10 @@ class ExposureDriver:
             log_thread.start()
         stats_thread = threading.Thread(target=self._stats_loop, daemon=True, name="StatsWriter")
         stats_thread.start()
+        if self.go_to_scatter is not None:
+            threading.Thread(
+                target=self.go_to_scatter.watch, args=(self.stop_event,), daemon=True, name="GotoScatter"
+            ).start()
         self.wait_for_cooling()
         if self.capture == CAPTURE_APP:
             self.watch_for_frames()
@@ -1107,6 +1160,10 @@ def main() -> int:
         frame_source,
         find_target,
         arguments.capture,
+        GotoScatterSettings.from_dict(
+            fitted_go_to_scatter(arguments.fitted_settings) if arguments.fitted_settings else None
+        ),
+        site_from_world(world),
     )
     signal.signal(signal.SIGTERM, lambda *_: driver.stop_event.set())
     signal.signal(signal.SIGINT, lambda *_: driver.stop_event.set())

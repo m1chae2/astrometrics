@@ -490,6 +490,7 @@ def measure_group_gains_with_stars(
     trusted_masks: list[np.ndarray],
     reference_index: int,
     tolerance: float | None = None,
+    sky_levels: list[float] | None = None,
     near_clip_masks: list[np.ndarray] | None = None,
 ) -> list[GroupGainMeasurement]:
     """Measure each group's brightness scale from its stars, else its pixels.
@@ -517,12 +518,18 @@ def measure_group_gains_with_stars(
         The stars are judged on these.
     trusted_masks : `list` [`numpy.ndarray`]
         `star_masks` with a clipped-at-zero group's near-zero pixels removed.
-        The sky level and the pixel fallback use these.
+        The pixel fallback uses these, and the sky level too when
+        `sky_levels` is not given.
     reference_index : `int`
         The group the others are compared with. Its gain is 1.
     tolerance : `float`, optional
         How far the faint-star or bright-star ratio may be from the gain, as
         a fraction of the gain.
+    sky_levels : `list` [`float`], optional
+        Each group's sky level per second. When omitted, each is measured
+        over `trusted_masks`. A caller passes sky levels measured over the
+        usable pixels, because a group clipped at zero has few trusted
+        pixels and most of them are signal, which makes its sky read high.
     near_clip_masks : `list` [`numpy.ndarray`], optional
         For each group, `True` where its stack is at or above
         `star_clip_level`. They go to the pixel fallback. When they are
@@ -539,9 +546,11 @@ def measure_group_gains_with_stars(
     if tolerance is None:
         tolerance = resolve(DEFAULT_GAIN_DISAGREEMENT_TOLERANCE).value
     plausible_gain_range = resolve(PLAUSIBLE_GAIN_RANGE).value
-    sky_levels = [
-        estimate_sky_level(image, mask) for image, mask in zip(per_second_images, trusted_masks, strict=True)
-    ]
+    if sky_levels is None:
+        sky_levels = [
+            estimate_sky_level(image, mask)
+            for image, mask in zip(per_second_images, trusted_masks, strict=True)
+        ]
     star_ratios = measure_star_flux_ratios(per_second_images, star_masks, reference_index)
     fallback_indices = {
         index for index, ratios in enumerate(star_ratios) if index != reference_index and ratios is None

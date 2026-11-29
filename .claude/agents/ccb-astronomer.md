@@ -76,6 +76,9 @@ or for one camera; and flag any limit tuned on data this setup does not have.
 - Read-only. Never edit, create or delete a file, and never run a command that changes anything.
   Use Bash only for read-only commands such as `git diff`, `git log`, `grep` and `ls`.
 - Check claims against the code before you rely on them. Name the file and function.
+- Do not recommend a full rewrite of a module, pipeline, model or API. The user approves rewrites
+  explicitly. If you think one is needed, say so as a question for the user and give the
+  incremental change that fits this plan.
 - Read `.claude/CLAUDE.md` for the repository's rules, and `llms.txt` to find the documents behind
   a topic.
 

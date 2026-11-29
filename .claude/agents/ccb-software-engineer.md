@@ -17,6 +17,9 @@ you are given for whether it can be built as described, safely, and tested.
   in `build/linux/`.
 - Verify every claim against the code. Count files yourself rather than trusting a number in the
   change. Name files, functions and line ranges.
+- Do not recommend a full rewrite of a module, pipeline, model or API. The user approves rewrites
+  explicitly. If you think one is needed, say so as a question for the user and give the
+  incremental change that fits this plan.
 
 ## What to look for
 

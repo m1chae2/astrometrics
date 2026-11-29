@@ -475,6 +475,8 @@ _NOT_MEASUREMENT_FIELDS = {
     "remote_catalog_circuit_breaker_tripped": "a yes/no verdict; the catalog-lookup gate holds it",
     "gaia_tiles_count": "the tile count; the missing-tiles notice states it",
     "gaia_tiles_missing_count": "the missing-tile count; the missing-tiles notice holds it",
+    "extended_detections_dropped_count": "the dropped count; the extended-detections notice holds it",
+    "point_source_warnings": "a list of warning sentences; the point-source-limited notice carries them",
 }
 
 

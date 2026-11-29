@@ -45,7 +45,10 @@ $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 # 3. Install the project (editable) with the MCP extra.
 Write-Host "Installing Python packages (this takes a few minutes)..." -ForegroundColor Yellow
 & $VenvPython -m pip install --upgrade pip hatchling editables setuptools_scm Cython numpy
-& $VenvPython -m pip install --no-build-isolation -e ".[mcp]"
+# --prefer-binary takes an older release that has a Windows wheel over a newer
+# one that only ships source code (which needs C libraries Windows lacks,
+# as with lxml 6.2.1).
+& $VenvPython -m pip install --no-build-isolation --prefer-binary -e ".[mcp]"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
 
 # 4. Seed the machine-specific config from the tracked template.

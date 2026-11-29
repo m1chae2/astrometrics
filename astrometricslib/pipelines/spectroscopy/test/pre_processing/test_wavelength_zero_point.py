@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric
 from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
@@ -28,9 +29,15 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality 
     assess_input_quality,
     input_quality_checkpoint,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
+    ResolutionProfile,
+    load_line_spread_profile,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
     AGREEMENT_MINIMUM_P_VALUE,
+    ZERO_POINT_LINES,
     ZERO_POINT_OFFSET_LIMIT_ANGSTROM,
+    measure_line,
     measure_wavelength_zero_point,
     shift_wavelengths,
 )
@@ -641,3 +648,123 @@ def test_the_zero_point_is_measured_after_the_refraction_correction(monkeypatch:
     )
     stored = np.array(result.wavelengths_angstrom)
     assert np.allclose(stored, uncorrected - refraction_shift_angstrom - record.offset_angstrom)
+
+
+# ------------------------------------------- the width of the fitted dip
+
+
+def blurred_h_alpha(seed: int, blur_angstrom: float, cubic_term: float) -> tuple[np.ndarray, np.ndarray]:
+    """Build an H-alpha line at its true place on a tilted continuum.
+
+    The line has Lorentzian wings (30 A wide) blurred by a Gaussian. The
+    continuum is a parabola plus a cubic term, like the tilt that the
+    instrument response gives a real spectrum. The true offset is zero.
+
+    Parameters
+    ----------
+    seed : `int`
+        The noise seed.
+    blur_angstrom : `float`
+        The Gaussian blur (FWHM) of the instrument, in Angstroms.
+    cubic_term : `float`
+        The size of the cubic term of the continuum.
+
+    Returns
+    -------
+    wavelengths : `numpy.ndarray`
+        The wavelengths, in Angstroms.
+    intensity : `numpy.ndarray`
+        The brightness at each wavelength.
+    """
+    wavelengths = np.arange(3800.0, 10000.0, 11.07)
+    fine = np.arange(wavelengths.min() - 300.0, wavelengths.max() + 300.0, 1.0)
+    profile = 0.3 / (1.0 + ((fine - H_ALPHA) / 15.0) ** 2)
+    sigma = blur_angstrom / 2.3548
+    kernel = np.exp(-0.5 * (np.arange(-int(5 * sigma), int(5 * sigma) + 1) / sigma) ** 2)
+    dip = np.interp(wavelengths, fine, np.convolve(profile, kernel / kernel.sum(), mode="same"))
+    x = (wavelengths - H_ALPHA) / 600.0
+    continuum = 1000.0 * (1.0 + 0.1 * x - 0.1 * x**2 + cubic_term * x**3)
+    noise = np.random.default_rng(seed).normal(size=wavelengths.size)
+    return wavelengths, continuum * (1.0 - dip) * (1.0 + 0.005 * noise)
+
+
+def test_the_run_s_own_blur_removes_the_bias_of_the_camera_profile_width() -> None:
+    """A dip fitted too wide reads too far red; at the true blur it does not.
+
+    The stored profile gives 148 A at H-alpha. The run's blur is 30 A. On a
+    continuum with a cubic tilt, the wide fit's side bands reach far and the
+    centre comes out several Angstroms too high. The matched fit stays on zero.
+    """
+    line = next(entry for entry in ZERO_POINT_LINES if entry.name == "H-alpha")
+    stored_width = float(load_line_spread_profile("ZWO ASI 533MM Pro").at(np.array([H_ALPHA]))[0])
+    wide, matched = [], []
+    for seed in range(20):
+        wavelengths, intensity = blurred_h_alpha(seed, 30.0, 0.08)
+        found_wide = measure_line(wavelengths, intensity, line, stored_width)
+        found_matched = measure_line(wavelengths, intensity, line, 30.0)
+        assert found_wide is not None
+        assert found_matched is not None
+        wide.append(found_wide.offset_angstrom)
+        matched.append(found_matched.offset_angstrom)
+
+    assert np.mean(wide) > 2.0
+    assert abs(np.mean(matched)) < 1.0
+
+
+def test_the_pipeline_fits_the_zero_point_at_the_spectrum_s_own_blur(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The zero point gets the measured blur; the stored one is a fallback."""
+    pipeline = _build_pipeline("fixed")
+    stored = ResolutionProfile(np.array([3800.0, 10000.0]), np.array([100.0, 150.0]))
+    pipeline.line_spread_profile = stored
+    image = build_pipeline_frame(pipeline, (H_BETA, NA_D, H_ALPHA), ZERO_POINT_ERROR_ANGSTROM)
+    original_measure = pipeline_module.measure_wavelength_zero_point
+    seen: list[ResolutionProfile | None] = []
+
+    def record_profile(*args: Any, **kwargs: Any) -> Any:
+        """Record the line-spread profile the zero-point step receives.
+
+        Returns
+        -------
+        record : `Any`
+            The real step's result.
+        """
+        seen.append(args[3])
+        return original_measure(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline_module, "measure_wavelength_zero_point", record_profile)
+    measured = MeasuredLineSpread(
+        wavelength_angstrom=[4000.0, 8000.0], fwhm_angstrom=[30.0, 30.0], fwhm_px=[3.0, 3.0]
+    )
+    monkeypatch.setattr(pipeline_module, "measure_line_spread", lambda *args, **kwargs: measured)
+    process_star(pipeline, image)
+    monkeypatch.setattr(pipeline_module, "measure_line_spread", lambda *args, **kwargs: None)
+    process_star(pipeline, image)
+
+    assert seen[0] is not stored
+    assert seen[0] is not None
+    assert seen[0].at(np.array([H_ALPHA]))[0] == pytest.approx(30.0 * max(1.0, 2.0 / 3.0))
+    assert seen[1] is stored
+
+
+# ------------------------------------------------- the O2 A band is no anchor
+
+
+def test_the_oxygen_a_band_is_not_a_zero_point_line() -> None:
+    """The blurred band has no single centre, so it is not used."""
+    assert all("O2" not in line.name for line in ZERO_POINT_LINES)
+
+
+def test_a_deep_oxygen_a_band_alone_gives_no_zero_point() -> None:
+    """A deep telluric band, 15 A from its table value, is not a line."""
+    wavelengths = np.arange(3800.0, 10000.0, 11.07)
+    scaled = (wavelengths - 6900.0) / 3100.0
+    continuum = 1000.0 * (1.0 + 0.3 * scaled - 0.4 * scaled**2)
+    band = 0.2 * np.exp(-0.5 * ((wavelengths - 7620.0) / 35.0) ** 2)
+    noise = np.random.default_rng(0).normal(size=wavelengths.size)
+
+    record = measure_wavelength_zero_point(
+        wavelengths, continuum * (1.0 - band) * (1.0 + 0.005 * noise), 40.0
+    )
+
+    assert record.line_count == 0
+    assert record.offset_angstrom is None

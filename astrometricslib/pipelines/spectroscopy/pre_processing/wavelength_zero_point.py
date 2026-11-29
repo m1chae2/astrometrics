@@ -18,8 +18,15 @@ How the measurement works, for one spectrum:
    A parabola fitted to them, divided out, gives the continuum-normalized
    spectrum: 1.0 where there is no line, less than 1.0 inside a dip.
 2. Slide a Gaussian dip, as wide as the instrument blur at that wavelength
-   (the line spread, from `load_line_spread_profile`), across plus or minus
-   one line spread around the known wavelength. At each position, fit the
+   (the line spread), across plus or minus one line spread around the known
+   wavelength. The width is this spectrum's own measured line spread
+   (`measure_line_spread`, from its trail width) when it has one. Only
+   without it does the camera's stored profile (`load_line_spread_profile`)
+   stand in. The stored profile is wider (42 A at H-delta, 102 at H-beta,
+   148 at H-alpha) than the blur of most runs (26 to 70 A). A dip fitted
+   too wide reads the line's red wing as part of it and puts its centre
+   10 to 20 A too far red: the offsets came out with the wrong sign.
+   The side bands follow the same width. At each position, fit the
    parabola and the dip's depth together, so the depth's error includes the
    error of the continuum under the dip. Keep the position with the strongest
    dip.
@@ -44,6 +51,13 @@ A noise bump that carries one line cannot pass. The lines that contributed
 are listed in the record, all with the shared offset. H-delta (4101.7 A) is
 included. H-epsilon (3970.1 A) is not: Ca II H lies 1.6 A away, and its side
 bands would start before the spectrum does.
+
+A Be star (a hot star with a gas disc, such as gamma Cassiopeiae) shows the
+hydrogen lines as bright peaks, not dips. The joint fit is therefore also made
+with bumps (`emission=True`), with the same limits and the same tests, and the
+fit with the larger total significance is kept. A bump's centre is not the
+star's rest wavelength exactly (the disc is not still), which the 2 A rest
+uncertainty only partly covers.
 
 The type of the star is not known at this stage, so every line is tried and
 only the lines that pass are counted. A cool star has no H-gamma, and the test
@@ -79,6 +93,9 @@ Limits of the method:
   then disagree and the offset is not applied.
 * A line cannot be measured when the true offset is larger than about one
   line spread, because the search range ends there.
+* The A band of oxygen (Earth's air, 7605 A) is not an anchor. Its blurred
+  centre depends on the blur and is 7609 to 7620 A, not one known value; see
+  `ZERO_POINT_LINES`.
 * A different feature close to a line can be mistaken for it. The G band
   (CH, 4304 A) of G and K stars lies 36 A from H-gamma. The chi-square test
   catches this only when other lines are present to disagree with it.
@@ -134,11 +151,6 @@ class ZeroPointLine:
         instrument, in Angstroms. A blend of close lines has no single
         wavelength, and a star's motion toward or away from us shifts the
         line. This is added to the fit error.
-    atmospheric_band : `str` or `None`
-        The name (in `ATMOSPHERIC_BANDS_ANGSTROM`) of the atmospheric band
-        this line is, if it is one. The measurement leaves every other
-        atmospheric band out of the spectrum, because they would bend the
-        continuum next to the line.
     is_balmer : `bool`
         `True` for a hydrogen Balmer line. These are fitted together with one
         shared shift (see `fit_balmer_lines`).
@@ -148,21 +160,23 @@ class ZeroPointLine:
     rest_wavelength_angstrom: float
     intrinsic_fwhm_angstrom: float
     rest_uncertainty_angstrom: float
-    atmospheric_band: str | None = None
     is_balmer: bool = False
 
 
 # The lines tried on every spectrum, in order of wavelength. All wavelengths
 # are in air. The Balmer lines are strong in A, F and early G stars. Na D (a
 # doublet at 5889.95 and 5895.92 A) and Mg b (a triplet at 5167.3, 5172.7 and
-# 5183.6 A) are strong in G and K stars. The O2 A band is made by Earth's air,
-# so every spectrum has it whatever the star is; its 7605 A is the middle of
-# the band limits in `atmospheric_mask`. The widths and uncertainties are
+# 5183.6 A) are strong in G and K stars. The widths and uncertainties are
 # judgements, not measurements: 2 A for a Balmer line (blends with metal lines
-# and stellar motion up to about 100 km/s), 3 A for Na D, 4 A for Mg b, and 8 A
-# for the A band, whose centre in blurred Vega and Alcor spectra was 7609 to
-# 7615 A (see `atmospheric_mask`). H-delta (4101.7 A) is the bluest Balmer line
-# used: the stored spectra start at 3800 A, so it has the side band it needs.
+# and stellar motion up to about 100 km/s), 3 A for Na D and 4 A for Mg b.
+# The O2 A band of Earth's air (7605 A) is not used. Across 10 spectra its
+# measured centre sat 15 +- 3 A red of where the star's own Balmer lines
+# predicted for 7605 A, and the blurred band has no single centre: it has a
+# sharp edge at 7594 A and a long red tail, so the blur moves its centre
+# (7609 to 7620 A). A wrong rest value would bias the offset.
+#
+# H-delta (4101.7 A) is the bluest Balmer line used: the stored spectra start
+# at 3800 A, so it has the side band it needs.
 # H-epsilon (3970.1 A) is left out. It lies 1.6 A from Ca II H, which blends
 # with it, and its blue side band would start before the spectrum does.
 ZERO_POINT_LINES: tuple[ZeroPointLine, ...] = (
@@ -172,7 +186,6 @@ ZERO_POINT_LINES: tuple[ZeroPointLine, ...] = (
     ZeroPointLine("Mg b", 5175.0, 17.0, 4.0),
     ZeroPointLine("Na D", 5892.9, 6.0, 3.0),
     ZeroPointLine("H-alpha", 6562.8, 0.0, 2.0, is_balmer=True),
-    ZeroPointLine("O2 A band", 7605.0, 80.0, 8.0, "oxygen A band"),
 )
 
 # How deep, in noise widths, a dip must be to count as a measured line. The
@@ -543,12 +556,11 @@ def _scan_line(
         resolve(MINIMUM_NOISE_SAMPLES_PER_SIDE).value * sample_spacing,
     )
 
-    # Leave out the atmospheric bands that are not this line, so they do not
-    # bend the continuum beside it.
+    # Leave out the atmospheric bands, so they do not bend the continuum beside
+    # the line.
     in_other_band = np.zeros(wavelength_angstrom.shape, dtype=bool)
-    for band_name, band_start, band_end in ATMOSPHERIC_BANDS_ANGSTROM:
-        if band_name != line.atmospheric_band:
-            in_other_band |= (wavelength_angstrom >= band_start) & (wavelength_angstrom <= band_end)
+    for _band_name, band_start, band_end in ATMOSPHERIC_BANDS_ANGSTROM:
+        in_other_band |= (wavelength_angstrom >= band_start) & (wavelength_angstrom <= band_end)
     wavelength_angstrom = wavelength_angstrom[~in_other_band]
     intensity = intensity[~in_other_band]
 
@@ -714,6 +726,7 @@ def fit_balmer_lines(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
     lines: list[tuple[ZeroPointLine, float]],
+    emission: bool = False,
 ) -> tuple[list[WavelengthZeroPointLine], WavelengthZeroPointLine] | None:
     """Fit all the hydrogen lines of a spectrum together with one shared shift.
 
@@ -746,6 +759,10 @@ def fit_balmer_lines(
     lines : `list` [`tuple` [`ZeroPointLine`, `float`]]
         The hydrogen lines to fit, each with the instrument blur (FWHM) at
         its wavelength, in Angstroms.
+    emission : `bool`, optional
+        `True` to fit bright peaks (a Be star) instead of dips. Everything
+        else, the limits and the tests, is the same. The depth of an entry is
+        then negative.
 
     Returns
     -------
@@ -756,6 +773,7 @@ def fit_balmer_lines(
     """
     if not lines:
         return None
+    direction = -1.0 if emission else 1.0
     reach = max(spread for _line, spread in lines)
     shifts = np.arange(-reach, reach + 1e-9, SEARCH_STEP_ANGSTROM)
     scans: list[tuple[ZeroPointLine, _LineScan, np.ndarray]] = []
@@ -763,7 +781,11 @@ def fit_balmer_lines(
         scan = _scan_line(wavelength_angstrom, intensity, line, spread, shifts)
         if scan is not None:
             in_range = np.abs(shifts) <= spread
-            scans.append((line, scan, np.where(in_range, np.maximum(scan.significance, 0.0), 0.0) ** 2))
+            scans.append((
+                line,
+                scan,
+                np.where(in_range, np.maximum(direction * scan.significance, 0.0), 0.0) ** 2,
+            ))
     if len(scans) < resolve(MINIMUM_LINES_TO_APPLY).value:
         return None
     squares = np.array([square for _line, _scan, square in scans])
@@ -830,7 +852,7 @@ def fit_balmer_lines(
         for index in contributing
     ]
     group = WavelengthZeroPointLine(
-        name="Balmer lines together",
+        name="Balmer emission lines together" if emission else "Balmer lines together",
         rest_wavelength_angstrom=float(np.mean([entry.rest_wavelength_angstrom for entry in entries])),
         measured_wavelength_angstrom=float(
             np.mean([entry.measured_wavelength_angstrom for entry in entries])
@@ -899,8 +921,10 @@ def measure_wavelength_zero_point(
         The instrument blur (FWHM) to use at any wavelength the line-spread
         profile does not cover, and everywhere when there is no profile.
     line_spread_profile : `ResolutionProfile`, optional
-        The camera's stored line-spread profile (see
-        `load_line_spread_profile`). It gives the blur at each line.
+        The blur at each line. Give this spectrum's own measured line spread
+        (`measure_line_spread`, then `to_resolution_profile`). The camera's
+        stored profile (`load_line_spread_profile`) is wider than the blur of
+        most runs and biases the fitted centres toward the red.
     zero_order_saturated_pixel_fraction : `float`, optional
         The fraction of the zero-order image that was saturated, 0 to 1.
         Only recorded.
@@ -939,11 +963,21 @@ def measure_wavelength_zero_point(
                 continue
             if measured is not None:
                 (single_balmer if line.is_balmer else metals).append(measured)
-        try:
-            balmer_fit = fit_balmer_lines(wavelengths, brightness, balmer_with_spread)
-        except DATA_ERRORS as error:
-            logger.debug("The joint Balmer fit could not be made: %s", error)
-            balmer_fit = None
+        balmer_fit = None
+        for is_emission in (False, True):
+            try:
+                candidate = fit_balmer_lines(
+                    wavelengths, brightness, balmer_with_spread, emission=is_emission
+                )
+            except DATA_ERRORS as error:
+                logger.debug("The joint Balmer fit (emission %s) could not be made: %s", is_emission, error)
+                continue
+            # The dips and the peaks are tried on every spectrum; the fit
+            # that stands out more from the noise is the star's.
+            if candidate is not None and (
+                balmer_fit is None or candidate[1].significance > balmer_fit[1].significance
+            ):
+                balmer_fit = candidate
         hydrogen_entries, hydrogen_groups = _choose_hydrogen(single_balmer, balmer_fit, len(metals))
         entries = sorted(hydrogen_entries + metals, key=lambda entry: entry.rest_wavelength_angstrom)
         independent = hydrogen_groups + metals

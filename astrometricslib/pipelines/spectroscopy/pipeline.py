@@ -2289,11 +2289,20 @@ class SpectroscopyPipeline:
         blur_angstrom, _is_blur_measured = resolve_resolution_element_angstrom(
             refraction_corrected_angstrom, result.get("trail_width_px")
         )
+        # Each line is fitted at this spectrum's own blur. The camera's stored
+        # profile is wider than the blur of most runs, which moved the fitted
+        # centres toward the red; it stands in only when the trail width gives
+        # no profile.
+        own_line_spread = to_resolution_profile(
+            measure_line_spread(
+                refraction_corrected_angstrom, result.get("trail_width_px"), result.get("sample_distances_px")
+            )
+        )
         zero_point = measure_wavelength_zero_point(
             refraction_corrected_angstrom,
             np.array(intensities, dtype=float),
             blur_angstrom,
-            self.line_spread_profile,
+            own_line_spread or self.line_spread_profile,
             result.get("zero_order_saturated_pixel_fraction"),
         )
         corrected_wavelengths = shift_wavelengths(refraction_corrected_angstrom, zero_point)

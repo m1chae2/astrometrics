@@ -72,7 +72,7 @@ where $d$ is the groove spacing (1 / lines per mm), $p_\text{px}$ the pixel pitc
 
 **Refraction shift.** The air bends light slightly, and bends blue light more than red. Differential atmospheric refraction is this color-dependent bending. It moves each wavelength along the spectrum trail by $\rho(\lambda) - \rho(\lambda_\text{eff})$, projected onto the dispersion direction, where $\rho(\lambda)$ is the bending at wavelength $\lambda$ and $\lambda_\text{eff}$ is a reference (effective) wavelength. It needs the site, a WCS (a pixel-to-sky map) and the exposure time.
 
-**Zero-point shift.** If the zero-order center is misplaced, the whole wavelength scale slides by a fixed amount, its wavelength zero point. A zero-point shift corrects that offset. It is measured from known absorption lines (dark lines where the star's atmosphere absorbs light). Each line must be at least 6 times the local noise deep, and the shift is applied when at least 2 lines agree, since one line could be a misidentified feature.
+**Zero-point shift.** If the zero-order center is misplaced, the whole wavelength scale slides by a fixed amount, its wavelength zero point. A zero-point shift corrects that offset. It is measured from known lines: dips (dark lines where the star's atmosphere absorbs light) or, in a Be star, bright hydrogen peaks. Each line must be at least 6 times the local noise deep, and the shift is applied when at least 2 lines agree, since one line could be a misidentified feature.
 
 ### 3.2 Extraction and background subtraction
 

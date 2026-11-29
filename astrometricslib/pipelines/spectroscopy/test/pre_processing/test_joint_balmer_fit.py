@@ -12,7 +12,9 @@ dips at the known rest wavelengths plus a known shift. They check that:
 * a cool star, whose hydrogen is weak, is measured from its metal lines;
 * noise alone gives nothing;
 * the lines that contributed are listed, and a spectrum that stops short of
-  a line does not list it.
+  a line does not list it;
+* a Be star, whose hydrogen lines are bright peaks, gives its shift from
+  them, and noise or an ordinary A star gives no peak shift.
 """
 
 import math
@@ -22,6 +24,7 @@ import pytest
 
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     FWHM_PER_SIGMA,
+    ResolutionProfile,
     load_line_spread_profile,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
@@ -50,6 +53,7 @@ def synthetic_spectrum(
     noise: float,
     seed: int,
     bumps: tuple[tuple[float, float, float], ...] = (),
+    blur_angstrom: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build a spectrum with Gaussian dips and white noise.
 
@@ -58,13 +62,17 @@ def synthetic_spectrum(
     shift_angstrom : `float`
         How much too high every line reads, in Angstroms.
     depths : `dict` [`str`, `float`]
-        The depth (fraction of the continuum) of each named line.
+        The depth (fraction of the continuum) of each named line. A negative
+        depth is a bright peak (emission).
     noise : `float`
         The noise of each sample as a fraction of the continuum.
     seed : `int`
         The noise seed.
     bumps : `tuple` [`tuple` [`float`, `float`, `float`], ...], optional
         Extra dips as (centre, depth, sigma) in Angstroms.
+    blur_angstrom : `float`, optional
+        The width (FWHM) of every line, in Angstroms. The camera's stored
+        profile is used when it is not given.
 
     Returns
     -------
@@ -79,7 +87,11 @@ def synthetic_spectrum(
     dip = np.zeros_like(WAVELENGTHS)
     for name, depth in depths.items():
         line = LINES[name]
-        spread = float(PROFILE.at(np.array([line.rest_wavelength_angstrom]))[0])
+        spread = (
+            float(PROFILE.at(np.array([line.rest_wavelength_angstrom]))[0])
+            if blur_angstrom is None
+            else blur_angstrom
+        )
         sigma = math.hypot(spread, line.intrinsic_fwhm_angstrom) / FWHM_PER_SIGMA
         centre = line.rest_wavelength_angstrom + shift_angstrom
         dip += depth * np.exp(-0.5 * ((WAVELENGTHS - centre) / sigma) ** 2)
@@ -215,3 +227,55 @@ def test_a_spectrum_that_starts_after_a_line_does_not_list_it() -> None:
 
     assert {line.name for line in record.lines} <= {"H-beta", "H-alpha"}
     assert "H-delta" not in {line.name for line in record.lines}
+
+
+# ----------------------------------------------------- emission (a Be star)
+
+# A Be star such as gamma Cassiopeiae: H-alpha is a tall peak, H-beta and
+# H-gamma are lower ones, all at the blur this run measured (30 A).
+BE_STAR = {"H-gamma": -0.04, "H-beta": -0.10, "H-alpha": -0.40}
+MEASURED_BLUR = ResolutionProfile(np.array([3800.0, 10000.0]), np.array([30.0, 30.0]))
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_be_star_gives_its_shift_from_the_emission_peaks(seed: int) -> None:
+    """The peaks of two or more hydrogen lines fix the shift, as dips do."""
+    wavelengths, intensity = synthetic_spectrum(-21.0, BE_STAR, 0.012, seed, blur_angstrom=30.0)
+
+    record = measure_wavelength_zero_point(wavelengths, intensity, 30.0, MEASURED_BLUR)
+
+    assert record.is_applied is True
+    assert record.line_count >= 2
+    assert {line.name for line in record.lines} <= BALMER_NAMES
+    assert all(line.depth < 0.0 for line in record.lines)
+    assert record.offset_angstrom == pytest.approx(-21.0, abs=max(3.0 * record.uncertainty_angstrom, 3.0))
+
+
+def test_one_emission_peak_alone_is_not_a_shift() -> None:
+    """One peak alone is refused, as one dip is."""
+    wavelengths, intensity = synthetic_spectrum(-21.0, {"H-alpha": -0.40}, 0.012, 0, blur_angstrom=30.0)
+
+    record = measure_wavelength_zero_point(wavelengths, intensity, 30.0, MEASURED_BLUR)
+
+    assert record.is_applied is False
+
+
+def test_an_ordinary_a_star_still_gives_dips_not_peaks() -> None:
+    """The dips win on a spectrum of absorption lines."""
+    depths = {"H-delta": 0.2, "H-gamma": 0.25, "H-beta": 0.3, "H-alpha": 0.25}
+    wavelengths, intensity = synthetic_spectrum(8.0, depths, 0.01, 0, blur_angstrom=30.0)
+
+    record = measure_wavelength_zero_point(wavelengths, intensity, 30.0, MEASURED_BLUR)
+
+    assert record.is_applied is True
+    assert all(line.depth > 0.0 for line in record.lines)
+    assert record.offset_angstrom == pytest.approx(8.0, abs=2.0)
+
+
+def test_noise_alone_gives_no_emission_shift() -> None:
+    """One hundred noise-only spectra give no joint shift of peaks."""
+    balmer = [(line, 30.0) for line in ZERO_POINT_LINES if line.is_balmer]
+    for seed in range(100):
+        wavelengths, intensity = synthetic_spectrum(0.0, {}, 0.03, seed)
+
+        assert fit_balmer_lines(wavelengths, intensity, balmer, emission=True) is None

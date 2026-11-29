@@ -38,6 +38,12 @@
   margin-left: var(--space-2);
 }
 
+/* The Modified badge beside the Editor title, set apart from the title by the usual small gap. */
+.command-console__modified {
+  display: inline-flex;
+  margin-left: var(--space-2);
+}
+
 .command-console__toolbar > :first-child {
   flex: 0 1 auto;
   min-width: 0;

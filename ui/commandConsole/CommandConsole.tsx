@@ -495,7 +495,9 @@ export const CommandConsole: React.FC = () => {
       headerContent={(
         <>
           {isModified && (
-            <Badge tone="warning" title="Unsaved changes" aria-label="Unsaved changes">Modified</Badge>
+            <span className="command-console__modified">
+              <Badge tone="warning" title="Unsaved changes" aria-label="Unsaved changes">Modified</Badge>
+            </span>
           )}
           {scriptToolbar}
         </>

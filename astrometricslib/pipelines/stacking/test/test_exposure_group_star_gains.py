@@ -27,6 +27,7 @@ from astrometricslib.pipelines.stacking.processing.group_star_gains import (
     STAR_GAIN_CLIP_FRACTION_OF_CEILING,
     STAR_GAIN_MINIMUM_STARS,
     find_isolated_stars,
+    measure_group_gains_with_stars,
     star_clip_level,
 )
 
@@ -293,3 +294,66 @@ def test_a_moderately_brighter_sky_is_not_flagged() -> None:
     measurement = measure(group_b, make_image(sky=0.01, seed=2))
     assert measurement.sky_ratio == pytest.approx(2.0, rel=0.05)
     assert not measurement.sky_too_bright
+
+
+def make_clipped_pair() -> tuple[np.ndarray, np.ndarray]:
+    """Build a reference and a half-bright group mostly clipped at zero.
+
+    The scene is a sky of 0.02 and one Gaussian glow. The group shows half the
+    glow, and its sky reads zero, as a short exposure at offset 0 does, so
+    only about 2% of its pixels (the glow) stay above the clipping floor.
+
+    Returns
+    -------
+    pair : `tuple` [`numpy.ndarray`, `numpy.ndarray`]
+        The reference and the clipped group, in counts as a fraction of full
+        scale.
+    """
+    rows, columns = np.mgrid[0:400, 0:400]
+    glow = 0.3 * np.exp(-((rows - 200) ** 2 + (columns - 200) ** 2) / (2 * 15.0**2))
+    noise = np.random.default_rng(5).normal(0.0, 1e-4, glow.shape)
+    reference = 0.02 + glow + noise
+    clipped = np.clip(TRUE_GAIN_HALF * glow + noise, 0.0, None)
+    return reference, clipped
+
+
+TRUE_GAIN_HALF = 0.5
+
+
+def test_a_group_clipped_at_zero_keeps_its_gain_because_its_sky_is_read_over_usable_pixels() -> None:
+    """A mostly clipped group's sky is the sky, not the median of its glow.
+
+    Over the trusted pixels (the glow alone) the sky reads high and wipes out
+    the signal; over the usable pixels it reads about zero.
+    """
+    reference, clipped = make_clipped_pair()
+    _, measurements = measure_exposure_group_gains(
+        [reference, clipped],
+        [1.0, 1.0],
+        frame_counts=[2, 1],
+        frame_noises=[100.0, 100.0],
+        frame_zero_fractions=[0.0, 0.9],
+        use_star_fluxes=False,
+    )
+    assert measurements[1].measured
+    assert not measurements[1].gain_rejected
+    assert measurements[1].sky_level < 0.001
+    assert measurements[1].gain == pytest.approx(TRUE_GAIN_HALF, rel=0.05)
+
+
+def test_unclipped_groups_get_the_same_gains_as_when_sky_is_read_over_the_trusted_pixels() -> None:
+    """With no clipped group the usable and trusted masks match."""
+    reference = make_image(seed=2)
+    group = make_image(gain=0.6, seed=3)
+    _, measurements = measure_exposure_group_gains(
+        [reference, group], [1.0, 1.0], frame_counts=[2, 1], frame_noises=[1.0, 1.0]
+    )
+    masks = [np.ones(reference.shape, dtype=bool)] * 2
+    expected = measure_group_gains_with_stars(
+        [np.asarray(reference, dtype=np.float64), np.asarray(group, dtype=np.float64)],
+        [mask & (image < star_clip_level()) for mask, image in zip(masks, [reference, group], strict=True)],
+        masks,
+        reference_index=0,
+    )
+    assert measurements[1].gain == pytest.approx(expected[1].gain, rel=1e-9)
+    assert measurements[1].sky_level == pytest.approx(expected[1].sky_level, rel=1e-9)

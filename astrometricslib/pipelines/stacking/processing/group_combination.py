@@ -35,6 +35,7 @@ from astrometricslib.pipelines.stacking.processing.group_gains import (
     GroupGainMeasurement,
     estimate_background_noise,
     estimate_saturation_mask_level,
+    estimate_sky_level,
     measure_group_gains,
 )
 from astrometricslib.pipelines.stacking.processing.group_sky_matching import match_sky_to_reference
@@ -226,6 +227,28 @@ def _near_clip_masks(images: list[np.ndarray], clip_ceiling_adu: float | None) -
     return [np.asarray(image) >= level for image in images]
 
 
+def _usable_sky_levels(per_second: list[np.ndarray], usable_masks: list[np.ndarray]) -> list[float]:
+    """Measure each group's sky over all of its usable pixels.
+
+    A group clipped at zero has few trusted pixels, and those are mostly
+    signal (halo and trail), so a sky taken from them is far too high.
+    The usable pixels (covered and not saturated) are mostly sky.
+
+    Parameters
+    ----------
+    per_second : `list` [`numpy.ndarray`]
+        Each group's image in counts per second.
+    usable_masks : `list` [`numpy.ndarray`]
+        For each group, `True` where a pixel is covered and not saturated.
+
+    Returns
+    -------
+    sky_levels : `list` [`float`]
+        The sky level of each group, in counts per second.
+    """
+    return [estimate_sky_level(image, mask) for image, mask in zip(per_second, usable_masks, strict=True)]
+
+
 def measure_exposure_group_gains(
     images: list[np.ndarray],
     exposures_seconds: list[float],
@@ -293,7 +316,7 @@ def measure_exposure_group_gains(
         saturation_level = resolve(SATURATION_FRACTION_OF_FULL_SCALE).value
     if tolerance is None:
         tolerance = resolve(DEFAULT_GAIN_DISAGREEMENT_TOLERANCE).value
-    per_second, weights, _, trusted_masks, star_masks = _prepare_group_inputs(
+    per_second, weights, usable_masks, trusted_masks, star_masks = _prepare_group_inputs(
         images,
         exposures_seconds,
         frame_counts,
@@ -305,12 +328,24 @@ def measure_exposure_group_gains(
     )
     reference_index = int(np.argmax(weights))
     near_clip_masks = _near_clip_masks(images, clip_ceiling_adu)
+    sky_levels = _usable_sky_levels(per_second, usable_masks)
     if not use_star_fluxes:
         return reference_index, measure_group_gains(
-            per_second, trusted_masks, reference_index, tolerance, near_clip_masks=near_clip_masks
+            per_second,
+            trusted_masks,
+            reference_index,
+            tolerance,
+            sky_levels=sky_levels,
+            near_clip_masks=near_clip_masks,
         )
     return reference_index, measure_group_gains_with_stars(
-        per_second, star_masks, trusted_masks, reference_index, tolerance, near_clip_masks=near_clip_masks
+        per_second,
+        star_masks,
+        trusted_masks,
+        reference_index,
+        tolerance,
+        sky_levels=sky_levels,
+        near_clip_masks=near_clip_masks,
     )
 
 
@@ -461,13 +496,23 @@ def combine_exposure_group_images(
     # from both and the signal-to-noise of each group is unchanged.
     reference_index = int(np.argmax(weights))
     near_clip_masks = _near_clip_masks(images, clip_ceiling_adu)
+    sky_levels = _usable_sky_levels(per_second, usable_masks)
     if use_star_fluxes:
         measurements = measure_group_gains_with_stars(
-            per_second, star_masks, trusted_masks, reference_index, near_clip_masks=near_clip_masks
+            per_second,
+            star_masks,
+            trusted_masks,
+            reference_index,
+            sky_levels=sky_levels,
+            near_clip_masks=near_clip_masks,
         )
     else:
         measurements = measure_group_gains(
-            per_second, trusted_masks, reference_index, near_clip_masks=near_clip_masks
+            per_second,
+            trusted_masks,
+            reference_index,
+            sky_levels=sky_levels,
+            near_clip_masks=near_clip_masks,
         )
     gains = [measurement.gain for measurement in measurements]
     logger.info(

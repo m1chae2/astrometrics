@@ -19,7 +19,8 @@ what only the user can decide.
 
 2. **Choose the reviewers.** The core board is always the three agents below. Add a reviewer only
    when the change calls for one:
-   - `ccb-astronomer`: scientific soundness.
+   - `ccb-astronomer`: scientific soundness, and whether an Astropy-ecosystem package already does
+     what the change builds.
    - `ccb-software-engineer`: feasibility, blast radius, data safety, testing.
    - `ccb-technical-architect`: layering, ownership, consistency, simplicity, and the simplicity of
      the `astrometricslib` public API for the workflow the change touches.

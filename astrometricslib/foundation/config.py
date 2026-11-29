@@ -1925,6 +1925,21 @@ class AppConfiguration:
         """
         return Path(data_directory()).absolute()
 
+    def get_state_path(self) -> Path:
+        r"""Return the user's state folder, for files the app rewrites.
+
+        This is ``$XDG_STATE_HOME/astrometrics``. If ``XDG_STATE_HOME`` is
+        unset, it is ``~/.local/state/astrometrics`` on Linux and
+        ``%LOCALAPPDATA%\astrometrics`` on Windows. The logs and the
+        notification queue live here.
+
+        Returns
+        -------
+        state_path : `Path`
+            Absolute path to the folder, created if it did not exist.
+        """
+        return Path(state_directory()).absolute()
+
     def get_logs_path(self) -> Path:
         r"""Return the absolute path to the logs directory.
 

@@ -308,14 +308,15 @@ def _solve_session_wcs(session: Any, target: Target, drivers: Drivers | None = N
             center_ra=center_ra,
             center_dec=center_dec,
             write_back=False,
-            # A real M 81 solve with a center hint measured 2.27s; 30s
-            # gives >10x margin while still failing fast (vs. the
-            # 300s default a real, possibly hint-less solve elsewhere
-            # uses) when a session's reference frame isn't solvable --
-            # this call is best-effort only, already tolerating a
-            # failed solve by skipping cross-session matching for
-            # that session (see docstring above).
-            solve_timeout=30,
+            # The limit covers all five focal-length tries of the reference
+            # frame. A real M 81 solve with a center hint took 2.27 s, but a
+            # frame that fails every try costs about 5 s per failed try
+            # (AST-23) x 5 tries = 25 s. 60 s gives more than twice that,
+            # and still fails fast (the default is 300 s) when a session's
+            # reference frame is not solvable. This call is best-effort:
+            # a failed solve only skips cross-session matching for that
+            # session (see the docstring above).
+            solve_timeout=60,
         )
         if wcs is None:
             logger.warning(

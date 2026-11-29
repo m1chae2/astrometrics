@@ -8,6 +8,15 @@
   height: 100%;
   min-height: 0;
   display: flex;
+  /* The same gap as between the screen's columns. It sits between the editor column and the
+     folded Console strip; when the Console is open, its divider is this wide instead. */
+  gap: var(--layout-gap);
+}
+
+/* The editor column beside the folded Console strip: it takes all the room the strip leaves. */
+.command-console__main {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* Each panel fills its resizable cell. */

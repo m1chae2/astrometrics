@@ -17,10 +17,12 @@ import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout'
 import { SectionPanel } from '../common/components/SectionPanel';
 import { Tabs } from '../common/components/Tabs';
 import { Button } from '../common/components/Button';
+import { Badge } from '../common/components/Badge';
 import { TextInput } from '../common/components/TextInput';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import { CollapsibleColumn } from '../common/components/CollapsibleColumn';
 import { Toolbar, ToolbarGroup } from '../common/components/Toolbar';
+import { isScriptModified } from './scriptState';
 import { ScriptList, recipeListId, userScriptListId, type RecipeItem, type UserScriptItem } from './ScriptList';
 import { WorkspaceTable, type PreloadedObject, type WorkspaceVariable } from './WorkspaceTable';
 import { CodeEditor } from './CodeEditor';
@@ -129,6 +131,8 @@ export const CommandConsole: React.FC = () => {
 
   // Editor
   const [editorCode, setEditorCode] = useState<string>(WELCOME_CODE);
+  /** The text last loaded into the editor or last saved; the editor differs from it when modified. */
+  const [savedCode, setSavedCode] = useState<string>(WELCOME_CODE);
   /** The name typed in the toolbar; Save writes the script under it. Empty for a new script. */
   const [scriptName, setScriptName] = useState('');
   /** The list id of the script or recipe open in the editor, if it came from the list. */
@@ -370,9 +374,11 @@ export const CommandConsole: React.FC = () => {
    * @param filename The file name to write.
    */
   const writeScript = async (filename: string) => {
+    const content = editorCode;
     try {
-      const saved = await callBackend('terminal:save_script', { filename, content: editorCode });
+      const saved = await callBackend('terminal:save_script', { filename, content });
       setScriptName(saved.filename);
+      setSavedCode(content);
       setOpenItemId(userScriptListId(saved.filename));
       await reloadUserScripts();
     } catch (error) {
@@ -395,6 +401,7 @@ export const CommandConsole: React.FC = () => {
   /** Starts a new, empty script. */
   const handleNewScript = () => {
     setEditorCode('');
+    setSavedCode('');
     setScriptName('');
     setOpenItemId(undefined);
   };
@@ -404,6 +411,7 @@ export const CommandConsole: React.FC = () => {
     try {
       const data = await callBackend('terminal:read_script', { filename: script.filename });
       setEditorCode(data.code);
+      setSavedCode(data.code);
       setScriptName(data.filename);
       setOpenItemId(userScriptListId(script.filename));
     } catch (error) {
@@ -416,6 +424,7 @@ export const CommandConsole: React.FC = () => {
     try {
       const data = await callBackend('terminal:get_recipe', { recipe_id: recipe.id });
       setEditorCode(data.code);
+      setSavedCode(data.code);
       setScriptName(scriptNameForRecipe(data.filename || recipe.filename));
       setOpenItemId(recipeListId(recipe.id));
     } catch (error) {
@@ -423,6 +432,7 @@ export const CommandConsole: React.FC = () => {
     }
   };
 
+  const isModified = isScriptModified(editorCode, savedCode);
   const isRecipeOpen = openItemId?.startsWith(recipeListId('')) ?? false;
 
   const leftPanel = (
@@ -431,6 +441,7 @@ export const CommandConsole: React.FC = () => {
       recipes={recipes}
       openItemId={openItemId}
       openScriptName={openFilename}
+      isOpenItemModified={isModified}
       onOpenUserScript={handleOpenUserScript}
       onOpenRecipe={handleOpenRecipe}
       isLoading={isLoadingLists}
@@ -481,7 +492,14 @@ export const CommandConsole: React.FC = () => {
     <SectionPanel
       title="Editor"
       className="command-console__panel panel--no-padding"
-      headerContent={scriptToolbar}
+      headerContent={(
+        <>
+          {isModified && (
+            <Badge tone="warning" title="Unsaved changes" aria-label="Unsaved changes">Modified</Badge>
+          )}
+          {scriptToolbar}
+        </>
+      )}
     >
       <CodeEditor value={editorCode} onChange={setEditorCode} onRun={handleRunScript} />
     </SectionPanel>

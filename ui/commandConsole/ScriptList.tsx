@@ -68,6 +68,9 @@ const NOTEBOOK_BADGE: SelectableItemBadge = { label: '.ipynb', tone: 'info', tit
 /** The badge on an example script row: the file's real extension. */
 const PYTHON_SCRIPT_BADGE: SelectableItemBadge = { label: '.py', title: 'Python script' };
 
+/** The badge on the open script's row while the editor holds unsaved changes. */
+const MODIFIED_BADGE: SelectableItemBadge = { label: 'Modified', tone: 'warning', title: 'Unsaved changes' };
+
 /** The library headings for the recipe groups, in the order they are shown. */
 const RECIPE_LIBRARY_HEADINGS: Array<[string, string]> = [
   ['astrometrics', 'Astrometrics'],
@@ -94,9 +97,14 @@ function rowMatches(row: SelectableItem, needle: string): boolean {
  *
  * @param userScripts Your saved scripts.
  * @param filterText The text typed in the search box.
+ * @param modifiedItemId The list id of the open script when it has unsaved changes; its row gets a Modified badge.
  * @returns The rows to show.
  */
-export function buildUserScriptRows(userScripts: UserScriptItem[], filterText: string): SelectableItem[] {
+export function buildUserScriptRows(
+  userScripts: UserScriptItem[],
+  filterText: string,
+  modifiedItemId?: string,
+): SelectableItem[] {
   const needle = filterText.trim().toLowerCase();
   return [...userScripts]
     .sort((first, second) => (second.modified_at ?? 0) - (first.modified_at ?? 0) || first.name.localeCompare(second.name))
@@ -106,6 +114,7 @@ export function buildUserScriptRows(userScripts: UserScriptItem[], filterText: s
       label: script.name,
       subtitle: script.filename,
       tooltip: `${script.name} (${script.filename})`,
+      badges: userScriptListId(script.filename) === modifiedItemId ? [MODIFIED_BADGE] : undefined,
     }))
     .filter((row) => rowMatches(row, needle));
 }
@@ -161,6 +170,8 @@ interface ScriptListProps {
   openItemId?: string;
   /** The name of the open script, shown on the folded strip. Empty for a new, unsaved script. */
   openScriptName: string;
+  /** True when the open item has unsaved changes in the editor. */
+  isOpenItemModified: boolean;
   /** Called when you pick one of your saved scripts. */
   onOpenUserScript: (script: UserScriptItem) => void;
   /** Called when you pick a recipe. */
@@ -185,6 +196,7 @@ export const ScriptList: React.FC<ScriptListProps> = ({
   recipes,
   openItemId,
   openScriptName,
+  isOpenItemModified,
   onOpenUserScript,
   onOpenRecipe,
   isLoading,
@@ -202,7 +214,7 @@ export const ScriptList: React.FC<ScriptListProps> = ({
   }
   // The whole column folds to a thin strip; the choice is remembered for this viewer.
   const [collapsed, setCollapsed] = usePersistentFlag('astrometrics:commandConsole:scriptListCollapsed', false);
-  const userRows = useMemo(() => buildUserScriptRows(userScripts, filterText), [userScripts, filterText]);
+  const userRows = useMemo(() => buildUserScriptRows(userScripts, filterText, isOpenItemModified ? openItemId : undefined), [userScripts, filterText, isOpenItemModified, openItemId]);
   const recipeGroups = useMemo(() => buildRecipeGroups(recipes, filterText), [recipes, filterText]);
   const recipeRowCount = recipeGroups.reduce((total, group) => total + group.rows.length, 0);
 

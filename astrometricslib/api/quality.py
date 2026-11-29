@@ -1,6 +1,6 @@
 """The quality sub-API: stored measurements, and checks of frames and stacks.
 
-`QualityRecords` is ``astrometrics.quality``. It holds five objects, each
+`QualityRecords` is ``astrometrics.quality``. It holds four objects, each
 reached by name:
 
 * ``records`` (`QualityMeasurements`, here): the measurements earlier runs
@@ -13,10 +13,9 @@ reached by name:
   follow positions from one image to another.
 * ``stacks`` (`QualityStacks`, in `_quality_frames.py`): measure a stack,
   read its aperture record, and record the noise of subset stacks.
-* ``detections`` (`QualityDetections`, in `_quality_building_blocks.py`):
-  one star's profile, the stars a finder detects, and star widths by color.
 * ``blocks`` (`QualityBlocks`, in `_quality_building_blocks.py`): the small
-  measurements a script combines.
+  measurements a script combines, including one star's profile, the stars a
+  finder detects and the star widths by color.
 
 Frame state (statuses, the set-aside frames and putting them back) lives on
 ``astrometrics.targets.frames``. Each method is a thin wrapper of one owner
@@ -29,7 +28,7 @@ from typing import Any
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.renames import MovedNames
-from astrometricslib.api._quality_building_blocks import QualityBlocks, QualityDetections
+from astrometricslib.api._quality_building_blocks import QualityBlocks
 from astrometricslib.api._quality_frames import QualityFrames, QualityStacks
 from astrometricslib.foundation.arguments import TimeInput
 from astrometricslib.foundation.config import AppConfiguration
@@ -444,7 +443,6 @@ class QualityRecords(MovedNames):
     records: QualityMeasurements
     frames: QualityFrames
     stacks: QualityStacks
-    detections: QualityDetections
     blocks: QualityBlocks
 
     def __init__(
@@ -464,7 +462,5 @@ class QualityRecords(MovedNames):
         """Measure and record raw frames; follow positions across images."""
         self.stacks = QualityStacks(config, drivers)
         """Measure stacks and record the noise of subset stacks."""
-        self.detections = QualityDetections()
-        """One star's profile, the detected stars and star widths by color."""
         self.blocks = QualityBlocks(config)
         """The small measurements a script combines."""

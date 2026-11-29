@@ -362,7 +362,7 @@ SUB_API_MEMBERS = {
         "record_sensor_noise",
     },
     "calibration.frames": {"add", "record", "scan"},
-    "quality": {"blocks", "detections", "frames", "records", "stacks"},
+    "quality": {"blocks", "frames", "records", "stacks"},
     "quality.records": {
         "get",
         "get_calibration_identities",
@@ -383,15 +383,16 @@ SUB_API_MEMBERS = {
         "record_noise_growth",
         "record_odd_even_noise",
     },
-    "quality.detections": {"measure_detections", "measure_profile", "measure_widths"},
     "quality.blocks": {
         "measure_aperture",
         "measure_clipped_values",
+        "measure_profile",
         "measure_robust_sigma",
         "measure_sky",
         "measure_sky_corners",
         "measure_sky_gradient",
         "measure_stars",
+        "measure_widths",
     },
     "visualization": {
         "get_sky_picture",

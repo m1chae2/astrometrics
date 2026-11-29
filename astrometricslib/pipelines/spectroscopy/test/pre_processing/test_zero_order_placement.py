@@ -1,0 +1,501 @@
+"""Purpose: Check that zero orders are placed from a direct image's catalog.
+
+Description: A spectral image is not searched for stars by shape. The
+bright dots measure the offset of the direct image's sky map, and each
+catalog star is then placed through the map and centered on its zero order.
+These tests build their own spectral frames: zero orders with known
+positions, each with a trail, over a flat sky with noise. Each test
+checks one rule of the placement: a known shift and a small rotation are
+found, a catalog star with no zero order is not extracted, a saturated
+flat-topped zero order is kept, a placed or seed star whose trail is too
+faint for a usable spectrum is not passed on, a frame with no sky map falls
+back to its central star, an unnamed dot on a trail is dropped, and the
+calibration tuner takes the brightest zero order.
+"""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from astropy.wcs import WCS
+
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
+    estimate_registration_offset,
+    shift_wcs_to_frame,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+    PLACEMENT_MINIMUM_SIGNAL_TO_NOISE,
+    PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE,
+    DispersionGeometry,
+    build_zero_order_context,
+    estimate_trail_signal_to_noise,
+    find_zero_order_seeds,
+    place_zero_orders,
+    solution_rotated_onto_spectral_image,
+)
+from astrometricslib.pipelines.spectroscopy.utilities.calibration_tuner import SpectroscopyCalibrationTuner
+from astrometricslib.test.synthetic.spectral_frame import SATURATION_ADU, make_spectral_frame
+from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
+
+SHAPE = (400, 1100)
+SKY_ADU = 150.0
+NOISE_ADU = 5.0
+# Zero orders on the direct image, (x, y). They are far enough from the edge
+# and from each other's streaks that none sits on another's streak.
+DIRECT_POSITIONS = [
+    (120.0, 90.0),
+    (160.0, 200.0),
+    (130.0, 310.0),
+    (300.0, 140.0),
+    (260.0, 280.0),
+    (520.0, 75.0),
+    (560.0, 250.0),
+    (700.0, 330.0),
+    (800.0, 150.0),
+]
+FLUXES = [4.0e5, 9.0e5, 2.5e5, 6.0e5, 3.0e5, 5.0e5, 7.0e5, 2.0e5, 3.5e5]
+MAGNITUDES = [3.0, 2.0, 4.0, 2.5, 3.5, 3.2, 2.8, 4.2, 3.8]
+
+
+def _configuration() -> SpectroscopyConfig:
+    """Build a horizontal-streak configuration for the synthetic frames.
+
+    Returns
+    -------
+    configuration : `SpectroscopyConfig`
+        A camera and grating whose streak starts 100 px from the zero order.
+    """
+    camera = CameraConfig(
+        name="TestCam",
+        pixel_size_um=3.76,
+        sensor_width_px=SHAPE[1],
+        sensor_height_px=SHAPE[0],
+        sensor_min_wavelength=350.0,
+        sensor_max_wavelength=900.0,
+    )
+    return SpectroscopyConfig(
+        camera=camera,
+        grating_lines_per_mm=100.0,
+        grating_distance_mm=16.5,
+        dispersion_orientation="horizontal",
+        dispersion_direction="positive",
+        dispersion_start_px=100.0,
+        dispersion_angle_degrees=0.0,
+    )
+
+
+def _frame(
+    positions: list[tuple[float, float]],
+    fluxes: list[float],
+    seed: int = 1,
+    continuum_adu: float | list[float] = 250.0,
+) -> SimpleNamespace:
+    """Draw a spectral frame with a zero order and a streak for each star.
+
+    Parameters
+    ----------
+    positions : `list` [`tuple` [`float`, `float`]]
+        The zero-order ``(x, y)`` of each star.
+    fluxes : `list` [`float`]
+        The zero-order flux of each star, in ADU.
+    seed : `int`, optional
+        The seed of the noise.
+    continuum_adu : `float` or `list` [`float`], optional
+        The light of each streak in one column, in ADU: one value for all
+        stars, or one for each.
+
+    Returns
+    -------
+    image : `types.SimpleNamespace`
+        An object with the pixels as ``data``, which is all placement reads.
+    """
+    total = np.zeros(SHAPE)
+    continuums = continuum_adu if isinstance(continuum_adu, list) else [continuum_adu] * len(positions)
+    for position, flux, continuum in zip(positions, fluxes, continuums, strict=True):
+        single = make_spectral_frame(
+            zero_order_xy=position,
+            angle_deg=0.0,
+            trail_length_px=343,
+            continuum_adu=continuum,
+            lines=(),
+            zero_order_flux_adu=flux,
+            sky_adu=0.0,
+            seed=seed,
+            shape=SHAPE,
+            add_noise=False,
+        )
+        # The streak of a real star starts 100 px from its zero order (the
+        # configured start). The synthetic generator starts it at the zero
+        # order, so the columns in between are cleared.
+        first_column = int(position[0]) + 12
+        single.image[:, first_column : int(position[0]) + 100] = 0.0
+        total += single.image
+    noise = np.random.default_rng(seed).normal(0.0, NOISE_ADU, SHAPE)
+    return SimpleNamespace(data=np.clip(total + SKY_ADU + noise, 0.0, SATURATION_ADU))
+
+
+def _direct_wcs() -> WCS:
+    """Build the sky map of the direct image.
+
+    Returns
+    -------
+    wcs : `astropy.wcs.WCS`
+        A tangent-plane map with 1.5 arcsecond pixels, in the direct
+        image's pixels.
+    """
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crpix = [550.0, 200.0]
+    wcs.wcs.crval = [150.0, 20.0]
+    wcs.wcs.cdelt = [-1.5 / 3600.0, 1.5 / 3600.0]
+    return wcs
+
+
+def _catalog(wcs: WCS, positions: list[tuple[float, float]], magnitudes: list[float]) -> list[StellarObject]:
+    """Make catalog stars at known pixels of a sky map.
+
+    Parameters
+    ----------
+    wcs : `astropy.wcs.WCS`
+        The map of the direct image.
+    positions : `list` [`tuple` [`float`, `float`]]
+        Where each star is in the direct image's pixels.
+    magnitudes : `list` [`float`]
+        The magnitude of each star.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        Named stars with sky positions.
+    """
+    stars = []
+    for index, ((x, y), magnitude) in enumerate(zip(positions, magnitudes, strict=True)):
+        right_ascension, declination = wcs.all_pix2world(x, y, 0)
+        star = StellarObject()
+        star.id = f"HD {1000 + index}"
+        star.name = star.id
+        star.right_ascension = float(right_ascension)
+        star.declination = float(declination)
+        star.magnitude = magnitude
+        star.is_catalog_identified = True
+        stars.append(star)
+    return stars
+
+
+def _xy(star: StellarObject) -> tuple[float, float]:
+    """Read a star's centered position.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        A placed star.
+
+    Returns
+    -------
+    position : `tuple` [`float`, `float`]
+        The ``(x, y)`` of the star.
+    """
+    return star.star_data["xcentroid"], star.star_data["ycentroid"]
+
+
+def test_a_known_shift_is_found_and_every_catalog_star_is_placed() -> None:
+    """Verify that placement follows the measured shift."""
+    shift = (3.4, -2.1)
+    truth = [(x + shift[0], y + shift[1]) for x, y in DIRECT_POSITIONS]
+    image = _frame(truth, FLUXES)
+    wcs = _direct_wcs()
+    catalog = _catalog(wcs, DIRECT_POSITIONS, MAGNITUDES)
+    configuration = _configuration()
+
+    seeds = find_zero_order_seeds(image, configuration)
+    offset = estimate_registration_offset(seeds, catalog, wcs, 50.0)
+    assert offset == pytest.approx(shift, abs=0.3)
+    stars = place_zero_orders(image, configuration, seeds, catalog, shift_wcs_to_frame(wcs, offset))
+
+    assert sorted(star.id for star in stars) == sorted(star.id for star in catalog)
+    assert {star.star_data["position_source"] for star in stars} == {"placed"}
+    for star, expected in zip(sorted(stars, key=lambda found: found.id), truth, strict=True):
+        assert _xy(star) == pytest.approx(expected, abs=0.2)
+    assert [star.flux for star in stars] == sorted((star.flux for star in stars), reverse=True)
+
+
+def test_a_small_rotation_is_found_from_the_seeds() -> None:
+    """Verify that stars are placed when the image is turned a little."""
+    angle = np.radians(3.0)
+    center = np.array([300.0, 200.0])
+    rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    truth = [tuple(center + rotation @ (np.array(p) - center) + [2.0, 1.0]) for p in DIRECT_POSITIONS]
+    image = _frame(truth, FLUXES)
+    wcs = _direct_wcs()
+    catalog = _catalog(wcs, DIRECT_POSITIONS, MAGNITUDES)
+    configuration = _configuration()
+
+    seeds = find_zero_order_seeds(image, configuration)
+    sky_map = solution_rotated_onto_spectral_image(seeds, catalog, wcs)
+    assert sky_map is not None
+    stars = place_zero_orders(image, configuration, seeds, catalog, sky_map)
+
+    assert len(stars) == len(catalog)
+    for star, expected in zip(sorted(stars, key=lambda found: found.id), truth, strict=True):
+        assert _xy(star) == pytest.approx(expected, abs=0.5)
+
+
+def test_a_catalog_star_with_no_zero_order_is_not_extracted() -> None:
+    """Verify that an empty place, an off-frame star and a faint one go."""
+    image = _frame(
+        [*DIRECT_POSITIONS, (700.0, 100.0)], [*FLUXES, 60.0], continuum_adu=[*[250.0] * len(FLUXES), 0.0]
+    )
+    wcs = _direct_wcs()
+    on_frame = _catalog(wcs, DIRECT_POSITIONS, MAGNITUDES)
+    empty = _catalog(wcs, [(520.0, 330.0)], [5.0])[0]
+    off_frame = _catalog(wcs, [(2500.0, 330.0)], [5.0])[0]
+    faint = _catalog(wcs, [(700.0, 100.0)], [9.0])[0]
+    for index, star in enumerate((empty, off_frame, faint)):
+        star.id = star.name = f"HD {2000 + index}"
+    configuration = _configuration()
+
+    seeds = find_zero_order_seeds(image, configuration)
+    stars = place_zero_orders(image, configuration, seeds, [*on_frame, empty, off_frame, faint], wcs)
+
+    assert {star.id for star in stars} == {star.id for star in on_frame}
+
+
+def test_a_placed_star_with_a_faint_trail_is_not_extracted_but_a_strong_one_is() -> None:
+    """Verify the trail check drops a placed star with no usable trail only."""
+    faint_position = (700.0, 100.0)
+    image = _frame(
+        [*DIRECT_POSITIONS, faint_position], [*FLUXES, 3000.0], continuum_adu=[*[250.0] * len(FLUXES), 0.0]
+    )
+    wcs = _direct_wcs()
+    catalog = _catalog(wcs, [*DIRECT_POSITIONS, faint_position], [*MAGNITUDES, 8.0])
+    faint = catalog[-1]
+    configuration = _configuration()
+    limit = float(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE.default)
+
+    seeds = find_zero_order_seeds(image, configuration)
+    faint_seed = min(seeds, key=lambda seed: np.hypot(*np.subtract(_xy(seed), faint_position)))
+    stars = place_zero_orders(image, configuration, seeds, catalog, wcs)
+
+    # The faint star's zero order is a real dot (above the finding limit),
+    # so it is a seed, but it has no trail to read a spectrum from.
+    assert faint_seed.star_data["signal_to_noise"] > float(PLACEMENT_MINIMUM_SIGNAL_TO_NOISE.default)
+    assert faint.id not in {star.id for star in stars}
+    assert {star.id for star in stars} == {star.id for star in catalog} - {faint.id}
+    assert all(star.star_data["trail_signal_to_noise"] >= limit for star in stars)
+
+
+def test_a_faint_seed_is_not_extracted_when_there_is_no_sky_map() -> None:
+    """Verify an unnamed dot with no trail goes and a strong one stays."""
+    image = _frame([DIRECT_POSITIONS[1], (700.0, 100.0)], [FLUXES[1], 3000.0], continuum_adu=[250.0, 0.0])
+    configuration = _configuration()
+
+    seeds = find_zero_order_seeds(image, configuration)
+    stars = place_zero_orders(image, configuration, seeds)
+
+    assert len(seeds) == 2
+    assert [star.star_data["position_source"] for star in stars] == ["seed"]
+    assert _xy(stars[0]) == pytest.approx(DIRECT_POSITIONS[1], abs=0.5)
+
+
+def test_the_trail_estimate_grows_with_the_trail_light_and_is_none_off_the_frame() -> None:
+    """Verify the estimate reads the trail: strong, absent, off the frame."""
+    image = _frame(
+        [DIRECT_POSITIONS[1], DIRECT_POSITIONS[6]], [FLUXES[1], FLUXES[6]], continuum_adu=[250.0, 0.0]
+    )
+    geometry = DispersionGeometry.from_configuration(_configuration())
+
+    strong = estimate_trail_signal_to_noise(image.data, DIRECT_POSITIONS[1], geometry)
+    absent = estimate_trail_signal_to_noise(image.data, DIRECT_POSITIONS[6], geometry)
+
+    assert strong is not None and strong > 2.0 * float(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE.default)
+    assert absent is not None and abs(absent) < float(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE.default)
+    assert estimate_trail_signal_to_noise(image.data, (SHAPE[1] - 5.0, 200.0), geometry) is None
+
+
+def test_the_trail_estimate_follows_the_tilt_the_configuration_gives() -> None:
+    """Verify a tilted trail reads strong only when the tilt is configured.
+
+    This was the cause of a lost target star: the placement read the trail
+    along an untilted line, so the bright trail of gam Cas fell into the sky
+    bands beside the reading boxes and the estimate came out hugely negative.
+    """
+    position = DIRECT_POSITIONS[1]
+    tilt_degrees = 6.0
+    truth = make_spectral_frame(
+        zero_order_xy=position,
+        angle_deg=tilt_degrees,
+        trail_length_px=343,
+        continuum_adu=2500.0,
+        lines=(),
+        zero_order_flux_adu=FLUXES[1],
+        sky_adu=SKY_ADU,
+        shape=SHAPE,
+    )
+    truth.image[:, int(position[0]) + 12 : int(position[0]) + 100] = SKY_ADU
+    plane = np.clip(truth.image, 0.0, SATURATION_ADU)
+    tilted_configuration = _configuration()
+    tilted_configuration.dispersion_angle_degrees = -tilt_degrees
+    limit = float(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE.default)
+
+    followed = estimate_trail_signal_to_noise(
+        plane, position, DispersionGeometry.from_configuration(tilted_configuration)
+    )
+    missed = estimate_trail_signal_to_noise(
+        plane, position, DispersionGeometry.from_configuration(_configuration())
+    )
+
+    assert followed is not None and followed > 2.0 * limit
+    assert missed is None or missed < limit
+
+
+def test_the_target_star_is_kept_even_when_its_trail_estimate_is_below_the_limit() -> None:
+    """Verify the trail check never removes the stack's own target star."""
+    faint_position = (700.0, 100.0)
+    image = _frame(
+        [*DIRECT_POSITIONS, faint_position], [*FLUXES, 3000.0], continuum_adu=[*[250.0] * len(FLUXES), 0.0]
+    )
+    wcs = _direct_wcs()
+    catalog = _catalog(wcs, [*DIRECT_POSITIONS, faint_position], [*MAGNITUDES, 8.0])
+    faint = catalog[-1]
+    configuration = _configuration()
+    seeds = find_zero_order_seeds(image, configuration)
+
+    without_target = place_zero_orders(image, configuration, seeds, catalog, wcs)
+    with_target = place_zero_orders(image, configuration, seeds, catalog, wcs, target_star_ids=[faint.id])
+
+    assert faint.id not in {star.id for star in without_target}
+    assert faint.id in {star.id for star in with_target}
+
+
+def test_a_saturated_flat_topped_zero_order_is_placed_and_kept() -> None:
+    """Verify that a zero order clipped at the sensor limit is still a star."""
+    image = _frame([DIRECT_POSITIONS[0]], [8.0e6])
+    assert (image.data >= SATURATION_ADU).sum() > 20
+    wcs = _direct_wcs()
+    catalog = _catalog(wcs, [DIRECT_POSITIONS[0]], [1.0])
+    configuration = _configuration()
+
+    seeds = find_zero_order_seeds(image, configuration)
+    stars = place_zero_orders(image, configuration, seeds, catalog, wcs)
+
+    assert [star.id for star in stars] == [catalog[0].id]
+    assert _xy(stars[0]) == pytest.approx(DIRECT_POSITIONS[0], abs=0.3)
+    assert stars[0].star_data["peak"] > 0.9 * (SATURATION_ADU - SKY_ADU)
+    assert stars[0].star_data["signal_to_noise"] > 100.0
+    assert "sharpness" not in stars[0].star_data
+
+
+def test_a_saturated_target_beside_a_brighter_neighbor_is_placed_under_its_own_name() -> None:
+    """Verify that two close zero orders, one clipped, are each placed once."""
+    target_position, neighbor_position = (300.0, 150.0), (350.0, 175.0)
+    image = _frame([target_position, neighbor_position], [8.0e6, 3.0e7])
+    wcs = _direct_wcs()
+    target, neighbor = _catalog(wcs, [target_position, neighbor_position], [2.0, 1.0])
+    configuration = _configuration()
+
+    seeds = find_zero_order_seeds(image, configuration)
+    sky_map = solution_rotated_onto_spectral_image(seeds, [target, neighbor], wcs) or wcs
+    stars = {
+        star.id: star for star in place_zero_orders(image, configuration, seeds, [target, neighbor], sky_map)
+    }
+
+    assert set(stars) == {target.id, neighbor.id}
+    assert _xy(stars[target.id]) == pytest.approx(target_position, abs=0.5)
+    assert _xy(stars[neighbor.id]) == pytest.approx(neighbor_position, abs=0.5)
+
+
+def test_with_no_sky_map_the_central_star_is_found() -> None:
+    """Verify the fallback: with no seeds and no map, the center is kept."""
+    center = (SHAPE[1] / 2.0, SHAPE[0] / 2.0)
+    image = _frame([center], [1.0e6])
+    configuration = _configuration()
+
+    stars = place_zero_orders(image, configuration, [])
+
+    assert len(stars) == 1
+    assert stars[0].star_data["position_source"] == "central"
+    assert _xy(stars[0]) == pytest.approx(center, abs=0.5)
+    # A seed at the same place is not added twice.
+    seeds = find_zero_order_seeds(image, configuration)
+    assert len(place_zero_orders(image, configuration, seeds)) == 1
+
+
+def test_an_unnamed_dot_on_a_trail_is_dropped_but_a_named_one_is_kept() -> None:
+    """Verify the trail rule for dots that no catalog star explains."""
+    image = _frame([(120.0, 200.0)], [2.0e6])
+    rows, columns = np.mgrid[0 : SHAPE[0], 0 : SHAPE[1]]
+    # A bright dot 180 px along the star's streak, with no streak of its own.
+    image.data += 3.0e4 * np.exp(-((columns - 300.0) ** 2 + (rows - 201.0) ** 2) / (2 * 1.6**2))
+    configuration = _configuration()
+    seeds = find_zero_order_seeds(image, configuration)
+
+    assert len(seeds) == 1
+    assert _xy(seeds[0]) == pytest.approx((120.0, 200.0), abs=0.3)
+    # A dot that a catalog name explains is a real companion, and is kept.
+    companion = StellarObject()
+    companion.id = companion.name = "HD 99"
+    companion.flux = 1.0e5
+    companion.star_data = {"xcentroid": 300.0, "ycentroid": 201.0, "flux": 1.0e5}
+    kept = place_zero_orders(image, configuration, [*seeds, companion])
+    assert [star.id for star in kept] == ["Star_1", "HD 99"]
+
+
+def test_the_dispersion_geometry_reads_the_configuration() -> None:
+    """Verify the streak direction and start that placement uses."""
+    geometry = DispersionGeometry.from_configuration(_configuration())
+
+    assert geometry.orientation == "horizontal"
+    assert geometry.dispersion_vector == pytest.approx([1.0, 0.0])
+    assert geometry.zero_order_offset_px == pytest.approx(100.0)
+
+
+def test_a_dot_below_the_signal_to_noise_limit_is_not_a_seed() -> None:
+    """Verify the signal-to-noise limit decides which dots count."""
+    image = _frame([DIRECT_POSITIONS[0]], [80.0], continuum_adu=0.0)
+
+    assert find_zero_order_seeds(image, _configuration()) == []
+    assert PLACEMENT_MINIMUM_SIGNAL_TO_NOISE.default == pytest.approx(5.0)
+
+
+def test_the_calibration_tuner_takes_the_brightest_placed_zero_order() -> None:
+    """Verify the tuner's star is the zero order with the most light."""
+    image = _frame(DIRECT_POSITIONS, FLUXES)
+    brightest = DIRECT_POSITIONS[int(np.argmax(FLUXES))]
+
+    tuner = SpectroscopyCalibrationTuner.__new__(SpectroscopyCalibrationTuner)
+    position = tuner._resolve_calibration_star_position(image, _configuration(), None)
+
+    assert position == pytest.approx(brightest, abs=0.3)
+    assert tuner._resolve_calibration_star_position(image, _configuration(), (5.0, 6.0)) == (5.0, 6.0)
+
+
+def test_a_context_for_a_single_frame_lists_its_stars_brightest_first() -> None:
+    """Verify the context the single-frame callers and the scripts use."""
+    image = _frame(DIRECT_POSITIONS, FLUXES)
+
+    context = build_zero_order_context(image, _configuration())
+
+    assert context.image is image
+    assert len(context.stellar_objects) == len(DIRECT_POSITIONS)
+    fluxes = [star.flux for star in context.stellar_objects]
+    assert fluxes == sorted(fluxes, reverse=True)
+
+
+def test_a_session_reference_frame_lists_zero_orders_as_finder_rows() -> None:
+    """Verify the batch identifier gives rows with the finder's keys."""
+    from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_identifier import (
+        SpectralStarIdentifier,
+    )
+
+    image = _frame(DIRECT_POSITIONS, FLUXES)
+
+    identifier = SpectralStarIdentifier(_configuration())
+    sources, unique_sources = identifier.detect_stars(image.data)
+
+    assert len(sources) == len(DIRECT_POSITIONS)
+    assert unique_sources == sources
+    assert {"xcentroid", "ycentroid", "flux", "peak"} <= set(sources[0])
+    assert sources[0]["flux"] == max(row["flux"] for row in sources)
+    stars = identifier._build_stellar_objects_from_sources(unique_sources)
+    assert [star.id for star in stars][:2] == ["Star_1", "Star_2"]

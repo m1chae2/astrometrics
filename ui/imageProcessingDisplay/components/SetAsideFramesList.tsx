@@ -28,7 +28,7 @@ export const NO_RECORD_OF_WHY = 'No record of why this frame was set aside.';
 /**
  * Says in plain words why a frame was set aside, from the kind the stacker stored.
  *
- * The stacker stores only two kinds. "trailed" is used for smeared stars and also for a frame
+ * The stacker stores more than one kind. "trailed" is used for smeared stars and also for a frame
  * with far fewer stars than usual under a normal sky, so its wording covers both. The stored
  * kind is not changed, and the measurement text under the sentence tells which one it was.
  * @param kind The stored kind, or nothing when no source names one.
@@ -37,6 +37,7 @@ export const NO_RECORD_OF_WHY = 'No record of why this frame was set aside.';
 export const describeSetAsideKind = (kind: string | null | undefined): string => {
     if (kind === 'clouded') return 'Clouds: far fewer stars than usual and a brighter sky.';
     if (kind === 'trailed') return 'Stars smeared, or far fewer stars than usual.';
+    if (kind === 'out_of_focus') return 'Out of focus: the stars are wider than usual for this target.';
     return NO_RECORD_OF_WHY;
 };
 

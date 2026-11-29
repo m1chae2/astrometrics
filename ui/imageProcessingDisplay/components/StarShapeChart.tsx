@@ -1,8 +1,8 @@
 /**
  * @file StarShapeChart.tsx
  * @description The frame status timeline of a target: when each frame was taken (x) and what happened to
- * it (y). Each status that has frames is a lane, listed top to bottom as set aside (cloud, trailed, off
- * field, other), flagged, then included. Each frame is one small square in its lane at its time, so a
+ * it (y). Each status that has frames is a lane, listed top to bottom as set aside (cloud, trailed, out of
+ * focus, off field, other), flagged, then included. Each frame is one small square in its lane at its time, so a
  * cloud passage shows as a run of marks in the cloud lane. Hovering a mark gives the file name and time. The frame picked in the File Browser has a ring around it, and clicking a mark
  * picks that frame. The time axis is broken: each night gets its own section, spread over that night's
  * real capture times, so no frame hides behind another. Each night is labeled with its date, written flat;
@@ -25,7 +25,7 @@ import { setAsideCategory, type FrameStatusInfo } from '../utils/frameStatus';
 
 /** The lanes, top to bottom. */
 export const LANES = [
-    'Set aside: cloud', 'Set aside: trailed', 'Set aside: off field', 'Set aside: other', 'Flagged', 'Included',
+    'Set aside: cloud', 'Set aside: trailed', 'Set aside: out of focus', 'Set aside: off field', 'Set aside: other', 'Flagged', 'Included',
 ] as const;
 
 /** One lane name. */

@@ -46,9 +46,11 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
     classify_spectral_type,
     is_catalog_giant,
     nearest_reference_type,
+    reported_spectral_type,
     unclassified_result,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    INCONCLUSIVE_MINIMUM_DEPTH,
     KIND_EMISSION,
     VERDICT_DETECTED,
     VERDICT_POSSIBLE,
@@ -203,6 +205,42 @@ def _emission_windows(
         windows.append((centre - half_width, centre + half_width))
         names.append(str(feature["feature"]).split("(")[-1].strip(")"))
     return windows, names
+
+
+def _shows_emission(features: list[dict[str, object]]) -> bool:
+    """Say whether the feature test found an emission line worth an "e".
+
+    A detected emission feature counts. A possible one counts only when its
+    bump is at least `INCONCLUSIVE_MINIMUM_DEPTH` deep, the same floor below
+    which a dip is not called a line at all. On the stored library this keeps
+    gamma Cassiopeiae (H-alpha, depth 0.29) and leaves out four shallow
+    "possible" bumps of 0.01 to 0.05 that sit at the noise (validation
+    register SPE-16).
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`.
+
+    Returns
+    -------
+    shows_emission : `bool`
+        `True` when at least one emission feature counts.
+    """
+    minimum_depth = resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
+    for feature in features:
+        if feature.get("kind") != KIND_EMISSION:
+            continue
+        if feature["verdict"] == VERDICT_DETECTED:
+            return True
+        depth = feature.get("depth")
+        if (
+            feature["verdict"] == VERDICT_POSSIBLE
+            and isinstance(depth, int | float)
+            and depth >= minimum_depth
+        ):
+            return True
+    return False
 
 
 # A flagged neighbour is left out of the comparison only when its flux is at
@@ -713,6 +751,11 @@ def analyze_spectrum(
             resolution_profile=resolution_profile,
             errors=intensity_errors,
         )
+    # The reference label stays in `ranked_types`. The reported type is the
+    # class letter, with a subtype only when decisive and an "e" for emission
+    # (see `reported_spectral_type`).
+    has_emission_feature = _shows_emission(features)
+    classification["spectral_type"] = reported_spectral_type(classification, has_emission_feature)
     return SpectrumAnalysis(
         classification,
         features,

@@ -143,3 +143,84 @@ def test_the_denoise_path_and_switch_are_separate(tmp_path: Path, monkeypatch: p
 def test_the_module_keeps_one_shared_configuration_object() -> None:
     """Reload is in place, so code holding the config sees new values."""
     assert config_loader.get_configuration() is config_loader.get_configuration()
+
+
+class CountingDocument(dict):
+    """A document that counts how often a section is looked up."""
+
+    def __init__(self, sections: dict[str, dict[str, str]]) -> None:
+        """Hold the sections and start the count at zero."""
+        super().__init__(sections)
+        self.lookups = 0
+
+    def __getitem__(self, section: str) -> dict[str, str]:
+        """Count the lookup and give the section.
+
+        Returns
+        -------
+        table : `dict` [`str`, `str`]
+            The section's table.
+        """
+        self.lookups += 1
+        return super().__getitem__(section)
+
+
+def test_repeated_lookups_read_the_document_once(tmp_path: Path) -> None:
+    """A value asked for again comes from the cache, not the document."""
+    path = tmp_path / "config.toml"
+    write_file(path, FIRST_TEXT, 1_000_000_000)
+    config = make_watching_config(path)
+    counting = CountingDocument({"Processing.Siril": {"preview_star_tone_enabled": "true"}})
+    config._document = counting
+
+    for _ in range(50):
+        assert config.get("Processing.Siril", "preview_star_tone_enabled") == "true"
+        assert config.raw_value("Processing.Siril", "preview_star_tone_enabled") == "true"
+        assert config.raw_value("Processing.Siril", "no_such_key") is None
+    assert counting.lookups == 2  # one for the key found, one for the key missing
+
+
+def test_a_changed_file_is_seen_through_the_cache(tmp_path: Path) -> None:
+    """A cached value is replaced when the file changes on disk."""
+    path = tmp_path / "config.toml"
+    write_file(path, FIRST_TEXT, 1_000_000_000)
+    config = make_watching_config(path)
+    assert config.raw_value("Processing.Siril", "preview_star_tone_enabled") == "true"
+
+    write_file(path, SECOND_TEXT, 2_000_000_000)
+    config._next_check_time = 0.0
+
+    assert config.raw_value("Processing.Siril", "preview_star_tone_enabled") == "false"
+
+
+def test_a_value_set_in_memory_is_seen_through_the_cache(tmp_path: Path) -> None:
+    """`set`, `set_item` and `remove_key` each empty the cache."""
+    path = tmp_path / "config.toml"
+    write_file(path, FIRST_TEXT, 1_000_000_000)
+    config = make_watching_config(path)
+    assert config.raw_value("Processing.Siril", "later_key") is None
+
+    config.set("Processing.Siril", "later_key", "1")
+    assert config.raw_value("Processing.Siril", "later_key") == "1"
+    config.set_item("Processing.Siril", "later_key", "2")
+    assert config.get("Processing.Siril", "later_key") == "2"
+    config.remove_key("Processing.Siril", "later_key")
+    assert config.raw_value("Processing.Siril", "later_key") is None
+
+
+def test_update_config_is_seen_through_the_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A value written with `update_config` is read back, not cached."""
+    config_path = tmp_path / "config.toml"
+    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
+    monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(config_path))
+    write_file(config_path, FIRST_TEXT, 1_000_000_000)
+    configuration = AppConfiguration()
+    assert configuration.get_value("Processing.Siril", "preview_star_tone_enabled") == "true"
+    assert configuration.raw_value("Processing.Siril", "fresh_key") is None
+
+    configuration.update_config({
+        "Processing.Siril": {"preview_star_tone_enabled": "false", "fresh_key": "7"}
+    })
+
+    assert configuration.get_value("Processing.Siril", "preview_star_tone_enabled") == "false"
+    assert configuration.raw_value("Processing.Siril", "fresh_key") == "7"

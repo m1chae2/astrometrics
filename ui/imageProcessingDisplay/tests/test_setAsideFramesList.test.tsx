@@ -45,9 +45,10 @@ function renderList() {
 }
 
 describe('helpers', () => {
-    it('words the two stored kinds without changing them', () => {
+    it('words the stored kinds without changing them', () => {
         expect(describeSetAsideKind('clouded')).toMatch(/Clouds/);
         expect(describeSetAsideKind('trailed')).toBe('Stars smeared, or far fewer stars than usual.');
+        expect(describeSetAsideKind('out_of_focus')).toMatch(/Out of focus/);
     });
 
     it('says there is no record when the kind is missing', () => {

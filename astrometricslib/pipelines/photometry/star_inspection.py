@@ -1,7 +1,7 @@
 """Purpose: Measure one clicked star with the pipelines' own numbers.
 
 Description: `measure_star_profile` is the owner behind
-``astrometrics.quality.detections.measure_profile``. It reads the photometry
+``astrometrics.quality.blocks.measure_profile``. It reads the photometry
 circle, sky ring and crowding limits the photometry pipeline uses, finds the
 neighbor stars with the astrometry run's star finder, and measures the star
 with `star_profile.measure_star_profile_in_file`. It then adds the stacking

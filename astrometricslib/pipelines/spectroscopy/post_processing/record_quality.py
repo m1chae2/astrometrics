@@ -50,7 +50,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 )
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
-    DIFFERS_FROM_CATALOG_SUBTYPES,
+    DIFFERS_FROM_CATALOG_LETTER_STEPS,
     NO_GOOD_MATCH_RMS,
     is_rms_gap_ambiguous,
     types_differ_on_ladder,
@@ -256,6 +256,28 @@ def stage_quality_rows(stellar_objects: Iterable[Any]) -> list[list[dict[str, An
     return rows
 
 
+def stage_quality_labels(stellar_objects: Iterable[Any]) -> list[str]:
+    """Name each spectrum that `stage_quality_rows` gives a row to.
+
+    Parameters
+    ----------
+    stellar_objects : `Iterable`
+        The same stars passed to `stage_quality_rows`.
+
+    Returns
+    -------
+    labels : `list` [`str`]
+        One name per row, in the same order: the star's name, or its id when
+        it has no name.
+    """
+    labels = []
+    for star in stellar_objects:
+        spectroscopy = getattr(star, "spectroscopy", None)
+        if getattr(spectroscopy, "stage_quality", None):
+            labels.append(str(getattr(star, "name", "") or getattr(star, "id", "") or "unnamed star"))
+    return labels
+
+
 def summarize_stage_quality(
     rows: Iterable[Iterable[StageQualityCheckpoint | Mapping[str, Any]]],
 ) -> list[StageQualityRollup]:
@@ -439,9 +461,8 @@ def spectroscopy_run_gates(
         )
 
     catalog_source = (
-        f"measured type within {resolve(DIFFERS_FROM_CATALOG_SUBTYPES).value:.0f} "
-        f"subtype steps of the catalog type "
-        "(set on 29 stars)"
+        f"measured type within {resolve(DIFFERS_FROM_CATALOG_LETTER_STEPS).value:.0f} "
+        "subtype steps of the catalog type, so the same class letter"
     )
     if facts.get("catalog_compared", 0) == 0:
         gates.append(
@@ -810,12 +831,13 @@ def _stage_values(
 def below_feature_limit_notice_measurement(
     star_count: int, context: PipelineRunContext, subject: QualitySubject
 ) -> QualityMeasurement:
-    """Build the row that says some spectra were below the feature limit.
+    """Build the row that says some spectra were dropped for being too faint.
 
     Parameters
     ----------
     star_count : `int`
-        How many extracted spectra were below the limit.
+        How many extracted spectra were dropped for a signal-to-noise below the
+        limit.
     context : `PipelineRunContext`
         The run's shared facts.
     subject : `QualitySubject`
@@ -824,20 +846,20 @@ def below_feature_limit_notice_measurement(
     Returns
     -------
     measurement : `QualityMeasurement`
-        A failed notice whose value is the number of spectra. Those stars keep
-        their spectrum and their emission-line test, and have no
-        absorption-feature detection or classification.
+        A failed notice whose value is the number of spectra. Those spectra
+        were dropped before any analysis and are not stored; the stack's
+        target star is never dropped.
     """
     return notice_measurement(
         below_feature_limit_notice_spec(),
         float(star_count),
         context,
         subject,
-        f"{star_count} spectrum(s) have a signal-to-noise below "
+        f"{star_count} spectrum(s) were dropped because their signal-to-noise is below "
         f"{resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value:g} "
-        "per resolution element, too low to find an absorption line; each keeps its spectrum and its "
-        "emission-line test and has no absorption-feature detection or classification",
-        action_taken="kept the spectra and skipped the absorption-feature detection and classification",
+        "per resolution element, too low to find an absorption line; they were not analyzed, "
+        "classified or stored",
+        action_taken="dropped the spectra before analysis, classification and any catalog download",
     )
 
 

@@ -100,7 +100,7 @@ class FoundStars(BaseModel):
     kernel_fwhm_px : `float`
         The star width, in pixels of the searched plane, that sized the
         finder's star-shaped template. It is a setting of the search, not a
-        measured star width (`quality.detections.measure_widths` measures one).
+        measured star width (`quality.blocks.measure_widths` measures one).
     threshold_sigma : `float`
         How many noise levels above the sky a star had to stand.
     binned_on_color : `bool`
@@ -110,9 +110,23 @@ class FoundStars(BaseModel):
         `True` when a raw color mosaic was first turned into a color image
         of 2 by 2 super-pixels. Positions are given back in the raw frame's
         pixels.
+    star_width_px : `float` or `None`
+        Only for the ``"astrometry"`` search of one saved file: the star width
+        measured on the image, in pixels, put on the library's one star-width
+        scale. It sizes the photometry circle. `None` when no star could be
+        measured, or for another search.
+    star_width_estimator : `str` or `None`
+        The `StarWidthEstimator` that measured ``star_width_px``: ``"stack
+        Gaussian"`` for a stack of two or more frames, else ``"frame
+        Gaussian, brightest stars"``. `None` with no width.
+    aperture_radius_px : `float` or `None`
+        Only for the ``"astrometry"`` search of one saved file: the radius, in
+        image pixels, of the circle photometry measures each star in, sized
+        from ``star_width_px``. `None` for another search.
     stars : `list` [`StarDetection`]
         The stars, brightest first. ``x`` and ``y`` are 1-based pixels (as
-        in FITS and DS9), as in `quality.detections.measure_detections`.
+        in FITS and DS9), as in `quality.blocks.measure_profile`. Each has
+        a ``point_source`` score when the point-source test ran.
         ``flux`` is the finder's own brightness: the sum of the
         sky-subtracted pixel values inside the template's footprint (a
         circle about 1.5 template widths across), in image units, on the
@@ -130,6 +144,9 @@ class FoundStars(BaseModel):
     threshold_sigma: float
     binned_on_color: bool = False
     debayered: bool = False
+    star_width_px: float | None = None
+    star_width_estimator: str | None = None
+    aperture_radius_px: float | None = None
     stars: list[StarDetection]
     star_count: int
 
@@ -142,7 +159,7 @@ class ChannelStarWidths(BaseModel):
     moment), given as the full width at half maximum (FWHM) of a Gaussian
     star of that spread, and the median over the stars. These widths are for
     comparing the color channels of one image with each other, not one image
-    with another. `quality.detections.measure_profile` gives widths on the
+    with another. `quality.blocks.measure_profile` gives widths on the
     library's one star-width scale.
 
     Parameters

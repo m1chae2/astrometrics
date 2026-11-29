@@ -86,7 +86,7 @@ astrometricslib/_internal/drivers/sky_tiles.py,_SOURCE_ID_PIXEL_SHIFT,Gaia ID fo
 astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.clip_sigma,A script's own clipping choice; the pipelines pass their tuned values
 astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.maximum_passes,A script's own clipping choice; the pipelines pass their tuned values
 astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.minimum_count,A script's own clipping choice; the pipelines pass their tuned values
-astrometricslib/api/_quality_building_blocks.py,QualityDetections.measure_profile.cut_angle_deg,A direction chosen by the caller; 0 means along a column
+astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_profile.cut_angle_deg,A direction chosen by the caller; 0 means along a column
 astrometricslib/api/_target_frames.py,TargetFrames.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/calibration.py,CalibrationCatalog.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/jobs.py,Jobs.get_log.lines,Row or item cap that callers pass; plumbing
@@ -179,6 +179,18 @@ astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_DEPTH_TOLER
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ROW_LIMIT,Plumbing: query size
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_VIZIER_TIMEOUT_SECONDS,Network timeout; affects only failure handling
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_AUTOMATIC_MAXIMUM_WORKERS,Most processes the "auto" worker setting starts; speed only
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CACHE_SIZE,How many images' star shapes are kept in memory; speed only
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CFIT_FLOOR_WINDOW_DEX,"Structure of the point-source test (AST-26), not a tuned value"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CONCENTRATION_INNER_FWHM,"Structure of the point-source test (AST-26), not a tuned value"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_LOG_SNR_FLOOR,Lower clamp of the signal-to-noise ratio in the likelihood tables; below the faintest detection
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_RANDOM_SEED,Fixed seed so two runs on one image give one answer
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SIGMA_CLIP_ITERATIONS,"Clipping passes; statistics, not a limit"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SOURCES_PER_BLOCK,"Detections in one image block of a fit; speed, and a result changes only at the fit's noise level"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_MINIMUM_STARS,Fewest fitted stars for a median width; statistics
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_LOG_SNR_RANGE,Signal-to-noise range of the tables; covers every detection
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_STAR_COUNT,"Size of the noise-only star table; sampling, not a limit"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_odd_pixels.minimum,Smallest odd size in pixels; arithmetic
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_LIMIT,"Most missed catalog stars sent to the viewer; display limit, changes no name"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_MARGIN_MAG,"Which missed catalog stars the viewer shows; display choice, changes no name or measurement"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,IDENTIFICATION_FILE_VERSION,Version number of a saved file layout; plumbing
@@ -365,6 +377,9 @@ astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,Spec
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor.extract_with_flare_mask.angle_deg,0 means no rotation; the caller passes the angle
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor.extract_with_flare_mask_traced.angle_deg,0 means no rotation; the caller passes the angle
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,SEARCH_STEP_ANGSTROM,Numerical search grid step
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_MINIMUM_RING_PIXELS,Plumbing guard: the fewest sky pixels needed to read a median and a scatter
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_MINIMUM_BOXES,Plumbing guard: the fewest reading boxes on the image for the trail estimate to count
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,CLASS_GAP_DEFINITION_VERSION,software plumbing
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,_MAXIMUM_BISECTION_STEPS,Bisection step cap
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,class_gap_table.seed,Random seed; reproducibility only

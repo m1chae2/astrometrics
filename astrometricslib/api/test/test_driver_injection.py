@@ -36,6 +36,11 @@ from astrometricslib.models.quality.quality_summary import StackingPipelineQuali
 from astrometricslib.test.synthetic import SyntheticStar, make_photometry_fits
 from astrometricslib.test.synthetic.fake_simbad import FakeSimbad
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
+from astrometricslib.test.synthetic.spectral_frame import make_spectral_frame
+from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
+
+# The size of the spectral frame the tuner test uses, (rows, columns).
+SPECTRAL_SHAPE = (400, 1100)
 
 # The picture is this many pixels on a side.
 IMAGE_SIZE = 256
@@ -419,16 +424,14 @@ def record_pipeline_drivers(monkeypatch: pytest.MonkeyPatch, pipeline_class: typ
     return seen
 
 
-def test_the_spectroscopy_helpers_pass_the_drivers_on(
-    monkeypatch: pytest.MonkeyPatch, field_image: str
-) -> None:
+def test_the_spectroscopy_helpers_pass_the_drivers_on(monkeypatch: pytest.MonkeyPatch) -> None:
     """The tuner and the spectral frame check pass their drivers on.
 
-    The tuner builds an astrometry pipeline to find the star, and the
-    dispersion geometry reader builds a spectroscopy pipeline. Each must be
-    built with the caller's `Drivers`, not a fresh built-in set.
+    The tuner finds its star from the bright zero orders of a spectral frame
+    (a zero order with a trail; no astrometry pipeline runs), and the
+    dispersion geometry reader builds a spectroscopy pipeline. The pipeline
+    must be built with the caller's `Drivers`, not a fresh built-in set.
     """
-    from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
     from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
     from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_frame_check import (
         load_dispersion_geometry,
@@ -438,16 +441,47 @@ def test_the_spectroscopy_helpers_pass_the_drivers_on(
     )
 
     drivers = Drivers(plate_solve=FakePlateSolver(), simbad=field_simbad())
-    astrometry_seen = record_pipeline_drivers(monkeypatch, AstrometryPipeline)
     spectroscopy_seen = record_pipeline_drivers(monkeypatch, SpectroscopyPipeline)
 
+    # A real spectral frame: a zero order with a trail that starts 100 px
+    # away, which is what the tuner's quick trail check looks for.
+    spectral_truth = make_spectral_frame(
+        zero_order_xy=(200.0, 200.0),
+        angle_deg=0.0,
+        trail_length_px=343,
+        continuum_adu=250.0,
+        lines=(),
+        zero_order_flux_adu=4.0e5,
+        sky_adu=150.0,
+        seed=1,
+        shape=SPECTRAL_SHAPE,
+    )
+    spectral_truth.image[:, 212:300] = 0.0
+    spectral_configuration = SpectroscopyConfig(
+        camera=CameraConfig(
+            name="TestCam",
+            pixel_size_um=3.76,
+            sensor_width_px=SPECTRAL_SHAPE[1],
+            sensor_height_px=SPECTRAL_SHAPE[0],
+            sensor_min_wavelength=350.0,
+            sensor_max_wavelength=900.0,
+        ),
+        grating_lines_per_mm=100.0,
+        grating_distance_mm=16.5,
+        dispersion_orientation="horizontal",
+        dispersion_direction="positive",
+        dispersion_start_px=100.0,
+        dispersion_angle_degrees=0.0,
+    )
     tuner = SpectroscopyCalibrationTuner(AppConfiguration(), drivers=drivers)
-    star_x, star_y = tuner._resolve_calibration_star_position(field_image, None)
+    star_x, star_y = tuner._resolve_calibration_star_position(
+        SimpleNamespace(data=spectral_truth.image), spectral_configuration, None
+    )
     load_dispersion_geometry("ZWO ASI 533MM Pro", drivers)
 
-    assert astrometry_seen == [drivers]
     assert spectroscopy_seen == [drivers]
-    assert any(abs(star_x - x) < 3 and abs(star_y - y) < 3 for x, y in STAR_PIXELS)
+    assert abs(star_x - spectral_truth.zero_order_xy[0]) < 3
+    assert abs(star_y - spectral_truth.zero_order_xy[1]) < 3
 
 
 def test_the_stack_noise_plate_solve_uses_the_injected_solver(field_image: str) -> None:

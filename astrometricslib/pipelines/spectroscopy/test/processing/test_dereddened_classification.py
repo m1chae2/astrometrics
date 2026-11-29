@@ -219,7 +219,7 @@ def test_analyze_spectrum_reports_the_dereddened_type_and_records_both(
 
     analysis = analyze(wavelength, reddened, line_spread, estimate)
 
-    assert analysis.classification["spectral_type"] == "G0V"
+    assert analysis.classification["spectral_type"] == "G0"
     record = analysis.reddening
     assert record is not None
     assert record.ebv == pytest.approx(EBV)

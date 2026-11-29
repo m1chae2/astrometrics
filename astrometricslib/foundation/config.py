@@ -149,6 +149,7 @@ MAXIMUM_IDENTIFIED_STARS = TunedParameter(
 )
 
 _UNSET = object()
+_MISSING = object()
 
 # How often, at most, a config file is checked for changes, in seconds. A
 # check is one `stat` call, so this keeps even a tight loop of settings reads
@@ -204,6 +205,72 @@ class _TomlSectionedConfig:
         self._seen_modified_time: int | None = None
         self._next_check_time = 0.0
         self._reload_lock = threading.Lock()
+        # Items already looked up, by (section, key). Looking one up in the
+        # TOML document is slow (the document turns each section name into a
+        # key object every time), and tuned parameters are read millions of
+        # times in a run. The cache is emptied whenever the document changes.
+        self._item_cache: dict[tuple[str, str], object] = {}
+        self._item_cache_lock = threading.Lock()
+
+    def _clear_item_cache(self) -> None:
+        """Forget the looked-up items; call it after the document changes."""
+        with self._item_cache_lock:
+            self._item_cache.clear()
+
+    def _item(self, section: str, key: str) -> object:
+        """Return the stored item of `section`'s `key`, looked up once.
+
+        Parameters
+        ----------
+        section : `str`
+            The section's full flat name.
+        key : `str`
+            The key.
+
+        Returns
+        -------
+        item : `object`
+            The stored TOML item.
+
+        Raises
+        ------
+        KeyError
+            If `section` or `key` does not exist.
+        """
+        cache_key = (section, key)
+        item = self._item_cache.get(cache_key, _UNSET)
+        if item is _UNSET:
+            with self._item_cache_lock:
+                try:
+                    item = self._document[section][key]
+                except KeyError:
+                    item = _MISSING
+                self._item_cache[cache_key] = item
+        if item is _MISSING:
+            raise KeyError(key)
+        return item
+
+    def raw_value(self, section: str, key: str) -> object:
+        """Return `section`'s `key` as stored (not as text), or `None`.
+
+        Parameters
+        ----------
+        section : `str`
+            The section's full flat name.
+        key : `str`
+            The key.
+
+        Returns
+        -------
+        item : `object` or `None`
+            The stored TOML item, or `None` when the section or key is
+            missing.
+        """
+        self._reload_if_file_changed()
+        try:
+            return self._item(section, key)
+        except KeyError:
+            return None
 
     def read(self, path: str, encoding: str = "utf-8") -> list[str]:
         """Parse a TOML file into this config, `configparser.read`-style.
@@ -222,6 +289,7 @@ class _TomlSectionedConfig:
         except OSError:
             return []
         self._document = tomlkit.parse(text)
+        self._clear_item_cache()
         self._watched_path = path
         self._watched_encoding = encoding
         self.note_file_written()
@@ -290,6 +358,7 @@ class _TomlSectionedConfig:
                 )
                 return
             self._document = document
+            self._clear_item_cache()
             reload_logger.info("Reloaded the configuration from '%s' after it changed.", self._watched_path)
         if self._after_reload is not None:
             self._after_reload()
@@ -301,6 +370,7 @@ class _TomlSectionedConfig:
     def read_string(self, text: str) -> None:
         """Parse TOML text into this config, `configparser`-style."""
         self._document = tomlkit.parse(text)
+        self._clear_item_cache()
 
     def sections(self) -> list[str]:
         """Return every section's full flat name.
@@ -327,10 +397,12 @@ class _TomlSectionedConfig:
     def add_section(self, section: str) -> None:
         """Add an empty section named `section`."""
         self._document[section] = tomlkit.table()
+        self._clear_item_cache()
 
     def set(self, section: str, key: str, value: object) -> None:
         """Set `key` within `section` to `str(value)`."""
         self._document[section][key] = str(value)
+        self._clear_item_cache()
 
     def set_item(self, section: str, key: str, item: object) -> None:
         """Set `key` within `section` to a native TOML item, not text.
@@ -349,6 +421,7 @@ class _TomlSectionedConfig:
             A `tomlkit` item, or a plain value `tomlkit` can convert.
         """
         self._document[section][key] = item
+        self._clear_item_cache()
 
     def remove_key(self, section: str, key: str) -> None:
         """Delete `key` from `section`, doing nothing if it is not there.
@@ -363,6 +436,7 @@ class _TomlSectionedConfig:
         table = self._document[section]
         if key in table:
             del table[key]
+        self._clear_item_cache()
 
     def get(self, section: str, key: str, fallback: object = _UNSET) -> object:
         """Return `section`'s `key`, `configparser.get`-style.
@@ -380,7 +454,7 @@ class _TomlSectionedConfig:
         """
         self._reload_if_file_changed()
         try:
-            return str(self._document[section][key])
+            return str(self._item(section, key))
         except KeyError:
             if fallback is _UNSET:
                 raise
@@ -402,7 +476,7 @@ class _TomlSectionedConfig:
         """
         self._reload_if_file_changed()
         try:
-            raw = self._document[section][key]
+            raw = self._item(section, key)
         except KeyError:
             if fallback is _UNSET:
                 raise
@@ -431,6 +505,8 @@ class _TomlSectionedConfig:
             The section's underlying TOML table.
         """
         self._reload_if_file_changed()
+        # The caller may change the table it gets, so forget looked-up items.
+        self._clear_item_cache()
         return self._document[section]
 
 
@@ -1540,6 +1616,19 @@ class AppConfiguration:
         except configparser.NoSectionError, configparser.NoOptionError, KeyError:
             return fallback
 
+    def raw_value(self, section: str, key: str) -> Any:
+        """Return a config item as stored, not as text.
+
+        Tuned parameters are stored as TOML inline tables; this gives the
+        stored item. The lookup is cached until the config changes.
+
+        Returns
+        -------
+        item : `Any`
+            The stored item, or `None` when the section or key is missing.
+        """
+        return self.app_config.raw_value(section, key)
+
     def get_focal_length_mm(self) -> float:
         """Return the telescope focal length in mm from the configuration.
 
@@ -2137,6 +2226,19 @@ class AppConfiguration:
             Configured worker count, or ``"auto"``.
         """
         return self.get_value("Processing.Parallelism", "photometry_workers", fallback="auto")
+
+    def get_point_source_workers(self) -> str:
+        """Return how many processes the point-source test may use, or "auto".
+
+        ``"auto"`` is one less than the processor cores, at most 4. 1 keeps
+        the test in the calling process.
+
+        Returns
+        -------
+        point_source_workers : `str`
+            Configured worker count, or ``"auto"``.
+        """
+        return self.get_value("Processing.Parallelism", "point_source_workers", fallback="auto")
 
     def get_worker_niceness(self) -> int:
         """Return the OS niceness value applied to batch worker processes.

@@ -2822,6 +2822,101 @@ Every Python example assumes the library is installed and configured with your o
 - **Guarded by tests:** `astrometricslib/_internal/drivers/siril/test/test_siril_group_registration.py` (the script, the log reading, one group's failure leaving the others and the row order of a lined-up stack), `astrometricslib/pipelines/stacking/test/test_group_line_up.py` (the choice of method) and `astrometricslib/pipelines/stacking/test/test_group_position_map.py`.
 - **Raw record:** None kept in the repository; the study folder holds the scripts and numbers.
 
+### STK-65
+
+**Stars far wider than the target's other frames**
+
+- **Claim:** A frame whose stars are more than 1.6 times wider than the typical star width of the target's frames (same camera, optic and filter, all sessions and exposures) is out of focus or shot in poor seeing. Stacked beside sharp frames, it blurs the stack wherever it is the only frame left after pixel rejection, so the set-aside check moves it and labels it "out of focus". A target whose frames are all soft loses none, because the typical width is its own.
+- **Settings it supports:**
+  - code constant `WIDTH_OUTLIER_RATIO` = 1.6 in `pipelines/stacking/pre_processing/frame_set_aside.py` (changing it means editing the code). Relation: derived from this entry. <!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.WIDTH_OUTLIER_RATIO -->
+- **Status:** Partly measured. The limit comes from stored widths of one library (2 cameras, 32 targets) and was checked on the numbers only, by eye on none of the frames. The cause of the blur on M 81 is supported, not proven (issue 213).
+- **Data you need:** Frames of one target with stored `frame.star_width_moffat_px` rows (`astro.quality.frames.record`), ideally two or more sessions of different sharpness.
+- **Procedure:**
+  1. Read the stored width of every frame of the target.
+  2. Judge only the sessions with at least eight frames (the check leaves smaller ones alone). Group them by camera, optic and filter, and take the median width of each group.
+  3. Count the frames above 1.6 times that median.
+
+  ```python
+  import statistics
+  from collections import defaultdict
+
+  from astrometricslib import Astrometrics
+  from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import typical_star_width
+
+  astro = Astrometrics()
+  target = astro.targets.get("M 81", required=True)
+  settings = {item.id: item.setting for item in astro.quality.records.get_capture_settings()}
+  rows = astro.quality.records.query(metric="frame.star_width_moffat_px", target=target)
+  # A color frame has one row per plane; take the median of its planes.
+  by_frame = defaultdict(list)
+  for row in rows:
+      by_frame[row.subject.subject_id].append(row)
+  # Compared together: one camera, optic and filter. A session is one capture setting on one night.
+  groups = defaultdict(lambda: defaultdict(list))
+  for frame_rows in by_frame.values():
+      subject = frame_rows[0].subject
+      setting = settings[subject.capture_setting_id]
+      group = (setting.camera, round(setting.focal_length_mm or 0), setting.filter_name)
+      session = (setting.exposure_s, subject.observing_night_id)
+      groups[group][session].append(statistics.median(row.value for row in frame_rows))
+  for group, sessions in groups.items():
+      # Only sessions of at least eight frames are judged.
+      judged = [width for widths in sessions.values() if len(widths) >= 8 for width in widths]
+      typical = typical_star_width(judged)
+      if typical is None:
+          continue
+      print(group, "typical width", round(typical, 2), "limit", round(1.6 * typical, 2))
+      for session, widths in sorted(sessions.items(), key=lambda item: item[0][1]):
+          if len(widths) >= 8:
+              print("   ", session, len(widths), sum(width > 1.6 * typical for width in widths))
+  ```
+
+  `typical_star_width` <!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.typical_star_width --> is an internal function, not part of the public API; may change. The set-aside preview (`astro.processing.stacking.predict`, STK-01) shows the same frames with their reasons.
+- **Acceptance criterion:** The limit moves most of the blurry frames of a target with a known blurry night, and fewer than about 2% of the frames of single sessions.
+- **What to look at:** For each judged session, its median width, the number of frames above the limit, and the camera.
+- **Our result:** A read-only run on the stored Moffat widths of the library on 2026-11-29 (3,172 frames of 32 targets; 3,081 of them in sessions of at least eight frames, 715 mono and 2,366 color). Each judged session was compared with the median of the judged frames of its target, camera, optic and filter. Frames set aside:
+
+  | Ratio | Mono (ZWO ASI 533MM), one session (529 frames) | Mono, several sessions (186) | Color (Nikon D5300), one session (370) | Color, several sessions (1,996) | M 81 mono (38 frames) |
+  | --- | --- | --- | --- | --- | --- |
+  | 1.5 | 10 | 11 | 23 | 332 | 6 |
+  | 1.6 | 8 | 11 | 2 | 294 | 6 |
+  | 1.75 | 1 | 9 | 0 | 252 | 5 |
+  | 2.0 | 1 | 4 | 0 | 143 | 2 |
+  | 2.5 | 0 | 0 | 0 | 15 | 0 |
+
+  At 1.6, by target (judged frames, sessions, typical width in pixels, frames set aside):
+
+  | Target | Camera | Frames | Sessions | Typical width | Set aside | Where |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | M 81 | ZWO | 38 | 2 | 2.23 | 6 | 2026-01-14, 300 s: 3.6 to 4.7 px; the other two (3.2, 3.3) stay |
+  | M 81 | Nikon | 160 | 2 | 3.41 | 40 | 2023-10-06 (median 6.3) |
+  | NGC 2244 | ZWO | 11 | 1 | 2.44 | 2 | 2026-01-17 |
+  | NGC 7023 (300 mm) | Nikon | 421 | 4 | 3.30 | 123 | 2023-10-06 (120 frames, median 7.8), and 3 others |
+  | NGC 7023 (405 mm) | Nikon | 107 | 2 | 5.40 | 0 |  |
+  | M 51 | Nikon | 37 | 2 | 4.85 | 16 | 2025-03-01 (median 13.7) |
+  | NGC 6992 | Nikon | 64 | 2 | 4.33 | 5 | 2024-09-06 |
+  | NGC 1893 | ZWO | 48 | 1 | 2.59 | 0 |  |
+  | NGC 7000 | Nikon | 83 | 2 | 4.82 | 0 |  |
+  | M 31 (300 mm) | Nikon | 412 | 7 | 3.90 | 63 | 2023-10-06 (58 of 69, median 7.1), 2023-07-22 (5) |
+  | M 31 | ZWO | 118 | 1 | 1.54 | 0 |  |
+  | IC 1396 | Nikon | 39 | 1 | 3.23 | 1 |  |
+  | M 27 | ZWO | 77 | 3 | 2.04 | 5 | 2026-09-24 (5 of 33) |
+  | M 27 | Nikon | 126 | 3 | 7.30 and 4.30 | 1 |  |
+  | M 42 | Nikon | 246 | 4 | 3.37 | 44 | 2023-10-06 (40 of 40, median 6.3), 2023-10-08 (4) |
+  | NGC 7331 | ZWO | 123 | 1 | 2.11 | 3 |  |
+  | NGC 6888 | Nikon | 156 | 1 | 3.17 | 0 | 19 at 1.5 |
+  | M 57 | ZWO | 71 | 2 | 1.92 | 0 |  |
+  | NGC 2403 | ZWO | 34 | 1 | 2.06 | 0 |  |
+  | NGC 4438 | ZWO | 10 | 1 | 2.32 | 0 |  |
+
+  The M 81 night of 2026-01-14 (Siril's weighted FWHM 6.3 to 10.5 px, the Moffat width 3.2 to 4.7 px) is the case behind the rule. Of its eight 300 s frames, six move at 1.6; at 2.0 only two move, and the patchy star width of the stack would remain. The Nikon night of 2023-10-06 (30 s, 300 mm) appears in four targets (M 31, M 42, M 81, NGC 7023) with a median of 6.3 to 7.8 px against 2.6 to 3.4 px on the other nights of the same targets; the rule moves all of it (258 frames), and so does the M 51 night of 2025-03-01 (16 frames at 13.7 px). Those are whole nights out of focus, not normal seeing.
+- **Verdict:** Not judged. The limit was chosen after seeing this library, and no held-out data exists.
+- **Limits:** The widths are the library's stored ones, from Moffat fits of 2 x 2 super-pixels for the color camera. The result was not checked by eye frame by frame, and the stack that results was not remeasured; a restack of M 81 on a copy of the library must show the patchiness gone. The typical width is a median, so a target whose blurry frames are half or more of its judged frames has them as the typical width and loses none. Widths are pooled across exposures, so a long exposure blurred by guiding is compared with the sharp short ones. A session with fewer than eight frames is not judged and does not add to the typical width, so only a target with a large sharp session beside the blurry one is caught. Color-camera sessions differ much between nights (manual focus), so on a color target the rule can move whole nights; the frames are only moved, and `restore_set_aside_frames` puts them back. Frames with no stored width are noted in the check's notes and not judged for width.
+- **To tune for your setup:** Raise `WIDTH_OUTLIER_RATIO` if whole nights you want in the stack move; lower it (not below 1.5, where a drifting night such as NGC 6888 loses one frame in eight) if blurry frames stay. Re-run the procedure after each change.
+- **Regenerate with:** No script; the snippet above on each target. The 2026-11-29 numbers came from the stored `frame.star_width_moffat_px` rows of all light frames, with the same grouping.
+- **Guarded by tests:** `astrometricslib/pipelines/stacking/test/test_frame_set_aside_width.py` checks the rule on made-up sessions.
+- **Raw record:** None kept in the repository; the study folder of issue 213 holds the widths and the script.
+
 ## Design estimates
 
 These tuned values have not been measured. Each is a reasoned choice; the last column says how you could measure it on your data.

@@ -273,10 +273,18 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
         )
     if pipeline == "astrometry":
         from astrometricslib.pipelines.astrometry.post_processing.record_quality import (
+            extended_detections_dropped_notice_measurement,
             gaia_tiles_missing_notice_measurement,
+            point_source_test_limited_notice_measurement,
         )
 
         notice_rows.append(gaia_tiles_missing_notice_measurement(2, 25, context, context.run_subject()))
+        notice_rows.append(extended_detections_dropped_notice_measurement(3, context, context.run_subject()))
+        notice_rows.append(
+            point_source_test_limited_notice_measurement(
+                ["The star shape could not be built."], context, context.run_subject()
+            )
+        )
     if pipeline == "asteroid_detection":
         from astrometricslib.pipelines.asteroid_detection.record_quality import (
             ephemeris_query_cap_notice_measurement,

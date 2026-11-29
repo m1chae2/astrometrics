@@ -31,22 +31,39 @@ How the measurement works, for one spectrum:
    error is the fit error and the uncertainty of the line's own position
    (blends, stellar motion) added in quadrature.
 
-The type of the star is not known at this stage, so every line is tried and
-only the lines that pass step 3 count. A cool star has no H-gamma, and the
-test rejects it.
+The hydrogen (Balmer) lines are also fitted together (`fit_balmer_lines`).
+Their dips share one position shift. Each has its own continuum and depth, so
+the squared significances add up at each trial shift. A hydrogen line too
+weak to pass step 3 alone still helps, and a spectrum of faint A stars gets
+its shift from lines that would each be refused. The shared shift is the one
+that the lines agree on: the best shift of the lines other than the strongest.
+It must reach `MINIMUM_LINE_SIGNIFICANCE` in total and
+`JOINT_REST_MINIMUM_SIGNIFICANCE` with the strongest line left out, and at
+least two lines must be `LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE` deep at it.
+A noise bump that carries one line cannot pass. The lines that contributed
+are listed in the record, all with the shared offset. H-delta (4101.7 A) is
+included. H-epsilon (3970.1 A) is not: Ca II H lies 1.6 A away, and its side
+bands would start before the spectrum does.
 
-The spectrum's offset is the error-weighted mean of the lines' offsets. Two
-tests then decide whether to remove it:
+The type of the star is not known at this stage, so every line is tried and
+only the lines that pass are counted. A cool star has no H-gamma, and the test
+rejects it; its Mg b and Na D carry the shift instead.
+
+The spectrum's offset is the error-weighted mean of the independent
+measurements: the whole hydrogen fit counts as one, and each other line as
+one. Two tests then decide whether to remove it:
 
 * At least `MINIMUM_LINES_TO_APPLY` lines must be found.
-* The lines must agree with each other within their errors: a chi-square test
-  (a sum of squared, error-scaled differences from the mean) with a p-value
-  of at least `AGREEMENT_MINIMUM_P_VALUE`.
+* The independent measurements must agree with each other within their
+  errors: a chi-square test (a sum of squared, error-scaled differences from
+  the mean) with a p-value of at least `AGREEMENT_MINIMUM_P_VALUE`.
 
 When both hold, the pipeline subtracts the offset from every wavelength. When
 they do not, the offset is only recorded. A single line cannot tell a
 zero-point error from a misidentified line, and lines that disagree point to a
-wrong scale rather than a shifted one.
+wrong scale rather than a shifted one. One hydrogen line that passes alone is
+recorded only when a line of another kind was also found to compare it with.
+Alone, it looks the same as a noise bump.
 
 Order in the pipeline: this runs first in `_apply_result_to_stellar_object`,
 before the quantum-efficiency, instrument-response and airmass-extinction
@@ -122,6 +139,9 @@ class ZeroPointLine:
         this line is, if it is one. The measurement leaves every other
         atmospheric band out of the spectrum, because they would bend the
         continuum next to the line.
+    is_balmer : `bool`
+        `True` for a hydrogen Balmer line. These are fitted together with one
+        shared shift (see `fit_balmer_lines`).
     """
 
     name: str
@@ -129,6 +149,7 @@ class ZeroPointLine:
     intrinsic_fwhm_angstrom: float
     rest_uncertainty_angstrom: float
     atmospheric_band: str | None = None
+    is_balmer: bool = False
 
 
 # The lines tried on every spectrum, in order of wavelength. All wavelengths
@@ -140,13 +161,17 @@ class ZeroPointLine:
 # judgements, not measurements: 2 A for a Balmer line (blends with metal lines
 # and stellar motion up to about 100 km/s), 3 A for Na D, 4 A for Mg b, and 8 A
 # for the A band, whose centre in blurred Vega and Alcor spectra was 7609 to
-# 7615 A (see `atmospheric_mask`).
+# 7615 A (see `atmospheric_mask`). H-delta (4101.7 A) is the bluest Balmer line
+# used: the stored spectra start at 3800 A, so it has the side band it needs.
+# H-epsilon (3970.1 A) is left out. It lies 1.6 A from Ca II H, which blends
+# with it, and its blue side band would start before the spectrum does.
 ZERO_POINT_LINES: tuple[ZeroPointLine, ...] = (
-    ZeroPointLine("H-gamma", 4340.5, 0.0, 2.0),
-    ZeroPointLine("H-beta", 4861.3, 0.0, 2.0),
+    ZeroPointLine("H-delta", 4101.7, 0.0, 2.0, is_balmer=True),
+    ZeroPointLine("H-gamma", 4340.5, 0.0, 2.0, is_balmer=True),
+    ZeroPointLine("H-beta", 4861.3, 0.0, 2.0, is_balmer=True),
     ZeroPointLine("Mg b", 5175.0, 17.0, 4.0),
     ZeroPointLine("Na D", 5892.9, 6.0, 3.0),
-    ZeroPointLine("H-alpha", 6562.8, 0.0, 2.0),
+    ZeroPointLine("H-alpha", 6562.8, 0.0, 2.0, is_balmer=True),
     ZeroPointLine("O2 A band", 7605.0, 80.0, 8.0, "oxygen A band"),
 )
 
@@ -168,6 +193,53 @@ MINIMUM_LINE_SIGNIFICANCE = TunedParameter(
     default=6.0,
     unit="noise sigma",
     description="How deep a dip must be to count as a measured line.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-11",
+)
+
+# How deep, in noise widths, the Balmer lines must still be once the strongest
+# one is left out of the joint fit (see `fit_balmer_lines`). It keeps one noise
+# bump, or one misidentified feature, from carrying the whole fit. The joint
+# total itself is held to `MINIMUM_LINE_SIGNIFICANCE`. Set from noise-only
+# spectra and faint real A-star lines: see register entry SPE-11.
+JOINT_REST_MINIMUM_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.joint_rest_minimum_significance",
+    default=4.0,
+    unit="noise sigma",
+    description="How deep the other Balmer lines must be, together, once the strongest is left out.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-11",
+)
+
+# How far a Balmer line, or the other lines, may disagree with the shared
+# shift, in noise widths (the square root of a difference of squared depths).
+# A line is left out when its own best dip is deeper than its dip at the shared
+# shift by more than this: a strong dip somewhere else is a bump or a
+# misidentified feature, not this line. The shift is polished with all the
+# lines only among shifts that the other lines accept within this much of their
+# best. Three is the usual 99% range of one fitted value.
+LINE_AGREEMENT_MAXIMUM_SIGMAS = TunedParameter(
+    name="spectroscopy.line_agreement_maximum_sigmas",
+    default=3.0,
+    unit="noise sigma",
+    description="How much deeper a Balmer line's own best dip may be than at the shared shift.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-11",
+)
+
+# How deep, in noise widths, a Balmer line must be at the joint shift to be
+# listed as a line that contributed to it.
+LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.line_contribution_minimum_significance",
+    default=2.0,
+    unit="noise sigma",
+    description="How deep a Balmer line must be at the joint shift to count as a contributing line.",
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
@@ -394,13 +466,49 @@ def _side_band_noise(side_residuals: list[np.ndarray]) -> float | None:
     return max(noise, 1e-9)
 
 
-def measure_line(
+@dataclass(frozen=True)
+class _LineScan:
+    """One line's dip fitted at every trial position of its centre.
+
+    Attributes
+    ----------
+    shifts : `numpy.ndarray`
+        The trial centres, as shifts from the known wavelength, in Angstroms.
+    depths : `numpy.ndarray`
+        The best dip depth (a fraction of the continuum) at each shift.
+    significance : `numpy.ndarray`
+        How many noise widths deep that dip is at each shift. Negative when
+        the best "dip" at that shift is a bump.
+    noise : `float`
+        The noise of one normalized sample, from the side bands.
+    sigma : `float`
+        The dip's width as a Gaussian sigma, in Angstroms.
+    region_offsets : `numpy.ndarray`
+        The fitted samples' wavelengths minus the known wavelength.
+    parabola : `numpy.ndarray`
+        The continuum's three-term basis at those samples.
+    dip_shapes : `numpy.ndarray`
+        The unit dip at each shift, one row per shift, over the fitted samples.
+    """
+
+    shifts: np.ndarray
+    depths: np.ndarray
+    significance: np.ndarray
+    noise: float
+    sigma: float
+    region_offsets: np.ndarray
+    parabola: np.ndarray
+    dip_shapes: np.ndarray
+
+
+def _scan_line(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
     line: ZeroPointLine,
     spread_angstrom: float,
-) -> WavelengthZeroPointLine | None:
-    """Look for one known line and measure where its dip is centred.
+    shifts: np.ndarray,
+) -> _LineScan | None:
+    """Fit one line's dip and its continuum at each trial centre.
 
     Parameters
     ----------
@@ -412,16 +520,16 @@ def measure_line(
     line : `ZeroPointLine`
         The line to look for.
     spread_angstrom : `float`
-        The instrument blur (FWHM) at the line's wavelength, in Angstroms.
-        The search covers plus or minus this much around the known
-        wavelength.
+        The instrument blur (FWHM) at the line's wavelength, in Angstroms. It
+        sets the side bands, so they clear a dip anywhere in this range.
+    shifts : `numpy.ndarray`
+        The trial centres, as shifts from the known wavelength, in Angstroms.
 
     Returns
     -------
-    measured : `WavelengthZeroPointLine` or `None`
-        The measurement, or `None` when the spectrum does not cover the line,
-        no dip reaches `MINIMUM_LINE_SIGNIFICANCE`, or the best position is on
-        the edge of the search range.
+    scan : `_LineScan` or `None`
+        The fits, or `None` when the spectrum does not cover the line or its
+        side bands well enough.
     """
     rest = line.rest_wavelength_angstrom
     effective_fwhm = math.hypot(spread_angstrom, line.intrinsic_fwhm_angstrom)
@@ -501,30 +609,61 @@ def measure_line(
     parabola = np.vander(scaled_offsets[region], 3)
     # M removes whatever a parabola can describe from a vector.
     remover = np.eye(region_offsets.size) - parabola @ np.linalg.pinv(parabola)
-    shifts = np.arange(-spread_angstrom, spread_angstrom + 1e-9, SEARCH_STEP_ANGSTROM)
     dip_shapes = -region_continuum * np.exp(
         -0.5 * ((region_offsets[np.newaxis, :] - shifts[:, np.newaxis]) / sigma) ** 2
     )
     cleaned_shapes = dip_shapes @ remover
     shape_power = np.sum(cleaned_shapes * dip_shapes, axis=1)
     depths = (cleaned_shapes @ region_brightness) / shape_power
-    significance = depths * np.sqrt(shape_power) / noise
-    best = int(np.argmax(significance))
-    if best in (0, shifts.size - 1) or significance[best] < resolve(MINIMUM_LINE_SIGNIFICANCE).value:
+    return _LineScan(
+        shifts=shifts,
+        depths=depths,
+        significance=depths * np.sqrt(shape_power) / noise,
+        noise=noise,
+        sigma=sigma,
+        region_offsets=region_offsets,
+        parabola=parabola,
+        dip_shapes=dip_shapes,
+    )
+
+
+def _line_from_scan(scan: _LineScan, line: ZeroPointLine) -> WavelengthZeroPointLine | None:
+    """Turn the strongest dip of a scan into a line measurement.
+
+    Parameters
+    ----------
+    scan : `_LineScan`
+        The line's fits at each trial centre.
+    line : `ZeroPointLine`
+        The line that was scanned.
+
+    Returns
+    -------
+    measured : `WavelengthZeroPointLine` or `None`
+        The measurement, or `None` when no dip reaches
+        `MINIMUM_LINE_SIGNIFICANCE` or the best position is on the edge of the
+        search range.
+    """
+    best = int(np.argmax(scan.significance))
+    if (
+        best in (0, scan.shifts.size - 1)
+        or scan.significance[best] < resolve(MINIMUM_LINE_SIGNIFICANCE).value
+    ):
         return None
 
     # The error of the centre, with the parabola and the depth both free: how
     # fast the model changes with the centre, after taking out what the
     # parabola and the depth can absorb.
-    depth = float(depths[best])
-    slope = depth * dip_shapes[best] * (region_offsets - shifts[best]) / sigma**2
-    free_terms = np.column_stack([parabola, dip_shapes[best]])
-    absorber = np.eye(region_offsets.size) - free_terms @ np.linalg.pinv(free_terms)
+    depth = float(scan.depths[best])
+    slope = depth * scan.dip_shapes[best] * (scan.region_offsets - scan.shifts[best]) / scan.sigma**2
+    free_terms = np.column_stack([scan.parabola, scan.dip_shapes[best]])
+    absorber = np.eye(scan.region_offsets.size) - free_terms @ np.linalg.pinv(free_terms)
     slope_power = float(slope @ absorber @ slope)
     if slope_power <= 0:
         return None
-    centre = rest + float(shifts[best])
-    centre_error = noise / math.sqrt(slope_power)
+    rest = line.rest_wavelength_angstrom
+    centre = rest + float(scan.shifts[best])
+    centre_error = scan.noise / math.sqrt(slope_power)
     uncertainty = math.hypot(centre_error, line.rest_uncertainty_angstrom)
     return WavelengthZeroPointLine(
         name=line.name,
@@ -533,8 +672,175 @@ def measure_line(
         offset_angstrom=float(centre - rest),
         uncertainty_angstrom=float(uncertainty),
         depth=depth,
-        significance=float(significance[best]),
+        significance=float(scan.significance[best]),
     )
+
+
+def measure_line(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    line: ZeroPointLine,
+    spread_angstrom: float,
+) -> WavelengthZeroPointLine | None:
+    """Look for one known line and measure where its dip is centred.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms, in increasing order. Every
+        value is finite.
+    intensity : `numpy.ndarray`
+        The spectrum's brightness at each wavelength. Every value is finite.
+    line : `ZeroPointLine`
+        The line to look for.
+    spread_angstrom : `float`
+        The instrument blur (FWHM) at the line's wavelength, in Angstroms.
+        The search covers plus or minus this much around the known
+        wavelength.
+
+    Returns
+    -------
+    measured : `WavelengthZeroPointLine` or `None`
+        The measurement, or `None` when the spectrum does not cover the line,
+        no dip reaches `MINIMUM_LINE_SIGNIFICANCE`, or the best position is on
+        the edge of the search range.
+    """
+    shifts = np.arange(-spread_angstrom, spread_angstrom + 1e-9, SEARCH_STEP_ANGSTROM)
+    scan = _scan_line(wavelength_angstrom, intensity, line, spread_angstrom, shifts)
+    return None if scan is None else _line_from_scan(scan, line)
+
+
+def fit_balmer_lines(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    lines: list[tuple[ZeroPointLine, float]],
+) -> tuple[list[WavelengthZeroPointLine], WavelengthZeroPointLine] | None:
+    """Fit all the hydrogen lines of a spectrum together with one shared shift.
+
+    Each line has its own continuum and its own dip depth, found as in
+    `measure_line`. Only the position is shared: every dip sits at its known
+    wavelength plus one common shift. At each trial shift the lines' squared
+    significances add up, so a line too weak to pass alone still helps. A line
+    counts at a shift only when the shift is inside its own search range.
+
+    The shift is the one the lines agree on: the best for the sum of all lines
+    but the strongest, polished with the lines that are at least
+    `LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE` deep there, among the shifts that
+    the other lines accept almost as well (within
+    `LINE_AGREEMENT_MAXIMUM_SIGMAS`). It is accepted when three tests pass:
+
+    * The total significance, the square root of the summed squares, reaches
+      `MINIMUM_LINE_SIGNIFICANCE`.
+    * With the strongest line left out, the others still reach
+      `JOINT_REST_MINIMUM_SIGNIFICANCE`. One noise bump cannot pass this.
+    * At least `MINIMUM_LINES_TO_APPLY` lines are each at least
+      `LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE` deep at the shift.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms, in increasing order. Every
+        value is finite.
+    intensity : `numpy.ndarray`
+        The spectrum's brightness at each wavelength. Every value is finite.
+    lines : `list` [`tuple` [`ZeroPointLine`, `float`]]
+        The hydrogen lines to fit, each with the instrument blur (FWHM) at
+        its wavelength, in Angstroms.
+
+    Returns
+    -------
+    result : `tuple` or `None`
+        `None` when the shift is not accepted. Otherwise the lines that
+        contributed (one entry each, all with the shared offset and its
+        error) and one entry for the whole fit, with the total significance.
+    """
+    if not lines:
+        return None
+    reach = max(spread for _line, spread in lines)
+    shifts = np.arange(-reach, reach + 1e-9, SEARCH_STEP_ANGSTROM)
+    scans: list[tuple[ZeroPointLine, _LineScan, np.ndarray]] = []
+    for line, spread in lines:
+        scan = _scan_line(wavelength_angstrom, intensity, line, spread, shifts)
+        if scan is not None:
+            in_range = np.abs(shifts) <= spread
+            scans.append((line, scan, np.where(in_range, np.maximum(scan.significance, 0.0), 0.0) ** 2))
+    if len(scans) < resolve(MINIMUM_LINES_TO_APPLY).value:
+        return None
+    squares = np.array([square for _line, _scan, square in scans])
+    depth_floor = resolve(LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE).value ** 2
+    needed = resolve(MINIMUM_LINES_TO_APPLY).value
+
+    # Choose the shift the lines agree on, not the one the strongest line
+    # likes: the best shift for the sum of all lines but the strongest. Only
+    # the lines that are at least `LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE`
+    # deep there, and whose own best shift is not much deeper
+    # (`LINE_AGREEMENT_MAXIMUM_SIGMAS`), are kept. A noise bump that shows
+    # only at some other shift is left out. The kept lines are then polished
+    # together, but only among the neighbouring shifts that the others accept
+    # almost as well. A noise bump, however deep, cannot pull the shift away
+    # from what the other lines show.
+    rest = squares.sum(axis=0) - squares.max(axis=0)
+    consensus = int(np.argmax(rest))
+    kept = (squares[:, consensus] >= depth_floor) & (
+        squares.max(axis=1) - squares[:, consensus] <= resolve(LINE_AGREEMENT_MAXIMUM_SIGMAS).value ** 2
+    )
+    if kept.sum() < needed:
+        return None
+    total = squares[kept].sum(axis=0)
+    floor = rest[consensus] - resolve(LINE_AGREEMENT_MAXIMUM_SIGMAS).value ** 2
+    low = high = consensus
+    while low > 0 and rest[low - 1] >= floor:
+        low -= 1
+    while high < shifts.size - 1 and rest[high + 1] >= floor:
+        high += 1
+    best = low + int(np.argmax(total[low : high + 1]))
+    if best in (0, shifts.size - 1):
+        return None
+    contributing = [index for index in np.flatnonzero(kept) if squares[index, best] >= depth_floor]
+    strongest = max(squares[index, best] for index in contributing) if contributing else 0.0
+    if (
+        len(contributing) < needed
+        or math.sqrt(total[best]) < resolve(MINIMUM_LINE_SIGNIFICANCE).value
+        or math.sqrt(total[best] - strongest) < resolve(JOINT_REST_MINIMUM_SIGNIFICANCE).value
+    ):
+        return None
+
+    # The shift's error: the stretch around the best shift where the summed
+    # squares stay within 1 of their peak (a change of 1 in a chi-square is
+    # one standard error), kept inside the shifts the other lines accept.
+    error_low = error_high = best
+    while error_low > low and total[error_low - 1] >= total[best] - 1.0:
+        error_low -= 1
+    while error_high < high and total[error_high + 1] >= total[best] - 1.0:
+        error_high += 1
+    fit_error = max(float(shifts[error_high] - shifts[error_low]) / 2.0, SEARCH_STEP_ANGSTROM / 2.0)
+    shift = float(shifts[best])
+    rest_uncertainty = max(scans[index][0].rest_uncertainty_angstrom for index in contributing)
+    uncertainty = math.hypot(fit_error, rest_uncertainty)
+    entries = [
+        WavelengthZeroPointLine(
+            name=scans[index][0].name,
+            rest_wavelength_angstrom=float(scans[index][0].rest_wavelength_angstrom),
+            measured_wavelength_angstrom=float(scans[index][0].rest_wavelength_angstrom + shift),
+            offset_angstrom=shift,
+            uncertainty_angstrom=float(uncertainty),
+            depth=float(scans[index][1].depths[best]),
+            significance=float(math.sqrt(squares[index, best])),
+        )
+        for index in contributing
+    ]
+    group = WavelengthZeroPointLine(
+        name="Balmer lines together",
+        rest_wavelength_angstrom=float(np.mean([entry.rest_wavelength_angstrom for entry in entries])),
+        measured_wavelength_angstrom=float(
+            np.mean([entry.measured_wavelength_angstrom for entry in entries])
+        ),
+        offset_angstrom=shift,
+        uncertainty_angstrom=float(uncertainty),
+        depth=float(np.mean([entry.depth for entry in entries])),
+        significance=float(math.sqrt(total[best])),
+    )
+    return entries, group
 
 
 def combine_line_offsets(
@@ -612,12 +918,18 @@ def measure_wavelength_zero_point(
     wavelengths = wavelengths[usable][order]
     brightness = brightness[usable][order]
 
-    lines: list[WavelengthZeroPointLine] = []
+    entries: list[WavelengthZeroPointLine] = []
+    independent: list[WavelengthZeroPointLine] = []
     if wavelengths.size >= 2 * resolve(MINIMUM_SIDE_BAND_SAMPLES).value + resolve(MINIMUM_CORE_SAMPLES).value:
+        metals: list[WavelengthZeroPointLine] = []
+        single_balmer: list[WavelengthZeroPointLine] = []
+        balmer_with_spread: list[tuple[ZeroPointLine, float]] = []
         for line in ZERO_POINT_LINES:
             spread = _line_spread_angstrom(
                 line.rest_wavelength_angstrom, line_spread_profile, resolution_element_angstrom
             )
+            if line.is_balmer:
+                balmer_with_spread.append((line, spread))
             try:
                 measured = measure_line(wavelengths, brightness, line, spread)
             except DATA_ERRORS as error:
@@ -626,7 +938,15 @@ def measure_wavelength_zero_point(
                 logger.debug("Zero-point line %s could not be fitted: %s", line.name, error)
                 continue
             if measured is not None:
-                lines.append(measured)
+                (single_balmer if line.is_balmer else metals).append(measured)
+        try:
+            balmer_fit = fit_balmer_lines(wavelengths, brightness, balmer_with_spread)
+        except DATA_ERRORS as error:
+            logger.debug("The joint Balmer fit could not be made: %s", error)
+            balmer_fit = None
+        hydrogen_entries, hydrogen_groups = _choose_hydrogen(single_balmer, balmer_fit, len(metals))
+        entries = sorted(hydrogen_entries + metals, key=lambda entry: entry.rest_wavelength_angstrom)
+        independent = hydrogen_groups + metals
 
     saturation_flag = (
         None
@@ -636,27 +956,70 @@ def measure_wavelength_zero_point(
     saturation_fraction = (
         None if zero_order_saturated_pixel_fraction is None else float(zero_order_saturated_pixel_fraction)
     )
-    if not lines:
+    if not entries:
         return WavelengthZeroPointRecord(
             zero_order_saturated_pixel_fraction=saturation_fraction, is_zero_order_saturated=saturation_flag
         )
-    offset, uncertainty, chi_square, p_value = combine_line_offsets(lines)
-    is_applied = (
-        len(lines) >= resolve(MINIMUM_LINES_TO_APPLY).value
-        and p_value is not None
-        and (p_value >= resolve(AGREEMENT_MINIMUM_P_VALUE).value)
+    offset, uncertainty, chi_square, p_value = combine_line_offsets(independent)
+    is_applied = len(entries) >= resolve(MINIMUM_LINES_TO_APPLY).value and (
+        p_value is None or p_value >= resolve(AGREEMENT_MINIMUM_P_VALUE).value
     )
     return WavelengthZeroPointRecord(
         offset_angstrom=offset,
         uncertainty_angstrom=uncertainty,
-        line_count=len(lines),
+        line_count=len(entries),
         chi_square=chi_square,
         agreement_p_value=p_value,
         is_applied=bool(is_applied),
         zero_order_saturated_pixel_fraction=saturation_fraction,
         is_zero_order_saturated=saturation_flag,
-        lines=lines,
+        lines=entries,
     )
+
+
+def _choose_hydrogen(
+    single_balmer: list[WavelengthZeroPointLine],
+    balmer_fit: tuple[list[WavelengthZeroPointLine], WavelengthZeroPointLine] | None,
+    metal_count: int,
+) -> tuple[list[WavelengthZeroPointLine], list[WavelengthZeroPointLine]]:
+    """Pick the hydrogen measurements that go into the spectrum's offset.
+
+    The joint fit is used when it was accepted and the Balmer lines that
+    passed alone (if two or more did) agree with each other. Otherwise the
+    lines that passed alone stand on their own, so a disagreement between
+    strong lines is still seen. One Balmer line that passed by itself is kept
+    only when a metal line or the absorption band was also found, so the two
+    can be compared. Alone it looks the same as a noise bump, and it is
+    dropped.
+
+    Parameters
+    ----------
+    single_balmer : `list` [`WavelengthZeroPointLine`]
+        The Balmer lines that reached `MINIMUM_LINE_SIGNIFICANCE` alone.
+    balmer_fit : `tuple` or `None`
+        The result of `fit_balmer_lines`.
+    metal_count : `int`
+        How many lines other than Balmer lines were found.
+
+    Returns
+    -------
+    entries : `list` [`WavelengthZeroPointLine`]
+        The lines to record.
+    independent : `list` [`WavelengthZeroPointLine`]
+        The measurements that are independent of each other: the whole joint
+        fit counts as one, each separate line as one.
+    """
+    singles_agree = True
+    if len(single_balmer) >= 2:
+        *_, singles_p_value = combine_line_offsets(single_balmer)
+        singles_agree = (
+            singles_p_value is not None and singles_p_value >= resolve(AGREEMENT_MINIMUM_P_VALUE).value
+        )
+    if balmer_fit is not None and singles_agree:
+        return balmer_fit[0], [balmer_fit[1]]
+    if len(single_balmer) >= 2 or (single_balmer and metal_count):
+        return single_balmer, single_balmer
+    return [], []
 
 
 def shift_wavelengths(wavelength_angstrom: np.ndarray, record: WavelengthZeroPointRecord) -> np.ndarray:
@@ -692,12 +1055,15 @@ def zero_point_metrics(record: WavelengthZeroPointRecord) -> tuple[list[StageQua
     Returns
     -------
     metrics : `list` [`StageQualityMetric`]
-        Four metrics:
+        Five metrics:
 
         * ``wavelength_zero_point_offset_angstrom``: the size of the offset
           before correction, in Angstroms (absolute value; the sign is in the
           record). Its limit is `ZERO_POINT_OFFSET_LIMIT_ANGSTROM`, a designed
           value. `None` when no line was found.
+        * ``wavelength_zero_point_signed_offset_angstrom``: the offset with its
+          sign (positive means the wavelengths read too high). No limit. The
+          run-level check needs the sign to compare spectra.
         * ``wavelength_zero_point_uncertainty_angstrom``: the error of the
           offset. No limit.
         * ``wavelength_zero_point_line_count``: the lines behind the offset.
@@ -722,6 +1088,12 @@ def zero_point_metrics(record: WavelengthZeroPointRecord) -> tuple[list[StageQua
     )
     metrics = [
         offset,
+        metric(
+            "wavelength_zero_point_signed_offset_angstrom",
+            record.offset_angstrom,
+            "angstrom",
+            note="the same offset with its sign: positive means the wavelengths read too high",
+        ),
         metric(
             "wavelength_zero_point_uncertainty_angstrom",
             record.uncertainty_angstrom,

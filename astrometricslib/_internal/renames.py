@@ -108,17 +108,20 @@ RENAMES: dict[str, str] = {
         "astrometrics.quality.stacks.get_aperture_record(path)"
     ),
     "astrometricslib.QualityRecords.measure_star_profile": (
-        "astrometrics.quality.detections.measure_profile(path, (x, y), cut_angle_deg=...)"
+        "astrometrics.quality.blocks.measure_profile(path, (x, y), cut_angle_deg=...)"
     ),
-    "astrometricslib.QualityRecords.measure_detections": (
-        "astrometrics.quality.detections.measure_detections(path)"
+    "astrometricslib.QualityRecords.measure_detections": "astrometrics.quality.blocks.measure_stars(path)",
+    "astrometricslib.QualityRecords.detections": (
+        "astrometrics.quality.blocks: measure_stars(path) lists the detected stars (each with its "
+        "point_source scores; the result has star_width_px and aperture_radius_px), measure_profile(path, "
+        "(x, y)) and measure_widths(image, positions)"
     ),
     "astrometricslib.QualityRecords.measure_tuned_parameters": (
         "astrometricslib.parameters.tune(astrometrics, wayfinder, setup=..., only=..., save=...)"
     ),
     "astrometricslib.QualityBlocks.find_stars": "astrometrics.quality.blocks.measure_stars(image)",
     "astrometricslib.QualityBlocks.star_widths": (
-        "astrometrics.quality.detections.measure_widths(image, positions)"
+        "astrometrics.quality.blocks.measure_widths(image, positions)"
     ),
     "astrometricslib.QualityBlocks.sky_corners": "astrometrics.quality.blocks.measure_sky_corners(path)",
     "astrometricslib.QualityBlocks.solved_stars": "astrometrics.processing.astrometry.get_named_stars(path)",

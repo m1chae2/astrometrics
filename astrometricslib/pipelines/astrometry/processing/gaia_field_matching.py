@@ -84,6 +84,16 @@ FLAG_GAIA_PROPER_MOTION_UNKNOWN = "gaia_proper_motion_unknown"
 FLAG_GAIA_EPOCH_UNKNOWN = "gaia_epoch_unknown"
 
 
+# Flags of the point-source test (`point_source_test`): some detections were
+# dropped as extended, and the test could not run as designed (too few clean
+# stars for a star shape that varies over the image, or none at all, or a
+# failure), so its results are limited.
+FLAG_EXTENDED_DETECTIONS_DROPPED = "extended_detections_dropped"
+
+
+FLAG_POINT_SOURCE_TEST_LIMITED = "point_source_test_limited"
+
+
 def read_catalog_magnitude(match: Any, column_names: list[str]) -> float | None:
     """Read a star's brightness from a catalog row, if the catalog has one.
 
@@ -227,6 +237,8 @@ class GaiaFieldMatching:
     stellar_objects: list[StellarObject]
     sources_detected: int
     detected_unique_sources: list[dict]
+    extended_detections_dropped_count: int
+    point_source_warnings: list[str]
     solve_attempted: bool
     catalog_match_separations_arcsec: list[float]
     _nearest_catalog_by_star: dict[int, float]

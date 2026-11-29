@@ -13,8 +13,9 @@ The match numbers are the relative RMS (root-mean-square difference as a
 fraction of the spectrum's average brightness) that the classifier records.
 None is a probability. The limits, `NO_GOOD_MATCH_RMS` and `AMBIGUOUS_RMS_GAP`,
 are defined once, in `astrometricslib.models.stellar_source`. The catalog
-limit, `DIFFERS_FROM_CATALOG_SUBTYPES`, is imported from the same module, and
-the colour limit, `COLOUR_DISAGREEMENT_MAGNITUDES`, from `compare_to_catalog`.
+limit, `DIFFERS_FROM_CATALOG_LETTER_STEPS`, is imported from the same module,
+and the colour limit, `COLOUR_DISAGREEMENT_MAGNITUDES`, from
+`compare_to_catalog`.
 
 Ambiguity is measured at two levels with the same limit. The subtype level
 compares the best reference with the runner-up, usually a neighbouring
@@ -40,10 +41,10 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 )
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
-    DIFFERS_FROM_CATALOG_SUBTYPES,
+    DIFFERS_FROM_CATALOG_LETTER_STEPS,
     NO_GOOD_MATCH_RMS,
+    class_letter_steps_between,
     is_rms_gap_ambiguous,
-    ladder_position,
     rms_gap_to_next_class,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
@@ -199,12 +200,8 @@ def output_quality_checkpoint(
         ``gaia_xp_disagrees`` flag is added when a Gaia XP metric failed.
     """
     is_classified = own_spectral_type not in ("", "Unknown")
-    own_position = ladder_position(own_spectral_type) if is_classified else None
-    catalog_position = ladder_position(catalog_spectral_type)
     steps_apart = (
-        abs(own_position - catalog_position)
-        if own_position is not None and catalog_position is not None
-        else None
+        class_letter_steps_between(own_spectral_type, catalog_spectral_type) if is_classified else None
     )
     signed_colour_difference = (
         catalog_comparison.b_minus_v_difference_mag if catalog_comparison is not None else None
@@ -228,9 +225,9 @@ def output_quality_checkpoint(
             "catalog_type_steps_apart",
             steps_apart,
             "subtype steps",
-            limit=resolve(DIFFERS_FROM_CATALOG_SUBTYPES).value,
+            limit=resolve(DIFFERS_FROM_CATALOG_LETTER_STEPS).value,
             higher_is_better=False,
-            note="ten steps make one spectral class, so B0 is 10 and A5 is 25",
+            note="class letters only: ten steps make one spectral class, so B to A is 10",
         ),
         metric(
             "rms_gap_to_second_best",

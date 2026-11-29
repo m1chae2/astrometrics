@@ -35,7 +35,6 @@ BRANCH_PREFIXES = {
     "quality.records": "quality_records",
     "quality.frames": "quality_frames",
     "quality.stacks": "quality_stacks",
-    "quality.detections": "quality_detections",
     "quality.blocks": "quality_blocks",
     "calibration": "calibration",
     "calibration.frames": "calibration_frames",

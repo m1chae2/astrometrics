@@ -295,8 +295,8 @@ def measure_frame(
         The pipeline whose extractor reads the frame.
     star_position : `tuple` [`float`, `float`], optional
         The star's zero-order ``(x, y)`` pixel position. By default the
-        pipeline's source detection runs and the source nearest the frame
-        centre is used.
+        zero-order placement runs (no star finder) and the source nearest
+        the frame centre is used.
 
     Returns
     -------
@@ -312,10 +312,12 @@ def measure_frame(
     focuser_position = read_focuser_position(path)
     image = AstrometricsImage(path)
     if star_position is None:
-        # Imported here: detection is only needed when no position is given.
-        from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
+        # Imported here: placement is only needed when no position is given.
+        from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+            build_zero_order_context,
+        )
 
-        context = AstrometryPipeline().detect_stars(path)
+        context = build_zero_order_context(image, pipeline.config)
         star = select_standard_star(context.stellar_objects, context.image.data.shape)
         star_position = (
             float(star.star_data.get("x_centroid", star.star_data.get("xcentroid"))),

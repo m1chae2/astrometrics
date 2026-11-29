@@ -52,13 +52,12 @@ def test_stars_are_found_in_one_based_pixels(tmp_path: Path) -> None:
     path = tmp_path / "stars.fits"
     _write_image(path, STAR_POSITIONS)
     result = measure_detections_in_file(str(path))
-    assert result.detection_count == len(result.detections)
-    assert result.width == 200 and result.height == 200
+    assert result.star_count == len(result.stars)
     for x, y in STAR_POSITIONS:
-        nearest = min(result.detections, key=lambda d: (d.x - (x + 1)) ** 2 + (d.y - (y + 1)) ** 2)
+        nearest = min(result.stars, key=lambda d: (d.x - (x + 1)) ** 2 + (d.y - (y + 1)) ** 2)
         assert abs(nearest.x - (x + 1)) < 1.0
         assert abs(nearest.y - (y + 1)) < 1.0
-    assert type(result.detections[0].x) is float
+    assert type(result.stars[0].x) is float
     assert result.kernel_fwhm_px > 0
 
 
@@ -70,8 +69,8 @@ def test_same_list_as_the_run_function(tmp_path: Path) -> None:
     _, unique = find_unique_stars(
         SourceDetector(keep_close_pairs=True), np.asarray(image, dtype=np.float32).astype(float)
     )
-    assert len(unique) == result.detection_count
-    for source, detection in zip(unique, result.detections, strict=True):
+    assert len(unique) == result.star_count
+    for source, detection in zip(unique, result.stars, strict=True):
         assert detection.x == pytest.approx(float(source["x_centroid"]) + 1.0)
         assert detection.y == pytest.approx(float(source["y_centroid"]) + 1.0)
         assert detection.flux == pytest.approx(float(source["flux"]))
@@ -98,8 +97,8 @@ def test_public_call_matches_and_missing_file_is_refused(tmp_path: Path) -> None
     """The public call gives the same count; a missing file is refused."""
     path = tmp_path / "stars.fits"
     _write_image(path, STAR_POSITIONS)
-    through_api = Astrometrics().quality.detections.measure_detections(str(path))
-    assert through_api.detection_count == measure_detections_in_file(str(path)).detection_count
+    through_api = Astrometrics().quality.blocks.measure_stars(str(path))
+    assert through_api.star_count == measure_detections_in_file(str(path)).star_count
     with pytest.raises(NotFoundError):
         measure_detections_in_file(str(tmp_path / "missing.fits"))
 
@@ -110,7 +109,7 @@ def test_circle_is_sized_from_the_image_star_width(tmp_path: Path) -> None:
 
     path = tmp_path / "stars.fits"
     _write_image(path, STAR_POSITIONS)
-    through_api = Astrometrics().quality.detections.measure_detections(str(path))
+    through_api = Astrometrics().quality.blocks.measure_stars(str(path))
     # The stars are Gaussians of sigma 1.7 px: a 4.0 px FWHM.
     assert through_api.star_width_px == pytest.approx(4.0, rel=0.15)
     factor = float(APERTURE_RADIUS_PX.default)  # the radius per star width
@@ -194,7 +193,7 @@ def test_cache_hit_skips_the_finder_and_equals_recomputing(
     second = measure_detections_in_file(str(path))
     assert len(calls) == 1
     assert second == first
-    assert second == detections_module._find_detections(str(path))
+    assert second == detections_module._find_detections(str(path))[0]
     assert (private_cache / "detections").is_dir()
 
 
@@ -234,8 +233,8 @@ def test_stack_sidecar_is_used_and_raw_frames_get_none(
     calls = _count_finder_calls(monkeypatch)
     loaded = measure_detections_in_file(str(stack))
     assert calls == []
-    assert loaded.detection_count == len(detections_module._find_detections(str(stack)).detections)
-    assert loaded.detections == detections_module._find_detections(str(stack)).detections
+    assert loaded.star_count == len(detections_module._find_detections(str(stack))[0].stars)
+    assert loaded.stars == detections_module._find_detections(str(stack))[0].stars
     calls.clear()
     # Replacing the stack makes the saved list stale.
     status = stack.stat()

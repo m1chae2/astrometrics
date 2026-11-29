@@ -173,8 +173,11 @@ def validate_standards(astrometrics: Astrometrics) -> None:
     astrometrics : `Astrometrics`
         Provides the targets and catalog. Nothing is saved.
     """
-    from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
+    from astrometricslib._internal.drivers.image import AstrometricsImage
     from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
+    from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+        build_zero_order_context,
+    )
 
     camera_name = astrometrics.config.get_primary_camera_name()
     print(f"Standard stars from their master spectral stacks (camera {camera_name}):")
@@ -184,8 +187,9 @@ def validate_standards(astrometrics: Astrometrics) -> None:
         if not path:
             print(f"  {target_id}: no master spectral stack")
             continue
-        context = AstrometryPipeline().detect_stars(path)
-        for star in SpectroscopyPipeline().process(context, limit=2):
+        pipeline = SpectroscopyPipeline()
+        context = build_zero_order_context(AstrometricsImage(path), pipeline.config)
+        for star in pipeline.process(context, limit=2):
             spectroscopy = star.spectroscopy
             balmer = [
                 f"{str(f['feature']).split('(')[-1].strip(')')}:{f['verdict'][:3]}"

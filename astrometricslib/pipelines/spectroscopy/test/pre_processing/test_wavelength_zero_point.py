@@ -180,8 +180,8 @@ def test_a_correct_anchor_measures_a_near_zero_offset() -> None:
 
 
 def test_a_single_line_is_measured_but_not_applied_and_is_flagged() -> None:
-    """One line gives an offset that is measured but not applied."""
-    frame = frame_with_lines((H_ALPHA,))
+    """One metal line gives an offset that is measured but not applied."""
+    frame = frame_with_lines((NA_D,))
     read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
 
     record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
@@ -197,11 +197,26 @@ def test_a_single_line_is_measured_but_not_applied_and_is_flagged() -> None:
     assert checkpoint_metrics["wavelength_zero_point_offset_angstrom"].value == pytest.approx(
         ZERO_POINT_ERROR_ANGSTROM, abs=2.0
     )
+    assert checkpoint_metrics["wavelength_zero_point_signed_offset_angstrom"].value == pytest.approx(
+        ZERO_POINT_ERROR_ANGSTROM, abs=2.0
+    )
+
+
+def test_a_lone_balmer_line_is_dropped_like_a_noise_bump() -> None:
+    """One hydrogen line with nothing to compare it with gives no offset."""
+    frame = frame_with_lines((H_ALPHA,))
+    read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
+
+    record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
+
+    assert record.line_count == 0
+    assert record.offset_angstrom is None
+    assert record.is_applied is False
 
 
 def test_the_checkpoint_flags_a_spectrum_with_fewer_than_two_lines() -> None:
     """One line or none raises ``wavelength_zero_point_unconstrained``."""
-    one_line = frame_with_lines((H_ALPHA,))
+    one_line = frame_with_lines((NA_D,))
     no_line = frame_with_lines(())
     flags = {}
     for name, frame in (("one", one_line), ("none", no_line)):

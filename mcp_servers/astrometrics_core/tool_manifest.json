@@ -212,6 +212,13 @@
       "interim_block": "",
       "note": "A Command Console building block: clips numbers the caller already has. Of no use to an AI client."
     },
+    "quality_blocks_measure_profile": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": "Built 2026-11-16. Measures one star at a pixel position of a FITS file: profile, Moffat and Gaussian fits, a cut and the ring around it. Reads the file only; nothing is stored."
+    },
     "quality_blocks_measure_robust_sigma": {
       "tool_class": "unclassified",
       "category": "image-processing",
@@ -247,21 +254,7 @@
       "interim_block": "",
       "note": "Built 2026-11-26 as a Command Console building block. Runs the astrometry star finder (default) or the plain DAOStarFinder on a FITS file. Reads the file only; nothing is stored."
     },
-    "quality_detections_measure_detections": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": "Built 2026-11-16. Lists the star finder's detections in a FITS file. Reads the file only; nothing is stored."
-    },
-    "quality_detections_measure_profile": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": "Built 2026-11-16. Measures one star at a pixel position of a FITS file: profile, Moffat and Gaussian fits, a cut and the ring around it. Reads the file only; nothing is stored."
-    },
-    "quality_detections_measure_widths": {
+    "quality_blocks_measure_widths": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",

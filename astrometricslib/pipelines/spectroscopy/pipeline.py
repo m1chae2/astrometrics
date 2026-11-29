@@ -5,6 +5,7 @@ of stars, and returns the final, cleaned-up color data (spectra) for each star.
 """
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -135,6 +136,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import 
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
+    estimate_spectrum_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.star_reddening import (
     look_up_star_reddening,
@@ -965,6 +967,40 @@ class SpectrumStarSelection:
     skipped_unidentified_count: int
 
 
+# Where `_is_below_feature_limit` leaves the steps it already ran, so
+# `_apply_result_to_stellar_object` does not repeat them.
+_CORRECTED_SPECTRUM_KEY = "_corrected_spectrum"
+
+
+@dataclass(frozen=True)
+class _CorrectedSpectrum:
+    """One spectrum after the refraction, zero-point and efficiency steps.
+
+    Attributes
+    ----------
+    rectangle : `list`
+        The overlay rectangle of the extraction box.
+    dispersion_angle : `float`
+        The total rotated dispersion angle.
+    differential_refraction : `DifferentialRefraction`
+        The refraction shift that was removed.
+    zero_point : `WavelengthZeroPoint`
+        The wavelength zero point that was removed.
+    corrected_wavelengths : `numpy.ndarray`
+        The wavelengths in Angstroms after both shifts.
+    quantum_efficiency_corrected_intensities : `list` or `None`
+        The brightness after the quantum-efficiency correction, `None` when
+        the camera has no curve.
+    """
+
+    rectangle: Any
+    dispersion_angle: float
+    differential_refraction: Any
+    zero_point: Any
+    corrected_wavelengths: np.ndarray
+    quantum_efficiency_corrected_intensities: list[float] | None
+
+
 # The `neighbor_wing_status` of a star stored with no catalog identity. Such a
 # star is read as a neighbor only, so neighbors' light is neither looked for
 # (no neighbor-share estimate is made) nor removed from its spectrum.
@@ -1122,8 +1158,16 @@ class SpectroscopyPipeline:
         # center. We save this list so other parts of the program can check
         # the overall image quality later.
         self.last_run_zero_order_saturation_fractions: list[float] = []
+        # The stars `process` was told are the stack's target; they are kept
+        # even when their spectrum is below the feature-analysis limit.
+        self.target_star_ids: frozenset[str] = frozenset()
+        # Whether a spectrum below the feature-analysis limit is dropped. The
+        # follow-a-star path (`batch.py`) turns it off: it tracks chosen stars
+        # frame by frame, and a dropped frame would be a hole in the series.
+        self.drops_faint_spectra = True
         # How many candidate stars the latest run left out before extraction,
-        # how many analyzed stars were below the feature-analysis limit, and
+        # how many spectra were dropped for a signal-to-noise below the
+        # feature-analysis limit, and
         # how many stars had no Gaia XP comparison because the download failed.
         # Read by the runner for the run's quality metrics.
         self.last_run_skipped_no_trail_count = 0
@@ -1168,7 +1212,11 @@ class SpectroscopyPipeline:
         return model
 
     def process(
-        self, context: AnalysisContext, limit: int | None = None, auto_detect_angle: bool = True
+        self,
+        context: AnalysisContext,
+        limit: int | None = None,
+        auto_detect_angle: bool = True,
+        target_star_ids: Iterable[str] = (),
     ) -> list[StellarObject]:
         """Process all the stars we found in an image.
 
@@ -1189,12 +1237,17 @@ class SpectroscopyPipeline:
         auto_detect_angle : `bool`, optional
             Whether to try and figure out the exact tilt of the camera
             automatically (default is True).
+        target_star_ids : `Iterable` [`str`], optional
+            The ids of the stack's target star. A spectrum below
+            `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` is dropped, except the
+            target's, which is kept (flagged by its input quality).
 
         Returns
         -------
         processed_stellar_objects : `List[StellarObject]`
             The list of stars, now updated with their color data (spectra).
         """
+        self.target_star_ids = frozenset(target_star_ids)
         # If astrometry noticed the target is a large object like a nebula
         # instead of a star, turn that plain fact into a StellarObject
         # sized for our own dispersion geometry -- astrometry knows where
@@ -1402,14 +1455,14 @@ class SpectroscopyPipeline:
 
         # 2. Globally auto-detect dispersion angle once if requested
         if auto_detect_angle and target_stars:
-            self._resolve_global_dispersion_angle(image, target_stars)
+            self.resolve_global_dispersion_angle(image, target_stars)
             auto_detect_angle = False
 
         return self._process_target_stars(
             image, target_stars, limit, auto_detect_angle, neighbor_only_stars or []
         )
 
-    def _resolve_global_dispersion_angle(self, image: AstrometricsImage, target_stars: list[Any]) -> None:
+    def resolve_global_dispersion_angle(self, image: AstrometricsImage, target_stars: list[Any]) -> None:
         """Auto-detect the grating dispersion angle once for a whole batch.
 
         Measures the streak angle from every target star whose full
@@ -1561,11 +1614,6 @@ class SpectroscopyPipeline:
         neighbor_only_ids = {id(star) for star in (neighbor_only_stars or [])}
         extracted: list[tuple[Any, bool, dict[str, Any]]] = []
         batch = target_stars if limit is None else target_stars[:limit]
-        # One Gaia query for the whole run's reddening, before the per-star
-        # loop. A failure costs one bounded wait and never stops the run.
-        prefetch_star_reddening(
-            (star for star in batch if isinstance(star, StellarObject)), self.reddening_driver
-        )
         batch_positions = [_star_pixel_position(star)[1] for star in batch]
         dispersion_vector = self.instrument.get_dispersion_vector()
         for star_index, star in enumerate(batch):
@@ -1651,8 +1699,31 @@ class SpectroscopyPipeline:
         if len(extracted) > 1:
             self._subtract_neighbor_wings(image, [result for _, _, result in extracted])
 
-        results = []
+        # A spectrum below the feature-analysis limit is dropped here, after
+        # the neighbor-wing step (which needs every trace) and before the
+        # catalog lookups, the analysis and the save. It is only counted.
+        kept = []
         for star, is_stellar_obj, result in extracted:
+            if (
+                not result.get("is_neighbor_only")
+                and is_stellar_obj
+                and self._is_below_feature_limit(star, result, image)
+            ):
+                self.last_run_below_feature_limit_count += 1
+                continue
+            kept.append((star, is_stellar_obj, result))
+        # One Gaia query for the whole run's reddening, for the stars that
+        # stay. A failure costs one bounded wait and never stops the run.
+        prefetch_star_reddening(
+            (
+                star
+                for star, is_stellar_obj, result in kept
+                if is_stellar_obj and not result.get("is_neighbor_only")
+            ),
+            self.reddening_driver,
+        )
+        results = []
+        for star, is_stellar_obj, result in kept:
             if result.get("is_neighbor_only"):
                 # Read for its neighbors' sake. Its reading is reused, not
                 # repeated, if it can be stored under its sky position.
@@ -1707,7 +1778,6 @@ class SpectroscopyPipeline:
             return False
         earlier_spectroscopy = star.spectroscopy
         earlier_star_data = dict(star.star_data) if isinstance(star.star_data, dict) else star.star_data
-        earlier_below_limit_count = self.last_run_below_feature_limit_count
         result["neighbor_wing_status"] = _NEIGHBORS_NOT_CHECKED_STATUS
         self._apply_result_to_stellar_object(star, result, image)
         signal_to_noise = star.spectroscopy.input_quality.signal_to_noise
@@ -1717,7 +1787,6 @@ class SpectroscopyPipeline:
         ):
             star.spectroscopy = earlier_spectroscopy
             star.star_data = earlier_star_data
-            self.last_run_below_feature_limit_count = earlier_below_limit_count
             return False
         star.id = position_only_star_id(float(star.right_ascension), float(star.declination))
         star.name = star.id
@@ -1895,53 +1964,15 @@ class SpectroscopyPipeline:
         don't know the camera, we just skip this step.
         """
         intensities = result["intensities"]
-
-        # Compute the visual overlay rectangle and total rotated
-        # dispersion angle
-        rectangle, dispersion_angle = self._dispersion_overlay_geometry(
-            result["target_pos"],
-            result.get("extraction_radius", self.config.extraction_radius),
-            dispersion_angle_degrees=result["detected_angle"],
+        corrected = result.pop(_CORRECTED_SPECTRUM_KEY, None) or self._correct_wavelengths_and_efficiency(
+            result, image
         )
-
-        # Atmospheric differential refraction (DAR) comes first. The
-        # wavelength scale is already computed (`_process_single_star`
-        # calibrated every sample from its distance to the zero order). The
-        # air has displaced each wavelength's light along the trail, by an
-        # amount that changes with wavelength, so each sample's wavelength is
-        # shifted back here. `result["wavelengths"]` keeps the unshifted scale.
-        refraction_corrected_angstrom, differential_refraction = self._correct_differential_refraction(
-            result, image, dispersion_angle
-        )
-
-        # The wavelength zero point comes next, measured on the
-        # refraction-corrected scale, so it picks up only the constant offset
-        # that is left (for example from a misplaced zero-order centroid) and
-        # does not remove the refraction shift a second time. The
-        # quantum-efficiency, instrument-response and extinction corrections
-        # below all depend on wavelength, so each must see the corrected one.
-        # A shift measured from known lines is removed only when at least two
-        # lines agree (see `pre_processing.wavelength_zero_point`).
-        blur_angstrom, _is_blur_measured = resolve_resolution_element_angstrom(
-            refraction_corrected_angstrom, result.get("trail_width_px")
-        )
-        zero_point = measure_wavelength_zero_point(
-            refraction_corrected_angstrom,
-            np.array(intensities, dtype=float),
-            blur_angstrom,
-            self.line_spread_profile,
-            result.get("zero_order_saturated_pixel_fraction"),
-        )
-        corrected_wavelengths = shift_wavelengths(refraction_corrected_angstrom, zero_point)
-        wavelengths_angstrom = corrected_wavelengths.tolist()
-
-        quantum_efficiency_corrected_intensities = None
-        if self.quantum_efficiency_curve is not None:
-            quantum_efficiency_corrected_intensities = apply_quantum_efficiency_correction(
-                wavelength_nm=corrected_wavelengths / 10.0,
-                intensity=np.array(result["intensities"]),
-                curve=self.quantum_efficiency_curve,
-            ).tolist()
+        rectangle = corrected.rectangle
+        dispersion_angle = corrected.dispersion_angle
+        differential_refraction = corrected.differential_refraction
+        zero_point = corrected.zero_point
+        wavelengths_angstrom = corrected.corrected_wavelengths.tolist()
+        quantum_efficiency_corrected_intensities = corrected.quantum_efficiency_corrected_intensities
 
         # The instrument response was derived from QE-corrected spectra, so
         # it is only ever applied to one -- same rule the classifier used
@@ -2041,12 +2072,6 @@ class SpectroscopyPipeline:
         )
         classification = analysis.classification
         probable_spectral_features = analysis.features
-        if (
-            star.stellar_spectral_type != EXTENDED_TARGET_SPECTRAL_TYPE
-            and analysis.signal_to_noise is not None
-            and analysis.signal_to_noise < resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value
-        ):
-            self.last_run_below_feature_limit_count += 1
 
         input_quality = assess_input_quality(
             resolution_element_angstrom=analysis.resolution_element_angstrom,
@@ -2208,6 +2233,139 @@ class SpectroscopyPipeline:
         if isinstance(star.star_data, dict):
             star.star_data["xcentroid"] = result["target_pos"][0]
             star.star_data["ycentroid"] = result["target_pos"][1]
+
+    def _correct_wavelengths_and_efficiency(
+        self, result: dict[str, Any], image: AstrometricsImage
+    ) -> _CorrectedSpectrum:
+        """Correct one star's wavelengths and sensor efficiency (steps 1 to 3).
+
+        These are the first three steps of `_apply_result_to_stellar_object`:
+        the refraction shift, the wavelength zero point and the quantum
+        efficiency correction. They come first so the signal-to-noise can be
+        read before the costly steps (the response, the catalog lookups, the
+        classification) are spent on a spectrum that will be dropped.
+
+        Parameters
+        ----------
+        result : `dict`
+            The star's extraction result.
+        image : `AstrometricsImage`
+            The picture it was read from.
+
+        Returns
+        -------
+        corrected : `_CorrectedSpectrum`
+            The overlay geometry, the corrected wavelengths and the
+            quantum-efficiency-corrected brightness (`None` without a curve).
+        """
+        intensities = result["intensities"]
+
+        # Compute the visual overlay rectangle and total rotated
+        # dispersion angle
+        rectangle, dispersion_angle = self._dispersion_overlay_geometry(
+            result["target_pos"],
+            result.get("extraction_radius", self.config.extraction_radius),
+            dispersion_angle_degrees=result["detected_angle"],
+        )
+
+        # Atmospheric differential refraction (DAR) comes first. The
+        # wavelength scale is already computed (`_process_single_star`
+        # calibrated every sample from its distance to the zero order). The
+        # air has displaced each wavelength's light along the trail, by an
+        # amount that changes with wavelength, so each sample's wavelength is
+        # shifted back here. `result["wavelengths"]` keeps the unshifted scale.
+        refraction_corrected_angstrom, differential_refraction = self._correct_differential_refraction(
+            result, image, dispersion_angle
+        )
+
+        # The wavelength zero point comes next, measured on the
+        # refraction-corrected scale, so it picks up only the constant offset
+        # that is left (for example from a misplaced zero-order centroid) and
+        # does not remove the refraction shift a second time. The
+        # quantum-efficiency, instrument-response and extinction corrections
+        # below all depend on wavelength, so each must see the corrected one.
+        # A shift measured from known lines is removed only when at least two
+        # lines agree (see `pre_processing.wavelength_zero_point`).
+        blur_angstrom, _is_blur_measured = resolve_resolution_element_angstrom(
+            refraction_corrected_angstrom, result.get("trail_width_px")
+        )
+        zero_point = measure_wavelength_zero_point(
+            refraction_corrected_angstrom,
+            np.array(intensities, dtype=float),
+            blur_angstrom,
+            self.line_spread_profile,
+            result.get("zero_order_saturated_pixel_fraction"),
+        )
+        corrected_wavelengths = shift_wavelengths(refraction_corrected_angstrom, zero_point)
+
+        quantum_efficiency_corrected_intensities = None
+        if self.quantum_efficiency_curve is not None:
+            quantum_efficiency_corrected_intensities = apply_quantum_efficiency_correction(
+                wavelength_nm=corrected_wavelengths / 10.0,
+                intensity=np.array(result["intensities"]),
+                curve=self.quantum_efficiency_curve,
+            ).tolist()
+
+        return _CorrectedSpectrum(
+            rectangle=rectangle,
+            dispersion_angle=dispersion_angle,
+            differential_refraction=differential_refraction,
+            zero_point=zero_point,
+            corrected_wavelengths=corrected_wavelengths,
+            quantum_efficiency_corrected_intensities=quantum_efficiency_corrected_intensities,
+        )
+
+    def _is_below_feature_limit(self, star: Any, result: dict[str, Any], image: AstrometricsImage) -> bool:
+        """Say whether a star's spectrum is too faint to keep.
+
+        A spectrum below `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` per
+        resolution element is too faint for an absorption line to be found.
+        It is dropped here, before analysis, classification and any catalog
+        download. The signal-to-noise is read from the same wavelengths and
+        brightness `analyze_spectrum` reads, so the two never disagree. The
+        target star of the stack (`target_star_ids`, or the central star of a
+        stack with no sky map) and an extended target are never dropped.
+
+        Parameters
+        ----------
+        star : `Any`
+            The star, a `StellarObject` or a position.
+        result : `dict`
+            The star's extraction result. The corrections made here are kept
+            in it for `_apply_result_to_stellar_object`.
+        image : `AstrometricsImage`
+            The picture it was read from.
+
+        Returns
+        -------
+        is_below_limit : `bool`
+            `True` when the spectrum should be dropped.
+        """
+        star_data = getattr(star, "star_data", None)
+        if (
+            not self.drops_faint_spectra
+            or getattr(star, "id", None) in self.target_star_ids
+            or (isinstance(star_data, dict) and star_data.get("position_source") == "central")
+            or getattr(star, "stellar_spectral_type", None) == EXTENDED_TARGET_SPECTRAL_TYPE
+        ):
+            return False
+        corrected = self._correct_wavelengths_and_efficiency(result, image)
+        result[_CORRECTED_SPECTRUM_KEY] = corrected
+        brightness = (
+            corrected.quantum_efficiency_corrected_intensities
+            if corrected.quantum_efficiency_corrected_intensities is not None
+            else result["intensities"]
+        )
+        resolution_element_angstrom, _ = resolve_resolution_element_angstrom(
+            corrected.corrected_wavelengths, result.get("trail_width_px")
+        )
+        signal_to_noise = estimate_spectrum_signal_to_noise(
+            corrected.corrected_wavelengths, np.asarray(brightness, dtype=float), resolution_element_angstrom
+        )
+        return (
+            signal_to_noise is not None
+            and signal_to_noise < resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value
+        )
 
     def _correct_differential_refraction(
         self, result: dict[str, Any], image: AstrometricsImage, dispersion_image_angle_degrees: float

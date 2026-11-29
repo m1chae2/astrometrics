@@ -590,7 +590,7 @@ def identify_stack_stars(
     _check(should_stop)
     width, height = int(header["NAXIS1"]), int(header["NAXIS2"])
     _report(progress, _PROGRESS_SOLVED, "Reading the stack's detected stars")
-    detections = measure_detections_in_file(stack_path).detections
+    detections = measure_detections_in_file(stack_path).stars
     _check(should_stop)
 
     identifier = StarIdentifier(config, drivers=drivers)

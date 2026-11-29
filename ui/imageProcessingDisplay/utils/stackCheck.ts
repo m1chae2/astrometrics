@@ -62,6 +62,7 @@ export const groupLabel = (group: PredictedGroup): string => {
 const KIND_WORDS: Record<string, string> = {
     clouded: 'Clouds',
     trailed: 'Trailed stars',
+    out_of_focus: 'Out of focus',
     off_field: 'Off the field',
     uneven_sky: 'Uneven sky, kept',
     minority_gain: 'Different gain',

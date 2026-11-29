@@ -35,8 +35,13 @@ search-path = [
 # AST-23. Its solve-field side imports code that was removed with solve-field,
 # so it only runs on commit 62906cee (see its README) and is not type-checked
 # against the current tree.
+#
+# scripts/ holds the user's Command Console scripts. They use names the console
+# preloads (astrometrics, wayfinder, plt, selection, show), so they are not
+# checked as project code.
 project-excludes = [
     "**/build/documentation/**",
     "documentation/conf.py",
     "build/agent_tools/plate_solver_study/**",
+    "scripts/**",
 ]

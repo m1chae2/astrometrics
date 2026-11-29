@@ -225,7 +225,7 @@ The Image Controls panel has these buttons.
 
 | Control | What it does |
 | --- | --- |
-| My scripts tab | Lists the scripts you saved, newest first. Click one to open it in the editor |
+| My scripts tab | Lists the scripts you saved, newest first. Click one to open it in the editor. The scripts are files in the `scripts` folder at the top of the code folder (the repository) |
 | Examples tab | Lists the tutorial notebooks and example scripts, grouped by library (Astrometrics, Wayfinding). A badge shows each file's type: *.ipynb* for a Jupyter notebook, *.py* for a Python script. Long names wrap onto two lines. Click one to open it in the editor as a script |
 | Search box | Filters the tab that is shown |
 | Toolbar: Name | The file name the script is saved under. An example gets its own name with .py. In a narrow window the field gets narrower, so the toolbar stays on one row |

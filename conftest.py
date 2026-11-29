@@ -55,6 +55,8 @@ TEST_TEMP_DIR = Path(_test_tmp_dir.name)
 os.environ["XDG_CACHE_HOME"] = str(TEST_TEMP_DIR / "xdg_cache")
 os.environ["XDG_DATA_HOME"] = str(TEST_TEMP_DIR / "xdg_data")
 os.environ["XDG_STATE_HOME"] = str(TEST_TEMP_DIR / "xdg_state")
+# Keep saved console scripts out of the repository's scripts folder.
+os.environ["ASTROMETRICS_SCRIPTS_DIR"] = str(TEST_TEMP_DIR / "scripts")
 (TEST_TEMP_DIR / "xdg_cache").mkdir(parents=True, exist_ok=True)
 (TEST_TEMP_DIR / "xdg_data").mkdir(parents=True, exist_ok=True)
 (TEST_TEMP_DIR / "xdg_state").mkdir(parents=True, exist_ok=True)

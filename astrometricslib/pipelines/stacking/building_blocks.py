@@ -581,6 +581,7 @@ def measure_channel_star_widths(
     """
     from astrometricslib.pipelines.stacking.post_processing.star_width_match import (
         find_measurable_stars,
+        keep_stars_with_full_stamp,
         measure_channel_widths,
     )
 
@@ -598,7 +599,8 @@ def measure_channel_star_widths(
             dtype=np.float64,
         ).reshape(-1, 2)
     widths = [float(width) * read.cell for width in measure_channel_widths(cube, stars)]
-    return ChannelStarWidths(widths_px=widths, star_count=len(stars))
+    used = len(keep_stars_with_full_stamp(cube.shape[1:], stars))
+    return ChannelStarWidths(widths_px=widths, star_count=used)
 
 
 def measure_image_sky_gradient(image: ImageInput, *, debayer: bool = False) -> SkyGradient:

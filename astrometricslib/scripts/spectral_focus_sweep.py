@@ -315,7 +315,7 @@ def measure_frame(
         # Imported here: detection is only needed when no position is given.
         from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
 
-        context = AstrometryPipeline().process(path, attempt_plate_solving=False)
+        context = AstrometryPipeline().detect_stars(path)
         star = select_standard_star(context.stellar_objects, context.image.data.shape)
         star_position = (
             float(star.star_data.get("x_centroid", star.star_data.get("xcentroid"))),

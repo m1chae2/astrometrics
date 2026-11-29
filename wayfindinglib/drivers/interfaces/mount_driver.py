@@ -62,6 +62,19 @@ class MountDriver(ProtocolDriver):
             The mount-only subset of telescope status.
         """
 
+    async def is_slewing(self) -> bool:
+        """Say whether the mount is still moving to a position.
+
+        A driver that cannot tell reports `False`, so no caller waits for it
+        forever.
+
+        Returns
+        -------
+        slewing : `bool`
+            `True` while the mount is slewing.
+        """
+        return False
+
     @abc.abstractmethod
     async def slew(self, ra: float, dec: float) -> bool:
         """Command the mount to slew to coordinates.

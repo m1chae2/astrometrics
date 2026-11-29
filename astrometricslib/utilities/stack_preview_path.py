@@ -22,9 +22,9 @@ PREVIEW_SETTINGS_SUFFIX = "_preview_settings.json"
 """Added to the stack's file name, in place of ``.fits``, for the small record
 of what made its preview."""
 
-BACKGROUND_MODEL_SUFFIX = "_background_model.fits"
+BACKGROUND_SKY_MAP_SUFFIX = "_background_sky_map.fits"
 """Added to the stack's file name, in place of ``.fits``, for the small FITS
-that holds the sky background model measured while the preview was made."""
+that holds the 64 by 64 sky map measured while the preview was made."""
 
 COLOR_PREVIEW_SUFFIX = "_color_preview"
 """Added to the stack's file name, before the extension, for the color picture
@@ -137,8 +137,8 @@ def preview_settings_path_for(stacked_path: str) -> str:
     return f"{stem}{PREVIEW_SETTINGS_SUFFIX}"
 
 
-def background_model_path_for(stacked_path: str) -> str:
-    """Name the small FITS that holds a stack's binned background model.
+def background_sky_map_path_for(stacked_path: str) -> str:
+    """Name the small FITS that holds a stack's binned sky map.
 
     Parameters
     ----------
@@ -147,12 +147,12 @@ def background_model_path_for(stacked_path: str) -> str:
 
     Returns
     -------
-    model_path : `str`
-        The same folder and file name, with `BACKGROUND_MODEL_SUFFIX` in
+    sky_map_path : `str`
+        The same folder and file name, with `BACKGROUND_SKY_MAP_SUFFIX` in
         place of the extension.
     """
     stem, _ = os.path.splitext(stacked_path)
-    return f"{stem}{BACKGROUND_MODEL_SUFFIX}"
+    return f"{stem}{BACKGROUND_SKY_MAP_SUFFIX}"
 
 
 def color_preview_path_for(stacked_path: str) -> str:

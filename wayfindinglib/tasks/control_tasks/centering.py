@@ -52,7 +52,8 @@ IMAGE_WAIT_SECONDS = 15.0
 and readout, in seconds. The frame may cross a slow Wi-Fi link."""
 
 SETTLE_SECONDS = 1.5
-"""Wait after a slew before the centering frame, so the mount is still."""
+"""Wait after the mount says its slew is done, before the centering frame, so
+the mount is still."""
 
 
 def _centering_image_path(context: ControlContext) -> Path:
@@ -192,12 +193,13 @@ def center_on(
     target_name : `str`, optional
         Name stored with each recorded attempt.
     exposure_s : `float`, optional
-        Exposure length of each centering frame. When omitted it is the
-        ``alignment_exposure_s`` setting. With
-        ``alignment_exposure_from_equipment`` on, it is chosen once, before
-        the first frame, by `choose_centering_exposure`: the shortest
-        exposure expected to show enough stars to solve, or the setting when
-        an input is missing.
+        Exposure length of each centering frame. When omitted, and with
+        ``alignment_exposure_from_equipment`` on (the default), it is chosen
+        once, before the first frame, by `choose_centering_exposure`: the
+        shortest exposure expected to show enough stars for Siril's plate
+        solver, or the ``alignment_exposure_s`` setting when an input is
+        missing. With the switch off it is the ``alignment_exposure_s``
+        setting.
 
     Returns
     -------
@@ -219,6 +221,7 @@ def center_on(
         logger.info("Centering exposure %.1f s (the alignment_exposure_s setting)", exposure_s)
     hardware_operations.slew(context, position)
     for iteration in range(1, iterations + 1):
+        hardware_operations.wait_for_slew_end(context)
         time.sleep(SETTLE_SECONDS)
         if context.motion_stop.is_set():
             logger.info("Centering stopped before iteration %s", iteration)
@@ -243,6 +246,8 @@ def center_on(
             iteration,
             config,
             latitude_deg=context.observer_latitude_deg(),
+            longitude_deg=context.observer_longitude_deg(),
+            timestamp=time.time(),
         )
         _record(context, "aligned" if correction.converged else "warning", correction, target_name)
         logger.info(

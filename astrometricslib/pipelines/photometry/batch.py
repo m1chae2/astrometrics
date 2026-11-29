@@ -138,6 +138,7 @@ def _run_variability_analysis_for_session(
     use_astrometry_seed: bool = True,
     aperture_diameter_mm: float | None = None,
     aperture_reason: str | None = None,
+    drivers: Drivers | None = None,
 ) -> tuple[Any, list[Any], Any | None]:
     """Track star brightness over a single observing session.
 
@@ -151,6 +152,11 @@ def _run_variability_analysis_for_session(
     the configuration (`get_observatory_site`); without a site the times
     are taken from Earth's center, and without a position they are left
     out.
+
+    Each frame's stars are placed through the frame's own plate solution,
+    which the plate-solve driver makes for every frame of the session
+    (`PlateSolveDriver.solve_frames`). A frame it cannot solve is left out of
+    the session, with the reason.
 
     The scintillation term of the flux errors needs the telescope's
     aperture (`aperture_diameter_mm`, or `aperture_reason` when it is not
@@ -211,8 +217,10 @@ def _run_variability_analysis_for_session(
     analyzer.aperture_reason = aperture_reason
     site = get_configuration().get_observatory_site()
     analyzer.site_elevation_m = float(site.elevation_m) if site is not None else 0.0
+    frame_solves = (drivers or Drivers()).plate_solve_or_default().solve_frames(session.frame_paths)
     analyzer.process(
         session.frame_paths,
+        frame_solves,
         max_workers=max_workers,
         id_prefix=id_prefix,
         seed_stars=seed_stars,
@@ -300,14 +308,15 @@ def _solve_session_wcs(session: Any, target: Target, drivers: Drivers | None = N
             center_ra=center_ra,
             center_dec=center_dec,
             write_back=False,
-            # A real M 81 solve with a center hint measured 2.27s; 30s
-            # gives >10x margin while still failing fast (vs. the
-            # 300s default a real, possibly hint-less solve elsewhere
-            # uses) when a session's reference frame isn't solvable --
-            # this call is best-effort only, already tolerating a
-            # failed solve by skipping cross-session matching for
-            # that session (see docstring above).
-            solve_timeout=30,
+            # The limit covers all five focal-length tries of the reference
+            # frame. A real M 81 solve with a center hint took 2.27 s, but a
+            # frame that fails every try costs about 5 s per failed try
+            # (AST-23) x 5 tries = 25 s. 60 s gives more than twice that,
+            # and still fails fast (the default is 300 s) when a session's
+            # reference frame is not solvable. This call is best-effort:
+            # a failed solve only skips cross-session matching for that
+            # session (see the docstring above).
+            solve_timeout=60,
         )
         if wcs is None:
             logger.warning(

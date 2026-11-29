@@ -546,6 +546,16 @@ class SimulatorIndiInterface(IndiInterface):
 
     # --- Telescope Control ---
 
+    def is_mount_slewing(self) -> bool:
+        """Say that the simulated mount is never still moving.
+
+        Returns
+        -------
+        slewing : `bool`
+            Always `False`: a simulated slew ends at once.
+        """
+        return False
+
     def slew(self, ra: float, dec: float) -> bool:
         """Simulate slewing to the given coordinates.
 

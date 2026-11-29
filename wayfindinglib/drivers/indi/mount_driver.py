@@ -98,6 +98,16 @@ class IndiMountDriver(MountDriver):
             trackMode=status.track_mode,
         )
 
+    async def is_slewing(self) -> bool:
+        """Say whether the INDI coordinates are ``Busy``, per `MountDriver`.
+
+        Returns
+        -------
+        slewing : `bool`
+            `True` while the INDI coordinates property is ``Busy``.
+        """
+        return await asyncio.to_thread(self._session.is_mount_slewing)
+
     async def slew(self, ra: float, dec: float) -> bool:
         """Slew the mount, per `MountDriver.slew`.
 

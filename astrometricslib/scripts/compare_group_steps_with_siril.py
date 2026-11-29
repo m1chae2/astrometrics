@@ -1,10 +1,14 @@
 r"""Compare Siril with our own steps for lining up and combining group stacks.
 
 Stacking by exposure length makes one stack per group, then lines the group
-stacks up (`stacking/processing/group_alignment.py`) and combines them
-(`combine_exposure_group_images` in `group_combination.py`). Siril has commands
-that could do similar work. Before replacing one of our steps with Siril's,
-this script measures whether the replacement would lose quality. It reads the
+stacks up and combines them (`combine_exposure_group_images` in
+`group_combination.py`). Imaging stacks are lined up by Siril's plate
+solutions (`siril_group_alignment.py`, register entry STK-64). This script
+still compares Siril's star-matching registration (`register -transf=shift`)
+with the shift alignment the library keeps for spectral groups Siril cannot
+solve and for the Moon (`group_alignment.py`), and Siril's stacking with the
+library's combination. It measures whether replacing one of those steps with
+Siril's would lose quality. It reads the
 group stacks the pipeline already saved (the ``groups`` folder of each target)
 and changes nothing in the library.
 
@@ -41,10 +45,15 @@ from scipy import ndimage
 from skimage.registration import phase_cross_correlation
 
 from astrometricslib._internal.drivers.fits_access import read_data
+from astrometricslib._internal.drivers.siril.core.script_run import run_siril_script
+from astrometricslib._internal.drivers.siril.stacking.comparison_scripts import (
+    build_noise_weighted_blend_commands,
+    build_shift_registration_commands,
+)
+from astrometricslib._internal.drivers.siril.stacking.script_builders import SPECTRAL_STAR_DETECTION_COMMANDS
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import siril_work_directory
-from astrometricslib.pipelines.stacking.post_processing.preview_siril import run_preview_script
 from astrometricslib.pipelines.stacking.processing.group_alignment import (
     SPECTRAL_ALIGNMENT_CENTER_CROP_FRACTION,
     _center_crop,
@@ -251,18 +260,7 @@ def _siril_register(
         fits.PrimaryHDU(np.asarray(image, dtype=np.float32)).writeto(
             work / "lights" / f"light_source_{number:05d}.fits"
         )
-    commands = [
-        "requires 1.2.0",
-        "setext fits",
-        "set32bits",
-        "cd lights",
-        "convert light_source -out=../process",
-        "cd ../process",
-        detection,
-        "register light_source_ -transf=shift",
-        "close",
-    ]
-    run_preview_script(str(work), commands, siril_executable)
+    run_siril_script(str(work), build_shift_registration_commands(detection), siril_executable)
     return sorted((work / "process").glob("r_light_source_0*.fits"))
 
 
@@ -290,17 +288,7 @@ def _siril_blend(images: list[np.ndarray], work: Path, siril_executable: str) ->
         fits.PrimaryHDU(np.asarray(image, dtype=np.float32)).writeto(
             work / "lights" / f"light_source_{number:05d}.fits"
         )
-    commands = [
-        "requires 1.2.0",
-        "setext fits",
-        "set32bits",
-        "cd lights",
-        "convert light_source -out=../process",
-        "cd ../process",
-        "stack light_source_ rej n 3 3 -norm=addscale -weight=noise -out=blend",
-        "close",
-    ]
-    run_preview_script(str(work), commands, siril_executable)
+    run_siril_script(str(work), build_noise_weighted_blend_commands(), siril_executable)
     blend_path = work / "process" / "blend.fits"
     return np.asarray(load_plane(str(blend_path)), dtype=np.float64) if blend_path.exists() else None
 
@@ -344,9 +332,9 @@ def compare_target(name: str, manifest_path: str, siril_executable: str, work_ro
         images, reference, crop_fraction=crop, prefer_star_position=spectral
     )
 
-    detections = {"standard": "setfindstar -relax=on"}
+    detections = {"standard": SPECTRAL_STAR_DETECTION_COMMANDS["standard"]}
     if spectral:
-        detections["relaxed"] = "setfindstar -relax=on -roundness=0.15 -radius=3"
+        detections["relaxed"] = SPECTRAL_STAR_DETECTION_COMMANDS["relaxed"]
     siril_outputs = {}
     for label, command in detections.items():
         work = work_root / name.replace(" ", "_") / label

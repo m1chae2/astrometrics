@@ -11,7 +11,7 @@ import { createQueryClientTestWrapper } from '../../tests/queryClientTestWrapper
 
 const failedJob = {
     id: 'job-1', targetId: 'M 52', jobType: 'stacking', status: 'failed',
-    message: "cannot import name 'background_model_path_for'",
+    message: "cannot import name 'background_sky_map_path_for'",
 };
 const fetchJobMock = vi.fn();
 
@@ -52,7 +52,7 @@ describe('a job that fails at once', () => {
         const { result } = renderHook(() => useStackingJob('M 52', true, false), { wrapper: createQueryClientTestWrapper().wrapper });
         await act(async () => { await result.current.startProcessing(); });
         await waitFor(() => expect(result.current.isProcessing).toBe(false));
-        expect(result.current.processingError).toContain('background_model_path_for');
+        expect(result.current.processingError).toContain('background_sky_map_path_for');
     });
 
     /** Analysis: busy ends and the message is kept. */
@@ -61,6 +61,6 @@ describe('a job that fails at once', () => {
         const { result } = renderHook(() => useAnalysisJob('M 52', true, onLog));
         await act(async () => { await result.current.startAnalysis(); });
         await waitFor(() => expect(result.current.isAnalyzing).toBe(false));
-        expect(result.current.analysisError).toContain('background_model_path_for');
+        expect(result.current.analysisError).toContain('background_sky_map_path_for');
     });
 });

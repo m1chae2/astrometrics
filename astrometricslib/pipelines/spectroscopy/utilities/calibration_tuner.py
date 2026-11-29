@@ -475,7 +475,7 @@ class SpectroscopyCalibrationTuner:
         )
 
         astrometry = AstrometryPipeline(app_config=self.config, drivers=self.drivers)
-        context = astrometry.prepare_image(image_path, attempt_plate_solving=False)
+        context = astrometry.detect_stars(image_path)
         if not context.stellar_objects:
             raise ProcessingError("No stars detected in the calibration frame.")
         # The brightest source in a stacked calibration frame is our target

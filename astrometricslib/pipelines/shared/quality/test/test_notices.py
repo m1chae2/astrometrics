@@ -20,11 +20,14 @@ from astrometricslib.pipelines.shared.quality.notices import (
     camera_without_profile_measurement,
     camera_without_profile_metric_name,
     camera_without_profile_reason,
+    needs_astrometry_measurement,
+    needs_astrometry_metric_name,
     notice_limit,
 )
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.notice_reasons import (
     exposure_group_left_out_reason,
+    exposure_group_zero_order_reason,
     frames_moved_to_excluded_reason,
     single_frame_stack_reason,
 )
@@ -59,6 +62,26 @@ def test_every_pipeline_declares_its_camera_notice(pipeline: str) -> None:
     spec = get_metric_registry().get(camera_without_profile_metric_name(pipeline))
     assert spec.purpose.value == "decision"
     assert spec.checkpoint.value == pipeline
+
+
+@pytest.mark.parametrize("pipeline", ["photometry", "spectroscopy"])
+def test_the_stages_that_read_astrometry_declare_the_needs_astrometry_notice(pipeline: str) -> None:
+    """Each reading stage registers its skip notice as a decision metric."""
+    spec = get_metric_registry().get(needs_astrometry_metric_name(pipeline))
+    assert spec.purpose.value == "decision"
+    assert spec.checkpoint.value == pipeline
+
+
+def test_the_needs_astrometry_notice_carries_the_skip_sentence() -> None:
+    """The row is a warning of its job, with the skip sentence and action."""
+    context = _context("spectroscopy")
+    reason = "needs astrometry: its result is missing; run processing.astrometry.run(target) first"
+    row = needs_astrometry_measurement(reason, context, context.run_subject())
+    assert row.metric == "spectroscopy.notice_needs_astrometry"
+    assert row.check_outcome == GateStatus.FAILED
+    assert row.job_id == "job-9"
+    assert row.reason == reason
+    assert row.action_taken == "stage skipped"
 
 
 def test_the_camera_notice_is_a_failed_check_with_the_job_and_sentence() -> None:
@@ -130,7 +153,7 @@ def test_stacking_notice_rows_follow_the_summary() -> None:
         stackingMetrics=StackingPipelineQualityMetrics(isSpectral=False, framesSubmitted=1, framesStacked=1),
     )
     summary.stacking_metrics.frames_accepted = 6
-    summary.stacking_metrics.frames_quarantined = 2
+    summary.stacking_metrics.frames_set_aside = 2
     summary.stacking_metrics.flat_calibration_issues = [
         "flats are faint: 5% of full scale",
         "flats are bright: 95% of full scale",
@@ -153,12 +176,20 @@ def test_stacking_notice_rows_follow_the_summary() -> None:
             gainNonlinear=True,
             leftOutReason="gain ratios disagree",
         ),
+        ExposureGroupSummary(
+            exposureS=0.1,
+            framesSubmitted=20,
+            framesStacked=20,
+            darkApplied=True,
+            alignmentZeroOrderReason="Siril found 2 star(s) in the stack and could not match them",
+        ),
     ]
     record_camera_profile(summary, "Acme Imager 9000")
     rows = stacking_notice_measurements(summary, _context("stacking"), "M31_Stacked.fits")
     assert sorted(row.metric for row in rows) == [
         "stacking.notice_camera_without_profile",
         "stacking.notice_exposure_group_left_out",
+        "stacking.notice_exposure_group_zero_order",
         "stacking.notice_flat_calibration_note",
         "stacking.notice_frames_moved_to_excluded",
         "stacking.notice_single_frame_stack",
@@ -168,6 +199,7 @@ def test_stacking_notice_rows_follow_the_summary() -> None:
         frames_moved_to_excluded_reason(2),
         single_frame_stack_reason(),
         exposure_group_left_out_reason(30.0, "was left out because it has no dark frames"),
+        exposure_group_zero_order_reason(0.1, "Siril found 2 star(s) in the stack and could not match them"),
         "flat calibration: flats are bright: 95% of full scale; "
         "flat calibration: not smoothed: blurring a colour sensor's flat would mix its colours",
         "camera 'Acme Imager 9000' has no camera profile; generic assumptions about the sensor were used",

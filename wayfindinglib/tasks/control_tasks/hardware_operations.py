@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import Coroutine
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -414,6 +415,52 @@ def slew(context: ControlContext, position: SkyPosition) -> None:
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
     _require_accepted(_run_sync(context.mount_driver.slew(*_mount_frame_position(position))), "slew")
+
+
+SLEW_WAIT_TIMEOUT_SECONDS = 300.0
+"""The longest `wait_for_slew_end` waits for a slew to end, in seconds."""
+
+SLEW_DONE_LOOKS = 2
+"""Looks in a row that must find the mount not slewing."""
+
+SLEW_POLL_SECONDS = 0.5
+"""Seconds between two looks at the mount while a slew ends. The first look
+comes this long after the command, so the mount has set itself to slewing."""
+
+
+def wait_for_slew_end(context: ControlContext, timeout_s: float = SLEW_WAIT_TIMEOUT_SECONDS) -> bool:
+    """Wait until the mount says its slew is done.
+
+    Looks at the mount every `SLEW_POLL_SECONDS`, and takes the slew as done
+    when two looks in a row say so (a mount can drop out of slewing for a
+    moment when a new command replaces the old one). A mount that never says
+    done is a status, not an error: the wait ends after `timeout_s`, one
+    warning is logged, and the caller goes on.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the mount driver and the stop flag.
+    timeout_s : `float`, optional
+        The longest wait, in seconds.
+
+    Returns
+    -------
+    arrived : `bool`
+        `True` when the mount reported the slew done. `False` on a timeout or
+        when `control.mount.stop` was called.
+    """
+    deadline = time.monotonic() + timeout_s
+    still_looks = 0
+    while not context.motion_stop.is_set():
+        time.sleep(SLEW_POLL_SECONDS)
+        still_looks = 0 if _run_sync(context.mount_driver.is_slewing()) else still_looks + 1
+        if still_looks >= SLEW_DONE_LOOKS:
+            return True
+        if time.monotonic() >= deadline:
+            logger.warning("The mount was still slewing after %.0f s; going on without waiting.", timeout_s)
+            return False
+    return False
 
 
 def sync_mount(context: ControlContext, position: SkyPosition) -> None:

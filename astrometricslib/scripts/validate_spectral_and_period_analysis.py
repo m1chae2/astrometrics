@@ -184,7 +184,7 @@ def validate_standards(astrometrics: Astrometrics) -> None:
         if not path:
             print(f"  {target_id}: no master spectral stack")
             continue
-        context = AstrometryPipeline().process(path, attempt_plate_solving=False)
+        context = AstrometryPipeline().detect_stars(path)
         for star in SpectroscopyPipeline().process(context, limit=2):
             spectroscopy = star.spectroscopy
             balmer = [

@@ -26,7 +26,7 @@ counts = np.asarray(raw["intensities"])
 
 # (b) The fully calibrated result for one star (response corrected, classified,
 #     with its quality checkpoints).
-context = AstrometryPipeline().process("stack.fits", attempt_plate_solving=False)
+context = AstrometryPipeline().detect_stars("stack.fits")
 context.stellar_objects = [select_standard_star(context.stellar_objects, context.image.data.shape, (x0, y0))]
 star = SpectroscopyPipeline().process(context, limit=1)[0]
 spectrum = star.spectroscopy  # a SpectroscopyResult
@@ -384,7 +384,7 @@ Call (a) is called "the raw extraction" below and call (b) "the calibrated resul
   grid = np.arange(4200.0, 8000.0, 11.0)
   values, errors = [], []
   for path in frame_paths:
-      context = AstrometryPipeline().process(path, attempt_plate_solving=False)
+      context = AstrometryPipeline().detect_stars(path)
       context.stellar_objects = [select_standard_star(context.stellar_objects, context.image.data.shape)]
       result = SpectroscopyPipeline().process(context, limit=1)[0].spectroscopy
       wl = np.asarray(result.wavelengths_angstrom)

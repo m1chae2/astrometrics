@@ -56,14 +56,21 @@ export function toCompletionOptions(candidates: string[]): Completion[] {
     const name = (isCallable ? candidate.slice(0, -1) : candidate).split('.').pop() ?? '';
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    options.push({ label: name, type: isCallable ? 'function' : 'variable' });
+    // Names from the live console rank above Python's own words, so `ast` offers `astrometrics` first.
+    options.push({ label: name, type: isCallable ? 'function' : 'variable', boost: CONSOLE_NAME_BOOST });
   }
   return options;
 }
 
+/** How strongly the console's names are ranked above Python's own words (CodeMirror allows -99 to 99). */
+const CONSOLE_NAME_BOOST = 50;
+
+/** The fewest letters of a plain name (no dot) before the console is asked while you type. */
+const MINIMUM_NAME_LETTERS = 2;
+
 /**
- * The CodeMirror completion source. It runs after a typed name or dot, or on Ctrl+Space. A
- * failed request gives no options and logs nothing.
+ * The CodeMirror completion source. It runs after a dot, after a plain name of at least two
+ * letters, or on Ctrl+Space. A failed request gives no options and logs nothing.
  *
  * @param context The editor state and cursor.
  * @returns The options, or null for none.
@@ -72,7 +79,8 @@ export async function completeFromConsole(context: CompletionContext): Promise<C
   const line = context.state.doc.lineAt(context.pos);
   const request = findCompletionRequest(line.text.slice(0, context.pos - line.from), context.pos);
   if (!request) return null;
-  if (!request.expression.includes('.') && !context.explicit) return null;
+  const isPlainName = !request.expression.includes('.');
+  if (isPlainName && !context.explicit && request.expression.length < MINIMUM_NAME_LETTERS) return null;
   try {
     const candidates = await callBackend('terminal:completions', { text: request.expression });
     const options = toCompletionOptions(candidates ?? []);

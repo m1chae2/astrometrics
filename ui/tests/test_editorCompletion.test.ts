@@ -23,9 +23,14 @@ describe('findCompletionRequest', () => {
 describe('toCompletionOptions', () => {
   it('keeps the last segment, marks callables and drops repeats', () => {
     const options = toCompletionOptions(['astrometrics.targets', 'astrometrics.get_star(', 'astrometrics.targets']);
-    expect(options).toEqual([
+    expect(options.map(({ label, type }) => ({ label, type }))).toEqual([
       { label: 'targets', type: 'variable' },
       { label: 'get_star', type: 'function' },
     ]);
+  });
+
+  it('ranks the console names above Python\'s own words', () => {
+    const [option] = toCompletionOptions(['astrometrics']);
+    expect(option.boost).toBeGreaterThan(0);
   });
 });

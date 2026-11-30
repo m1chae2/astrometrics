@@ -1,0 +1,798 @@
+"""Tests of the point-source test that drops galaxy cores and knots.
+
+Every test builds its own image with a fixed seed: Moffat stars (the shape of
+a real star), small exponential disks convolved with the same shape (stand-ins
+for galaxy cores and knots), and Gaussian noise of 1. The checks follow the
+acceptance criteria of the test: disks are dropped and stars are kept above a
+signal-to-noise ratio of about 10, both stay near a probability of 0.5 at very
+low signal-to-noise, a saturated star is exempt, a saturated extended core is
+tested, the fallback ladder (3 by 3 grid, one shape, no test) works, a
+failure keeps every detection with a warning, and the saved detection list
+(file version 5) keeps the dropped detections. A crowded field is checked on
+its own: the local background keeps a star that sits in a broad glow, and a
+neighbor that is not in the list is fitted along with the star but not
+returned.
+"""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import numpy as np
+import pytest
+from astropy.io import fits
+from scipy.ndimage import shift as subpixel_shift
+from scipy.signal import fftconvolve
+
+from astrometricslib import Astrometrics
+from astrometricslib.exceptions import MovedError
+from astrometricslib.models.quality.image_measurements import FoundStars
+from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
+from astrometricslib.pipelines.astrometry.processing import detections as detections_module
+from astrometricslib.pipelines.astrometry.processing import point_source_test as point_source_module
+from astrometricslib.pipelines.astrometry.processing.detections import (
+    DETECTIONS_FILE_VERSION,
+    measure_detections_in_file,
+    read_dropped_detections,
+    save_run_detections,
+)
+from astrometricslib.pipelines.astrometry.processing.point_source_test import (
+    STATUS_SATURATED,
+    STATUS_TESTED,
+    STATUS_UNTESTED,
+    clear_point_source_cache,
+    measure_star_width,
+    score_point_sources,
+)
+from astrometricslib.pipelines.astrometry.processing.star_detection import find_unique_stars
+
+FWHM = 3.0
+SIZE = 450
+SPACING = 22
+SATURATION_LEVEL = 3000.0
+SKY = 100.0
+
+
+def _moffat(shape: tuple[int, int], x: float, y: float) -> np.ndarray:
+    """Make a Moffat star (beta 3, FWHM 3 pixels) that sums to 1.
+
+    Returns
+    -------
+    star : `numpy.ndarray`
+        The star on an image of the given shape.
+    """
+    alpha = FWHM / (2.0 * np.sqrt(2.0 ** (1.0 / 3.0) - 1.0))
+    rows, columns = np.mgrid[0 : shape[0], 0 : shape[1]]
+    profile = (1.0 + ((columns - x) ** 2 + (rows - y) ** 2) / alpha**2) ** -3.0
+    return profile / profile.sum()
+
+
+def _disk(
+    shape: tuple[int, int], x: float, y: float, half_light: float, axis: float, angle: float
+) -> np.ndarray:
+    """Make an exponential disk convolved with the star shape; it sums to 1.
+
+    Returns
+    -------
+    disk : `numpy.ndarray`
+        The disk on an image of the given shape.
+    """
+    half = 50
+    rows, columns = np.mgrid[-half : half + 1, -half : half + 1]
+    along = columns * np.cos(angle) + rows * np.sin(angle)
+    across = (-columns * np.sin(angle) + rows * np.cos(angle)) / axis
+    kernel = np.exp(-np.hypot(along, across) / (half_light / 1.678))
+    kernel /= kernel.sum()
+    stamp = fftconvolve(_moffat((2 * half + 1, 2 * half + 1), half, half), kernel, mode="same")
+    stamp = subpixel_shift(stamp / stamp.sum(), (y - round(y), x - round(x)), order=3)
+    image = np.zeros(shape)
+    top, left = round(y) - half, round(x) - half
+    rows_in = slice(max(top, 0), min(top + 2 * half + 1, shape[0]))
+    columns_in = slice(max(left, 0), min(left + 2 * half + 1, shape[1]))
+    image[rows_in, columns_in] = stamp[
+        rows_in.start - top : rows_in.stop - top, columns_in.start - left : columns_in.stop - left
+    ]
+    return image
+
+
+def _aperture_noise() -> float:
+    """Give the noise of an aperture sum for pixel noise 1, in flux units.
+
+    Returns
+    -------
+    noise : `float`
+        The noise of the signal-to-noise aperture (radius 2.5 widths, ring 3.5
+        to 5.5 widths): the flux that makes a signal-to-noise ratio of 1.
+    """
+    pixels = np.pi * (2.5 * FWHM) ** 2
+    ring = np.pi * ((5.5 * FWHM) ** 2 - (3.5 * FWHM) ** 2)
+    return float(np.sqrt(pixels * (1.0 + pixels / ring)))
+
+
+def _scene(
+    seed: int = 5,
+    clean_per_cell: int = 18,
+    empty_cell: tuple[int, int] | None = None,
+    saturated: bool = False,
+) -> tuple[np.ndarray, list[dict]]:
+    """Build an image of clean stars, test stars, disks and faint objects.
+
+    Parameters
+    ----------
+    seed : `int`, optional
+        The random seed.
+    clean_per_cell : `int`, optional
+        How many bright isolated stars to put in each cell of the 3 by 3 grid.
+    empty_cell : `tuple` [`int`, `int`], optional
+        A cell (column, row) left without bright stars and test objects.
+    saturated : `bool`, optional
+        Add a saturated star and a saturated extended core, clipped at
+        `SATURATION_LEVEL`.
+
+    Returns
+    -------
+    image : `numpy.ndarray`
+        The sky-subtracted image (sky 0, pixel noise 1).
+    truth : `list` [`dict`]
+        Each object: ``x``, ``y`` (0-based), ``kind`` (``"clean"``, ``"star"``,
+        ``"disk"``, ``"faint_star"``, ``"faint_disk"``, ``"saturated_star"``,
+        ``"saturated_core"``) and ``snr``.
+    """
+    generator = np.random.default_rng(seed)
+    image = generator.normal(0.0, 1.0, (SIZE, SIZE))
+    cells = [(i, j) for i in range(2, SIZE // SPACING - 1) for j in range(2, SIZE // SPACING - 1)]
+    generator.shuffle(cells)
+    third = SIZE / 3.0
+    truth: list[dict] = []
+    per_cell = np.zeros((3, 3), dtype=int)
+    free: list[tuple[float, float]] = []
+    for i, j in cells:
+        x = i * SPACING + generator.uniform(-3, 3)
+        y = j * SPACING + generator.uniform(-3, 3)
+        cell = (int(x // third), int(y // third))
+        if cell == empty_cell:
+            continue
+        if per_cell[cell[1], cell[0]] < clean_per_cell:
+            per_cell[cell[1], cell[0]] += 1
+            snr = 10 ** generator.uniform(np.log10(45), np.log10(250))
+            image += snr * _aperture_noise() * _moffat(image.shape, x, y)
+            truth.append({"x": x, "y": y, "kind": "clean", "snr": snr})
+        else:
+            free.append((x, y))
+    kinds = ["star", "disk"] * 15 + ["faint_star", "faint_disk"] * 6
+    for kind, (x, y) in zip(kinds, free, strict=False):
+        faint = kind.startswith("faint")
+        snr = generator.uniform(3.5, 6.0) if faint else 10 ** generator.uniform(np.log10(15), np.log10(150))
+        flux = snr * _aperture_noise()
+        if kind.endswith("star"):
+            image += flux * _moffat(image.shape, x, y)
+        else:
+            half_light = generator.uniform(0.35, 1.0) * FWHM
+            image += flux * _disk(
+                image.shape, x, y, half_light, generator.uniform(0.4, 1.0), generator.uniform(0, np.pi)
+            )
+        truth.append({"x": x, "y": y, "kind": kind, "snr": snr})
+    if saturated:
+        star_x, star_y = free[-1]
+        image += 2.0e5 * _moffat(image.shape, star_x, star_y)
+        truth.append({"x": star_x, "y": star_y, "kind": "saturated_star", "snr": np.inf})
+        core_x, core_y = free[-2]
+        image += 3.0e8 * _disk(image.shape, core_x, core_y, 1.0 * FWHM, 1.0, 0.0)
+        truth.append({"x": core_x, "y": core_y, "kind": "saturated_core", "snr": np.inf})
+        image = np.minimum(image, SATURATION_LEVEL)
+    return image, truth
+
+
+def _sources(truth: list[dict]) -> list[dict]:
+    """Make the detection list of a scene: one source at each true position.
+
+    Returns
+    -------
+    sources : `list` [`dict`]
+        Dictionaries with ``x_centroid``, ``y_centroid`` and ``flux``.
+    """
+    return [{"x_centroid": item["x"], "y_centroid": item["y"], "flux": 1.0} for item in truth]
+
+
+def _light_settings(patch: pytest.MonkeyPatch, **overrides: float) -> None:
+    """Shrink the test's own sizes so that a test image builds in seconds.
+
+    Parameters
+    ----------
+    patch : `pytest.MonkeyPatch`
+        The patch that undoes the change.
+    **overrides : `float`
+        Parameter attribute names (lower case, without ``POINT_SOURCE_``) and
+        their new values.
+    """
+    values = {"synthetic_disk_count": 400, "maximum_stars_per_cell": 14, "minimum_stars_per_cell": 10}
+    values.update(overrides)
+    for name, value in values.items():
+        attribute = f"POINT_SOURCE_{name.upper()}"
+        parameter = getattr(point_source_module, attribute)
+        patch.setattr(point_source_module, attribute, parameter.model_copy(update={"default": value}))
+
+
+@pytest.fixture(scope="module")
+def light_patch() -> Iterator[pytest.MonkeyPatch]:
+    """Give a monkeypatch that lasts for the whole module.
+
+    Yields
+    ------
+    patch : `pytest.MonkeyPatch`
+        The patch, undone when the module's tests are done.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        _light_settings(patch)
+        yield patch
+
+
+@pytest.fixture(scope="module")
+def scored(light_patch: pytest.MonkeyPatch) -> dict:
+    """Score the main scene once, with a known saturation level.
+
+    Returns
+    -------
+    result : `dict`
+        ``truth`` (the objects), ``scores`` (the `PointSourceScores`) and
+        ``image``.
+    """
+    clear_point_source_cache()
+    image, truth = _scene(saturated=True)
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM, saturation_level=SATURATION_LEVEL)
+    return {"truth": truth, "scores": scores, "image": image}
+
+
+def _probabilities(scored: dict, kind: str, minimum_snr: float = 0.0) -> np.ndarray:
+    """Pick the probabilities of one kind of object above a signal-to-noise.
+
+    Parameters
+    ----------
+    scored : `dict`
+        The `scored` fixture.
+    kind : `str`
+        The object kind.
+    minimum_snr : `float`, optional
+        The smallest true signal-to-noise ratio.
+
+    Returns
+    -------
+    probabilities : `numpy.ndarray`
+        The probabilities.
+    """
+    picks = [
+        i for i, item in enumerate(scored["truth"]) if item["kind"] == kind and item["snr"] >= minimum_snr
+    ]
+    return scored["scores"].probability[picks]
+
+
+def test_a_grid_of_star_shapes_is_built_when_every_cell_has_clean_stars(scored: dict) -> None:
+    """The first rung of the ladder is the 3 by 3 grid, with no warning."""
+    assert scored["scores"].method == "grid"
+    assert scored["scores"].warning is None
+
+
+def test_disks_are_dropped_and_stars_are_kept_above_a_signal_to_noise_of_ten(scored: dict) -> None:
+    """Disks fall below the drop probability; stars stay above it."""
+    threshold = float(point_source_module.POINT_SOURCE_DROP_PROBABILITY.default)
+    disks = _probabilities(scored, "disk", 20.0)
+    stars = _probabilities(scored, "star", 12.0)
+    clean = _probabilities(scored, "clean")
+    # Of the 12 disks, a barely extended one (half-light radius near 0.35 star
+    # widths) can be fitted as a star plus a residual source, so a few stay.
+    assert np.mean(disks < threshold) >= 0.8
+    assert np.mean(stars >= threshold) >= 0.95
+    assert np.mean(clean >= threshold) >= 0.98
+    assert np.median(stars) > 0.8
+    assert np.median(disks) < 0.01
+
+
+def test_probabilities_stay_near_one_half_at_very_low_signal_to_noise(scored: dict) -> None:
+    """With no signal-to-noise floor, faint objects stay near the prior."""
+    threshold = float(point_source_module.POINT_SOURCE_DROP_PROBABILITY.default)
+    faint = np.concatenate([_probabilities(scored, "faint_star"), _probabilities(scored, "faint_disk")])
+    assert np.all(faint >= threshold)
+    assert 0.25 < float(np.median(faint)) < 0.85
+
+
+def test_each_score_has_the_fit_numbers_and_a_status(scored: dict) -> None:
+    """A tested detection has finite qfit, cfit and signal-to-noise."""
+    scores = scored["scores"]
+    index = next(i for i, item in enumerate(scored["truth"]) if item["kind"] == "clean")
+    assert scores.status[index] == STATUS_TESTED
+    assert np.isfinite(scores.qfit[index]) and np.isfinite(scores.cfit[index])
+    assert scores.snr[index] == pytest.approx(scored["truth"][index]["snr"], rel=0.25)
+
+
+def test_a_saturated_star_is_exempt_and_kept(scored: dict) -> None:
+    """A clipped star with a small flat top is exempt, at probability 0.5."""
+    index = next(i for i, item in enumerate(scored["truth"]) if item["kind"] == "saturated_star")
+    assert scored["scores"].status[index] == STATUS_SATURATED
+    assert scored["scores"].probability[index] == pytest.approx(0.5)
+
+
+def test_a_saturated_extended_core_is_tested_and_dropped(scored: dict) -> None:
+    """A clipped core with a flat top wider than any star's is not exempt."""
+    index = next(i for i, item in enumerate(scored["truth"]) if item["kind"] == "saturated_core")
+    assert scored["scores"].status[index] == STATUS_TESTED
+    assert scored["scores"].probability[index] < float(
+        point_source_module.POINT_SOURCE_DROP_PROBABILITY.default
+    )
+
+
+def test_an_unknown_saturation_level_exempts_nothing(scored: dict) -> None:
+    """With no saturation level, the clipped star is tested, not exempted."""
+    image, truth = scored["image"], scored["truth"]
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM, saturation_level=None)
+    index = next(i for i, item in enumerate(truth) if item["kind"] == "saturated_star")
+    assert scores.status[index] == STATUS_TESTED
+    assert STATUS_SATURATED not in scores.status
+
+
+def test_a_cell_with_too_few_clean_stars_falls_back_to_one_star_shape(
+    light_patch: pytest.MonkeyPatch,
+) -> None:
+    """With one cell short of stars, one shape serves the image."""
+    clear_point_source_cache()
+    image, truth = _scene(seed=7, empty_cell=(0, 0))
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM)
+    assert scores.method == "single"
+    assert scores.warning is not None and "same over the whole image" in scores.warning
+    clean = [i for i, item in enumerate(truth) if item["kind"] == "clean"]
+    assert np.mean(scores.probability[clean] >= 0.05) >= 0.97
+
+
+def test_too_few_clean_stars_means_no_test_and_every_detection_kept(light_patch: pytest.MonkeyPatch) -> None:
+    """With too few clean stars for any shape, nothing is tested."""
+    clear_point_source_cache()
+    image, truth = _scene(seed=9, clean_per_cell=1)
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM)
+    assert scores.method == "none"
+    assert scores.warning is not None and "not tested" in scores.warning
+    assert np.allclose(scores.probability, 0.5)
+    assert set(scores.status) == {STATUS_UNTESTED}
+
+
+@pytest.fixture(scope="module")
+def crowd() -> dict:
+    """Build a field of clean stars, one star to test and a star shape.
+
+    Returns
+    -------
+    result : `dict`
+        ``image`` (noise 1 and 63 clean stars), ``epsf`` (the star shape built
+        from the clean stars) and ``glow`` (a broad pedestal of the light of
+        unresolved stars, to add).
+    """
+    generator = np.random.default_rng(3)
+    size = 300
+    image = generator.normal(0.0, 1.0, (size, size))
+    rows, columns = np.mgrid[0:size, 0:size]
+    glow = 4.0 * np.exp(-((columns - 150) ** 2 + (rows - 150) ** 2) / (2 * 60.0**2))
+    clean = [(40 + 30 * i, 40 + 30 * j) for i in range(8) for j in range(8) if (i, j) != (3, 3)]
+    for x, y in clean:
+        image += (
+            120
+            * _aperture_noise()
+            * _moffat(image.shape, x + generator.uniform(-0.4, 0.4), y + generator.uniform(-0.4, 0.4))
+        )
+    epsf = point_source_module._build_epsf(image, np.array(clean, dtype=float), FWHM)
+    return {"image": image, "epsf": epsf, "glow": glow}
+
+
+def _crowd_qfit_times_snr(crowd: dict, glow: bool, neighbor_flux_snr: float | None) -> tuple[float, int]:
+    """Fit the star at (150, 150) of the crowd and give qfit times its S/N.
+
+    Parameters
+    ----------
+    crowd : `dict`
+        The `crowd` fixture.
+    glow : `bool`
+        Add the broad pedestal.
+    neighbor_flux_snr : `float` or `None`
+        Signal-to-noise of an unlisted neighbor 4.5 px to the right, or `None`.
+
+    Returns
+    -------
+    qfit_times_snr : `float`
+        The fit residual times the signal-to-noise ratio; about 5 for a clean
+        star, much more when light is left out of the fit.
+    count : `int`
+        How many rows the fit returned.
+    """
+    image = crowd["image"] + (crowd["glow"] if glow else 0.0)
+    image = image + 100 * _aperture_noise() * _moffat(image.shape, 150.0, 150.0)
+    if neighbor_flux_snr is not None:
+        image = image + neighbor_flux_snr * _aperture_noise() * _moffat(image.shape, 154.5, 150.0)
+    positions = np.array([[150.0, 150.0]])
+    snr, _, _ = point_source_module._ring_statistics(image, positions, FWHM, 1.0)
+    qfit, _ = point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(1)
+    )
+    return float(qfit[0] * snr[0]), len(qfit)
+
+
+def test_the_local_background_keeps_a_star_in_a_crowd_s_glow(crowd: dict) -> None:
+    """A broad pedestal under a star leaves its qfit at the noise level."""
+    clear, _ = _crowd_qfit_times_snr(crowd, glow=False, neighbor_flux_snr=None)
+    in_glow, _ = _crowd_qfit_times_snr(crowd, glow=True, neighbor_flux_snr=None)
+
+    # Without a local background the same star reads about 19 here (the
+    # pedestal is residual light), which is more than the noise allows.
+    assert clear < 8.0
+    assert in_glow < 8.0
+
+
+def test_a_neighbor_that_is_not_listed_is_fitted_but_not_returned(crowd: dict) -> None:
+    """The residual pass takes an unlisted neighbor out of the star's qfit."""
+    value, count = _crowd_qfit_times_snr(crowd, glow=True, neighbor_flux_snr=60.0)
+
+    # Without the residual pass the same star reads about 63 here.
+    assert value < 12.0
+    assert count == 1
+
+
+def test_a_failure_keeps_every_detection_with_a_warning(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed star-shape build raises nothing; all stay, with a warning."""
+
+    def fail(*args: object, **kwargs: object) -> None:
+        """Fail the way a bad fit does.
+
+        Raises
+        ------
+        ValueError
+            Always.
+        """
+        raise ValueError("the fit did not converge")
+
+    clear_point_source_cache()
+    monkeypatch.setattr(point_source_module, "_build_epsf", fail)
+    image, truth = _scene(seed=11)
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM)
+    assert np.allclose(scores.probability, 0.5)
+    assert scores.warning is not None and "failed" in scores.warning
+    assert set(scores.status) == {STATUS_UNTESTED}
+
+
+def test_an_empty_list_and_a_bad_width_do_not_raise() -> None:
+    """An empty list and an unusable star width give no error."""
+    image = np.zeros((50, 50))
+    assert len(score_point_sources(image, [], 1.0, FWHM).probability) == 0
+    scores = score_point_sources(image, [{"x_centroid": 10.0, "y_centroid": 10.0}], 1.0, float("nan"))
+    assert scores.probability[0] == pytest.approx(0.5)
+    assert scores.warning is not None
+
+
+def _write_stack(path: Path, image: np.ndarray) -> np.ndarray:
+    """Write the scene as a stack with a sky level, as a float32 FITS file.
+
+    Returns
+    -------
+    raw : `numpy.ndarray`
+        The pixels that were written, as 64-bit floats.
+    """
+    raw = (image + SKY).astype(np.float32)
+    header = fits.Header()
+    header["STACKCNT"] = 4
+    fits.PrimaryHDU(raw, header=header).writeto(path)
+    return raw.astype(float)
+
+
+@pytest.fixture(scope="module")
+def stack(tmp_path_factory: pytest.TempPathFactory, light_patch: pytest.MonkeyPatch) -> dict:
+    """Write one stack of disks and stars, and search it with the finder.
+
+    Returns
+    -------
+    result : `dict`
+        ``path``, ``raw`` (the pixels), ``truth``, and the finder's output:
+        ``kept`` and ``report`` (the detector's `PointSourceReport`).
+    """
+    folder = tmp_path_factory.mktemp("stack")
+    clear_point_source_cache()
+    image, truth = _scene(seed=13)
+    path = folder / "Scene_Stacked.fits"
+    raw = _write_stack(path, image)
+    detector = SourceDetector(keep_close_pairs=True)
+    _, kept = find_unique_stars(detector, raw, with_radius=False)
+    return {
+        "path": path,
+        "raw": raw,
+        "truth": truth,
+        "kept": kept,
+        "report": detector.last_point_source_report,
+    }
+
+
+def _near(sources: list[dict], x: float, y: float, tolerance: float = 2.0) -> dict | None:
+    """Find the detection nearest a true position.
+
+    Returns
+    -------
+    source : `dict` or `None`
+        The detection within the tolerance, or `None`.
+    """
+    best = min(
+        sources,
+        key=lambda source: (source["x_centroid"] - x) ** 2 + (source["y_centroid"] - y) ** 2,
+        default=None,
+    )
+    if best is None:
+        return None
+    distance = np.hypot(best["x_centroid"] - x, best["y_centroid"] - y)
+    return best if distance <= tolerance else None
+
+
+def test_the_finder_drops_disks_and_keeps_stars_with_their_scores(stack: dict) -> None:
+    """Bright disks are dropped; stars stay and carry `point_source`."""
+    report = stack["report"]
+    assert report.method == "grid"
+    assert report.dropped
+    assert any("dropped as extended" in warning for warning in report.warnings)
+    for source in stack["kept"]:
+        assert set(source["point_source"]) == {"probability", "qfit", "cfit", "snr", "status"}
+        assert all(
+            value is None or isinstance(value, (float, str)) for value in source["point_source"].values()
+        )
+    bright_disks = [item for item in stack["truth"] if item["kind"] == "disk" and item["snr"] >= 40]
+    dropped_disks = [item for item in bright_disks if _near(report.dropped, item["x"], item["y"]) is not None]
+    assert len(dropped_disks) >= 0.8 * len(bright_disks)
+    bright_stars = [
+        item for item in stack["truth"] if item["kind"] in ("star", "clean") and item["snr"] >= 40
+    ]
+    kept_stars = [item for item in bright_stars if _near(stack["kept"], item["x"], item["y"]) is not None]
+    assert len(kept_stars) >= 0.95 * len(bright_stars)
+    assert all(source["point_source"]["status"] == "dropped" for source in report.dropped)
+    assert all("extended" in source["drop_reason"] for source in report.dropped)
+
+
+def test_the_raw_finder_keeps_everything_and_adds_no_scores(stack: dict) -> None:
+    """With `test_point_sources=False` nothing is dropped or scored."""
+    detector = SourceDetector(keep_close_pairs=True)
+    _, raw_list = find_unique_stars(detector, stack["raw"], with_radius=False, test_point_sources=False)
+    assert detector.last_point_source_report is None
+    assert all("point_source" not in source for source in raw_list)
+    assert len(raw_list) == len(stack["kept"]) + len(stack["report"].dropped)
+
+
+@pytest.fixture
+def private_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the app's scratch folder at an empty folder.
+
+    Returns
+    -------
+    folder : `pathlib.Path`
+        The scratch folder.
+    """
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    monkeypatch.setattr(detections_module, "scratch_directory", lambda: str(folder))
+    return folder
+
+
+def test_the_saved_list_is_version_5_and_keeps_the_dropped_detections(
+    stack: dict, private_cache: Path
+) -> None:
+    """The saved list holds the kept stars, the dropped ones and the scores."""
+    assert DETECTIONS_FILE_VERSION == 5
+    assert save_run_detections(str(stack["path"]))
+    sidecar = stack["path"].with_name("Scene_Stacked_detections.json")
+    record = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert record["version"] == 5
+    assert "point_source_test" in record["finder_settings"]
+    assert record["dropped"]
+    first = record["dropped"][0]
+    assert set(first) == {"x", "y", "flux", "point_source", "reason"}
+    assert first["point_source"]["status"] == "dropped"
+    assert first["point_source"]["probability"] < 0.05
+    loaded = measure_detections_in_file(str(stack["path"]))
+    assert isinstance(loaded, FoundStars)
+    assert loaded.star_count == len(record["measurement"]["stars"])
+    assert all(star.point_source is not None for star in loaded.stars)
+    assert read_dropped_detections(str(stack["path"])) == record["dropped"]
+    # Dropped detections are not in the star list.
+    kept_positions = {(round(star.x, 1), round(star.y, 1)) for star in loaded.stars}
+    assert not any((round(item["x"], 1), round(item["y"], 1)) in kept_positions for item in record["dropped"])
+
+
+def test_a_changed_point_source_setting_makes_the_saved_list_stale(
+    stack: dict, private_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The point-source settings are part of the saved list's stamp."""
+    save_run_detections(str(stack["path"]))
+    assert detections_module._load_saved(
+        str(stack["path"]), str(stack["path"].with_name("Scene_Stacked_detections.json"))
+    )
+    parameter = point_source_module.POINT_SOURCE_DROP_PROBABILITY
+    monkeypatch.setattr(
+        point_source_module, "POINT_SOURCE_DROP_PROBABILITY", parameter.model_copy(update={"default": 0.2})
+    )
+    assert (
+        detections_module._load_saved(
+            str(stack["path"]), str(stack["path"].with_name("Scene_Stacked_detections.json"))
+        )
+        is None
+    )
+
+
+def test_measure_stars_gives_the_scores_the_star_width_and_the_circle(
+    stack: dict, private_cache: Path
+) -> None:
+    """`measure_stars` of a path gives the saved search with scores."""
+    found = Astrometrics().quality.blocks.measure_stars(str(stack["path"]))
+    assert found is not None and found.finder == "astrometry"
+    assert found.star_width_px == pytest.approx(FWHM, rel=0.25)
+    assert found.aperture_radius_px is not None and found.aperture_radius_px > 0
+    assert found.star_count == len(found.stars) > 0
+    scores = found.stars[0].point_source
+    assert scores is not None and scores.probability is not None and scores.probability >= 0.05
+    assert scores.status in {STATUS_TESTED, STATUS_SATURATED, STATUS_UNTESTED}
+
+
+def test_an_array_search_also_carries_the_scores(stack: dict) -> None:
+    """A pixel array is searched at once and its stars carry scores."""
+    found = Astrometrics().quality.blocks.measure_stars(stack["raw"])
+    assert found is not None
+    assert found.star_width_px is None and found.aperture_radius_px is None
+    assert all(star.point_source is not None for star in found.stars)
+
+
+def test_measure_detections_has_moved_to_measure_stars() -> None:
+    """The old call fails with a message that says where it went."""
+    with pytest.raises(MovedError, match="moved to"):
+        Astrometrics().quality.detections.measure_detections("x.fits")
+
+
+def test_a_star_width_is_not_measured_on_an_image_that_is_not_a_2d_array() -> None:
+    """An image the width cannot be read from gives `None`, not an error."""
+    sources = [{"x_centroid": 10.0 * index, "y_centroid": 10.0 * index} for index in range(1, 9)]
+
+    assert measure_star_width(None, sources, FWHM) is None  # type: ignore[arg-type]
+    assert measure_star_width(np.zeros(100), sources, FWHM) is None
+
+
+class _InProcessExecutor:
+    """Stand in for the process pool: run each task here, count the calls."""
+
+    started = 0
+    mapped = 0
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Count one pool started."""
+        type(self).started += 1
+
+    def map(self, function: object, tasks: list) -> Iterator:
+        """Run each task here, as the pool would, and count the call.
+
+        Returns
+        -------
+        results : `Iterator`
+            The results in task order.
+        """
+        type(self).mapped += 1
+        return map(function, tasks)
+
+    def shutdown(self, **kwargs: object) -> None:
+        """Do nothing: there is nothing to stop."""
+
+
+def _score_scene(workers: int, monkeypatch: pytest.MonkeyPatch, executor: type | None = None) -> tuple:
+    """Score the same scene with a worker count, cutting every fit into blocks.
+
+    Parameters
+    ----------
+    workers : `int`
+        The worker count the test is told to use.
+    monkeypatch : `pytest.MonkeyPatch`
+        The patch that undoes the changes.
+    executor : `type`, optional
+        A stand-in for `ProcessPoolExecutor`.
+
+    Returns
+    -------
+    scores : `PointSourceScores`
+        The scores.
+    """
+    clear_point_source_cache()
+    monkeypatch.setattr(point_source_module, "_worker_count", lambda: workers)
+    monkeypatch.setattr(point_source_module, "_SOURCES_PER_BLOCK", 40)
+    if executor is not None:
+        monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", executor)
+    image, truth = _scene(seed=13)
+    return score_point_sources(image, _sources(truth), 1.0, FWHM)
+
+
+def test_one_worker_starts_no_pool(light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With one worker nothing is sent to another process."""
+    _InProcessExecutor.started = 0
+    scores = _score_scene(1, monkeypatch, _InProcessExecutor)
+    assert _InProcessExecutor.started == 0
+    assert scores.method == "grid"
+
+
+def test_the_numbers_do_not_depend_on_the_worker_count(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Blocks cut for several workers give the very numbers of one worker."""
+    serial = _score_scene(1, monkeypatch)
+    _InProcessExecutor.started = _InProcessExecutor.mapped = 0
+    parallel = _score_scene(3, monkeypatch, _InProcessExecutor)
+    assert _InProcessExecutor.started == 1 and _InProcessExecutor.mapped >= 3
+    assert parallel.method == serial.method == "grid"
+    assert np.array_equal(parallel.probability, serial.probability)
+    assert np.array_equal(parallel.qfit, serial.qfit, equal_nan=True)
+    assert parallel.status == serial.status
+
+
+def test_real_worker_processes_give_the_numbers_of_one_worker(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two spawned processes give the very numbers of one worker."""
+    serial = _score_scene(1, monkeypatch)
+    parallel = _score_scene(2, monkeypatch)
+    assert np.array_equal(parallel.probability, serial.probability)
+    assert np.array_equal(parallel.cfit, serial.cfit, equal_nan=True)
+
+
+def test_a_failure_in_a_worker_keeps_every_detection_with_a_warning(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error raised by a worker's task leaves every detection untested."""
+
+    class FailingExecutor(_InProcessExecutor):
+        """A pool whose tasks fail."""
+
+        def map(self, function: object, tasks: list) -> Iterator:
+            """Fail the way a worker's bad fit does.
+
+            Raises
+            ------
+            ValueError
+                Always.
+            """
+            raise ValueError("the worker's fit did not converge")
+
+    scores = _score_scene(2, monkeypatch, FailingExecutor)
+    assert np.allclose(scores.probability, 0.5)
+    assert scores.warning is not None and "failed" in scores.warning
+    assert set(scores.status) == {STATUS_UNTESTED}
+
+
+def test_a_pool_that_cannot_run_falls_back_to_this_process(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the workers die at start, the numbers are made here, the same."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    class BrokenExecutor(_InProcessExecutor):
+        """A pool whose workers cannot start."""
+
+        def map(self, function: object, tasks: list) -> Iterator:
+            """Fail the way a pool of dead workers does.
+
+            Raises
+            ------
+            BrokenProcessPool
+                Always.
+            """
+            raise BrokenProcessPool("a worker stopped")
+
+    serial = _score_scene(1, monkeypatch)
+    fallback = _score_scene(3, monkeypatch, BrokenExecutor)
+    assert np.array_equal(fallback.probability, serial.probability)
+    assert STATUS_TESTED in fallback.status
+
+
+def test_the_worker_setting_is_capped_and_never_nests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One in tests; a number or "auto" is capped; none inside a worker."""
+    from astrometricslib.foundation.config import AppConfiguration
+
+    assert point_source_module._worker_count() == 1
+    monkeypatch.setattr(point_source_module.os, "cpu_count", lambda: 8)
+    for setting, expected in (("auto", 4), ("3", 3), ("16", 7), ("0", 1), ("bad", 4)):
+        monkeypatch.setattr(AppConfiguration, "get_point_source_workers", lambda self, value=setting: value)
+        assert point_source_module._worker_count() == expected
+    monkeypatch.setattr(point_source_module.multiprocessing, "parent_process", lambda: object())
+    assert point_source_module._worker_count() == 1

@@ -13,6 +13,7 @@ import pytest
 
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
+    DIFFERS_FROM_CATALOG_LETTER_STEPS,
     DIFFERS_FROM_CATALOG_SUBTYPES,
     SpectroscopyResult,
     StellarObject,
@@ -111,14 +112,17 @@ def test_types_differ_on_ladder_needs_both_types_on_the_ladder() -> None:
     assert types_differ_on_ladder("A3V", "A0V") is False
     assert types_differ_on_ladder("Unknown", "A0V") is None
     assert types_differ_on_ladder("A3V", "") is None
+    assert types_differ_on_ladder("A", "A9V") is False
 
 
-def test_the_catalog_limit_is_the_measured_twenty_steps() -> None:
-    """F8 matched as K0 (12 steps) agrees; 21 steps apart differs."""
-    assert DIFFERS_FROM_CATALOG_SUBTYPES.default == pytest.approx(20.0)
-    assert types_differ_on_ladder("K0V", "F8V") is False
-    assert types_differ_on_ladder("F0V", "B0V") is False  # exactly 20 steps
-    assert types_differ_on_ladder("F1V", "B0V") is True
+def test_the_catalog_gate_needs_the_same_class_letter() -> None:
+    """Any class letter difference differs; the subtype does not matter."""
+    assert DIFFERS_FROM_CATALOG_LETTER_STEPS.default == pytest.approx(0.0)
+    assert DIFFERS_FROM_CATALOG_SUBTYPES.default == pytest.approx(20.0)  # the line-index limit
+    assert types_differ_on_ladder("K0V", "F8V") is True
+    assert types_differ_on_ladder("A3V", "B9V") is True  # one letter apart
+    assert types_differ_on_ladder("G", "G9V") is False
+    assert types_differ_on_ladder("Be", "B9V") is False  # the subtype and the "e" are not compared
 
 
 def test_the_star_is_sent_without_match_verdicts() -> None:

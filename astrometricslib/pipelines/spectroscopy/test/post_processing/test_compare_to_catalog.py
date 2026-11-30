@@ -53,17 +53,18 @@ def test_no_luminosity_note_without_a_matched_type() -> None:
 
 @pytest.mark.parametrize(
     ("catalog_type", "classified_type"),
-    [("B7III", "M2V"), ("B9.5V", "K4V"), ("A0V", "K0V"), ("O9", "G2V")],
+    [("B7III", "M2V"), ("B9.5V", "K4V"), ("A0V", "K0V"), ("O9", "G2V"), ("F8", "K0V"), ("B9V", "A0V")],
 )
-def test_a_type_two_classes_from_the_catalog_is_flagged(catalog_type: str, classified_type: str) -> None:
-    """Elnath (B7III to M2V) and beta1 Cyg (B9.5V to K4V) are caught."""
-    assert "subtype steps" in catalog_disagreement_note(catalog_type, classified_type)
+def test_a_type_with_another_class_letter_than_the_catalog_is_flagged(
+    catalog_type: str, classified_type: str
+) -> None:
+    """Any other class letter is caught, even one class away (F8 to K0V)."""
+    assert "different spectral class letter" in catalog_disagreement_note(catalog_type, classified_type)
 
 
 @pytest.mark.parametrize(
     ("catalog_type", "classified_type"),
     [
-        ("F8", "K0V"),
         ("A0V", "A2V"),
         ("K5", "K5V"),
         ("A5V+M3-4V", "A5V"),

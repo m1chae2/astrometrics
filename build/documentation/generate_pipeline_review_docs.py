@@ -249,8 +249,8 @@ GATE_DESCRIPTIONS: dict[str, str] = {
         "neighboring subtypes alone does not fail it; such ties are counted in the detail."
     ),
     "catalog_agreement": (
-        "Fails when a measured spectral type is more than `DIFFERS_FROM_CATALOG_SUBTYPES` "
-        "subtype steps from the type a catalog lists for the star."
+        "Fails when a measured spectral type is more than `DIFFERS_FROM_CATALOG_LETTER_STEPS` "
+        "subtype steps (a different class letter) from the type a catalog lists for the star."
     ),
     "feature_significance": (
         "Fails when a star's feature p-values (the chance that noise alone makes a feature this "
@@ -1601,6 +1601,31 @@ this only removes a star reported twice; merging over a wider distance joined se
 Color frames are averaged in 2×2 blocks before detection: color interpolation leaves clumps of
 noise that would otherwise be found as thousands of false stars.
 
+**Second look.** A very bright, wide source (the zero order of a bright star in a spectral stack)
+can fail the roundness window at the frame's kernel width, because its flat top reads as lopsided.
+The finder looks again at twice the kernel width and adds the sources whose peak reaches 0.3 of the
+frame's brightest pixel (partly measured; see <<AST-25>>).
+
+**Point-source test.** The finder reports galaxy cores and knots as stars, and its sharpness and
+roundness windows cannot tell them apart. After the merge, each detection is fitted with the
+image's own star shape. The shape is built from clean stars (bright, not saturated, far from any
+other detection) with photutils `EPSFBuilder`, one for each cell of a 3 by 3 grid, combined into a
+`GriddedPSFModel`. With too few clean stars in a cell, one shape serves the image; with too few
+for that, nothing is tested and every detection keeps a probability of 0.5. `IterativePSFPhotometry`
+gives each detection `qfit` (the fit residual relative to the flux) and `cfit` (the central-pixel
+residual relative to the flux). Each fit uses a local background (the median of a ring around the
+detection), and sources the residual still shows are fitted along with the detections but are not
+added to the star list, so the crowd's unresolved light and close neighbors do not make a star
+look extended. With the signal-to-noise ratio of an aperture, measured against a
+local background and noise, they give the probability that the detection is a point source
+(Bayes' rule, prior 0.5). What a star measures comes from the noise and the image's own clean
+stars; what a small galaxy measures comes from synthetic exponential disks made from the same star
+shape. A detection below a probability of 0.05 is dropped from the star list and kept, with its
+scores and reason, in the saved detection list. There is no signal-to-noise floor: a faint
+detection keeps a probability near 0.5. A saturated star is not tested. The frame measurement, the
+star-width measurement, stacking alignment, asteroid detection and live centering keep the raw
+finder (partly measured; see <<AST-26>>).
+
 ### 3.2 Pixel-scale hint
 
 The pixel scale is the sky angle one pixel covers. A longer focal length or a smaller pixel
@@ -2329,12 +2354,14 @@ def build_spectroscopy_doc() -> str:
     source_module = "astrometricslib.models.stellar_source"
     extractor_module = "astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor"
     zero_point_module = "astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point"
+    placement_module = "astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement"
     values = {
         "version_line": VERSION_LINE,
         "no_good": require_symbol(source_module, "NO_GOOD_MATCH_RMS"),
         "unreliable": require_symbol(source_module, "UNRELIABLE_MATCH_RMS"),
         "gap": require_symbol(source_module, "AMBIGUOUS_RMS_GAP"),
         "subtypes": require_symbol(source_module, "DIFFERS_FROM_CATALOG_SUBTYPES"),
+        "letter_steps": require_symbol(source_module, "DIFFERS_FROM_CATALOG_LETTER_STEPS"),
         "box": require_symbol(extractor_module, "APERTURE_SIGMA_MULTIPLIER"),
         "sky_gap": require_symbol(extractor_module, "SKY_BAND_GAP_PX"),
         "sky_width": require_symbol(extractor_module, "SKY_BAND_WIDTH_PX"),
@@ -2351,6 +2378,13 @@ def build_spectroscopy_doc() -> str:
         "processing_fraction": require_symbol(
             "astrometricslib.pipelines.spectroscopy.post_processing.record_quality",
             "PROCESSING_QUALITY_MAXIMUM_FAILED_FRACTION",
+        ),
+        "placement_snr": require_symbol(placement_module, "PLACEMENT_MINIMUM_SIGNAL_TO_NOISE"),
+        "placement_trail_snr": require_symbol(placement_module, "PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE"),
+        "placement_shift": require_symbol(placement_module, "PLACEMENT_MAXIMUM_SHIFT_PX"),
+        "placement_radius": require_symbol(placement_module, "PLACEMENT_APERTURE_RADIUS_PX"),
+        "trail_sharpness": require_symbol(
+            "astrometricslib.pipelines.spectroscopy.pipeline", "TRAIL_CONTAMINATION_MAXIMUM_SHARPNESS"
         ),
         "gate_count": gate_count_text(gates),
         "gate_table": gate_table(gates),
@@ -2432,11 +2466,18 @@ def build_spectroscopy_doc() -> str:
             "reference spectra.",
         ],
         [
+            "`DIFFERS_FROM_CATALOG_LETTER_STEPS`",
+            f"`{values['letter_steps']}`",
+            status_cell(STATUS_PARTLY_MEASURED, "SPE-19"),
+            "Subtype steps (ten to a class) beyond which the measured type disagrees with the "
+            "catalog type. It is 0: the class letters must match.",
+        ],
+        [
             "`DIFFERS_FROM_CATALOG_SUBTYPES`",
             f"`{values['subtypes']}`",
             status_cell(STATUS_PARTLY_MEASURED, "SPE-19"),
             "Subtype steps (ten to a class, so 20 is two whole classes, such as B to F) beyond "
-            "which the measured type disagrees with the catalog type. It is set above the "
+            "which the line-index type disagrees with the template-fit type. It is set above the "
             "ordinary spread of good classifications.",
         ],
         [
@@ -2452,6 +2493,38 @@ def build_spectroscopy_doc() -> str:
             status_cell(STATUS_PARTLY_MEASURED, "SPE-01", "SPE-02"),
             "Gap between the box and each sky band, and the band's width, on each side of the "
             "box. The gap keeps the star's own light out of the sky estimate.",
+        ],
+        [
+            "`PLACEMENT_MINIMUM_SIGNAL_TO_NOISE`",
+            f"`{values['placement_snr']:g}`",
+            design_estimate_cell("SPE"),
+            "Faintest zero order kept after placement: its net light over the noise of its circle. "
+            "It equals the 5σ threshold of the star finder that spectral images used before, so "
+            "no fainter zero order is admitted (Section 4.2). Entry SPE-D60.",
+        ],
+        [
+            "`PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE`",
+            f"`{values['placement_trail_snr']:g}`",
+            design_estimate_cell("SPE"),
+            "Faintest quick trail estimate whose star is passed on for extraction: the light of a "
+            "coarse set of reading boxes along the expected trail over their noise, read before the "
+            "full extraction. Set below the weakest usable Alcor spectrum that has a trail of its "
+            "own. A fainter placed or seed star is left out; the central target is kept. "
+            "Entry SPE-D60.",
+        ],
+        [
+            "`PLACEMENT_MAXIMUM_SHIFT_PX`",
+            f"`{values['placement_shift']:g}` px",
+            design_estimate_cell("SPE"),
+            "Farthest the trail-subtracted centroid may move a star from its mapped position, "
+            "1.3 star widths (a star is 2.33 px wide on the reference setup). A larger move means "
+            "the centroid is following a neighbor or noise. Entry SPE-D60.",
+        ],
+        [
+            "`PLACEMENT_APERTURE_RADIUS_PX`",
+            f"`{values['placement_radius']:g}` px",
+            design_estimate_cell("SPE"),
+            "Radius of the circle that measures a zero order's light, 1.5 star widths. Entry SPE-D60.",
         ],
         [
             "`MINIMUM_LINE_SIGNIFICANCE`",
@@ -2528,8 +2601,8 @@ The diagram shows one run, top to bottom.
 
 ```mermaid
 flowchart TD
-    A["Stacked spectral image"] --> B["Find stars (detection only, no sky map)"]
-    B --> C["Name stars from the matching normal image's sky map, else by their pixel pattern"]
+    A["Stacked spectral image"] --> B["Find bright zero orders (no star finder, no shape test)"]
+    B --> C["Line up the normal image's sky map, else the pixel pattern; place each catalog star"]
     C --> D["Find the spectrum direction and trace each spectrum trail"]
     D --> E["Sum light across each spectrum trail; subtract sky from two side bands"]
     E --> F["Estimate the share of light from close neighbors (spectrum not changed)"]
@@ -2592,9 +2665,10 @@ pixel-to-sky map) and the exposure time.
 
 **Zero-point shift.** If the zero-order center is misplaced, the whole wavelength scale slides
 by a fixed amount, its wavelength zero point. A zero-point shift corrects that offset. It is
-measured from known absorption lines (dark lines where the star's atmosphere absorbs light).
-Each line must be at least <<zp_sig>> times the local noise deep, and the shift is applied when
-at least <<zp_lines>> lines agree, since one line could be a misidentified feature.
+measured from known lines: dips (dark lines where the star's atmosphere absorbs light) or, in a
+Be star, bright hydrogen peaks. Each line must be at least <<zp_sig>> times the local noise deep,
+and the shift is applied when at least <<zp_lines>> lines agree, since one line could be a
+misidentified feature.
 
 ### 3.2 Extraction and background subtraction
 
@@ -2692,9 +2766,10 @@ together.
 `run_pipeline`. <<analysis_note>>
 
 - **Stage 1 (`process_input`).** A no-op that returns an empty `Result`.
-- **Stage 2 (`run`).** Finds the stars with `AstrometryPipeline` (no solve), names them from the
-  target's solved stack (`resolve_spectral_stack_solution`: the standard stack's WCS shifted onto
-  the spectral stack, else the spectral stack's own WCS), and runs `SpectroscopyPipeline.process`.
+- **Stage 2 (`run`).** Finds the bright zero orders (`find_zero_order_seeds`), lines up the
+  target's solved stack with them (`resolve_spectral_stack_solution`: the standard stack's WCS
+  shifted onto the spectral stack, else the spectral stack's own WCS), places each catalog star at
+  its zero order (`place_zero_orders`, Section 4.2), and runs `SpectroscopyPipeline.process`.
   Each spectrum carries four quality checkpoints, in order: `raw_frame`, `pre_processing`,
   `processing` and `post_processing`. Each checkpoint is a set of measured values (metrics), some
   with a limit. The `processing` checkpoint judges the classification: a poor match, an ambiguous
@@ -2707,8 +2782,9 @@ together.
 - **Stage 4 (`to_result_dict`).** Returns only `context` and `stellar_objects`.
 
 A session of raw frames runs through `batch.py` instead. It names the stars in one reference
-frame, follows them through the session's other frames in parallel workers, and builds the same
-gates from the same plain counts.
+frame (its zero orders are listed by `SpectralStarIdentifier`, not by a star finder), follows them
+through the session's other frames in parallel workers, and builds the same gates from the same
+plain counts.
 
 ### 4.1 Quality gates
 
@@ -2720,6 +2796,49 @@ of sky readings disturbed by a neighbor. The third, the rejection of a wavelengt
 leaves too large an error, happens when the instrument is calibrated (`calibration_tuner.py`).
 
 <<gate_table>>
+
+### 4.2 Placing the zero orders
+
+A spectral image gets no star finder. A finder judges a dot by its shape, and a zero order is often
+saturated and flat-topped, so a shape test would drop the stars that matter most. The positions
+come from a direct image's catalog instead, as in the slitless pipelines aXe and Grizli.
+`pre_processing/zero_order_placement.py` does this in four steps.
+
+1. **Seeds.** `find_zero_order_seeds` lists the bright peaks of the image with the centroid search
+   of stacking's group alignment (`detect_star_centroids`, saturated peaks allowed, no shape
+   test). Each peak is centered and measured as in step 3. An unnamed peak inside a brighter star's
+   streak (the spectrum trail) is dropped: a bright point on a streak is not a star. The streak
+   starts `zero_order_offset_px` from the star along the dispersion direction, runs
+   `expected_length_px`, and reaches the extraction radius to each side.
+2. **Sky map.** The runner keeps its three branches. With the spectral stack's own solution, the
+   map is that solution. With the solved standard stack, the seeds vote for the shift that puts
+   the catalog stars on them (`estimate_registration_offset`); when no single shift fits, a
+   similarity transform (shift, rotation and scale; astroalign) of the seeds onto the mapped stars
+   gives the map (`solution_rotated_onto_spectral_image`). With neither, stored pixel positions are
+   matched by geometry and a map is fitted from the stars that agree.
+3. **Placement.** `place_zero_orders` puts each catalog star of the direct image through the map,
+   brightest magnitude first. It centers the star with the trail-subtracted centroid of the
+   extractor (SPE-D57) and keeps it only if the light in a small circle is at least
+   `PLACEMENT_MINIMUM_SIGNAL_TO_NOISE` times the noise of the sky ring around it and the
+   centroid moved at most `PLACEMENT_MAXIMUM_SHIFT_PX` from the mapped position. A catalog star
+   with no zero order there (too faint, or off the frame) is dropped, so no spectrum is extracted
+   for it. A placed or seed star whose quick trail estimate (the sky-subtracted light of coarse
+   reading boxes along the expected trail over their noise) is below
+   `PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE` is dropped too, because its spectrum would be too
+   noisy to use; the central target is always kept. Two catalog entries within
+   `_RESOLVED_PAIR_MINIMUM_SEPARATION_PX` share one zero order, and the brighter keeps it.
+4. **Result.** Each star is a `StellarObject` whose `star_data` has `xcentroid`, `ycentroid`,
+   `flux`, `peak`, `signal_to_noise`, `placement_shift_px` and `position_source` (`placed`, `seed`
+   or `central`). A seed that matched no catalog star stays as an unnamed star, so a strong
+   spectrum with a sky position can still be stored. With no sky map the star at the center of the
+   frame is added when no seed is there (`find_zero_order_position`).
+
+The trail filter of `SpectroscopyPipeline.process` (`_drop_spurious_trail_detections`) still runs.
+It drops a detection that has a DAOStarFinder sharpness below
+`TRAIL_CONTAMINATION_MAXIMUM_SHARPNESS` (<<trail_sharpness>>) and lies inside an already accepted
+star's streak. A placed star or seed carries no sharpness, so this filter never drops it; the
+equivalent rule for unnamed seeds is step 1. A named star is kept on a streak, because a real
+companion can sit there (Albireo's, 17 px from its primary).
 
 <<heading_5>>
 
@@ -2746,6 +2865,9 @@ leaves too large an error, happens when the instrument is calibrated (`calibrati
    the standard stack's WCS and the spectral field do not share one shift, stars are named by
    matching the pattern of their pixel positions to catalog stars ("by geometry"), which can fail
    on sparse fields.
+6. **No sky map for the spectral stack.** Only the bright zero orders (seeds) and the star at the
+   center of the frame remain; no catalog star is placed, and an unnamed seed gets no sky position,
+   so it is not stored (Section 4.2).
 
 <<quality_section>>"""
     values["analysis_note"] = ANALYSIS_STAGES_NOTE

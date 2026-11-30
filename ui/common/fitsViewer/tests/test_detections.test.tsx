@@ -13,7 +13,7 @@ import {
   CROWDED_MERGED_DOT_OPACITY, CROWDED_MERGED_DOT_RADIUS_PX, DOT_OPACITY,
 } from '../utils/detectionMarkers';
 import type { DetectionGeometry } from '../utils/detectionMarkers';
-import type { DetectionsMeasurement } from '../../types/backendTypes';
+import type { FoundStars } from '../../types/backendTypes';
 
 /** A stand-in for the FITS worker that answers each pixel question for a bottom-up file. */
 class FakeWorker extends EventTarget {
@@ -72,14 +72,14 @@ import { FitsRenderer } from '../FitsRenderer';
 /**
  * Makes an answer from the backend.
  *
- * @param detections The stars.
+ * @param stars The stars.
  * @returns The measurement.
  */
-function makeDetections(detections: DetectionsMeasurement['detections']): DetectionsMeasurement {
+function makeDetections(stars: FoundStars['stars']): FoundStars {
   return {
-    path: '/stacks/M31.fits', width: 200, height: 160, detections,
-    detection_count: detections.length, merged_count: detections.filter((item) => item.merged).length,
-    kernel_fwhm_px: 4, binned_on_color: false,
+    finder: 'astrometry', sky_level: null, noise: 1, threshold_sigma: 5, debayered: false, stars,
+    star_count: stars.length, kernel_fwhm_px: 4, binned_on_color: false,
+    star_width_px: null, star_width_estimator: null, aperture_radius_px: null,
   };
 }
 
@@ -206,8 +206,8 @@ describe('Detections overlay', () => {
   });
 
   it('says it is finding stars, then draws both shapes and gives the count', async () => {
-    let answer: (value: DetectionsMeasurement) => void = () => undefined;
-    callBackendMock.mockReturnValue(new Promise<DetectionsMeasurement>((resolve) => { answer = resolve; }));
+    let answer: (value: FoundStars) => void = () => undefined;
+    callBackendMock.mockReturnValue(new Promise<FoundStars>((resolve) => { answer = resolve; }));
     renderViewer(true);
     expect((await screen.findByTestId('detections-note')).textContent).toBe('Finding stars…');
     await act(async () => {

@@ -295,7 +295,7 @@ def test_the_pipeline_dereddens_a_gaia_star_and_checkpoint_2_reports_it() -> Non
 
     result = star.spectroscopy
     assert driver.calls == [GAIA_ID]
-    assert result.self_determined_spectral_type == "G0V"
+    assert result.self_determined_spectral_type == "G0"
     assert result.reddening is not None
     assert result.reddening.ebv == pytest.approx(EBV)
     assert result.reddening.ebv_source == "fake catalog"

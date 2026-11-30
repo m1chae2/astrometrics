@@ -8,9 +8,10 @@ has solved it (see `resolve_spectral_stack_solution`). The stage runner
 skips spectroscopy when there is neither (`tasks.missing_astrometry_reason`).
 
 Without either, the stage is skipped and no star is named from the mount's
-reported position. The adapter calls `AstrometryPipeline.detect_stars` only to
-find the stars (no plate solve, no names, nothing stored). Then it names the
-stars with the solution, runs
+reported position. The adapter runs no star finder on the spectral stack.
+It finds the bright dots (seeds) only to line the stack up with the
+solution, then places each catalog star of the direct image at its zero order
+(see `zero_order_placement`). Then it runs
 `SpectroscopyPipeline` to pull a spectrum out of each one, records the
 result as a `SpectroscopyQualitySummary`, and saves the stars.
 """
@@ -35,6 +36,7 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
+from astrometricslib.pipelines.photometry.processing.target_amplitude import MAXIMUM_TARGET_DISTANCE_ARCSEC
 from astrometricslib.pipelines.pipeline_base import (
     AnalysisPipeline,
     PipelineRequest,
@@ -42,6 +44,7 @@ from astrometricslib.pipelines.pipeline_base import (
     run_pipeline,
 )
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
+from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.solved_star_list import read_solved_stars
 from astrometricslib.pipelines.shared.target_center_hint import (
     SpectralStackSolution,
@@ -49,6 +52,7 @@ from astrometricslib.pipelines.shared.target_center_hint import (
     resolve_solved_stack_center_hint,
     resolve_solved_stack_wcs,
     resolve_spectral_stack_solution,
+    resolve_target_center_hint,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
     gaia_xp_gate,
@@ -59,6 +63,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.record_quality impor
     record_spectroscopy_quality,
     spectroscopy_run_gates,
     spectrum_facts,
+    stage_quality_labels,
     stage_quality_rows,
     summarize_stage_quality,
 )
@@ -129,6 +134,7 @@ def _recover_extended_source_hint(
     target: Target,
     spectral_stack_path: str,
     reference_stellar_objects: list,
+    seeds: list,
     hint_ra: float | None,
     hint_dec: float | None,
 ) -> None:
@@ -161,6 +167,9 @@ def _recover_extended_source_hint(
         Path of the spectral stack.
     reference_stellar_objects : `list` [`StellarObject`]
         The named stars the spectral field was just registered against.
+    seeds : `list` [`StellarObject`]
+        The bright dots of the spectral stack (see `find_zero_order_seeds`),
+        which the shift is measured from.
     hint_ra : `float` or `None`
         The position hint's right ascension in decimal degrees.
     hint_dec : `float` or `None`
@@ -177,7 +186,7 @@ def _recover_extended_source_hint(
     reference_wcs = resolve_solved_stack_wcs(target, spectral_stack_path)
     if reference_wcs is None:
         return
-    offset = estimate_registration_offset(context.stellar_objects, reference_stellar_objects, reference_wcs)
+    offset = estimate_registration_offset(seeds, reference_stellar_objects, reference_wcs)
     if offset is None:
         return
     spectral_wcs = shift_wcs_to_frame(reference_wcs, offset)
@@ -311,6 +320,51 @@ def _can_be_a_reference_star(stellar_object: Any) -> bool:
     star_id = str(stellar_object.id or "")
     has_position = stellar_object.right_ascension is not None and stellar_object.declination is not None
     return bool(star_id) and not star_id.startswith(_ANONYMOUS_ID_PREFIXES) and has_position
+
+
+def _target_star_ids(
+    target: Target, stellar_objects: list[Any], center: tuple[float | None, float | None]
+) -> list[str]:
+    """Find the id of the stack's own target star.
+
+    The target star keeps its place on the list and its spectrum even when it
+    is faint (see `place_zero_orders` and `SpectroscopyPipeline.process`). It
+    is the named catalog star (see `_can_be_a_reference_star`) nearest the
+    target's catalog position, and only when it lies within
+    `MAXIMUM_TARGET_DISTANCE_ARCSEC` of it (the limit photometry uses for the
+    same star).
+
+    Parameters
+    ----------
+    target : `Target`
+        The target of the stack.
+    stellar_objects : `list`
+        The stars placed on the spectral image.
+    center : `tuple`
+        The target's catalog right ascension and declination in degrees (an
+        entry is `None` when the record has none).
+
+    Returns
+    -------
+    star_ids : `list` [`str`]
+        The target star's id, or an empty list when no star qualifies.
+    """
+    if center[0] is None or center[1] is None:
+        return []
+    nearest: tuple[float, str] | None = None
+    for star in stellar_objects:
+        if not _can_be_a_reference_star(star) or star.right_ascension in (None, ""):
+            continue
+        if star.declination in (None, ""):
+            continue
+        distance = separation_arcsec(
+            (float(star.right_ascension), float(star.declination)), (float(center[0]), float(center[1]))
+        )
+        if nearest is None or distance < nearest[0]:
+            nearest = (distance, star.id)
+    if nearest is None or nearest[0] > resolve(MAXIMUM_TARGET_DISTANCE_ARCSEC).value:
+        return []
+    return [nearest[1]]
 
 
 def _named_star_ids(star_ids: list[str]) -> list[str]:
@@ -542,7 +596,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         return Result()
 
     def run(self, request: PipelineRequest, result: Result) -> Result:
-        """Locate stars, register against any known field, and extract spectra.
+        """Place stars, register against any known field, and extract spectra.
 
         Returns
         -------
@@ -551,11 +605,21 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             `SpectroscopyPipeline` instance `validate_output` reads its
             saturation fractions from.
         """
+        from astrometricslib._internal.drivers.image import AstrometricsImage
         from astrometricslib.pipelines.astrometry.pipeline import (
             AstrometryPipeline,
         )
+        from astrometricslib.pipelines.shared.analysis_context import AnalysisContext
         from astrometricslib.pipelines.spectroscopy.pipeline import (
             SpectroscopyPipeline,
+        )
+        from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
+            set_sky_positions_of_unnamed_detections,
+        )
+        from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+            find_zero_order_seeds,
+            place_zero_orders,
+            solution_rotated_onto_spectral_image,
         )
 
         target = request.target
@@ -578,14 +642,15 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         else:
             hint_ra, hint_dec = resolve_solved_stack_center_hint(target, request.path)
         astrometry = AstrometryPipeline(drivers=request.options.get("drivers"))
-        # Detection only: no star is named here. The names come from the
-        # solution below.
-        context = astrometry.detect_stars(
-            request.path,
-            target_ra=hint_ra,
-            target_dec=hint_dec,
-            known_target=resolve_known_target(target),
-        )
+        spectroscopy = SpectroscopyPipeline(drivers=request.options.get("drivers"))
+        # No star finder runs on a spectral stack: a finder judges a dot by
+        # its shape, and a zero order is often saturated and flat-topped.
+        # The bright dots are only seeds, which measure the offset between
+        # the direct image's sky map and this stack. The stars themselves
+        # are placed below, from the direct image's catalog.
+        image = AstrometricsImage(request.path)
+        context = AnalysisContext(image=image, stellar_objects=[])
+        seeds = find_zero_order_seeds(image, spectroscopy.config)
 
         # Unless astrometry solved the spectral stack itself (handled
         # first below), it has no WCS of its own (see the module
@@ -608,6 +673,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         # doesn't matter that most of them won't end up with a
         # spectrum extracted.
         field_center = _field_center_for_registration(request.path, hint_ra, hint_dec)
+        spectral_image_wcs = None
         reference_stellar_objects = _registration_reference_candidates(
             target,
             catalog_access,
@@ -617,18 +683,17 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         if reference_stellar_objects and own_solution is not None:
             from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
                 identify_spectral_stars_via_solution,
-                set_sky_positions_of_unnamed_detections,
             )
 
             # The spectral stack's own solution fits its pixels as it is, so
             # no shift is measured.
             identify_spectral_stars_via_solution(
-                context.stellar_objects,
+                seeds,
                 reference_stellar_objects,
                 own_solution.wcs,
                 solution_fits_this_image=True,
             )
-            set_sky_positions_of_unnamed_detections(context.stellar_objects, own_solution.wcs)
+            spectral_image_wcs = own_solution.wcs
             if context.extended_source_hint is None:
                 context.extended_source_hint = astrometry.build_extended_source_hint(
                     context.image, own_solution.wcs, hint_ra, hint_dec, resolve_known_target(target)
@@ -637,7 +702,6 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
                 identify_spectral_stars_via_registered_sky_map,
                 identify_spectral_stars_via_solution,
-                set_sky_positions_of_unnamed_detections,
                 solution_shifted_onto_spectral_image,
             )
 
@@ -648,33 +712,61 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             # pixel positions by geometry and fits a sky map from those stars.
             reference_wcs = resolve_solved_stack_wcs(target, request.path)
             matched_from_solution = (
-                identify_spectral_stars_via_solution(
-                    context.stellar_objects, reference_stellar_objects, reference_wcs
-                )
+                identify_spectral_stars_via_solution(seeds, reference_stellar_objects, reference_wcs)
                 if reference_wcs is not None
                 else None
             )
             if matched_from_solution:
                 spectral_image_wcs = solution_shifted_onto_spectral_image(
-                    context.stellar_objects, reference_stellar_objects, reference_wcs
+                    seeds, reference_stellar_objects, reference_wcs
                 )
+                # No single shift fits when the grating also turned a little
+                # from the direct image's angle.
+                if spectral_image_wcs is None:
+                    spectral_image_wcs = solution_rotated_onto_spectral_image(
+                        seeds, reference_stellar_objects, reference_wcs
+                    )
             else:
                 _, spectral_image_wcs = identify_spectral_stars_via_registered_sky_map(
-                    context.stellar_objects, reference_stellar_objects
+                    seeds, reference_stellar_objects
                 )
-            # A sky position lets a strong spectrum with no catalog name be
-            # stored under a position-based id. Without a map none can be.
-            if spectral_image_wcs is not None:
-                set_sky_positions_of_unnamed_detections(context.stellar_objects, spectral_image_wcs)
             _recover_extended_source_hint(
-                astrometry, context, target, request.path, reference_stellar_objects, hint_ra, hint_dec
+                astrometry, context, target, request.path, reference_stellar_objects, seeds, hint_ra, hint_dec
             )
 
-        spectroscopy = SpectroscopyPipeline(drivers=request.options.get("drivers"))
+        # Place every catalog star of the direct image through the sky map,
+        # center each on its zero order, and keep the ones that are there.
+        # Seeds that matched no catalog star stay as unnamed stars. Without a
+        # sky map only the seeds (and the central target) remain.
+        # The trail of a tilted grating must be read along its tilt: the quick
+        # trail check of the placement reads the configured angle, so the
+        # angle is measured from the bright dots first (the extraction
+        # measures it again from the stars that remain). The target star is
+        # never removed by that check.
+        target_center = resolve_target_center_hint(target)
+        if seeds:
+            spectroscopy.resolve_global_dispersion_angle(image, seeds)
+        context.stellar_objects = place_zero_orders(
+            image,
+            spectroscopy.config,
+            seeds,
+            reference_stellar_objects,
+            spectral_image_wcs,
+            target_star_ids=_target_star_ids(target, reference_stellar_objects or [], target_center),
+        )
+        # A sky position lets a strong spectrum with no catalog name be
+        # stored under a position-based id. Without a map none can be.
+        if spectral_image_wcs is not None:
+            set_sky_positions_of_unnamed_detections(context.stellar_objects, spectral_image_wcs)
+
         limit = spectrum_star_limit(request.options)
         stellar_objects, star_id_breakdown, flagged_spectral_classifications = (
             record_and_flag_spectroscopy_stars(
-                spectroscopy.process(context, limit=limit),
+                spectroscopy.process(
+                    context,
+                    limit=limit,
+                    target_star_ids=_target_star_ids(target, context.stellar_objects, target_center),
+                ),
                 catalog_access=catalog_access,
                 target_id=target.id,
             )
@@ -729,7 +821,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
 
         flagged_spectral_classifications = result.payload["flagged_spectral_classifications"]
         quality_rows = stage_quality_rows(stellar_objects)
-        wavelength_scale = summarize_wavelength_scale(quality_rows)
+        wavelength_scale = summarize_wavelength_scale(quality_rows, stage_quality_labels(stellar_objects))
         poor_match_count = sum(
             1 for concern in flagged_spectral_classifications if "poor_match" in concern["reason"]
         )

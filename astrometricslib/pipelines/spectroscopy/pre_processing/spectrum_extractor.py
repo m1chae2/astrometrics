@@ -902,6 +902,42 @@ def _sky_level_variance(bands: list[tuple[float, float, int]], noise_model: Pixe
     return pixel_variance * sum(median_variance_factor(count) for _, _, count in bands) / len(bands) ** 2
 
 
+def sky_bands(
+    cross_section: np.ndarray, aperture_center: float, aperture_half_width: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Cut the two sky bands out of one line of pixels across a spectrum.
+
+    The bands start `SKY_BAND_GAP_PX` beyond the reading box and are
+    `SKY_BAND_WIDTH_PX` wide. A band that runs off the image is shorter, or
+    empty.
+
+    Parameters
+    ----------
+    cross_section : `numpy.ndarray`
+        One line of pixels running across the spectrum.
+    aperture_center : `float`
+        Index in `cross_section` of the middle of the reading box. A
+        fractional value is rounded to the nearest pixel.
+    aperture_half_width : `float`
+        How many pixels the reading box reaches on each side of its middle.
+        A fractional value is rounded up, so the bands never overlap the box.
+
+    Returns
+    -------
+    lower_band, upper_band : `numpy.ndarray`
+        The pixels of the band before the box and of the band after it.
+    """
+    centre = round(aperture_center)
+    nearest_band_edge = math.ceil(aperture_half_width) + resolve(SKY_BAND_GAP_PX).value
+    farthest_band_edge = nearest_band_edge + resolve(SKY_BAND_WIDTH_PX).value
+    line_length = cross_section.size
+    lower_band = cross_section[max(0, centre - farthest_band_edge) : max(0, centre - nearest_band_edge)]
+    upper_band = cross_section[
+        min(line_length, centre + nearest_band_edge + 1) : min(line_length, centre + farthest_band_edge + 1)
+    ]
+    return lower_band, upper_band
+
+
 def measure_sky(
     cross_section: np.ndarray,
     aperture_center: float,
@@ -961,15 +997,7 @@ def measure_sky(
         The sky level per pixel, in ADU, how it was found, and the variance
         of that level.
     """
-    centre = round(aperture_center)
-    nearest_band_edge = math.ceil(aperture_half_width) + resolve(SKY_BAND_GAP_PX).value
-    farthest_band_edge = nearest_band_edge + resolve(SKY_BAND_WIDTH_PX).value
-    line_length = cross_section.size
-
-    lower_band = cross_section[max(0, centre - farthest_band_edge) : max(0, centre - nearest_band_edge)]
-    upper_band = cross_section[
-        min(line_length, centre + nearest_band_edge + 1) : min(line_length, centre + farthest_band_edge + 1)
-    ]
+    lower_band, upper_band = sky_bands(cross_section, aperture_center, aperture_half_width)
 
     lower = _clipped_band_statistics(lower_band)
     upper = _clipped_band_statistics(upper_band)

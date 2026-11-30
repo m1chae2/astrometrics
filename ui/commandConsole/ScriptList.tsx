@@ -68,6 +68,12 @@ const NOTEBOOK_BADGE: SelectableItemBadge = { label: '.ipynb', tone: 'info', tit
 /** The badge on an example script row: the file's real extension. */
 const PYTHON_SCRIPT_BADGE: SelectableItemBadge = { label: '.py', title: 'Python script' };
 
+/** The badge on a row whose script has unsaved changes. */
+const MODIFIED_BADGE: SelectableItemBadge = { label: 'Modified', tone: 'warning', title: 'Unsaved changes' };
+
+/** The default for a list with no unsaved changes. */
+const NO_MODIFIED_ITEMS: ReadonlySet<string> = new Set();
+
 /** The library headings for the recipe groups, in the order they are shown. */
 const RECIPE_LIBRARY_HEADINGS: Array<[string, string]> = [
   ['astrometrics', 'Astrometrics'],
@@ -94,9 +100,14 @@ function rowMatches(row: SelectableItem, needle: string): boolean {
  *
  * @param userScripts Your saved scripts.
  * @param filterText The text typed in the search box.
+ * @param modifiedItemIds The list ids of the scripts with unsaved changes; their rows get a Modified badge.
  * @returns The rows to show.
  */
-export function buildUserScriptRows(userScripts: UserScriptItem[], filterText: string): SelectableItem[] {
+export function buildUserScriptRows(
+  userScripts: UserScriptItem[],
+  filterText: string,
+  modifiedItemIds: ReadonlySet<string> = NO_MODIFIED_ITEMS,
+): SelectableItem[] {
   const needle = filterText.trim().toLowerCase();
   return [...userScripts]
     .sort((first, second) => (second.modified_at ?? 0) - (first.modified_at ?? 0) || first.name.localeCompare(second.name))
@@ -106,6 +117,7 @@ export function buildUserScriptRows(userScripts: UserScriptItem[], filterText: s
       label: script.name,
       subtitle: script.filename,
       tooltip: `${script.name} (${script.filename})`,
+      badges: modifiedItemIds.has(userScriptListId(script.filename)) ? [MODIFIED_BADGE] : undefined,
     }))
     .filter((row) => rowMatches(row, needle));
 }
@@ -117,9 +129,14 @@ export function buildUserScriptRows(userScripts: UserScriptItem[], filterText: s
  *
  * @param recipes The recipes.
  * @param filterText The text typed in the search box.
+ * @param modifiedItemIds The list ids of the examples with unsaved changes; their rows get a Modified badge.
  * @returns The groups that have at least one matching row.
  */
-export function buildRecipeGroups(recipes: RecipeItem[], filterText: string): ScriptListGroup[] {
+export function buildRecipeGroups(
+  recipes: RecipeItem[],
+  filterText: string,
+  modifiedItemIds: ReadonlySet<string> = NO_MODIFIED_ITEMS,
+): ScriptListGroup[] {
   const needle = filterText.trim().toLowerCase();
   const knownKeys = RECIPE_LIBRARY_HEADINGS.map(([key]) => key);
   const otherKeys = [...new Set(recipes.map((recipe) => recipe.category || 'other'))]
@@ -143,7 +160,10 @@ export function buildRecipeGroups(recipes: RecipeItem[], filterText: string): Sc
           value: recipeListId(recipe.id),
           label: recipe.name,
           // A short badge says what kind of file it is; the long name may wrap instead.
-          badges: [recipe.kind === 'notebook' ? NOTEBOOK_BADGE : PYTHON_SCRIPT_BADGE],
+          badges: [
+            recipe.kind === 'notebook' ? NOTEBOOK_BADGE : PYTHON_SCRIPT_BADGE,
+            ...(modifiedItemIds.has(recipeListId(recipe.id)) ? [MODIFIED_BADGE] : []),
+          ],
           tooltip: recipe.description ? `${recipe.name}: ${recipe.description}` : recipe.name,
         }))
         .filter((row) => rowMatches(row, needle)),
@@ -161,6 +181,8 @@ interface ScriptListProps {
   openItemId?: string;
   /** The name of the open script, shown on the folded strip. Empty for a new, unsaved script. */
   openScriptName: string;
+  /** The list ids of every script or example with unsaved changes (the open one and the kept drafts). */
+  modifiedItemIds: ReadonlySet<string>;
   /** Called when you pick one of your saved scripts. */
   onOpenUserScript: (script: UserScriptItem) => void;
   /** Called when you pick a recipe. */
@@ -185,6 +207,7 @@ export const ScriptList: React.FC<ScriptListProps> = ({
   recipes,
   openItemId,
   openScriptName,
+  modifiedItemIds,
   onOpenUserScript,
   onOpenRecipe,
   isLoading,
@@ -202,8 +225,8 @@ export const ScriptList: React.FC<ScriptListProps> = ({
   }
   // The whole column folds to a thin strip; the choice is remembered for this viewer.
   const [collapsed, setCollapsed] = usePersistentFlag('astrometrics:commandConsole:scriptListCollapsed', false);
-  const userRows = useMemo(() => buildUserScriptRows(userScripts, filterText), [userScripts, filterText]);
-  const recipeGroups = useMemo(() => buildRecipeGroups(recipes, filterText), [recipes, filterText]);
+  const userRows = useMemo(() => buildUserScriptRows(userScripts, filterText, modifiedItemIds), [userScripts, filterText, modifiedItemIds]);
+  const recipeGroups = useMemo(() => buildRecipeGroups(recipes, filterText, modifiedItemIds), [recipes, filterText, modifiedItemIds]);
   const recipeRowCount = recipeGroups.reduce((total, group) => total + group.rows.length, 0);
 
   const handleSelect = (listId: string) => {

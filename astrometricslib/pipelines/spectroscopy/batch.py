@@ -29,6 +29,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.record_quality impor
     record_spectroscopy_quality,
     spectroscopy_run_gates,
     spectrum_facts,
+    stage_quality_labels,
     stage_quality_rows,
     summarize_stage_quality,
 )
@@ -295,6 +296,7 @@ def _fallback_independent_frame_analysis(
     result["stars_processed"] = len(fallback_stars)
     result["spectrum_facts"] = spectrum_facts(fallback_stars)
     result["stage_quality"] = stage_quality_rows(fallback_stars)
+    result["stage_quality_labels"] = stage_quality_labels(fallback_stars)
     result["gaia_xp"] = gaia_xp_rows(fallback_stars)
     result["status"] = "success"
     return result
@@ -406,6 +408,7 @@ def _extract_frame_spectra(
         "spectral_classification_concerns": [],
         "spectrum_facts": {},
         "stage_quality": [],
+        "stage_quality_labels": [],
         "gaia_xp": [],
     }
     try:
@@ -437,6 +440,8 @@ def _extract_frame_spectra(
         )
 
         spectroscopy = SpectroscopyPipeline()
+        # The same star is followed in every frame, so no frame may drop out.
+        spectroscopy.drops_faint_spectra = False
         extraction_results = spectroscopy.process_image(
             frame_image, target_stars=projected_stars, limit=len(projected_stars)
         )
@@ -464,6 +469,7 @@ def _extract_frame_spectra(
         result["stars_processed"] = len(stellar_objects)
         result["spectrum_facts"] = spectrum_facts(stellar_objects)
         result["stage_quality"] = stage_quality_rows(stellar_objects)
+        result["stage_quality_labels"] = stage_quality_labels(stellar_objects)
         result["gaia_xp"] = gaia_xp_rows(stellar_objects)
         result["dispersion_angles"] = [
             obj.spectroscopy.dispersion_angle
@@ -602,12 +608,14 @@ def process_spectroscopy_frames_by_session(
         star identification data.
     """
     from astrometricslib._internal.drivers.image import AstrometricsImage
-    from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
     from astrometricslib.pipelines.shared.session_identification import (
         identify_session_stars,
     )
     from astrometricslib.pipelines.shared.target_center_hint import resolve_target_center_hint
     from astrometricslib.pipelines.shared.target_sessions import derive_target_sessions
+    from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_identifier import (
+        SpectralStarIdentifier,
+    )
 
     if max_workers is None:
         worker_counts = resolve_worker_counts("1", config.get_photometry_workers())
@@ -618,7 +626,13 @@ def process_spectroscopy_frames_by_session(
 
     center_ra, center_dec = resolve_target_center_hint(target)
 
-    star_identifier = StarIdentifier(drivers=drivers)
+    # The frames are dispersed, so the identifier lists bright zero orders
+    # where the star finder would list stars.
+    from astrometricslib.utilities import ConfigLoader
+
+    star_identifier = SpectralStarIdentifier(
+        ConfigLoader.load_spectroscopy_config(app_config=config), drivers=drivers
+    )
     session_results = []
     session_summaries = []
 
@@ -738,6 +752,7 @@ def _attach_spectroscopy_quality_summary(
     all_zero_order_fractions = []
     all_spectral_classification_concerns = []
     all_stage_quality_rows: list[list[dict]] = []
+    all_stage_quality_labels: list[str] = []
     all_gaia_xp_rows: list[dict] = []
     all_spectrum_facts = merge_spectrum_facts(
         frame_result.get("spectrum_facts") for frame_result in summary.results.values()
@@ -756,6 +771,7 @@ def _attach_spectroscopy_quality_summary(
             frame_result.get("spectral_classification_concerns") or []
         )
         all_stage_quality_rows.extend(frame_result.get("stage_quality") or [])
+        all_stage_quality_labels.extend(frame_result.get("stage_quality_labels") or [])
         all_gaia_xp_rows.extend(frame_result.get("gaia_xp") or [])
 
     poor_match_count = sum(
@@ -776,7 +792,7 @@ def _attach_spectroscopy_quality_summary(
     sessions = [session for session, _identify_result in session_results]
     target_session_breakdown = build_target_session_breakdown(sessions, failed_paths)
 
-    wavelength_scale = summarize_wavelength_scale(all_stage_quality_rows)
+    wavelength_scale = summarize_wavelength_scale(all_stage_quality_rows, all_stage_quality_labels)
     quality_summary = SpectroscopyQualitySummary(
         target_id=target.id,
         target_session_ids=[session.id for session, _identify_result in session_results],

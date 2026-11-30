@@ -20,7 +20,8 @@ from astropy.wcs import WCS
 
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
-from astrometricslib.models.quality.detections import DetectionsMeasurement, StarDetection
+from astrometricslib.models.quality.detections import StarDetection
+from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.pipelines.astrometry.processing import stack_identification as module
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import FieldGaiaStars
 from astrometricslib.pipelines.shared.catalog_star_identity import SimbadStarNames
@@ -112,13 +113,13 @@ def _setup(
     monkeypatch.setattr(
         module,
         "measure_detections_in_file",
-        lambda _path: DetectionsMeasurement(
-            path=path,
-            width=SIZE,
-            height=SIZE,
-            detections=detections,
-            detection_count=3,
-            merged_count=0,
+        lambda _path: FoundStars(
+            finder="astrometry",
+            sky_level=None,
+            noise=1.0,
+            threshold_sigma=5.0,
+            stars=detections,
+            star_count=3,
             kernel_fwhm_px=3.0,
         ),
     )

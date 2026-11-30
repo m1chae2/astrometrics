@@ -394,6 +394,40 @@ def find_measurable_stars(image: np.ndarray) -> np.ndarray:
     return positions[usable][:_MAXIMUM_STARS]
 
 
+def keep_stars_with_full_stamp(shape: tuple[int, int], positions: np.ndarray) -> np.ndarray:
+    """Keep the stars whose stamp lies completely on the image.
+
+    A stamp is cut a few pixels wider than the measuring area, so a star
+    near an edge would need pixels the image does not have. Such a star
+    cannot be measured and is left out.
+
+    Parameters
+    ----------
+    shape : `tuple` [`int`, `int`]
+        The image's (height, width).
+    positions : `numpy.ndarray`
+        Star positions as (x, y) in 0-based pixels, shape (n, 2).
+
+    Returns
+    -------
+    kept : `numpy.ndarray`
+        The positions whose stamp fits, shape (m, 2).
+    """
+    _, _, outer = (float(value) for value in resolve(STAR_WIDTH_MATCH_RADII_PIXELS).value)
+    reach = int(np.ceil(outer)) + 1
+    height, width = shape
+    positions = np.asarray(positions, dtype=np.float64).reshape(-1, 2)
+    columns = np.round(positions[:, 0])
+    rows = np.round(positions[:, 1])
+    fits_inside = (
+        (columns - reach >= 0)
+        & (columns + reach + 1 <= width)
+        & (rows - reach >= 0)
+        & (rows + reach + 1 <= height)
+    )
+    return positions[fits_inside]
+
+
 def _stamps(image: np.ndarray, positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Cut a centered, sky-subtracted stamp of each star in each channel.
 
@@ -442,8 +476,9 @@ def measure_channel_widths(image: np.ndarray, positions: np.ndarray) -> tuple[fl
     measuring circle, weighted by the light above the sky ring's median,
     converted to the full width at half maximum a Gaussian star of that
     spread would have (`_SIGMA_TO_FWHM`). The stamps are moved so the
-    star's center falls on the middle pixel. Pixels below the sky are kept
-    as they are (negative), so sky noise does not widen the star. A star
+    star's center falls on the middle pixel. A star too close to the edge
+    for its stamp to fit on the image is left out. Pixels below the sky are
+    kept as they are (negative), so sky noise does not widen the star. A star
     whose light inside the circle is not above zero gives no width. The
     channel's width is the median over the stars.
 
@@ -460,11 +495,15 @@ def measure_channel_widths(image: np.ndarray, positions: np.ndarray) -> tuple[fl
     widths : `tuple` [`float`, ...]
         One width in pixels per channel (red, green and blue for a color
         image), or empty when there are no stars. A channel in which no star
-        could be measured gives NaN.
+        could be measured (including when every star is too near the edge)
+        gives NaN.
     """
     if len(positions) == 0:
         return ()
     cube = image if image.ndim == 3 else image[np.newaxis]
+    positions = keep_stars_with_full_stamp(cube.shape[1:], positions)
+    if len(positions) == 0:
+        return (float("nan"),) * cube.shape[0]
     radius = float(resolve(STAR_WIDTH_MATCH_RADII_PIXELS).value[0])
     stamps, distance = _stamps(cube, positions)
     inside = distance <= radius

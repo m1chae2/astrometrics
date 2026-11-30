@@ -1,6 +1,6 @@
 """Tests for the measurement building blocks, `astrometrics.quality.blocks`.
 
-The star widths by color, ``quality.detections.measure_widths``, are tested
+The star widths by color, ``quality.blocks.measure_widths``, are tested
 here too, with the same made images.
 
 The images are made here: a flat sky with known noise and Gaussian stars at
@@ -18,7 +18,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib import AppConfiguration
-from astrometricslib.api._quality_building_blocks import QualityBlocks, QualityDetections
+from astrometricslib.api._quality_building_blocks import QualityBlocks
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.pipelines.shared.image_scaling import measure_sky_background
@@ -62,18 +62,6 @@ def records() -> QualityBlocks:
         The namespace under test.
     """
     return QualityRecords(AppConfiguration(), MagicMock()).blocks
-
-
-@pytest.fixture
-def detections() -> QualityDetections:
-    """Build the detections object of a `QualityRecords`.
-
-    Returns
-    -------
-    detections : `QualityDetections`
-        The namespace that measures star widths by color.
-    """
-    return QualityRecords(AppConfiguration(), MagicMock()).detections
 
 
 @pytest.fixture
@@ -161,15 +149,13 @@ def test_find_stars_refuses_a_width_of_zero(records: QualityBlocks) -> None:
         records.measure_stars(_image(), finder="sextractor")  # type: ignore[arg-type]
 
 
-def test_star_widths_measures_the_made_star_width(
-    records: QualityBlocks, detections: QualityDetections
-) -> None:
+def test_star_widths_measures_the_made_star_width(records: QualityBlocks) -> None:
     """Verify the width of the found stars is the made Gaussian's FWHM."""
     image = _image()
     found = records.measure_stars(image, fwhm_px=3.5, threshold_sigma=10.0)
     assert found is not None
 
-    widths = detections.measure_widths(image, [(star.x, star.y) for star in found.stars])
+    widths = records.measure_widths(image, [(star.x, star.y) for star in found.stars])
 
     assert len(widths.widths_px) == 1
     assert widths.widths_px[0] == pytest.approx(2.3548 * STAR_SIGMA, rel=0.15)
@@ -177,20 +163,20 @@ def test_star_widths_measures_the_made_star_width(
     assert "widths_on_scale_px" not in widths.model_dump()
 
 
-def test_star_widths_of_a_color_image_gives_one_width_per_channel(detections: QualityDetections) -> None:
+def test_star_widths_of_a_color_image_gives_one_width_per_channel(records: QualityBlocks) -> None:
     """Verify a three-channel image gives three widths."""
     image = _image()
     positions = [(x + 1.0, y + 1.0) for x, y in STARS]
 
-    widths = detections.measure_widths(np.stack([image, image, image]), positions).widths_px
+    widths = records.measure_widths(np.stack([image, image, image]), positions).widths_px
 
     assert len(widths) == 3
     assert widths[0] == pytest.approx(widths[1])
 
 
-def test_star_widths_with_no_stars_is_empty(detections: QualityDetections) -> None:
+def test_star_widths_with_no_stars_is_empty(records: QualityBlocks) -> None:
     """Verify an empty star list gives no widths."""
-    assert detections.measure_widths(_image(), []).widths_px == []
+    assert records.measure_widths(_image(), []).widths_px == []
 
 
 def test_a_tilted_sky_reports_its_gradient(records: QualityBlocks) -> None:

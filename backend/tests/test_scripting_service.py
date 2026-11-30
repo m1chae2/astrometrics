@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib.exceptions import InvalidArgumentError
+from backend.services.infrastructure import scripting_library
 from backend.services.infrastructure.scripting_runs import RECENT_RUN_LIMIT, RECENT_RUN_TEXT_LIMIT
 from backend.services.infrastructure.scripting_service import ScriptingService
 from backend.services.infrastructure.scripting_workspace import inspect_api
@@ -85,6 +86,38 @@ def test_scripting_service_user_scripts(tmp_path: Path) -> None:
 
     read_data = service.read_user_script("test_custom.py")
     assert read_data["code"] == "print('hello test')"
+
+
+def test_user_scripts_dir_override_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify ``ASTROMETRICS_SCRIPTS_DIR`` names the folder."""
+    target = tmp_path / "chosen" / "scripts"
+    monkeypatch.setenv("ASTROMETRICS_SCRIPTS_DIR", str(target))
+    assert ScriptingService()._get_user_scripts_dir() == target
+    assert target.is_dir()
+
+
+def test_user_scripts_dir_defaults_to_repo_scripts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify the default folder is ``scripts`` at the repository root."""
+    monkeypatch.delenv("ASTROMETRICS_SCRIPTS_DIR", raising=False)
+    monkeypatch.setattr(scripting_library, "find_repository_root", lambda: tmp_path)
+    assert ScriptingService()._get_user_scripts_dir() == tmp_path / "scripts"
+    assert (tmp_path / "scripts").is_dir()
+
+
+def test_user_scripts_dir_falls_back_to_data_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify an install with no repository root uses the data folder."""
+    monkeypatch.delenv("ASTROMETRICS_SCRIPTS_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(scripting_library, "find_repository_root", lambda: None)
+    assert ScriptingService()._get_user_scripts_dir() == tmp_path / "astrometrics" / "scripts"
+
+
+def test_find_repository_root_holds_pyproject() -> None:
+    """Verify the repository root is the folder with ``pyproject.toml``."""
+    root = scripting_library.find_repository_root()
+    assert root is not None
+    assert (root / "pyproject.toml").is_file()
+    assert (root / "backend").is_dir()
 
 
 def test_save_user_script_broadcasts_scripts_changed(tmp_path: Path) -> None:

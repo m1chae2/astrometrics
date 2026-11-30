@@ -7,10 +7,27 @@
  */
 import React from 'react';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
-import { python } from '@codemirror/lang-python';
+import { python, pythonLanguage } from '@codemirror/lang-python';
+import { acceptCompletion, autocompletion } from '@codemirror/autocomplete';
+import { indentWithTab } from '@codemirror/commands';
+import { Prec } from '@codemirror/state';
+import { keymap } from '@codemirror/view';
+import { completeFromConsole } from './editorCompletion';
 
-/** The editor's extensions: Python colors, and long lines wrapped to the editor's width. */
-const EDITOR_EXTENSIONS = [python(), EditorView.lineWrapping];
+/**
+ * The editor's extensions: Python colors, long lines wrapped to the editor's width, and name
+ * completion. The list holds Python's own words and the names the live console knows (so a
+ * name that only the unrun script defines is not offered). Tab takes the chosen completion
+ * while the list is open; otherwise it indents.
+ */
+const EDITOR_EXTENSIONS = [
+  python(),
+  pythonLanguage.data.of({ autocomplete: completeFromConsole }),
+  autocompletion(),
+  Prec.high(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
+  keymap.of([indentWithTab]),
+  EditorView.lineWrapping,
+];
 
 /** Props for CodeEditor. */
 interface CodeEditorProps {

@@ -129,10 +129,12 @@ jobs:
 
       # The same install as build/windows/setup_windows.ps1, plus the dev
       # extra for the test tools. No INDI: it is not available on Windows.
+      # --prefer-binary picks a release with a Windows wheel over a newer
+      # source-only one (lxml 6.2.1 shipped no Windows wheels).
       - name: Install the project
         run: |
           python -m pip install --upgrade pip hatchling editables setuptools_scm Cython numpy
-          python -m pip install --no-build-isolation -e ".[mcp,dev]"
+          python -m pip install --no-build-isolation --prefer-binary -e ".[mcp,dev]"
 
       # A pull request runs only the Windows-sensitive tests (see the
       # header), with one worker per processor core.

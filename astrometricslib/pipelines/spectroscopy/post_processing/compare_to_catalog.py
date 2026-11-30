@@ -12,7 +12,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
-from astrometricslib.models.stellar_source import DIFFERS_FROM_CATALOG_SUBTYPES, types_differ_on_ladder
+from astrometricslib.models.stellar_source import types_differ_on_ladder
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     HardcodedKind,
@@ -26,8 +26,9 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
 )
 
 # The limit for "the measured type differs from the catalog type" is
-# `DIFFERS_FROM_CATALOG_SUBTYPES` in `astrometricslib.models.stellar_source`,
-# and `types_differ_on_ladder` applies it. This module defines no copy.
+# `DIFFERS_FROM_CATALOG_LETTER_STEPS` in
+# `astrometricslib.models.stellar_source`, and `types_differ_on_ladder`
+# applies it. This module defines no copy.
 
 # A catalog colour redder than this is not compared. The references stop at
 # M4V (B-V 1.64), so the map from window colour to B-V is not calibrated for
@@ -85,15 +86,14 @@ def catalog_disagreement_note(catalog_spectral_type: str | None, classified_type
     -------
     note : `str`
         The warning, or an empty string when the two types are within
-        `DIFFERS_FROM_CATALOG_SUBTYPES` steps, or when either type is
-        missing or not on the O-to-M ladder.
+        `DIFFERS_FROM_CATALOG_LETTER_STEPS` steps (the same class letter),
+        or when either type is missing or not on the O-to-M ladder.
     """
     if not types_differ_on_ladder(classified_type, catalog_spectral_type):
         return ""
     return (
         f"the spectrum matches {classified_type} but the catalog gives {catalog_spectral_type}, "
-        f"more than {resolve(DIFFERS_FROM_CATALOG_SUBTYPES).value:.0f} subtype steps "
-        f"({resolve(DIFFERS_FROM_CATALOG_SUBTYPES).value / 10:g} spectral classes) apart: "
+        "a different spectral class letter: "
         "the spectrum may not be this star's "
         "(a bright neighbour, glare from a very bright star, or a wrong name)"
     )

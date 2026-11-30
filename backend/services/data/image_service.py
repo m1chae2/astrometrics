@@ -366,7 +366,7 @@ class ImageService:
         `InvalidArgumentError` (`image_paths.resolve_allowed_image`).
         """
         resolved = self._resolve(path)
-        result = self._astrometrics.quality.detections.measure_profile(
+        result = self._astrometrics.quality.blocks.measure_profile(
             resolved,
             (x, y),
             radius_px=radius_px,
@@ -395,9 +395,10 @@ class ImageService:
         Returns
         -------
         detections : `dict`
-            The measurement: the image size, the detections (each with
-            ``x``, ``y`` in 1-based pixels, ``flux`` and ``merged``), their
-            count, the merged count, and the kernel width used.
+            The measurement (`quality.blocks.measure_stars`): the stars (each
+            with ``x``, ``y`` in 1-based pixels, ``flux``, ``merged`` and
+            its ``point_source`` scores), their count, the kernel width used,
+            the image's star width and the photometry circle radius.
 
         Notes
         -----
@@ -409,7 +410,7 @@ class ImageService:
             resolved,
             self._detection_cache,
             self._detection_cache_lock,
-            lambda: self._astrometrics.quality.detections.measure_detections(resolved).model_dump(),
+            lambda: self._astrometrics.quality.blocks.measure_stars(resolved).model_dump(),
         )
 
     @staticmethod

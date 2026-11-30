@@ -208,11 +208,11 @@ def _detection_marks(path: str, marks: list[OverlayMark]) -> str:
         measurement = measure_detections_in_file(path)
     except InvalidArgumentError as error:
         return f"no detections ({error})"
-    if not measurement.detections:
+    if not measurement.stars:
         return "no stars detected"
     # The detections and the marks both count pixels from 1.
-    marks.extend(OverlayMark("detections", star.x, star.y) for star in measurement.detections)
-    return f"{len(measurement.detections):,} detections"
+    marks.extend(OverlayMark("detections", star.x, star.y) for star in measurement.stars)
+    return f"{len(measurement.stars):,} detections"
 
 
 def _named_star_marks(path: str, storage: Any, target_id: str | None, marks: list[OverlayMark]) -> str:

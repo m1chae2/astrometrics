@@ -33,7 +33,7 @@ The profile also offers the five tools that start a job in the app (see the next
 - takes a plain file name that ends in `.py` (letters, digits, `_` and `-`, no folders), the script text and an optional description;
 - refuses a name that is already in the list, and says which file it is, so it never replaces a script;
 - puts a comment block at the top that says an AI client added the script, the date, and the description;
-- saves through the `terminal:list_scripts` and `terminal:save_script` RPC methods and calls no method that runs code.
+- saves into the same folder as the console's My scripts list (the `scripts` folder at the repository root), through the `terminal:list_scripts` and `terminal:save_script` RPC methods and calls no method that runs code.
 
 Its description tells the AI how to write the script: public `astrometrics` and `wayfinder` calls only, the analysis in a function with explicit inputs, and the console helpers (`selection`, `show`, `doc`) and printing only in a few driver lines that call it, so a useful function can move into the library ([library quick start](../../documentation/how_to/library_quick_start.md), Section 4).
 

@@ -119,6 +119,7 @@ export function testBackendEnvironment(
         XDG_DATA_HOME: path.join(sandboxDirectory, 'xdg_data'),
         XDG_CACHE_HOME: path.join(sandboxDirectory, 'xdg_cache'),
         XDG_STATE_HOME: path.join(sandboxDirectory, 'xdg_state'),
+        ASTROMETRICS_SCRIPTS_DIR: path.join(sandboxDirectory, 'scripts'),
     };
 }
 

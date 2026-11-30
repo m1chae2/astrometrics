@@ -172,6 +172,8 @@ extend-exclude = [
     "dist",
     "coverage",
     ".venv",
+    # The user's Command Console scripts use names the console preloads.
+    "scripts",
 ]
 
 [tool.ruff.lint]

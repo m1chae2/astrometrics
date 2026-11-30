@@ -147,7 +147,8 @@ def test_process_image_names_the_stars_with_the_solution_it_finds(monkeypatch: p
     """Verify a solved image's stars are named with its solution."""
     identifier = _make_star_identifier()
     sources = [{"x_centroid": 10.0 * i, "y_centroid": 10.0 * i, "flux": 1000.0 - i} for i in range(1, 8)]
-    identifier.detector = MagicMock()
+    # No background-subtracted image: the point-source test is skipped.
+    identifier.detector = MagicMock(last_background_subtracted=None, last_background_noise=None)
     identifier.detector.detect.return_value = sources
     identifier.detector.deduplicate.return_value = sources
     identifier.solver = MagicMock()
@@ -171,7 +172,8 @@ def test_a_frame_with_no_solution_gets_no_star_names(monkeypatch: pytest.MonkeyP
     """Verify detection only: no SIMBAD query, no name from the mount."""
     identifier = _make_star_identifier()
     sources = [{"x_centroid": 500.0, "y_centroid": 500.0, "flux": 50000.0}]
-    identifier.detector = MagicMock()
+    # No background-subtracted image: the point-source test is skipped.
+    identifier.detector = MagicMock(last_background_subtracted=None, last_background_noise=None)
     identifier.detector.detect.return_value = sources
     identifier.detector.deduplicate.return_value = sources
     query_region = MagicMock(return_value=_build_simbad_table())

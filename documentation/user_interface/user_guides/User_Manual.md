@@ -225,14 +225,14 @@ The Image Controls panel has these buttons.
 
 | Control | What it does |
 | --- | --- |
-| My scripts tab | Lists the scripts you saved, newest first. Click one to open it in the editor |
+| My scripts tab | Lists the scripts you saved, newest first. Click one to open it in the editor. The scripts are files in the `scripts` folder at the top of the code folder (the repository) |
 | Examples tab | Lists the tutorial notebooks and example scripts, grouped by library (Astrometrics, Wayfinding). A badge shows each file's type: *.ipynb* for a Jupyter notebook, *.py* for a Python script. Long names wrap onto two lines. Click one to open it in the editor as a script |
 | Search box | Filters the tab that is shown |
 | Toolbar: Name | The file name the script is saved under. An example gets its own name with .py. In a narrow window the field gets narrower, so the toolbar stays on one row |
 | Toolbar: Run | Runs the whole script. Ctrl+Enter in the editor does the same. Run is off while code runs |
 | Toolbar: Save | Saves the script under the name. For an example the button reads Save as My Script and saves your own copy. Saving over another script asks first |
 | Toolbar: New | Starts a new, empty script |
-| Editor | Long lines wrap onto the next line, so you never scroll sideways |
+| Editor | Long lines wrap onto the next line, so you never scroll sideways. Tab or Ctrl+Space completes a name the console knows, such as `astrometrics.` followed by a member; names that only the script you have not run yet defines are not offered. A *Modified* badge beside the title means the editor holds changes you have not saved. The same badge marks each script in My scripts or Examples that has unsaved changes. When you open another script, your changes stay and come back when you open the first one again. They are kept until you save them or close the app. The badge goes away after Save |
 | Workspace | Lists the preloaded names first, then your variables: Name, Type, Shape / Size and Value / Description. It updates after each run. A cut-off cell shows its full text when you point at it. Click the Workspace title to fold it to its title bar, so the editor gets the height |
 | Terminal tab | Runs one Python line at a time. Press Enter to run. Tab completes a name. Up and Down recall earlier lines. The commands below run in the terminal itself |
 | Running line | While code runs, a line at the bottom of the terminal names the script (or *command* for a typed line), shows how long it has run, and says Ctrl+C to stop |

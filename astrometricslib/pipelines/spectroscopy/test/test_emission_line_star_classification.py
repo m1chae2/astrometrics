@@ -198,7 +198,7 @@ def test_a_severe_flagged_neighbor_window_is_excluded_alongside_emission() -> No
     windows = analysis.classification["excluded_windows_angstrom"]
     assert any(low < 6563.0 < high for low, high in windows), "emission window missing"
     assert any(low <= 5450.0 and high >= 5550.0 for low, high in windows), "neighbour window missing"
-    assert analysis.classification["spectral_type"] == "B0V"
+    assert analysis.classification["spectral_type"] == "Be"
 
 
 def test_a_negligible_flagged_neighbor_window_is_not_excluded() -> None:

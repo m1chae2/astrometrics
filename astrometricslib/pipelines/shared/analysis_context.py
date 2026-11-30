@@ -83,6 +83,10 @@ class AnalysisContext:
     gaia_match_peak_over_noise: tuple[float, ...] = ()
     gaia_match_signal_reason: str = "no Gaia match was made"
     astrometry_flags: list[str] = field(default_factory=list)
+    # How many detections the point-source test dropped as extended, and the
+    # sentences about a limited or failed test, for the run's job warnings.
+    extended_detections_dropped_count: int = 0
+    point_source_warnings: list[str] = field(default_factory=list)
     # How many Gaia cache tiles lie under the image, and how many of them
     # were not complete to the query depth, so their detections got no Gaia
     # name. Both 0 when no field was solved.

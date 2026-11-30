@@ -43,6 +43,43 @@ astrometry.minimum_peak_sigma,AST-19,judgment,Partly measured
 astrometry.minimum_stars_for_depth_estimate,AST-D11,measurement,Design estimate
 astrometry.pixel_phase_fwhm_px,AST-21,measurement,Partly measured
 astrometry.pixel_phase_rms_px,AST-21,measurement,Partly measured
+astrometry.point_source_aperture_fwhm,AST-26,measurement,Partly measured
+astrometry.point_source_clean_concentration_sigma,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_clean_isolation_fwhm,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_clean_maximum_peak_fraction,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_clean_minimum_signal_to_noise,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_disk_half_light_radius_range,AST-26,measurement,Partly measured
+astrometry.point_source_disk_minimum_axis_ratio,AST-26,measurement,Partly measured
+astrometry.point_source_drop_probability,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_fit_aperture_fwhm,AST-26,measurement,Partly measured
+astrometry.point_source_fit_box_fwhm,AST-26,measurement,Partly measured
+astrometry.point_source_grid_cells_per_side,AST-26,measurement,Partly measured
+astrometry.point_source_grouping_fwhm,AST-26,measurement,Partly measured
+astrometry.point_source_local_background_fwhm_range,AST-26,measurement,Partly measured
+astrometry.point_source_maximum_stars_per_cell,AST-26,measurement,Partly measured
+astrometry.point_source_maximum_stars_single_shape,AST-26,measurement,Partly measured
+astrometry.point_source_minimum_noise_fraction,AST-26,measurement,Partly measured
+astrometry.point_source_minimum_stars_per_cell,AST-26,measurement,Partly measured
+astrometry.point_source_minimum_stars_single_shape,AST-26,measurement,Partly measured
+astrometry.point_source_mismatch_minimum_samples,AST-26,measurement,Partly measured
+astrometry.point_source_mismatch_nearest_samples,AST-26,measurement,Partly measured
+astrometry.point_source_mismatch_window_dex,AST-26,measurement,Partly measured
+astrometry.point_source_noise_cfit_coefficient,AST-26,measurement,Partly measured
+astrometry.point_source_noise_log_qfit_scatter,AST-26,measurement,Partly measured
+astrometry.point_source_noise_qfit_coefficient,AST-26,measurement,Partly measured
+astrometry.point_source_prior,AST-26,judgment,Partly measured
+astrometry.point_source_residual_detection_sigma,AST-26,measurement,Partly measured
+astrometry.point_source_residual_maximum_iterations,AST-26,measurement,Partly measured
+astrometry.point_source_ring_fwhm_range,AST-26,measurement,Partly measured
+astrometry.point_source_saturated_plateau_fwhm_limit,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_shape_maximum_iterations,AST-26,measurement,Partly measured
+astrometry.point_source_shape_oversampling,AST-26,measurement,Partly measured
+astrometry.point_source_shape_stamp_fwhm,AST-26,measurement,Partly measured
+astrometry.point_source_snr_kernel_width_dex,AST-26,measurement,Partly measured
+astrometry.point_source_star_width_isolation_kernels,AST-26,exclusion criteria,Partly measured
+astrometry.point_source_star_width_star_count,AST-26,measurement,Partly measured
+astrometry.point_source_student_degrees_of_freedom,AST-26,judgment,Partly measured
+astrometry.point_source_synthetic_disk_count,AST-26,measurement,Partly measured
 astrometry.sky_ring_inner_factor,AST-D16,exclusion criteria,Design estimate
 astrometry.sky_ring_minimum_pixels,AST-D16,exclusion criteria,Design estimate
 astrometry.sky_ring_outer_factor,AST-D16,exclusion criteria,Design estimate
@@ -65,6 +102,7 @@ foundation.typical_trail_width_px,SPE-01,measurement,Partly measured
 internal.default_dark_temperature_tolerance_c,STK-06,exclusion criteria,Partly measured
 internal.minimum_sample_count,SPE-D29,exclusion criteria,Design estimate
 internal.siril_solve_focal_length_retry_factors,AST-23,measurement,Partly measured
+models.differs_from_catalog_letter_steps,SPE-19,judgment,Partly measured
 models.differs_from_catalog_subtypes,SPE-19,judgment,Partly measured
 models.minimum_points_for_period_search,PHO-D30,exclusion criteria,Design estimate
 models.minimum_points_for_transit_search,PHO-D30,exclusion criteria,Design estimate
@@ -293,7 +331,10 @@ spectroscopy.gaia_xp_wavelength_shift_limit_angstrom,SPE-D16,judgment,Design est
 spectroscopy.gumbel_width_floor_fraction,SPE-D42,judgment,Design estimate
 spectroscopy.inconclusive_minimum_depth,SPE-24,judgment,Partly measured
 spectroscopy.inconclusive_p_value,SPE-24,judgment,Partly measured
+spectroscopy.joint_rest_minimum_significance,SPE-11,exclusion criteria,Partly measured
 spectroscopy.last_fractional_prominence,SPE-D22,exclusion criteria,Design estimate
+spectroscopy.line_agreement_maximum_sigmas,SPE-11,exclusion criteria,Partly measured
+spectroscopy.line_contribution_minimum_significance,SPE-11,exclusion criteria,Partly measured
 spectroscopy.line_skip_half_width_per_fwhm,SPE-D55,measurement,Design estimate
 spectroscopy.local_half_width_elements,SPE-D44,judgment,Design estimate
 spectroscopy.low_sample_signal_to_noise,SPE-D38,exclusion criteria,Design estimate
@@ -359,6 +400,10 @@ spectroscopy.minimum_window_valid_fraction,SPE-D38,exclusion criteria,Design est
 spectroscopy.neighbor_contamination_minimum_flux_ratio,SPE-D45,exclusion criteria,Design estimate
 spectroscopy.noise_prominence_multiple,SPE-D22,exclusion criteria,Design estimate
 spectroscopy.normalization_window_angstrom,SPE-D29,exclusion criteria,Design estimate
+spectroscopy.placement_aperture_radius_px,SPE-D60,measurement,Design estimate
+spectroscopy.placement_maximum_shift_px,SPE-D60,exclusion criteria,Design estimate
+spectroscopy.placement_minimum_signal_to_noise,SPE-D60,exclusion criteria,Design estimate
+spectroscopy.placement_minimum_trail_signal_to_noise,SPE-D60,exclusion criteria,Design estimate
 spectroscopy.possible_p_value,SPE-24,judgment,Partly measured
 spectroscopy.prior_present_when_expected,SPE-D43,judgment,Design estimate
 spectroscopy.prior_present_when_not_expected,SPE-D43,judgment,Design estimate
@@ -440,6 +485,7 @@ spectroscopy.tuning_stable_class_share,SPE-D47,measurement,Design estimate
 spectroscopy.tuning_untyped_share_above_limit,SPE-17,measurement,Partly measured
 spectroscopy.unclear_significance,SPE-25,judgment,Partly measured
 spectroscopy.v_window_angstrom,SPE-D46,judgment,Design estimate
+spectroscopy.wavelength_scale_clip_sigmas,SPE-D12,exclusion criteria,Design estimate
 spectroscopy.wavelength_scale_limit_angstrom,SPE-D12,judgment,Design estimate
 spectroscopy.xp_resolution_fwhm_angstrom,SPE-28,measurement,Partly measured
 spectroscopy.xp_resolution_wavelengths_angstrom,SPE-28,measurement,Partly measured
@@ -661,6 +707,7 @@ stacking.star_width_match_radii_pixels,STK-63,measurement,Partly measured
 stacking.star_width_match_ratio_limits,STK-63,judgment,Partly measured
 stacking.star_width_match_regularization,STK-63,measurement,Partly measured
 stacking.star_width_match_star_selection,STK-63,measurement,Partly measured
+stacking.star_width_outlier_ratio,STK-65,exclusion criteria,Partly measured
 stacking.stretch_clipped_share_limit,STK-D78,measurement,Design estimate
 stacking.strip_pixels,STK-23,measurement,Partly measured
 stacking.sun_like_annulus_radii_pixels,STK-D86,measurement,Design estimate

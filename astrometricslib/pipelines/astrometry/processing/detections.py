@@ -5,7 +5,10 @@ image, computed now from the pixels, so it works on every image without
 running the analysis again. This module reads one file and calls
 `find_unique_stars`, the same function `StarIdentifier.detect_stars` calls,
 so the two cannot drift apart. The viewer never reads a star's own radius,
-so the finder is asked to skip it, which is most of the time.
+so the finder is asked to skip it, which is most of the time. The finder
+drops the extended detections (galaxy cores and knots, see
+`point_source_test`); the saved file keeps them, with their scores and the
+reason, so an overlay or an audit can show them.
 
 A finished list is kept so the next request is instant. The astrometry run
 saves its list next to a stack (``<stack>_detections.json``, derived data in
@@ -37,13 +40,18 @@ from astrometricslib.foundation.parameter_context import setup_parameter_context
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import scratch_directory
 from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width, star_width_on_scale
-from astrometricslib.models.quality.detections import DetectionsMeasurement, StarDetection
+from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
+from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import (
     SOURCE_DETECTOR_KERNEL_FWHM_PX,
     SOURCE_DETECTOR_ROUNDNESS_RANGE,
     VIEWING_SEPARATION_KERNEL_WIDTHS,
     SourceDetector,
+)
+from astrometricslib.pipelines.astrometry.processing.point_source_test import (
+    PointSourceReport,
+    point_source_settings,
 )
 from astrometricslib.pipelines.astrometry.processing.star_detection import (
     COLOR_DETECTION_BIN_FACTOR,
@@ -60,6 +68,7 @@ __all__ = [
     "DETECTIONS_SIDECAR_SUFFIX",
     "find_star_centers",
     "measure_detections_in_file",
+    "read_dropped_detections",
     "save_run_detections",
 ]
 
@@ -73,8 +82,9 @@ DETECTIONS_SIDECAR_SUFFIX = "_detections.json"
 # the positions it holds, so an old file is not read as a new one. Version 3:
 # a color stack's single-star positions were scaled back twice, so most of its
 # saved stars sat outside the image. Version 4: the list names the estimator
-# of its star width.
-DETECTIONS_FILE_VERSION = 4
+# of its star width. Version 5: extended detections are dropped and listed
+# apart, and each kept star has its point-source scores.
+DETECTIONS_FILE_VERSION = 5
 
 # The key that holds the image's stamp (size and modification time) in a saved
 # list.
@@ -89,7 +99,9 @@ def find_star_centers(data: np.ndarray) -> list[tuple[float, float]]:
 
     The viewer's ring analysis uses this to find the neighbors of one star,
     on a small box around it. It is the same finder and the same merging of
-    double reports as the Detections overlay.
+    double reports as the Detections overlay, but it does not test for point
+    sources: a small box has too few stars to build the star shape, and the
+    neighbors of a star include extended ones.
 
     Parameters
     ----------
@@ -102,7 +114,7 @@ def find_star_centers(data: np.ndarray) -> list[tuple[float, float]]:
         The 0-based ``(column, row)`` of each star, as the finder gives it.
     """
     detector = SourceDetector(keep_close_pairs=True)
-    _, unique_sources = find_unique_stars(detector, np.asarray(data, dtype=float))
+    _, unique_sources = find_unique_stars(detector, np.asarray(data, dtype=float), test_point_sources=False)
     return [
         (
             float(source.get("x_centroid", source.get("xcentroid"))),
@@ -133,7 +145,7 @@ def _star_width_estimator(stack_frame_count: int) -> StarWidthEstimator:
     )
 
 
-def measure_detections_in_file(path: str) -> DetectionsMeasurement:
+def measure_detections_in_file(path: str) -> FoundStars:
     """List the stars the astrometry run's star finder detects in an image.
 
     A saved list is used when it is still valid (see `_load_saved`): first
@@ -147,8 +159,9 @@ def measure_detections_in_file(path: str) -> DetectionsMeasurement:
 
     Returns
     -------
-    measurement : `DetectionsMeasurement`
-        The detected stars, brightest first, with the kernel width used.
+    measurement : `FoundStars`
+        The detected stars, brightest first, with the kernel width used, the
+        image's star width and the photometry circle radius.
 
     Notes
     -----
@@ -160,8 +173,8 @@ def measure_detections_in_file(path: str) -> DetectionsMeasurement:
     )
     if saved is not None:
         return saved
-    measurement = _find_detections(path)
-    _write_saved(_cache_path(path), path, measurement)
+    measurement, dropped = _find_detections(path)
+    _write_saved(_cache_path(path), path, measurement, dropped)
     return measurement
 
 
@@ -190,14 +203,14 @@ def save_run_detections(path: str) -> bool:
         image = AstrometricsImage(path)
         if int(image.header.get("STACKCNT", 0) or 0) <= 1:
             return False
-        measurement = _find_detections(path)
+        measurement, dropped = _find_detections(path)
     except (OSError, ValueError, TypeError, InvalidArgumentError) as error:
         logger.debug("Could not save the detection list of %s: %s", path, error)
         return False
-    return _write_saved(sidecar_path(path, DETECTIONS_SIDECAR_SUFFIX), path, measurement)
+    return _write_saved(sidecar_path(path, DETECTIONS_SIDECAR_SUFFIX), path, measurement, dropped)
 
 
-def _find_detections(path: str) -> DetectionsMeasurement:
+def _find_detections(path: str) -> tuple[FoundStars, list[dict[str, Any]]]:
     """Run the star finder on an image and describe what it found.
 
     Parameters
@@ -207,8 +220,12 @@ def _find_detections(path: str) -> DetectionsMeasurement:
 
     Returns
     -------
-    measurement : `DetectionsMeasurement`
+    measurement : `FoundStars`
         The detected stars.
+    dropped : `list` [`dict`]
+        The detections left out as extended, each with ``x`` and ``y`` in
+        1-based pixels, ``flux``, ``point_source`` (its scores, status
+        ``"dropped"``) and ``reason``.
 
     Raises
     ------
@@ -231,17 +248,44 @@ def _find_detections(path: str) -> DetectionsMeasurement:
     # does not, so it is skipped here.
     detector = SourceDetector(keep_close_pairs=True)
     _, unique_sources = find_unique_stars(detector, data, is_color_frame=is_color_frame, with_radius=False)
-    return _build_measurement(path, data, image.header, unique_sources, float(detector.fwhm), is_color_frame)
+    measurement = _build_measurement(data, image.header, unique_sources, detector, is_color_frame)
+    report = detector.last_point_source_report
+    dropped = _dropped_records(report) if isinstance(report, PointSourceReport) else []
+    return measurement, dropped
+
+
+def _dropped_records(report: PointSourceReport) -> list[dict[str, Any]]:
+    """Describe the dropped detections as they are saved.
+
+    Parameters
+    ----------
+    report : `PointSourceReport`
+        What the point-source test did.
+
+    Returns
+    -------
+    dropped : `list` [`dict`]
+        One plain record for each dropped detection.
+    """
+    return [
+        {
+            "x": float(source.get("x_centroid", source.get("xcentroid"))) + 1.0,
+            "y": float(source.get("y_centroid", source.get("ycentroid"))) + 1.0,
+            "flux": float(source.get("flux", 0.0)),
+            "point_source": source["point_source"],
+            "reason": source["drop_reason"],
+        }
+        for source in report.dropped
+    ]
 
 
 def _build_measurement(
-    path: str,
     data: np.ndarray,
     header: Any,
     unique_sources: list[dict[str, Any]],
-    kernel_fwhm_px: float,
+    detector: SourceDetector,
     binned_on_color: bool,
-) -> DetectionsMeasurement:
+) -> FoundStars:
     """Turn the finder's stars into the result, with the circle size.
 
     The image's own star width is recorded in a context of its own, so it
@@ -249,25 +293,22 @@ def _build_measurement(
 
     Parameters
     ----------
-    path : `str`
-        The image.
     data : `numpy.ndarray`
         Its two-dimensional pixels.
     header : `astropy.io.fits.Header`
         Its header.
     unique_sources : `list` [`dict`]
-        The merged stars from `find_unique_stars`.
-    kernel_fwhm_px : `float`
-        The kernel width the finder used.
+        The kept stars from `find_unique_stars`.
+    detector : `SourceDetector`
+        The finder that found them (its kernel width, noise and threshold).
     binned_on_color : `bool`
         Whether the finder searched a binned copy.
 
     Returns
     -------
-    measurement : `DetectionsMeasurement`
+    measurement : `FoundStars`
         The result.
     """
-    height, width = data.shape
     try:
         stack_frame_count = int(header.get("STACKCNT", 0) or 0)
     except TypeError, ValueError:
@@ -289,23 +330,25 @@ def _build_measurement(
     for source in unique_sources:
         x_zero_based = source.get("x_centroid", source.get("xcentroid"))
         y_zero_based = source.get("y_centroid", source.get("ycentroid"))
+        score = source.get("point_source")
         detections.append(
             StarDetection(
                 x=float(x_zero_based) + 1.0,
                 y=float(y_zero_based) + 1.0,
                 flux=float(source.get("flux", 0.0)),
                 merged=int(source.get("merged_detection_count", 1)) > 1,
+                point_source=PointSourceScore(**score) if isinstance(score, dict) else None,
             )
         )
-    return DetectionsMeasurement(
-        path=path,
-        width=int(width),
-        height=int(height),
-        detections=detections,
-        detection_count=len(detections),
-        merged_count=sum(1 for detection in detections if detection.merged),
-        kernel_fwhm_px=kernel_fwhm_px,
+    return FoundStars(
+        finder="astrometry",
+        sky_level=None,
+        noise=float(detector.last_background_noise or 0.0),
+        kernel_fwhm_px=float(detector.fwhm),
+        threshold_sigma=float(detector.threshold_sigma),
         binned_on_color=binned_on_color,
+        stars=detections,
+        star_count=len(detections),
         star_width_px=star_width_px,
         star_width_estimator=estimator.value if star_width_px is not None else None,
         aperture_radius_px=aperture_radius_px,
@@ -329,6 +372,7 @@ def _finder_settings() -> dict[str, Any]:
         "roundness_range": [float(value) for value in resolve(SOURCE_DETECTOR_ROUNDNESS_RANGE).value],
         "color_bin_factor": int(resolve(COLOR_DETECTION_BIN_FACTOR).value),
         "viewing_separation_kernel_widths": float(resolve(VIEWING_SEPARATION_KERNEL_WIDTHS).value),
+        "point_source_test": point_source_settings(),
     }
 
 
@@ -350,7 +394,7 @@ def _cache_path(path: str) -> str:
     return os.path.join(scratch_directory(), "detections", f"{key}.json")
 
 
-def _load_saved(path: str, saved_path: str) -> DetectionsMeasurement | None:
+def _load_saved(path: str, saved_path: str) -> FoundStars | None:
     """Read a saved list, if it is for this file as it is now.
 
     Parameters
@@ -362,7 +406,7 @@ def _load_saved(path: str, saved_path: str) -> DetectionsMeasurement | None:
 
     Returns
     -------
-    measurement : `DetectionsMeasurement` or `None`
+    measurement : `FoundStars` or `None`
         The list, or `None` when there is no file, it cannot be read, or its
         version, image stamp or finder settings differ from now (see
         `stack_sidecar.read_stamped_record`).
@@ -371,15 +415,37 @@ def _load_saved(path: str, saved_path: str) -> DetectionsMeasurement | None:
     if record is None or record.get("finder_settings") != _finder_settings():
         return None
     try:
-        measurement = DetectionsMeasurement.model_validate(record["measurement"])
+        return FoundStars.model_validate(record["measurement"])
     except (ValueError, KeyError, TypeError) as error:
         logger.debug("Could not read the detection list %s: %s", saved_path, error)
         return None
-    measurement.path = path
-    return measurement
 
 
-def _write_saved(saved_path: str, path: str, measurement: DetectionsMeasurement) -> bool:
+def read_dropped_detections(path: str) -> list[dict[str, Any]]:
+    """List the detections the finder left out as extended, from the file.
+
+    Parameters
+    ----------
+    path : `str`
+        The image. The list is read from the file saved next to a stack, else
+        from the cache folder, when it is still valid (see `_load_saved`).
+
+    Returns
+    -------
+    dropped : `list` [`dict`]
+        Each with ``x`` and ``y`` in 1-based pixels, ``flux``,
+        ``point_source`` (``probability``, ``qfit``, ``cfit``, ``snr`` and
+        ``status`` ``"dropped"``) and ``reason``. Empty when there is no valid
+        file, or nothing was dropped.
+    """
+    for saved_path in (sidecar_path(path, DETECTIONS_SIDECAR_SUFFIX), _cache_path(path)):
+        record = read_stamped_record(saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY)
+        if record is not None and record.get("finder_settings") == _finder_settings():
+            return list(record.get("dropped", []))
+    return []
+
+
+def _write_saved(saved_path: str, path: str, measurement: FoundStars, dropped: list[dict[str, Any]]) -> bool:
     """Save a list with the image's stamp and the finder's settings.
 
     A failure to write is logged and ignored: the list is only a shortcut.
@@ -390,15 +456,21 @@ def _write_saved(saved_path: str, path: str, measurement: DetectionsMeasurement)
         The file to write.
     path : `str`
         The image the list is for.
-    measurement : `DetectionsMeasurement`
+    measurement : `FoundStars`
         The list.
+    dropped : `list` [`dict`]
+        The detections left out as extended, with their scores.
 
     Returns
     -------
     written : `bool`
         `True` when the file was written.
     """
-    contents = {"finder_settings": _finder_settings(), "measurement": measurement.model_dump()}
+    contents = {
+        "finder_settings": _finder_settings(),
+        "measurement": measurement.model_dump(),
+        "dropped": dropped,
+    }
     written = write_stamped_record(saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY, contents)
     if written and os.path.basename(os.path.dirname(saved_path)) == "detections":
         _prune_cache(os.path.dirname(saved_path))

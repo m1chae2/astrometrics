@@ -2,9 +2,11 @@
 
 Most spectroscopy processing works through a whole observing session at
 once, but some callers just want to point at a single FITS file and get
-its spectrum. This runs the star detection of the astrometry step (it
-names no star, because a star is named only with a plate solution) followed
-by the spectroscopy step, then saves whatever stars it found a spectrum for.
+its spectrum. This finds the bright zero orders of the frame (it names no
+star, because a star is named only with a plate solution, and runs no star
+finder, because a zero order is often saturated and flat-topped) and then
+runs the spectroscopy step, then saves whatever stars it found a spectrum
+for.
 """
 
 from typing import Any
@@ -36,22 +38,24 @@ def analyze_frame_spectroscopy(
         add_frame(target, path)
 
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+    from astrometricslib._internal.drivers.image import AstrometricsImage
     from astrometricslib.foundation.config import get_configuration
-    from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
     from astrometricslib.pipelines.spectroscopy.pipeline import (
         SpectroscopyPipeline,
     )
     from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_refraction import (
         load_atmospheric_conditions,
     )
+    from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+        build_zero_order_context,
+    )
 
     config = get_configuration()
-    astrometry = AstrometryPipeline(config, drivers=drivers)
-    context = astrometry.detect_stars(path)
 
     from astrometricslib.utilities import ConfigLoader
 
     spec_config = ConfigLoader.load_spectroscopy_config(app_config=config)
+    context = build_zero_order_context(AstrometricsImage(path), spec_config)
     # The observatory site and the air's conditions let the pipeline correct
     # the wavelengths for atmospheric differential refraction.
     site = config.get_observatory_site()

@@ -53,6 +53,8 @@ def validate_with_options(
         astrometry_flags=[],
         gaia_tiles_count=0,
         gaia_tiles_missing_count=0,
+        extended_detections_dropped_count=0,
+        point_source_warnings=[],
         wcs=wcs,
         wcs_is_header_fallback=False,
         image=SimpleNamespace(header={}),

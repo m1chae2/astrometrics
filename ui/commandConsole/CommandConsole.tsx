@@ -10,17 +10,21 @@
  * Code that calls `show(...)` opens the target, star or file in the app; another window that
  * shows that display handles it, otherwise this window switches to it.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import { callBackend, type ConsoleAppRequest } from '../common/services/backendApi';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { Tabs } from '../common/components/Tabs';
 import { Button } from '../common/components/Button';
+import { Badge } from '../common/components/Badge';
 import { TextInput } from '../common/components/TextInput';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import { CollapsibleColumn } from '../common/components/CollapsibleColumn';
 import { Toolbar, ToolbarGroup } from '../common/components/Toolbar';
+import {
+  isScriptModified, modifiedItemIds, NEW_SCRIPT_DRAFT_ID, removeDraft, stashDraft, type ScriptDraft, type ScriptDrafts,
+} from './scriptState';
 import { ScriptList, recipeListId, userScriptListId, type RecipeItem, type UserScriptItem } from './ScriptList';
 import { WorkspaceTable, type PreloadedObject, type WorkspaceVariable } from './WorkspaceTable';
 import { CodeEditor } from './CodeEditor';
@@ -129,10 +133,18 @@ export const CommandConsole: React.FC = () => {
 
   // Editor
   const [editorCode, setEditorCode] = useState<string>(WELCOME_CODE);
+  /** The text last loaded into the editor or last saved; the editor differs from it when modified. */
+  const [savedCode, setSavedCode] = useState<string>(WELCOME_CODE);
   /** The name typed in the toolbar; Save writes the script under it. Empty for a new script. */
   const [scriptName, setScriptName] = useState('');
   /** The list id of the script or recipe open in the editor, if it came from the list. */
   const [openItemId, setOpenItemId] = useState<string | undefined>(undefined);
+  /**
+   * Unsaved edits of the scripts you switched away from, by list id. They stay in memory until
+   * you save them or close the app. This display stays mounted when you switch displays, so
+   * plain state keeps them.
+   */
+  const [drafts, setDrafts] = useState<ScriptDrafts>({});
   /** The code running now (a script or a typed line), or null. One run goes at a time. */
   const [running, setRunning] = useState<RunningCode | null>(null);
   /** The file name waiting for you to confirm that it may be replaced. */
@@ -370,10 +382,15 @@ export const CommandConsole: React.FC = () => {
    * @param filename The file name to write.
    */
   const writeScript = async (filename: string) => {
+    const content = editorCode;
     try {
-      const saved = await callBackend('terminal:save_script', { filename, content: editorCode });
+      const saved = await callBackend('terminal:save_script', { filename, content });
       setScriptName(saved.filename);
-      setOpenItemId(userScriptListId(saved.filename));
+      setSavedCode(content);
+      const savedItemId = userScriptListId(saved.filename);
+      setOpenItemId(savedItemId);
+      // The text is saved now, so no draft is kept for the file it replaced.
+      setDrafts((previous) => removeDraft(previous, savedItemId));
       await reloadUserScripts();
     } catch (error) {
       addTerminalEntry({ command: `# Save ${filename}`, stderr: `Could not save the script: ${errorText(error)}` });
@@ -392,37 +409,78 @@ export const CommandConsole: React.FC = () => {
     writeScript(openFilename);
   };
 
-  /** Starts a new, empty script. */
-  const handleNewScript = () => {
-    setEditorCode('');
-    setScriptName('');
-    setOpenItemId(undefined);
+  /** What the editor holds now, as a draft. */
+  const currentDraft: ScriptDraft = { code: editorCode, savedCode, scriptName };
+
+  /**
+   * Puts a script into the editor and keeps the edits of the one you leave.
+   *
+   * The edits of the script you leave go into the drafts when it has any. The draft of the
+   * script you open comes out of the drafts, because the editor now holds it.
+   *
+   * @param next What the editor will hold.
+   * @param nextItemId The list id of the script that opens, or undefined for a new script.
+   */
+  const switchEditorTo = (next: ScriptDraft, nextItemId: string | undefined) => {
+    const kept = stashDraft(drafts, openItemId, currentDraft);
+    setDrafts(removeDraft(kept, nextItemId ?? NEW_SCRIPT_DRAFT_ID));
+    setEditorCode(next.code);
+    setSavedCode(next.savedCode);
+    setScriptName(next.scriptName);
+    setOpenItemId(nextItemId);
   };
 
-  /** Opens one of your saved scripts in the editor. */
+  /** Starts a new, empty script, or brings back the new script you left with text in it. */
+  const handleNewScript = () => {
+    if (openItemId === undefined) {
+      // Already on the new script: keep its text rather than lose it.
+      if (editorCode.trim() === '') setScriptName('');
+      return;
+    }
+    switchEditorTo(drafts[NEW_SCRIPT_DRAFT_ID] ?? { code: '', savedCode: '', scriptName: '' }, undefined);
+  };
+
+  /** Opens one of your saved scripts in the editor, or the unsaved edits kept for it. */
   const handleOpenUserScript = async (script: UserScriptItem) => {
+    const itemId = userScriptListId(script.filename);
+    if (itemId === openItemId) return;
+    const draft = drafts[itemId];
+    if (draft) {
+      // The kept edits win over the file on disk, even if the file changed since.
+      switchEditorTo(draft, itemId);
+      return;
+    }
     try {
       const data = await callBackend('terminal:read_script', { filename: script.filename });
-      setEditorCode(data.code);
-      setScriptName(data.filename);
-      setOpenItemId(userScriptListId(script.filename));
+      switchEditorTo({ code: data.code, savedCode: data.code, scriptName: data.filename }, itemId);
     } catch (error) {
       addTerminalEntry({ command: `# Open ${script.filename}`, stderr: `Could not open the script: ${errorText(error)}` });
     }
   };
 
-  /** Opens a recipe in the editor. Saving it then makes it one of your own scripts. */
+  /** Opens a recipe in the editor, or the unsaved edits kept for it. Saving it then makes it one of your own scripts. */
   const handleOpenRecipe = async (recipe: RecipeItem) => {
+    const itemId = recipeListId(recipe.id);
+    if (itemId === openItemId) return;
+    const draft = drafts[itemId];
+    if (draft) {
+      switchEditorTo(draft, itemId);
+      return;
+    }
     try {
       const data = await callBackend('terminal:get_recipe', { recipe_id: recipe.id });
-      setEditorCode(data.code);
-      setScriptName(scriptNameForRecipe(data.filename || recipe.filename));
-      setOpenItemId(recipeListId(recipe.id));
+      switchEditorTo({
+        code: data.code,
+        savedCode: data.code,
+        scriptName: scriptNameForRecipe(data.filename || recipe.filename),
+      }, itemId);
     } catch (error) {
       addTerminalEntry({ command: `# Open ${recipe.filename}`, stderr: `Could not open the notebook: ${errorText(error)}` });
     }
   };
 
+  const isModified = isScriptModified(editorCode, savedCode);
+  const listModifiedIds = useMemo(() => modifiedItemIds(drafts, openItemId, isModified), [drafts, openItemId, isModified]);
   const isRecipeOpen = openItemId?.startsWith(recipeListId('')) ?? false;
 
   const leftPanel = (
@@ -431,6 +489,7 @@ export const CommandConsole: React.FC = () => {
       recipes={recipes}
       openItemId={openItemId}
       openScriptName={openFilename}
+      modifiedItemIds={listModifiedIds}
       onOpenUserScript={handleOpenUserScript}
       onOpenRecipe={handleOpenRecipe}
       isLoading={isLoadingLists}
@@ -481,7 +540,16 @@ export const CommandConsole: React.FC = () => {
     <SectionPanel
       title="Editor"
       className="command-console__panel panel--no-padding"
-      headerContent={scriptToolbar}
+      headerContent={(
+        <>
+          {isModified && (
+            <span className="command-console__modified">
+              <Badge tone="warning" title="Unsaved changes" aria-label="Unsaved changes">Modified</Badge>
+            </span>
+          )}
+          {scriptToolbar}
+        </>
+      )}
     >
       <CodeEditor value={editorCode} onChange={setEditorCode} onRun={handleRunScript} />
     </SectionPanel>

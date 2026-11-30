@@ -65,8 +65,8 @@ def test_detections_are_plain_data_and_cached(tmp_path: Path) -> None:
     astrometrics = Astrometrics()
     service = _service(library, astrometrics)
     first = service.measure_detections(str(path))
-    assert first["detection_count"] >= 3
-    assert type(first["detections"][0]["x"]) is float
+    assert first["star_count"] >= 3
+    assert type(first["stars"][0]["x"]) is float
     assert service.measure_detections(str(path)) is first
 
 
@@ -93,9 +93,15 @@ def test_processed_picture_is_searched_on_its_linear_stack(tmp_path: Path) -> No
     _write_stars(stack)
     picture = library / "M_31_L_Stacked_processed.fits"
     fits.PrimaryHDU(np.zeros((150, 150), dtype=np.float32)).writeto(picture)
-    result = _service(library, Astrometrics()).measure_detections(str(picture))
-    assert os.path.realpath(result["path"]) == os.path.realpath(stack)
-    assert result["detection_count"] >= 3
+    seen: list[str] = []
+    real = Astrometrics()
+    original = real.quality.blocks.measure_stars
+    real.quality.blocks.measure_stars = lambda path, **kwargs: (seen.append(path), original(path, **kwargs))[
+        1
+    ]  # type: ignore[method-assign]
+    result = _service(library, real).measure_detections(str(picture))
+    assert os.path.realpath(seen[0]) == os.path.realpath(stack)
+    assert result["star_count"] >= 3
 
 
 def test_processed_picture_of_another_size_is_searched_itself(tmp_path: Path) -> None:
@@ -106,5 +112,11 @@ def test_processed_picture_of_another_size_is_searched_itself(tmp_path: Path) ->
     fits.PrimaryHDU(np.zeros((120, 150), dtype=np.float32)).writeto(stack)
     picture = library / "M_31_L_Stacked_processed.fits"
     _write_stars(picture)
-    result = _service(library, Astrometrics()).measure_detections(str(picture))
-    assert os.path.realpath(result["path"]) == os.path.realpath(picture)
+    seen: list[str] = []
+    real = Astrometrics()
+    original = real.quality.blocks.measure_stars
+    real.quality.blocks.measure_stars = lambda path, **kwargs: (seen.append(path), original(path, **kwargs))[
+        1
+    ]  # type: ignore[method-assign]
+    _service(library, real).measure_detections(str(picture))
+    assert os.path.realpath(seen[0]) == os.path.realpath(picture)

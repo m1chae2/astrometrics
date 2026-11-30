@@ -235,3 +235,25 @@ def test_a_worker_binds_the_equipment_of_the_run() -> None:
     assert contextvars.Context().run(in_fresh_process) == key
     assert current_parameter_context() is None
     bind_equipment_key(None)
+
+
+def test_a_context_override_applies_and_is_removed_afterward() -> None:
+    """A context's config value applies inside its block only."""
+    parameter = TunedParameter(
+        name="stacking.context_override_probe",
+        default=1.0,
+        unit="units",
+        description="A test value.",
+        role=ParameterRole.MEASUREMENT,
+        source=ParameterSource.PROCESSING_SETTING,
+        config_key=("Processing.Probe", "context_override_probe"),
+    )
+    configuration = ConfigAdapter('["Processing.Probe"]\ncontext_override_probe = "4.5"\n')
+
+    assert resolve(parameter).value == pytest.approx(1.0)
+    with parameter_context(configuration=configuration):
+        assert resolve(parameter).value == pytest.approx(4.5)
+        with parameter_context(configuration=ConfigAdapter("")):
+            assert resolve(parameter).value == pytest.approx(1.0)
+        assert resolve(parameter).value == pytest.approx(4.5)
+    assert resolve(parameter).value == pytest.approx(1.0)

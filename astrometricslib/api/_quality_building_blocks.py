@@ -1,18 +1,14 @@
-"""Purpose: `QualityDetections` and `QualityBlocks`, measurements of one image.
+"""Purpose: `QualityBlocks`, the measurements of one image.
 
 Description: The Command Console preloads only the `astrometrics` and
 `wayfinder` objects, so a script reaches the library through its public
-methods. These two objects give a script the measurements the pipelines make
-on one image:
-
-* `QualityDetections` (``astrometrics.quality.detections``): one star's
-  radial profile (`measure_profile`), the stars the astrometry run's star
-  finder detects (`measure_detections`), and the star width of each color
-  channel (`measure_widths`).
-* `QualityBlocks` (``astrometrics.quality.blocks``): the small measurements a
-  script combines: `measure_sky`, `measure_stars`, `measure_sky_gradient`,
-  `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and
-  `measure_clipped_values`.
+methods. `QualityBlocks` (``astrometrics.quality.blocks``) gives a script the
+measurements the pipelines make on one image: `measure_sky`, `measure_stars`
+(the stars the astrometry run's finder detects, each with its point-source
+score), `measure_profile` (one star's radial profile), `measure_widths` (the
+star width of each color channel), `measure_sky_gradient`,
+`measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and
+`measure_clipped_values`.
 
 An image argument is a FITS path, a frame record or a pixel array. Every
 position is in 1-based pixels (as in FITS and DS9). Nothing is stored. Each
@@ -28,7 +24,6 @@ import numpy as np
 
 from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.quality.detections import DetectionsMeasurement
 from astrometricslib.models.quality.image_measurements import (
     ApertureFluxes,
     ChannelStarWidths,
@@ -41,14 +36,29 @@ from astrometricslib.models.quality.star_profile import StarProfileMeasurement
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.pipelines.stacking.building_blocks import FINDERS, ImageInput
 
-__all__ = ["FINDERS", "ImageInput", "QualityBlocks", "QualityDetections"]
+__all__ = ["FINDERS", "ImageInput", "QualityBlocks"]
 
 
-class QualityDetections(MovedNames):
-    """One star's profile, the stars a finder detects, and widths by color.
+class QualityBlocks(MovedNames):
+    """The library's small measurements, for a script to combine.
 
-    Reached as ``astrometrics.quality.detections``. Nothing is stored.
+    Reached as ``astrometrics.quality.blocks``. Each method takes a FITS
+    path, a frame record or a pixel array, gives plain numbers, and stores
+    nothing. Positions are 1-based pixels. A raw color mosaic is refused
+    unless ``debayer=True`` (see the module text). A path that names no file
+    raises `NotFoundError`; an image with no pixels, or one that is not 2-D
+    or 3-D, raises `InvalidArgumentError`.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`, optional
+        The settings, which give the camera profiles `measure_aperture`
+        reads the gain and read noise from. The process-wide settings when
+        left out.
     """
+
+    def __init__(self, config: AppConfiguration | None = None) -> None:
+        self._config = config
 
     def measure_profile(
         self,
@@ -142,47 +152,6 @@ class QualityDetections(MovedNames):
             search_radius_px=search_radius_px,
         )
 
-    def measure_detections(self, path: str) -> DetectionsMeasurement:
-        """List the stars the astrometry run's star finder detects in an image.
-
-        Owner:
-            astrometricslib.pipelines.astrometry.processing.detections.measure_detections_in_file
-
-        A saved list is reused while it still matches the file's size and
-        modified time: first the ``<stack>_detections.json`` the astrometry
-        run saves beside a stack, then a copy in the cache folder. Otherwise
-        the image is searched now, with the same function the astrometry run
-        uses (the star-width-scaled kernel, the merge of a star reported
-        twice, and the averaged copy of a color image), so a marker drawn from
-        the result is a star the run finds, and the result is saved to the
-        cache folder for next time. Nothing is written to the database or the
-        image.
-
-        Parameters
-        ----------
-        path : `str`
-            A FITS image.
-
-        Returns
-        -------
-        detections : `DetectionsMeasurement`
-            Fields: ``path``, ``width`` and ``height``, ``detections`` (each
-            with ``x`` and ``y`` in 1-based pixels, ``flux`` and ``merged``,
-            `True` when two reports of one star were merged),
-            ``detection_count``, ``merged_count``, ``kernel_fwhm_px``,
-            ``binned_on_color``, ``star_width_px`` (this image's star width,
-            which sizes the circle) and ``aperture_radius_px``, the radius of
-            the circle photometry measures each star in.
-
-        Notes
-        -----
-        A missing file raises `NotFoundError`; an image with no pixels raises
-        `InvalidArgumentError`.
-        """
-        from astrometricslib.pipelines.astrometry.processing.detections import measure_detections_in_file
-
-        return measure_detections_in_file(path)
-
     def measure_widths(
         self,
         image: ImageInput,
@@ -201,7 +170,7 @@ class QualityDetections(MovedNames):
         Gaussian star of that spread. A channel's width is the median over
         the stars. The widths are for comparing the color channels of one
         image with each other (the preview's channel matching), not one image
-        with another; `quality.detections.measure_profile` gives widths on
+        with another; `quality.blocks.measure_profile` gives widths on
         the library's one star-width scale. Nothing is stored.
 
         Parameters
@@ -230,28 +199,6 @@ class QualityDetections(MovedNames):
         return measure_channel_star_widths(
             image, None if positions is None else list(positions), debayer=debayer
         )
-
-
-class QualityBlocks(MovedNames):
-    """The library's small measurements, for a script to combine.
-
-    Reached as ``astrometrics.quality.blocks``. Each method takes a FITS
-    path, a frame record or a pixel array, gives plain numbers, and stores
-    nothing. Positions are 1-based pixels. A raw color mosaic is refused
-    unless ``debayer=True`` (see the module text). A path that names no file
-    raises `NotFoundError`; an image with no pixels, or one that is not 2-D
-    or 3-D, raises `InvalidArgumentError`.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`, optional
-        The settings, which give the camera profiles `measure_aperture`
-        reads the gain and read noise from. The process-wide settings when
-        left out.
-    """
-
-    def __init__(self, config: AppConfiguration | None = None) -> None:
-        self._config = config
 
     def measure_sky(
         self,
@@ -322,19 +269,26 @@ class QualityBlocks(MovedNames):
         Owner:
             astrometricslib.pipelines.stacking.building_blocks.find_image_stars
 
-        ``"astrometry"`` (the default) is the finder the astrometry run and
-        `quality.detections.measure_detections` use: it subtracts a sky map
-        that follows the image, merges a star reported twice, searches a
-        color image on an averaged smaller copy, and sizes its template from
-        the image's own star width unless ``fwhm_px`` is given. Its
-        roundness limits leave out stretched shapes such as nebula
-        filaments. ``"daofind"`` is the plain shared finder (DAOStarFinder)
-        the frame measurement uses: one sky level as `measure_sky` measures
-        it, every roundness kept (so a trailed star is found), a color image
-        searched on the mean of its channels.
-        `quality.detections.measure_detections` is the ``"astrometry"``
-        search of one file at the run's own settings, saved for reuse and
-        with the photometry circle size. Nothing is stored.
+        ``"astrometry"`` (the default) is the finder the astrometry run
+        uses: it subtracts a sky map that follows the image, merges a star
+        reported twice, searches a color image on an averaged smaller copy,
+        and sizes its template from the image's own star width unless
+        ``fwhm_px`` is given. Its roundness limits leave out stretched
+        shapes such as nebula filaments, and its point-source test drops
+        galaxy cores and knots (each star keeps its ``point_source`` score).
+        ``"daofind"`` is the plain shared finder (DAOStarFinder) the frame
+        measurement uses: one sky level as `measure_sky` measures it, every
+        roundness kept (so a trailed star is found), a color image searched
+        on the mean of its channels.
+        ``measure_stars(path)`` with no other argument is the run's own
+        search of one file: a saved list is reused while it still matches the
+        file's size and modified time (first the ``<stack>_detections.json``
+        the run saves beside a stack, then a copy in the cache folder), else
+        the image is searched now and the list is saved to the cache folder.
+        It keeps close star pairs, which the plate-solving list drops
+        (AST-D23, Measured), and also gives ``star_width_px`` and
+        ``aperture_radius_px``. Nothing is written to the database or the
+        image.
 
         Parameters
         ----------
@@ -361,10 +315,14 @@ class QualityBlocks(MovedNames):
         stars : `FoundStars` or `None`
             Fields: ``finder``, ``sky_level``, ``noise``,
             ``kernel_fwhm_px``, ``threshold_sigma``, ``binned_on_color``,
-            ``debayered``, ``stars`` (brightest first, each with ``x`` and
-            ``y`` in 1-based pixels, ``flux`` and ``merged``) and
-            ``star_count``. The model says what ``flux`` is. `None` when a
-            ``"daofind"`` search cannot measure the sky.
+            ``debayered``, ``star_width_px`` (this image's star width, with
+            its ``star_width_estimator``) and ``aperture_radius_px`` (the
+            radius of the circle photometry measures each star in; both only
+            for the run's own search of a file), ``stars`` (brightest first,
+            each with ``x`` and ``y`` in 1-based pixels, ``flux``, ``merged``
+            and ``point_source``: ``probability``, ``qfit``, ``cfit``, ``snr``
+            and ``status``) and ``star_count``. The model says what ``flux``
+            is. `None` when a ``"daofind"`` search cannot measure the sky.
 
         Notes
         -----

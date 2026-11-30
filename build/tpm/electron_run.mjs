@@ -190,6 +190,7 @@ async function main() {
                 XDG_DATA_HOME: path.join(sandbox, 'xdg_data'),
                 XDG_CACHE_HOME: path.join(sandbox, 'xdg_cache'),
                 XDG_STATE_HOME: path.join(sandbox, 'xdg_state'),
+                ASTROMETRICS_SCRIPTS_DIR: path.join(sandbox, 'scripts'),
                 XDG_CONFIG_HOME: path.join(sandbox, 'xdg_config'),
             },
         },

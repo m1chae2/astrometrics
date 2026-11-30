@@ -240,7 +240,7 @@ export function differsFromCatalogType(spectroscopy: SpectroscopyResult | null |
 
 /** How a spectrum's template match should be shown. */
 export interface TemplateMatchDescription {
-    /** Badge text, for example "Spectrum: A5V (7% off)". */
+    /** Badge text, for example "Spectrum: A (7% off)". */
     badgeText: string;
     /** Longer hover text. */
     hoverText: string;
@@ -272,14 +272,15 @@ export function describeTemplateMatch(
     const isPoor = storedCheckFailed(spectroscopy, 'classification_rms');
     const differsFromCatalog = differsFromCatalogType(spectroscopy);
     const candidates = spectroscopy?.selfDeterminedSpectralTypeCandidates ?? [];
-    const closest = candidates
+    const closest = bestCandidatePerClass(candidates)
         .slice(0, 3)
-        .map((candidate) => `${candidate.spectral_type} (${(Number(candidate.rms) * 100).toFixed(1)}%)`)
+        .map((candidate) => `${candidate.spectralClass} (${(candidate.rms * 100).toFixed(1)}%)`)
         .join(', ');
+    const matchedClass = measuredSpectralClass(matchedType);
     const parts = [
         'A comparison of this spectrum\'s shape with reference spectra, not a measurement of the star.',
         closest ? `Closest references, with their difference from the spectrum: ${closest}.` : '',
-        isPoor ? `The best reference (${matchedType}) is still far from this spectrum, so no type is claimed.` : '',
+        isPoor ? `The best reference (${matchedClass}) is still far from this spectrum, so no type is claimed.` : '',
         differsFromCatalog ? `It differs from the catalog type (${catalogSpectralType}).` : '',
     ].filter((part) => part !== '');
     return {
@@ -287,7 +288,7 @@ export function describeTemplateMatch(
         // from the spectrum, so its label would read as a finding it is not.
         badgeText: isPoor
             ? 'Spectrum: no good match'
-            : `Spectrum: ${matchedType}${typeof rms === 'number' ? ` (${(rms * 100).toFixed(0)}% off)` : ''}`,
+            : `Spectrum: ${matchedClass}${typeof rms === 'number' ? ` (${(rms * 100).toFixed(0)}% off)` : ''}`,
         hoverText: parts.join(' '),
         isPoor,
         differsFromCatalog,
@@ -331,16 +332,59 @@ export function spectralClassLetter(spectralType: string | null | undefined): st
     return KNOWN_SPECTRAL_CLASSES.has(resolved) ? resolved : '';
 }
 
+/**
+ * Reduces a spectral type this library measured to the form it reports: the
+ * class letter, plus "e" when the star shows emission lines. The slitless
+ * spectrograph cannot measure the number after the letter, so it is never
+ * shown. Old records that still store a full type such as "A3V" show as "A".
+ * This is for measured types only; a catalog type such as "B0.5IVpe" is
+ * shown as the catalog gives it.
+ *
+ * @param spectralType A measured type, e.g. "A3V" or "Be".
+ * @returns For example "A" or "Be", or an empty string when no O/B/A/F/G/K/M letter is found.
+ */
+export function measuredSpectralClass(spectralType: string | null | undefined): string {
+    const trimmed = (spectralType ?? '').trim();
+    const classLetter = /[OBAFGKM]/.exec(trimmed)?.[0] ?? '';
+    if (!classLetter) return '';
+    return /^[OBAFGKM]e/.test(trimmed) ? `${classLetter}e` : classLetter;
+}
+
+/** One row of the closest-references list: a class and its smallest difference from the spectrum. */
+export interface ClassCandidate {
+    /** The class as reported, e.g. "A" or "Be". */
+    spectralClass: string;
+    /** The smallest rms difference among that class's reference templates. */
+    rms: number;
+}
+
+/**
+ * Collapses the ranked reference templates to one row per class letter.
+ *
+ * @param candidates The stored ranked templates, e.g. "A3V" with an rms difference.
+ * @returns One row per letter, each with its best (smallest) difference, closest first.
+ */
+export function bestCandidatePerClass(candidates: { spectral_type?: string; rms?: number | string }[] | null | undefined): ClassCandidate[] {
+    const best = new Map<string, number>();
+    for (const candidate of candidates ?? []) {
+        const letter = measuredSpectralClass(candidate.spectral_type).charAt(0);
+        const rms = Number(candidate.rms);
+        if (!letter || !Number.isFinite(rms)) continue;
+        if (!best.has(letter) || rms < (best.get(letter) as number)) best.set(letter, rms);
+    }
+    return [...best.entries()].map(([spectralClass, rms]) => ({ spectralClass, rms })).sort((a, b) => a.rms - b.rms);
+}
+
 /** How cleanly a spectrum's best-matching type stands out from the next-closest candidate. */
 export interface MatchGapDescription {
     /**
      * "clear" when nothing else fits nearly as well; otherwise which part of the type is uncertain.
      * "not-judged" when the result was saved before the gaps were checked.
      */
-    status: 'clear' | 'subtype-uncertain' | 'class-uncertain' | 'not-judged';
-    /** Plain-words label: "clear", "same class, subtype uncertain", "class uncertain", or "not judged". */
+    status: 'clear' | 'class-uncertain' | 'not-judged';
+    /** Plain-words label: "clear", "class uncertain", or "not judged". */
     label: string;
-    /** The size of the gap and the type it is measured against, e.g. "gap 0.027 RMS to F8V"; null when no gap was measured. */
+    /** The size of the gap and the type it is measured against, e.g. "gap 0.027 RMS to F". */
     detail: string | null;
 }
 
@@ -355,45 +399,26 @@ export interface MatchGapDescription {
  */
 export function describeMatchGap(spectroscopy: SpectroscopyResult | null | undefined): MatchGapDescription | null {
     if (!spectroscopy) return null;
-    const subtypeGap = spectroscopy.rmsGapToSecondBest;
     const classGap = spectroscopy.rmsGapToNextClass;
-    const hasGap = typeof subtypeGap === 'number' || typeof classGap === 'number';
-    if (!hasGap) return null;
 
     const candidates = (spectroscopy.selfDeterminedSpectralTypeCandidates ?? []) as { spectral_type?: string }[];
-    const bestType = candidates[0]?.spectral_type ?? spectroscopy.selfDeterminedSpectralType ?? '';
-    const bestClass = spectralClassLetter(bestType);
-    const secondType = candidates[1]?.spectral_type;
-    // The next class may sit further down the list than the runner-up when both share a class letter.
-    const nextClassType = candidates.find(
-        (candidate) => !!bestClass && !!candidate.spectral_type && spectralClassLetter(candidate.spectral_type) !== bestClass
-    )?.spectral_type;
-
-    const describeGap = (gap: number | null | undefined, type: string | undefined): string | null =>
-        typeof gap === 'number' ? `gap ${gap.toFixed(3)} RMS to ${type || 'the next type'}` : null;
+    const bestClass = measuredSpectralClass(candidates[0]?.spectral_type ?? spectroscopy.selfDeterminedSpectralType).charAt(0);
+    // The number after the letter is not reported, so only a neighbor of another class can matter.
+    const neighborClass = candidates
+        .map((candidate) => measuredSpectralClass(candidate.spectral_type).charAt(0))
+        .find((letter) => !!letter && letter !== bestClass);
+    if (!bestClass || !neighborClass || typeof classGap !== 'number') return null;
+    const detail = `gap ${classGap.toFixed(3)} RMS to ${neighborClass}`;
 
     const hasCheck = (metricName: string) =>
         (spectroscopy.stageQuality ?? []).some((checkpoint) =>
             (checkpoint.metrics ?? []).some((metric) => metric.name === metricName && typeof metric.passed === 'boolean')
         );
-    if (!hasCheck('rms_gap_to_next_class') && !hasCheck('rms_gap_to_second_best')) {
-        return { status: 'not-judged', label: 'not judged', detail: describeGap(subtypeGap, secondType) };
-    }
+    if (!hasCheck('rms_gap_to_next_class')) return { status: 'not-judged', label: 'not judged', detail };
     if (storedCheckFailed(spectroscopy, 'rms_gap_to_next_class')) {
-        return {
-            status: 'class-uncertain',
-            label: 'class uncertain',
-            detail: describeGap(classGap, nextClassType ?? secondType),
-        };
+        return { status: 'class-uncertain', label: 'class uncertain', detail };
     }
-    if (storedCheckFailed(spectroscopy, 'rms_gap_to_second_best')) {
-        return {
-            status: 'subtype-uncertain',
-            label: 'same class, subtype uncertain',
-            detail: describeGap(subtypeGap, secondType),
-        };
-    }
-    return { status: 'clear', label: 'clear', detail: describeGap(subtypeGap, secondType) };
+    return { status: 'clear', label: 'clear', detail };
 }
 
 /** A small labelled chip in the star summary header. */

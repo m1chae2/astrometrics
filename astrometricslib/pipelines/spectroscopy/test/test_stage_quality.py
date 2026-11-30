@@ -434,12 +434,12 @@ def final_checkpoint(
 
 def test_final_checkpoint_passes_a_clean_result() -> None:
     """A clean result passes every check and the catalog distance."""
-    checkpoint = final_checkpoint(good_classification(), "G5V", "G2V")
+    checkpoint = final_checkpoint(good_classification(), "G", "G2V")
     metrics = by_name(checkpoint)
 
     assert checkpoint.stage == "post_processing"
     assert metrics["rms_gap_to_second_best"].passed is not False
-    assert metrics["catalog_type_steps_apart"].value == pytest.approx(3.0)
+    assert metrics["catalog_type_steps_apart"].value == pytest.approx(0.0)
     assert metrics["catalog_type_steps_apart"].passed is True
     assert checkpoint.has_failed_metric is False
     assert checkpoint.flags == []

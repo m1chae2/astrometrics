@@ -185,6 +185,8 @@ class AstrometryPipeline:
             gaia_match_peak_over_noise=self.star_identifier.gaia_match_peak_over_noise,
             gaia_match_signal_reason=self.star_identifier.gaia_match_signal_reason,
             astrometry_flags=list(self.star_identifier.astrometry_flags),
+            extended_detections_dropped_count=self.star_identifier.extended_detections_dropped_count,
+            point_source_warnings=list(self.star_identifier.point_source_warnings),
             gaia_tiles_count=0 if field is None else len(field.tiles),
             gaia_tiles_missing_count=0 if field is None else len(field.missing_tiles),
         )

@@ -2,7 +2,7 @@
 
 Description: These are the owner functions behind
 ``astrometrics.quality.blocks`` and
-``astrometrics.quality.detections.measure_widths``. Each gives a script one of
+``astrometrics.quality.blocks.measure_widths``. Each gives a script one of
 the building blocks the pipelines use, from its one home in the library:
 
 * `measure_image_sky`: the empty sky's level and noise (`image_scaling`).
@@ -43,7 +43,7 @@ from astrometricslib._internal.drivers.fits_access import (
 )
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.quality.detections import StarDetection
+from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
 from astrometricslib.models.quality.image_measurements import (
     ApertureFlux,
     ApertureFluxes,
@@ -364,19 +364,21 @@ def find_image_stars(
 ) -> FoundStars | None:
     """Find the stars in an image with one of the library's star finders.
 
-    ``"astrometry"`` (the default) is the finder the astrometry run and
-    `quality.detections.measure_detections` use: it subtracts a sky map
-    that follows the image, merges a star reported twice, searches a
-    color image on an averaged smaller copy, and sizes its template from
-    the image's own star width unless ``fwhm_px`` is given. Its
-    roundness limits leave out stretched shapes such as nebula
-    filaments. ``"daofind"`` is the plain shared finder (DAOStarFinder)
-    the frame measurement uses: one sky level as `measure_image_sky` measures
-    it, every roundness kept (so a trailed star is found), a color image
-    searched on the mean of its channels.
-    `quality.detections.measure_detections` is the ``"astrometry"``
-    search of one file at the run's own settings, saved for reuse and
-    with the photometry circle size. Nothing is stored.
+    ``"astrometry"`` (the default) is the finder the astrometry run uses: it
+    subtracts a sky map that follows the image, merges a star reported twice,
+    searches a color image on an averaged smaller copy, and sizes its
+    template from the image's own star width unless ``fwhm_px`` is given. Its
+    roundness limits leave out stretched shapes such as nebula filaments, and
+    its point-source test drops galaxy cores and knots (each star keeps its
+    ``point_source`` scores). ``"daofind"`` is the plain shared finder
+    (DAOStarFinder) the frame measurement uses: one sky level as
+    `measure_image_sky` measures it, every roundness kept (so a trailed star
+    is found), a color image searched on the mean of its channels.
+    For a FITS path with no other argument, ``"astrometry"`` is the run's own
+    search, saved for reuse (first the ``<stack>_detections.json`` the run
+    saves beside a stack, then a copy in the cache folder) and with the
+    image's star width and the photometry circle size. Nothing else is
+    stored.
 
     Parameters
     ----------
@@ -424,6 +426,9 @@ def find_image_stars(
     ):
         if value is not None and not float(value) > 0.0:
             raise InvalidArgumentError(f"{name} must be above zero.")
+    saved = _saved_run_search(image, finder, fwhm_px, threshold_sigma, isolation_px, debayer)
+    if saved is not None:
+        return saved
     read = _read(image, debayer)
     if finder == "astrometry":
         found = _find_with_astrometry_finder(read, fwhm_px, threshold_sigma)
@@ -445,10 +450,66 @@ def find_image_stars(
             y=read.to_image_pixel(float(y) + 1.0),
             flux=float(source.get("flux", 0.0)),
             merged=int(source.get("merged_detection_count", 1)) > 1,
+            point_source=PointSourceScore(**source["point_source"]) if "point_source" in source else None,
         )
         for (x, y), source in zip(positions, sources, strict=True)
     ]
     return FoundStars(finder=finder, stars=stars, star_count=len(stars), debayered=read.cell > 1, **settings)
+
+
+def _saved_run_search(
+    image: ImageInput,
+    finder: str,
+    fwhm_px: float | None,
+    threshold_sigma: float | None,
+    isolation_px: float | None,
+    debayer: bool,
+) -> FoundStars | None:
+    """Answer an astrometry search of one file from the run's saved list.
+
+    The run's own search (the defaults, on a FITS path that is not a raw color
+    mosaic) is read from the saved detection list when it is valid, or made
+    and saved. Any other search is not saved and is made by the caller.
+
+    Parameters
+    ----------
+    image : `str`, `os.PathLike`, `FrameRecord` or `numpy.ndarray`
+        The image argument of `find_image_stars`.
+    finder : `str`
+        The finder asked for.
+    fwhm_px, threshold_sigma, isolation_px : `float` or `None`
+        The overrides asked for.
+    debayer : `bool`
+        Whether a raw mosaic was to be debayered.
+
+    Returns
+    -------
+    found : `FoundStars` or `None`
+        The saved or new list, or `None` when this search is not the run's own.
+    """
+    if (
+        finder != "astrometry"
+        or isinstance(image, np.ndarray)
+        or fwhm_px is not None
+        or threshold_sigma is not None
+        or isolation_px is not None
+        or debayer
+    ):
+        return None
+    path = os.fspath(image.path if isinstance(image, FrameRecord) else image)
+    if not os.path.isfile(path):
+        return None
+    from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
+    from astrometricslib.pipelines.astrometry.processing.detections import measure_detections_in_file
+
+    try:
+        header = read_header(path, first_hdu_only=True)
+    except FITS_READ_ERRORS:
+        return None
+    if str(header.get("BAYERPAT", "")).strip() and int(header.get("NAXIS", 2) or 2) == 2:
+        # A raw color mosaic is refused by `_read` unless it is debayered.
+        return None
+    return measure_detections_in_file(path)
 
 
 def _find_with_astrometry_finder(
@@ -555,7 +616,7 @@ def measure_channel_star_widths(
     Gaussian star of that spread. A channel's width is the median over
     the stars. The widths are for comparing the color channels of one
     image with each other (the preview's channel matching), not one image
-    with another; `quality.detections.measure_profile` gives widths on
+    with another; `quality.blocks.measure_profile` gives widths on
     the library's one star-width scale. Nothing is stored.
 
     Parameters
@@ -581,6 +642,7 @@ def measure_channel_star_widths(
     """
     from astrometricslib.pipelines.stacking.post_processing.star_width_match import (
         find_measurable_stars,
+        keep_stars_with_full_stamp,
         measure_channel_widths,
     )
 
@@ -598,7 +660,8 @@ def measure_channel_star_widths(
             dtype=np.float64,
         ).reshape(-1, 2)
     widths = [float(width) * read.cell for width in measure_channel_widths(cube, stars)]
-    return ChannelStarWidths(widths_px=widths, star_count=len(stars))
+    used = len(keep_stars_with_full_stamp(cube.shape[1:], stars))
+    return ChannelStarWidths(widths_px=widths, star_count=used)
 
 
 def measure_image_sky_gradient(image: ImageInput, *, debayer: bool = False) -> SkyGradient:

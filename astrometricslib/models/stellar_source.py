@@ -50,6 +50,7 @@ from astrometricslib.utilities.iso_text import SettingNumber
 # documents every imported name too, which is what produced the
 # "stub file not found" warnings for re-exports and typing helpers.
 __all__ = [
+    "DIFFERS_FROM_CATALOG_LETTER_STEPS",
     "AnalysisResult",
     "ExtinctionCorrectionRecord",
     "FileItem",
@@ -65,6 +66,7 @@ __all__ = [
     "TargetFilesResponse",
     "TransitCandidate",
     "VariableCandidate",
+    "class_letter_steps_between",
     "has_catalog_magnitude",
     "is_rms_gap_ambiguous",
     "ladder_position",
@@ -191,12 +193,32 @@ DIFFERS_FROM_CATALOG_SUBTYPES = TunedParameter(
 )
 """Catalog-disagreement limit. Unit: subtype steps on the O-to-M ladder (ten
 steps to a letter class, so 20 is two whole classes, such as B to F). A
-measured type more than this many steps from the catalog type is called
-different. Of the 29 stars with a catalog type classified on 2026-09-24, 27
+measured type whose class letter is more than this many steps from the catalog
+type's letter is called different (the measured type has no subtype to
+compare; see `reported_spectral_type`). The 20 steps were set on full
+subtype types: of the 29 stars with a catalog type classified on 2026-09-24, 27
 were within 12 steps (F8 matched as K0 was the worst), and the two beyond
 that were both wrong for reasons other than the templates (34.5 and 45
 steps). A limit of 8 steps has no measurement behind it, and it would call
 the F8-as-K0 match a disagreement."""
+
+DIFFERS_FROM_CATALOG_LETTER_STEPS = TunedParameter(
+    name="models.differs_from_catalog_letter_steps",
+    default=0.0,
+    unit="subtypes",
+    description="Class-letter distance beyond which a star differs from its catalog entry.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-19",
+)
+"""Catalog-disagreement limit for the run gate. Unit: subtype steps on the
+O-to-M ladder, counted by class letter only (ten steps to a letter class).
+The limit is 0, so the measured type and the catalog type must have the same
+class letter (decision 2026-11-29). The measured type has no subtype to
+compare (see `reported_spectral_type`), so one letter apart, such as B to A,
+is already a disagreement. `DIFFERS_FROM_CATALOG_SUBTYPES` still limits the
+subtype-level line-index cross-check."""
 
 LADDER_ORDER = "OBAFGKM"
 """Spectral classes from hottest to coolest."""
@@ -253,10 +275,41 @@ def ladder_steps_between(first_type: str | None, second_type: str | None) -> flo
     return second_position - first_position
 
 
+def class_letter_steps_between(first_type: str | None, second_type: str | None) -> float | None:
+    """Measure how far apart two spectral types are by class letter alone.
+
+    The measured type is only a class letter (see `reported_spectral_type`),
+    so a subtype it does not give must not count as a difference.
+
+    Parameters
+    ----------
+    first_type, second_type : `str`, optional
+        Spectral types such as ``"A3V"``, ``"B"`` or ``"Be"``.
+
+    Returns
+    -------
+    steps : `float` or `None`
+        Ten steps for each letter class between the two letters, always zero
+        or more. `None` when either type is missing or not on the ladder.
+    """
+    first_letter, second_letter = (
+        (spectral_type or "").strip().upper()[:1] for spectral_type in (first_type, second_type)
+    )
+    if (
+        not first_letter
+        or not second_letter
+        or first_letter not in LADDER_ORDER
+        or second_letter not in LADDER_ORDER
+    ):
+        return None
+    return 10.0 * abs(LADDER_ORDER.index(second_letter) - LADDER_ORDER.index(first_letter))
+
+
 def types_differ_on_ladder(own_type: str | None, catalog_type: str | None) -> bool | None:
     """Say whether two spectral types are further apart than the limit.
 
-    This is the one place that applies `DIFFERS_FROM_CATALOG_SUBTYPES`.
+    This is the one place that applies `DIFFERS_FROM_CATALOG_LETTER_STEPS`.
+    Only the class letters are compared (see `class_letter_steps_between`).
 
     Parameters
     ----------
@@ -268,14 +321,13 @@ def types_differ_on_ladder(own_type: str | None, catalog_type: str | None) -> bo
     Returns
     -------
     differ : `bool` or `None`
-        `True` when the types are more than `DIFFERS_FROM_CATALOG_SUBTYPES`
-        steps apart. `None` when either type is missing or not on the
+        `True` when the types are more than
+        `DIFFERS_FROM_CATALOG_LETTER_STEPS` steps apart (so any class
+        letter difference). `None` when either type is missing or not on the
         ladder, so there is nothing to compare.
     """
-    own_position, catalog_position = ladder_position(own_type), ladder_position(catalog_type)
-    if own_position is None or catalog_position is None:
-        return None
-    return abs(own_position - catalog_position) > resolve(DIFFERS_FROM_CATALOG_SUBTYPES).value
+    steps = class_letter_steps_between(own_type, catalog_type)
+    return None if steps is None else steps > resolve(DIFFERS_FROM_CATALOG_LETTER_STEPS).value
 
 
 def rms_gap_to_second_best(rms_values: Iterable[float]) -> float | None:

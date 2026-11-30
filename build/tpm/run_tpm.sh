@@ -618,6 +618,8 @@ export XDG_CACHE_HOME="$SANDBOX/xdg_cache"
 export ASTROMETRICS_REAL_STATE_HOME="${ASTROMETRICS_REAL_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}}"
 export XDG_STATE_HOME="$SANDBOX/xdg_state"
 export XDG_CONFIG_HOME="$SANDBOX/xdg_config"
+# Saved console scripts go in the sandbox, not the repository's scripts folder.
+export ASTROMETRICS_SCRIPTS_DIR="$SANDBOX/scripts"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
 
 cd "$ROOT_DIR"

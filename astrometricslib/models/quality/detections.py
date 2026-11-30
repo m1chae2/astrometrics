@@ -1,16 +1,47 @@
-"""What `quality.detections.measure_detections` returns: the detected stars.
+"""What `quality.blocks.measure_stars` lists for each star.
 
-The result lists every star that the astrometry run's star finder detects in
-one image, with its position and brightness, and the radius of the circle
-photometry measures each star in. The viewer draws that circle at each one,
-so a person can see a detection that sits on no star, a marker between two
-close stars, or a star the finder missed. Every number is a plain Python
+`StarDetection` is one star the astrometry run's star finder reported, with
+its position, brightness and, when the point-source test ran, how likely it
+is to be a point source (`PointSourceScore`). Every number is a plain Python
 float, int, bool or list, so it can be sent to the app as it is.
 """
 
 from pydantic import BaseModel
 
-__all__ = ["DetectionsMeasurement", "StarDetection"]
+__all__ = ["PointSourceScore", "StarDetection"]
+
+
+class PointSourceScore(BaseModel):
+    """How likely one detection is to be a point source, and what the fit gave.
+
+    Parameters
+    ----------
+    probability : `float` or `None`
+        The probability that the detection is a point source (a star), from 0
+        to 1, with a prior of 0.5. Detections below 0.05 are left out of the
+        star list, so a listed detection has at least that. It is 0.5 when the
+        detection could not be tested (``status`` says why). `None` when not
+        set.
+    qfit : `float` or `None`
+        The fit residual of the image's own star shape, relative to the flux
+        (photutils' ``qfit``). A star is small; an extended source is large.
+        `None` when the detection was not fitted.
+    cfit : `float` or `None`
+        The residual of the central pixel, relative to the flux (photutils'
+        ``cfit``). `None` when the detection was not fitted.
+    snr : `float` or `None`
+        The signal-to-noise ratio in an aperture, with the background and noise
+        read from a ring around the detection. `None` when not measured.
+    status : `str`
+        ``"tested"``, ``"saturated"`` (a saturated star is not tested) or
+        ``"untested"`` (the image had too few clean stars, or the fit failed).
+    """
+
+    probability: float | None = None
+    qfit: float | None = None
+    cfit: float | None = None
+    snr: float | None = None
+    status: str = "tested"
 
 
 class StarDetection(BaseModel):
@@ -28,64 +59,13 @@ class StarDetection(BaseModel):
     merged : `bool`
         `True` when two or more reports of one star were merged into this
         detection. The position is that of the brightest report.
+    point_source : `PointSourceScore` or `None`
+        The point-source scores. `None` when the test did not run on this
+        search (a color frame, or a caller that asked for the raw finder).
     """
 
     x: float
     y: float
     flux: float
     merged: bool = False
-
-
-class DetectionsMeasurement(BaseModel):
-    """Every star the astrometry run's star finder detects in one image.
-
-    Parameters
-    ----------
-    path : `str`
-        The image that was searched.
-    width : `int`
-        The image width in pixels.
-    height : `int`
-        The image height in pixels.
-    detections : `list` [`StarDetection`]
-        The stars, brightest first.
-    detection_count : `int`
-        The number of stars (the length of ``detections``).
-    merged_count : `int`
-        How many of them are merged detections.
-    kernel_fwhm_px : `float`
-        The star width, in pixels, that sized the finder's kernel. For a
-        color image it is the width on the binned copy, in binned pixels.
-    binned_on_color : `bool`
-        `True` when the image has color channels and the finder searched an
-        averaged, smaller copy, as the run does. Positions are given back
-        in full image pixels.
-    star_width_px : `float` or `None`
-        The star width measured on this image, in pixels, already put on the
-        library's one star-width scale (the per-frame Gaussian of the
-        brightest stars) with the ratio of ``star_width_estimator``. It sizes
-        the photometry circle. `None` when no star could be measured; the
-        active setup's typical width was used instead.
-    star_width_estimator : `str` or `None`
-        The `StarWidthEstimator` that measured the width: ``"stack
-        Gaussian"`` for a stack of two or more frames, else ``"frame
-        Gaussian, brightest stars"`` (the scale itself). `None` with no
-        width.
-    aperture_radius_px : `float` or `None`
-        The radius, in image pixels, of the circle that photometry measures
-        every star in, sized from ``star_width_px``. It is the same for every
-        star, because all stars in one image share one shape. `None` when it
-        was not set.
-    """
-
-    path: str
-    width: int
-    height: int
-    detections: list[StarDetection]
-    detection_count: int
-    merged_count: int
-    kernel_fwhm_px: float
-    binned_on_color: bool = False
-    star_width_px: float | None = None
-    star_width_estimator: str | None = None
-    aperture_radius_px: float | None = None
+    point_source: PointSourceScore | None = None

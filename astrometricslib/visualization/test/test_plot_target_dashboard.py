@@ -7,6 +7,7 @@ storage answers that query with its own ``query`` return value.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -310,6 +311,62 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     assert "Calibrated" in calibrated_axis.get_title()
     assert calibrated_axis.get_ylabel() == "Normalized Flux"
     plt.close(fig)
+
+
+def _spectral_only_star() -> MagicMock:
+    """Build a star with an extracted spectrum and an extraction box.
+
+    Returns
+    -------
+    star : `MagicMock`
+        A star of target "Alcor" that has no catalog-identified peers.
+    """
+    star = MagicMock()
+    star.id = "* 80 UMa"
+    star.name = "* 80 UMa"
+    star.target_ids = ["Alcor"]
+    star.stellar_spectral_type = "A5V"
+    star.magnitude = 4.0
+    star.spectroscopy = SpectroscopyResult(
+        wavelengths_angstrom=[4000.0, 5000.0, 6000.0],
+        intensities=[10.0, 25.0, 15.0],
+        rectangle=[16.0, 16.0, 8.0, 20.0],
+        dispersion_angle=0.0,
+        star_position_px=[16.0, 16.0],
+    )
+    return star
+
+
+def test_plot_target_spectroscopy_needs_only_the_spectral_stack(tmp_path: Path) -> None:
+    """Verify a target with a spectral stack and no imaging stack plots.
+
+    Uses a small real FITS file and a target whose imaging stack is empty.
+    """
+    spectral_path = tmp_path / "spectral_stack.fits"
+    fits.PrimaryHDU(np.random.default_rng(0).random((32, 32)).astype(np.float32)).writeto(spectral_path)
+    target = SimpleNamespace(
+        id="Alcor",
+        stacking=SimpleNamespace(stacked_image=None),
+        spectral_stacking=SimpleNamespace(stacked_image=str(spectral_path)),
+    )
+    stars = MagicMock()
+    stars.query.return_value = [_spectral_only_star()]
+
+    fig = plot_target_spectroscopy(target, stars)
+
+    assert len(fig.axes) == 3
+    plt.close(fig)
+
+
+def test_plot_target_spectroscopy_without_any_stack_raises_a_clear_error() -> None:
+    """Verify a target with neither stack is refused with a clear message."""
+    target = SimpleNamespace(
+        id="Alcor",
+        stacking=SimpleNamespace(stacked_image=None),
+        spectral_stacking=SimpleNamespace(stacked_image=None),
+    )
+    with pytest.raises(InvalidArgumentError, match="no stacked_spectral_target"):
+        plot_target_spectroscopy(target, MagicMock())
 
 
 def test_plot_target_dashboard_draws_asteroid_candidates_on_the_star_field(tmp_path: Path) -> None:

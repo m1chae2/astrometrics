@@ -114,6 +114,8 @@ UNUSED_DECISION_METRICS = {
     "stacking.notice_stack_cropped": _NOTICE_ROW_REASON,
     "stacking.notice_stack_turned": _NOTICE_ROW_REASON,
     "astrometry.notice_gaia_tiles_missing": _NOTICE_ROW_REASON,
+    "astrometry.notice_extended_detections_dropped": _NOTICE_ROW_REASON,
+    "astrometry.notice_point_source_test_limited": _NOTICE_ROW_REASON,
     "frame.sky_unevenness": (
         "evidence of a set-aside frame, cited by the target report inputs next to the star count; the "
         "set-aside step judges it, no rule of this table compares it with a limit"

@@ -49,7 +49,7 @@ def test_analysis_flags_a_colour_far_from_the_catalog() -> None:
         catalog_b_minus_v=-0.13,
     )
 
-    assert analysis.classification["spectral_type"] == "K2V"
+    assert analysis.classification["spectral_type"] == "K2"
     assert "mag redder than the catalog colour" in str(analysis.classification["reason"])
 
 

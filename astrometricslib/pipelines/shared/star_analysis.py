@@ -15,7 +15,7 @@ recorded, and nothing is re-measured here.
 
 from typing import Any
 
-from astrometricslib.models.stellar_source import ladder_steps_between
+from astrometricslib.models.stellar_source import class_letter_steps_between
 
 SPECTRAL_CLASS_LABELS: dict[str, str] = {
     "O": "Blue supergiants",
@@ -125,7 +125,7 @@ def _spectrum_summary(star: Any) -> dict[str, Any]:
     rms = spectroscopy.self_determined_spectral_type_rms
     candidates = [_plain(item) for item in (spectroscopy.self_determined_spectral_type_candidates or [])]
     ranked = sorted(candidates, key=lambda item: item.get("rms", 9.0))
-    steps_between = ladder_steps_between(own_type, star.spectral_type)
+    steps_between = class_letter_steps_between(own_type, star.spectral_type)
     features = [
         {
             "feature": _field(item, "feature"),

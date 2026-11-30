@@ -449,6 +449,15 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
     ),
     (
         "pre_processing",
+        "wavelength_zero_point_signed_offset_angstrom",
+        "angstrom",
+        Direction.NONE,
+        "The wavelength scale's offset at the zero point, with its sign.",
+        "Offset measured from known lines; positive means the wavelengths read too high.",
+        "SPE-11",
+    ),
+    (
+        "pre_processing",
         "wavelength_zero_point_uncertainty_angstrom",
         "angstrom",
         Direction.LOWER,
@@ -1007,30 +1016,29 @@ def reddening_lookup_failed_notice_spec() -> MetricSpec:
 
 
 def below_feature_limit_notice_spec() -> MetricSpec:
-    """Declare the notice for spectra below the feature-analysis limit.
+    """Declare the notice for spectra dropped below the feature-analysis limit.
 
     Returns
     -------
     spec : `MetricSpec`
-        A run-level notice. Its value is the number of extracted spectra whose
-        signal-to-noise is below the limit; the row is stored only when there
-        was at least one.
+        A run-level notice. Its value is the number of extracted spectra
+        dropped for a signal-to-noise below the limit; the row is stored only
+        when there was at least one.
     """
     return notice_spec(
         SPECTROSCOPY_NOTICE_BELOW_FEATURE_LIMIT,
         Checkpoint.SPECTROSCOPY,
         SubjectLevel.RUN,
         "count",
-        "Whether some spectra were too faint for absorption-feature detection and classification.",
+        "Whether some spectra were too faint to analyze and were dropped.",
         "The number of extracted spectra whose signal-to-noise per resolution element is below the limit for "
-        "finding an absorption line (validation register SPE-31). Those stars keep their spectrum and get no "
-        "absorption-feature detection or classification; their emission lines are still tested (validation "
-        "register SPE-32). An extended target is not counted.",
+        "finding an absorption line (validation register SPE-31). Each is dropped before analysis, "
+        "classification and any catalog download, and is not stored. The stack's target star and an extended "
+        "target are never dropped.",
         "pipelines.spectroscopy.post_processing.record_quality.below_feature_limit_notice_measurement",
         (
-            "An absorption line cannot be found in a spectrum this faint, so the spectrum is kept but its "
-            "absorption features and type are not reported; a person should know that stars were left "
-            "partly unanalyzed."
+            "An absorption line cannot be found in a spectrum this faint, so it is dropped; a person should "
+            "know how many stars were left out."
         ),
     )
 
@@ -1155,10 +1163,10 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
     _context_metric(
         SPECTROSCOPY_WAVELENGTH_SCALE_SPECTRUM_COUNT,
         "count",
-        "How many spectra had a measured wavelength zero-point offset.",
-        "Count of the spectra whose pre-processing checkpoint holds an offset.",
-        "The spectra of the run with a measured offset.",
-        "It is the sample size behind the wavelength-scale numbers.",
+        "How many spectra the wavelength-scale numbers come from.",
+        "Count of the spectra whose wavelength zero-point offset was applied, less the outliers clipped.",
+        "The spectra of the run whose offset was applied.",
+        "It is the sample size behind the wavelength-scale numbers. The gate names the spectra left out.",
         better=Direction.HIGHER,
         computed_by=f"{_WAVELENGTH_SCALE_MODULE}.summarize_wavelength_scale",
         uncertainty_method=_EXACT_COUNT,
@@ -1167,10 +1175,10 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
     _context_metric(
         SPECTROSCOPY_WAVELENGTH_SCALE_APPLIED_COUNT,
         "count",
-        "How many of those spectra had the offset removed from their wavelengths.",
-        "Count of the spectra with a measured offset whose offset the pipeline applied.",
+        "How many spectra had the offset removed from their wavelengths.",
+        "Count of the spectra whose offset the pipeline applied, before any were clipped.",
         "The spectra of the run with a measured offset.",
-        "A spectrum whose offset was not applied keeps its full offset in the after-correction scatter.",
+        "A spectrum whose offset was not applied is not reliable enough to count; the gate names it.",
         computed_by=f"{_WAVELENGTH_SCALE_MODULE}.summarize_wavelength_scale",
         uncertainty_method=_EXACT_COUNT,
         register_entry="SPE-11",
@@ -1179,8 +1187,8 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         SPECTROSCOPY_WAVELENGTH_SCALE_RMS_BEFORE,
         "angstrom",
         "How much the spectra's wavelength zero points scatter before any correction.",
-        "Root mean square of the absolute offsets of the spectra with a measured offset.",
-        "The spectra of the run with a measured offset.",
+        "Root mean square of the absolute offsets of the spectra counted (applied, not clipped).",
+        "The spectra of the run whose offset was applied, less the outliers.",
         "It shows how far off the wavelength scales were before the pipeline's correction.",
         better=Direction.LOWER,
         computed_by=f"{_WAVELENGTH_SCALE_MODULE}.summarize_wavelength_scale",
@@ -1190,9 +1198,9 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         SPECTROSCOPY_WAVELENGTH_SCALE_RMS_AFTER,
         "angstrom",
         "How much the spectra's wavelength zero points scatter after the pipeline's correction.",
-        "Root mean square, over the spectra with a measured offset, of what is left after correction: the "
-        "offset's uncertainty for a spectrum whose offset was applied, and the whole offset for any other.",
-        "The spectra of the run with a measured offset.",
+        "Root mean square, over the spectra counted, of what is left after correction: each offset's "
+        "uncertainty.",
+        "The spectra of the run whose offset was applied, less the outliers.",
         "It is the number the wavelength-scale gate is judged on.",
         better=Direction.LOWER,
         computed_by=f"{_WAVELENGTH_SCALE_MODULE}.summarize_wavelength_scale",
@@ -1205,7 +1213,8 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "Pearson correlation, from -1 to 1, between a spectrum's absolute offset and its zero-order "
         "saturated fraction. The absolute offset is used because saturation can pull the zero order "
         "either way.",
-        "The spectra with both an offset and a saturation value; at least three, and neither list constant.",
+        "The counted spectra with both an offset and a saturation value; at least three, and neither list "
+        "constant.",
         "A strong positive value says saturation is bending the wavelength scale.",
         computed_by=f"{_WAVELENGTH_SCALE_MODULE}.summarize_wavelength_scale",
         register_entry="SPE-11",
@@ -1287,10 +1296,11 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         SPECTROSCOPY_GATE_WAVELENGTH_SCALE,
         "angstrom",
         "Whether the wavelength scale scatters between spectra.",
-        "The value is the RMS of the wavelength offsets left after correction. The limit is 11 A, one "
-        "pixel of dispersion (designed, not measured). The check fails above the limit and is not "
-        "checked when fewer than three spectra had a measured offset.",
-        "The spectra of the run with a measured wavelength offset.",
+        "The value is the RMS of the wavelength offsets left after correction, over the spectra whose "
+        "offset was applied (outliers clipped). The limit is 11 A, one pixel of dispersion (designed, not "
+        "measured). The check fails above the limit and is not checked when fewer than three spectra had "
+        "an applied offset. Its detail names the spectra left out or clipped.",
+        "The spectra of the run whose wavelength offset was applied.",
         computed_by=f"{_WAVELENGTH_SCALE_MODULE}.wavelength_scale_gate",
     ),
     _gate_metric(

@@ -57,14 +57,14 @@ def make_star(own_type: str, rms: float, candidates: list[dict], catalog_type: s
 
 
 def test_a_clear_gap_to_the_runner_up_is_reported_as_a_number() -> None:
-    """A 0.04 gap, and A3V is three steps from an A0V catalog type."""
+    """A 0.04 gap, and A3V is in the same class as an A0V catalog type."""
     candidates = [
         {"spectral_type": "A3V", "rms": 0.05, "correlation": 0.99},
         {"spectral_type": "A5V", "rms": 0.09, "correlation": 0.98},
     ]
     spectrum = summarize_star(make_star("A3V", 0.05, candidates))["spectrum"]
     assert spectrum["rms_gap_to_second_best"] == pytest.approx(0.04)
-    assert spectrum["catalog_type_steps_apart"] == pytest.approx(3.0)
+    assert spectrum["catalog_type_steps_apart"] == pytest.approx(0.0)
     assert [item["type"] for item in spectrum["closest_reference_types"]] == ["A3V", "A5V"]
 
 
@@ -81,9 +81,9 @@ def test_a_tiny_gap_to_the_runner_up_is_a_number_and_no_confidence_or_probabilit
 
 
 def test_a_far_type_and_a_poor_fit_are_reported_as_numbers() -> None:
-    """M2 against an A0V catalog entry is 42 steps apart; 20% off."""
+    """M2 against A0V is four classes (40 steps) apart; 20% off."""
     spectrum = summarize_star(make_star("M2", 0.2, [], catalog_type="A0V"))["spectrum"]
-    assert spectrum["catalog_type_steps_apart"] == pytest.approx(42.0)
+    assert spectrum["catalog_type_steps_apart"] == pytest.approx(40.0)
     assert spectrum["own_type_percent_off"] == pytest.approx(20.0)
 
 

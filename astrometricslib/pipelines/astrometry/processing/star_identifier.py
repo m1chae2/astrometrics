@@ -46,12 +46,17 @@ from astrometricslib.pipelines.astrometry.processing.gaia_depth import (
     GaiaDepthPrediction,
     predict_gaia_depth_from_header,
 )
-from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import read_observation_time
+from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import (
+    FLAG_EXTENDED_DETECTIONS_DROPPED,
+    FLAG_POINT_SOURCE_TEST_LIMITED,
+    read_observation_time,
+)
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
     FieldGaiaStars,
 )
 from astrometricslib.pipelines.astrometry.processing.gaia_match import GaiaMatch, record_plate_scale
 from astrometricslib.pipelines.astrometry.processing.plate_solution_steps import PlateSolutionSteps
+from astrometricslib.pipelines.astrometry.processing.point_source_test import PointSourceReport
 from astrometricslib.pipelines.astrometry.processing.star_detection import find_unique_stars
 from astrometricslib.utilities.exceptions import PlateSolveFailedError
 
@@ -117,6 +122,13 @@ class StarIdentifier(PlateSolutionSteps):
         # (before the cap on how many are named). The astrometry run saves
         # them next to a stack for the viewer's Detections overlay.
         self.detected_unique_sources: list[dict] = []
+        # How many detections the point-source test dropped as extended in the
+        # last image, and the sentences it wants recorded as job warnings (a
+        # fallback to one star shape, no test, a failure). Both are read by the
+        # run's quality summary. The dropped detections themselves are in the
+        # saved detection list, not here.
+        self.extended_detections_dropped_count: int = 0
+        self.point_source_warnings: list[str] = []
         self.solve_attempted: bool = False
         # The distance between where we calculated a star is and where the
         # database says it should be (measured in arcseconds). We use this
@@ -402,11 +414,24 @@ class StarIdentifier(PlateSolutionSteps):
         logger.debug("Detected %s sources, %s unique.", len(sources), len(unique_sources))
         self.sources_detected = len(unique_sources)
         self.detected_unique_sources = list(unique_sources)
+        report = self.detector.last_point_source_report
+        self.extended_detections_dropped_count = (
+            len(report.dropped) if isinstance(report, PointSourceReport) else 0
+        )
+        self.point_source_warnings = (
+            [warning for warning in report.warnings if "dropped as extended" not in warning]
+            if isinstance(report, PointSourceReport)
+            else []
+        )
         self.catalog_match_separations_arcsec = []
         self._nearest_catalog_by_star = {}
         self.plate_solve_fit_residual_rms_arcsec = None
         self.plate_solve_matched_star_count = None
         self.astrometry_flags = []
+        if self.extended_detections_dropped_count:
+            self._add_flag(FLAG_EXTENDED_DETECTIONS_DROPPED)
+        if self.point_source_warnings:
+            self._add_flag(FLAG_POINT_SOURCE_TEST_LIMITED)
         self.gaia_match = None
         self.gaia_match_note = "not measured: it was not tried"
         self.gaia_match_peak_over_noise = ()

@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { callBackend } from '../../services/backendApi';
 import { BackendError } from '../../services/backendError';
-import type { DetectionsMeasurement } from '../../types/backendTypes';
+import type { FoundStars } from '../../types/backendTypes';
 
 /** What the overlay has to show. */
 export type DetectionsState =
@@ -17,7 +17,7 @@ export type DetectionsState =
   | { status: 'loading' }
   | { status: 'refused' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; measurement: DetectionsMeasurement };
+  | { status: 'ready'; measurement: FoundStars };
 
 /**
  * Tells whether a failure is the backend refusing the image, as it does for a file outside the library.

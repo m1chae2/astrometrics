@@ -286,9 +286,11 @@ def test_the_set_aside_measuring_loop_reports_progress(
     """The cloud and trailing check writes progress lines as it measures."""
     from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
 
-    frames = [SimpleNamespace(path=f"/f{i}.fits") for i in range(40)]
+    frames = [SimpleNamespace(path=f"/f{i}.fits", camera="Test camera", filter="L") for i in range(40)]
     monkeypatch.setattr(frame_set_aside, "split_into_batches", lambda frames_: [list(frames_)])
-    monkeypatch.setattr(frame_set_aside, "judge_batch_in_full", lambda measurements: ([], [], []))
+    monkeypatch.setattr(
+        frame_set_aside, "judge_batch_in_full", lambda measurements, typical_width_px=None: ([], [], [])
+    )
 
     with caplog.at_level(logging.INFO, logger=PROGRESS_LOGGER), track_stages(FakeJob()):
         find_frames_to_set_aside(frames, lambda path: {"star_elongation": 1.1})

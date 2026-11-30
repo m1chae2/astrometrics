@@ -79,6 +79,10 @@ $$\frac{I(x, y) - B_\text{sky}(x, y)}{\sigma_\text{bkg}} \ge k = 5 \tag{1}$$
 
 **Clean-up.** Detections closer than 1 kernel width are merged into one, at the position of the brighter. The finder already keeps its detections 2.5 kernel widths apart, so this only removes a star reported twice; merging over a wider distance joined separate stars. Color frames are averaged in 2×2 blocks before detection: color interpolation leaves clumps of noise that would otherwise be found as thousands of false stars.
 
+**Second look.** A very bright, wide source (the zero order of a bright star in a spectral stack) can fail the roundness window at the frame's kernel width, because its flat top reads as lopsided. The finder looks again at twice the kernel width and adds the sources whose peak reaches 0.3 of the frame's brightest pixel (partly measured; see [AST-25](../validation/astrometry.md#ast-25)).
+
+**Point-source test.** The finder reports galaxy cores and knots as stars, and its sharpness and roundness windows cannot tell them apart. After the merge, each detection is fitted with the image's own star shape. The shape is built from clean stars (bright, not saturated, far from any other detection) with photutils `EPSFBuilder`, one for each cell of a 3 by 3 grid, combined into a `GriddedPSFModel`. With too few clean stars in a cell, one shape serves the image; with too few for that, nothing is tested and every detection keeps a probability of 0.5. `IterativePSFPhotometry` gives each detection `qfit` (the fit residual relative to the flux) and `cfit` (the central-pixel residual relative to the flux). Each fit uses a local background (the median of a ring around the detection), and sources the residual still shows are fitted along with the detections but are not added to the star list, so the crowd's unresolved light and close neighbors do not make a star look extended. With the signal-to-noise ratio of an aperture, measured against a local background and noise, they give the probability that the detection is a point source (Bayes' rule, prior 0.5). What a star measures comes from the noise and the image's own clean stars; what a small galaxy measures comes from synthetic exponential disks made from the same star shape. A detection below a probability of 0.05 is dropped from the star list and kept, with its scores and reason, in the saved detection list. There is no signal-to-noise floor: a faint detection keeps a probability near 0.5. A saturated star is not tested. The frame measurement, the star-width measurement, stacking alignment, asteroid detection and live centering keep the raw finder (partly measured; see [AST-26](../validation/astrometry.md#ast-26)).
+
 ### 3.2 Pixel-scale hint
 
 The pixel scale is the sky angle one pixel covers. A longer focal length or a smaller pixel gives a smaller (finer) scale. The solver runs much faster when it knows the scale in advance:
@@ -250,6 +254,8 @@ Every run saves a quality summary: a record of what the run measured and how eac
 | `gaia_match_rms_arcsec` | `float \| None` | Typical (RMS) distance to Gaia DR3 stars under the plate solution. |
 | `gaia_match_star_count` | `int \| None` | Stars used in the Gaia match. |
 | `astrometry_flags` | `list[str]` | Warnings about conditions that limit the accuracy of the sky positions. |
+| `extended_detections_dropped_count` | `int` | Quality metric attribute. |
+| `point_source_warnings` | `list[str]` | Quality metric attribute. |
 | `gaia_tiles_count` | `int` | Quality metric attribute. |
 | `gaia_tiles_missing_count` | `int` | Quality metric attribute. |
 | `plate_scale_arcsec_per_pixel` | `float \| None` | Pixel scale: the sky angle one pixel covers, in arcsec/pixel. |

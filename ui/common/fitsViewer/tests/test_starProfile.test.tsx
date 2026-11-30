@@ -107,7 +107,7 @@ vi.mock('../../components/plotting/BasePlot', () => ({
 
 const callBackendMock = vi.fn();
 /** What the stand-in backend answers to the inspector's own reads, which the tests below do not count. */
-const detectionsAnswer = { path: '', width: 200, height: 200, detections: [], detection_count: 0, merged_count: 0, kernel_fwhm_px: 3, star_width_px: 3.2, aperture_radius_px: 4 };
+const detectionsAnswer = { finder: 'astrometry', stars: [], star_count: 0, kernel_fwhm_px: 3, star_width_px: 3.2, aperture_radius_px: 4 };
 vi.mock('../../services/backendApi', () => ({
   callBackend: (...args: unknown[]) => {
     if (args[0] === 'images:measure_detections') return Promise.resolve(detectionsAnswer);

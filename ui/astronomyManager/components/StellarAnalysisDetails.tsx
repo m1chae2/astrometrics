@@ -10,6 +10,8 @@ import {
     describeEmissionLineDetail,
     describeFeatureDetail,
     describeMatchGap,
+    bestCandidatePerClass,
+    measuredSpectralClass,
     describeMissingPattern,
     describeTemplateMatch,
     formatFalseAlarmProbability,
@@ -83,7 +85,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
 
     const measuredSpectralType: string = spectroscopy?.selfDeterminedSpectralType || '';
     const spectralRms = spectroscopy?.selfDeterminedSpectralTypeRms;
-    const spectralCandidates: any[] = spectroscopy?.selfDeterminedSpectralTypeCandidates ?? [];
+    const spectralCandidates = bestCandidatePerClass(spectroscopy?.selfDeterminedSpectralTypeCandidates);
     const testedFeatures = (spectroscopy?.probableSpectralFeatures ?? []) as SpectralFeatureResult[];
     // A glowing-gas source (such as a nebula) is described by its emission lines, not by a star type.
     const emissionLines = (spectroscopy?.emissionLines ?? []) as EmissionLineResult[];
@@ -170,7 +172,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                 <div className="stellar-analysis-details__section">
                     <div className="stellar-analysis-details__section-title">
                         Stellar Classification
-                        <InfoTip text="Compares this spectrum's shape against reference stars, O (hottest) to M (coolest). Lower percentages indicate a closer match; above 15% is considered no match. Separation shows the gap in fit (RMS) between the closest reference and the runner-up, and whether the class or only the subtype is uncertain." />
+                        <InfoTip text="Compares this spectrum's shape against reference stars, O (hottest) to M (coolest). Lower percentages indicate a closer match; above 15% is considered no match. Separation shows the gap in fit (RMS) between the closest reference and the nearest reference of another class, and whether the class is uncertain. Only the class letter is reported, because this spectrograph cannot measure the number after it." />
                     </div>
                     <div className="stellar-analysis-details__grid">
                         <div
@@ -185,7 +187,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                             <span className="analysis-value">
                                 {templateMatch?.isPoor
                                     ? 'No good match'
-                                    : `${measuredSpectralType}${typeof spectralRms === 'number' ? ` (${(spectralRms * 100).toFixed(0)}% off)` : ''}`}
+                                    : `${measuredSpectralClass(measuredSpectralType)}${typeof spectralRms === 'number' ? ` (${(spectralRms * 100).toFixed(0)}% off)` : ''}`}
                             </span>
                         </div>
                         {matchGap && !templateMatch?.isPoor && (
@@ -196,8 +198,6 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                         ? 'No other reference star fits nearly as well as the closest one.'
                                         : matchGap.status === 'not-judged'
                                           ? 'This result was saved before the gaps were checked, so the gap is shown without a verdict.'
-                                          : matchGap.status === 'subtype-uncertain'
-                                          ? 'Another reference star of the same class fits almost as well, so the number after the class letter is uncertain.'
                                           : 'A reference star of a different class fits almost as well, so the class letter itself is uncertain.'
                                 }
                             >
@@ -213,11 +213,11 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                         {spectralCandidates.slice(0, LISTED_SPECTRAL_TYPE_CANDIDATES).map((candidate) => (
                             <div
                                 className="analysis-row"
-                                key={candidate.spectral_type}
-                                title={`How far this spectrum's shape is from a ${candidate.spectral_type} star's (lower is closer).`}
+                                key={candidate.spectralClass}
+                                title={`How far this spectrum's shape is from a class ${candidate.spectralClass} star's (lower is closer).`}
                             >
-                                <span className="analysis-label">{candidate.spectral_type}:</span>
-                                <span className="analysis-value">{(Number(candidate.rms) * 100).toFixed(0)}% off</span>
+                                <span className="analysis-label">{candidate.spectralClass}:</span>
+                                <span className="analysis-value">{(candidate.rms * 100).toFixed(0)}% off</span>
                             </div>
                         ))}
                     </div>

@@ -88,7 +88,7 @@ def test_apply_result_to_stellar_object_sets_a_self_determined_spectral_type() -
 
     pipeline._apply_result_to_stellar_object(star, result, _FAKE_IMAGE)
 
-    assert star.spectroscopy.self_determined_spectral_type == "G0V"
+    assert star.spectroscopy.self_determined_spectral_type == "G"
     assert star.spectroscopy.self_determined_spectral_type_rms < 0.05
     assert star.spectroscopy.self_determined_spectral_type_candidates
     assert star.spectroscopy.self_determined_spectral_type_candidates[0]["spectral_type"] == "G0V"

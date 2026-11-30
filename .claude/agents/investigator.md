@@ -19,13 +19,12 @@ tools:
   - mcp__astrometricslib-core__processing_stacking_get_stack
   - mcp__astrometricslib-core__processing_stacking_get_summary
   - mcp__astrometricslib-core__quality_blocks_measure_aperture
+  - mcp__astrometricslib-core__quality_blocks_measure_profile
   - mcp__astrometricslib-core__quality_blocks_measure_sky
   - mcp__astrometricslib-core__quality_blocks_measure_sky_corners
   - mcp__astrometricslib-core__quality_blocks_measure_sky_gradient
   - mcp__astrometricslib-core__quality_blocks_measure_stars
-  - mcp__astrometricslib-core__quality_detections_measure_detections
-  - mcp__astrometricslib-core__quality_detections_measure_profile
-  - mcp__astrometricslib-core__quality_detections_measure_widths
+  - mcp__astrometricslib-core__quality_blocks_measure_widths
   - mcp__astrometricslib-core__quality_frames_get_blink_partner
   - mcp__astrometricslib-core__quality_frames_map_positions
   - mcp__astrometricslib-core__quality_frames_measure

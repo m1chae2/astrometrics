@@ -533,8 +533,18 @@ class AstrometryPipelineQualityMetrics(StarIdentificationMetrics):
     # ``gaia_epoch_unknown`` (the frame has no observation date, so positions
     # stay at epoch 2016.0) and
     # ``scale_hint_binning_mismatch`` (the header's X and Y pixel sizes, or X
-    # and Y binning, differ). They do not flag the run.
+    # and Y binning, differ), ``extended_detections_dropped`` (the
+    # point-source test dropped galaxy cores or knots) and
+    # ``point_source_test_limited`` (the test ran with one star shape, or not
+    # at all). They do not flag the run.
     astrometry_flags: list[str] = Field(default_factory=list, alias="astrometryFlags")
+    # How many detections the point-source test dropped as extended (galaxy
+    # cores and knots), and the sentences about a limited or failed test (a
+    # fallback to one star shape, no test, a failure), which the run stores as
+    # notices. The flags ``extended_detections_dropped`` and
+    # ``point_source_test_limited`` say the same in one word.
+    extended_detections_dropped_count: int = Field(default=0, alias="extendedDetectionsDroppedCount")
+    point_source_warnings: list[str] = Field(default_factory=list, alias="pointSourceWarnings")
     # How many Gaia cache tiles lie under the image, and how many were not
     # complete to the query depth (their detections got no Gaia name).
     gaia_tiles_count: int = Field(default=0, alias="gaiaTilesCount")
@@ -789,11 +799,10 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     # recorded reads 0.
     skipped_no_trail_star_count: int = Field(default=0, alias="skippedNoTrailStarCount")
     skipped_unidentified_star_count: int = Field(default=0, alias="skippedUnidentifiedStarCount")
-    # How many extracted spectra were below the signal-to-noise limit for
-    # absorption-feature detection and classification (see
-    # `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE`). Those stars keep their
-    # spectrum and their emission-line test and get no absorption-feature
-    # detection or classification. The single-
+    # How many extracted spectra were dropped for a signal-to-noise below the
+    # limit for absorption-feature detection (see
+    # `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE`). They are not analyzed or
+    # stored; the stack's target star is never dropped. The single-
     # image run counts them; a summary saved before this was recorded reads 0.
     below_feature_limit_star_count: int = Field(default=0, alias="belowFeatureLimitStarCount")
     # How many stars could not be compared with Gaia XP because the download of

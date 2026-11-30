@@ -2,7 +2,8 @@
 
 Recipes are the tutorial notebooks and scripts in
 ``documentation/notebooks/``; a notebook comes back as one script. Saved
-scripts are the user's own files in their data folder. Documents are the
+scripts are the user's own files in the ``scripts`` folder at the root of the
+code repository. Documents are the
 Markdown guides under ``documentation/`` plus the generated API topics.
 `ScriptingService` takes these methods from `ConsoleLibraryMixin`.
 """
@@ -17,8 +18,31 @@ from astrometricslib.exceptions import NotFoundError
 
 logger = logging.getLogger(__name__)
 
+#: The environment variable that names the folder for saved scripts. It wins
+#: over every other choice. Tests and sandboxes set it so they never write
+#: into the real folder.
+SCRIPTS_DIR_ENVIRONMENT_VARIABLE = "ASTROMETRICS_SCRIPTS_DIR"
+
 #: The folder that holds the tutorial notebooks and the recipe scripts.
 NOTEBOOKS_ROOT = Path(__file__).resolve().parents[3] / "documentation" / "notebooks"
+
+
+def find_repository_root() -> Path | None:
+    """Find the root folder of the code repository.
+
+    Walks up from this file and returns the first folder that holds
+    ``pyproject.toml``.
+
+    Returns
+    -------
+    root : `Path` or `None`
+        The repository root, or `None` when there is no checkout, as in an
+        installed app.
+    """
+    for folder in Path(__file__).resolve().parents:
+        if (folder / "pyproject.toml").is_file():
+            return folder
+    return None
 
 
 def _notebook_recipe_code(notebook_path: Path) -> tuple[str, str, str]:
@@ -234,17 +258,34 @@ class ConsoleLibraryMixin:
     def _get_user_scripts_dir(self) -> Path:
         """Return the folder for the user's saved scripts.
 
-        It is ``scripts`` inside the user's data folder,
-        ``~/.local/share/astrometrics/scripts`` (or under ``$XDG_DATA_HOME``
-        when that is set).
+        The folder is chosen in this order:
+
+        1. The folder named by ``ASTROMETRICS_SCRIPTS_DIR``, when that is set.
+           Tests and sandboxes set it.
+        2. ``scripts`` at the root of the code repository, found by walking
+           up from this file to the folder that holds ``pyproject.toml``.
+        3. When there is no repository root (an installed app with no
+           checkout), ``scripts`` inside the user's data folder,
+           ``~/.local/share/astrometrics/scripts`` (or under
+           ``$XDG_DATA_HOME`` when that is set).
+
+        The folder is created on first use.
 
         Returns
         -------
         dir_path : `Path`
             Path object pointing to user scripts directory.
         """
-        data_root = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-        user_dir = Path(data_root) / "astrometrics" / "scripts"
+        override = os.environ.get(SCRIPTS_DIR_ENVIRONMENT_VARIABLE)
+        if override:
+            user_dir = Path(override)
+        else:
+            repository_root = find_repository_root()
+            if repository_root is not None:
+                user_dir = repository_root / "scripts"
+            else:
+                data_root = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+                user_dir = Path(data_root) / "astrometrics" / "scripts"
         user_dir.mkdir(parents=True, exist_ok=True)
         return user_dir
 
@@ -269,7 +310,7 @@ class ConsoleLibraryMixin:
         return scripts
 
     def read_user_script(self, filename: str) -> dict[str, Any]:
-        """Read a user script from ~/.local/share/astrometrics/scripts.
+        """Read a script from the user scripts folder.
 
         Parameters
         ----------
@@ -299,7 +340,7 @@ class ConsoleLibraryMixin:
         }
 
     def save_user_script(self, filename: str, content: str) -> dict[str, Any]:
-        """Save user script to ~/.local/share/astrometrics/scripts.
+        """Save a script in the user scripts folder.
 
         Parameters
         ----------

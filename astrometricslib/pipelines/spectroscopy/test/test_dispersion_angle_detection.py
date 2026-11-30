@@ -127,7 +127,7 @@ def test_horizontal_detected_angle_round_trips_through_dispersion_vector(true_sl
     """A horizontal trace's detected angle must reproduce its own slope.
 
     Feeding the detected angle back through `get_dispersion_vector()`
-    (exactly as `_resolve_global_dispersion_angle` does) must reproduce
+    (exactly as `resolve_global_dispersion_angle` does) must reproduce
     the same slope sign and magnitude that was actually measured in the
     image, not its mirror image.
     """
@@ -497,7 +497,7 @@ def test_the_extended_target_never_re_detects_the_tilt_on_the_nebula(monkeypatch
     stored -3 degrees, where the stars' trails leaned +2 degrees. The
     nebula and the ordinary stars are now processed in the very same
     batch (no separate `wide_pipeline` instance), so this checks the
-    same guarantee at its new source: `_resolve_global_dispersion_angle`
+    same guarantee at its new source: `resolve_global_dispersion_angle`
     must never submit the extended target's own position for its own
     tilt fit, only real stars.
     """
@@ -526,7 +526,7 @@ def test_the_extended_target_never_re_detects_the_tilt_on_the_nebula(monkeypatch
     star = _star(400.0, 400.0)
     image = MockAstrometricsImage(np.zeros((900, 900)))
 
-    pipeline._resolve_global_dispersion_angle(image, [nebula, star])
+    pipeline.resolve_global_dispersion_angle(image, [nebula, star])
 
     assert (700.0, 700.0) not in measured_positions
     assert (400.0, 400.0) in measured_positions

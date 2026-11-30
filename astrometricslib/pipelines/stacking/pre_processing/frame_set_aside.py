@@ -8,7 +8,9 @@ uneven-sky or off-field check, give no reason for each frame and do not move
 frames where the user can see and restore them, so the project keeps this step.
 
 A frame shot through cloud has few stars or an uneven sky, a frame shot while
-the mount drifted has stars smeared into streaks, and a frame that points far
+the mount drifted has stars smeared into streaks, a frame with stars far wider
+than the target's other frames (out of focus, or poor seeing) blurs the stack
+where it is the only frame at a pixel, and a frame that points far
 from the rest of the session forces the stack to be cut down to the area all
 frames share. Stacking any of them adds noise or loses image area, and the
 stacker's own weighting only reduces the damage. This
@@ -27,6 +29,9 @@ The step is built to be undone:
   move, without moving any.
 - It judges each frame against the other frames of its own session, camera,
   filter and exposure, so a poor night is not mistaken for a few bad frames.
+  The one exception is star width: it is judged against all the target's
+  frames of the same camera, optic and filter, so a blurry night is found
+  when other nights are sharp (`WIDTH_OUTLIER_RATIO`).
 - It sets aside every frame that fails a check, however many that is. When
   more than a quarter of a batch is set aside, it still moves them and adds a
   warning (for example "35 of 123 frames set aside: 4 trailed, 12 off field,
@@ -37,7 +42,8 @@ The step is built to be undone:
 The star count, sky level, sky grid and star positions come from
 `raw_frame_check`, the same code that checks frames during an observing
 session. Trailing is judged on the frame's stored star elongation
-(`frame.star_elongation`), which the frame measurement makes.
+(`frame.star_elongation`) and width on its stored star width
+(`frame.star_width_moffat_px`), which the frame measurement makes.
 """
 
 import contextvars
@@ -81,7 +87,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.shared.quality import raw_frame_check
 from astrometricslib.pipelines.shared.quality.frame_measurement import measure_image_star_profiles
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION
+from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION, FRAME_STAR_WIDTH_MOFFAT_PX
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import (
     StarProfileResult,
     usable_top_level_adu,
@@ -285,6 +291,33 @@ M 106 frame 021 (+0.21) is trailed, so no lower value separates them
 (STK-02).
 """
 
+WIDTH_OUTLIER_RATIO = TunedParameter(
+    name="stacking.star_width_outlier_ratio",
+    default=1.6,
+    unit="× typical width",
+    description="How many times the typical star width of the target's frames a frame's star width may be.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="STK-65",
+)
+"""A frame with stars this many times wider than typical is set aside.
+
+The star width is the stored `frame.star_width_moffat_px` (the median Moffat
+width of the frame's isolated stars). The typical width is the median over
+the measured frames of the target that share the frame's camera, optic and
+filter, across all sessions and exposures (`width_comparison_key`), so a
+night with soft stars is found when the target's other nights are sharp. On
+its own, a night is compared with itself, and a uniformly soft target loses
+no frame.
+
+On the stored widths of the library (32 targets, 3,172 frames, 2026-11-29)
+the limit sets aside 6 of the 8 blurry frames of the M 81 night of 2026-01-14
+(widths 3.6 to 4.7 px against a typical 2.2 px), about 1% of the frames of
+single sessions, and, for the Nikon D5300, whole nights shot out of focus
+(STK-65).
+"""
+
 STRETCHED_STAR_WARNING_ELONGATION = TunedParameter(
     name="stacking.stretched_star_warning_elongation",
     default=1.2,
@@ -475,7 +508,7 @@ def set_aside_action_text(kind: str, reason: str) -> str:
     Parameters
     ----------
     kind : `str`
-        ``"clouded"`` or ``"trailed"``.
+        ``"clouded"``, ``"trailed"``, ``"out_of_focus"`` or ``"off_field"``.
     reason : `str`
         The one sentence saying what was measured.
 
@@ -517,10 +550,12 @@ class RuleFinding:
     Attributes
     ----------
     rule : `str`
-        ``"trailed"``, ``"few_stars"``, ``"uneven_sky"``, ``"off_field"``,
-        or ``"uneven_sky_kept"`` for a frame kept with a warning.
+        ``"trailed"``, ``"wide_stars"``, ``"few_stars"``, ``"uneven_sky"``,
+        ``"off_field"``, or ``"uneven_sky_kept"`` for a frame kept with a
+        warning.
     kind : `str`
-        The stored kind: ``"clouded"``, ``"trailed"`` or ``"off_field"``, or
+        The stored kind: ``"clouded"``, ``"trailed"``, ``"out_of_focus"`` or
+        ``"off_field"``, or
         ``"kept"`` for a frame kept with a warning.
     reason : `str`
         One sentence with the rule, the frame's value and the limit.
@@ -540,7 +575,8 @@ class SetAsideDecision:
     path : `str`
         Where the frame was before it was moved.
     kind : `str`
-        ``"clouded"``, ``"trailed"`` or ``"off_field"``, from the first rule
+        ``"clouded"``, ``"trailed"``, ``"out_of_focus"`` or ``"off_field"``,
+        from the first rule
         the frame broke.
     reason : `str`
         What was measured, in plain words: each rule the frame broke, its
@@ -977,6 +1013,54 @@ def set_aside_elongation_limit(elongations: Sequence[float], colour_camera: bool
     )
 
 
+def width_comparison_key(frame: Any) -> tuple[str, str, str]:
+    """Name the frames whose star widths are compared with each other.
+
+    Star width does not depend on the gain, and a target's sessions differ in
+    seeing and focus rather than in exposure, so the comparison set is wider
+    than a batch: all frames of one target with the same camera, optic and
+    filter, from every session and exposure.
+
+    Parameters
+    ----------
+    frame : `Any`
+        A frame record (see `capture_setting_key`).
+
+    Returns
+    -------
+    key : `tuple` [`str`, `str`, `str`]
+        Camera, focal length in millimeters (rounded, or an empty string) and
+        filter. Equal for frames compared with each other.
+    """
+    focal_length = getattr(frame, "focal_length_mm", None)
+    return (
+        str(frame.camera),
+        str(round(float(focal_length))) if focal_length else "",
+        str(getattr(frame.filter, "value", frame.filter)),
+    )
+
+
+def typical_star_width(widths: Sequence[float | None]) -> float | None:
+    """Find the typical star width of a comparison set.
+
+    Parameters
+    ----------
+    widths : `Sequence` [`float` or `None`]
+        The known star widths of the set's frames, in pixels (`None` for a
+        frame with none).
+
+    Returns
+    -------
+    typical : `float` or `None`
+        The median width, or `None` when fewer than `MINIMUM_FRAMES_TO_JUDGE`
+        frames have a width.
+    """
+    known = [value for value in widths if value is not None]
+    if len(known) < resolve(MINIMUM_FRAMES_TO_JUDGE).value:
+        return None
+    return statistics.median(known)
+
+
 def judge_batch_with_notes(
     measurements: Sequence[dict[str, Any]],
 ) -> tuple[list[SetAsideDecision], list[str]]:
@@ -999,17 +1083,26 @@ def judge_batch_with_notes(
 
 def judge_batch_in_full(
     measurements: Sequence[dict[str, Any]],
+    typical_width_px: float | None = None,
 ) -> tuple[list[SetAsideDecision], list[SetAsideDecision], list[str]]:
     """Pick the batch frames that fail the cloud and alignment check.
 
     The cloud rules are few stars, an uneven sky and trailed stars. The
-    target alignment rule is a center off the session's field. Four rules are
+    target alignment rule is a center off the session's field. Five rules are
     tried on every frame, and a frame that breaks several is reported for each
     (see `RuleFinding`):
 
     - Trailed stars: the frame's stored star elongation is above both
       `TRAILED_ELONGATION_LIMIT` and the batch median plus the rise
       (`ELONGATION_RISE_ABOVE_MEDIAN`, or the colour camera's).
+    - Wide stars: the frame's star width is above `WIDTH_OUTLIER_RATIO` times
+      the typical width. The typical width is the one the caller gives (the
+      median of the target's frames of the same camera, optic and filter, see
+      `width_comparison_key`), or, when none is given, the batch median.
+      It is stored as ``"out_of_focus"``. A frame that is also trailed is
+      stored as ``"trailed"``, because the trailed rule is tried first and
+      the frame takes the kind of the first rule it broke; both reasons are
+      kept in the reason text.
     - Few stars: fewer than `CLOUD_STAR_FRACTION` of the batch median.
     - Uneven sky: the sky pattern differs from the session's by more than
       `UNEVEN_SKY_SIGMAS` robust spreads above the typical difference, and
@@ -1036,8 +1129,12 @@ def judge_batch_in_full(
         One entry per frame, in time order: ``path``, ``star_count``,
         ``star_elongation`` (or `None`), ``sky_median_adu``, ``sky_grid_adu``,
         ``_stars``, ``width_px``, ``height_px``, and optionally
-        ``bright_star_flux_adu`` and ``colour_camera`` (a colour camera gets
-        the wider `COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN`).
+        ``bright_star_flux_adu``, ``star_width_px`` (or `None`) and
+        ``colour_camera`` (a colour camera gets the wider
+        `COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN`).
+    typical_width_px : `float` or `None`, optional
+        The typical star width, in pixels, that the width rule compares with.
+        `None` uses the median of this batch's widths.
 
     Returns
     -------
@@ -1069,6 +1166,19 @@ def judge_batch_in_full(
             "judged for them."
         )
 
+    widths = [m.get("star_width_px") for m in measurements]
+    known_widths = [value for value in widths if value is not None]
+    typical_width = typical_width_px if typical_width_px is not None else typical_star_width(widths)
+    width_ratio = resolve(WIDTH_OUTLIER_RATIO).value
+    width_limit = None if typical_width is None else width_ratio * typical_width
+    # A batch with no width key at all has not been through the measurer.
+    if any("star_width_px" in m for m in measurements) and len(known_widths) < len(measurements):
+        missing = len(measurements) - len(known_widths)
+        notes.append(
+            f"{missing} of {len(measurements)} frames have no star width, so wide stars were not judged "
+            "for them."
+        )
+
     unevenness = measure_sky_unevenness(measurements)
     unevenness_limit = session_unevenness_limit(unevenness)
     if unevenness_limit is None:
@@ -1082,8 +1192,8 @@ def judge_batch_in_full(
     transparency_limit = resolve(UNEVEN_SKY_TRANSPARENCY_FRACTION).value
     decisions: list[SetAsideDecision] = []
     flagged: list[SetAsideDecision] = []
-    for measurement, elongation, uneven, offset, other_field_size in zip(
-        measurements, elongations, unevenness, pointing_offsets, other_field_sizes, strict=True
+    for measurement, elongation, width, uneven, offset, other_field_size in zip(
+        measurements, elongations, widths, unevenness, pointing_offsets, other_field_sizes, strict=True
     ):
         measurement["sky_unevenness"] = uneven
         measurement["pointing_offset_fraction"] = offset
@@ -1097,6 +1207,20 @@ def judge_batch_in_full(
                     "trailed",
                     "trailed",
                     f"Stars trailed: elongation {elongation:.2f}, limit {elongation_limit:.2f}",
+                )
+            )
+        if (
+            width is not None
+            and width_limit is not None
+            and typical_width is not None
+            and width > width_limit
+        ):
+            findings.append(
+                RuleFinding(
+                    "wide_stars",
+                    "out_of_focus",
+                    f"Stars wide: {width:.2f} px against a typical {typical_width:.2f} px, "
+                    f"limit {width_limit:.2f} px",
                 )
             )
         if star_count < CLOUD_STAR_FRACTION * typical_stars:
@@ -1200,6 +1324,7 @@ def judge_batch(measurements: Sequence[dict[str, Any]]) -> list[SetAsideDecision
 
 RULE_WORDS = {
     "trailed": "trailed",
+    "wide_stars": "wide stars",
     "few_stars": "few stars",
     "uneven_sky": "uneven sky",
     "off_field": "off field",
@@ -1287,6 +1412,26 @@ def stored_star_elongations(target_id: str) -> dict[str, float]:
     return stored_frame_values(target_id, FRAME_STAR_ELONGATION)
 
 
+def stored_star_widths(target_id: str) -> dict[str, float]:
+    """Read the stored star width of each frame of a target.
+
+    The frame measurement stores ``frame.star_width_moffat_px`` for every
+    frame it measures, beside the star elongation (see `stored_frame_values`).
+
+    Parameters
+    ----------
+    target_id : `str`
+        The target's id.
+
+    Returns
+    -------
+    widths : `dict` [`str`, `float`]
+        The newest stored width of each frame in pixels, by the frame's
+        subject id.
+    """
+    return stored_frame_values(target_id, FRAME_STAR_WIDTH_MOFFAT_PX)
+
+
 def measure_star_profile_planes(
     path: str, camera: str | None
 ) -> list[tuple[str | None, StarProfileResult, str]]:
@@ -1338,6 +1483,27 @@ def median_star_elongation(planes: Sequence[tuple[str | None, StarProfileResult,
     )
 
 
+def median_star_width(planes: Sequence[tuple[str | None, StarProfileResult, str]]) -> float | None:
+    """Give the median star width over a frame's colour planes.
+
+    Parameters
+    ----------
+    planes : `Sequence` of `tuple`
+        What `measure_star_profile_planes` returned.
+
+    Returns
+    -------
+    width : `float` or `None`
+        The median Moffat width in pixels over the planes, or `None` if no
+        star could be measured.
+    """
+    return median_or_none(
+        result.width_px
+        for _, result, _ in planes
+        if result.width_px is not None and math.isfinite(result.width_px)
+    )
+
+
 def measure_star_elongation(path: str, camera: str | None) -> float | None:
     """Measure a frame's star elongation, for a frame with no stored value.
 
@@ -1376,12 +1542,14 @@ def make_set_aside_measurer(target_id: str | None) -> Callable[[str], dict[str, 
     measure : `Callable`
         Takes a frame path and returns the measurement dict, with
         ``star_elongation`` and ``elongation_source`` (``"stored"``,
-        ``"measured"`` or `None`) added. A frame whose stars were fitted here
-        also carries ``_star_profiles`` (what the fit gave for each colour
-        plane), which the stacking stage stores so the next stack does not
-        fit the frame again.
+        ``"measured"`` or `None`) and ``star_width_px`` (the stored width, or
+        the width of the fit made here, or `None`) added. A frame whose stars
+        were fitted here also carries ``_star_profiles`` (what the fit gave
+        for each colour plane), which the stacking stage stores so the next
+        stack does not fit the frame again.
     """
     stored = stored_star_elongations(target_id) if target_id else {}
+    stored_widths = stored_star_widths(target_id) if target_id else {}
 
     def measure(path: str) -> dict[str, Any]:
         """Measure one frame.
@@ -1404,6 +1572,10 @@ def make_set_aside_measurer(target_id: str | None) -> Callable[[str], dict[str, 
             measurement["_star_profiles"] = planes
         measurement["star_elongation"] = elongation
         measurement["elongation_source"] = source
+        width = stored_widths.get(frame_subject_id(path, target_id)) if target_id else None
+        if width is None and source == "measured":
+            width = median_star_width(measurement["_star_profiles"])
+        measurement["star_width_px"] = width
         return measurement
 
     return measure
@@ -1527,6 +1699,9 @@ def find_frames_to_set_aside(
         "Checked",
         sum(len(batch) for batch in batches if len(batch) >= minimum_frames_to_judge),
     )
+    # Every batch is measured before any is judged, because the width rule
+    # compares a batch with the target's other sessions.
+    measured_batches: list[tuple[tuple[str, str, str], list[dict[str, Any]]]] = []
     for batch in batches:
         if len(batch) < minimum_frames_to_judge:
             report.batches_too_small += 1
@@ -1545,7 +1720,14 @@ def find_frames_to_set_aside(
                 f"(at least {minimum_frames_to_judge} needed to judge); none moved."
             )
             continue
-        decisions, flagged, judging_notes = judge_batch_in_full(measurements)
+        measured_batches.append((width_comparison_key(batch[0]), measurements))
+    widths_by_key: dict[tuple[str, str, str], list[float | None]] = defaultdict(list)
+    for key, measurements in measured_batches:
+        widths_by_key[key].extend(measurement.get("star_width_px") for measurement in measurements)
+    for key, measurements in measured_batches:
+        decisions, flagged, judging_notes = judge_batch_in_full(
+            measurements, typical_star_width(widths_by_key[key])
+        )
         report.notes.extend(judging_notes)
         report.flagged.extend(flagged)
         if flagged:

@@ -89,6 +89,11 @@ ASTROMETRY_GATE_CATALOG_LOOKUP = "astrometry.gate_catalog_lookup"
 # query depth, so their detections got no Gaia name.
 ASTROMETRY_NOTICE_GAIA_TILES_MISSING = "astrometry.notice_gaia_tiles_missing"
 
+# The notices of the point-source test: some detections were dropped as
+# extended (galaxy cores and knots), and the test could not run as designed.
+ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED = "astrometry.notice_extended_detections_dropped"
+ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED = "astrometry.notice_point_source_test_limited"
+
 # A value read from the one stacked image (its stars, its solution, its pixel
 # scale) belongs to that stack. A count of what the run did (solver uploads,
 # online lookups) and each self-check belong to the run.
@@ -741,6 +746,36 @@ ASTROMETRY_METRICS: tuple[MetricSpec, ...] = (
         (
             "A star in a missing tile keeps a position-only name. Without this notice a run with a failed "
             "download would look like a field with few Gaia stars."
+        ),
+    ),
+    notice_spec(
+        ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED,
+        Checkpoint.ASTROMETRY,
+        SubjectLevel.RUN,
+        "count",
+        "Whether some detections were dropped as extended (galaxy cores and knots), not stars.",
+        "The number of detections whose probability of being a point source was below the drop limit "
+        "(validation register AST-26). They are left out of the star list, and kept with their scores in the "
+        "stack's saved detection list.",
+        "pipelines.astrometry.post_processing.record_quality.extended_detections_dropped_notice_measurement",
+        (
+            "A galaxy core or knot is not a star, so it is not named or measured as one. Without this "
+            "notice a run that dropped many detections would look like a field with few stars."
+        ),
+    ),
+    notice_spec(
+        ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED,
+        Checkpoint.ASTROMETRY,
+        SubjectLevel.RUN,
+        "count",
+        "Whether the point-source test ran with less than its full method, or not at all.",
+        "The number of sentences the test recorded: the star shape was the same over the whole image "
+        "(too few clean stars in a grid cell), too few clean stars for any shape, a star width that could "
+        "not be measured, or a failed fit (validation register AST-26).",
+        "pipelines.astrometry.post_processing.record_quality.point_source_test_limited_notice_measurement",
+        (
+            "With less than the full method the test is weaker, or every detection is kept untested at a "
+            "probability of 0.5, so galaxy cores and knots may stay in the star list."
         ),
     ),
 )

@@ -183,3 +183,50 @@ def test_the_width_of_a_known_gaussian_star_is_read_without_bias() -> None:
 
     expected = 2.0 * np.sqrt(2.0 * np.log(2.0)) * np.sqrt(sigma**2 + 1.0 / 12.0)
     assert width == pytest.approx(expected, rel=0.03)
+
+
+def make_edge_test_plane() -> np.ndarray:
+    """Make a noisy sky with one central Gaussian star, for the edge tests.
+
+    Returns
+    -------
+    plane : `numpy.ndarray`
+        A 200 by 200 image with a star at (100, 100).
+    """
+    generator = np.random.default_rng(7)
+    plane = generator.normal(100.0, 2.0, (200, 200))
+    add_gaussian_star(plane, 100.0, 100.0, 300.0, 1.5)
+    return plane
+
+
+def test_a_star_near_the_edge_is_left_out_and_the_central_star_is_measured() -> None:
+    """A star whose stamp would run off the image is skipped, not a crash."""
+    plane = make_edge_test_plane()
+    positions = np.array([[100.0, 100.0], [5.0, 100.0], [100.0, 195.0]])
+
+    (width,) = measure_channel_widths(plane, positions)
+    (central_only,) = measure_channel_widths(plane, positions[:1])
+
+    assert np.isfinite(width)
+    assert width == pytest.approx(central_only)
+
+
+def test_only_edge_stars_give_nan_without_a_crash() -> None:
+    """When every star is too near the edge, the channel width is NaN."""
+    plane = make_edge_test_plane()
+    positions = np.array([[3.0, 3.0], [196.0, 100.0]])
+
+    (width,) = measure_channel_widths(plane, positions)
+
+    assert np.isnan(width)
+
+
+def test_the_star_count_counts_only_stars_used() -> None:
+    """The public measurement counts only the stars whose stamp fits."""
+    from astrometricslib.pipelines.stacking.building_blocks import measure_channel_star_widths
+
+    plane = make_edge_test_plane()
+    result = measure_channel_star_widths(plane, positions=[(101.0, 101.0), (4.0, 101.0)])
+
+    assert result.star_count == 1
+    assert np.isfinite(result.widths_px[0])

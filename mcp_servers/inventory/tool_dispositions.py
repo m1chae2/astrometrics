@@ -516,12 +516,6 @@ DECISIONS = {
         "drop",
         "A Command Console building block: clips numbers the caller already has. Of no use to an AI client.",
     ),
-    "quality_measure_detections": ToolDecision(
-        "keep",
-        "Built 2026-11-16. Lists the star finder's detections in a FITS file. Reads the file only; "
-        "nothing is stored.",
-        tool_class="compute",
-    ),
     "quality_choose_blink_pair": ToolDecision(
         "keep",
         "Built 2026-11-20. Picks a typical frame of a frame's session and one reference star in both, "
@@ -1102,9 +1096,8 @@ TOOL_RENAMES: dict[str, str] = {
     "quality_measure_stack": "quality_stacks_measure",
     "quality_get_aperture_record": "quality_stacks_get_aperture_record",
     "processing_measure_noise": "quality_stacks_record_noise_growth",
-    "quality_measure_star_profile": "quality_detections_measure_profile",
-    "quality_measure_detections": "quality_detections_measure_detections",
-    "quality_blocks_star_widths": "quality_detections_measure_widths",
+    "quality_measure_star_profile": "quality_blocks_measure_profile",
+    "quality_blocks_star_widths": "quality_blocks_measure_widths",
     "quality_blocks_find_stars": "quality_blocks_measure_stars",
     "quality_blocks_sky_corners": "quality_blocks_measure_sky_corners",
     "quality_blocks_robust_sigma": "quality_blocks_measure_robust_sigma",

@@ -19,12 +19,22 @@ describe('setAsideCategory', () => {
         expect(setAsideCategory('trailed')).toBe('trailed');
         expect(setAsideCategory('clouded')).toBe('cloud');
         expect(setAsideCategory('off_field')).toBe('off field');
+        expect(setAsideCategory('out_of_focus')).toBe('out of focus');
         expect(setAsideCategory('something else')).toBe('other');
         expect(setAsideCategory(null)).toBe('other');
     });
 });
 
 describe('describeFrameStatus', () => {
+    it('words an out-of-focus frame', () => {
+        const info = describeFrameStatus(
+            { path: '/e/a.fits', name: 'a.fits', state: 'set_aside', kind: 'out_of_focus', reason: 'Stars wide', restorable: true },
+            10,
+        );
+        expect(info.label).toBe('Set aside: out of focus');
+        expect(info.filterText).toBe('set-aside out-of-focus');
+    });
+
     it('gives a set-aside frame the stacker reason word for word', () => {
         const info = describeFrameStatus(
             { path: '/e/a.fits', name: 'a.fits', state: 'set_aside', kind: 'clouded', reason: '203 stars against a typical 3348', restorable: true },

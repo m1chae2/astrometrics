@@ -46,7 +46,7 @@ from astrometricslib.models.processing_results import (
 from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
 from astrometricslib.models.quality.blink_pair import BlinkPair
 from astrometricslib.models.quality.capture_setting import CaptureSetting
-from astrometricslib.models.quality.detections import DetectionsMeasurement, StarDetection
+from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
 from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
 from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
 from astrometricslib.models.quality.gaia_xp_comparison import (
@@ -56,6 +56,7 @@ from astrometricslib.models.quality.gaia_xp_comparison import (
     GaiaXpRunSummary,
 )
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
+from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
@@ -712,8 +713,9 @@ def render_types() -> str:
         generate_interface(ProfileFit, "ProfileFit"),
         generate_interface(RingHarmonic, "RingHarmonic"),
         generate_interface(RingNeighbor, "RingNeighbor"),
+        generate_interface(PointSourceScore, "PointSourceScore"),
         generate_interface(StarDetection, "StarDetection"),
-        generate_interface(DetectionsMeasurement, "DetectionsMeasurement"),
+        generate_interface(FoundStars, "FoundStars"),
         generate_interface(StarProfileMeasurement, "StarProfileMeasurement"),
     ]
 

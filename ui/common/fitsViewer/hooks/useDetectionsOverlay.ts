@@ -89,7 +89,7 @@ export function useDetectionsOverlay(input: DetectionsOverlayInput): DetectionsO
   const detectionPaths = useMemo(() => {
     if (!showDetections || detections.status !== 'ready' || detectionsFirstRowAtTop === null || !parsedData || !mainDrawn) return null;
     if (drawnSize.w <= 0 || drawnSize.h <= 0) return null;
-    return buildDetectionPaths(detections.measurement.detections, {
+    return buildDetectionPaths(detections.measurement.stars, {
       imageWidth: parsedData.w,
       imageHeight: parsedData.h,
       stepX: (drawnSize.w / shownSize.w) * effectiveZoom,
@@ -109,7 +109,7 @@ export function useDetectionsOverlay(input: DetectionsOverlayInput): DetectionsO
     : mainDrawn && !parsedData ? noPixelDataMessage
     : detections.status === 'loading' ? 'Finding stars…'
       : detections.status === 'error' ? detections.message
-        : detections.status === 'ready' ? `${detections.measurement.detection_count.toLocaleString('en-US')} detections${detectionPaths?.mode === 'dots' ? '. Zoom in to see the photometry circles' : ''}`
+        : detections.status === 'ready' ? `${detections.measurement.star_count.toLocaleString('en-US')} detections${detectionPaths?.mode === 'dots' ? '. Zoom in to see the photometry circles' : ''}`
           : null;
 
   return { detections, detectionPaths, detectionsNote, frameStarWidthPx };

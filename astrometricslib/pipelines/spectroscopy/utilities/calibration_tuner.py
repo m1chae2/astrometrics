@@ -50,6 +50,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectroscopy_instrument import (
     SpectroscopyInstrument,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+    build_zero_order_context,
+)
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 from astrometricslib.utilities.spectroscopy_models import SpectroscopyConfig
@@ -235,7 +238,7 @@ class SpectroscopyCalibrationTuner:
         spec_config = ConfigLoader.load_spectroscopy_config(app_config=self.config, camera_name=camera_name)
         spec_pipeline = SpectroscopyPipeline(config=spec_config, drivers=self.drivers)
 
-        star_pos = self._resolve_calibration_star_position(image_path, star_pos)
+        star_pos = self._resolve_calibration_star_position(image, spec_config, star_pos)
         logger.info("Target star identified at position: %s", star_pos)
 
         detected_angle, smoothed, sample_distances_px = self._extract_smoothed_spectrum(
@@ -452,9 +455,15 @@ class SpectroscopyCalibrationTuner:
         return round(float(available_end_offset), 1)
 
     def _resolve_calibration_star_position(
-        self, image_path: str, star_pos: tuple[float, float] | None
+        self, image: AstrometricsImage, spec_config: SpectroscopyConfig, star_pos: tuple[float, float] | None
     ) -> tuple[float, float]:
         """Find the calibration star's pixel position, if not already given.
+
+        The star is the zero order with the most light. No star finder is
+        used, because a calibration star is bright, often saturated and
+        flat-topped: the bright dots of the frame are measured instead (see
+        `place_zero_orders`), and the central star is added when no dot is
+        found there.
 
         Returns
         -------
@@ -469,17 +478,13 @@ class SpectroscopyCalibrationTuner:
         if star_pos is not None:
             return star_pos
 
-        logger.info("Star position not provided. Autodetecting brightest source using AstrometryPipeline...")
-        from astrometricslib.pipelines.astrometry.pipeline import (
-            AstrometryPipeline,
-        )
-
-        astrometry = AstrometryPipeline(app_config=self.config, drivers=self.drivers)
-        context = astrometry.detect_stars(image_path)
-        if not context.stellar_objects:
+        logger.info("Star position not provided. Autodetecting the brightest zero order...")
+        stars = build_zero_order_context(image, spec_config).stellar_objects
+        if not stars:
             raise ProcessingError("No stars detected in the calibration frame.")
-        # The brightest source in a stacked calibration frame is our target
-        star_x, star_y = _read_xy_source_position(context.stellar_objects[0].star_data)
+        # `place_zero_orders` lists the stars brightest first; the brightest
+        # zero order in a stacked calibration frame is our target
+        star_x, star_y = _read_xy_source_position(stars[0].star_data)
         return (float(star_x), float(star_y))
 
     @staticmethod

@@ -303,8 +303,9 @@ class PredictedFrame(BaseModel):
     file: str
     # Why, in one sentence with the frame's value and the limit.
     reason: str
-    # "clouded", "trailed" or "off_field" (the set-aside step), "uneven_sky"
-    # (kept with a warning), "minority_gain", "already_set_aside",
+    # "clouded", "trailed", "out_of_focus" or "off_field" (the set-aside
+    # step), "uneven_sky" (kept with a warning), "minority_gain",
+    # "already_set_aside",
     # "background_split" or "exposure_not_foldable" (its exposure length has
     # too few frames and no group within the fold ratio limit).
     kind: str

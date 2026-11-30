@@ -95,10 +95,10 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 *Code:* `astrometricslib/pipelines/astrometry/`
 
 - **Interfaces (§4.1).** `pipeline.py`; `runner.py` (adapter).
-- **Detection and centroids (§4.2).** `processing/star_identifier.py`, `star_detection.py`, `pre_processing/source_detection.py`, `fwhm.py`.
+- **Detection and centroids (§4.2).** `processing/star_identifier.py`, `star_detection.py`, `point_source_test.py`, `pre_processing/source_detection.py`, `fwhm.py`.
 - **Plate solving, Gaia and the Gaia match (§4.2).** `processing/plate_solution_steps.py`, `gaia_match.py`; `siril/astrometry/plate_solve.py`, `solve_driver.py`, `astrometry_net_client.py`, `gaia_cone_driver.py`, `catalog_store.py`, `sky_tiles.py`; `utilities/catalog_seeding.py`.
 - **Gaia tiles (§4.2).** `processing/gaia_depth.py` sets depth; `gaia_tile_queries.py`, `gaia_field_stars.py` fetch and read tiles. Missing tiles raise `astrometry.notice_gaia_tiles_missing`.
-- **WCS header (§4.3).** `pipelines/shared/session_identification.write_wcs_to_fits_header`. A new solution removes the old `WCSREFIT` card; detections file version 3.
+- **WCS header (§4.3).** `pipelines/shared/session_identification.write_wcs_to_fits_header`. A new solution removes the old `WCSREFIT` card.
 - **Extended-source hint (§4.2).** `check_extended_source` falls back to the saved target record; type rule `target_object_category`. <!-- impl: astrometricslib.utilities.target_object_category.target_object_category -->
 - **Checks (§4.4).** `post_processing/record_quality.py`, `assess_match_quality.py`.
 - **Target clipping (§4.4).** `post_processing/target_clipping.py` (`target_clipping_measurements`). [AST-19](validation/astrometry.md#ast-19).
@@ -124,13 +124,15 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 
 - **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`, `batch.py`.
 - **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`; the solution it reads, `resolve_spectral_stack_solution` in `shared/target_center_hint.py`. A stack with none is skipped ([AST-24](validation/astrometry.md#ast-24)).
+- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`), used by the runner, frame analysis, tuner; `spectral_star_identifier.py` by `batch.py`. <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_identifier.SpectralStarIdentifier -->
 - **Extraction (§6.2).** `pre_processing/spectrum_extractor.py`, `_extractor_c.c`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py`.
 - **Wavelength calibration (§6.2).** `pre_processing/spectrum_calibrator.py`, `optics_physics.py`, `differential_refraction.py`, `wavelength_zero_point.py`.
-- **Flux and resolution (§6.2).** `pre_processing/quantum_efficiency_correction.py`, `instrument_response.py`, `atmospheric_extinction.py`, `measured_line_spread.py`, `spectral_resolution.py`; `record_measured_spectral_bases` runs in `_process_target_stars` after extraction ([SPE-05](validation/spectroscopy.md#spe-05)). <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution.record_measured_spectral_bases -->
-- **Classification and features (§6.2).** `processing/spectral_classifier.py`, `spectrum_analysis.py`, `star_reddening.py`, `interstellar_extinction.py`/`detection_label_limits.py`.
+- **Faint drop (§6.2).** `SpectroscopyPipeline._is_below_feature_limit` ([SPE-31](validation/spectroscopy.md#spe-31)). <!-- impl: astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline._is_below_feature_limit -->
+- **Flux and resolution (§6.2).** `pre_processing/quantum_efficiency_correction.py`, `instrument_response.py`, `atmospheric_extinction.py`, `measured_line_spread.py`, `spectral_resolution.py` ([SPE-05](validation/spectroscopy.md#spe-05)). <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution.record_measured_spectral_bases -->
+- **Classification and features (§6.2).** `processing/spectral_classifier.py` (`reported_spectral_type`), `spectrum_analysis.py`, `star_reddening.py`, `interstellar_extinction.py`/`detection_label_limits.py`.
 - **Stack registration quality (§6.3).** `utilities/registration_quality.py`.
 - **Checks (§6.4).** `post_processing/record_quality.py`, `compare_to_gaia_xp.py`, `compare_to_catalog.py`, `wavelength_scale.py`.
-- **Signal-to-noise and class gap (§6.2).** `processing/spectral_line_indices.py` (`line_window_signal_to_noise`) fills `snr_at_classifying_lines`; `processing/class_gap_calibration.py` and `data/class_gap_against_snr_zwo_asi_533mm_pro.json` hold the table. [SPE-30](validation/spectroscopy.md#spe-30).
+- **Signal-to-noise and class gap (§6.2).** `processing/spectral_line_indices.py` (`line_window_signal_to_noise`); table: `processing/class_gap_calibration.py`, `data/class_gap_against_snr_zwo_asi_533mm_pro.json`. [SPE-30](validation/spectroscopy.md#spe-30).
 
 ### 4.5 Asteroid detection (§7)
 
@@ -187,7 +189,7 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | Frame measurement: CPU time; fit grid cells | 60 s; 196 | Design estimate ([AST-17](validation/astrometry.md#ast-17)) | §3.4 |
 | Pixel blur factor $c$; field grid and region cells per side | 2 ln 2 / 3; 14 and 4 | Design estimate ([AST-18](validation/astrometry.md#ast-18)) | §3.4 |
 | Frame screening: session gap | 4 h | Design estimate ([table](validation/stacking.md#design-estimates)) | §3.4.1 |
-| Frame screening: fewest frames to judge; clouded frame star count; trailed frame elongation | 8; below 0.5 of session median; above 1.32 and 0.12 over median | Partly measured ([STK-01](validation/stacking.md#stk-01)) | §3.4.1 |
+| Frame screening: fewest frames; star count; elongation; star width | 8; below 0.5 of session median; above 1.32 and 0.12 over median; above 1.6 of target median | Partly measured ([STK-01](validation/stacking.md#stk-01), [STK-65](validation/stacking.md#stk-65)) | §3.4.1 |
 | Elongation rise, color camera | at least 0.22 over median | Measured ([STK-02](validation/stacking.md#stk-02)) | §3.4.1 |
 | Warning share of a session set aside | 25% | Partly measured ([STK-03](validation/stacking.md#stk-03)) | §3.4.1 |
 | Dark temperature slot width | 3 °C | Partly measured ([STK-06](validation/stacking.md#stk-06)) | §3.2 |
@@ -350,6 +352,7 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.CLOUD_STAR_FRACTION -->
 <!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.TRAILED_ELONGATION_LIMIT -->
 <!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.ELONGATION_RISE_ABOVE_MEDIAN -->
+<!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.WIDTH_OUTLIER_RATIO -->
 <!-- impl: astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.WARN_SET_ASIDE_FRACTION -->
 <!-- impl: astrometricslib.pipelines.stacking.pre_processing.exposure_weighting.MINIMUM_PENALTY_TO_WEIGHT -->
 <!-- impl: astrometricslib.pipelines.stacking.stack_runner.MINIMUM_REGISTERED_FRACTION -->
@@ -429,6 +432,43 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.astrometry.processing.simbad_matching.UNRESOLVED_COMPANION_RADIUS_ARCSEC -->
 <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.source_detection.WIDE_SOURCE_KERNEL_FACTOR -->
 <!-- impl: astrometricslib.pipelines.astrometry.pre_processing.source_detection.WIDE_SOURCE_MINIMUM_PEAK_FRACTION -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_DROP_PROBABILITY -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_PRIOR -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_GRID_CELLS_PER_SIDE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MINIMUM_STARS_PER_CELL -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MAXIMUM_STARS_PER_CELL -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MINIMUM_STARS_FOR_SINGLE_SHAPE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MAXIMUM_STARS_FOR_SINGLE_SHAPE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_CLEAN_MINIMUM_SIGNAL_TO_NOISE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_CLEAN_ISOLATION_FWHM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_CLEAN_MAXIMUM_PEAK_FRACTION -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_CLEAN_CONCENTRATION_SIGMA -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_APERTURE_FWHM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_RING_FWHM_RANGE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_FIT_BOX_FWHM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_FIT_APERTURE_FWHM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_GROUPING_FWHM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_LOCAL_BACKGROUND_FWHM_RANGE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_RESIDUAL_MAXIMUM_ITERATIONS -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_RESIDUAL_DETECTION_SIGMA -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_SHAPE_STAMP_FWHM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_SHAPE_OVERSAMPLING -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_SHAPE_MAXIMUM_ITERATIONS -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_NOISE_QFIT_COEFFICIENT -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_NOISE_LOG_QFIT_SCATTER -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_NOISE_CFIT_COEFFICIENT -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_DISK_HALF_LIGHT_RADIUS_RANGE -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_DISK_MINIMUM_AXIS_RATIO -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_SYNTHETIC_DISK_COUNT -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_SATURATED_PLATEAU_FWHM_LIMIT -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_STAR_WIDTH_STAR_COUNT -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_STAR_WIDTH_ISOLATION_KERNELS -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_STUDENT_DEGREES_OF_FREEDOM -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_SNR_KERNEL_WIDTH_DEX -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MISMATCH_WINDOW_DEX -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MISMATCH_MINIMUM_SAMPLES -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MISMATCH_NEAREST_SAMPLES -->
+<!-- impl: astrometricslib.pipelines.astrometry.processing.point_source_test.POINT_SOURCE_MINIMUM_NOISE_FRACTION -->
 <!-- impl: astrometricslib.pipelines.shared.variable_star_catalogs.MATCH_RADIUS_ARCSEC -->
 
 ### 5.3 Photometry settings
@@ -508,20 +548,20 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | Reading box half-width; width smoothing | 2.5 times the trail width; 61 steps | Design estimate ([table](validation/spectroscopy.md#design-estimates)); [SPE-04](validation/spectroscopy.md#spe-04) | §6.2 (concept 2) |
 | Minimum signal-to-noise: spectrum and emission-line test; absorption-line test | 1.5; 7 | Partly measured ([SPE-10](validation/spectroscopy.md#spe-10), [SPE-31](validation/spectroscopy.md#spe-31), [SPE-32](validation/spectroscopy.md#spe-32)) | §6.2 (concept 5) |
 | Wing correction; fitted neighbors if on | Off; 8 | Partly measured ([SPE-34](validation/spectroscopy.md#spe-34)); [SPE-D27](validation/spectroscopy.md#design-estimates) | §6.2 |
-| Line significance for the wavelength zero point | 6 | Partly measured ([SPE-11](validation/spectroscopy.md#spe-11)) | §6.2 (concept 4) |
-| Sky strip gap and width | 6 px; 10 px | Partly measured ([SPE-01](validation/spectroscopy.md#spe-01)) | §6.2 (concept 2) |
+| Zero-point line significance; joint rest | 6; 4 | Partly measured ([SPE-11](validation/spectroscopy.md#spe-11)) | §6.2 (concept 4) |
+| Sky strip gap and width; fewest pixels | 6 px; 10 px; 4 | Partly measured ([SPE-01](validation/spectroscopy.md#spe-01)); fewest pixels is a design estimate | §6.2 (concept 2) |
 | Sky contamination limit | 3σ | Partly measured ([SPE-03](validation/spectroscopy.md#spe-03)); simulation only | §6.2 (concept 2) |
-| Fewest pixels in a sky strip | 4 | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.2 (concept 2) |
-| Telluric bands left out of classification | oxygen B 6860 to 6940 Å; oxygen A 7490 to 7720 Å; water 8100 to 8320 Å | Partly measured ([SPE-15](validation/spectroscopy.md#spe-15)) | §6.2 (concept 5) |
+| Zero-order placement: faintest, farthest move, radius | 5σ; 1.3; 1.5 star widths | Design estimate (SPE-D60) | §6.2 (concept 1) |
+| Telluric bands left out | oxygen B 6860 to 6940 Å; oxygen A 7490 to 7720 Å; water 8100 to 8320 Å | Partly measured ([SPE-15](validation/spectroscopy.md#spe-15)) | §6.2 (concept 5) |
 | Poor-match limit | 0.15 relative RMS | Partly measured ([SPE-16](validation/spectroscopy.md#spe-16)) | §6.2 (concept 5) |
 | No-type limit | 0.45 relative RMS | Partly measured ([SPE-17](validation/spectroscopy.md#spe-17)) | §6.2 (concept 5) |
 | Ambiguity gap | 0.02 relative RMS | Measured ([SPE-18](validation/spectroscopy.md#spe-18)) | §6.2 (concept 5) and §6.4.2 |
-| Catalog disagreement | 20 subtype steps (two letter classes) | Partly measured ([SPE-19](validation/spectroscopy.md#spe-19)) | §6.4.2 |
+| Catalog disagreement | 0 subtype steps | Partly measured ([SPE-19](validation/spectroscopy.md#spe-19)) | §6.4.2 |
 | Wavelength-fit rejection tolerance | 10 nm RMS | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.2 (concept 3) and §6.4.2 |
-| Wavelength-scale limit (scatter of corrected offsets) | 11 Å (one pixel) | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.4.2 |
-| Gaia XP agreement: largest median tilt | 3% per 1000 Å | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.4.2 |
-| Processing quality: largest share of spectra failing a metric | 50% | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.4.2 |
-| Class gap table: share counted as reached; signal-to-noise grid; noise draws; field resamples | 50%; 3 to 30; 5; 400 | Design estimate (SPE-D25); partly measured ([SPE-30](validation/spectroscopy.md#spe-30)) | §6.2 |
+| Wavelength-scale limit | 11 Å (one pixel) | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.4.2 |
+| Gaia XP: largest median tilt | 3% per 1000 Å | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.4.2 |
+| Processing quality: largest failing share | 50% | Design estimate ([table](validation/spectroscopy.md#design-estimates)) | §6.4.2 |
+| Class gap table: share reached; signal-to-noise grid; noise draws; resamples | 50%; 3 to 30; 5; 400 | Design estimate (SPE-D25); partly measured ([SPE-30](validation/spectroscopy.md#spe-30)) | §6.2 |
 
 <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor.APERTURE_SIGMA_MULTIPLIER -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor.APERTURE_SIGMA_SMOOTHING_STEPS -->
@@ -533,11 +573,16 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor.SKY_BAND_WIDTH_PX -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor.SKY_CONTAMINATION_SIGMA -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor.SKY_BAND_MINIMUM_SAMPLE_COUNT -->
+<!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.PLACEMENT_MINIMUM_SIGNAL_TO_NOISE -->
+<!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE -->
+<!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.PLACEMENT_MAXIMUM_SHIFT_PX -->
+<!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.PLACEMENT_APERTURE_RADIUS_PX -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_mask.ATMOSPHERIC_BANDS_ANGSTROM -->
 <!-- impl: astrometricslib.models.stellar_source.NO_GOOD_MATCH_RMS -->
 <!-- impl: astrometricslib.models.stellar_source.UNRELIABLE_MATCH_RMS -->
 <!-- impl: astrometricslib.models.stellar_source.AMBIGUOUS_RMS_GAP -->
 <!-- impl: astrometricslib.models.stellar_source.DIFFERS_FROM_CATALOG_SUBTYPES -->
+<!-- impl: astrometricslib.models.stellar_source.DIFFERS_FROM_CATALOG_LETTER_STEPS -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale.WAVELENGTH_SCALE_LIMIT_ANGSTROM -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp.GAIA_XP_SLOPE_LIMIT_PERCENT_PER_1000_ANGSTROM -->
 <!-- impl: astrometricslib.pipelines.spectroscopy.post_processing.record_quality.PROCESSING_QUALITY_MAXIMUM_FAILED_FRACTION -->

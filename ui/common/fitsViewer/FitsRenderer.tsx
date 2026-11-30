@@ -335,7 +335,7 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
           title="Circles or small dots are single stars; diamonds or larger dots are stars reported twice and merged."
         >
           {detectionsNote}
-          {detections.status === 'ready' && detections.measurement.merged_count > 0 && ` (${detections.measurement.merged_count} merged, shown as ${detectionPaths?.mode === 'dots' ? 'larger dots' : 'diamonds'})`}
+          {detections.status === 'ready' && detections.measurement.stars.filter((star) => star.merged).length > 0 && ` (${detections.measurement.stars.filter((star) => star.merged).length} merged, shown as ${detectionPaths?.mode === 'dots' ? 'larger dots' : 'diamonds'})`}
         </div>
       )}
 

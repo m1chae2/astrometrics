@@ -4,9 +4,10 @@ Description: Spectroscopy never starts an astrometry run. It names a
 spectral stack's stars with the solution of the target's solved imaging
 stack of the same camera and optic, shifted onto the spectral stack, else
 with the spectral stack's own solution when astrometry solved that stack.
-These tests run `SpectroscopyPipelineAdapter.run` with the star detection,
-the reference stars and the extraction replaced by stand-ins, and check
-which solution names the stars and which position hint the detection gets.
+These tests run `SpectroscopyPipelineAdapter.run` with the zero-order
+search, the placement, the reference stars and the extraction replaced by
+stand-ins, and check which solution names the stars and which position hint
+the extended-source search gets.
 The case with no solution at all keeps the older geometry match: the stage
 runner skips it, so only a direct call reaches it.
 """
@@ -22,7 +23,10 @@ from astropy.io import fits
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.spectroscopy import runner
-from astrometricslib.pipelines.spectroscopy.pre_processing import spectral_star_registration
+from astrometricslib.pipelines.spectroscopy.pre_processing import (
+    spectral_star_registration,
+    zero_order_placement,
+)
 
 CAMERA = "ZWO CCD ASI533MM Pro"
 IMAGING_CENTER = (279.2414, 38.7530)
@@ -90,27 +94,18 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         def __init__(self, drivers: Any = None) -> None:
             """Take no drivers."""
 
-        def detect_stars(self, path: str, **kwargs: Any) -> SimpleNamespace:
-            """Record the hint and return an empty context.
-
-            Returns
-            -------
-            context : `SimpleNamespace`
-                A context with no stars and no extended-source hint.
-            """
-            recorded.process_hint = (kwargs.get("target_ra"), kwargs.get("target_dec"))
-            return SimpleNamespace(stellar_objects=[], extended_source_hint="kept", image=None)
-
-        def build_extended_source_hint(self, *args: Any) -> None:
-            """Build nothing."""
+        def build_extended_source_hint(self, image: Any, wcs: Any, ra: Any, dec: Any, *args: Any) -> None:
+            """Record the position hint the extended-source search gets."""
+            recorded.process_hint = (ra, dec)
 
     class _StandInSpectroscopy:
         """Stands in for the extraction."""
 
         def __init__(self, drivers: Any = None) -> None:
-            """Take no drivers."""
+            """Take no drivers, and have no camera settings."""
+            self.config = None
 
-        def process(self, context: Any, limit: Any = None) -> list:
+        def process(self, context: Any, limit: Any = None, target_star_ids: Any = ()) -> list:
             """Extract nothing.
 
             Returns
@@ -171,7 +166,15 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         spectral_star_registration, "solution_shifted_onto_spectral_image", lambda *_args: None
     )
     monkeypatch.setattr(runner, "_registration_reference_candidates", reference_candidates)
-    monkeypatch.setattr(runner, "_recover_extended_source_hint", lambda *_args: None)
+
+    def recover_extended_source_hint(*args: Any) -> None:
+        """Record the position hint the extended-source search gets."""
+        recorded.process_hint = (args[-2], args[-1])
+
+    monkeypatch.setattr(runner, "_recover_extended_source_hint", recover_extended_source_hint)
+    monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: [])
+    monkeypatch.setattr(zero_order_placement, "place_zero_orders", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(zero_order_placement, "solution_rotated_onto_spectral_image", lambda *_args: None)
     monkeypatch.setattr(
         runner, "record_and_flag_spectroscopy_stars", lambda *_args, **_kwargs: ([], None, [])
     )

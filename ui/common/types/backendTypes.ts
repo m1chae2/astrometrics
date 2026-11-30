@@ -916,8 +916,10 @@ export interface WavelengthZeroPointLine {
  * The zero-point offset measured for one spectrum, and what was done.
  *
  * The offset is the error-weighted mean of measured minus rest wavelength
- * over the lines found. The pipeline shifts the spectrum's wavelengths by it
- * only when at least two lines agree with each other within their errors.
+ * over the independent measurements: the hydrogen lines fitted together
+ * count as one, each other line as one. The pipeline shifts the spectrum's
+ * wavelengths by it only when at least two lines were found and the
+ * measurements agree with each other within their errors.
  */
 export interface WavelengthZeroPointRecord {
   offsetAngstrom?: number | null;
@@ -934,8 +936,9 @@ export interface WavelengthZeroPointRecord {
 /**
  * How well the wavelength scale held across the spectra of a run.
  *
- * Built from the pre-processing checkpoint of each spectrum. It counts only
- * spectra with a measured offset.
+ * Built from the pre-processing checkpoint of each spectrum. The scatter
+ * numbers use only spectra whose offset was reliable enough to apply, less
+ * any that sit far from the rest.
  */
 export interface WavelengthScaleSummary {
   spectrumCount: number;
@@ -944,6 +947,10 @@ export interface WavelengthScaleSummary {
   rmsAfterCorrectionAngstrom: number;
   offsetSaturationCorrelation?: number | null;
   correlationSpectrumCount?: number;
+  measuredCount?: number;
+  consistencyPValue?: number | null;
+  unappliedNames?: string[];
+  clippedNames?: string[];
 }
 
 /**
@@ -1098,8 +1105,8 @@ export interface FrameCopyPulse {
  * One of `FRAME_STATES`.
  * kind : `str` or `None`
  * The kind the stacker recorded for a set-aside frame, such as
- * ``clouded``, ``trailed`` or ``off_field``. `None` when none is
- * recorded.
+ * ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
+ * when none is recorded.
  * reason : `str`
  * The stacker's own words for a set-aside frame, or why a flagged
  * frame is flagged (its elongation, the warning level and the set-aside
@@ -2143,6 +2150,8 @@ export interface AstrometryPipelineQualityMetrics {
   gaiaMatchRmsArcsec?: number | null;
   gaiaMatchStarCount?: number | null;
   astrometryFlags?: string[];
+  extendedDetectionsDroppedCount?: number;
+  pointSourceWarnings?: string[];
   gaiaTilesCount?: number;
   gaiaTilesMissingCount?: number;
   plateScaleArcsecPerPixel?: number | null;
@@ -3139,6 +3148,39 @@ export interface RingNeighbor {
 }
 
 /**
+ * How likely one detection is to be a point source, and what the fit gave.
+ *
+ * Parameters
+ * ----------
+ * probability : `float` or `None`
+ * The probability that the detection is a point source (a star), from 0
+ * to 1, with a prior of 0.5. Detections below 0.05 are left out of the
+ * star list, so a listed detection has at least that. It is 0.5 when the
+ * detection could not be tested (``status`` says why). `None` when not
+ * set.
+ * qfit : `float` or `None`
+ * The fit residual of the image's own star shape, relative to the flux
+ * (photutils' ``qfit``). A star is small; an extended source is large.
+ * `None` when the detection was not fitted.
+ * cfit : `float` or `None`
+ * The residual of the central pixel, relative to the flux (photutils'
+ * ``cfit``). `None` when the detection was not fitted.
+ * snr : `float` or `None`
+ * The signal-to-noise ratio in an aperture, with the background and noise
+ * read from a ring around the detection. `None` when not measured.
+ * status : `str`
+ * ``"tested"``, ``"saturated"`` (a saturated star is not tested) or
+ * ``"untested"`` (the image had too few clean stars, or the fit failed).
+ */
+export interface PointSourceScore {
+  probability?: number | null;
+  qfit?: number | null;
+  cfit?: number | null;
+  snr?: number | null;
+  status?: string;
+}
+
+/**
  * One star the star finder reported.
  *
  * Parameters
@@ -3153,67 +3195,85 @@ export interface RingNeighbor {
  * merged : `bool`
  * `True` when two or more reports of one star were merged into this
  * detection. The position is that of the brightest report.
+ * point_source : `PointSourceScore` or `None`
+ * The point-source scores. `None` when the test did not run on this
+ * search (a color frame, or a caller that asked for the raw finder).
  */
 export interface StarDetection {
   x: number;
   y: number;
   flux: number;
   merged?: boolean;
+  point_source?: PointSourceScore | null;
 }
 
 /**
- * Every star the astrometry run's star finder detects in one image.
+ * The stars one of the library's star finders found in one image.
  *
  * Parameters
  * ----------
- * path : `str`
- * The image that was searched.
- * width : `int`
- * The image width in pixels.
- * height : `int`
- * The image height in pixels.
- * detections : `list` [`StarDetection`]
- * The stars, brightest first.
- * detection_count : `int`
- * The number of stars (the length of ``detections``).
- * merged_count : `int`
- * How many of them are merged detections.
+ * finder : {``"astrometry"``, ``"daofind"``}
+ * Which finder searched: the astrometry run's finder (a sky map that
+ * follows the image, merged double reports, a color image searched on
+ * a smaller averaged copy) or the plain DAOStarFinder on one sky level.
+ * sky_level : `float` or `None`
+ * The one sky level subtracted before a ``"daofind"`` search, in image
+ * units. `None` for ``"astrometry"``, which subtracts a sky map.
+ * noise : `float`
+ * The sky noise the threshold was set from, in image units, on the
+ * plane that was searched.
  * kernel_fwhm_px : `float`
- * The star width, in pixels, that sized the finder's kernel. For a
- * color image it is the width on the binned copy, in binned pixels.
+ * The star width, in pixels of the searched plane, that sized the
+ * finder's star-shaped template. It is a setting of the search, not a
+ * measured star width (`quality.blocks.measure_widths` measures one).
+ * threshold_sigma : `float`
+ * How many noise levels above the sky a star had to stand.
  * binned_on_color : `bool`
- * `True` when the image has color channels and the finder searched an
- * averaged, smaller copy, as the run does. Positions are given back
- * in full image pixels.
+ * `True` when the astrometry finder searched an averaged, smaller copy
+ * of a color image. Positions are given back in full image pixels.
+ * debayered : `bool`
+ * `True` when a raw color mosaic was first turned into a color image
+ * of 2 by 2 super-pixels. Positions are given back in the raw frame's
+ * pixels.
  * star_width_px : `float` or `None`
- * The star width measured on this image, in pixels, already put on the
- * library's one star-width scale (the per-frame Gaussian of the
- * brightest stars) with the ratio of ``star_width_estimator``. It sizes
- * the photometry circle. `None` when no star could be measured; the
- * active setup's typical width was used instead.
+ * Only for the ``"astrometry"`` search of one saved file: the star width
+ * measured on the image, in pixels, put on the library's one star-width
+ * scale. It sizes the photometry circle. `None` when no star could be
+ * measured, or for another search.
  * star_width_estimator : `str` or `None`
- * The `StarWidthEstimator` that measured the width: ``"stack
+ * The `StarWidthEstimator` that measured ``star_width_px``: ``"stack
  * Gaussian"`` for a stack of two or more frames, else ``"frame
- * Gaussian, brightest stars"`` (the scale itself). `None` with no
- * width.
+ * Gaussian, brightest stars"``. `None` with no width.
  * aperture_radius_px : `float` or `None`
- * The radius, in image pixels, of the circle that photometry measures
- * every star in, sized from ``star_width_px``. It is the same for every
- * star, because all stars in one image share one shape. `None` when it
- * was not set.
+ * Only for the ``"astrometry"`` search of one saved file: the radius, in
+ * image pixels, of the circle photometry measures each star in, sized
+ * from ``star_width_px``. `None` for another search.
+ * stars : `list` [`StarDetection`]
+ * The stars, brightest first. ``x`` and ``y`` are 1-based pixels (as
+ * in FITS and DS9), as in `quality.blocks.measure_profile`. Each has
+ * a ``point_source`` score when the point-source test ran.
+ * ``flux`` is the finder's own brightness: the sum of the
+ * sky-subtracted pixel values inside the template's footprint (a
+ * circle about 1.5 template widths across), in image units, on the
+ * searched plane. It is not the star's total light (use
+ * `quality.blocks.measure_aperture` for that). For a merged star it is
+ * the sum of the merged reports, and ``merged`` is `True`.
+ * star_count : `int`
+ * The number of stars (the length of ``stars``).
  */
-export interface DetectionsMeasurement {
-  path: string;
-  width: number;
-  height: number;
-  detections: StarDetection[];
-  detection_count: number;
-  merged_count: number;
+export interface FoundStars {
+  finder: any;
+  sky_level: number | null;
+  noise: number;
   kernel_fwhm_px: number;
+  threshold_sigma: number;
   binned_on_color?: boolean;
+  debayered?: boolean;
   star_width_px?: number | null;
   star_width_estimator?: string | null;
   aperture_radius_px?: number | null;
+  stars: StarDetection[];
+  star_count: number;
 }
 
 /**

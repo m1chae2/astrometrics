@@ -11,13 +11,21 @@ This module reads those numbers back out of each spectrum's pre-processing
 checkpoint, so it works the same for the single-image runner and for the batch
 workers, which pass checkpoints between processes as plain dictionaries. It
 builds a `WavelengthScaleSummary` and the run-level gate `wavelength_scale`.
+
+Only offsets that the pipeline was sure enough to apply count. An offset that
+was measured but not applied (one line, or lines that disagree) is not a
+reliable number, and counting it in full made a run of faint spectra look as if
+its wavelength scale were wrong. Applied offsets that sit far from the others
+are clipped. Both groups are named in the gate's detail, so no warning is lost.
 """
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
+from astropy.stats import mad_std, sigma_clip
+from scipy.stats import chi2
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
@@ -32,6 +40,9 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.models.wavelength_scale import WavelengthScaleSummary
+from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
+    AGREEMENT_MINIMUM_P_VALUE,
+)
 
 WAVELENGTH_SCALE_GATE_NAME = "wavelength_scale"
 
@@ -69,7 +80,25 @@ MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE = TunedParameter(
     register_entry="SPE-D12",
 )
 
+# How far an applied offset may lie from the run's other offsets, in robust
+# standard deviations (the median absolute deviation scaled to a standard
+# deviation), before it is clipped as an outlier. The robust spread is never
+# taken below the typical offset error, so a run whose offsets all agree does
+# not clip its own noise. A designed value: 3 clips about 1 in 400 of a normal
+# spread. Not tuned on data.
+WAVELENGTH_SCALE_CLIP_SIGMAS = TunedParameter(
+    name="spectroscopy.wavelength_scale_clip_sigmas",
+    default=3.0,
+    unit="sigma",
+    description="How far an applied offset may lie from the run's others before it is clipped.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D12",
+)
+
 _OFFSET_METRIC = "wavelength_zero_point_offset_angstrom"
+_SIGNED_OFFSET_METRIC = "wavelength_zero_point_signed_offset_angstrom"
 _UNCERTAINTY_METRIC = "wavelength_zero_point_uncertainty_angstrom"
 _APPLIED_METRIC = "wavelength_zero_point_applied"
 _SATURATION_METRIC = "zero_order_saturated_fraction"
@@ -128,17 +157,52 @@ def _correlation(first: list[float], second: list[float]) -> float | None:
     return float(np.corrcoef(first_values, second_values)[0, 1])
 
 
+def _clip_outliers(offsets: np.ndarray, uncertainties: np.ndarray) -> np.ndarray:
+    """Find the offsets that lie far from the others.
+
+    Parameters
+    ----------
+    offsets : `numpy.ndarray`
+        The spectra's signed offsets, in Angstroms.
+    uncertainties : `numpy.ndarray`
+        The errors of those offsets, in Angstroms.
+
+    Returns
+    -------
+    is_outlier : `numpy.ndarray`
+        `True` for each offset to clip. Nothing is clipped when there are
+        fewer than twice `MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE` offsets: a
+        robust spread from fewer is too uncertain to call one an outlier.
+    """
+    if offsets.size < 2 * resolve(MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE).value:
+        return np.zeros(offsets.shape, dtype=bool)
+    spread_floor = float(np.median(uncertainties))
+    clipped = sigma_clip(
+        offsets,
+        sigma=resolve(WAVELENGTH_SCALE_CLIP_SIGMAS).value,
+        cenfunc="median",
+        stdfunc=lambda values, axis=None, **_: max(float(mad_std(values, axis=axis)), spread_floor),
+    )
+    return np.asarray(np.ma.getmaskarray(clipped))
+
+
 def summarize_wavelength_scale(
     rows: Iterable[Iterable[StageQualityCheckpoint | Mapping[str, Any]]],
+    labels: Sequence[str] | None = None,
 ) -> WavelengthScaleSummary | None:
     """Summarize the wavelength zero points of a run's spectra.
 
-    Only spectra with a measured offset count. For each one the "before"
-    value is the size of its offset, and the "after" value is what is left
-    once the pipeline's correction is made: the offset's uncertainty when the
-    pipeline applied the offset, and the whole offset when it did not. The
-    uncertainty is used rather than zero because a correction cannot be more
-    exact than the measurement behind it.
+    Only spectra whose offset the pipeline applied count, less the outliers
+    (clipped with `astropy.stats.sigma_clip` around the median, using the
+    median absolute deviation as the spread). For each one the "before" value
+    is the size of its offset, and the "after" value is its offset's
+    uncertainty: a correction cannot be more exact than the measurement behind
+    it. A spectrum whose offset was measured but not applied is not reliable
+    enough to count; it is named in `unapplied_names`.
+
+    The consistency p-value tests the kept offsets against their errors: the
+    weighted chi-square of the offsets about their weighted mean, with one
+    degree of freedom less than the number of spectra.
 
     The correlation is between a spectrum's absolute offset and its zero-order
     saturated fraction. The absolute value is used because saturation can
@@ -150,42 +214,105 @@ def summarize_wavelength_scale(
     rows : `Iterable` [`Iterable`]
         One entry per spectrum, each holding that spectrum's checkpoints (see
         `summarize_stage_quality`).
+    labels : `Sequence` [`str`], optional
+        The name of each spectrum, in the order of ``rows``. Spectra are
+        called "spectrum 1", "spectrum 2" and so on when it is not given.
 
     Returns
     -------
     summary : `WavelengthScaleSummary` or `None`
         The summary, or `None` when no spectrum has a measured offset.
     """
-    before: list[float] = []
-    after: list[float] = []
-    applied_count = 0
-    offsets_with_saturation: list[float] = []
-    saturations: list[float] = []
-    for row in rows:
+    measured: list[tuple[str, float, float | None, bool, float | None]] = []
+    for index, row in enumerate(rows):
         values = _pre_processing_values(row)
         offset_value = None if values is None else values.get(_OFFSET_METRIC)
         if values is None or offset_value is None:
             continue
-        offset = abs(float(offset_value))
-        is_applied = bool(values.get(_APPLIED_METRIC))
-        uncertainty = values.get(_UNCERTAINTY_METRIC)
-        before.append(offset)
-        after.append(float(uncertainty or 0.0) if is_applied else offset)
-        applied_count += int(is_applied)
-        saturation = values.get(_SATURATION_METRIC)
-        if saturation is not None:
-            offsets_with_saturation.append(offset)
-            saturations.append(float(saturation))
-    if not before:
+        signed = values.get(_SIGNED_OFFSET_METRIC)
+        label = labels[index] if labels is not None and index < len(labels) else f"spectrum {index + 1}"
+        measured.append((
+            label,
+            float(offset_value if signed is None else signed),
+            values.get(_UNCERTAINTY_METRIC),
+            bool(values.get(_APPLIED_METRIC)),
+            values.get(_SATURATION_METRIC),
+        ))
+    if not measured:
         return None
+    reliable = [entry for entry in measured if entry[3] and entry[2]]
+    unapplied_names = [entry[0] for entry in measured if entry not in reliable]
+    offsets = np.array([entry[1] for entry in reliable], dtype=float)
+    errors = np.array([float(entry[2]) for entry in reliable], dtype=float)
+    is_outlier = _clip_outliers(offsets, errors) if reliable else np.zeros(0, dtype=bool)
+    kept = [entry for entry, outlier in zip(reliable, is_outlier, strict=True) if not outlier]
+    clipped_names = [entry[0] for entry, outlier in zip(reliable, is_outlier, strict=True) if outlier]
+    kept_offsets = offsets[~is_outlier]
+    kept_errors = errors[~is_outlier]
+    p_value = None
+    if kept_offsets.size >= 2:
+        weights = 1.0 / kept_errors**2
+        mean = float(np.sum(weights * kept_offsets) / np.sum(weights))
+        p_value = float(
+            chi2.sf(float(np.sum(((kept_offsets - mean) / kept_errors) ** 2)), kept_offsets.size - 1)
+        )
+    pairs = [(abs(entry[1]), float(entry[4])) for entry in kept if entry[4] is not None]
     return WavelengthScaleSummary(
-        spectrum_count=len(before),
-        applied_count=applied_count,
-        rms_before_correction_angstrom=math.sqrt(float(np.mean(np.square(before)))),
-        rms_after_correction_angstrom=math.sqrt(float(np.mean(np.square(after)))),
-        offset_saturation_correlation=_correlation(offsets_with_saturation, saturations),
-        correlation_spectrum_count=len(saturations),
+        spectrum_count=len(kept),
+        applied_count=len(reliable),
+        measured_count=len(measured),
+        rms_before_correction_angstrom=math.sqrt(float(np.mean(np.square(kept_offsets)))) if kept else 0.0,
+        rms_after_correction_angstrom=math.sqrt(float(np.mean(np.square(kept_errors)))) if kept else 0.0,
+        offset_saturation_correlation=_correlation([pair[0] for pair in pairs], [pair[1] for pair in pairs]),
+        correlation_spectrum_count=len(pairs),
+        consistency_p_value=p_value,
+        unapplied_names=unapplied_names,
+        clipped_names=clipped_names,
     )
+
+
+def _name_list(names: list[str]) -> str:
+    """Write the first few names of a group of spectra.
+
+    Parameters
+    ----------
+    names : `list` [`str`]
+        The spectra's names. The first five are written out.
+
+    Returns
+    -------
+    text : `str`
+        The count and the first names, for example ``3 (A, B, C)``.
+    """
+    # Only the first five are spelled out; the summary keeps every name.
+    shown = ", ".join(names[:5])
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return f"{len(names)} ({shown}{more})"
+
+
+def _left_out_text(summary: WavelengthScaleSummary) -> str:
+    """Describe the spectra the numbers do not include, so no warning is lost.
+
+    Parameters
+    ----------
+    summary : `WavelengthScaleSummary`
+        The run's summary.
+
+    Returns
+    -------
+    text : `str`
+        Empty when every measured spectrum counted. Otherwise a sentence
+        naming the spectra whose offset was not applied and those clipped.
+    """
+    parts = []
+    if summary.unapplied_names:
+        parts.append(
+            "left out, offset measured but not reliable enough to apply: "
+            + _name_list(summary.unapplied_names)
+        )
+    if summary.clipped_names:
+        parts.append(f"clipped as outliers: {_name_list(summary.clipped_names)}")
+    return "; ".join(parts)
 
 
 def wavelength_scale_gate(summary: WavelengthScaleSummary | None) -> GateResult:
@@ -201,27 +328,41 @@ def wavelength_scale_gate(summary: WavelengthScaleSummary | None) -> GateResult:
     gate : `GateResult`
         ``failed`` when the RMS after correction is over
         `WAVELENGTH_SCALE_LIMIT_ANGSTROM`, ``not_checked`` when fewer than
-        `MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE` spectra had an offset, and
-        ``passed`` otherwise.
+        `MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE` spectra had an applied offset
+        left after clipping, and ``passed`` otherwise. The detail names the
+        spectra left out or clipped.
     """
     source = (
-        f"RMS of the per-spectrum wavelength offsets left after correction, at most "
-        f"{resolve(WAVELENGTH_SCALE_LIMIT_ANGSTROM).value:g} "
+        f"RMS of the offset errors left after correction, over the spectra whose offset was applied "
+        f"(outliers clipped), at most {resolve(WAVELENGTH_SCALE_LIMIT_ANGSTROM).value:g} "
         f"A (one pixel of dispersion; designed, not measured)"
     )
+    left_out = "" if summary is None else _left_out_text(summary)
     if summary is None or summary.spectrum_count < resolve(MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE).value:
         found = 0 if summary is None else summary.spectrum_count
         return unchecked_gate(
             WAVELENGTH_SCALE_GATE_NAME,
-            f"only {found} spectrum(s) had a measured wavelength offset; "
-            f"at least {resolve(MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE).value} are needed",
+            f"only {found} spectrum(s) had an applied wavelength offset; "
+            f"at least {resolve(MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE).value} are needed"
+            + (f"; {left_out}" if left_out else ""),
             source,
         )
     detail = (
         f"RMS {summary.rms_before_correction_angstrom:.1f} A before and "
         f"{summary.rms_after_correction_angstrom:.1f} A after correction over "
-        f"{summary.spectrum_count} spectra; the offset was applied to {summary.applied_count}"
+        f"{summary.spectrum_count} spectra with an applied offset "
+        f"({summary.measured_count} had an offset measured)"
     )
+    if (
+        summary.consistency_p_value is not None
+        and summary.consistency_p_value < resolve(AGREEMENT_MINIMUM_P_VALUE).value
+    ):
+        detail += (
+            f"; the offsets differ by more than their errors allow (p = {summary.consistency_p_value:.3g}), "
+            "so the spectra's zero points scatter"
+        )
+    if left_out:
+        detail += f"; {left_out}"
     if summary.rms_after_correction_angstrom > resolve(WAVELENGTH_SCALE_LIMIT_ANGSTROM).value:
         return failed_gate(
             WAVELENGTH_SCALE_GATE_NAME,

@@ -103,6 +103,7 @@ from scipy.ndimage import gaussian_filter1d
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import (
     UNRELIABLE_MATCH_RMS,
+    is_rms_gap_ambiguous,
     rms_gap_to_next_class,
     rms_gap_to_second_best,
 )
@@ -609,6 +610,46 @@ def unclassified_result(reason: str) -> dict[str, object]:
         "reduced_chi_square": None,
         "second_best_reduced_chi_square": None,
     }
+
+
+# The class letter and subtype number at the start of a reference label such
+# as "A0V" or "B8V".
+_CLASS_AND_SUBTYPE = re.compile(r"^([OBAFGKM])(\d+(?:\.\d)?)")
+
+
+def reported_spectral_type(classification: dict[str, object], has_emission: bool = False) -> str:
+    """Name the type the pipeline reports for a classified spectrum.
+
+    The Star Analyser 200 on the Apertura 75Q gives about 11 Angstroms per
+    pixel with a line spread of 42 to 148 Angstroms, too coarse to measure a
+    subtype, and luminosity class is not measured. So the type is the class
+    letter of the best reference (O, B, A, F, G, K or M). The subtype number is
+    added only when the best reference stands clear of the second best:
+    `rms_gap_to_second_best` is not below `AMBIGUOUS_RMS_GAP` (the same test as
+    `is_rms_gap_ambiguous`). An "e" is added when `has_emission` says the
+    star shows an emission line, as in "Be".
+
+    Parameters
+    ----------
+    classification : `dict`
+        The result of `classify_spectral_type`.
+    has_emission : `bool`, optional
+        Whether a detected or possible emission feature was found for the star.
+
+    Returns
+    -------
+    spectral_type : `str`
+        ``"Unknown"`` for a spectrum that was not classified; otherwise the
+        class letter, the subtype number when it is decisive, and ``"e"`` for
+        emission, for example ``"A"``, ``"A0"`` or ``"Be"``.
+    """
+    best_type = str(classification["spectral_type"])
+    match = _CLASS_AND_SUBTYPE.match(best_type)
+    if best_type == "Unknown" or match is None:
+        return best_type
+    gap = classification.get("rms_gap_to_second_best")
+    is_decisive = is_rms_gap_ambiguous(float(gap) if isinstance(gap, int | float) else None) is False
+    return f"{match.group(1)}{match.group(2) if is_decisive else ''}{'e' if has_emission else ''}"
 
 
 def _reduced_chi_square(

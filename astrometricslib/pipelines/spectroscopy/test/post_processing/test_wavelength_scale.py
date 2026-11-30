@@ -3,10 +3,12 @@
 Description: Each spectrum records its wavelength zero-point offset in its
 pre-processing checkpoint. The run-level summary turns those into the RMS of
 the offsets before and after correction and the correlation of the offset with
-zero-order saturation. The ``wavelength_scale`` gate fails when the RMS after
-correction is over one pixel of dispersion (11 A), is not checked when fewer
-than three spectra had an offset, and passes otherwise. These tests build
-checkpoints from known offsets, so every expected number is worked out by hand.
+zero-order saturation. Only offsets that were applied count; those far from
+the rest are clipped; both groups are named. The ``wavelength_scale`` gate
+fails when the RMS after correction is over one pixel of dispersion (11 A), is
+not checked when fewer than three spectra had an applied offset, and passes
+otherwise. These tests build checkpoints from known offsets, so every expected
+number is worked out by hand.
 """
 
 import math
@@ -124,28 +126,31 @@ def summary_with_rms_after(rms_after: float, spectrum_count: int = 5) -> Wavelen
 
 
 def test_the_rms_before_correction_is_the_root_mean_square_of_the_offsets() -> None:
-    """Offsets 30, -30, 10 and 0 (not applied) have an RMS of sqrt(475)."""
-    summary = summarize_wavelength_scale(rows_for(30.0, -30.0, 10.0, 0.0, is_applied=False))
+    """Offsets 30, -30, 10 and 0 have an RMS of sqrt(475)."""
+    summary = summarize_wavelength_scale(rows_for(30.0, -30.0, 10.0, 0.0))
 
     assert summary is not None
     assert summary.spectrum_count == 4
     assert summary.rms_before_correction_angstrom == pytest.approx(math.sqrt((900 + 900 + 100 + 0) / 4))
 
 
-def test_the_rms_after_correction_is_the_uncertainty_for_applied_offsets() -> None:
-    """An applied offset leaves its error; an unapplied one stays whole."""
+def test_only_applied_offsets_count_and_the_others_are_named() -> None:
+    """An offset that was only measured is left out of the RMS and named."""
     rows = [
         [checkpoint_for(30.0, is_applied=True, uncertainty=2.0)],
         [checkpoint_for(-30.0, is_applied=True, uncertainty=2.0)],
-        [checkpoint_for(8.0, is_applied=False)],
+        [checkpoint_for(90.0, is_applied=False)],
     ]
 
-    summary = summarize_wavelength_scale(rows)
+    summary = summarize_wavelength_scale(rows, ["Alpha", "Beta", "Gamma"])
 
     assert summary is not None
+    assert summary.measured_count == 3
     assert summary.applied_count == 2
-    assert summary.rms_after_correction_angstrom == pytest.approx(math.sqrt((4 + 4 + 64) / 3))
-    assert summary.rms_before_correction_angstrom == pytest.approx(math.sqrt((900 + 900 + 64) / 3))
+    assert summary.spectrum_count == 2
+    assert summary.unapplied_names == ["Gamma"]
+    assert summary.rms_after_correction_angstrom == pytest.approx(2.0)
+    assert summary.rms_before_correction_angstrom == pytest.approx(30.0)
 
 
 def test_correction_lowers_the_scatter_when_it_works() -> None:
@@ -285,20 +290,93 @@ def test_the_designed_limit_is_one_pixel_of_dispersion() -> None:
     assert WAVELENGTH_SCALE_LIMIT_ANGSTROM.reference_value == pytest.approx(11.0)
 
 
-def test_uncorrected_spectra_with_large_offsets_fail_the_gate_end_to_end() -> None:
-    """Big offsets that were only measured fail the gate."""
-    summary = summarize_wavelength_scale(rows_for(30.0, -25.0, 40.0, is_applied=False))
+def test_unapplied_large_offsets_no_longer_fail_the_gate_but_are_named() -> None:
+    """Big unapplied offsets are left out, and the gate names them."""
+    rows = rows_for(2.0, -3.0, 1.5, uncertainty=1.0) + rows_for(80.0, 100.0, is_applied=False)
+    labels = ["A", "B", "C", "Faint 1", "Faint 2"]
+
+    summary = summarize_wavelength_scale(rows, labels)
+    gate = wavelength_scale_gate(summary)
 
     assert summary is not None
-    assert wavelength_scale_gate(summary).status is GateStatus.FAILED
+    assert summary.unapplied_names == ["Faint 1", "Faint 2"]
+    assert gate.status is GateStatus.PASSED
+    assert "Faint 1" in gate.detail
+    assert "Faint 2" in gate.detail
+    assert "not reliable enough to apply" in gate.detail
+
+
+def test_an_outlier_among_the_applied_offsets_is_clipped_and_named() -> None:
+    """One applied offset of 45 A among small ones is clipped and named."""
+    offsets = [2.0, -1.0, 3.0, 0.5, -2.0, 45.0]
+    labels = ["A", "B", "C", "D", "E", "Far"]
+
+    summary = summarize_wavelength_scale(rows_for(*offsets, uncertainty=1.5), labels)
+    gate = wavelength_scale_gate(summary)
+
+    assert summary is not None
+    assert summary.clipped_names == ["Far"]
+    assert summary.spectrum_count == 5
+    assert summary.applied_count == 6
+    assert summary.rms_before_correction_angstrom < 5.0
+    assert "clipped as outliers: 1 (Far)" in gate.detail
+
+
+def test_offsets_that_agree_within_their_errors_are_consistent() -> None:
+    """Offsets that scatter like their errors give a high p-value."""
+    summary = summarize_wavelength_scale(rows_for(1.0, -2.0, 0.5, 2.0, -1.0, uncertainty=2.0))
+
+    assert summary is not None
+    assert summary.consistency_p_value is not None
+    assert summary.consistency_p_value > 0.5
+    assert "differ by more than" not in wavelength_scale_gate(summary).detail
+
+
+def test_offsets_that_differ_by_more_than_their_errors_are_reported() -> None:
+    """Offsets spread over 20 A with 1 A errors are not consistent."""
+    summary = summarize_wavelength_scale(rows_for(10.0, -9.0, 4.0, -12.0, 8.0, uncertainty=1.0))
+
+    assert summary is not None
+    assert summary.consistency_p_value is not None
+    assert summary.consistency_p_value < 0.01
+    assert "differ by more than their errors allow" in wavelength_scale_gate(summary).detail
+
+
+def test_a_run_with_no_applied_offsets_is_not_checked_and_names_the_spectra() -> None:
+    """With no applied offset the gate is not checked and names them."""
+    summary = summarize_wavelength_scale(rows_for(30.0, -25.0, 40.0, is_applied=False), ["X", "Y", "Z"])
+    gate = wavelength_scale_gate(summary)
+
+    assert summary is not None
+    assert summary.spectrum_count == 0
+    assert gate.status is GateStatus.NOT_CHECKED
+    assert "X, Y, Z" in gate.detail
 
 
 def test_corrected_spectra_with_large_offsets_pass_the_gate_end_to_end() -> None:
-    """The same offsets, once removed, leave a small RMS and pass."""
+    """Large offsets, once removed, leave a small RMS and pass."""
     summary = summarize_wavelength_scale(rows_for(30.0, -25.0, 40.0, is_applied=True, uncertainty=1.5))
 
     assert summary is not None
     assert wavelength_scale_gate(summary).status is GateStatus.PASSED
+
+
+def test_the_labels_name_the_stars_that_have_a_row() -> None:
+    """Each star with checkpoints gets its name, in the order of its row."""
+    named = make_star()
+    named.name = "Mizar B"
+    named.id = "Gaia DR3 1"
+    unnamed = make_star()
+    unnamed.name = ""
+    unnamed.id = "Gaia DR3 2"
+    without_checkpoints = SimpleNamespace(name="Vega", id="v", spectroscopy=None)
+    for star in (named, unnamed):
+        star.spectroscopy.stage_quality.append(checkpoint_for(5.0))
+
+    labels = rg.stage_quality_labels([named, without_checkpoints, unnamed])
+
+    assert labels == ["Mizar B", "Gaia DR3 2"]
+    assert len(labels) == len(rg.stage_quality_rows([named, without_checkpoints, unnamed]))
 
 
 def test_the_run_gates_carry_the_wavelength_scale_gate() -> None:
@@ -334,8 +412,9 @@ def test_the_batch_merge_records_the_summary_and_the_gate() -> None:
             "spectrum_facts": {"spectra": len(offsets)},
             "stage_quality": [
                 [checkpoint.model_dump() for checkpoint in row]
-                for row in rows_for(*offsets, is_applied=False)
+                for row in rows_for(*offsets, uncertainty=15.0)
             ],
+            "stage_quality_labels": [f"star {offset:g}" for offset in offsets],
         }
 
     results = {"a.fits": frame_result([30.0, -28.0]), "b.fits": frame_result([35.0])}
@@ -348,7 +427,7 @@ def test_the_batch_merge_records_the_summary_and_the_gate() -> None:
     scale = recorded.spectroscopy_metrics.wavelength_scale_summary
     assert scale is not None
     assert scale.spectrum_count == 3
-    assert scale.rms_after_correction_angstrom == pytest.approx(math.sqrt((900 + 784 + 1225) / 3))
+    assert scale.rms_after_correction_angstrom == pytest.approx(15.0)
     assert recorded.gate(WAVELENGTH_SCALE_GATE_NAME).status is GateStatus.FAILED
 
 
@@ -357,7 +436,7 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
     stars = []
     for offset in (30.0, -25.0, 40.0):
         star = make_star()
-        star.spectroscopy.stage_quality.append(checkpoint_for(offset, is_applied=False))
+        star.spectroscopy.stage_quality.append(checkpoint_for(offset, uncertainty=15.0))
         stars.append(star)
     spectroscopy = SimpleNamespace(
         last_run_zero_order_saturation_fractions=[0.0],
@@ -385,5 +464,5 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
     scale = summary.spectroscopy_metrics.wavelength_scale_summary
     assert scale is not None
     assert scale.spectrum_count == 3
-    assert scale.applied_count == 0
+    assert scale.applied_count == 3
     assert summary.gate(WAVELENGTH_SCALE_GATE_NAME).status is GateStatus.FAILED

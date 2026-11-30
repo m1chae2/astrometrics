@@ -96,7 +96,8 @@ def _identifier(answer: fits.Header | None) -> StarIdentifier:
         config=config, drivers=Drivers(plate_solve=FakeSolver(answer), simbad=FakeSimbad())
     )
     sources = [{"x_centroid": 10.0 + 8 * i, "y_centroid": 10.0 + 8 * i, "flux": 100.0 - i} for i in range(10)]
-    identifier.detector = MagicMock()
+    # No background-subtracted image: the point-source test is skipped.
+    identifier.detector = MagicMock(last_background_subtracted=None, last_background_noise=None)
     identifier.detector.detect.return_value = sources
     identifier.detector.deduplicate.return_value = sources
     return identifier

@@ -2,8 +2,9 @@
 
 `StarIdentifier.detect_stars` uses `find_unique_stars`: it runs the source
 detector, bins a color (Bayer) frame first so the detector sees whole stars,
-looks again at a wider kernel for bright wide sources, and removes
-duplicate detections. `estimate_faintest_detected_magnitude`
+looks again at a wider kernel for bright wide sources, removes duplicate
+detections and drops the extended ones (galaxy cores and knots) with the
+point-source test (`point_source_test`). `estimate_faintest_detected_magnitude`
 reads how faint the detected stars go from their catalog magnitudes, so the
 Gaia query depth can be checked against it.
 """
@@ -25,7 +26,15 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_blob_width_from_data
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
+from astrometricslib.pipelines.astrometry.processing.point_source_test import (
+    POINT_SOURCE_DROP_PROBABILITY,
+    STATUS_DROPPED,
+    PointSourceReport,
+    measure_star_width,
+    score_point_sources,
+)
 from astrometricslib.pipelines.photometry.processing.catalog_zero_point import CatalogBand, catalog_band_of
+from astrometricslib.pipelines.shared.quality.saturation import find_saturation_plateau_ceiling
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.table_cells import optional_float
 
@@ -170,6 +179,8 @@ def find_unique_stars(
     is_color_frame: bool = False,
     with_radius: bool = True,
     size_kernel_from_image: bool = True,
+    test_point_sources: bool = True,
+    saturation_level: float | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Find the stars of an image the way the astrometry run does.
 
@@ -177,8 +188,14 @@ def find_unique_stars(
     overlay both call this one function, so the markers the viewer draws are
     the stars the run finds. A color frame is averaged in blocks first. A
     black-and-white frame sizes the finder's kernel from the star width
-    measured in the image. Then the finder runs, and two reports of one star
-    are merged into one.
+    measured in the image. Then the finder runs, two reports of one star
+    are merged into one, and each detection is tested for being a point
+    source: an extended one (a galaxy core or knot) is dropped from the
+    returned list (see `point_source_test`). A kept detection carries its
+    scores in ``point_source`` (``probability``, ``qfit``, ``cfit``, ``snr``,
+    ``status``). What was dropped, and the warnings of the test, are left on
+    ``detector.last_point_source_report``. The test needs a black-and-white
+    frame; a color frame is searched on its binned copy and not tested.
 
     Parameters
     ----------
@@ -197,6 +214,16 @@ def find_unique_stars(
         Whether a black-and-white frame sizes the kernel from its measured
         star width, as the run does. `False` keeps the detector's own
         ``fwhm``, for a caller that chose the width.
+    test_point_sources : `bool`, optional
+        Whether to drop the extended detections. `False` returns what the
+        finder found, as the frame measurement, the star-width measurement,
+        stacking alignment, asteroid detection and live centering need it.
+    saturation_level : `float`, optional
+        The pixel level at which stars saturate, for the point-source test,
+        which does not test a saturated star. `None` looks for the level
+        stack's saturation plateau in ``data`` (see
+        `find_saturation_plateau_ceiling`); where there is none, no source is
+        called saturated.
 
     Returns
     -------
@@ -205,6 +232,7 @@ def find_unique_stars(
     unique_sources : `list` [`dict`]
         The same list with each star reported twice merged into one.
     """
+    detector.last_point_source_report = None
     if is_color_frame and data is not None:
         bin_factor = resolve(COLOR_DETECTION_BIN_FACTOR).value
         binned = _block_average(data, bin_factor)
@@ -237,4 +265,84 @@ def find_unique_stars(
         logger.info("Found %s bright wide source(s) the frame's kernel missed.", len(extra_sources))
         sources = sorted([*sources, *extra_sources], key=lambda source: source.get("flux", 0.0), reverse=True)
     unique_sources = detector.deduplicate(sources)
+    if test_point_sources:
+        unique_sources = _drop_extended_sources(detector, data, unique_sources, saturation_level)
     return sources, unique_sources
+
+
+def _drop_extended_sources(
+    detector: SourceDetector,
+    data: np.ndarray,
+    unique_sources: list[dict],
+    saturation_level: float | None,
+) -> list[dict]:
+    """Score the detections as point sources and drop the extended ones.
+
+    Each detection gets a ``point_source`` entry (plain numbers and text;
+    `None` where a value was not measured). A detection whose probability is
+    below `POINT_SOURCE_DROP_PROBABILITY` leaves the list and goes to the
+    report with its scores and the reason. The report is left on
+    ``detector.last_point_source_report``.
+
+    Parameters
+    ----------
+    detector : `SourceDetector`
+        The finder that has just searched ``data``.
+    data : `numpy.ndarray`
+        The image the finder searched.
+    unique_sources : `list` [`dict`]
+        The merged detections.
+    saturation_level : `float` or `None`
+        The saturation level, or `None` to look for a plateau in ``data``.
+
+    Returns
+    -------
+    kept : `list` [`dict`]
+        The detections that stay, brightest first.
+    """
+    image = detector.last_background_subtracted
+    noise = detector.last_background_noise
+    if not unique_sources or image is None or noise is None:
+        return unique_sources
+    if saturation_level is None:
+        saturation_level = find_saturation_plateau_ceiling(data)
+    width = measure_star_width(image, unique_sources, float(detector.fwhm), saturation_level)
+    if width is None:
+        report = PointSourceReport(
+            warnings=["Detections were not tested as point sources: the star width could not be measured."]
+        )
+        detector.last_point_source_report = report
+        logger.debug(report.warnings[0])
+        return unique_sources
+    scores = score_point_sources(image, unique_sources, float(noise), width, saturation_level)
+    threshold = float(resolve(POINT_SOURCE_DROP_PROBABILITY).value)
+    kept: list[dict] = []
+    report = PointSourceReport(method=scores.method)
+    if scores.warning:
+        report.warnings.append(scores.warning)
+    for index, source in enumerate(unique_sources):
+        entry = {
+            "probability": optional_float(float(scores.probability[index])),
+            "qfit": optional_float(float(scores.qfit[index])),
+            "cfit": optional_float(float(scores.cfit[index])),
+            "snr": optional_float(float(scores.snr[index])),
+            "status": scores.status[index],
+        }
+        source["point_source"] = entry
+        if scores.status[index] == "tested":
+            report.tested_count += 1
+        if entry["probability"] is not None and entry["probability"] < threshold:
+            dropped = dict(source)
+            dropped["point_source"] = {**entry, "status": STATUS_DROPPED}
+            dropped["drop_reason"] = (
+                f"extended: probability {entry['probability']:.3f} of being a point source "
+                f"is below {threshold:g}"
+            )
+            report.dropped.append(dropped)
+        else:
+            kept.append(source)
+    if report.dropped:
+        report.warnings.append(f"{len(report.dropped)} detections dropped as extended.")
+        logger.info("Dropped %s detection(s) as extended (point-source test).", len(report.dropped))
+    detector.last_point_source_report = report
+    return kept

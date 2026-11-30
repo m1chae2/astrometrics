@@ -511,6 +511,10 @@ vizier_preferred_server = "vizier.cfa.harvard.edu"
 ["Processing.Parallelism"]
 target_workers = "auto"
 photometry_workers = "auto"
+# Processes the point-source test of the star finder may use on one image:
+# a number, or "auto" (one less than the processor cores, at most 4). 1 uses
+# no extra process.
+point_source_workers = "auto"
 worker_niceness = "10"
 # Max concurrent heavy jobs, system-wide. Shared by Siril stacking and
 # photometry/spectroscopy analysis -- both draw on this one pool rather

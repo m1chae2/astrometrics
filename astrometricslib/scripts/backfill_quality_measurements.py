@@ -1471,6 +1471,10 @@ _ASTROMETRY_NOT_HELD: tuple[str, ...] = (
     "astrometry.notice_camera_without_profile",
     # Summaries stored before the Gaia tile cache hold no tile counts.
     "astrometry.notice_gaia_tiles_missing",
+    # Summaries stored before the point-source test hold no dropped count or
+    # warnings, so the two point-source notices are not rebuilt from them.
+    "astrometry.notice_extended_detections_dropped",
+    "astrometry.notice_point_source_test_limited",
     "astrometry.frame_target_clipped_fraction",
     "astrometry.frame_target_nonlinear_fraction",
     # The expected residual needs the star finder's peaks and noise of the run

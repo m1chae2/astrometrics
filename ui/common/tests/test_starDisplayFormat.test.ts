@@ -17,6 +17,8 @@ import {
     formatTimeSpan,
     selectLightCurveSeries,
     spectralClassLetter,
+    measuredSpectralClass,
+    bestCandidatePerClass,
 } from '../utils/starDisplayFormat';
 
 describe('formatStarListLabel', () => {
@@ -204,7 +206,7 @@ describe('spectral type and verdict helpers', () => {
             ]),
             'A2'
         );
-        expect(description?.badgeText).toBe('Spectrum: A5V (7% off)');
+        expect(description?.badgeText).toBe('Spectrum: A (7% off)');
         expect(description?.isPoor).toBe(false);
         expect(description?.differsFromCatalog).toBe(false);
     });
@@ -264,7 +266,7 @@ describe('spectral type and verdict helpers', () => {
         expect(describeTemplateMatch(null, 'A2')).toBeNull();
     });
 
-    it('words the library match gap from the stored checks', async () => {
+    it('words the library match gap from the stored checks, naming the next class letter', async () => {
         const { describeMatchGap } = await import('../utils/starDisplayFormat');
         const candidates = [
             { spectral_type: 'G2V', rms: 0.05 },
@@ -281,7 +283,7 @@ describe('spectral type and verdict helpers', () => {
                     { name: 'rms_gap_to_next_class', passed: true },
                 ])
             )
-        ).toEqual({ status: 'clear', label: 'clear', detail: 'gap 0.027 RMS to F8V' });
+        ).toEqual({ status: 'clear', label: 'clear', detail: 'gap 0.040 RMS to F' });
         expect(
             describeMatchGap(
                 spectrumWithChecks({ ...gaps, rmsGapToSecondBest: 0.01 }, [
@@ -289,7 +291,7 @@ describe('spectral type and verdict helpers', () => {
                     { name: 'rms_gap_to_next_class', passed: true },
                 ])
             )
-        ).toEqual({ status: 'subtype-uncertain', label: 'same class, subtype uncertain', detail: 'gap 0.010 RMS to F8V' });
+        ).toEqual({ status: 'clear', label: 'clear', detail: 'gap 0.040 RMS to F' });
     });
 
     it('shows the gap without a verdict for a result saved before the gaps were checked', async () => {
@@ -300,8 +302,9 @@ describe('spectral type and verdict helpers', () => {
                 { spectral_type: 'F8V', rms: 0.077 },
             ],
             rmsGapToSecondBest: 0.027,
+            rmsGapToNextClass: 0.04,
         });
-        expect(result).toEqual({ status: 'not-judged', label: 'not judged', detail: 'gap 0.027 RMS to F8V' });
+        expect(result).toEqual({ status: 'not-judged', label: 'not judged', detail: 'gap 0.040 RMS to F' });
     });
 
     it('words a class-level ambiguity with the nearest other-class type', async () => {
@@ -323,7 +326,7 @@ describe('spectral type and verdict helpers', () => {
                 ]
             )
         );
-        expect(result).toEqual({ status: 'class-uncertain', label: 'class uncertain', detail: 'gap 0.010 RMS to K0V' });
+        expect(result).toEqual({ status: 'class-uncertain', label: 'class uncertain', detail: 'gap 0.010 RMS to K' });
     });
 
     it('never uses the words confidence or probability in the match gap wording', async () => {
@@ -342,6 +345,20 @@ describe('spectral type and verdict helpers', () => {
                 expect(text).not.toMatch(/confidence|probability/i);
             }
         }
+    });
+
+    it('drops the warning when every candidate is the best candidate\'s class or no class gap exists', async () => {
+        const { describeMatchGap } = await import('../utils/starDisplayFormat');
+        expect(
+            describeMatchGap({
+                selfDeterminedSpectralTypeCandidates: [
+                    { spectral_type: 'A3V', rms: 0.05 },
+                    { spectral_type: 'A5V', rms: 0.06 },
+                ],
+                rmsGapToNextClass: 0.04,
+            })
+        ).toBeNull();
+        expect(describeMatchGap({ selfDeterminedSpectralTypeCandidates: [{ spectral_type: 'A3V', rms: 0.05 }, { spectral_type: 'B9V', rms: 0.06 }] })).toBeNull();
     });
 
     it('omits the detail when no gap was measured', async () => {
@@ -450,7 +467,7 @@ describe('spectral type and verdict helpers', () => {
 
         // Only the spectrum names a type.
         expect(describeStarTypeBadges('Unknown', goodSpectrum).map((badge) => badge.text)).toEqual([
-            'Spectrum: B1V (7% off)',
+            'Spectrum: B (7% off)',
         ]);
 
         // Only the catalog names a type, and the spectrum could not confirm it: both, the second as a caution.
@@ -465,7 +482,7 @@ describe('spectral type and verdict helpers', () => {
         const disagreeing = describeStarTypeBadges('K2', disagreeingSpectrum);
         expect(disagreeing.map((badge) => badge.text)).toEqual([
             'Catalog: K2',
-            'Spectrum: B1V (7% off) · differs from catalog',
+            'Spectrum: B (7% off) · differs from catalog',
         ]);
         expect(disagreeing[1].tone).toBe('caution');
 
@@ -645,5 +662,42 @@ describe('describeEmissionLineVerdict', () => {
         expect(describeEmissionLineVerdict('detected').label).toBe('Detected');
         expect(describeEmissionLineVerdict('not_seen').label).toBe('Not seen');
         expect(describeEmissionLineVerdict('odd').label).toBe('odd');
+    });
+});
+
+describe('measuredSpectralClass', () => {
+    it('reduces a full type to the class letter', () => {
+        expect(measuredSpectralClass('A3V')).toBe('A');
+        expect(measuredSpectralClass('K0III')).toBe('K');
+    });
+
+    it('keeps a stored letter and its emission mark', () => {
+        expect(measuredSpectralClass('A')).toBe('A');
+        expect(measuredSpectralClass('Be')).toBe('Be');
+    });
+
+    it('returns an empty string when there is no class letter', () => {
+        expect(measuredSpectralClass('Unknown')).toBe('');
+        expect(measuredSpectralClass(null)).toBe('');
+        expect(measuredSpectralClass('')).toBe('');
+    });
+});
+
+describe('bestCandidatePerClass', () => {
+    it('keeps one row per letter with its smallest difference, closest first', () => {
+        const rows = bestCandidatePerClass([
+            { spectral_type: 'A3V', rms: 0.08 },
+            { spectral_type: 'A5V', rms: 0.081 },
+            { spectral_type: 'B9V', rms: 0.09 },
+            { spectral_type: 'A2V', rms: 0.092 },
+        ]);
+        expect(rows).toEqual([
+            { spectralClass: 'A', rms: 0.08 },
+            { spectralClass: 'B', rms: 0.09 },
+        ]);
+    });
+
+    it('returns an empty list when there are no candidates', () => {
+        expect(bestCandidatePerClass(undefined)).toEqual([]);
     });
 });

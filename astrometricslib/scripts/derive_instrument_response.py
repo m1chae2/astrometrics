@@ -33,9 +33,9 @@ from pathlib import Path
 import numpy as np
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, _frame_airmass
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     MAXIMUM_VALID_AIRMASS,
@@ -52,6 +52,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.standard_star_selection import (
     select_standard_star,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+    build_zero_order_context,
 )
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "pipelines" / "spectroscopy" / "data"
@@ -190,8 +193,8 @@ def run_derivation(argv: list[str] | None = None) -> int:
         print(f"Target {arguments.target!r} has no master stacked spectral image.")
         return 1
 
-    context = AstrometryPipeline().detect_stars(stacked_path)
     pipeline = SpectroscopyPipeline()
+    context = build_zero_order_context(AstrometricsImage(stacked_path), pipeline.config)
     try:
         star = select_standard_star(
             context.stellar_objects,

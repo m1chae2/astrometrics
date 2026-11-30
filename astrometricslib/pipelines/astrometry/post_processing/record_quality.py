@@ -59,7 +59,9 @@ from astrometricslib.pipelines.astrometry.metrics import (
     ASTROMETRY_GATE_PLATE_SOLVE,
     ASTROMETRY_GATE_SOURCE_DETECTION,
     ASTROMETRY_METRICS,
+    ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED,
     ASTROMETRY_NOTICE_GAIA_TILES_MISSING,
+    ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED,
     ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL,
     ASTROMETRY_PLATE_SOLVE_ATTEMPTS,
     ASTROMETRY_PLATE_SOLVE_FIT_RESIDUAL_RMS_ARCSEC,
@@ -519,6 +521,17 @@ def astrometry_run_measurements(
             )
         )
 
+    if metrics.extended_detections_dropped_count > 0:
+        measurements.append(
+            extended_detections_dropped_notice_measurement(
+                metrics.extended_detections_dropped_count, context, subject
+            )
+        )
+    if metrics.point_source_warnings:
+        measurements.append(
+            point_source_test_limited_notice_measurement(metrics.point_source_warnings, context, subject)
+        )
+
     gates_by_name = {gate.name: gate for gate in gates}
     for gate_name, limit_source in GATE_LIMIT_SOURCES.items():
         gate = gates_by_name.get(gate_name)
@@ -573,6 +586,65 @@ def gaia_tiles_missing_notice_measurement(
         f"{missing_count} of {tile_count} Gaia sky tiles under the image were not in the cache to the query "
         "depth, so stars there got position-only names",
         action_taken="named the stars of the complete tiles and left the others for a later run",
+    )
+
+
+def extended_detections_dropped_notice_measurement(
+    dropped_count: int, context: PipelineRunContext, subject: QualitySubject
+) -> QualityMeasurement:
+    """Build the row that says some detections were dropped as extended.
+
+    Parameters
+    ----------
+    dropped_count : `int`
+        How many detections the point-source test dropped.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    subject : `QualitySubject`
+        The run.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement`
+        A failed notice whose value is the number dropped.
+    """
+    return notice_measurement(
+        _SPEC_BY_NAME[ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED],
+        float(dropped_count),
+        context,
+        subject,
+        f"{dropped_count} detections dropped as extended",
+        action_taken="left them out of the star list and kept them, with their scores, in the detection list",
+    )
+
+
+def point_source_test_limited_notice_measurement(
+    warnings: Sequence[str], context: PipelineRunContext, subject: QualitySubject
+) -> QualityMeasurement:
+    """Build the row that says the point-source test was limited.
+
+    Parameters
+    ----------
+    warnings : `Sequence` [`str`]
+        The test's sentences.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    subject : `QualitySubject`
+        The run.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement`
+        A failed notice whose value is the number of sentences and whose reason
+        is the sentences.
+    """
+    return notice_measurement(
+        _SPEC_BY_NAME[ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED],
+        float(len(warnings)),
+        context,
+        subject,
+        " ".join(warnings),
+        action_taken="kept every detection the test could not judge, at a probability of 0.5",
     )
 
 

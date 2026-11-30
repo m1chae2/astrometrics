@@ -425,6 +425,22 @@ class SourceDetector:
         # The picture the last `detect` call searched, with its background
         # removed. `detect_bright_wide_sources` looks at it again.
         self._last_background_subtracted: np.ndarray | None = None
+        # What the point-source test did to the last list `find_unique_stars`
+        # returned (a `PointSourceReport`), or `None` when the test did not
+        # run. It is typed `object` because the test lives in the processing
+        # layer above this one.
+        self.last_point_source_report: object | None = None
+
+    @property
+    def last_background_subtracted(self) -> np.ndarray | None:
+        """Give the last picture `detect` searched, background removed.
+
+        Returns
+        -------
+        picture : `numpy.ndarray` or `None`
+            The picture, or `None` before any call.
+        """
+        return self._last_background_subtracted
 
     def detect(
         self, data: np.ndarray, mask: np.ndarray | None = None, with_radius: bool = True

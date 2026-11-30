@@ -8,7 +8,7 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { StackCheckReport, NOTHING_LEFT_MESSAGE } from '../components/StackCheckReport';
-import { calibrationFit, shortCalibrationFolder, summarizeSetAside } from '../utils/stackCheck';
+import { calibrationFit, frameKindWords, shortCalibrationFolder, summarizeSetAside } from '../utils/stackCheck';
 import type { PredictedCalibration, StackPrediction } from '../../common/types/backendTypes';
 
 /** Builds one calibration choice with the given count and flags. */
@@ -43,6 +43,12 @@ const prediction: StackPrediction = {
 };
 
 describe('StackCheckReport', () => {
+    /** An out-of-focus frame is named in words, not as a generic set-aside frame. */
+    it('names an out-of-focus frame', () => {
+        const frame = { path: '/l/005.fits', file: '005.fits', kind: 'out_of_focus', reason: 'Stars wide' };
+        expect(frameKindWords(frame as never)).toBe('Out of focus');
+    });
+
     /** The counts say how many frames would be stacked, set aside and kept with a warning. */
     it('shows the counts', () => {
         render(<StackCheckReport prediction={prediction} />);

@@ -16,7 +16,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md). This do
 ## What the pipeline does, in order
 
 1. Load the image. The pipeline accepts either a file path or an already-loaded image.
-2. Pre-process the image. Find every star-like point of light in the image and, when needed elsewhere, measure how sharp those points look. See the [pre-processing README](pre_processing/README.md).
+2. Pre-process the image. Find every star-like point of light in the image and, when needed elsewhere, measure how sharp those points look. A point-source test then drops the galaxy cores and knots the finder also reports (see the [processing README](processing/README.md)). See the [pre-processing README](pre_processing/README.md).
 3. Process the detections. Match the pattern of detected points against a reference star catalog to work out the exact map of the sky (plate solving), then look up each star's real identity in astronomical catalogs. See the [processing README](processing/README.md).
 4. Post-process each match. Record how confident the pipeline is in each star's identity, based on how the match was made. See the [post-processing README](post_processing/README.md).
 5. Save the results. The pipeline hands the stars, their catalog identities and the solved sky coordinates back to the caller. The runner adds no star record: the star catalog keeps only stars with a light curve or a spectrum, so astrometry only updates the names and position of stars already saved. It writes the stack's named stars next to the stack (`<stack>_solved_stars.json`) for spectroscopy (see the [shared README](../shared/README.md)).

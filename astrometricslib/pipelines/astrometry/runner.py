@@ -429,6 +429,8 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
                 plate_solve_matched_star_count=result.context.plate_solve_matched_star_count,
                 **_gaia_match_metrics(result.context.gaia_match),
                 astrometry_flags=list(result.context.astrometry_flags),
+                extended_detections_dropped_count=result.context.extended_detections_dropped_count,
+                point_source_warnings=list(result.context.point_source_warnings),
                 gaia_tiles_count=result.context.gaia_tiles_count,
                 gaia_tiles_missing_count=result.context.gaia_tiles_missing_count,
                 plate_scale_arcsec_per_pixel=_plate_scale_arcsec_per_pixel(result.context.wcs),

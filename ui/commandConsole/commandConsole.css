@@ -8,6 +8,15 @@
   height: 100%;
   min-height: 0;
   display: flex;
+  /* The same gap as between the screen's columns. It sits between the editor column and the
+     folded Console strip; when the Console is open, its divider is this wide instead. */
+  gap: var(--layout-gap);
+}
+
+/* The editor column beside the folded Console strip: it takes all the room the strip leaves. */
+.command-console__main {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* Each panel fills its resizable cell. */
@@ -26,6 +35,12 @@
   flex: 1 1 auto;
   flex-wrap: nowrap;
   justify-content: flex-end;
+  margin-left: var(--space-2);
+}
+
+/* The Modified badge beside the Editor title, set apart from the title by the usual small gap. */
+.command-console__modified {
+  display: inline-flex;
   margin-left: var(--space-2);
 }
 

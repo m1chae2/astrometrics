@@ -54,12 +54,13 @@ describe('test backend sandbox', () => {
                 ASTROMETRICS_CONFIG_PATH: '/real/config.toml',
                 XDG_DATA_HOME: '/real/data',
                 XDG_CACHE_HOME: '/real/cache',
+                ASTROMETRICS_SCRIPTS_DIR: '/real/scripts',
             },
             configPath,
             5123,
         );
 
-        for (const name of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME']) {
+        for (const name of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'ASTROMETRICS_SCRIPTS_DIR']) {
             expect(environment[name]?.startsWith(sandbox + path.sep)).toBe(true);
         }
         expect(environment.ASTROMETRICS_CONFIG).toBe(configPath);

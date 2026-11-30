@@ -464,7 +464,9 @@ def _magnitude_sort_key(obj: Any) -> float:
     return float(magnitude)
 
 
-def _load_target_stars(target: Any, storage: Any, limit: int) -> tuple[list, list, dict]:
+def _load_target_stars(
+    target: Any, storage: Any, limit: int, stack_attribute: str = "stacking"
+) -> tuple[list, list, dict]:
     """Fetch astrometry-identified and spectroscopy-extracted stars for target.
 
     Parameters
@@ -475,6 +477,11 @@ def _load_target_stars(target: Any, storage: Any, limit: int) -> tuple[list, lis
         The catalog storage that holds the star records.
     limit : `int`
         Maximum number of astrometry stars to retrieve.
+    stack_attribute : `str`, optional
+        The target stack the chart draws on: ``"stacking"`` (the imaging
+        stack, default) or ``"spectral_stacking"``. Only that stack must
+        exist. A spectral-only chart does not need catalog-identified
+        stars from the imaging stack.
 
     Returns
     -------
@@ -488,10 +495,11 @@ def _load_target_stars(target: Any, storage: Any, limit: int) -> tuple[list, lis
     Raises
     ------
     InvalidArgumentError
-        If stacked image or catalog stars are missing.
+        If the required stacked image or the catalog stars are missing.
     """
-    if not getattr(getattr(target, "stacking", None), "stacked_image", None):
+    if not getattr(getattr(target, stack_attribute, None), "stacked_image", None):
         raise InvalidArgumentError(f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_image.")
+    spectral_only = stack_attribute == "spectral_stacking"
 
     target_id = getattr(target, "id", "")
     # Only this target's stars are read from the database, not the whole
@@ -511,7 +519,7 @@ def _load_target_stars(target: Any, storage: Any, limit: int) -> tuple[list, lis
         key=_magnitude_sort_key,
     )[:limit]
 
-    if not astrometry_stars:
+    if not astrometry_stars and not spectral_only:
         raise InvalidArgumentError(f"No catalog-identified stars found for target {target_id!r}.")
 
     spectral_stars = [
@@ -889,7 +897,7 @@ def plot_target_spectroscopy(
             f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_spectral_target."
         )
 
-    _, spectral_stars, _ = _load_target_stars(target, storage, limit)
+    _, spectral_stars, _ = _load_target_stars(target, storage, limit, stack_attribute="spectral_stacking")
     # The extraction boxes live in the spectral stack's pixel grid, so only
     # stars that actually have a box can be drawn on it.
     spectral_stars = sorted(

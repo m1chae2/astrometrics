@@ -559,6 +559,7 @@ astrometricslib/utilities/robust_statistics.py,MAD_TO_SIGMA,Mathematical constan
 astrometricslib/utilities/robust_statistics.py,_QUANTIZED_MINIMUM_SHARING,Numerics: how often values must repeat before the data count as lying on a grid
 astrometricslib/utilities/robust_statistics.py,_SAME_VALUE_FRACTION,Numerics: relative tolerance for treating two floating-point values as equal
 astrometricslib/utilities/spectroscopy_models.py,ConfigLoader.load_spectroscopy_config.get_f.default,Fallback of a config reader helper; the caller passes the real default
+astrometricslib/utilities/stack_labels.py,LABELS_FILE_VERSION,Version number of the saved labels-file layout; plumbing
 astrometricslib/utilities/stack_preview_path.py,PREVIEW_JPEG_QUALITY,Output file quality setting
 astrometricslib/visualization/helpers.py,plot_astrometry.limit,Row or item cap that callers pass; plumbing
 astrometricslib/visualization/helpers.py,plot_fits_star_field.active_index,Index of the highlighted star; 0 means the first

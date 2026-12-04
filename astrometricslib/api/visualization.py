@@ -17,7 +17,6 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.arguments import check_limit
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.star_catalog import StarOverlay
@@ -31,7 +30,7 @@ CHART_STAR_LIMIT = 15
 """Most stars a target chart marks and lists, unless the caller asks."""
 
 
-class Visualization(MovedNames):
+class Visualization:
     """Draw FITS images as pictures, and plot the results of the pipelines.
 
     An image is given as a path, a frame record (from

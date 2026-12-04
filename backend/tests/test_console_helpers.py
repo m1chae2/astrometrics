@@ -185,27 +185,6 @@ def test_show_takes_the_selected_objects() -> None:
         show_argument_text(3.5)
 
 
-def test_a_saved_script_with_a_moved_name_says_where_it_moved() -> None:
-    """A script that calls a renamed name prints "moved to" and the new call.
-
-    The rename table keeps an old name for one release; a saved console
-    script that still uses it fails with a message that names the new call.
-    """
-    from astrometricslib import TargetCatalog
-    from astrometricslib._internal.renames import RENAMES
-
-    catalog = object.__new__(TargetCatalog)
-    service = ScriptingService(SimpleNamespace(astrometrics=SimpleNamespace(targets=catalog)))
-    envelope = service.execute_structured(
-        "target = 'M 31'\nframes = astrometrics.targets.select_frames(target)\n",
-        source="editor",
-        label="old_script.py",
-    )
-    assert envelope["status"] == "error"
-    new_call = RENAMES["astrometricslib.TargetCatalog.select_frames"]
-    assert f"astrometricslib.TargetCatalog.select_frames moved to {new_call}." in envelope["stderr"]
-
-
 def test_set_selection_returns_plain_data() -> None:
     """The RPC reply is plain data the app can read."""
     stored = AppSelectionService().set_selection(target=" ", path="/a.fits", kind="frame", star={"x": 1})

@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Literal
 
 from astropy.io import fits
 
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.arguments import TimeInput
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.catalog_queries import ReindexReport
@@ -58,7 +57,7 @@ def _check_target(target: Target) -> Target:
     return target
 
 
-class TargetFrames(MovedNames):
+class TargetFrames:
     """Choose, add, scan, delete and restore a target's frames.
 
     Parameters

@@ -98,7 +98,6 @@ try:
 except PackageNotFoundError:  # running from a source tree without an install
     __version__ = "0.0.0+unknown"
 
-from astrometricslib._internal.renames import MovedNames, moved_module_name
 from astrometricslib.api import AbstractCatalogAccess, CatalogAccess
 from astrometricslib.foundation import astropy_setup as _astropy_setup
 from astrometricslib.foundation.config import AppConfiguration, get_configuration
@@ -177,20 +176,20 @@ def __getattr__(name: str) -> Any:
     resolved : `Any`
         The loaded tool.
 
-    Notes
-    -----
-    A removed public name in the rename table raises an `ImportError` that
-    says where it went; any other unknown name raises `AttributeError`.
+    Raises
+    ------
+    AttributeError
+        When the name is not a deferred tool.
     """
     module_name = _DEFERRED_EXPORTS.get(name)
     if module_name is None:
-        moved_module_name(__name__, name)
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     import importlib
 
     return getattr(importlib.import_module(module_name), name)
 
 
-class Astrometrics(MovedNames):
+class Astrometrics:
     """The main control panel for the library.
 
     This class only builds the sub-APIs and holds them. It has no methods

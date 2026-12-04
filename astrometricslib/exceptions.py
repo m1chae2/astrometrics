@@ -5,8 +5,7 @@ that turn an error into a plain record (`ErrorInfo`) that can travel as JSON,
 and back again. Every error says how it is shown (``report``: ``"status"``,
 ``"error"`` or ``"notify"``) and the level it is logged at (``log_level``).
 `wrap_outside_error` puts an error from Python or another package into a
-category. `MovedError` is what reading a renamed method raises: its message
-says where the method moved to. `FITS_READ_ERRORS` is the tuple of errors
+category. `FITS_READ_ERRORS` is the tuple of errors
 that reading a damaged or missing FITS file can raise. Each name is imported
 from the module where its code lives today, so moving the code later changes
 this file only.
@@ -21,7 +20,6 @@ from astrometricslib.foundation.errors import (
     ExternalServiceError,
     HardwareError,
     InvalidArgumentError,
-    MovedError,
     NotFoundError,
     ParameterUnavailableError,
     PermissionDeniedError,
@@ -46,7 +44,6 @@ __all__ = [
     "ExternalServiceError",
     "HardwareError",
     "InvalidArgumentError",
-    "MovedError",
     "NotFoundError",
     "OfflineModeError",
     "ParameterUnavailableError",

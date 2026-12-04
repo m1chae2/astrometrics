@@ -19,7 +19,6 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.arguments import check_choice
 from astrometricslib.foundation.jobs.runner import current_job_id
@@ -40,7 +39,7 @@ __all__ = ["StackingPipeline"]
 logger = logging.getLogger(__name__)
 
 
-class StackingPipeline(MovedNames):
+class StackingPipeline:
     """Stack a target's frames, and predict and summarize its stacks.
 
     Parameters

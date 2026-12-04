@@ -16,7 +16,6 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.observatory_configuration import (
     Camera,
@@ -31,7 +30,7 @@ if TYPE_CHECKING:
 __all__ = ["Observatories", "ObservatoryConfigurations"]
 
 
-class ObservatoryConfigurations(MovedNames):
+class ObservatoryConfigurations:
     """Every set of equipment the observatory used, past and present.
 
     Any change of equipment is a new configuration (`create`); only the
@@ -229,7 +228,7 @@ class ObservatoryConfigurations(MovedNames):
         return update_configuration(self._store, configuration, **changes)
 
 
-class Observatories(MovedNames):
+class Observatories:
     """The observatory's equipment.
 
     Parameters

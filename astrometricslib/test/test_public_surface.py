@@ -111,7 +111,6 @@ EXPECTED_MODULE_NAMES = {
         "StorageNotMountedError",
         "error_from_info",
         "to_error_info",
-        "MovedError",
         "wrap_outside_error",
     }),
     "astrometricslib.arguments": frozenset({

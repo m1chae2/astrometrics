@@ -94,15 +94,9 @@ Star profile: click-to-measure is always on. A click on the picture (not a drag,
   `_processed.fits` file, so the panel notes that its brightness is not in camera counts;
   the widths are still good.
 
-Astrometry: the Astrometry button in this viewer's header (it replaces Detections here) labels every
-  named star of the target's imaging stack, in the black-and-white and the color picture alike (both are
-  drawn on the stack's processed picture grid). It uses `useStackAstrometryOverlay`, the same hook Image
-  Processing uses, so both screens draw the same labels. Stars with photometry are marked in gold
-  (`--star-marker-photometry-color`); a click opens the star in the Astronomy Manager (its light curve, or its
-  star card when it has none). The tooltip gives the count line, "N named stars, M with photometry". The
-  button is off, with a reason, for a target with no imaging stack. A stack with no plate solution shows a
-  status chip and no labels. The labels are hidden while a single frame opened from the Evidence list is shown.
-  The first click on a stack with no names starts astrometry on it as a job.
+Astrometry: the Astrometry button in this viewer's header (it replaces Detections here) labels the named
+  stars of the target's imaging stack, using `useStackAstrometryOverlay`, the same hook Image Processing
+  uses. Stars with photometry are gold, and a click opens the star in the Astronomy Manager.
 
 Detections: the Detections button in the Image Processing FITS
   Viewer marks every star the astrometry run's star

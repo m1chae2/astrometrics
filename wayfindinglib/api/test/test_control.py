@@ -1611,10 +1611,8 @@ def test_library_path_is_the_configured_wayfinding_folder(control: ObservatoryCo
     assert control.library_path.is_dir()
 
 
-def test_the_old_equipment_choices_say_where_they_moved(control: ObservatoryControl) -> None:
-    """The old camera and telescope choices raise "moved to set_active"."""
-    from astrometricslib.exceptions import MovedError
-
+def test_the_old_equipment_choices_are_gone(control: ObservatoryControl) -> None:
+    """The old camera and telescope choices raise a plain `AttributeError`."""
     for name in ("set_active_camera", "set_active_telescope"):
-        with pytest.raises(MovedError, match="set_active"):
+        with pytest.raises(AttributeError):
             getattr(control.equipment, name)

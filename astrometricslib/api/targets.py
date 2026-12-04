@@ -13,7 +13,6 @@ from typing import Any, Literal
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._target_frames import TargetFrames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
@@ -43,7 +42,7 @@ __all__ = [
 ]
 
 
-class TargetCatalog(MovedNames):
+class TargetCatalog:
     """Create, read, change and delete targets.
 
     A target is a place on the sky that the observatory images. It anchors

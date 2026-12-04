@@ -25,10 +25,10 @@ of date.) Every run records a job. Each method is a thin wrapper of one
 owner function, which it names.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.processing_results import ProcessTargetResult
@@ -42,17 +42,17 @@ if TYPE_CHECKING:
 __all__ = ["AsteroidPipeline", "AstrometryPipeline", "PhotometryPipeline", "SpectroscopyPipeline"]
 
 
-class _Pipeline(MovedNames):
+@dataclass
+class _Pipeline:
     """The shared part of the analysis pipeline objects.
 
     Parameters
     ----------
-    pipelines : `ProcessingPipelines`
+    _pipelines : `ProcessingPipelines`
         The processing sub-API the pipeline belongs to.
     """
 
-    def __init__(self, pipelines: ProcessingPipelines) -> None:
-        self._pipelines = pipelines
+    _pipelines: ProcessingPipelines
 
 
 class AstrometryPipeline(_Pipeline):

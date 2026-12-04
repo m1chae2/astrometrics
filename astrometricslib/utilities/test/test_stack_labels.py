@@ -14,7 +14,6 @@ from astropy.io import fits
 from astropy.wcs import WCS
 from pydantic import ValidationError
 
-from astrometricslib.foundation.errors import MovedError
 from astrometricslib.models.stack_identification import NamedDetection as StackStar
 from astrometricslib.models.stack_identification import StackIdentification
 from astrometricslib.models.target import StackConfigurationResult, Target
@@ -256,9 +255,9 @@ def test_an_old_record_with_number_of_stars_still_loads() -> None:
     assert "numberOfStars" not in target.model_dump(by_alias=True)
 
 
-def test_the_old_star_count_name_says_where_it_went() -> None:
-    """Reading `number_of_stars` says what replaced it."""
+def test_the_old_star_count_name_is_gone() -> None:
+    """Reading `number_of_stars` raises a plain `AttributeError`."""
     target = Target(id="Test")
 
-    with pytest.raises(MovedError, match=r"results\.astrometry\.stacks"):
+    with pytest.raises(AttributeError):
         _ = target.number_of_stars

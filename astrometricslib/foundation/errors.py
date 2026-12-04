@@ -405,63 +405,6 @@ def error_from_info(info: ErrorInfo) -> AstrometricsError:
     )
 
 
-class MovedError(NotFoundError, AttributeError):
-    """A public name was renamed or moved; the message says where to.
-
-    For one release after a rename, reading an old method name on a sub-API
-    object raises this error with "moved to ..." and the new call. It is an
-    `AttributeError` as well, so `hasattr` and `getattr` with a default
-    treat the old name as absent.
-
-    Parameters
-    ----------
-    old_name : `str`
-        The old qualified name, such as
-        ``"astrometricslib.TargetCatalog.select_frames"``.
-    new_call : `str`
-        The call to use instead, such as
-        ``"astrometrics.targets.frames.query(target)"``.
-    """
-
-    log_level = "WARNING"
-
-    def __init__(self, old_name: str, new_call: str) -> None:
-        super().__init__(
-            f"{old_name} moved to {new_call}.", details={"old_name": old_name, "new_call": new_call}
-        )
-        self.old_name = old_name
-        self.new_call = new_call
-
-    @classmethod
-    def lookup(cls, renames: dict[str, str], owner: type, name: str) -> MovedError | None:
-        """Find the "moved to" error for a name read on an object.
-
-        The table is keyed by ``"<library>.<class name>.<name>"`` for the
-        object's class and each class it inherits from.
-
-        Parameters
-        ----------
-        renames : `dict` [`str`, `str`]
-            The rename table: old qualified name to new call text.
-        owner : `type`
-            The class of the object the name was read on.
-        name : `str`
-            The name that was read.
-
-        Returns
-        -------
-        error : `MovedError` or `None`
-            The error to raise, or `None` when the name was not renamed.
-        """
-        if name.startswith("__") or not renames:
-            return None
-        for klass in owner.__mro__:
-            key = f"{klass.__module__.split('.')[0]}.{klass.__name__}.{name}"
-            if key in renames:
-                return cls(key, renames[key])
-        return None
-
-
 def wrap_outside_error(
     error: BaseException,
     *,

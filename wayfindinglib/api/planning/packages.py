@@ -17,7 +17,6 @@ from typing import Any
 from astrometricslib import Target
 from astrometricslib.arguments import Page
 from astrometricslib.jobs import background_job
-from wayfindinglib._internal.renames import MovedNames
 from wayfindinglib.models.planning.depth_goal import DepthGoalStatus, DepthLevel
 from wayfindinglib.models.planning.mosaic import MosaicPanel, MosaicPlan
 from wayfindinglib.models.planning.observation_package import (
@@ -32,7 +31,7 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 __all__ = ["PlanningPackages"]
 
 
-class PlanningPackages(MovedNames):
+class PlanningPackages:
     """The stored observation packages and the library's suggestions.
 
     Parameters

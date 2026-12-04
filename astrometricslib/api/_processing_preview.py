@@ -13,7 +13,6 @@ Each method is a thin wrapper of one owner function, which it names.
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.models.processing_results import (
     BrightObjectChoices,
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
 __all__ = ["EnhancementPipeline"]
 
 
-class EnhancementPipeline(MovedNames):
+class EnhancementPipeline:
     """Make a stack's preview picture, and list the objects it can protect.
 
     Parameters

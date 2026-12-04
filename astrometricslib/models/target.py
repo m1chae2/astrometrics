@@ -652,32 +652,6 @@ class Target(BaseModel):
 
         return migrated
 
-    def __getattr__(self, name: str) -> Any:
-        """Say where a removed field went, for a name that no longer exists.
-
-        Python calls this only when the normal lookup finds nothing. A name in
-        the rename table raises a `MovedError` that says what replaced it
-        (for example ``number_of_stars``); any other name is left to pydantic.
-
-        Parameters
-        ----------
-        name : `str`
-            The name that was read.
-
-        Returns
-        -------
-        value : `Any`
-            Whatever pydantic finds for the name, such as a private
-            attribute.
-        """
-        from astrometricslib._internal.renames import RENAMES
-        from astrometricslib.foundation.errors import MovedError
-
-        moved = MovedError.lookup(RENAMES, type(self), name)
-        if moved is not None:
-            raise moved
-        return super().__getattr__(name)
-
     @property
     def results(self) -> TargetResults:
         """What the pipelines found for this target, read from files on use.

@@ -47,6 +47,10 @@ dependencies = [
     "customtkinter",
     "datamodel-code-generator",
     "fastapi",
+    # FastAPI 0.165 calls opentelemetry._logs.get_logger with the library
+    # version and provider as positional arguments; opentelemetry-api 1.46
+    # made those keyword-only, which breaks every request.
+    "opentelemetry-api<1.46",
     "import-linter",
     "matplotlib",
     "numpy",

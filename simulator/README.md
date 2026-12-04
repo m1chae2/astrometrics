@@ -1,6 +1,6 @@
 # Simulated observatory
 
-This folder holds a pretend observatory that runs entirely on this computer. Two things use it:
+This folder holds a simulated observatory that runs entirely on this computer. It is used by:
 
 - The app's **Simulated** observatory source (Settings, Observatory).
 - The technical performance measure (TPM) harness in `build/tpm/`, a set of scripted test runs that can also play back a past night.
@@ -50,7 +50,7 @@ The simulator needs the INDI programs. The real PHD2, `xvfb-run` (for the hidden
 
 ## The operator step
 
-Once the backend answers, the launcher briefly acts as the person at the telescope. Through the backend's RPC methods it records a guider calibration and a focus model and puts the app in controller mode, so the app may command the simulated devices. With the real PHD2 it then starts guiding once. Log lines for this step start with `OPERATOR STEP`, and a failed call is only a warning. The step goes away when the app can command PHD2 and the camera on its own.
+Once the backend answers, the launcher performs the steps an operator would take at the telescope. Through the backend's RPC methods it records a guider calibration and a focus model and puts the app in controller mode, so the app may command the simulated devices. With the real PHD2 it then starts guiding once. Log lines for this step start with `OPERATOR STEP`, and a failed call is only a warning. The step goes away when the app can command PHD2 and the camera on its own.
 
 ## Fitted settings
 
@@ -71,4 +71,4 @@ The INDI simulators start with made-up numbers. Before the stand-ins start, the 
 - If the simulator cannot start, the app runs offline. It never falls back to the real telescope.
 - Every stand-in runs through `supervisor.py`, so none outlives the app.
 
-For exact behavior, read the code. Start with `launch.py`, then `observatory.py`.
+The code is the reference for exact behavior, starting with `launch.py` and then `observatory.py`.

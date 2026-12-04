@@ -17,6 +17,7 @@ from astrometricslib._internal.processing_scripts import tune_spectroscopy_calib
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.quality_summary import PipelineQualitySummaryBase
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_of
 
 
 def failed_gate_names(summary: PipelineQualitySummaryBase | None) -> list[str]:
@@ -78,7 +79,9 @@ def run_spectroscopy_validation(astrometrics: Astrometrics, camera_name: str) ->
         if t:
             print(f"Running spectroscopy analysis on target: {t.id}")
             try:
-                res = astrometrics.processing.spectroscopy.run(t, max_stars=10).results["spectroscopy"]
+                res = astrometrics.processing.spectroscopy.run(
+                    t, newest_stack_of(t, spectral=True), max_stars=10
+                ).results["spectroscopy"]
                 if res and "context" in res:
                     summary = t.quality.spectroscopy
                     failed_gates = failed_gate_names(summary)
@@ -123,9 +126,9 @@ def run_photometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
             ]
             print(f"Running Photometry Analysis on target: {target.id} ({len(zwo_frames)} matching frames)")
             try:
-                res = astrometrics.processing.photometry.run(target, frames=zwo_frames or None).results[
-                    "photometry"
-                ]
+                res = astrometrics.processing.photometry.run(
+                    target, frames=zwo_frames or None, stack=newest_stack_of(target, spectral=False)
+                ).results["photometry"]
                 status = res.get("status", "completed")
                 stars_found = res.get("starsFound", 0)
                 stars_proc = res.get("starsProcessed", 0)
@@ -179,7 +182,7 @@ def run_asteroid_detection_validation(astrometrics: Astrometrics, camera_name: s
         if target and target.stacking.stacked_image:
             print(f"Running Asteroid Detection Analysis on target: {target.id}")
             try:
-                astrometrics.processing.asteroids.run(target)
+                astrometrics.processing.asteroids.run(target, newest_stack_of(target, spectral=False))
                 candidates = target.asteroid_detection.candidates
                 summary = target.asteroid_detection.quality_summary
                 metrics = summary.asteroid_detection_metrics.model_dump() if summary is not None else {}
@@ -226,7 +229,9 @@ def run_astrometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
         if target and target.stacking.stacked_image:
             print(f"Running Astrometry WCS Plate-Solve on target: {target.id}")
             try:
-                answer = astrometrics.processing.astrometry.run(target)
+                answer = astrometrics.processing.astrometry.run(
+                    target, newest_stack_of(target, spectral=False)
+                )
                 res = answer.results["astrometry"]
                 if res:
                     wcs_found = res.get("wcs") is not None

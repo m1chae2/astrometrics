@@ -17,6 +17,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
 )
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment
+from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
@@ -1423,14 +1424,21 @@ class AnalysisOrchestrator(BaseBackgroundService):
         sent_spectral_paths = [path for path in paths if path in spectral_paths]
 
         other_stack = (configuration or {}).get("stack_path")
+        # Every library run names its stack. Until the screens pass the stack
+        # on screen, a run with no chosen stack takes the newest of its kind.
         imaging_stack = other_stack
-        if imaging_stack is None and not _existing_file(target.stacking.stacked_image) and sent_light_paths:
-            imaging_stack = sent_light_paths[0]
+        if imaging_stack is None:
+            newest_imaging = newest_stack_path(target, spectral=False)
+            if _existing_file(newest_imaging):
+                imaging_stack = newest_imaging
+            elif sent_light_paths:
+                imaging_stack = sent_light_paths[0]
 
         spectral_stack = None
         max_stars = None
-        if _existing_file(target.spectral_stacking.stacked_image):
-            spectral_stack, max_stars = target.spectral_stacking.stacked_image, MASTER_STACK_STAR_LIMIT
+        newest_spectral = newest_stack_path(target, spectral=True)
+        if _existing_file(newest_spectral):
+            spectral_stack, max_stars = newest_spectral, MASTER_STACK_STAR_LIMIT
         elif sent_spectral_paths:
             spectral_stack = sent_spectral_paths[0]
 
@@ -1444,7 +1452,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         calls = {
             "astrometry": lambda: processing.astrometry.run(target, imaging_stack, force=force),
             "photometry": lambda: processing.photometry.run(
-                target, self._photometry_frames(target, filter_name, other_stack), imaging_stack
+                target, imaging_stack, self._photometry_frames(target, filter_name, imaging_stack)
             ),
             "spectroscopy": lambda: processing.spectroscopy.run(target, spectral_stack, max_stars=max_stars),
             "spectral_variation": lambda: processing.spectroscopy.record_variation(target, variation_frames),
@@ -1511,8 +1519,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         filter_name : `str` or `None`
             The filter the app sent.
         stack_path : `str` or `None`
-            Another camera and optic's stack being analyzed, or `None` for
-            the main stack.
+            The stack being analyzed, or `None` for the newest image stack.
 
         Returns
         -------
@@ -1524,7 +1531,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if not filter_name:
             return None
         frames = list(self.astrometrics.targets.frames.query(target, filter_name=filter_name))
-        analyzed = stack_path or target.stacking.stacked_image
+        analyzed = stack_path or newest_stack_path(target, spectral=False)
         record = next(
             (item for item in target.stacks if _same_file(item.stacked_image, analyzed)),
             None,
@@ -1644,11 +1651,11 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if not target:
             target = self._target_service.create_target(target_id)
 
-        # Photometry needs astrometry, which the library runs first when it is
-        # missing or older than the imaging stack. A target with no stack
-        # solves the first image the app sent instead.
-        solve_path = None
-        if not _existing_file(target.stacking.stacked_image) and paths:
+        # Photometry reads astrometry's solution of the stack it names (the
+        # newest image stack). A target with no stack uses the first image
+        # the app sent instead.
+        solve_path = newest_stack_path(target, spectral=False)
+        if not _existing_file(solve_path) and paths:
             solve_path = paths[0]
 
         self._update_job_progress(job_id, target_id, 1, 2, filter_name=filter_name)
@@ -1658,7 +1665,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             # pipeline joins it instead of recording its own.
             with self._as_current_job(job_id, target_id):
                 res = self.astrometrics.processing.photometry.run(
-                    target, self._photometry_frames(target, filter_name, None), solve_path
+                    target, solve_path, self._photometry_frames(target, filter_name, solve_path)
                 ).results["photometry"]
             self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
 

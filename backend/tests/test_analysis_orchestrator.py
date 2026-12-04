@@ -436,7 +436,7 @@ class TestChosenStages:
         )
 
         pipelines.astrometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits", force=False)
-        pipelines.photometry.run.assert_called_once_with(target, None, "/lib/nikon_stack.fits")
+        pipelines.photometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits", None)
 
     def test_a_target_with_stacks_uses_them_and_ignores_the_sent_files(self, tmp_path: Path) -> None:
         """Verify stacks win over sent files; spectroscopy keeps its limit."""
@@ -492,7 +492,7 @@ class TestChosenStages:
         Photometry asked for alone never runs astrometry; the library's skip
         sentence reaches the result in full and the message in short.
         """
-        reason = "needs astrometry: its result is missing; run processing.astrometry.run(target) first"
+        reason = "needs astrometry: its result is missing; run processing.astrometry.run(target, stack) first"
         target = Target(id="SkippedTarget")
         orchestrator, _pipelines = self._make_setup(
             target,
@@ -564,7 +564,7 @@ class TestRecordedSteps:
         job = job_service.create_job(target_id="M 31", job_type="analysis", log_file=None)
         seen_while_running: list[dict] = []
 
-        def run(target: object, *arguments: object) -> SimpleNamespace:
+        def run(target: object, *arguments: object, **options: object) -> SimpleNamespace:
             """Stand in for the library, noting the record before it answers.
 
             Returns

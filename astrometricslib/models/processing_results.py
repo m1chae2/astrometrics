@@ -232,8 +232,9 @@ class ProcessTargetResult(BaseModel):
     # The stages that did not run because the astrometry result they read
     # was missing or out of date, or a prerequisite could not run, with the
     # reason (such as "needs astrometry: its result is missing; run
-    # processing.astrometry.run(target) first"). Each also has a "skipped"
-    # entry in `results`, and the job lists the astrometry skips as warnings.
+    # processing.astrometry.run(target, stack) first"). Each also has a
+    # "skipped" entry in `results`, and the job lists the astrometry skips as
+    # warnings.
     stages_skipped: dict[str, str] = Field(default_factory=dict)
     results: dict[str, Any] = Field(default_factory=dict)
     # The target's astrometry, photometry and spectroscopy quality

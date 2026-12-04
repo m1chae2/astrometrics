@@ -4,12 +4,14 @@ Description: A target keeps one entry per stack in ``target.stacks``, images
 and spectra together. A stack is a spectrum when its filter is a grating of
 its observatory configuration (``ObservatoryConfiguration.filters``). These
 plain functions tell the two apart, look an entry up by its file and build
-the ``stacks_used`` list a photometry or spectroscopy summary records. They
-are kept here, not on the model, so the record holds data only.
+the ``stacks_used`` list a photometry or spectroscopy summary records, and
+pick the newest stack of a kind. They are kept here, not on the model, so
+the record holds data only.
 """
 
 import os
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib.models.quality.quality_summary import StackUsed
@@ -131,8 +133,64 @@ def stack_entry_for_path(target: Any, path: str | None) -> Any | None:
     return None
 
 
-def stacks_used_of(target: Any, *, spectral: bool) -> list[StackUsed]:
-    """List the stacks of one kind, for a summary to name as used.
+def stack_made_at(stack: Any) -> datetime | None:
+    """Give the time a stack was made, from its stacking summary.
+
+    Parameters
+    ----------
+    stack : `StackConfigurationResult`
+        The stack entry.
+
+    Returns
+    -------
+    made_at : `datetime` or `None`
+        ``quality.stacking.created_at`` with a time zone (a bare time is taken
+        to be UTC), or `None` when the stack has no stacking summary.
+    """
+    summary = getattr(getattr(stack, "quality", None), "stacking", None)
+    if summary is None:
+        return None
+    moment = summary.created_at
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def newest_stack_of(target: Any, *, spectral: bool, configurations: Iterable[Any] = ()) -> Any | None:
+    """Pick the newest stack of one kind that has a file.
+
+    The newest is the one with the latest ``quality.stacking.created_at``. A
+    stack with no stacking summary counts as older than any with one, and of
+    two equally old stacks the one recorded later wins.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target. A stand-in without ``stacks`` has none.
+    spectral : `bool`
+        `True` for the spectral stacks, `False` for the image stacks.
+    configurations : `iterable` [`ObservatoryConfiguration`], optional
+        The configurations that say which filters are gratings.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult` or `None`
+        The newest stack with a ``stacked_image``, or `None` when there is
+        none.
+    """
+    candidates = [
+        stack for stack in _stacks_of_kind(target, configurations, spectral=spectral) if stack.stacked_image
+    ]
+    if not candidates:
+        return None
+    floor = datetime.min.replace(tzinfo=UTC)
+    newest = candidates[0]
+    for stack in candidates[1:]:
+        if (stack_made_at(stack) or floor) >= (stack_made_at(newest) or floor):
+            newest = stack
+    return newest
+
+
+def newest_stack_path(target: Any, *, spectral: bool) -> str | None:
+    """Give the file of the newest stack of one kind, for a run naming none.
 
     Parameters
     ----------
@@ -143,16 +201,46 @@ def stacks_used_of(target: Any, *, spectral: bool) -> list[StackUsed]:
 
     Returns
     -------
-    used : `list` [`StackUsed`]
-        One item per entry that has a file. With no entries but a recorded
-        ``stacked_image``, that one file.
+    path : `str` or `None`
+        The newest entry's ``stacked_image`` (see `newest_stack_of`). A
+        target whose record has no entries yet gives its recorded
+        ``stacked_image`` of that kind. `None` when there is none.
     """
-    used = [
-        StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)
-        for entry in _stacks_of_kind(target, (), spectral=spectral)
-        if entry.stacked_image
-    ]
+    entry = newest_stack_of(target, spectral=spectral)
+    if entry is not None:
+        return str(entry.stacked_image)
+    recorded = getattr(target, "spectral_stacking" if spectral else "stacking", None)
+    return getattr(recorded, "stacked_image", None) or None
+
+
+def stacks_used_of(target: Any, *, spectral: bool, stack_path: str | None = None) -> list[StackUsed]:
+    """List the stack a summary on the target names as used.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    spectral : `bool`
+        `True` for the spectral stacks, `False` for the image stacks.
+    stack_path : `str`, optional
+        The stack the run was named for. Left out, the newest stack of the
+        kind (see `newest_stack_of`).
+
+    Returns
+    -------
+    used : `list` [`StackUsed`]
+        The one stack the run used. A named file that is no entry of the
+        target is listed by its path alone. With no named stack and no entry,
+        the target's recorded ``stacked_image`` when it has one; otherwise
+        the list is empty.
+    """
+    if stack_path:
+        entry = stack_entry_for_path(target, stack_path)
+        if entry is None:
+            return [StackUsed(path=str(stack_path))]
+        return [StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)]
+    entry = newest_stack_of(target, spectral=spectral)
+    if entry is not None:
+        return [StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)]
     recorded = target.spectral_stacking if spectral else target.stacking
-    if not used and recorded.stacked_image:
-        used = [StackUsed(path=recorded.stacked_image)]
-    return used
+    return [StackUsed(path=recorded.stacked_image)] if recorded.stacked_image else []

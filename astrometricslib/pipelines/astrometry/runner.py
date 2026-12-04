@@ -42,6 +42,7 @@ from astrometricslib.pipelines.pipeline_base import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.session_identification import write_wcs_to_fits_header
 from astrometricslib.pipelines.shared.solved_star_list import save_solved_stars
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
     merge_astrometry_stellar_object,
@@ -224,17 +225,16 @@ def _stored_stack_fwhm_px(path: str, target: Any) -> float | None:
     -------
     fwhm : `float` or `None`
         The stored width, or `None` when there is no target, the image is not
-        the target's stacked image, or no width was stored.
+        a stack of the target, or no width was stored on the stack.
     """
     try:
-        stacking = target.stacking
-        stacked_image = stacking.stacked_image
-        stored = stacking.quality_summary.stacking_metrics.stacked_fwhm_px
+        entry = stack_entry_for_path(target, path)
+        if entry is None:
+            return None
+        stored = entry.quality.stacking.stacking_metrics.stacked_fwhm_px
     except AttributeError:
         return None
-    if not stacked_image or stored is None:
-        return None
-    if Path(stacked_image).resolve() != Path(path).resolve():
+    if stored is None:
         return None
     return float(stored)
 
@@ -702,7 +702,15 @@ def run_astrometry_analysis(
     """
     from astrometricslib.pipelines.shared.provenance_recording import note_stacked_image_upstream
 
-    note_stacked_image_upstream(kwargs, target.id, target.stacking.stacked_image, "input_image")
+    # The run's upstream is the stack it solves, so each stack's result can be
+    # compared with its own stack.
+    solved_stack = stack_entry_for_path(target, path)
+    note_stacked_image_upstream(
+        kwargs,
+        target.id,
+        solved_stack.stacked_image if solved_stack is not None else target.stacking.stacked_image,
+        "input_image",
+    )
 
     request = PipelineRequest(
         target=target,

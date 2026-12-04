@@ -58,7 +58,9 @@ def run_pipeline(target_id: str = "M 13") -> None:
     logger.info("%s Luminance frames for photometry.", len(l_frames))
 
     logger.info("Running astrometry analysis...")
-    astrometry_result = astrometrics.processing.astrometry.run(target).results["astrometry"]
+    astrometry_result = astrometrics.processing.astrometry.run(target, target.stacking.stacked_image).results[
+        "astrometry"
+    ]
     logger.info(
         "Astrometry solved: %s; %s stars identified.",
         astrometry_result.get("wcs") is not None,
@@ -66,11 +68,15 @@ def run_pipeline(target_id: str = "M 13") -> None:
     )
 
     logger.info("Running photometry analysis...")
-    photometry_result = astrometrics.processing.photometry.run(target, frames=l_frames).results["photometry"]
+    photometry_result = astrometrics.processing.photometry.run(
+        target, frames=l_frames, stack=target.stacking.stacked_image
+    ).results["photometry"]
     logger.info("Photometry status: %s", photometry_result.get("status"))
 
     logger.info("Running spectroscopy analysis...")
-    spectroscopy_result = astrometrics.processing.spectroscopy.run(target).results["spectroscopy"]
+    spectroscopy_result = astrometrics.processing.spectroscopy.run(
+        target, target.spectral_stacking.stacked_image
+    ).results["spectroscopy"]
     spectral_stars = spectroscopy_result.get("stellar_objects", [])
     matched = sum(1 for star in spectral_stars if astrometrics.stars.get_spectrum(star) is not None)
     logger.info(

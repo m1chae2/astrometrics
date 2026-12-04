@@ -29,7 +29,7 @@ from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration, configuration_key_for
 from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
-from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
 logger = logging.getLogger(__name__)
@@ -506,11 +506,10 @@ def analysis_frames_and_configuration(
     variation, asteroid search) takes those of the stack it goes with (the
     imaging stack, or the spectral stack for spectral variation), and keeps
     only frames of that camera and optic. A target with stacks for several
-    configurations is analyzed for the configuration of its recorded stack
-    (``target.stacking.stacked_image``), or of ``stack_path`` when the
-    caller analyzes another configuration's stack; frames of the others are
-    left out. With no stack, the camera and optic most of the frames share
-    are used.
+    configurations is analyzed for the configuration of ``stack_path``, the
+    stack the caller names (the newest stack of the kind when it names
+    none); frames of the others are left out. With no stack, the camera and
+    optic most of the frames share are used.
 
     Parameters
     ----------
@@ -526,9 +525,8 @@ def analysis_frames_and_configuration(
         The config whose camera profiles give the aliases.
     stack_path : `str`, optional
         For photometry and the asteroid search, the imaging stack whose
-        camera and optic the frames must match, when it is not the target's
-        recorded stack (for example the stack of another configuration in
-        the imaging entries of ``target.stacks``).
+        camera and optic the frames must match (one of the imaging entries of
+        ``target.stacks``). Left out, the newest one.
 
     Returns
     -------
@@ -549,9 +547,9 @@ def analysis_frames_and_configuration(
 
     candidates = list(frames if frames is not None else target.frames or [])
     if pipeline_type == "spectral_variation":
-        stack_path = target.spectral_stacking.stacked_image
+        stack_path = newest_stack_path(target, spectral=True)
     elif not stack_path:
-        stack_path = target.stacking.stacked_image
+        stack_path = newest_stack_path(target, spectral=False)
     configuration = stack_configuration(stack_path, target)
     if configuration is None:
         spectral = pipeline_type == "spectral_variation"

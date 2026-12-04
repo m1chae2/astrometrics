@@ -2862,7 +2862,7 @@ companion can sit there (Albireo's, 17 px from its primary).
    step of the reference list cool. The list skips some subtypes, so one step can be more than
    one subtype: the A stars of <<SPE-16>> read two subtypes cool.
 5. **No plate solution.** The stage runner skips spectroscopy with the reason `needs astrometry:
-   ...; run processing.astrometry.run(target) first`, one job warning
+   ...; run processing.astrometry.run(target, stack) first`, one job warning
    (`spectroscopy.notice_needs_astrometry`) and one INFO log line; it never runs astrometry. When
    the standard stack's WCS and the spectral field do not share one shift, stars are named by
    matching the pattern of their pixel positions to catalog stars ("by geometry"), which can fail

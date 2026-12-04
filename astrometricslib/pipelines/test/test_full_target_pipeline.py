@@ -15,8 +15,9 @@ from typing import Any
 
 import pytest
 
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
 
@@ -60,7 +61,25 @@ class _StubConfig:
         return self._library_path
 
 
-def _solved_astrometry(target: Target) -> dict[str, Any]:
+def _record_stack(target: Target, stacked_path: str) -> None:
+    """Record a stand-in stack on the target, as the stacking stage does.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    stacked_path : `str`
+        The stack file.
+    """
+    target.stacking.stacked_image = stacked_path
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="TestCam@0mm", filter="Luminance", stacked_image=stacked_path
+        )
+    )
+
+
+def _solved_astrometry(target: Target, path: str) -> dict[str, Any]:
     """Leave a solved astrometry result on the target, as a real run does.
 
     Photometry reads this result and is skipped without it, so a stand-in
@@ -70,6 +89,8 @@ def _solved_astrometry(target: Target) -> dict[str, Any]:
     ----------
     target : `Target`
         The target the stand-in stage ran on.
+    path : `str`
+        The stack the stage ran on.
 
     Returns
     -------
@@ -88,6 +109,9 @@ def _solved_astrometry(target: Target) -> dict[str, Any]:
         upstream_entity_id=None,
         astrometry_metrics=AstrometryPipelineQualityMetrics.model_construct(plate_solve_succeeded=True),
     )
+    entry = stack_entry_for_path(target, path)
+    if entry is not None:
+        entry.quality.astrometry = target.quality.astrometry
     return {"wcs": object()}
 
 
@@ -127,7 +151,7 @@ def test_run_full_pipeline_runs_astrometry_and_photometry_exactly_once(
         stacked_path : `str`
             The path of the stand-in stack file.
         """
-        target.stacking.stacked_image = stacked_path
+        _record_stack(target, stacked_path)
         return stacked_path
 
     monkeypatch.setattr(stacking_stage, "stack_frames", _fake_stack_frames)
@@ -157,7 +181,7 @@ def test_run_full_pipeline_runs_astrometry_and_photometry_exactly_once(
         """
         pipeline_type_calls.append(pipeline_type)
         if pipeline_type == "astrometry":
-            return _solved_astrometry(target)
+            return _solved_astrometry(target, path)
         if pipeline_type == "photometry":
             return {"starsFound": 0}
         raise AssertionError(f"Unexpected pipeline_type for this target: {pipeline_type}")
@@ -219,7 +243,7 @@ def test_a_later_stage_crashing_does_not_discard_an_earlier_stage_save(
         stacked_path : `str`
             The path of the stand-in stack file.
         """
-        target.stacking.stacked_image = stacked_path
+        _record_stack(target, stacked_path)
         return stacked_path
 
     monkeypatch.setattr(stacking_stage, "stack_frames", _fake_stack_frames)
@@ -248,7 +272,7 @@ def test_a_later_stage_crashing_does_not_discard_an_earlier_stage_save(
             If any other stage runs.
         """
         if pipeline_type == "astrometry":
-            return _solved_astrometry(target)
+            return _solved_astrometry(target, path)
         if pipeline_type == "photometry":
             raise FileNotFoundError("Image not found at /fake/stale/frame.fits")
         raise AssertionError(f"Unexpected pipeline_type for this target: {pipeline_type}")
@@ -296,7 +320,7 @@ def test_frames_the_stacking_stage_removed_are_not_handed_to_photometry(
             The path of the stand-in stack file.
         """
         target.frames = [frame for frame in target.frames if frame.path != "/fake/frame2.fits"]
-        target.stacking.stacked_image = stacked_path
+        _record_stack(target, stacked_path)
         return stacked_path
 
     monkeypatch.setattr(stacking_stage, "stack_frames", _fake_stack_frames)
@@ -321,7 +345,7 @@ def test_frames_the_stacking_stage_removed_are_not_handed_to_photometry(
         if pipeline_type == "photometry":
             frames_seen_by_photometry.append([frame.path for frame in frames])
             return {"starsFound": 0}
-        return _solved_astrometry(target)
+        return _solved_astrometry(target, path)
 
     monkeypatch.setattr(tasks, "_run_analysis_pipeline_match", _fake_run_analysis_pipeline_match)
     tasks.run_full_pipeline(target, _StubCatalogAccess(), _StubConfig(tmp_path), camera_name="TestCam")

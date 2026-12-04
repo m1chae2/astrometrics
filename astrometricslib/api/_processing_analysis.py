@@ -18,8 +18,9 @@ Description: Four objects, one per analysis pipeline, each reached from
 There is no call that runs every pipeline: a script, and the app's Analyze
 Target button, call each pipeline in turn. Astrometry is the core layer:
 photometry and spectroscopy only read its plate solution and never run it.
-Without a current solution they are skipped, with the reason
-``needs astrometry: ...``, so run ``processing.astrometry.run`` first. (Until
+Without a current solution on the stack they are skipped, with the reason
+``needs astrometry: ...``, so run ``processing.astrometry.run(target, stack)``
+first. Every run names its stack: ``stack`` has no default. (Until
 issue 182 they ran astrometry themselves when its result was missing or out
 of date.) Every run records a job. Each method is a thin wrapper of one
 owner function, which it names.
@@ -58,9 +59,7 @@ class _Pipeline:
 class AstrometryPipeline(_Pipeline):
     """Plate solve stacks and images, and name their stars."""
 
-    def run(
-        self, target: Target, stack: StackChoice | None = None, force: bool = False
-    ) -> ProcessTargetResult:
+    def run(self, target: Target, stack: StackChoice, force: bool = False) -> ProcessTargetResult:
         """Plate solve a target's stack, record its stars and name them.
 
         The run solves the stack, saves the solution in the stack's header
@@ -72,15 +71,15 @@ class AstrometryPipeline(_Pipeline):
         says why. A naming failure leaves the run's own result in place,
         with a note in ``results["astrometry"]["identification"]``.
 
-        A run on the main stack replaces the target's saved astrometry
-        summary, which holds one run. A run on any other stack (``stack``)
-        writes that stack's solution and names only and leaves the summary as
-        it was. Save the target afterwards with ``targets.update(target)``.
+        Each stack keeps its own astrometry summary
+        (``stack.quality.astrometry``), so a run replaces the summary of the
+        stack it solved and leaves every other stack's as it was. Save the
+        target afterwards with ``targets.update(target)``.
 
         Without ``force``, a stack nothing has changed on is skipped: the
         names are current, SIMBAD answered and no Gaia tile was missing last
-        time, the pipeline versions are the current ones and (for the main
-        stack) the target has its astrometry summary. The result then holds a
+        time, the pipeline versions are the current ones and the stack has
+        its astrometry summary. The result then holds a
         ``"skipped"`` entry with the reason, and nothing is written.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_astrometry
@@ -89,10 +88,9 @@ class AstrometryPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`, optional
-            The stack to solve: one from ``processing.stacking.get_stack``,
-            or the path of a stack or image. Left out, the main imaging
-            stack.
+        stack : `StackConfigurationResult` or `str`
+            The stack to solve: one of ``target.stacks``, or the path of a
+            stack or image.
         force : `bool`, optional
             Run even when the stack's names are current. `False` by default.
 
@@ -152,22 +150,25 @@ class PhotometryPipeline(_Pipeline):
     """Measure star brightness across a target's frames."""
 
     def run(
-        self, target: Target, frames: FrameChoice | None = None, stack: StackChoice | None = None
+        self, target: Target, stack: StackChoice, frames: FrameChoice | None = None
     ) -> ProcessTargetResult:
         """Measure the brightness of a target's stars, night by night.
 
         Photometry names its stars with the stack's plate solution. It reads
-        astrometry's result and never runs astrometry: run
-        ``processing.astrometry.run(target)`` first (or with ``stack``, for
-        another stack). When the solution is missing, older than the stack,
-        or the stack could not be solved, photometry is skipped, not failed:
+        astrometry's result on the stack and never runs astrometry: run
+        ``processing.astrometry.run(target, stack)`` first. When the
+        stack's solution is missing, older than the stack, or the stack could
+        not be solved, photometry is skipped, not failed:
         ``results["photometry"]`` is ``{"status": "skipped", ...}`` and
         ``stages_skipped["photometry"]`` holds the reason ``needs
-        astrometry: <why>; run processing.astrometry.run(target) first``,
+        astrometry: <why>; run processing.astrometry.run(target, stack)
+        first``,
         which the job also lists as a warning. (Until issue 182 this call
         ran astrometry itself first.) Only frames of one camera and one optic
         are measured: those of the analyzed stack. The result replaces the
-        target's saved photometry summary. Save the target afterwards with
+        target's saved photometry summary, which stays on the target (it
+        combines frames over many nights) and lists the stack the run named
+        in its ``stacks_used``. Save the target afterwards with
         ``targets.update(target)``.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_photometry
@@ -176,17 +177,16 @@ class PhotometryPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
+        stack : `StackConfigurationResult` or `str`
+            The stack to analyze: one of ``target.stacks``, or the path of an
+            image astrometry solved when the target has no stack. Its plate
+            solution must already be there.
         frames : `FrameChoice`, optional
             The frames to measure, such as
             ``targets.frames.query(target, filter_name="V")``. Frames of more
             than one camera or optic are refused, with each group and its
             count. Left out, the frames of the analyzed stack's camera and
             optic.
-        stack : `StackConfigurationResult` or `str`, optional
-            The stack to analyze: another configuration's stack from
-            ``processing.stacking.get_stack``, or the path of an image
-            astrometry solved when the target has no stack. Its plate
-            solution must already be there. Left out, the main stack.
 
         Returns
         -------
@@ -201,7 +201,7 @@ class PhotometryPipeline(_Pipeline):
         return run_photometry(
             _check_target(target),
             frames,
-            stack,
+            stack=stack,
             storage=pipelines._storage,
             config=pipelines._config,
             drivers=pipelines._drivers,
@@ -212,16 +212,15 @@ class PhotometryPipeline(_Pipeline):
 class SpectroscopyPipeline(_Pipeline):
     """Extract spectra from spectral stacks and follow them across frames."""
 
-    def run(
-        self, target: Target, stack: StackChoice | None = None, *, max_stars: int | None = None
-    ) -> ProcessTargetResult:
+    def run(self, target: Target, stack: StackChoice, *, max_stars: int | None = None) -> ProcessTargetResult:
         """Extract and classify the spectra of a target's spectral stack.
 
         Spectroscopy takes its field center and star names from a plate
         solution and never runs astrometry. The solution is the target's
         solved imaging stack's of the same camera and optic, else the
         spectral stack's own when ``processing.astrometry.run(target,
-        spectral_stack)`` has solved it. With neither, spectroscopy is
+        spectral_stack)`` has solved it. The summary is kept on the spectral
+        stack (``stack.quality.spectroscopy``). With neither, spectroscopy is
         skipped, not failed: ``stages_skipped["spectroscopy"]`` holds the
         reason ``needs astrometry: <why>; run ... first``, which the job
         also lists as a warning. (Until issue 182 this call ran astrometry
@@ -235,9 +234,9 @@ class SpectroscopyPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `str`, optional
-            The spectral stack or raw spectral frame. Left out, the target's
-            spectral stack.
+        stack : `StackConfigurationResult` or `str`
+            The spectral stack, one of ``target.stacks``, or its path (or a
+            raw spectral frame).
         max_stars : `int`, optional
             The most stars to process, brightest first, at least 1. Left
             out, every usable identified star.
@@ -265,12 +264,13 @@ class SpectroscopyPipeline(_Pipeline):
         """Follow each star's spectrum across a target's raw spectral frames.
 
         One observing night at a time; a night with fewer than two frames is
-        skipped, with the reason in the result. Spectroscopy runs first when
-        its result is missing or older than the spectral stack; when it has
-        no plate solution to read, both are skipped with the reason
-        ``needs spectroscopy: needs astrometry: ...``. The summary
-        is kept in ``quality.spectroscopy_variation``, and the stack's
-        spectra stay as they are.
+        skipped, with the reason in the result. Spectroscopy runs first, on
+        the newest spectral stack, when that stack's result is missing or
+        older than the stack; when it has no plate solution to read, both
+        are skipped with the reason ``needs spectroscopy: needs astrometry:
+        ...``. The summary stays on the target, in
+        ``quality.spectroscopy_variation``, and lists the newest spectral
+        stack as the stack used. The stack's spectra stay as they are.
 
         Owner:
             astrometricslib.pipelines.pipeline_runs.record_spectral_variation
@@ -305,7 +305,7 @@ class SpectroscopyPipeline(_Pipeline):
 class AsteroidPipeline(_Pipeline):
     """Search a target's frames for moving objects (experimental)."""
 
-    def run(self, target: Target) -> ProcessTargetResult:
+    def run(self, target: Target, stack: StackChoice) -> ProcessTargetResult:
         """Search a target's stack and frames for asteroids.
 
         The search is experimental: its false-positive rate is not measured
@@ -318,6 +318,9 @@ class AsteroidPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
+        stack : `StackConfigurationResult` or `str`
+            The stack to search: one of ``target.stacks``, or the path of its
+            stacked file.
 
         Returns
         -------
@@ -329,6 +332,7 @@ class AsteroidPipeline(_Pipeline):
         pipelines = self._pipelines
         return run_asteroid_search(
             _check_target(target),
+            stack,
             storage=pipelines._storage,
             config=pipelines._config,
             measured_at=datetime.now(UTC),

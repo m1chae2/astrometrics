@@ -842,7 +842,9 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         star_photometry = [star.photometry for star in result.stellar_objects if star.photometry is not None]
         noise_model = fit_noise_model(*_noise_model_inputs(star_photometry))
         summary = PhotometryQualitySummary(
-            stacks_used=stacks_used_of(target, spectral=False),
+            stacks_used=stacks_used_of(
+                target, spectral=False, stack_path=request.options.get("analyzed_stack")
+            ),
             target_id=target.id,
             target_session_ids=[session.id for session in photometry_sessions],
             target_session_breakdown=photometry_session_breakdown,

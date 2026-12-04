@@ -9,6 +9,7 @@ leave the spectra out.
 """
 
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib import FilterType, ObservatoryConfiguration
@@ -58,3 +59,50 @@ def imaging_stacks(target: Any, configurations: Iterable[ObservatoryConfiguratio
     """
     known = list(configurations)
     return [stack for stack in target.stacks if not is_spectrum(stack, known)]
+
+
+def newest_stack_path(
+    target: Any, *, spectral: bool, configurations: Iterable[ObservatoryConfiguration] = ()
+) -> str | None:
+    """Give the file of the target's newest stack of one kind.
+
+    The library's analysis runs name their stack. Until the screens let the
+    person choose one, a run the app starts without a choice takes the newest
+    stack of the right kind: the one whose stacking summary has the latest
+    ``created_at``. A stack with no stacking summary counts as older than any
+    with one, and of two equally old stacks the one recorded later wins.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    spectral : `bool`
+        `True` for the spectral stacks, `False` for the image stacks.
+    configurations : `iterable` [`ObservatoryConfiguration`], optional
+        The configurations that mark which filters are gratings.
+
+    Returns
+    -------
+    path : `str` or `None`
+        The newest matching stack's file. A target whose record has no
+        matching entry gives its old recorded stack of that kind, or `None`
+        when it has none.
+    """
+    known = list(configurations)
+    floor = datetime.min.replace(tzinfo=UTC)
+    newest: Any = None
+    newest_time = floor
+    for stack in target.stacks:
+        if not stack.stacked_image or is_spectrum(stack, known) != spectral:
+            continue
+        summary = stack.quality.stacking
+        made_at = floor
+        if summary is not None:
+            made_at = summary.created_at
+            made_at = made_at if made_at.tzinfo is not None else made_at.replace(tzinfo=UTC)
+        if newest is None or made_at >= newest_time:
+            newest, newest_time = stack, made_at
+    if newest is not None:
+        return str(newest.stacked_image)
+    recorded = target.spectral_stacking if spectral else target.stacking
+    return recorded.stacked_image or None

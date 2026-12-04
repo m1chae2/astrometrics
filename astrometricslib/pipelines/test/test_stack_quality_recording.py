@@ -208,14 +208,11 @@ def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> Non
 
 
 def test_a_photometry_summary_names_the_stacks_it_used(tmp_path: Path) -> None:
-    """`stacks_used` lists each stack's configuration and file."""
+    """`stacks_used` lists exactly the stack the run named."""
     target = _two_stack_target(tmp_path)
 
-    used = stacks_used_of(target, spectral=False)
+    used = stacks_used_of(target, spectral=False, stack_path=str(tmp_path / "first.fits"))
 
     assert stack_entry_for_path(target, str(tmp_path / "second.fits")) is target.stacks[1]
     assert stack_entry_for_path(target, "/none.fits") is None
-    assert used == [
-        StackUsed(configuration_id="a", path=str(tmp_path / "first.fits")),
-        StackUsed(configuration_id="b", path=str(tmp_path / "second.fits")),
-    ]
+    assert used == [StackUsed(configuration_id="a", path=str(tmp_path / "first.fits"))]

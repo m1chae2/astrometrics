@@ -299,6 +299,7 @@ def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
         StackConfigurationResult(configurationKey="Other@800mm", stackedImage=str(other_stack)),
     ]
     target.quality.astrometry = _summary()
+    target.stacks[0].quality.astrometry = target.quality.astrometry
     return target, str(main_stack), str(other_stack)
 
 
@@ -365,16 +366,17 @@ class _StubAdapter(runner.AstrometryPipelineAdapter):
 
 
 def test_a_run_on_another_stack_leaves_the_target_summary_alone(tmp_path: Path) -> None:
-    """The target's astrometry summary, and so its staleness, do not change."""
-    target, _, other_stack = _stack_target(tmp_path)
+    """The target's summary and the main stack's staleness do not change."""
+    target, main_stack, other_stack = _stack_target(tmp_path)
     saved_summary = target.quality.astrometry
-    reason_before = tasks.stage_staleness_reason(target, "astrometry")
-    assert reason_before is None
+    assert tasks.stage_staleness_reason(target, "astrometry", main_stack) is None
+    assert tasks.stage_staleness_reason(target, "astrometry", other_stack) == "its result is missing"
 
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=other_stack))
 
     assert target.quality.astrometry is saved_summary
-    assert tasks.stage_staleness_reason(target, "astrometry") == reason_before
+    assert tasks.stage_staleness_reason(target, "astrometry", main_stack) is None
+    assert tasks.stage_staleness_reason(target, "astrometry", other_stack) is None
 
 
 def test_a_run_on_the_main_stack_replaces_the_summary(tmp_path: Path) -> None:

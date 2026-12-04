@@ -213,7 +213,6 @@ def _run_worker_with_saved_record(tmp_path: Path, saved_stack: str) -> str:
     target = _target_with_frames("M 42", paths)
     saved = _target_with_frames("M 42", paths)
     saved.stacking.stacked_image = saved_stack
-    saved.stacking.processed_image = "/stacks/M 42/M_42_L_Stacked_processed.fits"
     target_service = _target_service(target)
     target_service.read_saved_target.return_value = saved
     log_file = tmp_path / "job.log"
@@ -234,7 +233,6 @@ def test_worker_logs_that_the_saved_record_names_the_new_stack(tmp_path: Path) -
     text = _run_worker_with_saved_record(tmp_path, "/stacks/M 42/M_42_L_Stacked.fits")
 
     assert "The saved record for M 42 names the stack." in text
-    assert "M_42_L_Stacked_processed.fits" in text
     assert "ERROR" not in text
 
 

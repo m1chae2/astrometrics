@@ -244,7 +244,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     with_picture = {
         str(target.id)
         for target in container.target_service.get_targets(detail="summary")
-        if target.stacking.processed_image or target.stacking.stacked_image
+        if target.stacking.stacked_image
     }
     newest_first = sorted(
         (target_id for target_id in imaged_at if target_id in with_picture),

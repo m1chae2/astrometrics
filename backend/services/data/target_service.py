@@ -26,11 +26,6 @@ from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
 
-PROCESSED_PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tiff", ".tif")
-"""File endings of a finished picture of a target, which the app may link to
-a target in place of a frame. The library keeps it as the target's processed
-image (`targets.update(target, processed_image=path)`)."""
-
 
 def _check_belongs(path: str, target: Target) -> None:
     """Refuse a file that is not one of a target's frames or stacks.
@@ -50,7 +45,6 @@ def _check_belongs(path: str, target: Target) -> None:
         If the file is not one of the target's frames or stacks.
     """
     belongs = any(frame.path == path for frame in target.frames) or path in (
-        target.stacking.processed_image,
         target.stacking.stacked_image,
         target.spectral_stacking.stacked_image,
     )
@@ -127,14 +121,12 @@ class TargetService:
         Returns
         -------
         result : `list` of `dict`
-            Summarized entries with ``id``, ``processed_image``, and
-            ``stacked_image`` keys.
+            Summarized entries with ``id`` and ``stacked_image`` keys.
         """
         targets = self.get_targets()
         return [
             {
                 "id": target.id,
-                "processed_image": target.stacking.processed_image,
                 "stacked_image": target.stacking.stacked_image,
             }
             for target in targets
@@ -242,12 +234,12 @@ class TargetService:
         return self.astrometrics.targets.add(target_or_id)
 
     def add_target_data(self, target_id: str, image_file: Any, camera: str | None = None) -> dict[str, Any]:
-        """Link a captured frame file or a finished picture to a target.
+        """Link a captured frame file to a target.
 
         The library decides what the file is. A FITS file is added as a
-        light frame. A finished picture (such as a ``.jpg`` or ``.png``)
-        becomes the target's processed image. A target that does not exist
-        yet is created first.
+        light frame. A finished picture (such as a ``.jpg`` or ``.png``) is
+        refused: a target shows only the pictures made from its stacks. A
+        target that does not exist yet is created first.
 
         Returns
         -------
@@ -259,7 +251,7 @@ class TargetService:
         ------
         InvalidArgumentError
             If ``image_file`` is neither a path nor an object with a
-            ``path`` attribute.
+            ``path`` attribute, or is a finished picture.
         """
         path = image_file if isinstance(image_file, str) else getattr(image_file, "path", None)
         if not isinstance(path, str):
@@ -271,9 +263,6 @@ class TargetService:
         if not target:
             target = self.astrometrics.targets.create(target_id)
 
-        if path.lower().endswith(PROCESSED_PICTURE_SUFFIXES):
-            self.astrometrics.targets.update(target, processed_image=path)
-            return {"status": "success"}
         added = self.astrometrics.targets.frames.add(target, [path], camera=camera or "Unknown")
         frame = next((frame for frame in target.frames if frame.path == path), None)
         if frame is None and len(added):

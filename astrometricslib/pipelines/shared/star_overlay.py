@@ -2,8 +2,7 @@
 
 Description: `Visualization.get_star_overlay` calls
 `place_target_stars`, which wraps `build_overlay`. The app draws the result
-as labels over the target's reference image: its stacked image, or its
-processed image when there is no stack.
+as labels over the target's reference image: its stacked image.
 
 The image can be named by the caller (the file the app is showing). Without
 a name, the target's current stack is used.
@@ -117,11 +116,10 @@ def _reference_image_path(target: Any) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The stacked image path, else the processed image path, or `None`
-        when the target has neither.
+        The stacked image path, or `None` when the target has none.
     """
     stacking = getattr(target, "stacking", None)
-    path = getattr(stacking, "stacked_image", None) or getattr(stacking, "processed_image", None)
+    path = getattr(stacking, "stacked_image", None)
     return str(path) if path else None
 
 

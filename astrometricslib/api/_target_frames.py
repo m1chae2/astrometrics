@@ -198,8 +198,7 @@ class TargetFrames:
         stacker are skipped. A file already in place stays where it is.
         Each light frame is then indexed from its header and matched to its
         observatory configuration. A finished picture (``.jpg``, ``.png``)
-        is not a frame: set it with ``targets.update(target,
-        processed_image=path)``.
+        is not a frame and is refused.
 
         Owner: astrometricslib.pipelines.shared.target_frames.add_frame_files
 

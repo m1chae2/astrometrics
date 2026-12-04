@@ -638,8 +638,7 @@ def _log_what_the_saved_record_names(
             saved.stacking.stacked_image or "no stack",
         )
         return
-    picture = saved.stacking.processed_image or saved.spectral_stacking.processed_image
-    logger.info("The saved record for %s names the stack. Processed image: %s.", target_id, picture or "none")
+    logger.info("The saved record for %s names the stack.", target_id)
 
 
 def _record_stack_kind(job_repository: Any, job_id: str, kind: str) -> None:

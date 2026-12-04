@@ -2,7 +2,7 @@
 
 The preview step itself is faked. These tests check that the stack file is
 left alone, the old pictures are kept and put back on a failure, the
-overrides reach the step, the target's processed image is updated, and that
+overrides reach the step, and that
 `processing.enhancement.run` keeps a picture that is up to date unless forced.
 """
 
@@ -70,12 +70,11 @@ def make_target(stack: Path, spectral: bool = False) -> Target:
     Returns
     -------
     target : `Target`
-        With the stack set and an old processed picture recorded.
+        With the stack set.
     """
     target = Target(id="NGC 7331")
     stacking = target.spectral_stacking if spectral else target.stacking
     stacking.stacked_image = str(stack)
-    stacking.processed_image = processed_fits_path_for(str(stack))
     return target
 
 
@@ -140,7 +139,6 @@ def test_a_remake_replaces_the_pictures_and_leaves_the_stack_alone(
     assert stacked.read_bytes() == b"stack"
     assert result.stack_file_unchanged is True
     assert result.steps_run == ["GraXpert done", "Star toning done"]
-    assert result.shown_in_viewer is True
     kept = {Path(path).name: Path(path).read_bytes() for path in result.previous_pictures}
     assert kept == {
         "NGC_7331_L_Stacked_preview.jpg": b"old jpeg",
@@ -248,20 +246,19 @@ def test_a_remake_of_another_configuration_writes_only_its_own_pictures(
     fake_preview(monkeypatch)
     target = make_target(stacked)
     other = add_configuration_stack(target, stacked.parent)
-    pointer = target.stacking.processed_image
 
     result = remake_stack_preview(target, False, PreviewSettings(), stack_path=str(other))
 
     assert result.stack_path == str(other)
     assert result.preview_path == preview_path_for(str(other))
     assert Path(result.preview_path).read_bytes() == b"new jpeg"
-    assert result.shown_in_viewer is False
     assert other.read_bytes() == b"other stack"
     assert Path(preview_path_for(str(stacked))).read_bytes() == b"old jpeg"
     assert Path(processed_fits_path_for(str(stacked))).read_bytes() == b"old fits"
     assert target.stacking.stacked_image == str(stacked)
-    assert target.stacking.processed_image == pointer
-    assert target.stacking.stack_for("ASI533@405mm").is_preferred is True
+    assert (
+        next(s for s in target.stacking.stacks if s.configuration_key == "ASI533@405mm").is_preferred is True
+    )
 
 
 def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -279,10 +276,10 @@ def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: 
     assert seen == []
 
 
-def test_the_method_passes_the_stack_and_does_not_save_an_unshown_picture(
+def test_the_method_passes_the_stack_and_saves_nothing(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``enhancement.run`` hands the stack on; an unshown one saves nothing."""
+    """``enhancement.run`` hands the stack on and saves nothing."""
     saved: list[int] = []
     pipelines = make_pipelines(saved, monkeypatch)
     fake_preview(monkeypatch)
@@ -292,7 +289,6 @@ def test_the_method_passes_the_stack_and_does_not_save_an_unshown_picture(
     result = pipelines.enhancement.run(target, stack=str(other), force=True)
 
     assert result.stack_path == str(other)
-    assert result.shown_in_viewer is False
     assert saved == []
 
 
@@ -323,7 +319,7 @@ def make_pipelines(saved: list[int], monkeypatch: pytest.MonkeyPatch) -> Process
 def test_the_method_checks_its_inputs_and_saves_the_target(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Bad inputs are refused, and a shown picture is saved to the catalog."""
+    """Bad inputs are refused, and the target is not saved."""
     saved: list[int] = []
     pipelines = make_pipelines(saved, monkeypatch)
     target = make_target(stacked)
@@ -339,9 +335,8 @@ def test_the_method_checks_its_inputs_and_saves_the_target(
     )
 
     assert seen == [PreviewSettings(denoise=False, denoise_strength=0.4, star_toning=True)]
-    assert result.shown_in_viewer is True
     assert result.kept_unchanged is False
-    assert saved == [1]
+    assert saved == []
 
 
 def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:

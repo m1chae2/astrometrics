@@ -118,8 +118,7 @@ def test_an_old_record_with_stacks_by_configuration_loads_into_the_stacks_list()
     target = Target.model_validate(saved)
 
     assert [stack.configuration_key for stack in target.stacking.stacks] == ["Nikon@300mm", "ZWO@405mm"]
-    assert target.stacking.stack_for("ZWO@405mm").camera == "ZWO"
-    assert target.stacking.stack_for("missing") is None
+    assert [stack.camera for stack in target.stacking.stacks] == ["Nikon", "ZWO"]
     resaved = target.serialize()
     assert [stack["configurationKey"] for stack in resaved["stacking"]["stacks"]] == [
         "Nikon@300mm",

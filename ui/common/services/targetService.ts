@@ -224,7 +224,7 @@ export const deleteObject = deleteTarget;
 
 
 /**
- * Links processed image files to a target object.
+ * Adds an image file (a FITS frame) to a target.
  * @param imageFiles Path or array of paths to image files.
  * @param targetId Unique identifier of the target.
  * @param camera Optional camera identifier.
@@ -238,7 +238,7 @@ export async function addTargetData(
     try {
         const filesString = Array.isArray(imageFiles) ? imageFiles[0] : imageFiles;
         const data = await callBackend("target:add_data", { target_id: targetId, image_file: filesString });
-        emitToast(`Added processed image(s) to ${targetId}`, 'success', 'backend');
+        emitToast(`Added image to ${targetId}`, 'success', 'backend');
         return (data || {}) as Record<string, unknown>;
     } catch (error: unknown) {
         const message =

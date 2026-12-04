@@ -4,9 +4,9 @@ Description: A query such as ``target_query`` returns whole records, and a
 large one (a target with thousands of identified stars) fills the reply
 budget with a few records. A tool that offers field selection also takes
 ``fields``, a list of dotted paths such as
-``["id", "stacking.processed_image"]``.
+``["id", "stacking.stacked_image"]``.
 Each item in the reply then holds only those paths, laid out the way the
-record is (``{"id": ..., "stacking": {"processed_image": ...}}``).
+record is (``{"id": ..., "stacking": {"stacked_image": ...}}``).
 
 A path may name a field of a pydantic record, a key of a mapping or an
 entry of a list (by its index). A plain Python property is read only when
@@ -150,7 +150,7 @@ def selection_schema_properties(selection: FieldSelection) -> dict[str, dict[str
             "type": "array",
             "items": {"type": "string"},
             "description": (
-                "Dotted paths to read from each record, such as ['id', 'stacking.processed_image']. "
+                "Dotted paths to read from each record, such as ['id', 'stacking.stacked_image']. "
                 "Each item in the reply holds only these paths, laid out like the record; 'id' is "
                 "always included. Fields of the record are readable. A plain property is readable "
                 "only if listed here." + selection.describe() + " Leave out to get whole records."
@@ -212,7 +212,7 @@ def pop_selection_arguments(tool_name: str, kwargs: dict[str, Any]) -> tuple[lis
         return None, ListWindow(0, DEFAULT_LIST_LIMIT)
     if not isinstance(fields, list) or not all(isinstance(path, str) and path for path in fields):
         raise InvalidArgumentError(
-            f"{tool_name}: fields must be a list of dotted paths such as ['id', 'stacking.processed_image'].",
+            f"{tool_name}: fields must be a list of dotted paths such as ['id', 'stacking.stacked_image'].",
             details={"tool": tool_name},
         )
     limit = DEFAULT_LIST_LIMIT if limit is None else limit

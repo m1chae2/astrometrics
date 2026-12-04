@@ -147,7 +147,7 @@ def _depth_goal_container(
     targets = [
         MagicMock(
             id=name,
-            stacking=MagicMock(processed_image="a.jpg" if name in with_picture else "", stacked_image=""),
+            stacking=MagicMock(stacked_image="a.fits" if name in with_picture else ""),
         )
         for name in imaged
     ]

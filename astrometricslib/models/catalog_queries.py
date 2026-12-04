@@ -72,8 +72,7 @@ class OverlayStar(BaseModel):
     """One star placed on a target's image, for drawing labels over it.
 
     The positions are pixels of the target's reference image (its stacked
-    image, or its processed image when there is no stack). The field names
-    turn into the camelCase keys the app reads.
+    image). The field names turn into the camelCase keys the app reads.
     """
 
     model_config = ConfigDict(populate_by_name=True)

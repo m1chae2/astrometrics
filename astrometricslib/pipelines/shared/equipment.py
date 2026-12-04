@@ -211,6 +211,22 @@ class ConfigurationIndex:
         """
         return bool(self._by_group.get(group))
 
+    def candidates(self, group: tuple[str, int]) -> list[ObservatoryConfiguration]:
+        """List the configurations that have a camera and focal length.
+
+        Parameters
+        ----------
+        group : `tuple` [`str`, `int`]
+            The camera identity and whole focal length.
+
+        Returns
+        -------
+        candidates : `list` [`ObservatoryConfiguration`]
+            Each configuration once, whatever its dates.
+        """
+        unique = {configuration.id: configuration for configuration in self._by_group.get(group, [])}
+        return list(unique.values())
+
     def match(self, frame: FrameRecord) -> ObservatoryConfiguration | None:
         """Find the configuration a frame was taken with.
 
@@ -236,6 +252,59 @@ class ConfigurationIndex:
         if not candidates:
             return None
         return max(candidates, key=lambda candidate: (candidate.valid_from or date.min, candidate.id))
+
+
+def find_stack_configuration_id(
+    frames: Iterable[Any],
+    camera: str,
+    focal_length_mm: float | None,
+    configurations: Iterable[ObservatoryConfiguration],
+    config: Any = None,
+) -> tuple[str | None, str]:
+    """Find the observatory configuration a stack was made with.
+
+    The stack's frames decide when they all point at one configuration.
+    Otherwise the stack's camera (any spelling the camera profiles know)
+    and focal length, to the millimeter, are matched against the stored
+    configurations, and the match counts only when exactly one fits.
+
+    Parameters
+    ----------
+    frames : `Iterable` [`Any`]
+        The frames of the stack. Each may have a ``configuration_id``.
+    camera : `str`
+        The stack's camera name.
+    focal_length_mm : `float` or `None`
+        The stack's focal length.
+    configurations : `Iterable` [`ObservatoryConfiguration`]
+        The stored configurations.
+    config : `AppConfiguration`, optional
+        The settings that hold the camera profiles.
+
+    Returns
+    -------
+    configuration_id : `str` or `None`
+        The configuration's id, or `None` when none or several fit.
+    reason : `str`
+        A short sentence saying how the id was found, or why there is none.
+    """
+    frame_ids = {getattr(frame, "configuration_id", None) for frame in frames}
+    frame_ids.discard(None)
+    if len(frame_ids) == 1:
+        return next(iter(frame_ids)), "its frames all point at it"
+    if not camera or not focal_length_mm or focal_length_mm <= 0:
+        return None, "the stack has no camera or focal length to match"
+    identity = _memoized_identity(config)
+    group = (identity(camera.strip()), round(float(focal_length_mm)))
+    candidates = ConfigurationIndex(configurations, identity).candidates(group)
+    if len(candidates) == 1:
+        return candidates[0].id, "the only configuration with its camera and focal length"
+    if not candidates:
+        return None, "no stored configuration has its camera and focal length"
+    reason = "several configurations have its camera and focal length"
+    if frame_ids:
+        reason += " and its frames point at different ones"
+    return None, reason
 
 
 def frame_matches(frame: FrameRecord, configuration: ObservatoryConfiguration, config: Any = None) -> bool:

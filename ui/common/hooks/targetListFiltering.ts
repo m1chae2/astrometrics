@@ -28,7 +28,7 @@ export interface TargetListEntry {
     name?: string;
     /** The kind of sky object, read from the name by the library (`Target.object_type`). */
     objectType?: TargetObjectType | `${TargetObjectType}`;
-    stacking?: { processedImage?: string; stackedImage?: string };
+    stacking?: { stackedImage?: string };
 }
 
 /**
@@ -66,13 +66,13 @@ export const isTargetInList = (targets: readonly (TargetListEntry | string)[], t
 };
 
 /**
- * Tells whether a target has a processed or stacked image.
+ * Tells whether a target has a stacked image.
  *
  * @param {TargetListEntry} target - The target.
- * @return {boolean} True when an image path is recorded.
+ * @return {boolean} True when a stack path is recorded.
  */
 export const hasProcessedImage = (target: TargetListEntry): boolean => {
-    const imagePath = target.stacking?.processedImage || target.stacking?.stackedImage || '';
+    const imagePath = target.stacking?.stackedImage || '';
     return typeof imagePath === 'string' && imagePath.trim() !== '';
 };
 

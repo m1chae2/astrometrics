@@ -27,7 +27,7 @@ from astrometricslib._internal.drivers.camera_profile_store import camera_identi
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
-from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
+from astrometricslib.models.observatory_configuration import ObservatoryConfiguration, configuration_key_for
 from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
@@ -69,7 +69,7 @@ class AnalysisConfiguration:
         """
         if self.focal_length_mm is None:
             return self.camera
-        return f"{self.camera}@{round(float(self.focal_length_mm))}mm"
+        return configuration_key_for(self.camera, self.focal_length_mm)
 
 
 def stack_configuration(stack_path: str | None, target: Target | None = None) -> AnalysisConfiguration | None:

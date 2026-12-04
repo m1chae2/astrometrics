@@ -77,8 +77,7 @@ def is_preview_path(path: str) -> bool:
     -------
     is_preview : `bool`
         `True` if the name ends with `PREVIEW_SUFFIX` and ``.jpg``, as
-        `preview_path_for` makes it. A picture a person attached to a target
-        by hand does not match.
+        `preview_path_for` makes it.
     """
     stem, extension = os.path.splitext(path)
     return extension.lower() == ".jpg" and stem.endswith(PREVIEW_SUFFIX)

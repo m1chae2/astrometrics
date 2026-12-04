@@ -175,7 +175,6 @@ def frame_rotation(target: Target, frame: FrameRecord | str) -> int:
 
     path = frame if isinstance(frame, str) else frame.path
     belongs = any(item.path == path for item in target.frames) or path in (
-        target.stacking.processed_image,
         target.stacking.stacked_image,
         target.spectral_stacking.stacked_image,
     )

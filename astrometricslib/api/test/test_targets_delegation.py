@@ -175,18 +175,6 @@ def test_update_changes_fields_saves_and_returns_the_target(monkeypatch: pytest.
     save.assert_called_once_with(catalog)
 
 
-def test_update_sets_the_processed_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``processed_image=`` is the target's finished picture."""
-    catalog = _make_catalog()
-    monkeypatch.setattr(target_records, "save_targets", MagicMock())
-    target = Target(id="M13")
-    catalog._targets.append(target)
-
-    catalog.update(target, processed_image="/m13.png")
-
-    assert target.stacking.processed_image == "/m13.png"
-
-
 def test_update_refuses_an_unknown_field_or_target(monkeypatch: pytest.MonkeyPatch) -> None:
     """A name that is not a field, or an unknown target, is refused."""
     catalog = _make_catalog()
@@ -345,9 +333,9 @@ def test_delete_removes_files_records_and_measurements(
 
 
 def test_add_refuses_a_picture_and_a_single_string() -> None:
-    """A picture goes through ``targets.update``; one string is refused."""
+    """A picture is refused, and so is one string."""
     catalog = _make_catalog()
-    with pytest.raises(InvalidArgumentError, match="processed_image"):
+    with pytest.raises(InvalidArgumentError, match="picture"):
         catalog.frames.add(Target(id="M13"), ["/m13.png"])
     with pytest.raises(InvalidArgumentError, match="list"):
         catalog.frames.add(Target(id="M13"), "/a.fits")

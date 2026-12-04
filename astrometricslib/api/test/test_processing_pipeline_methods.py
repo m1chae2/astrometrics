@@ -334,7 +334,7 @@ def test_a_run_analyzes_the_stack_of_the_configuration_given(
     """
     pipelines, recorder = setups_pipelines
     target = _two_stack_target()
-    nikon_stack = target.stacking.stack_for("nikon@300mm")
+    nikon_stack = next(stack for stack in target.stacking.stacks if stack.configuration_key == "nikon@300mm")
 
     pipelines.astrometry.run(target, nikon_stack)
     pipelines.photometry.run(target, stack=nikon_stack)

@@ -152,3 +152,30 @@ def test_a_new_stack_records_the_configuration_its_frames_share(monkeypatch: pyt
 
     (record,) = target.stacking.stacks
     assert record.configuration_id == "c1"
+
+
+def test_a_new_stack_finds_its_configuration_by_camera_and_focal_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Frames with no id still give the stack the configuration that fits."""
+    monkeypatch.setattr(
+        "astrometricslib.foundation.config.get_configuration",
+        lambda: SimpleNamespace(
+            get_primary_camera_name=lambda: None, get_primary_focal_length_mm=lambda: None
+        ),
+    )
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.shared.equipment.camera_identity", lambda name, config: name.lower()
+    )
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.observatory_configuration_store.ObservatoryConfigurationStore",
+        lambda config: SimpleNamespace(all=lambda: [_configuration("c7", "Mono", 400.0)]),
+    )
+    target = Target(id="M 31")
+    frames = [FrameRecord(path="/f.fits", camera="Mono")]
+    frames[0].focal_length_mm = 400.0
+
+    stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
+
+    (record,) = target.stacking.stacks
+    assert record.configuration_id == "c7"

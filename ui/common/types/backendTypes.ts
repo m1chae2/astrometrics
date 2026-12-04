@@ -227,7 +227,6 @@ export interface StackConfigurationResult {
  */
 export interface TargetStackingResult {
   stackedImage?: string;
-  processedImage?: string;
   stacks?: StackConfigurationResult[];
   qualitySummary?: StackQualitySummary | null;
 }
@@ -461,8 +460,7 @@ export interface CatalogMatchQuality {
  * One star placed on a target's image, for drawing labels over it.
  *
  * The positions are pixels of the target's reference image (its stacked
- * image, or its processed image when there is no stack). The field names
- * turn into the camelCase keys the app reads.
+ * image). The field names turn into the camelCase keys the app reads.
  */
 export interface OverlayStar {
   id: string;
@@ -4754,7 +4752,6 @@ export interface PreviewRemakeResult {
   preview_path: string;
   processed_fits_path?: string | null;
   steps_run?: string[];
-  shown_in_viewer?: boolean;
   previous_pictures?: string[];
   stack_file_unchanged?: boolean;
   preview_settings?: PreviewSettingsRecord | null;

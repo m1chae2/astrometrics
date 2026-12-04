@@ -32,7 +32,7 @@ from mcp_servers.common.tool_registry import ToolRegistry
 class FakeStacking(BaseModel):
     """A fake stacking record with one stack entry."""
 
-    processed_image: str = ""
+    stacked_image: str = ""
     frame_count: int = 0
 
     @property
@@ -95,8 +95,8 @@ def _select(paths: list[str], *, offset: int = 0, limit: int = 200, budget: int 
 
 def test_fields_keep_the_record_layout_and_id() -> None:
     """Only the chosen paths come back, nested like the record, with the id."""
-    reply = _select(["stacking.processed_image"])
-    assert reply == {"id": "M 1", "stacking": {"processed_image": ""}}
+    reply = _select(["stacking.stacked_image"])
+    assert reply == {"id": "M 1", "stacking": {"stacked_image": ""}}
 
 
 def test_a_page_keeps_its_totals() -> None:
@@ -158,9 +158,9 @@ def test_the_reply_budget_cuts_the_star_list_and_says_how_to_page() -> None:
 
 def test_selection_arguments_are_checked_and_removed() -> None:
     """Limits are checked, ``id`` comes first, the arguments leave."""
-    kwargs = {"fields": ["stacking.processed_image", "id"], "list_limit": 5, "text": "m"}
+    kwargs = {"fields": ["stacking.stacked_image", "id"], "list_limit": 5, "text": "m"}
     paths, window = pop_selection_arguments("target_query", kwargs)
-    assert paths == ["id", "stacking.processed_image"]
+    assert paths == ["id", "stacking.stacked_image"]
     assert (window.offset, window.limit) == (0, 5)
     assert kwargs == {"text": "m"}
     assert pop_selection_arguments("t", {})[1].limit == DEFAULT_LIST_LIMIT
@@ -199,6 +199,6 @@ def test_a_reflected_tool_offers_and_applies_fields() -> None:
     schema = registry.tools["target_query"]["tool_def"].input_schema
     assert {"fields", "list_limit", "list_offset"} <= set(schema["properties"])
     assert STARS in schema["properties"]["fields"]["description"]
-    reply = asyncio.run(registry.execute("target_query", {"fields": ["stacking.processed_image"]}))
-    assert '"processed_image"' in reply[0].text
+    reply = asyncio.run(registry.execute("target_query", {"fields": ["stacking.stacked_image"]}))
+    assert '"stacked_image"' in reply[0].text
     assert "hidden_note" not in reply[0].text

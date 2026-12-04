@@ -187,8 +187,7 @@ class TargetCatalog:
     def update(self, target: Target, **changes: Any) -> Target:
         """Change fields of a target, save it, and return it.
 
-        ``processed_image=path`` sets the target's finished picture (a
-        ``.jpg``, ``.png`` or ``.tiff``). With no changes, it saves the
+        With no changes, it saves the
         target as it is, for example after a pipeline run changed it. A new
         ``ra`` or ``dec`` typed in by a person is trusted, so it clears
         ``position_unverified``.

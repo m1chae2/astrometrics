@@ -20,14 +20,14 @@ import {
 import type { TargetCameraIndex } from '../common/services/backendApi';
 import { TargetObjectType } from '../common/types/backendTypes';
 
-const processed = { stacking: { processedImage: 'a.png' } };
+const processed = { stacking: { stackedImage: 'a.fits' } };
 
 /**
  * Builds a list entry with the kind the library would give its name.
  *
  * @param {string} id - The target id.
  * @param {TargetObjectType} objectType - The library's `objectType` for it.
- * @param {boolean} [withImage=true] - Whether it has a processed image.
+ * @param {boolean} [withImage=true] - Whether it has a stacked image.
  * @return {object} The entry.
  */
 const entry = (id: string, objectType: TargetObjectType, withImage = true) =>
@@ -56,7 +56,7 @@ describe('matchesCatalog', () => {
         expect(matchesCatalog(entry('Vega', T.STAR), CATALOG_MESSIER)).toBe(false);
     });
 
-    it('hides targets without a processed image except under No Image', () => {
+    it('hides targets without a stacked image except under No Image', () => {
         expect(matchesCatalog(entry('M 1', T.MESSIER, false), CATALOG_ALL)).toBe(false);
         expect(matchesCatalog(entry('M 1', T.MESSIER, false), CATALOG_NO_IMAGE)).toBe(true);
         expect(matchesCatalog(entry('M 31', T.MESSIER), CATALOG_NO_IMAGE)).toBe(false);
@@ -82,7 +82,7 @@ describe('Stars and Planets catalogs', () => {
         expect(matchesCatalog({ id: 'Vega', ...processed }, CATALOG_ALL)).toBe(true);
     });
 
-    it('still hides targets without a processed image', () => {
+    it('still hides targets without a stacked image', () => {
         expect(matchesCatalog(entry('Sirius', T.STAR, false), CATALOG_STARS)).toBe(false);
         expect(matchesCatalog(entry('Venus', T.SOLAR_SYSTEM, false), CATALOG_PLANETS)).toBe(false);
     });

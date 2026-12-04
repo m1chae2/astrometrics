@@ -131,7 +131,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
 
     setFilterGroups(parsedFilterGroups);
 
-    const processedPath = obj.stacking?.processedImage || obj.stacking?.stackedImage || obj.spectralStacking?.stackedImage;
+    const processedPath = obj.stacking?.stackedImage || obj.spectralStacking?.stackedImage;
 
     let exptimeSec: number | null = null;
     const isFits = typeof processedPath === 'string' && (processedPath.toLowerCase().endsWith('.fits') || processedPath.toLowerCase().endsWith('.fit'));

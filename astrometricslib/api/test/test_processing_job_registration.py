@@ -151,7 +151,7 @@ def test_a_preview_remake_is_listed_while_it_waits_for_a_slot(
         assert slot_is_free.wait(timeout=20.0)
         yield
 
-    remade = MagicMock(shown_in_viewer=False)
+    remade = MagicMock()
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
     pipelines = _pipelines()
     monkeypatch.setattr(process_locks, "acquire_resource_slot", lambda *_args, **_kwargs: busy_slot())
@@ -184,7 +184,7 @@ def test_a_finished_preview_remake_has_a_final_message_and_a_completion_time(
     """A finished picture run has a final message and a completion time."""
     from astrometricslib.pipelines.stacking.post_processing import preview_remake
 
-    remade = MagicMock(shown_in_viewer=False)
+    remade = MagicMock()
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
 
     _pipelines().enhancement.run(_target("PreviewDoneTarget"), force=True)

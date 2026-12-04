@@ -119,19 +119,17 @@ def test_target_nested_fields_round_trip_through_save_and_load() -> None:
     """Check the new tiered shape saves and reloads correctly."""
     target = Target(id="M13")
     target.stacking.stacked_image = "/library/M13/stack.fits"
-    target.stacking.processed_image = "/library/M13/proc.png"
     target.spectral_stacking.stacked_image = "/library/M13/spec.fits"
 
     reloaded = Target.model_validate(target.serialize())
     assert reloaded.stacking.stacked_image == "/library/M13/stack.fits"
-    assert reloaded.stacking.processed_image == "/library/M13/proc.png"
     assert reloaded.spectral_stacking.stacked_image == "/library/M13/spec.fits"
 
 
 def test_a_target_stored_with_old_flat_stacking_fields_still_loads() -> None:
     """Check a target from before the tiered reorganization migrates.
 
-    Old rows have `stackedImage`/`processedImage`/`stackedSpectralTarget`
+    Old rows have `stackedImage`/`stackedSpectralTarget`
     as top-level siblings of `id`, not nested under `stacking`. This is
     what makes the reorganization a non-breaking change for stored data:
     no database rewrite is required.
@@ -139,12 +137,10 @@ def test_a_target_stored_with_old_flat_stacking_fields_still_loads() -> None:
     old_shaped = {
         "id": "M13",
         "stackedImage": "/library/M13/stack.fits",
-        "processedImage": "/library/M13/proc.png",
         "stackedSpectralTarget": "/library/M13/spec.fits",
     }
     target = Target.model_validate(old_shaped)
     assert target.stacking.stacked_image == "/library/M13/stack.fits"
-    assert target.stacking.processed_image == "/library/M13/proc.png"
     assert target.spectral_stacking.stacked_image == "/library/M13/spec.fits"
 
 
@@ -234,3 +230,16 @@ def test_a_target_stored_before_the_rename_saves_under_the_new_names() -> None:
     reloaded = Target.model_validate(saved)
     assert reloaded == target
     assert reloaded.recalculate_total_exposure() == pytest.approx(600.0)
+
+
+def test_an_old_record_with_a_processed_image_key_loads_without_it() -> None:
+    """The dropped ``processedImage`` key is ignored and not saved again."""
+    nested = Target.model_validate({
+        "id": "M13",
+        "stacking": {"stackedImage": "/a.fits", "processedImage": "/a.png"},
+    })
+    assert nested.stacking.stacked_image == "/a.fits"
+    assert "processedImage" not in nested.serialize()["stacking"]
+    flat = Target.model_validate({"id": "M13", "stackedImage": "/a.fits", "processedImage": "/a.png"})
+    assert flat.stacking.stacked_image == "/a.fits"
+    assert "processedImage" not in flat.serialize()["stacking"]

@@ -18,12 +18,12 @@ from astrometricslib.models.target import Target
 
 logger = logging.getLogger(__name__)
 
-#: File endings of a finished, processed picture of a target (as opposed to a
-#: FITS frame). Such a file becomes the target's processed image, not a frame.
-PROCESSED_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tiff", ".tif"})
+#: File endings of a finished picture (as opposed to a FITS frame). The
+#: library does not take such a file as a frame.
+FINISHED_PICTURE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tiff", ".tif"})
 
 
-def is_processed_image(path: str) -> bool:
+def is_finished_picture(path: str) -> bool:
     """Tell whether a file is a finished picture rather than a FITS frame.
 
     Parameters
@@ -34,10 +34,10 @@ def is_processed_image(path: str) -> bool:
     Returns
     -------
     bool
-        `True` when the file ending is one of `PROCESSED_IMAGE_EXTENSIONS`
+        `True` when the file ending is one of `FINISHED_PICTURE_EXTENSIONS`
         (upper or lower case).
     """
-    return os.path.splitext(path)[1].lower() in PROCESSED_IMAGE_EXTENSIONS
+    return os.path.splitext(path)[1].lower() in FINISHED_PICTURE_EXTENSIONS
 
 
 def mark_touched(api: Any, target_id: str) -> None:
@@ -947,8 +947,6 @@ def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
 def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
     """Change fields of a target, save it, and give it back.
 
-    ``processed_image`` is a short name for ``stacking.processed_image``:
-    the finished picture (a ``.jpg``, ``.png`` or ``.tiff``) of the target.
     A new id has its underscores turned into spaces. A position typed in by
     a person is trusted: changing ``ra`` or ``dec`` clears
     ``position_unverified`` unless it is given too.
@@ -976,7 +974,7 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
     """
     from pydantic import ValidationError
 
-    unknown = sorted(key for key in changes if key not in Target.model_fields and key != "processed_image")
+    unknown = sorted(key for key in changes if key not in Target.model_fields)
     if unknown:
         raise InvalidArgumentError(f"Target has no field {', '.join(unknown)}.", details={"unknown": unknown})
     with _catalog_lock(api):
@@ -987,9 +985,6 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
             )
         try:
             for key, value in changes.items():
-                if key == "processed_image":
-                    held.stacking.processed_image = str(value or "")
-                    continue
                 if key == "id" and isinstance(value, str):
                     value = value.replace("_", " ")
                 setattr(held, key, value)

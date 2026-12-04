@@ -206,7 +206,7 @@ def test_an_entry_reads_its_stars_and_solution_when_asked(tmp_path: Path) -> Non
     stack = _make_stack(tmp_path)
     target = Target(id="Test")
     target.stacking.stacks = [StackConfigurationResult(configurationKey="A@300mm", stackedImage=stack)]
-    entry = target.stacking.stack_for("A@300mm")
+    entry = target.stacking.stacks[0]
     assert entry.field_stars == []
 
     stack_identification._save_labels(stack, _identification(stack))

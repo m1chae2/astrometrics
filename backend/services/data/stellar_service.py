@@ -173,11 +173,10 @@ def _overlay_reference_image_path(target: Any) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The stacked image path, else the processed image path, or `None`
-        when the target has neither.
+        The stacked image path, or `None` when the target has none.
     """
     stacking = getattr(target, "stacking", None)
-    path = getattr(stacking, "stacked_image", None) or getattr(stacking, "processed_image", None)
+    path = getattr(stacking, "stacked_image", None)
     return str(path) if path else None
 
 

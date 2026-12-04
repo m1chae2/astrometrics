@@ -195,8 +195,6 @@ class PreviewRemakeResult(BaseModel):
     processed_fits_path: str | None = None
     # The preview steps that ran, in order (GraXpert, stretch, denoise, ...).
     steps_run: list[str] = Field(default_factory=list)
-    # Whether the app's viewer now shows the new picture for this stack.
-    shown_in_viewer: bool = False
     # Copies of the old pictures, kept so the two can be compared.
     previous_pictures: list[str] = Field(default_factory=list)
     # True when the stack file itself was not touched, as it never should be.

@@ -1089,7 +1089,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     """Make a picture of the stack for people to look at.
 
     It never changes the stack and a failure to make it is logged, not
-    raised. The image viewer shows it through the target's processed image.
+    raised. The image viewer finds it beside the stack.
     A monochrome stack of a target that also has a color stack gets a second,
     color picture (see `color_from_other_stack`). Sets ``run.preview_path``.
 
@@ -1113,7 +1113,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     )
     from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
     from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
-        record_preview_as_processed_image,
         write_stack_preview,
     )
 
@@ -1151,8 +1150,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
             run.measured_at,
             None if run.quality_recording is None else run.quality_recording.configuration,
         )
-    if run.preview_path:
-        record_preview_as_processed_image(run.target, run.has_spectral, stacked_path, run.preview_path)
 
 
 def _remake_preview_if_out_of_date(run: StackRun, forced_reason: str | None = None) -> None:
@@ -1527,9 +1524,7 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
     camera_matches = bool(primary_camera and camera and _camera_names_match(camera, primary_camera))
     is_preferred = optic_matches and camera_matches
 
-    # The stack points at the observatory configuration its frames share.
-    configuration_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
-    configuration_id = next(iter(configuration_ids)) if len(configuration_ids) == 1 else None
+    configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
     new_stack = StackConfigurationResult(
         configuration_key=configuration_key,
         configuration_id=configuration_id,
@@ -1559,6 +1554,47 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         for recorded in target.stacking.stacks
         if recorded.configuration_key != configuration_key
     )
+
+
+def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length: float | None) -> str | None:
+    """Find the observatory configuration a new stack points at.
+
+    The frames' shared configuration id is used. When they do not give one,
+    the stored configuration with the stack's camera and focal length is
+    looked up, if exactly one fits.
+
+    Parameters
+    ----------
+    target_frames : `list`
+        The frames of the stack.
+    camera : `str`
+        The stack's camera name.
+    focal_length : `float` or `None`
+        The stack's focal length, in millimeters.
+
+    Returns
+    -------
+    configuration_id : `str` or `None`
+        The id, or `None` when no single configuration fits.
+    """
+    from astrometricslib.pipelines.shared.equipment import find_stack_configuration_id
+
+    frame_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
+    frame_ids.discard(None)
+    if len(frame_ids) == 1:
+        return next(iter(frame_ids))
+    try:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+        from astrometricslib.foundation.config import get_configuration
+
+        config = get_configuration()
+        configurations = ObservatoryConfigurationStore(config).all()
+        return find_stack_configuration_id(target_frames, camera, focal_length, configurations, config)[0]
+    except (AstrometricsError, OSError, ValueError, AttributeError) as lookup_error:
+        logger.debug("Could not look up the stack's configuration: %s", lookup_error)
+        return None
 
 
 def _camera_names_match(first: str, second: str) -> bool:

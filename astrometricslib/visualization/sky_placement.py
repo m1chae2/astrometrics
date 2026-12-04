@@ -48,7 +48,6 @@ from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.utilities.stack_preview_path import (
     color_preview_fits_path_for,
     color_preview_path_for,
-    is_processed_fits_path,
     processed_fits_path_for,
 )
 
@@ -106,14 +105,11 @@ def sky_picture_files(stacking: TargetStackingResult) -> tuple[str, str]:
     Returns
     -------
     processed, picture : `tuple` [`str`, `str`]
-        The stretched stack's path (the recorded processed image when it is
-        one, else the name `processed_fits_path_for` gives the stack) and the
-        picture's path (the color picture's JPEG, else the preview). Each is an
-        empty string when the target has none.
+        The stretched stack's path (the name `processed_fits_path_for`
+        gives the stack) and the picture's path (the color picture's JPEG,
+        else the preview). Each is an empty string when the target has none.
     """
-    processed = stacking.processed_image or ""
-    if not is_processed_fits_path(processed):
-        processed = processed_fits_path_for(stacking.stacked_image) if stacking.stacked_image else ""
+    processed = processed_fits_path_for(stacking.stacked_image) if stacking.stacked_image else ""
     picture = ""
     if stacking.stacked_image and os.path.isfile(color_preview_fits_path_for(stacking.stacked_image)):
         # The chart draws a JPEG; the color FITS has one beside it.

@@ -355,13 +355,13 @@ Each sub-step that works logs a line saying so, and one `Preview steps:` line li
 
 The step removes any older preview images first, so they always match the current stack. The Image Processing viewer's Stretch view shows the JPEG when it is at least as new as the stack.
 
-### Recording the processed image
+### Finding the pictures
 
-The step then records the FITS file as the target's processed image (`processed_image`), or the JPEG when no FITS was made. The Image Viewer shows it first, with the same zoom and pan as the FITS viewer, and does not stretch it again. It replaces a processed image that a person attached to the target (the attached file stays where it is). It skips a stack that the target does not show (a target with stacks from several telescope setups shows one). `scripts/backfill_stack_previews.py` makes previews for stacks that already existed and records them the same way.
+The step records nothing on the target. The Image Viewer finds the stack's pictures beside it: the stretched FITS (`pictures` on the stack entry) and its JPEG (`scripts/backfill_stack_previews.py` makes both for stacks that already existed).
 
 ### Remaking the preview
 
-`post_processing/preview_remake.py` runs only this step again on the stack that is already there, without restacking (`processing.enhancement.run`). A public stacking run makes no picture: the app's Stack button runs the enhancement pipeline after it, and that run keeps a picture that is already newer than its stack and made with the settings in force unless forced. The batch run still makes the picture as the stack's last stage. A run can override the denoise and star-toning settings, or choose StarNet, without writing them to the configuration. By default it copies the old preview images into a `_previous_preview` folder first, so you can compare the two, and a failed run puts them back. It never opens the stack file for writing. A target with stacks from several cameras or optics keeps one for each (`stacking.stacks`); `stack_path` names one of them, and the run makes that stack's own pictures. The target's main stack and its `processed_image` stay as they were, and a color stack gets no color-from-another-stack step.
+`post_processing/preview_remake.py` runs only this step again on the stack that is already there, without restacking (`processing.enhancement.run`). A public stacking run makes no picture: the app's Stack button runs the enhancement pipeline after it, and that run keeps a picture that is already newer than its stack and made with the settings in force unless forced. The batch run still makes the picture as the stack's last stage. A run can override the denoise and star-toning settings, or choose StarNet, without writing them to the configuration. By default it copies the old preview images into a `_previous_preview` folder first, so you can compare the two, and a failed run puts them back. It never opens the stack file for writing. A target with stacks from several cameras or optics keeps one for each (`stacking.stacks`); `stack_path` names one of them, and the run makes that stack's own pictures. The target's main stack stays as it was, and a color stack gets no color-from-another-stack step.
 
 ## Where the output goes
 

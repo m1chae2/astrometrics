@@ -706,7 +706,6 @@ def test_target_stacking_result_pins_its_fields() -> None:
 
     assert set(TargetStackingResult.model_fields) == {
         "stacked_image",
-        "processed_image",
         "stacks",
         "quality_summary",
     }

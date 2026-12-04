@@ -43,11 +43,9 @@ export function usePreviewRemake(
         const result = state.result;
         if (!result || announcedRef.current === result) return;
         announcedRef.current = result;
-        if (result.shown_in_viewer) {
-            emitEvent('targetsUpdated', { id: targetId });
-            emitEvent(STACK_PICTURE_REMADE_EVENT, { targetId, stackPath: result.stack_path });
-            onShowPicture?.(result.stack_path);
-        }
+        emitEvent('targetsUpdated', { id: targetId });
+        emitEvent(STACK_PICTURE_REMADE_EVENT, { targetId, stackPath: result.stack_path });
+        onShowPicture?.(result.stack_path);
     }, [state.result, targetId, onShowPicture]);
 
     const start = useCallback(() => {

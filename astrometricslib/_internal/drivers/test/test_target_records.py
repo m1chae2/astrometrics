@@ -290,12 +290,11 @@ def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -
     freshly read objects into the catalog, so the stage went on editing an
     object the catalog no longer held. The save at the end wrote the new
     objects, which knew nothing about the stack: the library kept the old
-    stack's path and had no processed image.
+    stack's path.
     """
     config = _make_isolated_config(tmp_path)
     old_stack = "/stacks/lights/Stacked Target/Stacked_Target_Stacked.fits"
     new_stack = "/stacks/lights/Stacked Target/Stacked_Target_L_Stacked.fits"
-    new_picture = "/stacks/lights/Stacked Target/Stacked_Target_L_Stacked_processed.fits"
     target = Target(id="Stacked Target")
     target.stacking.stacked_image = old_stack
     local_database.save_target(app_config=config, target=target)
@@ -308,13 +307,11 @@ def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -
     # The viewer asks for the target list while the stack is still running.
     astrometrics.targets.query(include_empty=True)
 
-    # The stage finishes: it records the picture, then the service saves.
-    stage_target.stacking.processed_image = new_picture
+    # The stage finishes, then the service saves.
     astrometrics.targets._save()
 
     saved = Astrometrics(config=config).targets.get("Stacked Target")
     assert saved.stacking.stacked_image == new_stack
-    assert saved.stacking.processed_image == new_picture
 
 
 def test_a_listing_does_not_make_a_later_save_overwrite_other_targets(tmp_path: Path) -> None:

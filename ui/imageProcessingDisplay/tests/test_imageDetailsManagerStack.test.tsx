@@ -40,7 +40,7 @@ const bothStacks: AnalysisSelectionInput = {
 const finished = (stackPath: string) => ({
     status: 'completed',
     job_id: 'j',
-    result: { target_id: 'M 57', stack_path: stackPath, shown_in_viewer: true },
+    result: { target_id: 'M 57', stack_path: stackPath },
 });
 
 /** What the backend says stacking would do: two frames set aside and one group with its calibration. */

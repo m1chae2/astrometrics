@@ -15,7 +15,7 @@ from astropy.wcs import WCS
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
 from astrometricslib.pipelines.astrometry.processing import stack_identification
 from astrometricslib.scripts import backfill_stack_labels as script
-from astrometricslib.utilities.stack_labels import AstrometryStackResult, labels_path_for
+from astrometricslib.utilities.stack_labels import labels_path_for, read_field_stars
 
 
 def _identification(path: str) -> StackIdentification:
@@ -122,7 +122,7 @@ def test_backfill_writes_skips_and_reads_back(tmp_path: Path) -> None:
     }
     assert not Path(labels_path_for(stale)).exists()
     assert Path(labels_path_for(done)).read_text(encoding="utf-8") == done_text
-    stars = AstrometryStackResult(fresh).field_stars
+    stars = read_field_stars(fresh)
     assert [(star.name, star.x, star.y, star.star_id) for star in stars] == [("Vega", 10.0, 20.0, "Vega")]
     assert script.backfill_labels([str(tmp_path)], dry_run=False)[script.WRITTEN] == 0
 
@@ -149,6 +149,6 @@ def test_rewrite_writes_a_current_labels_file_again_without_duplicates(tmp_path:
     counts = script.backfill_labels([str(tmp_path)], dry_run=False, rewrite=True)
 
     assert counts[script.WRITTEN] == 1
-    ids = [star.star_id for star in AstrometryStackResult(path).field_stars]
+    ids = [star.star_id for star in read_field_stars(path)]
     assert ids == ["Vega"]
     assert script.main(["--folder", str(tmp_path), "--rewrite"]) == 0

@@ -225,7 +225,7 @@ def _read_header(astrometrics: Any, path: str) -> Any:
         return None
 
 
-def _picture_place(astrometrics: Any, target: Any, stack_path: str) -> tuple[int, int, int, int]:
+def _picture_place(astrometrics: Any, stack_path: str) -> tuple[int, int, int, int]:
     """Find where the processed picture of a stack sits on the stack.
 
     The viewer draws the stack's processed FITS, which may be a crop of the
@@ -236,9 +236,6 @@ def _picture_place(astrometrics: Any, target: Any, stack_path: str) -> tuple[int
     ----------
     astrometrics : `Astrometrics`
         The science library.
-    target : `Target`
-        The target. Its processed picture is used when it belongs to the
-        stack.
     stack_path : `str`
         The stack.
 
@@ -251,9 +248,7 @@ def _picture_place(astrometrics: Any, target: Any, stack_path: str) -> tuple[int
     """
     stem = os.path.splitext(stack_path)[0]
     beside = f"{stem}_processed.fits"
-    recorded = getattr(getattr(target, "stacking", None), "processed_image", None) or ""
-    picture = recorded if recorded.lower().endswith(".fits") and recorded.startswith(stem) else beside
-    picture_header = _read_header(astrometrics, picture) if os.path.isfile(picture) else None
+    picture_header = _read_header(astrometrics, beside) if os.path.isfile(beside) else None
     stack_header = _read_header(astrometrics, stack_path)
     stack_size = (
         (int(stack_header.get("NAXIS1", 0) or 0), int(stack_header.get("NAXIS2", 0) or 0))
@@ -1009,7 +1004,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         labels = entry.field_stars
         if labels:
             index = self._photometry_index(target, target_id, running)
-            payload = _label_payload(labels, _picture_place(self.astrometrics, target, stack_path), index)
+            payload = _label_payload(labels, _picture_place(self.astrometrics, stack_path), index)
             payload["noPlateSolution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")

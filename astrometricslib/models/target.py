@@ -450,7 +450,6 @@ class TargetStackingResult(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     stacked_image: str = Field(default="", alias="stackedImage")
-    processed_image: str = Field(default="", alias="processedImage")
     # The finished stack of every telescope and camera setup used on this
     # target, in the order they were recorded. Each entry carries its own
     # ``configuration_key`` (a label like "CameraName@300mm") and
@@ -467,8 +466,9 @@ class TargetStackingResult(BaseModel):
         the setup key to the stack entry. This makes the list from it, in
         the same order, and fills in an entry's ``configurationKey`` from
         the mapping key when the entry lacks one. It also drops the old
-        ``colorPreviewImage`` key, which is no longer stored. Records are
-        written in the new form the next time they are saved.
+        ``colorPreviewImage`` and ``processedImage`` keys, which are no
+        longer stored (a stack's pictures are found beside the stack).
+        Records are written in the new form the next time they are saved.
 
         Returns
         -------
@@ -479,7 +479,7 @@ class TargetStackingResult(BaseModel):
         if not isinstance(data, dict):
             return data
         old_names = ("stacksByConfiguration", "stacks_by_configuration")
-        dropped = ("colorPreviewImage", "color_preview_image")
+        dropped = ("colorPreviewImage", "color_preview_image", "processedImage", "processed_image")
         if not any(name in data for name in (*old_names, *dropped)):
             return data
         migrated = {key: value for key, value in data.items() if key not in dropped}
@@ -497,21 +497,6 @@ class TargetStackingResult(BaseModel):
                     entries.append(entry)
                 migrated["stacks"] = entries
         return migrated
-
-    def stack_for(self, configuration_key: str) -> StackConfigurationResult | None:
-        """Find the stack recorded for a setup key.
-
-        Parameters
-        ----------
-        configuration_key : `str`
-            The setup label, like "CameraName@300mm".
-
-        Returns
-        -------
-        stack : `StackConfigurationResult` or `None`
-            The first entry with that ``configuration_key``, or `None`.
-        """
-        return next((stack for stack in self.stacks if stack.configuration_key == configuration_key), None)
 
     @property
     def preview_path(self) -> str | None:
@@ -715,7 +700,6 @@ class Target(BaseModel):
             key: value
             for key, value in (
                 ("stackedImage", pop_any("stackedImage", "stacked_image")),
-                ("processedImage", pop_any("processedImage", "processed_image")),
                 ("stacksByConfiguration", pop_any("stacksByConfiguration", "stacks_by_configuration")),
                 ("qualitySummary", pop_any("stackQualitySummary", "stack_quality_summary")),
             )

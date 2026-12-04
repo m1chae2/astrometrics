@@ -62,7 +62,6 @@ from astrometricslib.pipelines.stacking.post_processing.preview_settings import 
 )
 from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
-    record_preview_as_processed_image,
     write_stack_preview,
 )
 
@@ -267,16 +266,12 @@ def remake_stack_preview(
             details={"target": target.id, "steps_run": steps},
         )
     processed_path = processed_fits_path_for(stacked_path)
-    shown = record_preview_as_processed_image(
-        target, spectral, stacked_path, preview_path, keep_attached=True
-    )
     return PreviewRemakeResult(
         target_id=target.id,
         stack_path=stacked_path,
         preview_path=preview_path,
         processed_fits_path=processed_path if os.path.isfile(processed_path) else None,
         steps_run=steps,
-        shown_in_viewer=shown,
         previous_pictures=kept,
         stack_file_unchanged=os.path.getmtime(stacked_path) == modified_before,
         preview_settings=_read_settings_record(stacked_path),
@@ -461,6 +456,4 @@ def enhance_target(
         # Not a final status: `registered_job` completes the job on the way
         # out and keeps this message.
         job.mark("running", 100, message="Preview made")
-    if result.shown_in_viewer:
-        catalog._save()
     return result

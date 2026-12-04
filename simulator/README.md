@@ -7,7 +7,7 @@ This folder holds a pretend observatory that runs entirely on this computer. Two
 
 A "stand-in" is a small program that takes the place of a real device or computer. A "world" is one folder that holds everything a simulated session needs: settings, a copy of your library and the stand-ins' files. Terms used across the app are in the [glossary](../documentation/Glossary.md).
 
-## How the pieces fit together
+## Architecture
 
 1. **The launcher** (`launch.py`) starts first. `build/linux/run_backend.sh` always runs it. It reads which observatory source you saved.
 2. For the real telescope, the launcher runs the backend (the app's server) as its child process and builds no world.

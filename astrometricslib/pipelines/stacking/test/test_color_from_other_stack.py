@@ -26,7 +26,9 @@ from astropy.table import Table
 from astropy.wcs import WCS
 
 from astrometricslib.pipelines.shared.stack_preview_path import (
+    color_preview_fits_path_for,
     color_preview_path_for,
+    color_preview_record_path_for,
     processed_fits_path_for,
 )
 from astrometricslib.pipelines.stacking.post_processing import color_from_other_stack
@@ -636,3 +638,60 @@ def test_the_target_points_at_a_new_picture_and_drops_a_removed_one(tmp_path: Pa
     skipped = color_from_other_stack.ColorPreviewOutcome(False, "no color stack")
     color_from_other_stack._record_on_target(target, mono, skipped)
     assert stacking.color_preview_image == ""
+
+
+def test_the_color_fits_holds_the_picture_on_the_mono_grid_with_its_header(tmp_path: Path) -> None:
+    """The FITS has red, green, blue planes and the mono picture's header."""
+    mono = str(tmp_path / "mono.fits")
+    header = make_wcs((6, 8), 1.5, 0.0).to_header()
+    header["OBJECT"] = "M 13"
+    header["CROPX0"] = 12
+    fits.PrimaryHDU(np.zeros((6, 8), dtype=np.float32), header=header).writeto(processed_fits_path_for(mono))
+    picture = np.random.default_rng(1).random((6, 8, 3)).astype(np.float32)
+
+    color_from_other_stack._write_color_fits(
+        processed_fits_path_for(mono), picture, color_preview_fits_path_for(mono)
+    )
+
+    with fits.open(color_preview_fits_path_for(mono), memmap=False) as opened:
+        data, saved = opened[0].data, opened[0].header
+    assert data.shape == (3, 6, 8) and data.dtype.itemsize == 4 and data.dtype.kind == "f"
+    np.testing.assert_allclose(data[1], picture[..., 1])
+    assert saved["OBJECT"] == "M 13" and saved["CROPX0"] == 12 and "CRVAL1" in saved
+    assert any("color picture" in str(line) for line in saved["HISTORY"])
+
+
+def test_the_target_records_the_color_fits_when_there_is_one(tmp_path: Path) -> None:
+    """The FITS is recorded when it exists, else the JPEG; none clears it."""
+    mono = str(tmp_path / "mono.fits")
+    jpeg, color_fits = color_preview_path_for(mono), color_preview_fits_path_for(mono)
+    Path(jpeg).write_bytes(b"jpeg")
+    stacking = SimpleNamespace(stacked_image=mono, color_preview_image="")
+    target = SimpleNamespace(stacking=stacking)
+    made = color_from_other_stack.ColorPreviewOutcome(True, path=jpeg)
+
+    color_from_other_stack._record_on_target(target, mono, made)
+    assert stacking.color_preview_image == jpeg
+    Path(color_fits).write_bytes(b"fits")
+    color_from_other_stack._record_on_target(target, mono, made)
+    assert stacking.color_preview_image == color_fits
+    Path(color_fits).unlink()
+    Path(jpeg).unlink()
+    color_from_other_stack._record_on_target(
+        target, mono, color_from_other_stack.ColorPreviewOutcome(False, "no color stack")
+    )
+    assert stacking.color_preview_image == ""
+
+
+def test_removing_an_old_color_picture_removes_the_fits_too(tmp_path: Path) -> None:
+    """The stale color JPEG, FITS and record all go."""
+    mono = str(tmp_path / "mono.fits")
+    old = [
+        color_preview_path_for(mono),
+        color_preview_fits_path_for(mono),
+        color_preview_record_path_for(mono),
+    ]
+    for path in old:
+        Path(path).write_bytes(b"old")
+    color_from_other_stack._remove_old_color_preview(mono)
+    assert not any(Path(path).exists() for path in old)

@@ -12,8 +12,9 @@ Only a real plate solution counts (`header_is_plate_solved`). A header that
 holds just the place the mount was told to point can sit about 80 pixels off,
 so a stack with only that map is not placed.
 
-The picture is the color picture when the target has one
-(``stacking.color_preview_image``), else the stack's ``_preview.jpg``. Both
+The picture is the color picture's JPEG when the target has a color picture
+(``stacking.color_preview_image`` names its FITS or its JPEG; the chart uses
+the JPEG beside it), else the stack's ``_preview.jpg``. Both
 are written on the same pixel grid as the stretched stack, with the file's
 first row at the top of the picture (Siril's ``savejpg`` output is flipped
 back to the FITS row order; see ``_JPEG_ORIENTATION_COMMAND`` in
@@ -44,7 +45,12 @@ from astrometricslib._internal.drivers.fits_access import (
 from astrometricslib.foundation.paths import resolve_mounted_path
 from astrometricslib.models.target import Target, TargetStackingResult
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.utilities.stack_preview_path import is_processed_fits_path, processed_fits_path_for
+from astrometricslib.utilities.stack_preview_path import (
+    COLOR_PREVIEW_FITS_SUFFIX,
+    COLOR_PREVIEW_SUFFIX,
+    is_processed_fits_path,
+    processed_fits_path_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -102,13 +108,17 @@ def sky_picture_files(stacking: TargetStackingResult) -> tuple[str, str]:
     processed, picture : `tuple` [`str`, `str`]
         The stretched stack's path (the recorded processed image when it is
         one, else the name `processed_fits_path_for` gives the stack) and the
-        picture's path (the color picture, else the preview). Each is an
+        picture's path (the color picture's JPEG, else the preview). Each is an
         empty string when the target has none.
     """
     processed = stacking.processed_image or ""
     if not is_processed_fits_path(processed):
         processed = processed_fits_path_for(stacking.stacked_image) if stacking.stacked_image else ""
-    picture = stacking.color_preview_image or stacking.preview_path or ""
+    picture = stacking.color_preview_image or ""
+    if picture.endswith(COLOR_PREVIEW_FITS_SUFFIX):
+        # The chart draws a JPEG; the color FITS has one beside it.
+        picture = picture[: -len(COLOR_PREVIEW_FITS_SUFFIX)] + f"{COLOR_PREVIEW_SUFFIX}.jpg"
+    picture = picture or stacking.preview_path or ""
     return processed, picture
 
 

@@ -10,6 +10,7 @@ import { AstrometryToggle } from '../../common/fitsViewer/AstrometryToggle';
 import { useStackAstrometryOverlay } from '../../common/fitsViewer/hooks/useStackAstrometryOverlay';
 import { openStarInAstronomyManager } from '../../common/fitsViewer/utils/openStarInAstronomyManager';
 import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
+import { isColorPreviewFitsPath } from '../../common/services/imaging/colorPicturePath';
 import { resolveProcessedImagePath } from '../../common/services/imaging/measurementPath';
 
 /** Said in the star profile panel: the picture is already stretched, so its brightness is not in camera counts. */
@@ -64,6 +65,11 @@ interface Props {
   stackPath?: string | null;
   /** True while one opened frame is shown in place of the stack's picture; the labels are hidden then. */
   singleFrameShown?: boolean;
+  /**
+   * Path of the color picture while the Color view is shown, or null in Black and white. When it
+   * names a color FITS file, the star profile measures that file, because it is the one on screen.
+   */
+  colorPicturePath?: string | null;
 }
 
 /**
@@ -85,6 +91,7 @@ export const TargetViewerManager: React.FC<Props> = ({
   onPictureChoiceChange,
   stackPath = null,
   singleFrameShown = false,
+  colorPicturePath = null,
 }) => {
   const rendererRef = useRef<FitsRendererHandle | null>(null);
   // True while the picture is labeled with the named stars of the target's stack.
@@ -117,8 +124,12 @@ export const TargetViewerManager: React.FC<Props> = ({
 
   /** Finds the FITS file of the target's picture, so the backend measures the file on screen. */
   const resolveMeasurePath = useCallback(
-    async (): Promise<string | null> => (selectedTarget ? resolveProcessedImagePath(selectedTarget) : null),
-    [selectedTarget]
+    async (): Promise<string | null> => {
+      // In Color view the picture on screen is the color FITS file, when there is one.
+      if (isColorPreviewFitsPath(colorPicturePath)) return colorPicturePath;
+      return selectedTarget ? resolveProcessedImagePath(selectedTarget) : null;
+    },
+    [selectedTarget, colorPicturePath]
   );
 
   return (

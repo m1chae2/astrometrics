@@ -184,8 +184,10 @@ the full image and are never drawn on the preview.
 Black and white or color
 
 A black-and-white stack can also have a color picture, made from the colors of
-another stack of the same target (`<stack>_color_preview.jpg`). The target record
-names it in `stacking.colorPreviewImage`. `hooks/useColorPreview.ts` reads that
+another stack of the same target. The target record names it in
+`stacking.colorPreviewImage`: the three-plane FITS (`<stack>_color_preview.fits`) when
+there is one, else the JPEG. The FITS zooms and measures stars like the black-and-white
+picture, and the star profile reads it in Color view. `hooks/useColorPreview.ts` reads that
 name with `target:get`. Only when the name is set does the viewer header show a
 "Black and white" / "Color" switch (`Tabs`). The app never asks for the file
 without the name, so a target without a color picture makes no failed request.

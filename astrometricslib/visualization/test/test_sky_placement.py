@@ -135,6 +135,8 @@ def test_the_color_picture_wins_and_the_stretched_stack_is_named_after_the_stack
 
     stacking.color_preview_image = str(tmp_path / "M_31_Stacked_color_preview.jpg")
     assert sky_picture_files(stacking)[1] == stacking.color_preview_image
+    stacking.color_preview_image = str(tmp_path / "M_31_Stacked_color_preview.fits")
+    assert sky_picture_files(stacking)[1] == str(tmp_path / "M_31_Stacked_color_preview.jpg")
     assert sky_picture_files(TargetStackingResult()) == ("", "")
 
 

@@ -1,6 +1,7 @@
 import { callBackend, fetchImageFile, loadStaticMounts, resolveImageSrc } from '../backendApi';
 import { reportError } from '../../utils/reportError';
 import { dataUrlToBlob } from '../../utils/dataUrl';
+import { isColorPreviewFitsPath } from './colorPicturePath';
 import { pickProcessedImagePath } from './measurementPath';
 
 /**
@@ -75,7 +76,7 @@ export async function fetchColorPreviewPath(objectId: string, signal?: AbortSign
  *
  * @param path Path of the color picture, as the target record names it.
  * @param signal Cancels the download.
- * @returns The picture, or null when the backend serves no folder that holds it or it is empty.
+ * @returns The picture (FITS or JPEG), or null when the backend serves no folder that holds it or it is empty.
  */
 export async function fetchColorPreviewPicture(path: string, signal?: AbortSignal): Promise<Blob | null> {
     await loadStaticMounts();
@@ -84,6 +85,11 @@ export async function fetchColorPreviewPicture(path: string, signal?: AbortSigna
     const response = await fetchImageFile(src, signal, true);
     if (!response.ok || response.status === 204) {
         throw new Error(`Failed to read the color picture ${path}: ${response.status} ${response.statusText}`);
+    }
+    if (isColorPreviewFitsPath(path)) {
+        // Retyped because a static server may label FITS as an image type, which the viewer would draw as a picture.
+        const bytes = await response.arrayBuffer();
+        return bytes.byteLength > 0 ? new Blob([bytes], { type: FITS_BLOB_TYPE }) : null;
     }
     const blob = await response.blob();
     return blob.size > 0 ? new Blob([blob], { type: 'image/jpeg' }) : null;

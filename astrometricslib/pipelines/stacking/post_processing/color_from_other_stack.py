@@ -45,8 +45,10 @@ stacks are never changed.
 5. *The picture.* The monochrome lightness is joined with the color
    channels and turned back into red, green and blue. The picture is saved
    as a JPEG beside the monochrome picture
-   (``<stack>_color_preview.jpg``), with a small JSON record of how it was
-   made (``<stack>_color_preview.json``).
+   (``<stack>_color_preview.jpg``) and as a three-plane FITS file of the
+   same picture (``<stack>_color_preview.fits``), which the viewer zooms
+   into and measures stars on. A small JSON record says how it was made
+   (``<stack>_color_preview.json``).
 
 A skip, such as no color stack, is normal and is logged as information. A
 failure of a step that should have worked, such as StarNet, is logged as a
@@ -99,6 +101,7 @@ from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, image_cor
 from astrometricslib.pipelines.shared.simbad_object_types import STAR_REGION_VOTABLE_FIELDS
 from astrometricslib.pipelines.shared.stack_preview_path import (
     PREVIEW_JPEG_QUALITY,
+    color_preview_fits_path_for,
     color_preview_path_for,
     color_preview_record_path_for,
     processed_fits_path_for,
@@ -1315,6 +1318,7 @@ def write_color_preview(
     record["made_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     record["runtime_seconds"] = round(time.monotonic() - started, 1)
     try:
+        _write_color_fits(mono_picture_path, picture, color_preview_fits_path_for(mono_stacked_path))
         Image.fromarray((picture * 255.0 + 0.5).astype(np.uint8)).save(
             output_path, quality=PREVIEW_JPEG_QUALITY
         )
@@ -1327,15 +1331,45 @@ def write_color_preview(
     return ColorPreviewOutcome(True, path=output_path, record=record)
 
 
+def _write_color_fits(mono_picture_path: str, picture: np.ndarray, color_fits_path: str) -> None:
+    """Save the color picture as a three-plane FITS file.
+
+    The planes are red, green and blue (the axis order the library's color
+    FITS files use), 32-bit values from 0 to 1, on the pixel grid of the
+    monochrome picture. The header is the monochrome picture's header, so
+    the observation keywords, the plate solution and the crop keywords
+    (``CROPX0``, ``CROPY0``, ``CROPW``, ``CROPH``) stay with the picture.
+
+    Parameters
+    ----------
+    mono_picture_path : `str`
+        The monochrome stack's stretched FITS picture, which the header is
+        copied from.
+    picture : `numpy.ndarray`
+        The color picture, shape (rows, columns, 3), values 0 to 1.
+    color_fits_path : `str`
+        Where to write the file. An existing file is replaced.
+    """
+    header = read_header(mono_picture_path, first_hdu_only=True).copy()
+    # The header already says "stretched picture"; add that this one has color.
+    header["HISTORY"] = "Stretched color picture for display; not linear data."
+    planes = np.ascontiguousarray(np.moveaxis(picture, -1, 0), dtype=np.float32)
+    write_image(color_fits_path, planes, header)
+
+
 def _remove_old_color_preview(stacked_path: str) -> None:
-    """Remove the color picture and record of a stack, if there are any.
+    """Remove the color picture (JPEG and FITS) and record of a stack, if any.
 
     Parameters
     ----------
     stacked_path : `str`
         The monochrome stack.
     """
-    for path in (color_preview_path_for(stacked_path), color_preview_record_path_for(stacked_path)):
+    for path in (
+        color_preview_path_for(stacked_path),
+        color_preview_fits_path_for(stacked_path),
+        color_preview_record_path_for(stacked_path),
+    ):
         if os.path.exists(path):
             os.remove(path)
 
@@ -1350,11 +1384,11 @@ def make_color_preview_for_target(
 
     It runs after the monochrome picture is made. Any earlier color picture
     of the stack is removed first, so a picture never shows an older stack.
-    The target's ``stacking.color_preview_image`` names the new picture, or
-    is cleared; the caller saves the target. It is skipped, as information,
-    when the setting is off, the stack is a spectral or color stack, or the
-    target has no color stack. A failure is logged as a warning and added to
-    `skipped_steps`.
+    The target's ``stacking.color_preview_image`` names the new picture (its
+    FITS, else its JPEG), or is cleared; the caller saves the target. It is
+    skipped, as information, when the setting is off, the stack is a
+    spectral or color stack, or the target has no color stack. A failure is
+    logged as a warning and added to `skipped_steps`.
 
     Parameters
     ----------
@@ -1399,10 +1433,14 @@ def _record_on_target(target: Any, stacked_path: str, outcome: ColorPreviewOutco
     if stacking is None or not hasattr(stacking, "color_preview_image"):
         return
     if outcome.made and outcome.path and stacking.stacked_image == stacked_path:
-        stacking.color_preview_image = outcome.path
-    elif stacking.color_preview_image == color_preview_path_for(stacked_path) or (
-        stacking.color_preview_image and not os.path.isfile(stacking.color_preview_image)
-    ):
+        # The FITS is shown when there is one, because the viewer can zoom
+        # into it and measure on it. The JPEG is the fallback.
+        color_fits_path = color_preview_fits_path_for(stacked_path)
+        stacking.color_preview_image = color_fits_path if os.path.isfile(color_fits_path) else outcome.path
+    elif stacking.color_preview_image in (
+        color_preview_path_for(stacked_path),
+        color_preview_fits_path_for(stacked_path),
+    ) or (stacking.color_preview_image and not os.path.isfile(stacking.color_preview_image)):
         stacking.color_preview_image = ""
 
 

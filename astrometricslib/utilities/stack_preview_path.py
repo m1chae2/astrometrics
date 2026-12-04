@@ -31,6 +31,11 @@ COLOR_PREVIEW_SUFFIX = "_color_preview"
 made from a monochrome stack and a color stack of the same target (see
 `stacking/post_processing/color_from_other_stack.py`)."""
 
+COLOR_PREVIEW_FITS_SUFFIX = "_color_preview.fits"
+"""Added to the stack's file name, in place of ``.fits``, for the color
+picture as a FITS file (three planes, values 0 to 1), so the viewer can zoom
+into it and measure stars on it."""
+
 COLOR_PREVIEW_RECORD_SUFFIX = "_color_preview.json"
 """Added to the stack's file name, in place of ``.fits``, for the small record
 of how the color picture was made."""
@@ -175,6 +180,28 @@ def color_preview_path_for(stacked_path: str) -> str:
     """
     stem, _ = os.path.splitext(stacked_path)
     return f"{stem}{COLOR_PREVIEW_SUFFIX}.jpg"
+
+
+def color_preview_fits_path_for(stacked_path: str) -> str:
+    """Name the color picture of a monochrome stack as a FITS file.
+
+    The file holds the same picture as the color JPEG, as three 32-bit
+    planes (red, green, blue) between 0 and 1, on the monochrome picture's
+    pixel grid.
+
+    Parameters
+    ----------
+    stacked_path : `str`
+        Path of the monochrome stacked FITS file.
+
+    Returns
+    -------
+    color_fits_path : `str`
+        The same folder and file name, with `COLOR_PREVIEW_FITS_SUFFIX` in
+        place of the extension.
+    """
+    stem, _ = os.path.splitext(stacked_path)
+    return f"{stem}{COLOR_PREVIEW_FITS_SUFFIX}"
 
 
 def color_preview_record_path_for(stacked_path: str) -> str:

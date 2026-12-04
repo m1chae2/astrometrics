@@ -15,8 +15,17 @@ vi.mock('../../common/services/imaging/imageService', () => ({
   fetchColorPreviewPath: (...args: unknown[]) => fetchColorPreviewPathMock(...args),
   fetchColorPreviewPicture: (...args: unknown[]) => fetchColorPreviewPictureMock(...args),
 }));
-vi.mock('../../common/services/imaging/measurementPath', () => ({ resolveProcessedImagePath: vi.fn() }));
-vi.mock('../../common/fitsViewer/FitsViewerManager', () => ({ FitsViewerManager: () => <div data-testid="viewer" /> }));
+const resolveProcessedImagePathMock = vi.fn();
+vi.mock('../../common/services/imaging/measurementPath', () => ({
+  resolveProcessedImagePath: (...args: unknown[]) => resolveProcessedImagePathMock(...args),
+}));
+let measurePathFinder: (() => Promise<string | null>) | undefined;
+vi.mock('../../common/fitsViewer/FitsViewerManager', () => ({
+  FitsViewerManager: (props: { resolveMeasurePath?: () => Promise<string | null> }) => {
+    measurePathFinder = props.resolveMeasurePath;
+    return <div data-testid="viewer" />;
+  },
+}));
 vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayButton: () => null }));
 
 import { useColorPreview } from '../hooks/useColorPreview';
@@ -88,5 +97,18 @@ describe('color picture switch', () => {
     rerender(<Probe showColor />);
     await waitFor(() => expect(screen.getByTestId('url').textContent).toBe('blob:color-1'));
     expect(fetchColorPreviewPictureMock).toHaveBeenCalledWith(COLOR_PATH, expect.anything());
+  });
+
+  /** The star profile measures the color FITS file in Color view, and the stack's picture otherwise. */
+  it('measures the color FITS file while the color picture is shown', async () => {
+    resolveProcessedImagePathMock.mockResolvedValue('/stacks/M 81/M_81_L_Stacked_processed.fits');
+    const colorFits = '/stacks/M 81/M_81_L_Stacked_color_preview.fits';
+    const { rerender } = render(<TargetViewerManager selectedTarget="M 81" colorPicturePath={colorFits} />);
+    expect(await measurePathFinder?.()).toBe(colorFits);
+    // A color JPEG has no pixel values, so the stack's own picture is measured.
+    rerender(<QueryClientProvider client={new QueryClient()}>
+      <TargetViewerManager selectedTarget="M 81" colorPicturePath={COLOR_PATH} />
+    </QueryClientProvider>);
+    expect(await measurePathFinder?.()).toBe('/stacks/M 81/M_81_L_Stacked_processed.fits');
   });
 });

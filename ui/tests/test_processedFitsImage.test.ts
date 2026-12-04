@@ -89,4 +89,17 @@ describe('processed FITS pictures', () => {
     expect(blob?.type).toBe('image/jpeg');
     expect(blob?.size).toBe(2);
   });
+
+  /** A color picture saved as FITS is typed as FITS, so the viewer decodes it as three planes. */
+  it('types a color picture FITS file as FITS', async () => {
+    const color = '/lights/M 57/M_57_L_Stacked_color_preview.fits';
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { 'Content-Type': 'image/png' } })
+    );
+
+    const blob = await fetchColorPreviewPicture(color);
+
+    expect(blob?.type).toBe(FITS_BLOB_TYPE);
+    expect(blob?.size).toBe(4);
+  });
 });

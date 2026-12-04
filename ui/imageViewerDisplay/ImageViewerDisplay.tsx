@@ -143,6 +143,7 @@ export const ImageViewerDisplay: React.FC = () => {
       selectedTarget={selectedTarget}
       stackPath={stackPath}
       singleFrameShown={Boolean(openedFrame)}
+      colorPicturePath={showColor ? colorPreview.colorPreviewPath : null}
       pictureChoice={colorAvailable ? pictureChoice : undefined}
       onPictureChoiceChange={setPictureChoice}
     />

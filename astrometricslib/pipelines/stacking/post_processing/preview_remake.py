@@ -40,6 +40,7 @@ from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.processing_results import PreviewRemakeResult, PreviewSettingsRecord
 from astrometricslib.pipelines.shared.stack_preview_path import (
     background_sky_map_path_for,
+    color_preview_fits_path_for,
     color_preview_path_for,
     color_preview_record_path_for,
     preview_path_for,
@@ -93,6 +94,7 @@ def _keep_old_pictures(stacked_path: str) -> list[str]:
         preview_settings_path_for(stacked_path),
         background_sky_map_path_for(stacked_path),
         color_preview_path_for(stacked_path),
+        color_preview_fits_path_for(stacked_path),
         color_preview_record_path_for(stacked_path),
     ):
         if os.path.isfile(picture):

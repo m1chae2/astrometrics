@@ -17,8 +17,8 @@ Center column: `TargetViewerManager` — displays the processed image. The
   processed image as a stretched FITS file (`<stack>_processed.fits`), which the
   viewer shows as it is, without stretching it again. The file's values run
   from 0 (black) to 1 (white), and the viewer draws them on that fixed scale,
-  so the sky stays as dark as the pipeline made it. A JPEG or PNG processed
-  image is shown the same way. The viewer parts live in `ui/common/fitsViewer/`
+  so the sky stays as dark as the pipeline made it. The viewer shows only FITS
+  files. A target with no such file shows "No FITS picture for this target yet". The viewer parts live in `ui/common/fitsViewer/`
   because the Image Processing view uses them too. `FitsViewerManager` picks
   `FitsRenderer` for FITS data and `imageViewer/ImageViewer` for a plain picture.
   `FitsRenderer` puts the viewer together from hooks in `fitsViewer/hooks/`:
@@ -185,10 +185,10 @@ Black and white or color
 
 A black-and-white stack can also have a color picture, made from the colors of
 another stack of the same target. The target record names it in
-`stacking.colorPreviewImage`: the three-plane FITS (`<stack>_color_preview.fits`) when
-there is one, else the JPEG. The FITS zooms and measures stars like the black-and-white
+`stacking.colorPreviewImage`, and the viewer reads the three-plane FITS
+(`<stack>_color_preview.fits`) beside it. The FITS zooms and measures stars like the black-and-white
 picture, and the star profile reads it in Color view. `hooks/useColorPreview.ts` reads that
-name with `target:get`. Only when the name is set does the viewer header show a
+name with `target:get`. Only when the name is set and the FITS file exists does the viewer header show a
 "Black and white" / "Color" switch (`Tabs`). The app never asks for the file
 without the name, so a target without a color picture makes no failed request.
 The picture is read from the backend's `/static` folders, like the stack preview,

@@ -84,6 +84,41 @@ def test_send_to_phone_refuses_a_picture_it_cannot_send(
         _service_with(processed, stacked).send_to_phone("M 57")
 
 
+def test_send_to_phone_sends_the_color_jpeg_for_the_color_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The color view sends the color JPEG beside the recorded FITS."""
+    color_jpeg = tmp_path / "M_57_Stacked_color_preview.jpg"
+    color_jpeg.write_bytes(b"jpeg")
+    sent = MagicMock(return_value={"method": "gsconnect", "device": "Pixel 9"})
+    monkeypatch.setattr(target_service, "send_file_to_phone", sent)
+    service = _service_with(None, str(tmp_path / "M_57_Stacked.fits"))
+    service.astrometrics.targets.get.return_value.stacking.color_preview_image = str(
+        tmp_path / "M_57_Stacked_color_preview.fits"
+    )
+
+    result = service.send_to_phone("M 57", picture="color")
+
+    sent.assert_called_once_with(str(color_jpeg))
+    assert result["path"] == str(color_jpeg)
+
+
+def test_send_to_phone_color_refuses_a_missing_color_jpeg(tmp_path: Path) -> None:
+    """A recorded color picture with no JPEG on disk raises an error."""
+    service = _service_with(None, str(tmp_path / "M_57_Stacked.fits"))
+    service.astrometrics.targets.get.return_value.stacking.color_preview_image = str(
+        tmp_path / "M_57_Stacked_color_preview.fits"
+    )
+    with pytest.raises(NotFoundError, match="color JPEG"):
+        service.send_to_phone("M 57", picture="color")
+
+
+def test_send_to_phone_color_refuses_a_target_with_no_color_picture() -> None:
+    """A target with no color picture raises an error for color."""
+    with pytest.raises(NotFoundError, match="no color picture"):
+        _service_with(None, "/nowhere/M_57_Stacked.fits").send_to_phone("M 57", picture="color")
+
+
 def test_send_to_phone_refuses_an_unknown_target() -> None:
     """A target that is not in the library raises `NotFoundError`."""
     service = TargetService.__new__(TargetService)

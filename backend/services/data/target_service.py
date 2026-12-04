@@ -279,18 +279,21 @@ class TargetService:
             frame = added[0]
         return {"status": "success", "frame": frame}
 
-    def send_to_phone(self, target_id: str) -> dict[str, str]:
-        """Send a target's JPEG picture to the user's phone.
+    def send_to_phone(self, target_id: str, picture: str = "mono") -> dict[str, str]:
+        """Send a JPEG picture of a target to the user's phone.
 
-        The picture is the stack's JPEG preview, the same picture the Image
-        Viewer shows as a stretched FITS file. See
-        `send_file_to_phone` for how it reaches the phone and what it raises
-        when no phone link works.
+        ``"mono"`` sends the stack's JPEG preview, the same picture the Image
+        Viewer shows as a stretched FITS file. ``"color"`` sends the color
+        JPEG (``<stack>_color_preview.jpg``) that goes with the Color view.
+        See `send_file_to_phone` for how it reaches the phone and what it
+        raises when no phone link works.
 
         Parameters
         ----------
         target_id : `str`
             The target whose picture to send, such as ``"M 57"``.
+        picture : `str`, optional
+            ``"mono"`` (default) or ``"color"``.
 
         Returns
         -------
@@ -300,16 +303,31 @@ class TargetService:
 
         Raises
         ------
+        InvalidArgumentError
+            If ``picture`` is neither ``"mono"`` nor ``"color"``.
         NotFoundError
-            If the target does not exist, has no stack, or its JPEG picture
-            is missing from the disk.
+            If the target does not exist, has no stack or color picture, or
+            its JPEG picture is missing from the disk.
         """
+        if picture not in ("mono", "color"):
+            raise InvalidArgumentError('picture must be "mono" or "color".', details={"picture": picture})
         target = self.astrometrics.targets.get(target_id)
         if not target:
             raise NotFoundError(f"No target named {target_id!r}.")
-        picture = target.stacking.processed_image
-        if picture and picture.lower().endswith(PICTURE_SUFFIXES):
-            path = picture
+        if picture == "color":
+            recorded = target.stacking.color_preview_image
+            if not recorded:
+                raise NotFoundError(f"{target_id} has no color picture to send.")
+            # The record names the color FITS or JPEG; the JPEG sits beside it.
+            path = os.path.splitext(recorded)[0] + ".jpg"
+            if not os.path.isfile(path):
+                raise NotFoundError(
+                    f"The color JPEG picture for {target_id} is missing.", details={"path": path}
+                )
+            return {"path": path, **send_file_to_phone(path)}
+        recorded = target.stacking.processed_image
+        if recorded and recorded.lower().endswith(PICTURE_SUFFIXES):
+            path = recorded
         elif target.stacking.stacked_image:
             # The viewer shows the stretched FITS. The stack's JPEG sits
             # beside the stack under a name the library decides.

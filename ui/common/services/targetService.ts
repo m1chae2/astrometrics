@@ -254,17 +254,20 @@ export async function addTargetData(
 }
 
 /**
- * Sends the target's JPEG picture to the user's phone. The backend uses
+ * Sends the JPEG of the picture the user is looking at to the user's phone: the color JPEG in the
+ * Image Viewer's Color view, else the stack's preview JPEG. The backend uses
  * GSConnect to send it straight to a connected phone. The backend reports a
  * missing picture or no connected phone as an error toast.
  *
  * @param targetId Unique identifier of the target.
+ * @param picture Which picture to send: `'mono'` (default) or `'color'`.
  * @return How it was sent, with the phone's name.
  */
 export async function sendTargetToPhone(
-    targetId: string
+    targetId: string,
+    picture: 'mono' | 'color' = 'mono'
 ): Promise<{ method: string; device?: string }> {
-    const result = await callBackend("target:send_to_phone", { target_id: targetId });
+    const result = await callBackend("target:send_to_phone", { target_id: targetId, picture });
     if (result.method === 'gsconnect') {
         emitToast(`Sent the picture of ${targetId} to ${result.device}`, 'success', 'backend');
     }

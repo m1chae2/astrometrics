@@ -9,8 +9,8 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const COLOR_PATH = '/stacks/M 27/M_27_L_Stacked_color_preview.jpg';
-const fetchColorPreviewPictureMock = vi.fn(async () => new Blob(['c'], { type: 'image/jpeg' }));
+const COLOR_PATH = '/stacks/M 27/M_27_L_Stacked_color_preview.fits';
+const fetchColorPreviewPictureMock = vi.fn(async () => new Blob(['c'], { type: 'application/fits' }));
 vi.mock('../../common/services/imaging/imageService', () => ({
   fetchColorPreviewPath: vi.fn(async () => COLOR_PATH),
   fetchColorPreviewPicture: (...args: unknown[]) => (fetchColorPreviewPictureMock as (...a: unknown[]) => Promise<Blob>)(...args),

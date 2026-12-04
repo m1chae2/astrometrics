@@ -7,26 +7,44 @@ import { callBackend } from '../backendApi';
 
 /** The parts of a target record that name its picture files. */
 interface TargetPictureFiles {
-    stacking?: { processedImage?: string | null; stackedImage?: string | null } | null;
+    stacking?: {
+        processedImage?: string | null;
+        stackedImage?: string | null;
+        colorPreviewImage?: string | null;
+    } | null;
     spectralStacking?: { stackedImage?: string | null } | null;
-    frames?: ReadonlyArray<{ path: string }> | null;
+}
+
+/** Swaps a path's extension (`.fits`, `.fit`, `.jpg`, `.jpeg`) for the given ending. */
+function withEnding(path: string, ending: string): string {
+    return path.replace(/\.(fits?|jpe?g)$/i, '') + ending;
 }
 
 /**
- * Picks the file a target's Image Viewer shows: the processed picture, else the stack, else a spectral
- * stack, else any frame whose path says "stacked" or "processed".
+ * Names the FITS file a target's Image Viewer shows: the stack's stretched picture
+ * (`<stack>_processed.fits`). The record's processed image may name a JPEG, so the name is worked out
+ * from the stack when it does not name that FITS file. The file may not exist.
  *
  * @param target The target record.
- * @returns The file's path, or null when the target has no picture.
+ * @returns The file's path, or null when the target has no stack.
  */
 export function pickProcessedImagePath(target: TargetPictureFiles): string | null {
-    const named = target.stacking?.processedImage || target.stacking?.stackedImage || target.spectralStacking?.stackedImage;
-    if (named) return named;
-    const stackedFrame = target.frames?.find((frame) => {
-        const lowerPath = frame.path.toLowerCase();
-        return lowerPath.includes('stacked') || lowerPath.includes('processed');
-    });
-    return stackedFrame?.path ?? null;
+    const recorded = target.stacking?.processedImage;
+    if (recorded && /_processed\.fits?$/i.test(recorded)) return recorded;
+    const stack = target.stacking?.stackedImage || target.spectralStacking?.stackedImage;
+    return stack ? withEnding(stack, '_processed.fits') : null;
+}
+
+/**
+ * Names the FITS file of a target's color picture (`<stack>_color_preview.fits`). The record may name
+ * the color JPEG, so the FITS name is worked out from it. The file may not exist.
+ *
+ * @param target The target record.
+ * @returns The file's path, or null when the target has no color picture.
+ */
+export function pickColorPicturePath(target: TargetPictureFiles): string | null {
+    const recorded = target.stacking?.colorPreviewImage;
+    return recorded ? withEnding(recorded, '.fits') : null;
 }
 
 /**

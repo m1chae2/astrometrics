@@ -158,6 +158,7 @@ export const ImageViewerDisplay: React.FC = () => {
       onCommonNameChange={setCommonName}
       onSaveTarget={saveTarget}
       onDeleteTarget={handleDeleteTarget}
+      pictureShown={showColor ? 'color' : 'mono'}
       collapsed={detailsCollapsed}
       onCollapsedChange={setDetailsCollapsed}
     />

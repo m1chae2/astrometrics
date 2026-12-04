@@ -3,11 +3,11 @@
  * @description Finds and loads a target's color picture for the Image Viewer.
  *
  * Some black-and-white stacks get a color picture made from the colors of
- * another stack of the same target. The target record names that picture
- * (`stacking.colorPreviewImage`). This hook reads the name, and loads the
- * picture only when the user asks to see it in color. It never asks for a
- * file the record does not name, so a target without one makes no request
- * that could fail.
+ * another stack of the same target, saved as a FITS file. The target record
+ * names that picture (`stacking.colorPreviewImage`). This hook reads the name,
+ * and loads the FITS file only when the user asks to see it in color. A file
+ * that is not on disk is reported as no color picture, so the Color choice is
+ * not offered. The hook never shows a JPEG.
  */
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -22,7 +22,7 @@ import {
 
 /** Result of the useColorPreview hook. */
 export interface UseColorPreviewResult {
-    /** Path of the target's color picture, or null when it has none. */
+    /** Path of the target's color FITS file, or null when it has none or the file is missing. */
     colorPreviewPath: string | null;
     /** Object URL of the color picture, once loaded and while color is chosen. */
     imageUrl: string | null;
@@ -42,7 +42,10 @@ export interface UseColorPreviewResult {
  * @returns The picture's path and, while color is chosen, the loaded picture.
  */
 export function useColorPreview(targetId: string, showColor: boolean): UseColorPreviewResult {
-    const [colorPreviewPath, setColorPreviewPath] = useState<string | null>(null);
+    const [recordedPath, setRecordedPath] = useState<string | null>(null);
+    // The recorded path whose file turned out to be missing.
+    const [missingPath, setMissingPath] = useState<string | null>(null);
+    const colorPreviewPath = recordedPath !== null && recordedPath !== missingPath ? recordedPath : null;
     // Goes up when a picture was read and kept, so the picture is drawn.
     const [loadedCount, setLoadedCount] = useState(0);
     const [loading, setLoading] = useState(false);
@@ -52,12 +55,13 @@ export function useColorPreview(targetId: string, showColor: boolean): UseColorP
 
     // Read the name of the color picture from the target record.
     useEffect(() => {
-        setColorPreviewPath(null);
+        setRecordedPath(null);
+        setMissingPath(null);
         if (!targetId) return;
         const controller = new AbortController();
         fetchColorPreviewPath(targetId, controller.signal)
             .then((path) => {
-                if (!controller.signal.aborted) setColorPreviewPath(path);
+                if (!controller.signal.aborted) setRecordedPath(path);
             })
             .catch(() => {
                 // No record means no color picture; the switch stays hidden.
@@ -80,7 +84,8 @@ export function useColorPreview(targetId: string, showColor: boolean): UseColorP
             .then((blob) => {
                 if (controller.signal.aborted) return;
                 if (!blob) {
-                    setError('Could not show the color picture.');
+                    // No color FITS file: that is a status, so the Color choice goes away.
+                    setMissingPath(wanted);
                     return;
                 }
                 cacheColorPicture(wanted, blob);

@@ -37,7 +37,7 @@ const render = (element: React.ReactElement) => renderBare(
   <QueryClientProvider client={new QueryClient()}>{element}</QueryClientProvider>
 );
 
-const COLOR_PATH = '/stacks/M 81/M_81_L_Stacked_color_preview.jpg';
+const COLOR_PATH = '/stacks/M 81/M_81_L_Stacked_color_preview.fits';
 
 /** Shows what the hook returns. */
 const Probe: React.FC<{ showColor: boolean }> = ({ showColor }) => {
@@ -54,7 +54,7 @@ describe('color picture switch', () => {
   beforeEach(() => {
     fetchColorPreviewPathMock.mockReset();
     fetchColorPreviewPictureMock.mockReset();
-    fetchColorPreviewPictureMock.mockResolvedValue(new Blob(['c'], { type: 'image/jpeg' }));
+    fetchColorPreviewPictureMock.mockResolvedValue(new Blob(['c'], { type: 'application/fits' }));
     URL.createObjectURL = vi.fn(() => 'blob:color-1');
     URL.revokeObjectURL = vi.fn();
   });
@@ -99,15 +99,25 @@ describe('color picture switch', () => {
     expect(fetchColorPreviewPictureMock).toHaveBeenCalledWith(COLOR_PATH, expect.anything());
   });
 
+  /** A color FITS file that is not on disk takes the Color choice away: no error, no picture. */
+  it('offers no color picture when the color FITS file is missing', async () => {
+    fetchColorPreviewPathMock.mockResolvedValue(COLOR_PATH);
+    fetchColorPreviewPictureMock.mockResolvedValue(null);
+    render(<Probe showColor />);
+    await waitFor(() => expect(fetchColorPreviewPictureMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('path').textContent).toBe('none'));
+    expect(screen.getByTestId('url').textContent).toBe('none');
+  });
+
   /** The star profile measures the color FITS file in Color view, and the stack's picture otherwise. */
   it('measures the color FITS file while the color picture is shown', async () => {
     resolveProcessedImagePathMock.mockResolvedValue('/stacks/M 81/M_81_L_Stacked_processed.fits');
     const colorFits = '/stacks/M 81/M_81_L_Stacked_color_preview.fits';
     const { rerender } = render(<TargetViewerManager selectedTarget="M 81" colorPicturePath={colorFits} />);
     expect(await measurePathFinder?.()).toBe(colorFits);
-    // A color JPEG has no pixel values, so the stack's own picture is measured.
+    // With no color picture on screen, the stack's own picture is measured.
     rerender(<QueryClientProvider client={new QueryClient()}>
-      <TargetViewerManager selectedTarget="M 81" colorPicturePath={COLOR_PATH} />
+      <TargetViewerManager selectedTarget="M 81" colorPicturePath={null} />
     </QueryClientProvider>);
     expect(await measurePathFinder?.()).toBe('/stacks/M 81/M_81_L_Stacked_processed.fits');
   });

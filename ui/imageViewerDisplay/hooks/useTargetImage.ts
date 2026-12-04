@@ -102,10 +102,12 @@ export function useTargetImage(
         })
             .then((blob) => {
                 if (!blob) {
-                    // No processed image for this target — clear any stale state.
+                    // No FITS picture for this target (a status, not an error): the viewer says so.
+                    // The small preview goes too, because it is only a placeholder for the FITS.
                     if (!controller.signal.aborted) {
                         setImageUrl(null);
                         setImageBlob(null);
+                        setPreviewBlob(null);
                     }
                     onLoadedRef.current?.(targetId);
                     return;

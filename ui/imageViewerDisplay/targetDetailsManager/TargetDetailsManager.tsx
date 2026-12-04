@@ -27,6 +27,8 @@ export interface TargetDetailsManagerProps {
   onSaveTarget?: () => void;
   /** Callback to trigger deleting the target from the library. */
   onDeleteTarget?: () => void;
+  /** Which picture the Image Viewer shows; Send to Phone sends that picture's JPEG. Black and white when omitted. */
+  pictureShown?: 'mono' | 'color';
   /** True when the whole right column is folded to a thin strip. */
   collapsed?: boolean;
   /** Called with the new fold state when the Information title or the strip is clicked. */
@@ -48,6 +50,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
   onCommonNameChange,
   onSaveTarget,
   onDeleteTarget,
+  pictureShown = 'mono',
   collapsed = false,
   onCollapsedChange,
 }) => {
@@ -216,11 +219,11 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     };
   }, [selectedTarget, updateTargetState]);
 
-  /** Sends this target's JPEG picture to the connected phone. */
+  /** Sends the JPEG of the picture on screen (color or black and white) to the connected phone. */
   const handleSendToPhone = async (): Promise<void> => {
     if (!selectedTarget) return;
     try {
-      await sendTargetToPhone(selectedTarget);
+      await sendTargetToPhone(selectedTarget, pictureShown);
     } catch (err) {
       // The backend call has already shown the error toast.
       reportError(err, 'TargetDetailsManager');

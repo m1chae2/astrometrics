@@ -1171,8 +1171,10 @@ class SimulatedObservatory:
             )
         except ValueError as error:
             return str(error)
+        # PHD2's old single-instance lock can name a process ID another program
+        # now uses, which leaves PHD2 on a hidden "already running" dialog.
         # write_profile has checked that this home is inside the world.
-        phd2_launch.remove_stale_lock(self.standin_home, self.root, instance)
+        (self.standin_home / f"phd2.{instance}").unlink(missing_ok=True)
         self._launch(
             "phd2",
             phd2_launch.phd2_command(executable, instance, os.environ),

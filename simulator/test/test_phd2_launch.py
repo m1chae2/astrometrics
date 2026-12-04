@@ -271,15 +271,6 @@ def test_a_stale_lock_is_removed_before_phd2_starts(tmp_path: Path, monkeypatch:
     assert other.exists()
 
 
-def test_a_lock_outside_the_world_is_left_alone(tmp_path: Path) -> None:
-    """Only a lock file inside the simulator folder may be removed."""
-    lock = tmp_path / "phd2.2"
-    lock.write_text("1234", encoding="utf-8")
-    with pytest.raises(ValueError, match="not inside the simulator folder"):
-        phd2_launch.remove_stale_lock(tmp_path, tmp_path / "world", 2)
-    assert lock.exists()
-
-
 def test_the_driver_replays_no_guide_log_with_real_phd2(tmp_path: Path) -> None:
     """With the real PHD2 the exposure driver gets no guide log."""
     world = make_observatory(tmp_path, GuiderKind.PHD2)

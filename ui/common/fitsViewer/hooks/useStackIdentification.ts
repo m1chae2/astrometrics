@@ -1,10 +1,11 @@
 /**
  * @file useStackIdentification.ts
- * @description The star names of the stack on screen, for the Astrometry button. It reads the saved
- * names; when there are none, `start` asks the backend to make them as a job of the analysis type (so
- * the Analyze Target button shows it as running, and its Cancel button stops it). While the job runs,
- * the state is read again every two seconds for its progress. `useJobEndWatcher` follows the job,
- * and the names are read once more when it ends.
+ * @description The star names of the stack on screen, for the Astrometry button of Image Processing and
+ * the Image Viewer. It reads the saved names (only the stars the detector found and a catalog named);
+ * when there are none, `start` asks the backend to run astrometry on the stack as a job of the analysis
+ * type (so the Analyze Target button shows it as running, and its Cancel button stops it). While the
+ * job runs, the state is read again every two seconds for its progress. `useJobEndWatcher` follows the
+ * job, and the names are read once more when it ends.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,9 +13,10 @@ import {
   fetchStackIdentification,
   startStackIdentification,
   type AstrometryOverlayStar,
+  type StackIdentificationResult,
   type StackIdentificationState,
-} from '../../common/services/astronomyService';
-import { reportError } from '../../common/utils/reportError';
+} from '../../services/astronomyService';
+import { reportError } from '../../utils/reportError';
 import { useJobEndWatcher } from './useJobEndWatcher';
 
 /** How often the state is read while a job is naming the stars, in milliseconds. */
@@ -22,18 +24,68 @@ const RUNNING_POLL_MS = 2000;
 
 /** What the Astrometry button shows for a stack. */
 export interface StackIdentificationView {
-  /** The stars to draw: matched, unmatched and missed catalog stars. */
+  /** The stars to draw: every named star, each marked when it has photometry. */
   stars: AstrometryOverlayStar[];
   /** True while the names are being made. */
   running: boolean;
-  /** One line for the viewer header: progress, the counts and notes, or why it failed. */
+  /** One line for the viewer header: progress, the counts and notes, or why there are no names. */
   statusText: string | null;
+  /** The count line, "N named stars, M with photometry", or null until the names are read. */
+  countText: string | null;
+  /** True when the stack has no plate solution, so nothing can be named. This is a status, not an error. */
+  noPlateSolution: boolean;
   /** True when saved names exist for the stack as it is. */
   hasResult: boolean;
   /** True once the first read has answered. */
   isLoaded: boolean;
   /** Starts the job that makes the names. */
   start: () => Promise<void>;
+}
+
+/** The words shown when the stack has no plate solution. */
+export const NO_PLATE_SOLUTION_TEXT = 'No plate solution for this picture, so its stars cannot be named';
+
+/**
+ * Says whether the backend's answer means the stack has no plate solution.
+ *
+ * The backend says so with `identification.noPlateSolution`. The text of a job's error is kept only
+ * as a fallback for an old job that failed with that reason.
+ *
+ * @param state The backend's answer.
+ * @returns True when the stack has no plate solution and no star is named.
+ */
+export function hasNoPlateSolution(state: StackIdentificationState | undefined): boolean {
+  if (!state || state.running) return false;
+  if (state.identification) {
+    return state.identification.noPlateSolution === true && state.identification.stars.length === 0;
+  }
+  if (!state.error) return false;
+  return /plate solution|plate-solv|not solved|no solution/i.test(state.error);
+}
+
+/**
+ * Writes the count line: "312 named stars, 48 with photometry".
+ *
+ * @param namedCount How many stars are named.
+ * @param photometryCount How many of them have photometry.
+ * @returns The line, with thousands separators.
+ */
+export function describeStarCounts(namedCount: number, photometryCount: number): string {
+  const named = `${namedCount.toLocaleString('en-US')} named ${namedCount === 1 ? 'star' : 'stars'}`;
+  return `${named}, ${photometryCount.toLocaleString('en-US')} with photometry`;
+}
+
+/**
+ * Writes the count line of a saved result, using the counts the backend sent or counting the stars.
+ *
+ * @param result The saved names.
+ * @returns The count line.
+ */
+function countLine(result: StackIdentificationResult): string {
+  return describeStarCounts(
+    result.namedCount ?? result.stars.length,
+    result.photometryCount ?? result.stars.filter((star) => star.hasPhotometry).length,
+  );
 }
 
 /**
@@ -48,12 +100,10 @@ export function describeStackIdentification(state: StackIdentificationState | un
     const share = state.progress != null ? ` ${Math.round(state.progress * 100)}%` : '';
     return `Naming the stack's stars${share}${state.message ? ` - ${state.message}` : ''}`;
   }
-  if (state.identification) {
+  if (hasNoPlateSolution(state)) return NO_PLATE_SOLUTION_TEXT;
+  if (state.identification && state.identification.stars.length > 0) {
     const result = state.identification;
-    const counts = `${result.matchedCount.toLocaleString('en-US')} named, `
-      + `${result.unmatchedCount.toLocaleString('en-US')} with no catalog star, `
-      + `${result.catalogOnlyCount.toLocaleString('en-US')} catalog stars not detected`;
-    return [counts, ...result.notes].join('. ');
+    return [countLine(result), ...(result.notes ?? [])].join('. ');
   }
   if (state.error) return `Naming the stars failed: ${state.error}`;
   return null;
@@ -115,7 +165,10 @@ export function useStackIdentification(
     stars: enabled && state?.identification ? state.identification.stars : [],
     running: Boolean(state?.running) || jobId !== null,
     statusText: enabled ? describeStackIdentification(state) : null,
-    hasResult: Boolean(state?.identification),
+    countText: enabled && state?.identification && state.identification.stars.length > 0
+      ? countLine(state.identification) : null,
+    noPlateSolution: enabled && hasNoPlateSolution(state),
+    hasResult: Boolean(state?.identification && state.identification.stars.length > 0),
     isLoaded: query.isSuccess,
     start,
   };

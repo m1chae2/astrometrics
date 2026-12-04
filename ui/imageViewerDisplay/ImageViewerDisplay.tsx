@@ -14,6 +14,7 @@ import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTargetImage } from './hooks/useTargetImage';
 import { useNeighborPrefetch } from './hooks/useNeighborPrefetch';
 import { useColorPreview } from './hooks/useColorPreview';
+import { useTargetStackPath } from './hooks/useTargetStackPath';
 import type { PictureChoice } from './targetViewerManager/TargetViewerManager';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
@@ -80,6 +81,9 @@ export const ImageViewerDisplay: React.FC = () => {
   const colorPreview = useColorPreview(activeTarget, pictureChoice === 'color');
   const colorAvailable = Boolean(colorPreview.colorPreviewPath) && !openedFrame;
   const showColor = colorAvailable && pictureChoice === 'color';
+  // The imaging stack behind the picture: the Astrometry switch labels its named stars. Both the
+  // black-and-white and the color picture are drawn on the stack's processed picture grid.
+  const stackPath = useTargetStackPath(selectedTarget, reloadKey);
 
   const handleDeleteTarget = () => {
     if (activeTarget) setShowDeleteConfirm(true);
@@ -134,6 +138,8 @@ export const ImageViewerDisplay: React.FC = () => {
       loading={openedFrame ? openedFrame.loading : showColor ? colorPreview.loading : loading}
       error={openedFrame ? openedFrame.error : showColor ? colorPreview.error : error}
       selectedTarget={selectedTarget}
+      stackPath={stackPath}
+      singleFrameShown={Boolean(openedFrame)}
       pictureChoice={colorAvailable ? pictureChoice : undefined}
       onPictureChoiceChange={setPictureChoice}
     />

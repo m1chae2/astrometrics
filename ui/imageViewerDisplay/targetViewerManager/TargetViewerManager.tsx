@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FitsViewerManager } from '../../common/fitsViewer/FitsViewerManager';
 import type { FitsRendererHandle } from '../../common/fitsViewer/FitsViewerManager';
 import { SectionPanel } from '../../common/components/SectionPanel';
@@ -6,7 +6,10 @@ import { SwitchDisplayButton } from '../../common/components/SwitchDisplayButton
 import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
 import { Tabs } from '../../common/components/Tabs';
-import { DetectionsToggle } from '../../common/fitsViewer/DetectionsToggle';
+import { AstrometryToggle } from '../../common/fitsViewer/AstrometryToggle';
+import { useStackAstrometryOverlay } from '../../common/fitsViewer/hooks/useStackAstrometryOverlay';
+import { openStarInAstronomyManager } from '../../common/fitsViewer/utils/openStarInAstronomyManager';
+import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
 import { resolveProcessedImagePath } from '../../common/services/imaging/measurementPath';
 
 /** Said in the star profile panel: the picture is already stretched, so its brightness is not in camera counts. */
@@ -53,6 +56,14 @@ interface Props {
   pictureChoice?: PictureChoice;
   /** Called with the picture the user chose. */
   onPictureChoiceChange?: (choice: PictureChoice) => void;
+  /**
+   * File path of the target's imaging stack (`target.stacking.stackedImage`). The Astrometry switch
+   * labels this stack's named stars. Leave it out, or pass null, for a target with no imaging stack:
+   * the switch is then disabled.
+   */
+  stackPath?: string | null;
+  /** True while one opened frame is shown in place of the stack's picture; the labels are hidden then. */
+  singleFrameShown?: boolean;
 }
 
 /**
@@ -72,10 +83,35 @@ export const TargetViewerManager: React.FC<Props> = ({
   selectedTarget,
   pictureChoice,
   onPictureChoiceChange,
+  stackPath = null,
+  singleFrameShown = false,
 }) => {
   const rendererRef = useRef<FitsRendererHandle | null>(null);
-  // True while the picture shows a marker at every star the astrometry run's star finder detects.
-  const [detectionsEnabled, setDetectionsEnabled] = useState(false);
+  // True while the picture is labeled with the named stars of the target's stack.
+  const [astrometryEnabled, setAstrometryEnabled] = useState(false);
+  // The star picked on the picture, so its label stays highlighted.
+  const [selectedStarId, setSelectedStarId] = useState<string | null>(null);
+  // The switch starts off for each target.
+  useEffect(() => {
+    setAstrometryEnabled(false);
+    setSelectedStarId(null);
+  }, [selectedTarget]);
+  const astrometry = useStackAstrometryOverlay(selectedTarget ?? null, stackPath, astrometryEnabled);
+  // A single opened frame is not on the stack's pixel grid, so no labels are drawn on it.
+  const labelsShown = astrometryEnabled && !singleFrameShown && stackPath !== null;
+
+  /** Turns the labels on or off; the first time on for a stack with no names starts naming them. */
+  const { requestNames } = astrometry;
+  const handleAstrometryChange = useCallback((enabled: boolean) => {
+    if (enabled) requestNames();
+    setAstrometryEnabled(enabled);
+  }, [requestNames]);
+
+  /** Opens a clicked star in the Astronomy Manager. */
+  const handleStarClick = useCallback((star: AstrometryOverlayStar) => {
+    setSelectedStarId(star.id || star.name);
+    openStarInAstronomyManager(star, selectedTarget ?? null);
+  }, [selectedTarget]);
   // True while the picture is at its smallest zoom (the fit), so the zoom-out button is off.
   const [viewAtMinimumZoom, setViewAtMinimumZoom] = useState(false);
 
@@ -102,7 +138,14 @@ export const TargetViewerManager: React.FC<Props> = ({
                 onChange={(choice) => onPictureChoiceChange(choice as PictureChoice)}
               />
             )}
-            <DetectionsToggle enabled={detectionsEnabled} onChange={setDetectionsEnabled} />
+            <AstrometryToggle
+              enabled={astrometryEnabled}
+              onChange={handleAstrometryChange}
+              disabled={stackPath === null}
+              loading={labelsShown && astrometry.isLoading}
+              detail={astrometry.reason}
+              noPlateSolution={labelsShown && astrometry.noPlateSolution}
+            />
             <Button size="small" onClick={() => rendererRef.current?.zoomIn()} title="Zoom In">+</Button>
             <Button size="small" disabled={viewAtMinimumZoom} onClick={() => rendererRef.current?.zoomOut()} title="Zoom Out">-</Button>
             <Button size="small" onClick={() => rendererRef.current?.zoomToFit()} title="Zoom to Fit">Fit</Button>
@@ -124,7 +167,10 @@ export const TargetViewerManager: React.FC<Props> = ({
           disableStretch
           stretch={false}
           displayRange={STRETCHED_PICTURE_RANGE}
-          showDetections={detectionsEnabled}
+          overlayStars={labelsShown ? astrometry.stars : undefined}
+          showOverlay={labelsShown}
+          onStarClick={handleStarClick}
+          selectedStarId={selectedStarId}
           resolveMeasurePath={resolveMeasurePath}
           noPixelDataMessage={NO_PIXEL_DATA_MESSAGE}
           starProfilePictureNote={STRETCHED_PICTURE_NOTE}

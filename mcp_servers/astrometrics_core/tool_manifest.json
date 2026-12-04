@@ -142,20 +142,6 @@
       "interim_block": "",
       "note": "Since #206 the asteroid search of processing_process_target, which was withheld: The AI is read-only, so a tool that writes is not offered."
     },
-    "processing_astrometry_get_identification": {
-      "tool_class": "observe",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": "Built 2026-11-20. Reads a stack's saved identification: the named stars and the plate solution it came from. Writes nothing."
-    },
-    "processing_astrometry_get_named_stars": {
-      "tool_class": "unclassified",
-      "category": "image-processing",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "A Command Console building block, uncapped. The AI reads a target's named stars through star_query."
-    },
     "processing_astrometry_solve": {
       "tool_class": "compute",
       "category": "image-processing",
@@ -602,7 +588,7 @@
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-04. Targets as short rows or one grouped record, the cameras used, or each target's frames per camera; replaces target_get and target_list."
+      "note": "Built 2026-10-04. Targets as short rows or one grouped record, the cameras used, or each target's frames per camera; replaces target_get and target_list. Since #227 it takes fields (dotted paths, e.g. [\"id\",\"stacking.processed_image\"]) so a reply holds only those paths, with list_limit and list_offset to page a stack's identified stars; this closes capability gap #6."
     },
     "target_resolve": {
       "tool_class": "observe",

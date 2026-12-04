@@ -6,7 +6,8 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const fetchColorPreviewPathMock = vi.fn();
 const fetchColorPreviewPictureMock = vi.fn();
@@ -21,6 +22,11 @@ vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayBut
 import { useColorPreview } from '../hooks/useColorPreview';
 import { clearTargetImageCache } from '../hooks/targetImageCache';
 import { TargetViewerManager } from '../targetViewerManager/TargetViewerManager';
+
+/** Draws a component with a query cache, which the viewer's Astrometry switch needs. */
+const render = (element: React.ReactElement) => renderBare(
+  <QueryClientProvider client={new QueryClient()}>{element}</QueryClientProvider>
+);
 
 const COLOR_PATH = '/stacks/M 81/M_81_L_Stacked_color_preview.jpg';
 

@@ -772,11 +772,11 @@ def ensure_stack_plate_solution(stacked_path: str, drivers: Any = None) -> tuple
         solved_now = True
         logger.info("Saved the stack's plate solution in its header (%s).", source)
 
-    _save_solution_in_viewer_copy(stacked_path, wcs, replace=False)
+    save_solution_in_viewer_copy(stacked_path, wcs, replace=False)
     return wcs, "", solved_now
 
 
-def _save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) -> None:
+def save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) -> None:
     """Give the stack's viewer copy the stack's plate solution.
 
     The copy has the stack's pixel grid, or a crop of it whose place on the

@@ -1,0 +1,398 @@
+"""Tests that the astrometry run names a stack's stars as a guarded last step.
+
+The step reuses the run's own plate solution, is skipped (with a reason, not an
+error) for a single frame and for a pointing read from the header, and turns a
+naming failure into a note so the run's own result stands. A run on a stack
+other than the target's main stack keeps the target's astrometry summary.
+"""
+
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from astrometricslib._internal.drivers import fits_access
+from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.run_abandonment import RunAbandonedError
+from astrometricslib.models.quality.quality_summary import (
+    AstrometryPipelineQualityMetrics,
+    AstrometryQualitySummary,
+)
+from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.pipelines import tasks
+from astrometricslib.pipelines.astrometry import pipeline as astrometry_pipeline
+from astrometricslib.pipelines.astrometry import runner
+from astrometricslib.pipelines.astrometry.processing import gaia_tile_queries, stack_identification
+from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result, run_pipeline
+
+SOLVED_MAP = object()
+
+
+def _context(*, wcs: object = SOLVED_MAP, fallback: bool = False) -> SimpleNamespace:
+    """Build the little of a pipeline context the naming step reads.
+
+    Parameters
+    ----------
+    wcs : `object`, optional
+        The context's sky map.
+    fallback : `bool`, optional
+        The context's `wcs_is_header_fallback`.
+
+    Returns
+    -------
+    context : `SimpleNamespace`
+        The context.
+    """
+    return SimpleNamespace(stellar_objects=[], sources_detected=0, wcs=wcs, wcs_is_header_fallback=fallback)
+
+
+def _request(**options: Any) -> PipelineRequest:
+    """Build a run request for a target with no stack.
+
+    Parameters
+    ----------
+    **options
+        The run's options.
+
+    Returns
+    -------
+    request : `PipelineRequest`
+        The request.
+    """
+    return PipelineRequest(
+        target=Target(id="Test Target"), catalog_access=None, path="stack.fits", options=options
+    )
+
+
+@pytest.fixture
+def stack_header(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Make every header read give a stack of five frames.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Replaces `fits_access.read_header`.
+
+    Returns
+    -------
+    header : `dict`
+        The header the tests may change (for example ``STACKCNT``).
+    """
+    header: dict[str, Any] = {"STACKCNT": 5}
+    monkeypatch.setattr(fits_access, "read_header", lambda *_args, **_keywords: header)
+    return header
+
+
+def test_the_run_names_the_stack_with_its_own_solution(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any]
+) -> None:
+    """The names are made from the run's sky map, the job id and the time."""
+    taken: dict[str, Any] = {}
+
+    def fake_identify(path: str, **keywords: Any) -> SimpleNamespace:
+        """Record the call and give a finished result.
+
+        Returns
+        -------
+        identification : `SimpleNamespace`
+            A result with the fields the step reads.
+        """
+        taken.update(keywords, path=path)
+        return SimpleNamespace(matched_count=7, simbad_used=True, gaia_tiles_missing=0, notes=["a note"])
+
+    monkeypatch.setattr(stack_identification, "identify_stack_stars", fake_identify)
+    measured_at = datetime(2026, 12, 4, tzinfo=UTC)
+
+    outcome = runner._name_stack_stars(
+        "stack.fits", _context(), _request(job_id="job-1", measured_at=measured_at)
+    )
+
+    assert outcome == {"status": "named", "matched_count": 7, "complete": True, "notes": ["a note"]}
+    assert taken["wcs"] is SOLVED_MAP
+    assert taken["wcs_solved_this_run"] is True
+    assert taken["job_id"] == "job-1"
+    assert taken["queried_at"] == measured_at
+
+
+def test_a_run_without_missing_pieces_is_not_complete(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any]
+) -> None:
+    """An offline SIMBAD makes the outcome incomplete."""
+    monkeypatch.setattr(
+        stack_identification,
+        "identify_stack_stars",
+        lambda *_args, **_keywords: SimpleNamespace(
+            matched_count=1, simbad_used=False, gaia_tiles_missing=0, notes=[]
+        ),
+    )
+
+    assert runner._name_stack_stars("stack.fits", _context(), _request())["complete"] is False
+
+
+@pytest.mark.parametrize(
+    ("context", "reason"),
+    [
+        (_context(wcs=None), "no plate solution"),
+        (_context(fallback=True), "no plate solution"),
+    ],
+)
+def test_no_plate_solution_skips_the_step_with_a_reason(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any], context: SimpleNamespace, reason: str
+) -> None:
+    """An unsolved image and a header pointing are never named."""
+    monkeypatch.setattr(stack_identification, "identify_stack_stars", pytest.fail)
+
+    assert runner._name_stack_stars("stack.fits", context, _request()) == {
+        "status": "skipped",
+        "reason": reason,
+    }
+
+
+def test_a_single_frame_is_skipped_not_failed(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any]
+) -> None:
+    """A frame with `STACKCNT` of 1 or less gets a skip entry and no error."""
+    stack_header["STACKCNT"] = 1
+    monkeypatch.setattr(stack_identification, "identify_stack_stars", pytest.fail)
+
+    outcome = runner._name_stack_stars("stack.fits", _context(), _request())
+
+    assert outcome["status"] == "skipped"
+
+
+@pytest.mark.parametrize("error", [ExternalServiceError("SIMBAD is down"), OSError("disk full")])
+def test_a_naming_failure_becomes_a_note(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any], error: Exception
+) -> None:
+    """The step never raises for a library or file error."""
+
+    def failing(*_args: Any, **_keywords: Any) -> None:
+        """Fail the way the naming can."""
+        raise error
+
+    monkeypatch.setattr(stack_identification, "identify_stack_stars", failing)
+
+    outcome = runner._name_stack_stars("stack.fits", _context(), _request())
+
+    assert outcome["status"] == "failed"
+    assert str(error) in outcome["reason"]
+
+
+def test_an_abandoned_run_is_not_turned_into_a_note(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any]
+) -> None:
+    """A cancelled run stops; it is not a naming failure."""
+
+    def abandoned(*_args: Any, **_keywords: Any) -> None:
+        """Stop as a cancelled run does.
+
+        Raises
+        ------
+        RunAbandonedError
+            Always.
+        """
+        raise RunAbandonedError("stopped")
+
+    monkeypatch.setattr(stack_identification, "identify_stack_stars", abandoned)
+
+    with pytest.raises(RunAbandonedError):
+        runner._name_stack_stars("stack.fits", _context(), _request())
+
+
+def test_naming_is_the_last_step_of_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The header write, detections and star records come before naming."""
+    calls: list[str] = []
+    context = _context()
+    context.stellar_objects = [SimpleNamespace(spectral_type="A0V")]
+
+    class FakePipeline:
+        """Stand-in pipeline that returns a fixed context, reading no image."""
+
+        def __init__(self, drivers: object = None) -> None:
+            """Accept the drivers the runner passes."""
+
+        def process(self, *args: Any, **kwargs: Any) -> SimpleNamespace:
+            """Return the canned context.
+
+            Returns
+            -------
+            context : `SimpleNamespace`
+                The pre-built context.
+            """
+            return context
+
+    def recorder(name: str, value: Any = None) -> Any:
+        """Make a stand-in that notes its call.
+
+        Parameters
+        ----------
+        name : `str`
+            What to note.
+        value : `Any`, optional
+            What the stand-in returns.
+
+        Returns
+        -------
+        stand_in : `Callable`
+            The function to patch in.
+        """
+
+        def stand_in(*_args: Any, **_keywords: Any) -> Any:
+            """Note the call.
+
+            Returns
+            -------
+            value : `Any`
+                The value given to `recorder`.
+            """
+            calls.append(name)
+            return value
+
+        return stand_in
+
+    monkeypatch.setattr(astrometry_pipeline, "AstrometryPipeline", FakePipeline)
+    monkeypatch.setattr(runner, "drop_unresolved_stars", lambda stars, **_: (stars, None))
+    monkeypatch.setattr(runner, "_fill_target_position", recorder("position"))
+    monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", recorder("header"))
+    monkeypatch.setattr(runner, "_save_stack_detections", recorder("detections"))
+    monkeypatch.setattr(runner, "record_pipeline_stars", lambda stars, **_: (stars, None))
+    monkeypatch.setattr(runner, "save_solved_stars", recorder("solved stars"))
+    monkeypatch.setattr(runner, "_name_stack_stars", recorder("naming", {"status": "named"}))
+    monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
+    monkeypatch.setattr(gaia_tile_queries, "reset_gaia_query_statistics", lambda: None)
+
+    result = runner.AstrometryPipelineAdapter().run(_request(), None)
+
+    assert calls[-1] == "naming"
+    assert calls.index("header") < calls.index("detections") < calls.index("solved stars")
+    assert result.payload["identification"] == {"status": "named"}
+
+
+def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
+    """Make a target with a main stack and a second stack on disk.
+
+    Parameters
+    ----------
+    tmp_path : `pathlib.Path`
+        The folder for the files.
+
+    Returns
+    -------
+    target : `Target`
+        The target, holding a current astrometry summary.
+    main_stack, other_stack : `str`
+        The two stack paths.
+    """
+    main_stack = tmp_path / "main_stacked.fits"
+    other_stack = tmp_path / "other_stacked.fits"
+    main_stack.write_bytes(b"main")
+    other_stack.write_bytes(b"other")
+    old_time = datetime(2000, 1, 1, tzinfo=UTC).timestamp()
+    os.utime(main_stack, (old_time, old_time))
+    target = Target(id="Test Target")
+    target.stacking.stacked_image = str(main_stack)
+    target.stacking.stacks_by_configuration = {
+        "Main@300mm": StackConfigurationResult(configurationKey="Main@300mm", stackedImage=str(main_stack)),
+        "Other@800mm": StackConfigurationResult(
+            configurationKey="Other@800mm", stackedImage=str(other_stack)
+        ),
+    }
+    target.quality.astrometry = _summary()
+    return target, str(main_stack), str(other_stack)
+
+
+def _summary() -> AstrometryQualitySummary:
+    """Build an astrometry summary for a solved image.
+
+    Returns
+    -------
+    summary : `AstrometryQualitySummary`
+        A summary made now.
+    """
+    return AstrometryQualitySummary(
+        target_id="Test Target",
+        astrometry_metrics=AstrometryPipelineQualityMetrics(
+            sources_detected=10, solve_attempted=True, plate_solve_succeeded=True, simbad_matched_count=3
+        ),
+    )
+
+
+class _StubAdapter(runner.AstrometryPipelineAdapter):
+    """The astrometry adapter with its science work replaced."""
+
+    def process_input(self, request: PipelineRequest) -> Result:
+        """Say there is work.
+
+        Returns
+        -------
+        result : `Result`
+            An empty result with work to do.
+        """
+        return Result()
+
+    def run(self, request: PipelineRequest, result: Result) -> Result:
+        """Do no work.
+
+        Returns
+        -------
+        result : `Result`
+            The result as it came.
+        """
+        return result
+
+    def validate_output(self, request: PipelineRequest, result: Result) -> AstrometryQualitySummary:
+        """Give a new summary, different from the target's saved one.
+
+        Returns
+        -------
+        summary : `AstrometryQualitySummary`
+            A new summary.
+        """
+        return _summary()
+
+    def to_result_dict(
+        self, request: PipelineRequest, result: Result, summary: AstrometryQualitySummary
+    ) -> dict[str, Any]:
+        """Give an empty result dictionary.
+
+        Returns
+        -------
+        result_dict : `dict`
+            Empty.
+        """
+        return {}
+
+
+def test_a_run_on_another_stack_leaves_the_target_summary_alone(tmp_path: Path) -> None:
+    """The target's astrometry summary, and so its staleness, do not change."""
+    target, _, other_stack = _stack_target(tmp_path)
+    saved_summary = target.quality.astrometry
+    reason_before = tasks.stage_staleness_reason(target, "astrometry")
+    assert reason_before is None
+
+    run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=other_stack))
+
+    assert target.quality.astrometry is saved_summary
+    assert tasks.stage_staleness_reason(target, "astrometry") == reason_before
+
+
+def test_a_run_on_the_main_stack_replaces_the_summary(tmp_path: Path) -> None:
+    """The main stack's run still records its summary."""
+    target, main_stack, _ = _stack_target(tmp_path)
+    saved_summary = target.quality.astrometry
+
+    run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=main_stack))
+
+    assert target.quality.astrometry is not saved_summary
+
+
+def test_a_target_with_no_stack_records_the_summary() -> None:
+    """With no main stack, the image analyzed is the one the run is about."""
+    target = Target(id="Test Target")
+
+    run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path="frame.fits"))
+
+    assert target.quality.astrometry is not None

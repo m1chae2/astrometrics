@@ -348,7 +348,7 @@ SUB_API_MEMBERS = {
     },
     "processing.stacking": {"get_stack", "get_summary", "predict", "predict_weights", "run"},
     "processing.enhancement": {"get_bright_objects", "run"},
-    "processing.astrometry": {"get_identification", "get_named_stars", "identify", "run", "solve"},
+    "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
     "processing.spectroscopy": {"record_variation", "run"},
     "processing.asteroids": {"run"},
@@ -427,6 +427,45 @@ def _public_members(instance: object) -> set[str]:
         Every name without a leading underscore.
     """
     return {name for name in dir(instance) if not name.startswith("_")}
+
+
+# The public fields of `Target`: what is stored, dumped and sent to the user
+# interface. `number_of_stars` and `results` are not among them (issue 227):
+# the star counts come from `target.results.astrometry.stacks` and
+# `stars.query(target=...)`, and `results` is a plain property read from files.
+TARGET_FIELDS = {
+    "id",
+    "common_name",
+    "image_type",
+    "ra",
+    "dec",
+    "position_unverified",
+    "simbad_object_type",
+    "major_axis_arcmin",
+    "preview_bright_object",
+    "field_of_view",
+    "main_camera",
+    "main_scope",
+    "stacking",
+    "spectral_stacking",
+    "asteroid_detection",
+    "quality",
+    "exposure_s",
+    "frames",
+}
+
+
+def test_target_pins_its_public_fields_and_keeps_results_out_of_them() -> None:
+    """`Target`'s fields are pinned; `results` is a property, not a field."""
+    from astrometricslib.models.target import Target
+
+    assert set(Target.model_fields) == TARGET_FIELDS
+    assert "number_of_stars" not in Target.model_fields
+    assert "results" not in Target.model_fields
+    assert isinstance(Target.__dict__["results"], property)
+    target = Target(id="Test")
+    assert "results" not in target.model_dump()
+    assert "results" not in target.model_dump(by_alias=True)
 
 
 def test_the_root_object_only_holds_its_sub_apis() -> None:

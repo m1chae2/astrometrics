@@ -81,6 +81,23 @@ def test_a_summary_list_is_short_and_capped(service: JobHistoryService) -> None:
     assert len(short) == 500 and short.endswith("…")
 
 
+def test_a_summary_list_marks_a_stack_naming_job(tmp_path: Path) -> None:
+    """A naming job has ``kind`` ``"stack_naming"``, even in a summary."""
+    store = JobStore(str(tmp_path / "log.db"))
+    naming = _job("naming", "NGC 7331", "analysis", "running", 1)
+    naming.log_file_path = "/logs/stack_astrometry_NGC_7331_20261204_010101.log"
+    analysis = _job("analysis", "NGC 7331", "analysis", "running", 2)
+    analysis.log_file_path = "/logs/analysis_NGC_7331_20261204_010102.log"
+    stacking = _job("stacking", "NGC 7331", "stacking", "running", 3)
+    for job in (naming, analysis, stacking):
+        store.upsert_job(job)
+    jobs = Jobs(SimpleNamespace(get_logs_db_path=lambda: str(tmp_path / "log.db")), None)
+    answer = JobHistoryService(SimpleNamespace(jobs=jobs, targets=MagicMock())).query()
+    kinds = {job["id"]: job["kind"] for job in answer.jobs}
+    assert kinds == {"naming": "stack_naming", "analysis": None, "stacking": None}
+    assert all(job["log_file_path"] is None for job in answer.jobs)
+
+
 def test_a_full_list_keeps_the_whole_records(service: JobHistoryService) -> None:
     """``detail="full"`` gives the stored numbers and whole messages."""
     answer = service.query(detail="full", target_id="M 13")

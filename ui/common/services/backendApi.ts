@@ -385,11 +385,11 @@ export interface ActionRegistry {
     "quality:metrics": { payload: { name?: string; checkpoint?: import('../types/backendTypes').Checkpoint; detail?: 'summary' | 'full' }; response: import('../types/backendTypes').MetricSummary[] | import('../types/backendTypes').MetricSpec[] };
 
     // Analysis
-    "analysis:analyze_image": { payload: { target_id: string; filter_name?: string; image_files?: string[]; type?: string; stages?: ('astrometry' | 'photometry' | 'spectroscopy' | 'spectral_variation')[]; camera_id?: string; focal_length_mm?: number }; response: AnalysisResult };
+    "analysis:analyze_image": { payload: { target_id: string; filter_name?: string; image_files?: string[]; type?: string; stages?: ('astrometry' | 'photometry' | 'spectroscopy' | 'spectral_variation')[]; camera_id?: string; focal_length_mm?: number; force?: boolean }; response: AnalysisResult };
     "analysis:get_results": { payload: { target_id: string }; response: AnalysisResult | null };
     "analysis:cancel": { payload: { target_id: string }; response: CancelAnalysisResult };
-    // Names the detected stars of a stack (a job of the analysis type), and reads the saved names.
-    "analysis:identify_stack": { payload: { target_id: string; stack_path: string }; response: { status: string; jobId: string } };
+    // Runs astrometry on a stack, which names its detected stars (a job of the analysis type), and reads the saved names.
+    "analysis:identify_stack": { payload: { target_id: string; stack_path: string; force?: boolean }; response: { status: string; jobId: string } };
     "analysis:get_stack_identification": { payload: { target_id: string; stack_path: string }; response: import('./astronomyService').StackIdentificationState };
 
     // Imaging

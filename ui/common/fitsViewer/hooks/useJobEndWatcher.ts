@@ -4,11 +4,11 @@
  * app-wide list of running jobs ever showed it. That list only changes when a job is running at
  * the moment it is read, so a job that fails at once never appears there and the screen would wait
  * forever. This hook looks at the job itself, once right away and then at a steady pace. It is the
- * one place in Image Processing that follows a job to its end.
+ * one place in the app that follows a job to its end.
  */
 import { useEffect, useRef } from 'react';
-import { fetchJob } from '../../common/services/imaging/stackReviewService';
-import type { ProcessingJob } from '../../common/types/backendTypes';
+import { fetchJob } from '../../services/imaging/stackReviewService';
+import type { ProcessingJob } from '../../types/backendTypes';
 import { isJobEnded } from '../utils/jobStatus';
 
 /** How long to wait between two looks at a running job, in milliseconds. */

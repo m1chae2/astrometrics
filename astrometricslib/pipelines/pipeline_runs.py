@@ -198,20 +198,31 @@ def _run_stage(
 def run_astrometry(
     target: Target,
     stack: StackChoice | None = None,
+    force: bool = False,
     *,
     storage: Any,
     config: AppConfiguration,
     drivers: Any = None,
     measured_at: datetime | None = None,
 ) -> ProcessTargetResult:
-    """Plate solve a target's stack and record the stars it names.
+    """Plate solve a target's stack and name its stars.
+
+    The run's last step names the stack's stars from the stack's own plate
+    solution (see `runner._name_stack_stars`). A run on a stack other than the
+    target's main stack writes that stack's plate solution and names only and
+    leaves the target's astrometry summary as it was. Without ``force``, a
+    stack whose names are current is skipped: the result holds
+    ``{"status": "skipped", "reason": ...}`` and nothing is written.
 
     Parameters
     ----------
     target : `Target`
-        The target. Its astrometry summary is replaced.
+        The target. Its astrometry summary is replaced by a run on its main
+        stack.
     stack : `StackChoice`, optional
         The stack or image to solve. Left out, the main imaging stack.
+    force : `bool`, optional
+        Run even when the stack's names are current. `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -224,12 +235,14 @@ def run_astrometry(
     Returns
     -------
     result : `ProcessTargetResult`
-        The astrometry result under ``results["astrometry"]``.
+        The astrometry result under ``results["astrometry"]``, or a
+        ``"skipped"`` entry and the reason in ``stages_skipped``.
     """
     path = stack_choice_path(stack)
-    options = (
-        {"astrometry": {"path": path}} if path and not _same_file(path, target.stacking.stacked_image) else {}
-    )
+    astrometry_options: dict[str, Any] = {"skip_if_unchanged": not force}
+    if path and not _same_file(path, target.stacking.stacked_image):
+        astrometry_options["path"] = path
+    options = {"astrometry": astrometry_options}
     return _run_stage(
         "astrometry",
         target,

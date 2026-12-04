@@ -198,3 +198,19 @@ def test_write_back_ignores_missing_path(path: str | None) -> None:
     """A missing path or a missing solution does nothing and does not raise."""
     runner._write_solved_wcs_to_fits_header(path, SimpleNamespace(wcs=_build_wcs(with_sip=True)))
     runner._write_solved_wcs_to_fits_header("any.fits", SimpleNamespace(wcs=None))
+
+
+def test_a_header_fallback_map_is_never_written_as_a_plate_solution(tmp_path: Path) -> None:
+    """A pointing read from the header leaves the file unmarked."""
+    path = tmp_path / "unsolved.fits"
+    _write_blank_fits(path)
+    size_before = path.stat().st_size
+
+    runner._write_solved_wcs_to_fits_header(
+        str(path), SimpleNamespace(wcs=_build_wcs(with_sip=True), wcs_is_header_fallback=True)
+    )
+
+    header, _ = _read_wcs_back(path)
+    assert "PLTSOLVD" not in header
+    assert "CTYPE1" not in header
+    assert path.stat().st_size == size_before

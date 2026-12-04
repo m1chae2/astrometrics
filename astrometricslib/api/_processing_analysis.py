@@ -4,9 +4,9 @@ Description: Four objects, one per analysis pipeline, each reached from
 ``Astrometrics.processing``:
 
 * `AstrometryPipeline` (``processing.astrometry``): plate solve a target's
-  stack and record its stars (`run`), solve one image in memory (`solve`),
-  name the detected stars of a stack (`identify`, `get_identification`) and
-  read the stars an astrometry run named (`get_named_stars`).
+  stack, record its stars and name the detected ones (`run`; the names are
+  read with ``target.results.astrometry.stacks``), and solve one
+  image in memory (`solve`).
 * `PhotometryPipeline` (``processing.photometry``): measure star brightness
   across a target's frames (`run`).
 * `SpectroscopyPipeline` (``processing.spectroscopy``): extract the spectra
@@ -32,8 +32,6 @@ from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.processing_results import ProcessTargetResult
-from astrometricslib.models.stack_identification import StackIdentification
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.pipeline_runs import StackChoice
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
@@ -60,12 +58,31 @@ class _Pipeline(MovedNames):
 class AstrometryPipeline(_Pipeline):
     """Plate solve stacks and images, and name their stars."""
 
-    def run(self, target: Target, stack: StackChoice | None = None) -> ProcessTargetResult:
-        """Plate solve a target's stack and record the stars it names.
+    def run(
+        self, target: Target, stack: StackChoice | None = None, force: bool = False
+    ) -> ProcessTargetResult:
+        """Plate solve a target's stack, record its stars and name them.
 
-        The result replaces the target's saved astrometry summary, which
-        holds one run. Save the target afterwards with
-        ``targets.update(target)``.
+        The run solves the stack, saves the solution in the stack's header
+        (never a pointing read from the header), records the stars and, as its
+        last step, names the stack's detected stars from Gaia and SIMBAD. The
+        names are saved beside the stack and read with
+        ``target.results.astrometry.stacks[configuration_key]``
+        (``wcs`` and ``field_stars``). A single frame, or a stack with no plate
+        solution, is not named; the result says why. A naming failure leaves
+        the run's own result in place, with a note in
+        ``results["astrometry"]["identification"]``.
+
+        A run on the main stack replaces the target's saved astrometry
+        summary, which holds one run. A run on any other stack (``stack``)
+        writes that stack's solution and names only and leaves the summary as
+        it was. Save the target afterwards with ``targets.update(target)``.
+
+        Without ``force``, a stack nothing has changed on is skipped: the
+        names are current, SIMBAD answered and no Gaia tile was missing last
+        time, the pipeline versions are the current ones and (for the main
+        stack) the target has its astrometry summary. The result then holds a
+        ``"skipped"`` entry with the reason, and nothing is written.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_astrometry
 
@@ -77,11 +94,14 @@ class AstrometryPipeline(_Pipeline):
             The stack to solve: one from ``processing.stacking.get_stack``,
             or the path of a stack or image. Left out, the main imaging
             stack.
+        force : `bool`, optional
+            Run even when the stack's names are current. `False` by default.
 
         Returns
         -------
         result : `ProcessTargetResult`
-            The astrometry result under ``results["astrometry"]`` and the
+            The astrometry result under ``results["astrometry"]`` (or a
+            ``"skipped"`` entry and its reason in ``stages_skipped``) and the
             target's quality summaries afterwards.
         """
         from astrometricslib.pipelines.pipeline_runs import run_astrometry
@@ -90,6 +110,7 @@ class AstrometryPipeline(_Pipeline):
         return run_astrometry(
             _check_target(target),
             stack,
+            force,
             storage=pipelines._storage,
             config=pipelines._config,
             drivers=pipelines._drivers,
@@ -126,95 +147,6 @@ class AstrometryPipeline(_Pipeline):
         from astrometricslib.pipelines.astrometry.processing.star_identifier import solve_image
 
         return solve_image(path, config=self._pipelines._config, drivers=self._pipelines._drivers)
-
-    def identify(self, path: str) -> StackIdentification:
-        """Name every star the stack's own star finder detected.
-
-        The stack's saved plate solution is used when it is real (header
-        ``PLTSOLVD``); otherwise the stack is solved and the solution is
-        written into the stack and its viewer copy. The detections are
-        matched to the Gaia stars of the cache tiles under the stack (filled
-        to the depth the equipment predicts) and, when online, to SIMBAD,
-        whose most familiar designation wins (proper name, Bayer, Flamsteed,
-        HD, HIP, TYC, then ``Gaia DR3 <id>``). The other SIMBAD names of each
-        star are its ``aliases``. A star the library already has a record of
-        gains the names it lacks as aliases. The result is saved next to the
-        stack; see `get_identification`. Raw frames are refused. Run inside a
-        job context (``astrometricslib.jobs.running_as_job``), the call
-        reports its progress to the job, and a run given up on stops before
-        its next step.
-
-        Owner:
-            astrometricslib.pipelines.astrometry.processing.stack_identification.identify_stack
-
-        Parameters
-        ----------
-        path : `str`
-            The imaging stack.
-
-        Returns
-        -------
-        identification : `StackIdentification`
-            Fields: ``path``, ``width``, ``height``, ``solution_reused``,
-            ``stars`` (each with ``id``, ``name``, ``kind`` -- ``matched``,
-            ``unmatched`` or ``catalog_only`` --, ``x`` and ``y`` in 1-based
-            pixels, ``ra_deg``, ``dec_deg``, ``g_mag``, ``gaia_source_id``,
-            ``name_source`` and ``aliases``), the three counts,
-            ``gaia_depth``, ``catalog_only_limit``, ``gaia_tiles_missing``,
-            ``simbad_used``, ``notes`` and ``alias_records_updated``.
-        """
-        from astrometricslib.pipelines.astrometry.processing.stack_identification import identify_stack
-
-        return identify_stack(path, config=self._pipelines._config, drivers=self._pipelines._drivers)
-
-    def get_identification(self, path: str) -> StackIdentification | None:
-        """Read the saved result of `identify` for an unchanged stack.
-
-        Owner:
-            astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification
-
-        Parameters
-        ----------
-        path : `str`
-            The imaging stack.
-
-        Returns
-        -------
-        identification : `StackIdentification` or `None`
-            The saved result, or `None` when there is none or the stack
-            changed since.
-        """
-        from astrometricslib.pipelines.astrometry.processing.stack_identification import (
-            read_stack_identification,
-        )
-
-        return read_stack_identification(path)
-
-    def get_named_stars(self, path: str) -> list[StellarObject]:
-        """Read the stars an astrometry run named on a stack.
-
-        The astrometry run saves the stars it named beside the stack. The
-        list is read only while the stack is unchanged since then. Nothing
-        is stored.
-
-        Owner:
-            astrometricslib.pipelines.shared.solved_star_list.read_solved_stars
-
-        Parameters
-        ----------
-        path : `str`
-            The stack.
-
-        Returns
-        -------
-        stars : `list` [`StellarObject`]
-            The named stars, with their names, sky and pixel positions and
-            catalog details. Empty when the stack has no saved list, or the
-            stack changed after the list was saved.
-        """
-        from astrometricslib.pipelines.shared.solved_star_list import read_solved_stars
-
-        return read_solved_stars(path)
 
 
 class PhotometryPipeline(_Pipeline):

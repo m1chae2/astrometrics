@@ -11,6 +11,7 @@ from pathlib import Path
 
 from astrometricslib import Astrometrics
 from mcp_servers.common.app_job_tools import APP_JOB_TOOLS
+from mcp_servers.common.field_selection import FieldSelection, serialize_astrometry_stacks
 from mcp_servers.common.reflection import ClientLimits, register_reflected_tools
 from mcp_servers.common.tool_registry import ToolRegistry
 from mcp_servers.devtools import contract_validator
@@ -66,7 +67,13 @@ RENDER_DEFAULT_SIDE = 1200
 none, in pixels. The library's default (2000) suits the app's viewer; a
 smaller picture keeps an AI reply light."""
 
+TARGET_READABLE_PROPERTIES = {"results.astrometry.stacks": serialize_astrometry_stacks}
+"""The plain properties of a target that ``target_query``'s ``fields`` may
+read, each with its serializer. Any other path that is not a field of the
+record is refused."""
+
 CLIENT_LIMITS = {
+    "target_query": ClientLimits(field_selection=FieldSelection(TARGET_READABLE_PROPERTIES)),
     "visualization_render": ClientLimits(defaults={"max_dimensions": RENDER_DEFAULT_SIDE}),
     "observatory_configuration_query": ClientLimits(hidden_parameters=("camera", "telescope")),
     "star_query": ClientLimits(
@@ -87,7 +94,10 @@ asks; an image is sent as a path (an array of pixels cannot travel in JSON).
 numbers (`jobs_get` reads one job whole); `jobs_get_log` returns at most 200
 lines. A camera or telescope is an object that a client cannot send as JSON
 yet, so those filters are hidden until the server can build them from an id.
-An observatory configuration is named by its id."""
+An observatory configuration is named by its id. `target_query` also takes
+``fields`` (dotted paths each returned target holds), ``list_limit`` and
+``list_offset`` (paging of the nested star lists); the library's own query
+is unchanged."""
 
 
 def build_registry() -> ToolRegistry:

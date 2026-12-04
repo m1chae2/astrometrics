@@ -124,7 +124,10 @@ RENAMES: dict[str, str] = {
         "astrometrics.quality.blocks.measure_widths(image, positions)"
     ),
     "astrometricslib.QualityBlocks.sky_corners": "astrometrics.quality.blocks.measure_sky_corners(path)",
-    "astrometricslib.QualityBlocks.solved_stars": "astrometrics.processing.astrometry.get_named_stars(path)",
+    "astrometricslib.QualityBlocks.solved_stars": (
+        "astrometrics.processing.astrometry.run(target, stack=path), then "
+        "target.results.astrometry.stacks[configuration_key].field_stars"
+    ),
     "astrometricslib.QualityBlocks.robust_sigma": "astrometrics.quality.blocks.measure_robust_sigma(values)",
     "astrometricslib.QualityBlocks.sigma_clip": "astrometrics.quality.blocks.measure_clipped_values(values)",
     "astrometricslib.ProcessingPipelines.measure_noise": (
@@ -163,9 +166,28 @@ RENAMES: dict[str, str] = {
         "spectroscopy.run(target), spectroscopy.record_variation(target) or asteroids.run(target)"
     ),
     "astrometricslib.ProcessingPipelines.plate_solve": "astrometrics.processing.astrometry.solve(path)",
-    "astrometricslib.ProcessingPipelines.identify_stack": "astrometrics.processing.astrometry.identify(path)",
+    "astrometricslib.ProcessingPipelines.identify_stack": (
+        "astrometrics.processing.astrometry.run(target, stack=path), which names the stars as its last step"
+    ),
     "astrometricslib.ProcessingPipelines.get_stack_identification": (
-        "astrometrics.processing.astrometry.get_identification(path)"
+        "target.results.astrometry.stacks[configuration_key] (its wcs and field_stars)"
+    ),
+    # Issue #227: naming is the last step of the astrometry run, and the names
+    # are a field of the target.
+    "astrometricslib.AstrometryPipeline.identify": (
+        "astrometrics.processing.astrometry.run(target, stack=path), which names the stars as its last step "
+        "(force=True to name again)"
+    ),
+    "astrometricslib.AstrometryPipeline.get_identification": (
+        "target.results.astrometry.stacks[configuration_key] (its wcs and field_stars)"
+    ),
+    "astrometricslib.AstrometryPipeline.get_named_stars": (
+        "target.results.astrometry.stacks[configuration_key].field_stars (each star has name, x, y and "
+        "star_id; astrometrics.stars.get(star_id) gives its record)"
+    ),
+    "astrometricslib.Target.number_of_stars": (
+        "len(target.results.astrometry.stacks[configuration_key].field_stars) for the matched stars of a "
+        "stack, or astrometrics.stars.query(target=..., limit=0).total for the stars the library holds"
     ),
     "astrometricslib.ProcessingPipelines.acquire_job_slot": (
         "nothing: every pipeline run takes a job slot itself"

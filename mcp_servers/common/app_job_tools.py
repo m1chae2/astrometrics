@@ -23,7 +23,6 @@ This module imports nothing, so every server may use it.
 APP_JOB_TOOLS: dict[str, str] = {
     "processing_stacking_run": "processing:stack",
     "processing_enhancement_run": "processing:remake_preview",
-    "processing_astrometry_identify": "analysis:identify_stack",
     "processing_astrometry_run": "analysis:analyze_image",
     "processing_photometry_run": "analysis:analyze_image",
     "processing_spectroscopy_run": "analysis:analyze_image",

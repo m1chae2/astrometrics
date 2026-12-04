@@ -20,6 +20,7 @@ from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandon
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
+from backend.services.processing.job_kinds import STACK_IDENTIFICATION_LOG_PREFIX, is_identification_job
 
 if TYPE_CHECKING:
     from backend.services.data.stellar_service import StellarService
@@ -29,9 +30,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The job log file of a stack's star identification starts with this, so the
-# analysis result reader and the duplicate check can tell it from an analysis.
-STACK_IDENTIFICATION_LOG_PREFIX = "stack_astrometry_"
+# What the library's naming step gives as the reason when the stack has no
+# real plate solution (``results["astrometry"]["identification"]``).
+NO_PLATE_SOLUTION = "no plate solution"
 
 # How many stars are measured in the master stacked spectral image. It has
 # the best signal-to-noise ratio of any spectral image, so the brightest
@@ -145,79 +146,176 @@ def _same_file(first: str | None, second: str | None) -> bool:
     return bool(first) and bool(second) and os.path.realpath(first) == os.path.realpath(second)
 
 
-def _is_identification_job(job: Any) -> bool:
-    """Say whether a job record is a stack's star identification.
+class _PhotometryIndex:
+    """The target's stars with a light curve, ready to mark labels.
 
     Parameters
     ----------
-    job : `ProcessingJob`
-        A job record.
+    names_by_key : `dict` [`str`, `str`]
+        Each key a label may carry (a record's id, one of its aliases, or its
+        ``Gaia DR3 <number>`` text, all in lower case) to the record's name.
+    """
+
+    def __init__(self, names_by_key: dict[str, str]) -> None:
+        """Keep the keys."""
+        self.names_by_key = names_by_key
+
+    @classmethod
+    def from_records(cls, records: Any) -> _PhotometryIndex:
+        """Build the index from the library's star records.
+
+        Parameters
+        ----------
+        records : `Iterable` [`StellarObject`]
+            The target's stars that have photometry. Only the id, name,
+            aliases and Gaia DR3 number are read.
+
+        Returns
+        -------
+        index : `_PhotometryIndex`
+            The index.
+        """
+        names_by_key: dict[str, str] = {}
+        for record in records:
+            record_name = record.name or record.id
+            keys = [record.id, *(record.aliases or [])]
+            gaia_number = getattr(record, "gaia_dr3_source_id", None)
+            if gaia_number:
+                keys.append(f"Gaia DR3 {gaia_number}")
+            for key in keys:
+                if key:
+                    names_by_key.setdefault(str(key).casefold(), record_name)
+        return cls(names_by_key)
+
+    def find(self, star_id: str) -> str | None:
+        """Find the record a label's star id points at.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The label's library id.
+
+        Returns
+        -------
+        name : `str` or `None`
+            The record's name when the id is a record's id, alias or Gaia
+            number; else `None`.
+        """
+        return self.names_by_key.get(star_id.casefold()) if star_id else None
+
+
+def _read_header(astrometrics: Any, path: str) -> Any:
+    """Read a FITS file's header through the library, or give `None`.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library.
+    path : `str`
+        The FITS file.
 
     Returns
     -------
-    is_identification : `bool`
-        True when its log file name starts with the identification prefix.
+    header : `Mapping` or `None`
+        The header, or `None` when the file is missing or cannot be read.
     """
-    log_file = getattr(job, "log_file_path", None) or ""
-    return os.path.basename(log_file).startswith(STACK_IDENTIFICATION_LOG_PREFIX)
+    try:
+        return astrometrics.targets.frames.get_header(path)
+    except (NotFoundError, *FITS_READ_ERRORS):
+        return None
 
 
-def _identification_payload(identification: Any) -> dict[str, Any]:
-    """Turn a stack identification into the plain data the app reads.
+def _picture_place(astrometrics: Any, target: Any, stack_path: str) -> tuple[int, int, int, int]:
+    """Find where the processed picture of a stack sits on the stack.
+
+    The viewer draws the stack's processed FITS, which may be a crop of the
+    stack. Its header says so (``CROPX0`` and ``CROPY0``), and it is read
+    each time labels are served, so a later crop cannot shift them.
 
     Parameters
     ----------
-    identification : `StackIdentification`
-        The library's result.
+    astrometrics : `Astrometrics`
+        The science library.
+    target : `Target`
+        The target. Its processed picture is used when it belongs to the
+        stack.
+    stack_path : `str`
+        The stack.
+
+    Returns
+    -------
+    place : `tuple` [`int`, `int`, `int`, `int`]
+        ``(x0, y0, width, height)``: the picture's corner on the stack and
+        the picture's size. With no crop cards, ``(0, 0)`` and the stack's
+        size. ``(0, 0, 0, 0)`` when no size can be read.
+    """
+    stem = os.path.splitext(stack_path)[0]
+    beside = f"{stem}_processed.fits"
+    recorded = getattr(getattr(target, "stacking", None), "processed_image", None) or ""
+    picture = recorded if recorded.lower().endswith(".fits") and recorded.startswith(stem) else beside
+    picture_header = _read_header(astrometrics, picture) if os.path.isfile(picture) else None
+    stack_header = _read_header(astrometrics, stack_path)
+    stack_size = (
+        (int(stack_header.get("NAXIS1", 0) or 0), int(stack_header.get("NAXIS2", 0) or 0))
+        if stack_header
+        else (0, 0)
+    )
+    if picture_header is not None and "CROPX0" in picture_header and "CROPY0" in picture_header:
+        return (
+            int(picture_header["CROPX0"]),
+            int(picture_header["CROPY0"]),
+            int(picture_header.get("NAXIS1", 0) or 0) or stack_size[0],
+            int(picture_header.get("NAXIS2", 0) or 0) or stack_size[1],
+        )
+    if stack_size != (0, 0) or picture_header is None:
+        return 0, 0, stack_size[0], stack_size[1]
+    return 0, 0, int(picture_header.get("NAXIS1", 0) or 0), int(picture_header.get("NAXIS2", 0) or 0)
+
+
+def _label_payload(
+    labels: Any, place: tuple[int, int, int, int], index: _PhotometryIndex | None
+) -> dict[str, Any]:
+    """Turn a stack's labels into the plain data the app reads.
+
+    Parameters
+    ----------
+    labels : `list` [`FieldStar`]
+        The stack's matched stars (``name``, ``x``, ``y``, ``star_id``), in
+        1-based pixels of the stack.
+    place : `tuple` [`int`, `int`, `int`, `int`]
+        The processed picture's corner on the stack and its size.
+    index : `_PhotometryIndex` or `None`
+        The stars with photometry, or `None` when none are known.
 
     Returns
     -------
     payload : `dict`
-        ``stars`` in the overlay layout (1-based pixels, as the library
-        gives them), placed on the viewer's copy of the stack (moved by its
-        crop offset), each with
-        its ``libraryId`` (the id of its library record, or `None`), the
-        counts, ``solutionReused``,
-        ``gaiaDepth``, ``catalogOnlyLimit``, ``gaiaTilesMissing``,
-        ``simbadUsed`` and ``notes``.
+        ``stars`` in the overlay layout (placed on the picture: moved by its
+        crop corner), each with ``id``, ``name``, ``x``, ``y``,
+        ``referenceWidth``, ``referenceHeight``, ``libraryId``,
+        ``matchKind``, ``isCatalogIdentified`` and ``hasPhotometry``;
+        ``namedCount`` and ``photometryCount``.
     """
-    # The viewer shows the stack's stretched copy, which may be a crop of it.
-    offset_x = getattr(identification, "viewer_offset_x", 0) or 0
-    offset_y = getattr(identification, "viewer_offset_y", 0) or 0
-    shown_width = getattr(identification, "viewer_width", 0) or identification.width
-    shown_height = getattr(identification, "viewer_height", 0) or identification.height
-    stars = [
-        {
-            "id": star.id,
-            "name": star.name,
-            "x": star.x - offset_x,
-            "y": star.y - offset_y,
-            "spectralType": "",
-            "isCatalogIdentified": star.kind != "unmatched",
-            "referenceWidth": shown_width,
-            "referenceHeight": shown_height,
-            "radiusPx": None,
-            "matchKind": star.kind,
-            "raDeg": star.ra_deg,
-            "decDeg": star.dec_deg,
-            "gMag": star.g_mag,
-            "gaiaSourceId": star.gaia_source_id,
-            "nameSource": star.name_source,
-            "libraryId": star.library_id,
-        }
-        for star in identification.stars
-    ]
+    offset_x, offset_y, width, height = place
+    stars = []
+    for position, label in enumerate(labels):
+        record_name = index.find(label.star_id) if index is not None else None
+        stars.append({
+            "id": label.star_id or f"label-{position}",
+            "name": record_name or label.name,
+            "x": label.x - offset_x,
+            "y": label.y - offset_y,
+            "referenceWidth": width,
+            "referenceHeight": height,
+            "libraryId": label.star_id,
+            "matchKind": "matched",
+            "isCatalogIdentified": True,
+            "hasPhotometry": record_name is not None,
+        })
     return {
         "stars": stars,
-        "matchedCount": identification.matched_count,
-        "unmatchedCount": identification.unmatched_count,
-        "catalogOnlyCount": identification.catalog_only_count,
-        "solutionReused": identification.solution_reused,
-        "gaiaDepth": identification.gaia_depth,
-        "catalogOnlyLimit": identification.catalog_only_limit,
-        "gaiaTilesMissing": identification.gaia_tiles_missing,
-        "simbadUsed": identification.simbad_used,
-        "notes": list(identification.notes),
+        "namedCount": len(stars),
+        "photometryCount": sum(1 for star in stars if star["hasPhotometry"]),
     }
 
 
@@ -335,6 +433,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self._identification_stops: dict[str, RunAbandonment] = {}
         # The give-up switch of each running analysis job, by job id.
         self._analysis_abandonments: dict[str, RunAbandonment] = {}
+        # The stars with photometry of each target, with the star catalog
+        # version they were read at, by target id. See `_photometry_index`.
+        self._photometry_indexes: dict[str, tuple[str | None, _PhotometryIndex]] = {}
+        self._photometry_indexes_lock = threading.Lock()
+        # What the last naming run said about each stack, by target id and
+        # real path: ``no plate solution`` and the like.
+        self._last_naming_reasons: dict[tuple[str, str], str] = {}
 
     def run_analysis(
         self,
@@ -345,6 +450,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         stages: list[str] | None = None,
         camera_id: str | None = None,
         focal_length_mm: float | None = None,
+        force: bool = False,
     ) -> dict[str, Any]:
         """Start a background analysis job.
 
@@ -374,6 +480,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             and optic. Left out, the target's main stack is analyzed.
         focal_length_mm : `float`, optional
             The optic of the stack to analyze, in millimeters.
+        force : `bool`, optional
+            Run astrometry even when the stack's star names are current
+            (``processing.astrometry.run(force=True)``). `False` by default.
 
         Returns
         -------
@@ -453,6 +562,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 type,
                 chosen_stages,
                 configuration,
+                force=force,
                 log_file_path=log_file,
             )
 
@@ -598,7 +708,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             recent_jobs = [
                 job
                 for job in self._job_service.get_jobs_for_target(target_id, job_type="analysis", limit=10)
-                if not _is_identification_job(job)
+                if not is_identification_job(job)
             ]
             if recent_jobs:
                 job = recent_jobs[0]
@@ -684,12 +794,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
             "reason": "There is no active analysis job for this target.",
         }
 
-    def identify_stack(self, target_id: str, stack_path: str) -> dict[str, Any]:
-        """Start naming the detected stars of a target's stack, as a job.
+    def identify_stack(self, target_id: str, stack_path: str, force: bool = False) -> dict[str, Any]:
+        """Start the astrometry run on a target's stack, as a job.
 
-        The job has the type of an analysis, so the Analyze Target button
-        shows it as running and its Cancel button stops it. A raw frame is
-        refused; its star names come from the overlay instead.
+        The run solves the stack and names its stars as its last step
+        (``processing.astrometry.run``). The job has the type of an analysis,
+        so the Analyze Target button shows it as running and its Cancel
+        button stops it. A raw frame is refused; its star names come from the
+        overlay instead.
 
         Parameters
         ----------
@@ -697,6 +809,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The target.
         stack_path : `str`
             The stack, inside the library folders.
+        force : `bool`, optional
+            Run even when the stack's names are current. `False` by default:
+            an unchanged stack is skipped.
 
         Returns
         -------
@@ -728,17 +843,95 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     *self._job_service.get_jobs_for_target(target_id, job_type="analysis", status="running"),
                 ]
                 for job in active:
-                    if _is_identification_job(job):
+                    if is_identification_job(job):
                         return {"status": "already_running", "jobId": job.id}
             stop = RunAbandonment()
             job_id = self._submit_job(
-                target_id, "analysis", self._run_stack_identification, checked, stop, log_file_path=log_file
+                target_id,
+                "analysis",
+                self._run_stack_identification,
+                checked,
+                stop,
+                bool(force),
+                log_file_path=log_file,
             )
             self._identification_stops[job_id] = stop
         return {"status": "started", "jobId": job_id}
 
+    def _astrometry_job_running(self, target_id: str) -> bool:
+        """Say whether an analysis job is running astrometry for a target.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target.
+
+        Returns
+        -------
+        running : `bool`
+            `True` when a started or running analysis job (not a stack's
+            naming job) has astrometry in the stages it was asked for or
+            added.
+        """
+        if not self._job_service:
+            return False
+        for status in ("started", "running"):
+            for job in self._job_service.get_jobs_for_target(target_id, job_type="analysis", status=status):
+                if is_identification_job(job):
+                    continue
+                steps = (job.input_metrics or {}).get("steps") or {}
+                if "astrometry" in [*steps.get("requested", []), *steps.get("prerequisites", [])]:
+                    return True
+        return False
+
+    def _photometry_index(self, target: Any, target_id: str, keep_current: bool) -> _PhotometryIndex:
+        """Give the target's stars with photometry, read only when needed.
+
+        The stars are read once for each version of the star catalog
+        (`star_catalog_version`) and kept. While a naming job runs
+        (``keep_current``) an index already kept is reused whatever the
+        version, because the app asks every two seconds and the run changes
+        the catalog.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        target_id : `str`
+            The target's id, the key of the kept index.
+        keep_current : `bool`
+            `True` while a naming job for this target runs.
+
+        Returns
+        -------
+        index : `_PhotometryIndex`
+            The stars with photometry. Empty when they cannot be read.
+        """
+        from backend.services.data.stellar_service import star_catalog_version
+
+        with self._photometry_indexes_lock:
+            kept = self._photometry_indexes.get(target_id)
+        if kept is not None and keep_current:
+            return kept[1]
+        version = star_catalog_version(self.astrometrics)
+        if kept is not None and version is not None and kept[0] == version:
+            return kept[1]
+        try:
+            records = self.astrometrics.stars.query(target=target, has_photometry=True).items
+        except AstrometricsError:
+            logger.warning("[%s] Could not read the stars with photometry.", target_id, exc_info=True)
+            return kept[1] if kept is not None else _PhotometryIndex({})
+        index = _PhotometryIndex.from_records(records)
+        with self._photometry_indexes_lock:
+            self._photometry_indexes[target_id] = (version, index)
+        return index
+
     def get_stack_identification(self, target_id: str, stack_path: str) -> dict[str, Any]:
         """Read the star names of a stack, and whether a job is making them.
+
+        The names are the target's ``results.astrometry.stacks``
+        entry for the stack. Each label is moved onto the stack's processed
+        picture by the crop corner its FITS header records (read each time).
 
         Parameters
         ----------
@@ -750,12 +943,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
         Returns
         -------
         result : `dict`
-            ``running`` (a job is naming the stars), ``jobId``, ``progress``
-            (0 to 1) and ``message`` of that job, ``error`` of the last
-            failed job, and ``identification``: the saved result with the
-            stars in the overlay layout (``id``, ``name``, ``x``, ``y``,
-            ``referenceWidth``, ``referenceHeight``, ``isCatalogIdentified``,
-            ``matchKind``, ``raDeg``, ``decDeg``, ``gMag``), or `None`.
+            ``running`` (a job is naming the stars, or an analysis is running
+            astrometry), ``jobId``, ``progress`` (0 to 1) and ``message`` of
+            the naming job, ``error`` of the last failed naming job, and
+            ``identification``: `None` when the target or its entry for the
+            stack is unknown, else ``stars`` (``id``, ``name``, ``x``, ``y``,
+            ``referenceWidth``, ``referenceHeight``, ``libraryId``,
+            ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry``),
+            ``namedCount``, ``photometryCount`` and ``noPlateSolution``.
         """
         checked = self._checked_stack_path(stack_path)
         answer: dict[str, Any] = {
@@ -769,7 +964,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             jobs = [
                 job
                 for job in self._job_service.get_jobs_for_target(target_id, job_type="analysis", limit=10)
-                if _is_identification_job(job)
+                if is_identification_job(job)
             ]
             if jobs:
                 latest = jobs[0]
@@ -781,9 +976,46 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     answer["message"] = latest.message
                 elif latest.status == "failed":
                     answer["error"] = latest.message
-        identification = self.astrometrics.processing.astrometry.get_identification(checked)
-        answer["identification"] = None if identification is None else _identification_payload(identification)
+            if not answer["running"] and self._astrometry_job_running(target_id):
+                answer["running"] = True
+        answer["identification"] = self._identification_for(target_id, checked, bool(answer["running"]))
         return answer
+
+    def _identification_for(self, target_id: str, stack_path: str, running: bool) -> dict[str, Any] | None:
+        """Build the ``identification`` part of `get_stack_identification`.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target.
+        stack_path : `str`
+            The checked stack path.
+        running : `bool`
+            Whether a job is working on the stack's names now.
+
+        Returns
+        -------
+        identification : `dict` or `None`
+            The labels and counts, or `None` when the target has no entry
+            for the stack.
+        """
+        target = self._target_service.get_targets(target_id) if self._target_service else None
+        if not target or isinstance(target, list):
+            return None
+        entries = target.results.astrometry.stacks
+        entry = next((item for item in entries.values() if _same_file(item.stack_path, stack_path)), None)
+        if entry is None:
+            return None
+        labels = entry.field_stars
+        if labels:
+            index = self._photometry_index(target, target_id, running)
+            payload = _label_payload(labels, _picture_place(self.astrometrics, target, stack_path), index)
+            payload["noPlateSolution"] = False
+            return payload
+        reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")
+        payload = _label_payload([], (0, 0, 0, 0), None)
+        payload["noPlateSolution"] = reason == NO_PLATE_SOLUTION or entry.wcs is None
+        return payload
 
     def _checked_stack_path(self, stack_path: str) -> str:
         """Refuse a path outside the library folders.
@@ -805,18 +1037,31 @@ class AnalysisOrchestrator(BaseBackgroundService):
         return self._stellar_service._checked_image_path(stack_path)
 
     def _run_stack_identification(
-        self, job_id: str, target_id: str, stack_path: str, stop: RunAbandonment, **kwargs: Any
+        self,
+        job_id: str,
+        target_id: str,
+        stack_path: str,
+        stop: RunAbandonment,
+        force: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
-        """Name the stack's stars, logging to the job and reporting progress.
+        """Run astrometry on the stack, logging and reporting to the job.
 
         The job row is the library's current job (`_as_current_job`), so the
         library reports its progress to it; ``stop`` is the run's
-        abandonment, which the Cancel button sets.
+        abandonment, which the Cancel button sets. The target is saved after
+        the run, as an analysis does.
 
         Returns
         -------
         result : `dict`
-            A short summary: the counts and the notes.
+            A short summary: the status, the run's naming outcome
+            (``identification``) and the notes.
+
+        Raises
+        ------
+        NotFoundError
+            If the target is not in the library.
         """
         from astrometricslib.jobs import capture_job_logs
 
@@ -832,15 +1077,32 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 bind_abandonment(stop),
                 self._as_current_job(job_id, target_id),
             ):
-                identification = self.astrometrics.processing.astrometry.identify(stack_path)
+                target = self._target_service.get_targets(target_id) if self._target_service else None
+                if not target or isinstance(target, list):
+                    raise NotFoundError(
+                        f"No target {target_id!r} in the library.", details={"target": target_id}
+                    )
+                outcome = self.astrometrics.processing.astrometry.run(target, stack=stack_path, force=force)
+                try:
+                    self._target_service.save_target(target)
+                except (AstrometricsError, sqlite3.Error, OSError) as error:
+                    log_failure(logger, error, "[%s] Failed to record target after astrometry", target_id)
+                astrometry = (outcome.results or {}).get("astrometry") or {}
+                naming = astrometry.get("identification") if isinstance(astrometry, dict) else None
+                naming = naming if isinstance(naming, dict) else {}
+                if naming:
+                    # A skipped run (unchanged stack) says nothing new.
+                    reason = str(naming.get("reason") or "") if naming.get("status") != "named" else ""
+                    self._last_naming_reasons[target_id, os.path.realpath(stack_path)] = reason
                 result = {
                     "status": "finished",
                     "kind": "stack_identification",
-                    "matched": identification.matched_count,
-                    "unmatched": identification.unmatched_count,
-                    "catalogOnly": identification.catalog_only_count,
-                    "aliasRecordsUpdated": identification.alias_records_updated,
-                    "notes": list(identification.notes),
+                    "astrometry": astrometry.get("status", "finished")
+                    if isinstance(astrometry, dict)
+                    else "finished",
+                    "identification": naming,
+                    "matched": naming.get("matched_count"),
+                    "notes": list(naming.get("notes") or []),
                 }
                 self._store_job_result(job_id, result)
                 return result
@@ -856,6 +1118,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         type: str = "photometry",
         stages: list[str] | None = None,
         configuration: dict[str, Any] | None = None,
+        force: bool = False,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Unified analysis worker.
@@ -900,7 +1163,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             try:
                 with bind_abandonment(abandonment):
                     result = self._run_analysis_task_body(
-                        job_id, target_id, image_files, filter_name, type, stages, configuration
+                        job_id, target_id, image_files, filter_name, type, stages, configuration, force
                     )
             except RunAbandonedError:
                 # The user cancelled the job. `cancel_analysis` marked it.
@@ -938,6 +1201,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         type: str = "photometry",
         stages: list[str] | None = None,
         configuration: dict[str, Any] | None = None,
+        force: bool = False,
     ) -> dict[str, Any]:
         """Body of `_start_analysis_task`, run with job logging attached.
 
@@ -998,7 +1262,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         logger.info("[%s] Analysis task for %s found %s files", target_id, target_id, len(paths))
 
         if stages is not None:
-            return self._run_chosen_stages(job_id, target_id, paths, filter_name, stages, configuration)
+            return self._run_chosen_stages(
+                job_id, target_id, paths, filter_name, stages, configuration, force
+            )
 
         if not paths and type != "photometry":
             raise InvalidArgumentError(
@@ -1111,6 +1377,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         filter_name: str | None,
         stages: list[str],
         configuration: dict[str, Any] | None = None,
+        force: bool = False,
     ) -> dict[str, Any]:
         """Run the stages a client chose, one library pipeline call each.
 
@@ -1139,6 +1406,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         configuration : `dict`, optional
             ``stack_path``: another camera and optic's stack to analyze
             instead of the main stack. Empty or left out: the main stack.
+        force : `bool`, optional
+            Run astrometry even when the stack's names are current.
 
         Returns
         -------
@@ -1178,7 +1447,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         processing = self.astrometrics.processing
         calls = {
-            "astrometry": lambda: processing.astrometry.run(target, imaging_stack),
+            "astrometry": lambda: processing.astrometry.run(target, imaging_stack, force=force),
             "photometry": lambda: processing.photometry.run(
                 target, self._photometry_frames(target, filter_name, other_stack), imaging_stack
             ),

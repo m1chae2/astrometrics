@@ -25,7 +25,7 @@ from astrometricslib.pipelines import tasks
 # The exact keys each analysis mode returns. A deliberate change here
 # should be a deliberate edit to this table, reviewed on its own.
 EXPECTED_RESULT_KEYS: dict[str, set[str]] = {
-    "astrometry": {"context", "stellar_objects", "wcs", "image_stats"},
+    "astrometry": {"context", "stellar_objects", "wcs", "image_stats", "identification"},
     "spectroscopy": {"context", "stellar_objects"},
     "spectral_variation": {
         "status",

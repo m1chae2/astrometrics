@@ -4,7 +4,7 @@
 
 import { callBackend, CancelAnalysisResult, CancelProcessingResult } from '../backendApi';
 import { ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
-import { formatJobLogLine, toProcessingJob } from './jobRecords';
+import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
 
 /**
  * Initiates image processing (stacking) for a target.
@@ -39,7 +39,7 @@ const DEFAULT_JOBS_LIMIT = 50;
  * "started" or "running" by a program that stopped is not listed: the
  * history marks it as stale after an hour without an update.
  */
-export async function fetchAllProcesses(): Promise<ProcessingJob[]> {
+export async function fetchAllProcesses(): Promise<(ProcessingJob & JobKind)[]> {
     try {
         const answer = await callBackend('jobs:query', { active_only: true, limit: ACTIVE_JOBS_LIMIT });
         return (answer?.jobs ?? []).filter((job) => job.is_active).map(toProcessingJob);

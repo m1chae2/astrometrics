@@ -135,6 +135,25 @@ class AnalysisPipeline(ABC):
         checks this, so the two cannot silently drift apart.
         """
 
+    def records_summary_on_target(self, request: PipelineRequest) -> bool:
+        """Say whether the run's summary replaces the target's saved one.
+
+        Most runs do. A pipeline overrides this when a run can be about
+        something other than the target's own result (astrometry on a second
+        stack).
+
+        Parameters
+        ----------
+        request : `PipelineRequest`
+            The run.
+
+        Returns
+        -------
+        records : `bool`
+            `True` (the default) to save the summary on the target.
+        """
+        return True
+
     @abstractmethod
     def process_input(self, request: PipelineRequest) -> Result:
         """Check the input and hand back a starting `Result`.
@@ -250,10 +269,11 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
         result = adapter.run(request, result)
 
     summary = adapter.validate_output(request, result)
-    if adapter.pipeline_name == "asteroid_detection":
-        request.target.asteroid_detection.quality_summary = summary
-    else:
-        setattr(request.target.quality, adapter.pipeline_name, summary)
+    if adapter.records_summary_on_target(request):
+        if adapter.pipeline_name == "asteroid_detection":
+            request.target.asteroid_detection.quality_summary = summary
+        else:
+            setattr(request.target.quality, adapter.pipeline_name, summary)
 
     from astrometricslib.pipelines.shared.provenance_recording import (
         record_pipeline_run,

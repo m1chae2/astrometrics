@@ -12,7 +12,7 @@ import {
 import type { StackKind } from '../../common/services/imaging/stackReviewService';
 import type { ProcessingJob } from '../../common/types/backendTypes';
 import { emit as emitEvent } from '../../common/utils/eventBus';
-import { isJobEnded } from './jobStatus';
+import { isJobEnded } from '../../common/fitsViewer/utils/jobStatus';
 
 /** The stack kinds a stacking job can make. */
 const STACK_KINDS: StackKind[] = ['imaging', 'spectral'];

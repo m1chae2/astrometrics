@@ -218,22 +218,22 @@ export type AstrometryOverlayStar = OverlayStar & {
      * named the stack; a raw frame's star comes from the library, so it is the star's own id.
      */
     libraryId?: string | null;
+    /** True when the star has photometry (a light curve), so the overlay marks it. Stack stars only. */
+    hasPhotometry?: boolean;
 };
 
 /** The saved star names of a stack. */
 export interface StackIdentificationResult {
-    /** Every detection, then the catalog stars with no detection, in 1-based pixels of the viewer copy. */
+    /** Only the matched stars (detected and named), in 1-based pixels of the stack's processed picture. */
     stars: AstrometryOverlayStar[];
-    /** How many detections have a catalog name. */
-    matchedCount: number;
-    /** How many detections have no catalog star. */
-    unmatchedCount: number;
-    /** How many bright catalog stars have no detection. */
-    catalogOnlyCount: number;
-    /** True when the stack's saved plate solution was used. */
-    solutionReused: boolean;
+    /** How many stars are named: the length of `stars`. */
+    namedCount: number;
+    /** How many of the named stars have photometry. */
+    photometryCount: number;
+    /** True when the stack has no real plate solution (a pointing read from the header does not count). */
+    noPlateSolution?: boolean;
     /** Sentences for the person, such as why SIMBAD names are missing. */
-    notes: string[];
+    notes?: string[];
 }
 
 /** The star names of a stack, and the job that makes them. */
@@ -256,13 +256,19 @@ export interface StackIdentificationState {
  * Starts naming the detected stars of a stack, as a job of the analysis type.
  * @param targetId The target.
  * @param stackPath The stack shown.
+ * @param force Run even when the stack's names are current. An unchanged stack is skipped without it.
  * @returns The job id, and whether one was already running.
  */
 export async function startStackIdentification(
     targetId: string,
-    stackPath: string
+    stackPath: string,
+    force = false
 ): Promise<{ status: string; jobId: string }> {
-    return callBackend("analysis:identify_stack", { target_id: targetId.trim(), stack_path: stackPath });
+    return callBackend("analysis:identify_stack", {
+        target_id: targetId.trim(),
+        stack_path: stackPath,
+        ...(force ? { force: true } : {})
+    });
 }
 
 /**
@@ -314,25 +320,3 @@ export async function fetchAstrometryOverlayStars(
         reason: typeof data?.reason === 'string' ? data.reason : null
     };
 }
-
-/**
- * Reads the target's stars that have photometry, with the names the star lists show.
- *
- * The Astrometry overlay labels each star with this name, so a star reads the same on the
- * image as in the Astronomy Manager's lists.
- *
- * @param targetId The target.
- * @returns Each star's library id mapped to its record's name (its id when it has no name).
- */
-export async function fetchPhotometryStarNames(targetId: string): Promise<Map<string, string>> {
-    const names = new Map<string, string>();
-    if (!targetId || targetId.trim() === '') return names;
-    const rows = await callBackend("astronomy:list", { target_id: targetId.trim(), filter_type: 'photometry', limit: 0 });
-    if (!Array.isArray(rows)) return names;
-    for (const row of rows) {
-        if (typeof row.id !== 'string' || row.id === '') continue;
-        names.set(row.id, typeof row.name === 'string' && row.name !== '' ? row.name : row.id);
-    }
-    return names;
-}
-

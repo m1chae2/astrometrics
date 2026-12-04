@@ -230,10 +230,15 @@ RPC_METHODS: tuple[str, ...] = (
     # optional `camera_id` and `focal_length_mm` analyze the target's stack of
     # that camera and optic instead of its main stack. The library adds a
     # stage first when another needs it and its result is missing or older
-    # than the stack.
+    # than the stack. An optional `force` runs astrometry on a stack whose star
+    # names are current (an unchanged stack is skipped without it).
     "analysis:analyze_image",
     "analysis:get_results",
     "analysis:cancel",
+    # Runs the astrometry run on one stack (`target_id`, `stack_path`, optional
+    # `force`) as its own job; the run names the stack's stars last.
+    # `get_stack_identification` gives the stack's labels with `hasPhotometry`,
+    # `namedCount`, `photometryCount` and `noPlateSolution`.
     "analysis:identify_stack",
     "analysis:get_stack_identification",
     # Target library

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError
 from backend.public_interface import RPC_METHODS
 from mcp_servers.astrometrics_core import definition as astrometrics_definition
 from mcp_servers.backend import app_jobs, definition
@@ -116,46 +116,18 @@ async def test_stack_sends_exact_frames_as_the_buttons_frame_list(monkeypatch: p
 
 
 @pytest.mark.anyio
-async def test_identify_stack_starts_the_astrometry_buttons_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A given stack goes straight to ``analysis:identify_stack``."""
-    requests = fake_backend(monkeypatch, {"analysis:identify_stack": {"status": "started", "jobId": "job-9"}})
-
-    reply = await app_jobs.tool_processing_astrometry_identify("M 13", stack_path="/stacks/M_13.fits")
-
-    assert [request["method"] for request in requests] == ["analysis:identify_stack"]
-    assert requests[0]["params"] == {"target_id": "M 13", "stack_path": "/stacks/M_13.fits"}
-    assert reply["jobId"] == "job-9"
-    assert "processing_astrometry_get_identification" in reply["follow"]
-
-
-@pytest.mark.anyio
-async def test_identify_stack_uses_the_targets_stack_when_none_is_given(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without a path the tool reads the target's imaging stack first."""
+async def test_astrometry_run_passes_force_to_the_analysis_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``force`` reaches the analysis job; left out, it is not sent."""
     requests = fake_backend(
         monkeypatch,
-        {
-            "target:get": {"id": "M 13", "stacking": {"stackedImage": "/stacks/M_13_L.fits"}},
-            "analysis:identify_stack": {"status": "started", "jobId": "job-10"},
-        },
+        {"analysis:analyze_image": {"status": "started", "jobId": "job-9", "stages": ["astrometry"]}},
     )
 
-    await app_jobs.tool_processing_astrometry_identify("M 13")
+    await app_jobs.tool_processing_astrometry_run("M 13", force=True)
+    await app_jobs.tool_processing_astrometry_run("M 13")
 
-    assert [request["method"] for request in requests] == ["target:get", "analysis:identify_stack"]
-    assert requests[1]["params"]["stack_path"] == "/stacks/M_13_L.fits"
-
-
-@pytest.mark.anyio
-async def test_identify_stack_refuses_a_target_with_no_stack(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No stack and no path is a clear error, and no job starts."""
-    requests = fake_backend(monkeypatch, {"target:get": {"id": "M 13", "stacking": {"stackedImage": ""}}})
-
-    with pytest.raises(NotFoundError, match="no imaging stack"):
-        await app_jobs.tool_processing_astrometry_identify("M 13")
-
-    assert [request["method"] for request in requests] == ["target:get"]
+    assert requests[0]["params"] == {"target_id": "M 13", "stages": ["astrometry"], "force": True}
+    assert requests[1]["params"] == {"target_id": "M 13", "stages": ["astrometry"]}
 
 
 STARTED = {"status": "started", "jobId": "job-12", "logFile": "/logs/analysis.log"}

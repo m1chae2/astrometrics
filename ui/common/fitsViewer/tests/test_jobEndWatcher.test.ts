@@ -10,7 +10,7 @@ import { isJobEnded } from '../utils/jobStatus';
 import { useJobEndWatcher } from '../hooks/useJobEndWatcher';
 
 const fetchJobMock = vi.fn();
-vi.mock('../../common/services/imaging/stackReviewService', () => ({
+vi.mock('../../services/imaging/stackReviewService', () => ({
     fetchJob: (...args: unknown[]) => fetchJobMock(...args),
 }));
 

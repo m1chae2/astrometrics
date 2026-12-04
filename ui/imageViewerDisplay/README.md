@@ -25,7 +25,7 @@ Center column: `TargetViewerManager` — displays the processed image. The
   `useViewPlacement` places the view on each picture (a focus star, a saved view),
   `useStarOverlay` and `StarLabelLayer` draw the star overlay, `useStarMeasurement`
   and `ProfileMarkerLayer` run click-to-measure, and `useDetectionsOverlay` runs
-  the Detections overlay.
+  the Detections overlay (Image Processing only).
 
 Pixel readout: the line with the pixel position, value and sky position floats over the
   bottom-left corner of the picture on a translucent dark background (`--surface-overlay`),
@@ -94,8 +94,18 @@ Star profile: click-to-measure is always on. A click on the picture (not a drag,
   `_processed.fits` file, so the panel notes that its brightness is not in camera counts;
   the widths are still good.
 
-Detections: the Detections button in the viewer header (here and in the Image Processing FITS
-  Viewer) marks every star the astrometry run's star
+Astrometry: the Astrometry button in this viewer's header (it replaces Detections here) labels every
+  named star of the target's imaging stack, in the black-and-white and the color picture alike (both are
+  drawn on the stack's processed picture grid). It uses `useStackAstrometryOverlay`, the same hook Image
+  Processing uses, so both screens draw the same labels. Stars with photometry are marked in gold
+  (`--star-marker-photometry-color`); a click opens the star in the Astronomy Manager (its light curve, or its
+  star card when it has none). The tooltip gives the count line, "N named stars, M with photometry". The
+  button is off, with a reason, for a target with no imaging stack. A stack with no plate solution shows a
+  status chip and no labels. The labels are hidden while a single frame opened from the Evidence list is shown.
+  The first click on a stack with no names starts astrometry on it as a job.
+
+Detections: the Detections button in the Image Processing FITS
+  Viewer marks every star the astrometry run's star
   finder detects on the image shown. The viewer calls `images:measure_detections` with the file
   path (`useDetections`), so the stars are found now from the pixels, with the same function the
   run uses (`find_unique_stars`), on any image. For a stack's stretched `_processed` picture the

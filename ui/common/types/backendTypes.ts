@@ -309,7 +309,6 @@ export interface TargetObject {
   asteroidDetection?: AsteroidDetectionResult;
   quality?: TargetQualitySummaries;
   exposureS?: number;
-  numberOfStars?: number;
   frames?: FrameRecord[];
   /** The kind of sky object this is, read from the target's id. */
   objectType?: TargetObjectType;

@@ -20,7 +20,6 @@ import { fetchAstrometryOverlayStars, AstrometryOverlayStar } from '../common/se
 import { emit as emitEvent } from '../common/utils/eventBus';
 import { emitToast } from '../common/utils/emitToast';
 import { reportError } from '../common/utils/reportError';
-import { navigateToElement } from '../common/utils/displayCoordinator';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
 import { Button } from '../common/components/Button';
 import { peekHandoffs, useHandoffConsumer } from '../common/utils/displayHandoffStore';
@@ -33,8 +32,8 @@ import { isStarSelected } from '../common/fitsViewer/utils/starOverlayLayout';
 import { publishedStarFromOverlay, useSelectionPublisher } from '../common/hooks/useSelectionPublisher';
 import type { DisplayMode } from '../common/fitsViewer/displayMode';
 import { useStarFocusRequest, type StarFocusRequest } from './hooks/useStarFocusRequest';
-import { usePhotometryStars } from './hooks/usePhotometryStars';
-import { useStackIdentification } from './hooks/useStackIdentification';
+import { useStackAstrometryOverlay } from '../common/fitsViewer/hooks/useStackAstrometryOverlay';
+import { openStarInAstronomyManager } from '../common/fitsViewer/utils/openStarInAstronomyManager';
 import { isStackChoicePath, stackFilterMatch } from './utils/stackChoices';
 
 /**
@@ -238,18 +237,20 @@ const ImageProcessingDisplayInner: React.FC = () => {
     }
   }, [selectedTarget, selectedFile]);
 
-  // On the imaging stack, the Astrometry button shows the stack's own star names: every detection,
-  // named from Gaia and SIMBAD, and the catalog stars it missed (made by a job on first use). On a
-  // raw frame it shows the target's catalog stars, placed only when the frame has a real solution.
-  // Any stack by camera and optic counts: its star names are kept by its own path.
+  // On a stack, the Astrometry button labels every named star of the stack (made by a job on first use),
+  // and marks the ones with photometry. On a raw frame it shows the target's catalog stars, placed only
+  // when the frame has a real solution. Any stack by camera and optic counts: its star names are kept by
+  // its own path. The Image Viewer shares the stack part (`useStackAstrometryOverlay`).
   const isStackShown = Boolean(
     selectedFile && ((stackedImage && selectedFile === stackedImage) || isStackChoicePath(stackChoices, selectedFile))
   );
-  const stackIdentification = useStackIdentification(
-    selectedTarget, isStackShown ? selectedFile : null, showAstrometryOverlay && isStackShown
+  const stackOverlay = useStackAstrometryOverlay(
+    selectedTarget, isStackShown ? selectedFile : null, showAstrometryOverlay
   );
 
-  // The overlay stars are only read while the Astrometry switch is on, because
+  const { requestNames: requestStackNames } = stackOverlay;
+
+  // The overlay stars of a raw frame are only read while the Astrometry switch is on, because
   // nothing shows them otherwise. The key holds the target and the file, so two
   // asks for the same image share one request, and a new file asks again.
   const overlayQuery = useQuery({
@@ -261,39 +262,25 @@ const ImageProcessingDisplayInner: React.FC = () => {
   const namedOverlayStars: AstrometryOverlayStar[] = useMemo(
     () => {
       if (!showAstrometryOverlay || !selectedTarget) return [];
-      if (isStackShown) return stackIdentification.stars;
+      if (isStackShown) return stackOverlay.stars;
       return overlayQuery.data?.stars ?? [];
     },
-    [showAstrometryOverlay, selectedTarget, isStackShown, stackIdentification.stars, overlayQuery.data]
-  );
-  // On a stack, only the named stars with photometry are drawn, so each one opens in the Astronomy
-  // Manager with a light curve. One call reads the target's stars with photometry.
-  const photometryStars = usePhotometryStars(
-    isStackShown ? namedOverlayStars : [], selectedTarget, showAstrometryOverlay && isStackShown
+    [showAstrometryOverlay, selectedTarget, isStackShown, stackOverlay.stars, overlayQuery.data]
   );
   // A raw frame's overlay stars are read from the library, so each one's id is its record id.
   const libraryStars: AstrometryOverlayStar[] = useMemo(
     () => (isStackShown ? [] : namedOverlayStars.map((star) => ({ ...star, libraryId: star.id }))),
     [isStackShown, namedOverlayStars]
   );
-  const overlayStars = isStackShown ? photometryStars.stars : libraryStars;
+  const overlayStars = isStackShown ? namedOverlayStars : libraryStars;
   const overlayReason: string | null = isStackShown
-    ? ([photometryStars.countText, stackIdentification.statusText].filter(Boolean).join('. ') || null)
+    ? stackOverlay.reason
     : overlayQuery.data?.reason ?? null;
   // A stack shows the loading state while its names are read or made, so a switched-on button with
   // nothing drawn yet says it is working.
   const isLoadingOverlay = showAstrometryOverlay && (isStackShown
-    ? stackIdentification.running || !stackIdentification.isLoaded || photometryStars.isLoading
+    ? stackOverlay.isLoading
     : overlayQuery.isFetching);
-
-  // The first click on a stack without saved names starts the job that makes them.
-  const wantStackNamesRef = useRef(false);
-  const { isLoaded: stackNamesLoaded, hasResult: stackHasNames, running: stackNaming, start: startStackNames } = stackIdentification;
-  useEffect(() => {
-    if (!wantStackNamesRef.current || !isStackShown || !showAstrometryOverlay || !stackNamesLoaded) return;
-    wantStackNamesRef.current = false;
-    if (!stackHasNames && !stackNaming) void startStackNames();
-  }, [isStackShown, showAstrometryOverlay, stackNamesLoaded, stackHasNames, stackNaming, startStackNames]);
 
   // Report a failed read, once per failure.
   useEffect(() => {
@@ -330,12 +317,12 @@ const ImageProcessingDisplayInner: React.FC = () => {
       return;
     }
     if (isStackShown) {
-      wantStackNamesRef.current = true;
+      requestStackNames();
     } else {
       askedForOverlayRef.current = true;
     }
     setShowAstrometryOverlay(true);
-  }, [showAstrometryOverlay, selectedTarget, isStackShown, setShowAstrometryOverlay]);
+  }, [showAstrometryOverlay, selectedTarget, isStackShown, setShowAstrometryOverlay, requestStackNames]);
 
   // --- The saved view: leaving this screen and coming back lands on the same spot ---
   // The Detections switch lives here, so it can be saved with the rest of the view.
@@ -434,18 +421,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     // Remember the view, so the "Back to image" button (or any way back) lands on the same spot.
     persistView({ returnPending: true, arrivedFromStar: selectionKey, arrivedFromRecord: recordId });
 
-    // The hand-off store carries the star to the Astronomy Manager, which may be hidden or in another window.
-    void navigateToElement({
-      targetDisplay: 'Astronomy Manager',
-      targetElement: 'spectrumViewer',
-      action: 'astronomySelectStar',
-      payload: { starId: recordId, targetId: selectedTarget },
-      toast: {
-        message: `Opening ${star.name || recordId} in Astronomy Manager`,
-        type: 'info',
-        title: 'Astrometry',
-      },
-    });
+    openStarInAstronomyManager(star, selectedTarget || null);
   }, [persistView, selectedTarget, setSelectedStarId]);
 
   // Merge remote targets into the list if they don't exist locally
@@ -533,7 +509,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
       setChosenStackKey(null);
       pickFile(stackedImage ?? null);
     },
-    identification: stackIdentification,
+    identification: stackOverlay,
     onFound: (star, view) => {
       setSelectedStarId(star.id || star.name);
       if (view) setRestoreView(view);

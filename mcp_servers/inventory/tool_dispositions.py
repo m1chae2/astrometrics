@@ -297,7 +297,12 @@ DECISIONS = {
             "variation) first when its result is missing or out of date. Writes the analysis results; raw "
             "frames are never written. camera_id and focal_length_mm analyze the target's stack of that "
             "camera and optic instead of the main stack; an unknown or ambiguous one is refused with the "
-            "target's configurations, and another configuration gets only astrometry and photometry.",
+            "target's configurations, and another configuration gets only astrometry and photometry. "
+            "Since #227 processing_astrometry_run takes force (an unchanged stack is skipped without it) and "
+            "names the stack's stars as its last step, in the same job. That replaces "
+            "processing_astrometry_identify, which was withdrawn, and the reading tools "
+            "processing_astrometry_get_identification and processing_astrometry_get_named_stars: read the "
+            'names with target_query (fields=["results.astrometry.stacks"]).',
             "process",
         ),
     ),
@@ -374,28 +379,15 @@ DECISIONS = {
     "target_query": ToolDecision(
         "keep",
         "Built 2026-10-04. Targets as short rows or one grouped record, the cameras used, or each "
-        "target's frames per camera; replaces target_get and target_list.",
+        "target's frames per camera; replaces target_get and target_list. Since #227 it takes fields "
+        '(dotted paths, e.g. ["id","stacking.processed_image"]) so a reply holds only those paths, with '
+        "list_limit and list_offset to page a stack's identified stars; this closes capability gap #6.",
     ),
     "planning_query_sources": ToolDecision(
         "keep",
         "Targets and stars near a point from the library, SIMBAD or the online catalogs, brightest stars "
         "first, cut at a limit with the total reported. Replaces planning_find_sources, "
         "planning_get_sources, planning_get_library_star_summaries and planning_get_online_catalog_sources.",
-    ),
-    "processing_get_stack_identification": ToolDecision(
-        "keep",
-        "Built 2026-11-20. Reads a stack's saved identification: the named stars and the plate solution "
-        "it came from. Writes nothing.",
-        tool_class="observe",
-    ),
-    "processing_identify_stack": ToolDecision(
-        "keep",
-        "Built 2026-11-20. Plate-solves a target's stack if it has no solution, then names its detected "
-        "stars, as a background job. Writes the solution into the stack and its viewer copy and saves the "
-        "identification; raw frames are never written. Since 2026-11-21 the astrometrics-backend server "
-        "serves it through analysis:identify_stack, the Astrometry button's own analysis job, so it shows "
-        "in the job list and the app's Cancel stops it.",
-        "process",
     ),
     "processing_stack_summary": ToolDecision(
         "keep",
@@ -685,10 +677,6 @@ DECISIONS = {
         "Built 2026-10-25. Turns stored quality row ids into the frame or stack file each row is about, with "
         "a plain reason when a picture cannot be found, and lists the ids no row has. Reads only.",
         tool_class="observe",
-    ),
-    "quality_blocks_solved_stars": ToolDecision(
-        "withhold",
-        "A Command Console building block, uncapped. The AI reads a target's named stars through star_query.",
     ),
     "quality_records_get": ToolDecision(
         "keep",
@@ -1111,9 +1099,6 @@ TOOL_RENAMES: dict[str, str] = {
     "processing_remake_preview": "processing_enhancement_run",
     "processing_list_preview_bright_objects": "processing_enhancement_get_bright_objects",
     "processing_plate_solve": "processing_astrometry_solve",
-    "processing_identify_stack": "processing_astrometry_identify",
-    "processing_get_stack_identification": "processing_astrometry_get_identification",
-    "quality_blocks_solved_stars": "processing_astrometry_get_named_stars",
     # Step 5b of #206: review has the objects nights, targets, guiding,
     # performance and alignment.
     "review_query": "review_nights_query",

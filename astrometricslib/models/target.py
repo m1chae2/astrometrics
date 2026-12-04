@@ -7,7 +7,7 @@ happens elsewhere to keep the code organized and avoid import errors.
 """
 
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import (
     AliasChoices,
@@ -28,6 +28,9 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
+
+if TYPE_CHECKING:
+    from astrometricslib.utilities.stack_labels import TargetResults
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -556,7 +559,6 @@ class Target(BaseModel):
         alias="exposureS",
         validation_alias=AliasChoices("exposureS", "exposure_s", "exposureTime", "exposure_sec"),
     )
-    number_of_stars: int = Field(default=0, alias="numberOfStars")
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
 
     @model_validator(mode="before")
@@ -649,6 +651,61 @@ class Target(BaseModel):
             migrated["quality"] = quality
 
         return migrated
+
+    def __getattr__(self, name: str) -> Any:
+        """Say where a removed field went, for a name that no longer exists.
+
+        Python calls this only when the normal lookup finds nothing. A name in
+        the rename table raises a `MovedError` that says what replaced it
+        (for example ``number_of_stars``); any other name is left to pydantic.
+
+        Parameters
+        ----------
+        name : `str`
+            The name that was read.
+
+        Returns
+        -------
+        value : `Any`
+            Whatever pydantic finds for the name, such as a private
+            attribute.
+        """
+        from astrometricslib._internal.renames import RENAMES
+        from astrometricslib.foundation.errors import MovedError
+
+        moved = MovedError.lookup(RENAMES, type(self), name)
+        if moved is not None:
+            raise moved
+        return super().__getattr__(name)
+
+    @property
+    def results(self) -> TargetResults:
+        """What the pipelines found for this target, read from files on use.
+
+        ``results.astrometry.stacks`` maps each key of
+        ``stacking.stacks_by_configuration`` to what astrometry found on that
+        stack: its plate solution (``wcs``, an astropy ``WCS`` read from the
+        stack's header) and its matched stars (``field_stars``, a list of
+        `FieldStar` with ``name``, ``x``, ``y`` and ``star_id``). Building
+        this reads nothing. An entry reads its stack's files only when
+        ``wcs`` or ``field_stars`` is used, and keeps nothing.
+
+        This is a plain property, not a stored field: it is not in
+        ``model_fields``, ``model_dump``, ``serialize()``, the target's
+        fingerprint or the generated types. Both ``quality.astrometry`` (the
+        run summary) and ``results.astrometry`` (the stars) exist until
+        issue 214 settles where astrometry's results live.
+
+        Returns
+        -------
+        results : `TargetResults`
+            The results, built fresh on every read.
+        """
+        from astrometricslib.utilities.stack_labels import build_target_results
+
+        return build_target_results({
+            key: stack.stacked_image for key, stack in self.stacking.stacks_by_configuration.items()
+        })
 
     @computed_field(alias="objectType")
     @property

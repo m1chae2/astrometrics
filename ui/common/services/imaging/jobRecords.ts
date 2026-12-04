@@ -6,13 +6,18 @@
 
 import type { JobLogLine, JobSummary, ProcessingJob } from '../../types/backendTypes';
 
+/** What `jobs:query` adds to each job: `"stack_naming"` for a stack's star-naming job, else `null`. */
+export interface JobKind {
+    kind?: string | null;
+}
+
 /**
  * Turns one job from the job history read into the app's job record.
  * @param job A job as `jobs:query` lists it. With `detail: 'full'` it also carries the stored
  *   input and output numbers and the log file.
  * @return The same job in the app's record form.
  */
-export function toProcessingJob(job: JobSummary): ProcessingJob {
+export function toProcessingJob(job: JobSummary & JobKind): ProcessingJob & JobKind {
     return {
         id: job.id,
         targetId: job.target_id ?? '',
@@ -27,7 +32,21 @@ export function toProcessingJob(job: JobSummary): ProcessingJob {
         completedAt: job.completed_at ?? null,
         inputMetrics: job.input_metrics ?? null,
         outputMetrics: job.output_metrics ?? null,
+        kind: job.kind ?? null,
     };
+}
+
+/** The `kind` the backend gives a stack's star-naming job. */
+const STACK_NAMING_KIND = 'stack_naming';
+
+/**
+ * Says whether a job is a stack's star-naming job. The backend records it as an `analysis` job,
+ * but it is not an Analyze Target run: it has no analysis result, and the stack view follows it.
+ * @param job A job record, as `toProcessingJob` makes it.
+ * @return `true` when the backend labeled the job `stack_naming`.
+ */
+export function isStackNamingJob(job: JobKind): boolean {
+    return job.kind === STACK_NAMING_KIND;
 }
 
 /**

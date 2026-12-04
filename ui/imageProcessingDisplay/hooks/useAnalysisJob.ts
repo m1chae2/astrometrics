@@ -9,7 +9,8 @@ import { emitToast } from '../../common/utils/emitToast';
 import { AnalysisResult } from '../../common/types/backendTypes';
 import { useOnValueChange } from './useOnValueChange';
 import { useAstrometrics } from '../../common/context/AstrometricsContext';
-import { useJobEndWatcher } from './useJobEndWatcher';
+import { isStackNamingJob } from '../../common/services/imaging/jobRecords';
+import { useJobEndWatcher } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 
 export interface AnalysisJobResult {
     isAnalyzing: boolean;
@@ -107,7 +108,7 @@ export function useAnalysisJob(
     useEffect(() => {
         if (!selectedTarget || !shouldFetch) return;
 
-        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'analysis');
+        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'analysis' && !isStackNamingJob(j));
 
         if (activeJob) {
             if (analyzingTargetIdRef.current !== selectedTarget) {

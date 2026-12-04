@@ -5,7 +5,7 @@
  * circle on every star on a canvas, and finds the star under the pointer for the tooltip.
  */
 
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ParsedFitsData } from './useFitsLoader';
 import { baseToTurned, turnedSize } from '../displayTurn';
 import type { QuarterTurn } from '../displayTurn';
@@ -17,7 +17,7 @@ import {
   findStarNearPointer,
   isInView,
   isStarSelected,
-  MARKER_ALL_STARS_SCALE,
+  STAR_HIT_RADIUS_PX,
   overlayPicturePoint,
   starScreenPosition,
 } from '../utils/starOverlayLayout';
@@ -27,6 +27,9 @@ const MARKER_RADIUS_PX = 5;
 
 /** Radius, in screen pixels, of the smaller marks for unmatched and missed stars when zoomed out. */
 const SMALL_MARKER_RADIUS_PX = 3;
+
+/** How many screen pixels larger the circle of a star with photometry is than the circle of other named stars. */
+const PHOTOMETRY_MARKER_EXTRA_PX = 2;
 
 /** What `useStarOverlay` needs from the viewer. */
 export interface StarOverlayInput {
@@ -169,11 +172,12 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     context.lineWidth = 1;
     context.globalAlpha = 0.65;
     const transform = { scaleX, scaleY, panX, panY, viewWidth: width, viewHeight: height };
-    const overview = Math.min(scaleX, scaleY) < MARKER_ALL_STARS_SCALE;
     // Named stars and the target's catalog stars are circles; a detection with no catalog star is a
     // dashed circle; a catalog star with no detection is a cross. Each has its own theme color.
-    const groups: Array<{ kind: 'named' | 'unmatched' | 'catalog_only'; color: string }> = [
+    // A named star with photometry has its own color and a larger circle, so it stands out from the rest.
+    const groups: Array<{ kind: 'named' | 'photometry' | 'unmatched' | 'catalog_only'; color: string }> = [
       { kind: 'named', color: markerColor },
+      { kind: 'photometry', color: layerStyle.getPropertyValue('--star-marker-photometry-color').trim() || markerColor },
       { kind: 'unmatched', color: layerStyle.getPropertyValue('--star-marker-unmatched-color').trim() || markerColor },
       { kind: 'catalog_only', color: layerStyle.getPropertyValue('--star-marker-catalog-color').trim() || markerColor },
     ];
@@ -182,14 +186,18 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
       context.setLineDash?.(group.kind === 'unmatched' ? [2, 2] : []);
       context.beginPath();
       for (const star of overlayStars) {
-        const kind = star.matchKind === 'unmatched' || star.matchKind === 'catalog_only' ? star.matchKind : 'named';
+        const baseKind = star.matchKind === 'unmatched' || star.matchKind === 'catalog_only' ? star.matchKind : 'named';
+        const kind = baseKind === 'named' && star.hasPhotometry ? 'photometry' : baseKind;
         if (kind !== group.kind) continue;
-        // Zoomed out, a named star shows a circle only when it has a name badge; the rest stay
-        // findable by hovering. Unmatched and missed stars stay as smaller marks.
-        if (overview && kind === 'named' && !labeledIds.has(star.id)) continue;
+        // A named star shows a circle only while it has a name badge or the pointer is over it; the rest
+        // stay findable by hovering. Unmatched and missed stars are small marks.
+        const isNamed = kind === 'named' || kind === 'photometry';
+        if (isNamed && !labeledIds.has(star.id) && star.id !== hoveredStarId) continue;
         const position = starScreenPosition(star, transform);
         if (!isInView(position, transform)) continue;
-        const radius = overview && kind !== 'named' ? SMALL_MARKER_RADIUS_PX : MARKER_RADIUS_PX;
+        const radius = !isNamed
+          ? SMALL_MARKER_RADIUS_PX
+          : MARKER_RADIUS_PX + (kind === 'photometry' ? PHOTOMETRY_MARKER_EXTRA_PX : 0);
         if (kind === 'catalog_only') {
           const arm = radius * 0.8;
           context.moveTo(position.x - arm, position.y - arm);
@@ -204,7 +212,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
       context.stroke();
     }
     context.setLineDash?.([]);
-  }, [overlayVisible, overlayStars, labeledIds, scaleX, scaleY, panX, panY, containerW, containerH]);
+  }, [overlayVisible, overlayStars, labeledIds, hoveredStarId, scaleX, scaleY, panX, panY, containerW, containerH]);
 
   /**
    * Finds the star circle under the pointer, labeled or not, for the tooltip.
@@ -230,10 +238,28 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     setHoverPoint(null);
   }, []);
 
-  const hoveredStar = hoveredStarId && overlayStars ? overlayStars.find((star) => star.id === hoveredStarId) : undefined;
+  // A hover belongs to the pointer's place, not to the star: when the overlay turns off, the stars
+  // change or the view moves them out from under the pointer, the hover ends.
+  const hoverStillValid = useCallback((star: AstrometryOverlayStar): boolean => {
+    if (!overlayVisible) return false;
+    if (!hoverPoint) return true; // A label badge under the pointer has its own enter and leave handlers.
+    const position = starScreenPosition(star, screenTransform);
+    return Math.hypot(position.x - hoverPoint.x, position.y - hoverPoint.y) <= STAR_HIT_RADIUS_PX;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayVisible, hoverPoint, scaleX, scaleY, panX, panY, containerW, containerH]);
+  const foundStar = hoveredStarId && overlayStars ? overlayStars.find((star) => star.id === hoveredStarId) : undefined;
+  const hoveredStar = foundStar && hoverStillValid(foundStar) ? foundStar : undefined;
+
+  // Forget a hover that no longer holds, so a later view change cannot bring a stale tooltip back.
+  useEffect(() => {
+    if (hoveredStarId && !hoveredStar) {
+      setHoveredStarId(null);
+      setHoverPoint(null);
+    }
+  }, [hoveredStarId, hoveredStar]);
 
   return {
     overlayStars, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, markerCanvasRef,
-    hoveredStarId, setHoveredStarId, hoverPoint, hoveredStar, handleHoverMove, clearHover,
+    hoveredStarId: hoveredStar ? hoveredStarId : null, setHoveredStarId, hoverPoint, hoveredStar, handleHoverMove, clearHover,
   };
 }

@@ -85,10 +85,9 @@ function answerStackNames(stars: Record<string, unknown>[]) {
         if (method === 'analysis:get_stack_identification') {
             return {
                 running: false, jobId: null, progress: null, message: null, error: null,
-                identification: { stars, matchedCount: stars.length, unmatchedCount: 0, catalogOnlyCount: 0, solutionReused: true, notes: [] },
+                identification: { stars, namedCount: stars.length, photometryCount: 0, notes: [] },
             };
         }
-        if (method === 'astronomy:list') return [];
         return files(method);
     });
 }

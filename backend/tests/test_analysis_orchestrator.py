@@ -435,7 +435,7 @@ class TestChosenStages:
             {"stack_path": "/lib/nikon_stack.fits"},
         )
 
-        pipelines.astrometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits")
+        pipelines.astrometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits", force=False)
         pipelines.photometry.run.assert_called_once_with(target, None, "/lib/nikon_stack.fits")
 
     def test_a_target_with_stacks_uses_them_and_ignores_the_sent_files(self, tmp_path: Path) -> None:
@@ -483,7 +483,7 @@ class TestChosenStages:
             ["astrometry", "spectroscopy"],
         )
 
-        pipelines.astrometry.run.assert_called_once_with(target, "/lib/light.fits")
+        pipelines.astrometry.run.assert_called_once_with(target, "/lib/light.fits", force=False)
         pipelines.spectroscopy.run.assert_called_once_with(target, "/lib/spec.fits", max_stars=None)
 
     def test_skipped_stages_are_reported_with_their_reasons(self) -> None:

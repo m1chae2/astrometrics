@@ -559,7 +559,7 @@ def _run_analysis_pipeline_match(
 # -- Running chosen analysis stages for one target ----------------------
 
 STAGE_OPTIONS = {
-    "astrometry": frozenset({"path"}),
+    "astrometry": frozenset({"path", "skip_if_unchanged"}),
     "photometry": frozenset({"frames", "filter_name", "use_astrometry_seed", "max_workers"}),
     "spectroscopy": frozenset({"path", "limit"}),
     "spectral_variation": frozenset({"frames", "max_workers"}),
@@ -749,6 +749,40 @@ def stage_staleness_reason(target: Target, stage: str, image_path: str | None = 
     ):
         return "its result was made for a different stack"
     return None
+
+
+def astrometry_unchanged_reason(target: Target, path: str | None = None) -> str | None:
+    """Say why an astrometry run on a stack would repeat itself, or `None`.
+
+    A run would repeat itself when the stack's labels file is current (its
+    stamp matches the stack, SIMBAD answered and no Gaia tile was missing,
+    and the astrometry pipeline version and the identification file version
+    are the current ones). For the main stack the target must also hold its
+    astrometry summary, since a run on it is what makes one.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    path : `str`, optional
+        The stack the run is for. Left out, the target's main stack.
+
+    Returns
+    -------
+    reason : `str` or `None`
+        A sentence for the skip entry, or `None` when the run should go on.
+    """
+    from astrometricslib.pipelines.astrometry.processing.stack_identification import labels_are_current
+
+    main_stack = imaging_stack_path(target)
+    stack_path = path or main_stack
+    if not stack_path or not os.path.exists(stack_path) or not labels_are_current(stack_path):
+        return None
+    if _is_same_file(stack_path, main_stack) and target.quality.astrometry is None:
+        return None
+    return (
+        "nothing changed since the last run (the stack's star names are current); use force=True to run again"
+    )
 
 
 def _is_same_file(first: str | None, second: str | None) -> bool:
@@ -1237,6 +1271,14 @@ def run_target_stages(
             logger.info("[%s] Skipping %s: %s", target.id, stage, reason)
             continue
         options = dict(stage_options.get(stage) or {})
+        skip_if_unchanged = bool(options.pop("skip_if_unchanged", False))
+        if stage == "astrometry" and skip_if_unchanged:
+            unchanged = astrometry_unchanged_reason(target, options.get("path"))
+            if unchanged is not None:
+                result.results[stage] = {"status": "skipped", "reason": unchanged}
+                result.stages_skipped[stage] = unchanged
+                logger.info("[%s] Skipping %s: %s", target.id, stage, unchanged)
+                continue
         if "filter_name" in options:
             # The stage runner still names this argument ``filter_type``.
             options["filter_type"] = options.pop("filter_name")

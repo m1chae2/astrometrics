@@ -389,7 +389,7 @@ class StackConfigurationResult(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def drop_old_made_at(cls, data: Any) -> Any:
+    def _drop_old_made_at(cls, data: Any) -> Any:
         """Drop the old ``madeAt`` key of a saved stack entry.
 
         A stack has no time of its own. When it was made is its stacking
@@ -494,7 +494,7 @@ class TargetStackingResult(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def load_old_stacks_mapping(cls, data: Any) -> Any:
+    def _load_old_stacks_mapping(cls, data: Any) -> Any:
         """Turn an old saved ``stacksByConfiguration`` mapping into ``stacks``.
 
         Records saved before the stacks became one list hold a mapping from

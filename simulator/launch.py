@@ -17,12 +17,12 @@ runs unaware of simulation. One session goes like this:
    as a child with the world's settings and folders. If the world cannot be
    built or started, an offline world (no telescope) is built in its place and
    the reason is passed to the backend, which shows "SIMULATOR FAILED".
-4. Operator step (see simulator/README.md). Until the app can
-   command PHD2 and the camera by itself, the launcher plays the operator for
-   one thing: once the backend answers ``/api/ready`` it records the
-   calibrations, then lets the app take command of the simulated devices,
-   through the backend's public RPC methods. The log says so in lines that
-   start with ``OPERATOR STEP``.
+4. Operator step (see "The operator step" in simulator/README.md). Until the
+   app can command PHD2 and the camera by itself, the launcher plays the
+   operator for one thing: once the backend answers ``/api/ready`` it
+   records the calibrations, then lets the app take command of the simulated
+   devices, through the backend's public RPC methods. The log says so in
+   lines that start with ``OPERATOR STEP``.
 5. Connection guard. Every few seconds the launcher lists the backend's TCP
    and UDP sockets. One to an address beyond this computer ends the session,
    and so do three failed checks in a row. The guard acts after the fact; the

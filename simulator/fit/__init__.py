@@ -3,8 +3,8 @@
 Description: The simulated telescope should behave like the user's telescope.
 This package reads what the recorded nights say about the equipment, through
 the libraries' public API, and turns each measurement into the setting of an
-INDI simulator property or a PHD2 profile value (the table in
-simulator/README.md, "Fitted settings"):
+INDI simulator property or a PHD2 profile value (the "Fitted settings" table
+in the `simulator.fit.fitting` docstring):
 
 * `measurements`: asks a `Wayfinder` (opened on the world's library copy) for
   the guide rate, the mount's unguided error, the polar alignment, the Dec

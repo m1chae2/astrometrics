@@ -235,7 +235,6 @@ export interface StackConfigurationResult {
   stackedImage?: string;
   isPreferred?: boolean;
   path?: string;
-  madeAt?: string | null;
   quality?: StackQualitySummaries;
 }
 
@@ -1749,6 +1748,10 @@ export interface RenderedImage {
  * The stacked FITS file the picture was made from.
  * modified_time : `float`
  * The picture file's modification time, in seconds since the epoch.
+ * made_time : `float`
+ * When the picture was made: its FITS header ``DATE`` in seconds
+ * since the epoch, or the file's modification time when the header
+ * has no ``DATE``. The list is sorted by this.
  */
 export interface TargetPicture {
   path: string;
@@ -1758,6 +1761,7 @@ export interface TargetPicture {
   focalLengthMm?: number | null;
   stackPath: string;
   modifiedTime: number;
+  madeTime: number;
 }
 
 /**

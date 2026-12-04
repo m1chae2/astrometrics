@@ -6,7 +6,7 @@ and checking the quality of the final stacked images.
 
 import logging
 import os
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity
@@ -1540,16 +1540,14 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         stacked_image=stacked_path,
         is_preferred=is_preferred,
         path=stacked_path,
-        made_at=datetime.now(UTC),
     )
     # A new stack of a setup replaces that setup's earlier entry in place.
     stacks = target.stacking.stacks
     for index, earlier in enumerate(stacks):
         if earlier.configuration_key == configuration_key:
             if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
-                # The same file kept as it was: keep when it was made and
-                # the summaries of the runs made on it.
-                new_stack.made_at = earlier.made_at or new_stack.made_at
+                # The same file kept as it was: keep the summaries of the
+                # runs made on it.
                 new_stack.quality = earlier.quality
             stacks[index] = new_stack
             break

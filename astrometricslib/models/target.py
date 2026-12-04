@@ -7,7 +7,6 @@ happens elsewhere to keep the code organized and avoid import errors.
 """
 
 import os
-from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -388,8 +387,26 @@ class StackConfigurationResult(BaseModel):
     # the stack was made, and the summaries of the runs made on it. Empty on a
     # record saved before they were kept.
     path: str = Field(default="", alias="path")
-    made_at: datetime | None = Field(default=None, alias="madeAt")
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_old_made_at(cls, data: Any) -> Any:
+        """Drop the old ``madeAt`` key of a saved stack entry.
+
+        A stack has no time of its own. When it was made is its stacking
+        summary's ``created_at`` (``quality.stacking.created_at``). Records
+        saved while the entry had ``madeAt`` still load; the key is left
+        out and is not written again.
+
+        Returns
+        -------
+        data : `Any`
+            `data` unchanged if it has no old key, otherwise a copy without it.
+        """
+        if not isinstance(data, dict) or not ({"madeAt", "made_at"} & data.keys()):
+            return data
+        return {key: value for key, value in data.items() if key not in ("madeAt", "made_at")}
 
     @property
     def pictures(self) -> list[str]:

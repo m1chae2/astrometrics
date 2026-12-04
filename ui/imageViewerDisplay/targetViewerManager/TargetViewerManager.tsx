@@ -121,7 +121,7 @@ export const TargetViewerManager: React.FC<Props> = ({
     () => pictures.map((picture) => ({
       id: picture.path,
       label: pictureLabel(picture),
-      title: new Date(picture.modifiedTime * 1000).toLocaleString(),
+      title: new Date(picture.madeTime * 1000).toLocaleString(),
     })),
     [pictures]
   );

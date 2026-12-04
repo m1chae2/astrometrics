@@ -8,7 +8,6 @@ summary on the entry of the stack it ran on (and only that one), and that
 a photometry summary names the stacks it used.
 """
 
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -132,8 +131,7 @@ def _no_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -> None:
     """The new fields survive a save; an old record has them empty."""
-    made_at = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
-    entry = StackConfigurationResult(configuration_key="Cam@300mm", path="/s.fits", made_at=made_at)
+    entry = StackConfigurationResult(configuration_key="Cam@300mm", path="/s.fits")
 
     loaded = StackConfigurationResult.model_validate(entry.model_dump(by_alias=True, mode="json"))
     old = StackConfigurationResult.model_validate({
@@ -141,14 +139,27 @@ def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -
         "stackedImage": "/s.fits",
     })
 
-    assert (loaded.path, loaded.made_at) == ("/s.fits", made_at)
+    assert loaded.path == "/s.fits"
+    assert "madeAt" not in entry.model_dump(by_alias=True, mode="json")
     assert loaded.quality.astrometry is None
-    assert (old.path, old.made_at) == ("", None)
+    assert old.path == ""
     assert old.quality.stacking is None and old.quality.spectroscopy is None
 
 
-def test_stacking_sets_the_entry_path_and_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A recorded stack has its file and the time it was made."""
+def test_an_old_record_with_made_at_still_loads() -> None:
+    """An entry saved with ``madeAt`` still loads, without the key."""
+    entry = StackConfigurationResult.model_validate({
+        "configurationKey": "Cam@300mm",
+        "path": "/s.fits",
+        "madeAt": "2026-12-01T03:00:00+00:00",
+    })
+
+    assert entry.path == "/s.fits"
+    assert "madeAt" not in entry.model_dump(by_alias=True, mode="json")
+
+
+def test_stacking_sets_the_entry_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A recorded stack has its file and no time of its own."""
     monkeypatch.setattr(
         "astrometricslib.foundation.config.get_configuration",
         lambda: SimpleNamespace(
@@ -164,7 +175,7 @@ def test_stacking_sets_the_entry_path_and_time(monkeypatch: pytest.MonkeyPatch) 
 
     (entry,) = target.stacking.stacks
     assert entry.path == "/stack.fits"
-    assert entry.made_at is not None and entry.made_at.tzinfo is not None
+    assert not hasattr(entry, "made_at")
 
 
 def test_an_astrometry_run_fills_the_entry_and_the_target(tmp_path: Path) -> None:

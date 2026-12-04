@@ -16,6 +16,7 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -70,6 +71,37 @@ def _picture_kind(path: str) -> str:
     except OSError:
         return BLACK_AND_WHITE_PICTURE_KIND
     return COLOR_PICTURE_KIND if isinstance(planes, int) and planes >= 3 else BLACK_AND_WHITE_PICTURE_KIND
+
+
+def _picture_made_time(path: str) -> float:
+    """Give when a stretched FITS picture was made, from its header ``DATE``.
+
+    Only the header is read. Editing a header changes the file's own time
+    but not ``DATE``, so ``DATE`` is the better sort key. A ``DATE`` with no
+    time zone is taken as UTC.
+
+    Parameters
+    ----------
+    path : `str`
+        Path of the stretched FITS picture.
+
+    Returns
+    -------
+    made_time : `float`
+        The ``DATE`` in seconds since the epoch, or the file's modification
+        time when ``DATE`` is missing or unreadable.
+    """
+    from astropy.io import fits
+
+    try:
+        with fits.open(path, memmap=False) as hdul:
+            text = str(hdul[0].header.get("DATE", "")).strip()
+        made = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if made.tzinfo is None:
+            made = made.replace(tzinfo=UTC)
+        return made.timestamp()
+    except OSError, ValueError:
+        return os.path.getmtime(path)
 
 
 def _detection_source(resolved: str) -> str:
@@ -163,6 +195,10 @@ class TargetPicture(BaseModel):
         The stacked FITS file the picture was made from.
     modified_time : `float`
         The picture file's modification time, in seconds since the epoch.
+    made_time : `float`
+        When the picture was made: its FITS header ``DATE`` in seconds
+        since the epoch, or the file's modification time when the header
+        has no ``DATE``. The list is sorted by this.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -174,6 +210,7 @@ class TargetPicture(BaseModel):
     focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
     stack_path: str = Field(alias="stackPath")
     modified_time: float = Field(alias="modifiedTime")
+    made_time: float = Field(alias="madeTime")
 
 
 def _viewer_payload(
@@ -340,7 +377,7 @@ class ImageService:
         return matches[max(0, min(index, len(matches) - 1))].path
 
     def list_pictures(self, target_id: str) -> list[dict[str, Any]]:
-        """List every stretched FITS picture of a target, newest first.
+        """List every stretched FITS picture of a target, newest made first.
 
         A target can have several stacks for each camera and telescope
         setup, from the imaging pass and from the spectral pass, and each
@@ -359,8 +396,10 @@ class ImageService:
             One entry per picture that exists on disk: ``path``, ``kind``
             (``"black and white"`` or ``"color"``), ``configurationKey``,
             ``camera``, ``focalLengthMm`` (`None` when not known),
-            ``stackPath`` and ``modifiedTime`` (the file's modification
-            time, seconds since the epoch). Newest first.
+            ``stackPath``, ``modifiedTime`` (the file's modification
+            time, seconds since the epoch) and ``madeTime`` (the header
+            ``DATE``, or the file time when there is none). Newest first
+            by ``madeTime``.
 
         Notes
         -----
@@ -380,9 +419,10 @@ class ImageService:
                             focal_length_mm=stack.focal_length_mm,
                             stack_path=stack.stacked_image,
                             modified_time=os.path.getmtime(path),
+                            made_time=_picture_made_time(path),
                         )
                     )
-        entries.sort(key=lambda entry: entry.modified_time, reverse=True)
+        entries.sort(key=lambda entry: entry.made_time, reverse=True)
         return [entry.model_dump(by_alias=True) for entry in entries]
 
     def _resolve(self, path: str) -> str:

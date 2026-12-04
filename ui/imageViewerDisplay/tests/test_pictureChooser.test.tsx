@@ -30,15 +30,15 @@ const render = (element: React.ReactElement) => renderBare(
 
 const COLOR: TargetPicture = {
   path: '/stacks/M 81/M_81_L_color_preview.fits', kind: 'color', configurationKey: 'ASI533MM@1000mm',
-  camera: 'ASI533MM', focalLengthMm: 1000, stackPath: '/stacks/M 81/M_81_L.fits', modifiedTime: 3000,
+  camera: 'ASI533MM', focalLengthMm: 1000, stackPath: '/stacks/M 81/M_81_L.fits', modifiedTime: 3000, madeTime: 3000,
 };
 const MONO: TargetPicture = {
   path: '/stacks/M 81/M_81_L_processed.fits', kind: 'black and white', configurationKey: 'ASI533MM@1000mm',
-  camera: 'ASI533MM', focalLengthMm: 1000, stackPath: '/stacks/M 81/M_81_L.fits', modifiedTime: 2000,
+  camera: 'ASI533MM', focalLengthMm: 1000, stackPath: '/stacks/M 81/M_81_L.fits', modifiedTime: 2000, madeTime: 2000,
 };
 const NIKON: TargetPicture = {
   path: '/stacks/M 81/M_81_RGB_processed.fits', kind: 'color', configurationKey: 'D5600@400mm',
-  camera: 'D5600', focalLengthMm: 400, stackPath: '/stacks/M 81/M_81_RGB.fits', modifiedTime: 1000,
+  camera: 'D5600', focalLengthMm: 400, stackPath: '/stacks/M 81/M_81_RGB.fits', modifiedTime: 1000, madeTime: 1000,
 };
 
 describe('picture chooser', () => {

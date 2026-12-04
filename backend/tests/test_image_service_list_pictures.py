@@ -2,10 +2,11 @@
 
 The listing joins the pictures of every stack of a target (imaging and
 spectral), reads only the FITS header to tell color from black and white,
-and sorts newest first.
+and sorts newest first by header DATE (file time when there is none).
 """
 
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,7 +45,7 @@ def _stack(folder: Path, name: str, key: str, camera: str, focal_mm: float) -> S
     )
 
 
-def _write(path: Path, planes: int, modified: float) -> None:
+def _write(path: Path, planes: int, modified: float, date: str | None = None) -> None:
     """Write a small FITS picture with a set modified time.
 
     Parameters
@@ -55,9 +56,14 @@ def _write(path: Path, planes: int, modified: float) -> None:
         1 for a flat picture, 3 for a color one.
     modified : `float`
         The modified time to give the file, in seconds since the epoch.
+    date : `str` or `None`, optional
+        The header ``DATE`` to write, or `None` for none.
     """
     shape = (4, 4) if planes == 1 else (planes, 4, 4)
-    fits.PrimaryHDU(numpy.zeros(shape, dtype=numpy.float32)).writeto(path)
+    hdu = fits.PrimaryHDU(numpy.zeros(shape, dtype=numpy.float32))
+    if date is not None:
+        hdu.header["DATE"] = date
+    hdu.writeto(path)
     os.utime(path, (modified, modified))
 
 
@@ -105,6 +111,24 @@ def test_list_pictures_is_newest_first_across_both_stackings_and_reads_the_kind(
     assert first["focalLengthMm"] == pytest.approx(1000.0)
     assert first["stackPath"] == imaging.stacked_image
     assert first["modifiedTime"] == pytest.approx(3000.0)
+    assert first["madeTime"] == pytest.approx(3000.0)
+
+
+def test_list_pictures_orders_by_header_date_not_file_time(tmp_path: Path) -> None:
+    """A picture with a newer file time but an older DATE sorts after."""
+    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
+    other = _stack(tmp_path, "M_57_S.fits", "ASI120@300mm", "ASI120", 300.0)
+    _write(tmp_path / "M_57_L_processed.fits", 1, 9000.0, "2026-01-01T00:00:00")
+    _write(tmp_path / "M_57_S_processed.fits", 1, 1000.0, "2026-06-01T00:00:00")
+    target = Target(id="M 57")
+    target.stacking.stacks = [stack]
+    target.spectral_stacking.stacks = [other]
+
+    pictures = _service(target).list_pictures("M 57")
+
+    assert [Path(p["path"]).name for p in pictures] == ["M_57_S_processed.fits", "M_57_L_processed.fits"]
+    assert pictures[0]["madeTime"] == pytest.approx(datetime(2026, 6, 1, tzinfo=UTC).timestamp())
+    assert pictures[1]["modifiedTime"] == pytest.approx(9000.0)
 
 
 def test_list_pictures_is_empty_when_no_picture_file_exists(tmp_path: Path) -> None:

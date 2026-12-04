@@ -14,7 +14,7 @@ const NEWEST = '/stacks/M 27/M_27_L_color_preview.fits';
 const OLDER = '/stacks/M 27/M_27_L_processed.fits';
 const OTHER_SETUP = '/stacks/M 27/M_27_RGB_processed.fits';
 const makePicture = (path: string, kind: string, stackPath: string, modifiedTime: number) => ({
-  path, kind, configurationKey: 'ASI533MM@1000mm', camera: 'ASI533MM', focalLengthMm: 1000, stackPath, modifiedTime,
+  path, kind, configurationKey: 'ASI533MM@1000mm', camera: 'ASI533MM', focalLengthMm: 1000, stackPath, modifiedTime, madeTime: modifiedTime,
 });
 let listed = [
   makePicture(NEWEST, 'color', '/stacks/M 27/M_27_L.fits', 3000),

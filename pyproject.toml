@@ -105,6 +105,14 @@ dev = [
     # documentation-lint pre-commit hook. Same pin as .github/workflows/docs.yml.
     "vale==3.29.0.0",
 ]
+# Running the example notebooks (build/linux/execute_notebooks.sh) and using
+# the library from Jupyter, with interactive Matplotlib figures.
+notebooks = [
+    "ipykernel>=7.0.0",
+    "ipympl>=0.10.0",
+    "jupyter_client>=8.6.0",
+    "nbconvert>=7.16.0",
+]
 docs = [
     "sphinx>=7.0.0",
     "pydata-sphinx-theme>=0.15.0",

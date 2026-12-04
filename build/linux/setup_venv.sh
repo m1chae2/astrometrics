@@ -137,14 +137,22 @@ log "Upgrading pip inside venv and installing hatchling, editables & build depen
 # Install the project in editable mode so local source is used at runtime.
 # pyproject.toml declares all dependencies. The `mcp` extra adds the MCP SDK,
 # which only the MCP servers in mcp_servers/ need. The `dev` extra adds the
-# tools the pre-commit hooks run (ruff, pyrefly, pre-commit, Vale).
+# tools the pre-commit hooks run (ruff, pyrefly, pre-commit, Vale). The `docs`
+# extra builds the documentation site, and the `notebooks` extra runs the
+# example notebooks and Jupyter.
+#
+# The venv can see the system's Python packages (--system-site-packages, above).
+# Without --ignore-installed, pip skips any dependency the system already has,
+# so its command (pytest, for example) never lands in .venv/bin and the tools
+# that run .venv/bin/pytest fail. --ignore-installed puts every dependency in
+# the venv itself.
 PYPROJECT="$ROOT_DIR/pyproject.toml"
 if [ ! -f "$PYPROJECT" ]; then
   die "pyproject.toml not found at $PYPROJECT"
 fi
 
-log "Installing project from $ROOT_DIR (editable, with the mcp and dev extras)..."
-"$VENV_PYTHON" -m pip install --no-build-isolation -e "$ROOT_DIR[mcp,dev]"
+log "Installing project from $ROOT_DIR (editable, with the mcp, dev, docs and notebooks extras)..."
+"$VENV_PYTHON" -m pip install --no-build-isolation --ignore-installed -e "$ROOT_DIR[mcp,dev,docs,notebooks]"
 
 # The vale package downloads its program the first time it runs. Run it once
 # now, so the documentation-lint hook works later without a network.

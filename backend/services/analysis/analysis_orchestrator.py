@@ -929,8 +929,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
     def get_stack_identification(self, target_id: str, stack_path: str) -> dict[str, Any]:
         """Read the star names of a stack, and whether a job is making them.
 
-        The names are the target's ``results.astrometry.stacks``
-        entry for the stack. Each label is moved onto the stack's processed
+        The names are the ``field_stars`` of the target's stack entry for the
+        stack. Each label is moved onto the stack's processed
         picture by the crop corner its FITS header records (read each time).
 
         Parameters
@@ -1002,8 +1002,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         target = self._target_service.get_targets(target_id) if self._target_service else None
         if not target or isinstance(target, list):
             return None
-        entries = target.results.astrometry.stacks
-        entry = next((item for item in entries.values() if _same_file(item.stack_path, stack_path)), None)
+        entries = target.stacking.stacks_by_configuration.values()
+        entry = next((item for item in entries if _same_file(item.stacked_image, stack_path)), None)
         if entry is None:
             return None
         labels = entry.field_stars

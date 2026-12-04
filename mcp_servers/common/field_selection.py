@@ -11,7 +11,9 @@ record is (``{"id": ..., "stacking": {"processed_image": ...}}``).
 A path may name a field of a pydantic record, a key of a mapping or an
 entry of a list. A plain Python property is read only when its dotted path
 is in the server's explicit list (`FieldSelection.readable_properties`),
-because a property can do slow or large work. Each listed property has a
+because a property can do slow or large work. A ``*`` segment stands for
+every key of a mapping, so ``stacking.stacks_by_configuration.*.field_stars``
+reads the property of each stack entry. Each listed property has a
 serializer that turns its value into plain JSON. Star lists inside such a
 value are paged with ``list_limit`` and ``list_offset``, and are cut again,
 with a note, when the whole reply would pass the reply budget.
@@ -94,9 +96,11 @@ class ListWindow:
         return kept, None
 
 
-PropertySerializer = Callable[[Any, ListWindow], Any]
+PropertySerializer = Callable[[Any, ListWindow, str], Any]
 """Turns the value of a readable property into plain JSON, paging its lists
-through the `ListWindow`."""
+through the `ListWindow`. The third argument is the property's path with each
+``*`` replaced by the key it matched, to name a cut list in the reply's
+note."""
 
 
 @dataclass(frozen=True)
@@ -107,7 +111,8 @@ class FieldSelection:
     ----------
     readable_properties : `Mapping` [`str`, `PropertySerializer`]
         Dotted path of each plain property a client may read, from the
-        record's root, and the function that serializes its value.
+        record's root, and the function that serializes its value. A ``*``
+        segment matches every key of a mapping.
     """
 
     readable_properties: Mapping[str, PropertySerializer] = field(default_factory=dict)
@@ -220,8 +225,13 @@ def pop_selection_arguments(tool_name: str, kwargs: dict[str, Any]) -> tuple[lis
     return paths, ListWindow(offset, limit)
 
 
-def _read_path(record: Any, path: str, selection: FieldSelection) -> tuple[Any, PropertySerializer | None]:
+def _read_path(
+    record: Any, path: str, selection: FieldSelection
+) -> list[tuple[str, Any, PropertySerializer | None]]:
     """Read one dotted path from a record.
+
+    A ``*`` segment on a mapping reads the rest of the path from every entry,
+    so one path can give several values.
 
     Parameters
     ----------
@@ -234,43 +244,75 @@ def _read_path(record: Any, path: str, selection: FieldSelection) -> tuple[Any, 
 
     Returns
     -------
-    value : `Any`
-        What the path holds.
-    serializer : `PropertySerializer` or `None`
-        The serializer of a readable property, else `None`.
+    values : `list` [`tuple` [`str`, `Any`, `PropertySerializer` or `None`]]
+        For each value: its path with each ``*`` replaced by the key it
+        matched, what it holds, and the serializer of a readable property
+        (else `None`).
+    """
+    return _walk_path(record, path.split("."), 0, [], selection, path)
+
+
+def _walk_path(
+    current: Any, parts: list[str], depth: int, concrete: list[str], selection: FieldSelection, path: str
+) -> list[tuple[str, Any, PropertySerializer | None]]:
+    """Read ``parts[depth:]`` from ``current``; the step of `_read_path`.
+
+    Parameters
+    ----------
+    current : `Any`
+        The value reached so far.
+    parts : `list` [`str`]
+        The segments of the whole path.
+    depth : `int`
+        Index of the next segment to read.
+    concrete : `list` [`str`]
+        The segments read so far, each ``*`` replaced by its key.
+    selection : `FieldSelection`
+        Names the properties that may be read.
+    path : `str`
+        The whole path, for messages and the serializer lookup.
+
+    Returns
+    -------
+    values : `list` [`tuple` [`str`, `Any`, `PropertySerializer` or `None`]]
+        As `_read_path`.
 
     Raises
     ------
     InvalidArgumentError
-        If a segment is neither a field, a key, an index nor a readable
-        property.
+        If a segment cannot be read.
     """
     readable = selection.readable_properties
-    current = record
-    parts = path.split(".")
-    for depth, part in enumerate(parts):
-        prefix = ".".join(parts[: depth + 1])
-        if isinstance(current, BaseModel) and part in type(current).model_fields:
-            current = getattr(current, part)
-        elif isinstance(current, Mapping) and part in current:
-            current = current[part]
-        elif isinstance(current, list | tuple) and part.isdigit() and int(part) < len(current):
-            current = current[int(part)]
-        elif any(name == prefix or name.startswith(prefix + ".") for name in readable):
-            try:
-                current = getattr(current, part)
-            except AttributeError as error:
-                raise InvalidArgumentError(
-                    f"The record has no readable '{prefix}'.", details={"path": path}
-                ) from error
-        else:
-            allowed = ", ".join(sorted(readable)) or "none"
+    if depth == len(parts):
+        return [(".".join(concrete), current, readable.get(path))]
+    part = parts[depth]
+    prefix = ".".join(parts[: depth + 1])
+    if part == "*" and isinstance(current, Mapping):
+        found: list[tuple[str, Any, PropertySerializer | None]] = []
+        for key, value in current.items():
+            found.extend(_walk_path(value, parts, depth + 1, [*concrete, str(key)], selection, path))
+        return found
+    if isinstance(current, BaseModel) and part in type(current).model_fields:
+        child = getattr(current, part)
+    elif isinstance(current, Mapping) and part in current:
+        child = current[part]
+    elif isinstance(current, list | tuple) and part.isdigit() and int(part) < len(current):
+        child = current[int(part)]
+    elif any(name == prefix or name.startswith(prefix + ".") for name in readable):
+        try:
+            child = getattr(current, part)
+        except AttributeError as error:
             raise InvalidArgumentError(
-                f"fields: '{path}' is not a field of the record, and '{prefix}' is not a readable "
-                f"property. The readable properties are: {allowed}.",
-                details={"path": path, "readable_properties": sorted(readable)},
-            )
-    return current, readable.get(path)
+                f"The record has no readable '{prefix}'.", details={"path": path}
+            ) from error
+    else:
+        allowed = ", ".join(sorted(readable)) or "none"
+        raise InvalidArgumentError(
+            f"fields: '{path}' is not a field of the record, and '{prefix}' is not a readable "
+            f"property. The readable properties are: {allowed}.",
+            details={"path": path, "readable_properties": sorted(readable)},
+        )
+    return _walk_path(child, parts, depth + 1, [*concrete, part], selection, path)
 
 
 def _set_nested(destination: dict[str, Any], path: str, value: Any) -> None:
@@ -317,8 +359,12 @@ def select_record(
     """
     item: dict[str, Any] = {}
     for path in paths:
-        value, serializer = _read_path(record, path, selection)
-        _set_nested(item, path, serializer(value, window) if serializer else serialize_reply(value))
+        for concrete_path, value, serializer in _read_path(record, path, selection):
+            _set_nested(
+                item,
+                concrete_path,
+                serializer(value, window, concrete_path) if serializer else serialize_reply(value),
+            )
     return item
 
 
@@ -453,54 +499,76 @@ def _plain_number(value: Any) -> Any:
     return value.item() if callable(getattr(value, "item", None)) else value
 
 
-def serialize_astrometry_stacks(stacks: Mapping[str, Any], window: ListWindow) -> dict[str, Any]:
-    """Serialize ``results.astrometry.stacks`` for a reply.
+def serialize_field_stars(stars: list[Any], window: ListWindow, label: str) -> list[dict[str, Any]]:
+    """Serialize a stack's ``field_stars`` for a reply.
 
     Parameters
     ----------
-    stacks : `Mapping` [`str`, `Any`]
-        By stack configuration key (such as ``"ZWO ASI 533MM Pro@405mm"``),
-        what astrometry found on the stack: ``stack_path``, ``wcs`` (an
-        Astropy WCS) and ``field_stars`` (matched stars with ``name``, ``x``,
-        ``y`` and ``star_id``).
+    stars : `list` [`Any`]
+        The matched stars, each with ``name``, ``x``, ``y`` and ``star_id``.
     window : `ListWindow`
-        The slice of each ``field_stars`` list to give.
+        The slice of the list to give. A list cut short is named in the
+        reply's ``list_paging`` with its total and the ``list_offset`` that
+        reads the rest.
+    label : `str`
+        Names the list in that note.
 
     Returns
     -------
-    serialized : `dict` [`str`, `dict`]
-        By configuration key: ``stack_path``, ``wcs`` (the header cards of
-        ``wcs.to_header()``), ``field_stars`` (the stars in the window),
-        ``total_field_stars`` and, when stars remain after the window,
-        ``next_offset``.
+    serialized : `list` [`dict`]
+        The stars in the window, each with ``name``, ``x``, ``y`` and
+        ``star_id``.
     """
-    serialized: dict[str, Any] = {}
-    for key, entry in stacks.items():
-        wcs = getattr(entry, "wcs", None)
-        header = wcs.to_header() if wcs is not None else {}
-        cards = {
-            name: _plain_number(value)
-            for name, value in header.items()
-            if name and not isinstance(value, list)
+    kept, _next_offset = window.take(label, list(stars or []))
+    return [
+        {
+            "name": getattr(star, "name", None),
+            "x": _plain_number(getattr(star, "x", None)),
+            "y": _plain_number(getattr(star, "y", None)),
+            "star_id": _plain_number(getattr(star, "star_id", None)),
         }
-        every_star = list(getattr(entry, "field_stars", None) or [])
-        kept, next_offset = window.take(f"{key}.field_stars", every_star)
-        field_stars = [
-            {
-                "name": getattr(star, "name", None),
-                "x": _plain_number(getattr(star, "x", None)),
-                "y": _plain_number(getattr(star, "y", None)),
-                "star_id": _plain_number(getattr(star, "star_id", None)),
-            }
-            for star in kept
-        ]
-        converted: dict[str, Any] = {
-            "stack_path": getattr(entry, "stack_path", None),
-            "wcs": cards,
-            "field_stars": field_stars,
-            "total_field_stars": len(every_star),
-        }
-        if next_offset is not None:
-            converted["next_offset"] = next_offset
-        serialized[key] = converted
-    return serialized
+        for star in kept
+    ]
+
+
+def serialize_stack_wcs(wcs: Any | None, window: ListWindow, label: str) -> dict[str, Any]:
+    """Serialize a stack's plate solution for a reply.
+
+    Parameters
+    ----------
+    wcs : `astropy.wcs.WCS` or `None`
+        The plate solution.
+    window : `ListWindow`
+        Not used; a plate solution has no list to page.
+    label : `str`
+        Not used.
+
+    Returns
+    -------
+    cards : `dict` [`str`, `Any`]
+        The header cards of ``wcs.to_header()``; empty without a solution.
+    """
+    header = wcs.to_header() if wcs is not None else {}
+    return {
+        name: _plain_number(value) for name, value in header.items() if name and not isinstance(value, list)
+    }
+
+
+def serialize_plain_property(value: Any, window: ListWindow, label: str) -> Any:
+    """Serialize a readable property whose value is already plain.
+
+    Parameters
+    ----------
+    value : `Any`
+        The value, such as a list of paths.
+    window : `ListWindow`
+        Not used.
+    label : `str`
+        Not used.
+
+    Returns
+    -------
+    serialized : `Any`
+        The value made into plain JSON.
+    """
+    return serialize_reply(value)

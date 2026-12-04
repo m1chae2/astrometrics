@@ -1,7 +1,7 @@
 """Purpose: Tests for choosing the fields of the records a tool returns.
 
 Description: Uses small fake records (pydantic models and a plain property)
-and a fake astrometry stack entry to check the field paths, the list of
+and fake stack entries to check the field paths, the list of
 readable properties, the refusal of any other property, the paging of the
 star lists, the reply-budget cut and the arguments a reflected tool adds.
 """
@@ -21,17 +21,30 @@ from mcp_servers.common.field_selection import (
     ListWindow,
     pop_selection_arguments,
     select_fields,
-    serialize_astrometry_stacks,
+    serialize_field_stars,
+    serialize_plain_property,
+    serialize_stack_wcs,
 )
 from mcp_servers.common.reflection import ClientLimits, register_reflected_tools
 from mcp_servers.common.tool_registry import ToolRegistry
 
 
 class FakeStacking(BaseModel):
-    """A fake stacking record."""
+    """A fake stacking record with one stack entry."""
 
     processed_image: str = ""
     frame_count: int = 0
+
+    @property
+    def stacks_by_configuration(self) -> dict[str, SimpleNamespace]:
+        """Give one fake stack entry with a plate solution and 450 stars."""
+        wcs = WCS(naxis=2)
+        wcs.wcs.crpix = [10.0, 20.0]
+        wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+        stars = [
+            SimpleNamespace(name=f"S{index}", x=float(index), y=2.0, star_id=index) for index in range(450)
+        ]
+        return {"ASI@405mm": SimpleNamespace(wcs=wcs, field_stars=stars, pictures=["a_processed.fits"])}
 
 
 class FakeTarget(BaseModel):
@@ -42,24 +55,17 @@ class FakeTarget(BaseModel):
     hidden_note: str = "x"
 
     @property
-    def results(self) -> SimpleNamespace:
-        """Give a fake results tree with one astrometry stack entry."""
-        wcs = WCS(naxis=2)
-        wcs.wcs.crpix = [10.0, 20.0]
-        wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
-        stars = [
-            SimpleNamespace(name=f"S{index}", x=float(index), y=2.0, star_id=index) for index in range(450)
-        ]
-        entry = SimpleNamespace(stack_path="a.fits", wcs=wcs, field_stars=stars)
-        return SimpleNamespace(astrometry=SimpleNamespace(stacks={"ASI@405mm": entry}))
-
-    @property
     def other(self) -> str:
         """A property that is not on the list."""
         return "no"
 
 
-SELECTION = FieldSelection({"results.astrometry.stacks": serialize_astrometry_stacks})
+STARS = "stacking.stacks_by_configuration.*.field_stars"
+SELECTION = FieldSelection({
+    STARS: serialize_field_stars,
+    "stacking.stacks_by_configuration.*.wcs": serialize_stack_wcs,
+    "stacking.stacks_by_configuration.*.pictures": serialize_plain_property,
+})
 
 
 def _select(paths: list[str], *, offset: int = 0, limit: int = 200, budget: int = 36_000) -> object:
@@ -97,31 +103,34 @@ def test_a_page_keeps_its_totals() -> None:
     assert reply == {"items": [{"id": "A", "stacking": {"frame_count": 0}}], "total": 2, "next_offset": 1}
 
 
-def test_the_listed_property_is_serialized_and_paged() -> None:
-    """The stacks give WCS cards, a window of stars, the total."""
-    reply = _select(["results.astrometry.stacks"], limit=200)
-    entry = reply["results"]["astrometry"]["stacks"]["ASI@405mm"]
-    assert entry["total_field_stars"] == 450
+def test_the_listed_properties_are_serialized_and_paged() -> None:
+    """A ``*`` reads each stack entry: stars in a window, WCS, pictures."""
+    reply = _select([
+        STARS,
+        "stacking.stacks_by_configuration.*.wcs",
+        "stacking.stacks_by_configuration.*.pictures",
+    ])
+    entry = reply["stacking"]["stacks_by_configuration"]["ASI@405mm"]
     assert len(entry["field_stars"]) == 200
     assert entry["field_stars"][0] == {"name": "S0", "x": 0.0, "y": 2.0, "star_id": 0}
     assert entry["wcs"]["CRPIX1"] == pytest.approx(10.0)
-    assert entry["next_offset"] == 200
+    assert entry["pictures"] == ["a_processed.fits"]
+    assert reply["list_paging"]["cut_lists"][0]["total"] == 450
     assert reply["list_paging"]["next_list_offset"] == 200
     assert "list_offset=200" in reply["list_paging"]["note"]
 
 
 def test_the_last_page_has_no_next_offset() -> None:
     """When the window reaches the end, nothing is left to page."""
-    reply = _select(["results.astrometry.stacks"], offset=400, limit=200)
-    entry = reply["results"]["astrometry"]["stacks"]["ASI@405mm"]
+    reply = _select([STARS], offset=400, limit=200)
+    entry = reply["stacking"]["stacks_by_configuration"]["ASI@405mm"]
     assert len(entry["field_stars"]) == 50
-    assert "next_offset" not in entry
     assert "list_paging" not in reply
 
 
 def test_a_property_not_on_the_list_is_refused() -> None:
     """A non-field path is refused and the message names the readable ones."""
-    with pytest.raises(InvalidArgumentError, match=r"results\.astrometry\.stacks"):
+    with pytest.raises(InvalidArgumentError, match=r"stacks_by_configuration\.\*\.field_stars"):
         _select(["other"])
     with pytest.raises(InvalidArgumentError, match="not a field"):
         _select(["missing.path"])
@@ -129,8 +138,8 @@ def test_a_property_not_on_the_list_is_refused() -> None:
 
 def test_the_reply_budget_cuts_the_star_list_and_says_how_to_page() -> None:
     """A small budget halves the list; the note says how to resume."""
-    reply = _select(["results.astrometry.stacks"], limit=400, budget=3_000)
-    entry = reply["results"]["astrometry"]["stacks"]["ASI@405mm"]
+    reply = _select([STARS], limit=400, budget=3_000)
+    entry = reply["stacking"]["stacks_by_configuration"]["ASI@405mm"]
     assert 0 < len(entry["field_stars"]) < 200
     paging = reply["list_paging"]
     assert "reply budget of 3,000 characters" in paging["note"]
@@ -180,7 +189,7 @@ def test_a_reflected_tool_offers_and_applies_fields() -> None:
     )
     schema = registry.tools["target_query"]["tool_def"].input_schema
     assert {"fields", "list_limit", "list_offset"} <= set(schema["properties"])
-    assert "results.astrometry.stacks" in schema["properties"]["fields"]["description"]
+    assert STARS in schema["properties"]["fields"]["description"]
     reply = asyncio.run(registry.execute("target_query", {"fields": ["stacking.processed_image"]}))
     assert '"processed_image"' in reply[0].text
     assert "hidden_note" not in reply[0].text

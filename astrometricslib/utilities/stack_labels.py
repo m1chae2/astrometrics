@@ -8,9 +8,9 @@ detection and every catalog star the finder missed). The small one is
 each matched star: the name, the 1-based pixel position on the stack and the
 id of the star's library record.
 
-This module reads the small file and gives the target's field
-``target.results.astrometry.stacks`` (see `Target.results`), one
-`AstrometryStackResult` for each stack. It
+This module reads the small file and the stack's plate solution. A stack
+entry of a target gives them as its ``field_stars`` and ``wcs`` properties
+(see `StackConfigurationResult`). It
 imports no pipeline code, so reading a target stays cheap. The pipeline code
 that writes the file lives in
 `astrometricslib.pipelines.astrometry.processing.stack_identification`.
@@ -28,9 +28,6 @@ import json
 import logging
 import os
 import warnings
-from collections.abc import Mapping
-from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -39,11 +36,7 @@ __all__ = [
     "LABELS_FILE_VERSION",
     "LABELS_SIDECAR_SUFFIX",
     "LABELS_STAMP_KEY",
-    "AstrometryResults",
-    "AstrometryStackResult",
     "FieldStar",
-    "TargetResults",
-    "build_target_results",
     "labels_path_for",
     "read_field_stars",
     "read_labels_record",
@@ -75,7 +68,7 @@ class FieldStar(BaseModel):
     x, y : `float`
         The measured position in 1-based pixels of the stack (the center of
         the first pixel is 1, 1), as in FITS and DS9. The star's sky position
-        is ``wcs.pixel_to_world(x - 1, y - 1)`` with the entry's `wcs`.
+        is ``wcs.pixel_to_world(x - 1, y - 1)`` with the stack's `wcs`.
     star_id : `str`
         The id the star's `StellarObject` has, or would have once a pipeline
         records the star: SIMBAD's record id for a star SIMBAD names, else
@@ -219,92 +212,3 @@ def read_stack_wcs(stack_path: str) -> Any | None:
         logger.debug("Could not read the plate solution of %s: %s", stack_path, error)
         return None
     return wcs.celestial if wcs.has_celestial else None
-
-
-@dataclass(frozen=True)
-class AstrometryStackResult:
-    """What astrometry found on one stack, read from its files when asked for.
-
-    The entry holds the stack's plate solution (`wcs`) and the stars the run
-    matched to a catalog (`field_stars`). Holding an entry reads nothing. Each
-    use of `wcs` or `field_stars` goes to the stack's files and keeps
-    nothing, so a run that changes the stack is seen at once.
-
-    Parameters
-    ----------
-    stack_path : `str`
-        The stack's FITS file.
-    """
-
-    stack_path: str
-
-    @property
-    def wcs(self) -> Any | None:
-        """The stack's plate solution, read from its FITS header.
-
-        Returns
-        -------
-        wcs : `astropy.wcs.WCS` or `None`
-            The celestial part of the header's sky map, or `None` when the
-            stack is missing or has no plate solution.
-        """
-        return read_stack_wcs(self.stack_path)
-
-    @property
-    def field_stars(self) -> list[FieldStar]:
-        """The matched stars, read from the stack's labels file.
-
-        Returns
-        -------
-        field_stars : `list` [`FieldStar`]
-            Only stars the star finder detected and a catalog named. Empty
-            when no run has named the stack, or the stack changed since.
-        """
-        return read_field_stars(self.stack_path)
-
-
-@dataclass(frozen=True)
-class AstrometryResults:
-    """What astrometry found for a target, by stack.
-
-    Parameters
-    ----------
-    stacks : `Mapping` [`str`, `AstrometryStackResult`]
-        One entry for each stack of the target, keyed like
-        ``target.stacking.stacks_by_configuration``.
-    """
-
-    stacks: Mapping[str, AstrometryStackResult]
-
-
-@dataclass(frozen=True)
-class TargetResults:
-    """The results kept in files beside the target's stacks.
-
-    Parameters
-    ----------
-    astrometry : `AstrometryResults`
-        What astrometry found.
-    """
-
-    astrometry: AstrometryResults
-
-
-def build_target_results(stack_paths: Mapping[str, str]) -> TargetResults:
-    """Build `Target.results` from the target's stack paths.
-
-    Nothing is read from disk here. A file is read only when a value of an
-    entry is used.
-
-    Parameters
-    ----------
-    stack_paths : `Mapping` [`str`, `str`]
-        Each stack's path, keyed by its configuration key.
-
-    Returns
-    -------
-    results : `TargetResults`
-        The results, with one entry for each stack.
-    """
-    entries = {key: AstrometryStackResult(path) for key, path in stack_paths.items()}
-    return TargetResults(astrometry=AstrometryResults(stacks=MappingProxyType(entries)))

@@ -31,7 +31,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 
 if TYPE_CHECKING:
-    from astrometricslib.utilities.stack_labels import TargetResults
+    from astrometricslib.utilities.stack_labels import FieldStar
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -401,6 +401,42 @@ class StackConfigurationResult(BaseModel):
         )
         return [path for path in candidates if os.path.isfile(path)]
 
+    @property
+    def wcs(self) -> Any | None:
+        """Read the stack's plate solution from its FITS header.
+
+        The header is read on every use and nothing is kept, so a run that
+        changes the stack is seen at once. This is a plain property, not a
+        field: it is not saved or serialized.
+
+        Returns
+        -------
+        wcs : `astropy.wcs.WCS` or `None`
+            The celestial part of the header's sky map, or `None` when the
+            stack is missing or has no plate solution.
+        """
+        from astrometricslib.utilities.stack_labels import read_stack_wcs
+
+        return read_stack_wcs(self.stacked_image)
+
+    @property
+    def field_stars(self) -> list[FieldStar]:
+        """Read the stars astrometry matched to a catalog on this stack.
+
+        The stars come from the stack's labels file on every use, and only
+        while the file's stamp matches the stack. This is a plain property,
+        not a field: it is not saved or serialized.
+
+        Returns
+        -------
+        field_stars : `list` [`FieldStar`]
+            Each star has ``name``, ``x``, ``y`` and ``star_id``. Empty when
+            no run has named the stack, or the stack changed since.
+        """
+        from astrometricslib.utilities.stack_labels import read_field_stars
+
+        return read_field_stars(self.stacked_image) if self.stacked_image else []
+
 
 class TargetStackingResult(BaseModel):
     """One stacking pass's output and quality assessment, nested together.
@@ -682,35 +718,6 @@ class Target(BaseModel):
             migrated["quality"] = quality
 
         return migrated
-
-    @property
-    def results(self) -> TargetResults:
-        """What the pipelines found for this target, read from files on use.
-
-        ``results.astrometry.stacks`` maps each key of
-        ``stacking.stacks_by_configuration`` to what astrometry found on that
-        stack: its plate solution (``wcs``, an astropy ``WCS`` read from the
-        stack's header) and its matched stars (``field_stars``, a list of
-        `FieldStar` with ``name``, ``x``, ``y`` and ``star_id``). Building
-        this reads nothing. An entry reads its stack's files only when
-        ``wcs`` or ``field_stars`` is used, and keeps nothing.
-
-        This is a plain property, not a stored field: it is not in
-        ``model_fields``, ``model_dump``, ``serialize()``, the target's
-        fingerprint or the generated types. Both ``quality.astrometry`` (the
-        run summary) and ``results.astrometry`` (the stars) exist until
-        issue 214 settles where astrometry's results live.
-
-        Returns
-        -------
-        results : `TargetResults`
-            The results, built fresh on every read.
-        """
-        from astrometricslib.utilities.stack_labels import build_target_results
-
-        return build_target_results({
-            key: stack.stacked_image for key, stack in self.stacking.stacks_by_configuration.items()
-        })
 
     @computed_field(alias="objectType")
     @property

@@ -5,7 +5,7 @@ Description: Four objects, one per analysis pipeline, each reached from
 
 * `AstrometryPipeline` (``processing.astrometry``): plate solve a target's
   stack, record its stars and name the detected ones (`run`; the names are
-  read with ``target.results.astrometry.stacks``), and solve one
+  read from the stack entry's ``field_stars``), and solve one
   image in memory (`solve`).
 * `PhotometryPipeline` (``processing.photometry``): measure star brightness
   across a target's frames (`run`).
@@ -67,10 +67,10 @@ class AstrometryPipeline(_Pipeline):
         (never a pointing read from the header), records the stars and, as its
         last step, names the stack's detected stars from Gaia and SIMBAD. The
         names are saved beside the stack and read with
-        ``target.results.astrometry.stacks[configuration_key]``
-        (``wcs`` and ``field_stars``). A single frame, or a stack with no plate
-        solution, is not named; the result says why. A naming failure leaves
-        the run's own result in place, with a note in
+        ``target.stacking.stacks_by_configuration[configuration_key]``
+        (its ``field_stars`` and ``wcs``). A single frame, or a stack with
+        no plate solution, is not named; the result says why. A naming
+        failure leaves the run's own result in place, with a note in
         ``results["astrometry"]["identification"]``.
 
         A run on the main stack replaces the target's saved astrometry

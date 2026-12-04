@@ -126,7 +126,7 @@ A stack recorded by camera and focal length (`stacking.stacks_by_configuration`)
 - `restore_excluded_frames(pipelines, target, apply=True)` is not a method either. It is an internal function in the same module, used by `scripts/restore_excluded_frames.py`. It moves frames the stacker set aside back into the frames folder. The stacker sets a frame aside, into an `_excluded` folder, when clouds or trailed stars (stars smeared into short lines) make it unusable.
 - `astrometry.solve(path)` works out where a FITS frame (the standard astronomy image file) points, using the stars in it. It returns a `PlateSolution` (the image center in `ra_deg` and `dec_deg`, `pixel_scale_arcsec`, `rotation_deg`, the size, and the pixel-to-sky mapping, a WCS or World Coordinate System, as header cards in `wcs_header`), or `None`. The centering step in wayfindinglib uses its center to point the telescope exactly at a target.
 - `astrometry.run` also names the stack's stars as its last step, and skips a stack nothing has changed on unless `force` is true.
-- `target.results.astrometry.stacks` gives, for each stack, its plate solution (`wcs`) and its named stars (`field_stars`).
+- Each stack entry, `target.stacking.stacks_by_configuration[key]`, gives its plate solution (`wcs`) and its named stars (`field_stars`).
 - A run on a stack other than the main stack leaves `quality.astrometry` as it was.
 
 ### `calibration.py`

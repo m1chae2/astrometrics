@@ -11,7 +11,12 @@ from pathlib import Path
 
 from astrometricslib import Astrometrics
 from mcp_servers.common.app_job_tools import APP_JOB_TOOLS
-from mcp_servers.common.field_selection import FieldSelection, serialize_astrometry_stacks
+from mcp_servers.common.field_selection import (
+    FieldSelection,
+    serialize_field_stars,
+    serialize_plain_property,
+    serialize_stack_wcs,
+)
 from mcp_servers.common.reflection import ClientLimits, register_reflected_tools
 from mcp_servers.common.tool_registry import ToolRegistry
 from mcp_servers.devtools import contract_validator
@@ -67,10 +72,19 @@ RENDER_DEFAULT_SIDE = 1200
 none, in pixels. The library's default (2000) suits the app's viewer; a
 smaller picture keeps an AI reply light."""
 
-TARGET_READABLE_PROPERTIES = {"results.astrometry.stacks": serialize_astrometry_stacks}
+TARGET_READABLE_PROPERTIES = {
+    f"{stacking}.stacks_by_configuration.*.{name}": serializer
+    for stacking in ("stacking", "spectral_stacking")
+    for name, serializer in (
+        ("field_stars", serialize_field_stars),
+        ("wcs", serialize_stack_wcs),
+        ("pictures", serialize_plain_property),
+    )
+}
 """The plain properties of a target that ``target_query``'s ``fields`` may
-read, each with its serializer. Any other path that is not a field of the
-record is refused."""
+read, each with its serializer: the ``field_stars``, ``wcs`` and ``pictures``
+of each stack entry (``*`` stands for every configuration key). Any other
+path that is not a field of the record is refused."""
 
 CLIENT_LIMITS = {
     "target_query": ClientLimits(field_selection=FieldSelection(TARGET_READABLE_PROPERTIES)),

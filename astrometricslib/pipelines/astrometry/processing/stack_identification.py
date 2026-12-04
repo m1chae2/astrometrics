@@ -45,8 +45,9 @@ returns it while the stack is unchanged. A small file beside it
 matched stars, one name, position and library id each, and whether the run
 was complete (SIMBAD answered and no Gaia tile was missing). The run uses
 that file to skip a stack nothing has changed (`labels_are_current`), and
-`Target.results` reads the stars from it. Star positions are 1-based pixels
-(the center of the first pixel is 1, 1), as in FITS and DS9. A file saved
+a stack entry's `field_stars` reads the stars from it. Star positions are
+1-based pixels (the center of the first pixel is 1, 1), as in FITS and DS9.
+A file saved
 before stars carried a library id gets one when read, from the star's Gaia
 number or its SIMBAD name. A file of the previous layout, which kept 0-based
 positions, is moved to 1-based pixels when read. The identification file

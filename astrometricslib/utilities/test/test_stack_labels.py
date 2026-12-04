@@ -1,4 +1,4 @@
-"""Tests for the labels file kept beside a stack and `Target.results`.
+"""Tests for the labels file kept beside a stack and the stack entry's readers.
 
 The file must be read only while its stamp matches the stack, building the
 field must read nothing, and a header pointing guess must never count as a
@@ -179,17 +179,8 @@ def test_labels_of_another_version_are_not_current(tmp_path: Path) -> None:
         assert stack_identification.labels_are_current(stack) is False
 
 
-def test_building_the_field_reads_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mapping is keyed like the stacks; nothing is read."""
-    target = Target(id="Test")
-    target.stacking.stacks_by_configuration = {
-        "A@300mm": StackConfigurationResult(
-            configurationKey="A@300mm", stackedImage=str(tmp_path / "a.fits")
-        ),
-        "B@800mm": StackConfigurationResult(
-            configurationKey="B@800mm", stackedImage=str(tmp_path / "b.fits")
-        ),
-    }
+def test_holding_a_stack_entry_reads_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Building the entries reads nothing; a file is read on use."""
 
     def fail(*_args: object, **_keywords: object) -> None:
         """Fail if a file is read.
@@ -203,11 +194,13 @@ def test_building_the_field_reads_no_file(tmp_path: Path, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(stack_labels.json, "load", fail)
     monkeypatch.setattr(stack_labels, "read_stack_wcs", fail)
-
-    stacks = target.results.astrometry.stacks
-
-    assert list(stacks) == ["A@300mm", "B@800mm"]
-    assert stacks["A@300mm"].stack_path == str(tmp_path / "a.fits")
+    target = Target(id="Test")
+    target.stacking.stacks_by_configuration = {
+        "A@300mm": StackConfigurationResult(
+            configurationKey="A@300mm", stackedImage=str(tmp_path / "a.fits")
+        ),
+    }
+    assert list(target.stacking.stacks_by_configuration) == ["A@300mm"]
 
 
 def test_an_entry_reads_its_stars_and_solution_when_asked(tmp_path: Path) -> None:
@@ -217,7 +210,7 @@ def test_an_entry_reads_its_stars_and_solution_when_asked(tmp_path: Path) -> Non
     target.stacking.stacks_by_configuration = {
         "A@300mm": StackConfigurationResult(configurationKey="A@300mm", stackedImage=stack)
     }
-    entry = target.results.astrometry.stacks["A@300mm"]
+    entry = target.stacking.stacks_by_configuration["A@300mm"]
     assert entry.field_stars == []
 
     stack_identification._save_labels(stack, _identification(stack))
@@ -227,7 +220,8 @@ def test_an_entry_reads_its_stars_and_solution_when_asked(tmp_path: Path) -> Non
     ]
     assert entry.wcs is not None
     assert entry.wcs.has_celestial
-    assert "results" not in target.__dict__
+    assert "field_stars" not in entry.__dict__
+    assert "wcs" not in entry.__dict__
 
 
 def test_a_pointing_guess_in_the_header_is_not_a_plate_solution(tmp_path: Path) -> None:
@@ -238,13 +232,14 @@ def test_a_pointing_guess_in_the_header_is_not_a_plate_solution(tmp_path: Path) 
     assert stack_labels.read_stack_wcs(str(tmp_path / "missing.fits")) is None
 
 
-def test_results_is_a_property_outside_the_stored_record() -> None:
-    """The field is in no dump and no field list."""
-    target = Target(id="Test")
+def test_the_stack_readers_are_properties_outside_the_stored_record() -> None:
+    """`wcs` and `field_stars` are in no dump and no field list."""
+    entry = StackConfigurationResult(configurationKey="A@300mm")
 
-    assert "results" not in Target.model_fields
-    assert isinstance(Target.__dict__["results"], property)
-    assert "results" not in target.model_dump()
+    for name in ("wcs", "field_stars"):
+        assert name not in StackConfigurationResult.model_fields
+        assert isinstance(StackConfigurationResult.__dict__[name], property)
+        assert name not in entry.model_dump()
 
 
 def test_an_old_record_with_number_of_stars_still_loads() -> None:

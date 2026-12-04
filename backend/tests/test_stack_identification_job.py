@@ -6,7 +6,7 @@ Analyze Target button shows it as running; it calls the library's
 ``processing.astrometry.run`` (the job is the library's current job, so the
 run reports its progress to it), a cancel stops it through the run's
 abandonment, and the labels are read with `get_stack_identification` from the
-target's ``results.astrometry.stacks``. It must not be taken for an
+stack entry's ``field_stars``. It must not be taken for an
 analysis result. The library call is a stand-in; the labels, the target and
 the FITS headers are real.
 """

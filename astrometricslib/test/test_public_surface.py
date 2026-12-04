@@ -429,9 +429,8 @@ def _public_members(instance: object) -> set[str]:
 
 
 # The public fields of `Target`: what is stored, dumped and sent to the user
-# interface. `number_of_stars` and `results` are not among them (issue 227):
-# the star counts come from `target.results.astrometry.stacks` and
-# `stars.query(target=...)`, and `results` is a plain property read from files.
+# interface. `number_of_stars` is not among them (issue 227): the star counts
+# come from each stack's `field_stars` and `stars.query(target=...)`.
 TARGET_FIELDS = {
     "id",
     "common_name",
@@ -454,28 +453,30 @@ TARGET_FIELDS = {
 }
 
 
-def test_target_pins_its_public_fields_and_keeps_results_out_of_them() -> None:
-    """`Target`'s fields are pinned; `results` is a property, not a field."""
+def test_target_pins_its_public_fields_and_has_no_results() -> None:
+    """`Target`'s fields are pinned; it has no `results`."""
     from astrometricslib.models.target import Target
 
     assert set(Target.model_fields) == TARGET_FIELDS
     assert "number_of_stars" not in Target.model_fields
-    assert "results" not in Target.model_fields
-    assert isinstance(Target.__dict__["results"], property)
-    target = Target(id="Test")
-    assert "results" not in target.model_dump()
-    assert "results" not in target.model_dump(by_alias=True)
+    assert not hasattr(Target, "results")
+    assert "results" not in Target(id="Test").model_dump()
 
 
-def test_stack_pictures_is_a_property_not_a_field() -> None:
-    """`StackConfigurationResult.pictures` is read from disk, not stored."""
+def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
+    """`StackConfigurationResult` reads these from files; none is stored."""
     from astrometricslib.models.target import StackConfigurationResult
 
-    assert "pictures" not in StackConfigurationResult.model_fields
-    assert isinstance(StackConfigurationResult.__dict__["pictures"], property)
     result = StackConfigurationResult(configuration_key="Cam@300mm")
-    assert "pictures" not in result.model_dump()
-    assert "pictures" not in result.model_dump(by_alias=True)
+    for name in ("wcs", "field_stars", "pictures"):
+        assert name not in StackConfigurationResult.model_fields
+        assert isinstance(StackConfigurationResult.__dict__[name], property)
+        assert name not in result.model_dump()
+        assert name not in result.model_dump(by_alias=True)
+        assert name not in result.__dict__
+    assert result.wcs is None
+    assert result.field_stars == []
+    assert result.pictures == []
 
 
 def test_the_root_object_only_holds_its_sub_apis() -> None:

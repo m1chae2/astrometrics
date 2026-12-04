@@ -13,6 +13,7 @@ Planetarium all use.
 """
 
 import logging
+import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
@@ -198,7 +199,48 @@ def update_first_header(
         changed = edit_header(hdul[0].header)
         if changed:
             hdul.flush(output_verify=output_verify)
+    if changed:
+        stale_tail_start(path, trim=True)
     return changed
+
+
+def stale_tail_start(path: str, trim: bool = False) -> int | None:
+    """Find or cut off bytes left after HDU 0 by a shorter rewrite.
+
+    When astropy updates a file in place and the header gets shorter, it
+    does not shorten the file, so the old last 2880-byte block stays at the
+    end and the file no longer opens. HDU 0 needs its header blocks plus its
+    data padded to 2880 bytes. Anything after that which does not start a
+    real extension (``XTENSION=``) is stale. An extension is never cut.
+
+    Parameters
+    ----------
+    path : str
+        Path to the FITS file.
+    trim : bool, optional
+        If True, cut the file at the end of HDU 0 when the tail is stale.
+
+    Returns
+    -------
+    expected_length : int or None
+        The length HDU 0 needs, when the file has a stale tail; None when
+        the file is the right length or the tail starts an extension.
+    """
+    block = 2880
+    header = fits.Header.fromfile(path)
+    header_length = len(header.tostring())
+    axes = [int(header[f"NAXIS{index}"]) for index in range(1, int(header.get("NAXIS", 0)) + 1)]
+    data_length = abs(int(header.get("BITPIX", 8))) // 8 * int(np.prod(axes)) if axes else 0
+    expected_length = header_length + -(-data_length // block) * block
+    if os.path.getsize(path) <= expected_length:
+        return None
+    with open(path, "rb") as file:
+        file.seek(expected_length)
+        if file.read(9) == b"XTENSION=":
+            return None
+    if trim:
+        os.truncate(path, expected_length)
+    return expected_length
 
 
 def write_image(path: str, data: np.ndarray, header: fits.Header | None = None) -> None:

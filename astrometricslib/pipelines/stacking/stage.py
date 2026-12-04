@@ -772,7 +772,8 @@ def ensure_stack_plate_solution(stacked_path: str, drivers: Any = None) -> tuple
         solved_now = True
         logger.info("Saved the stack's plate solution in its header (%s).", source)
 
-    save_solution_in_viewer_copy(stacked_path, wcs, replace=False)
+    # A solution made now replaces the copy's older one; a reused one does not.
+    save_solution_in_viewer_copy(stacked_path, wcs, replace=solved_now)
     return wcs, "", solved_now
 
 

@@ -756,7 +756,8 @@ def identify_stack_stars(
         from astrometricslib.pipelines.stacking.stage import save_solution_in_viewer_copy
 
         reused = not wcs_solved_this_run
-        save_solution_in_viewer_copy(stack_path, wcs, replace=False)
+        # A solution made this run replaces the copy's older one.
+        save_solution_in_viewer_copy(stack_path, wcs, replace=wcs_solved_this_run)
     _check(should_stop)
     width, height = int(header["NAXIS1"]), int(header["NAXIS2"])
     _report(progress, _PROGRESS_SOLVED, "Reading the stack's detected stars")

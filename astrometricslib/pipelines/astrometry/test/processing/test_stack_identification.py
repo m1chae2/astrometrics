@@ -586,3 +586,22 @@ def test_the_labels_file_never_holds_one_star_id_twice(
     ids = [star.star_id for star in labels]
     assert ids.count("Gaia DR3 11") == 1 and len(ids) == len(set(ids))
     assert [star.x for star in labels if star.star_id == "Gaia DR3 11"] == [52.0]
+
+
+@pytest.mark.parametrize("solved_this_run", [True, False])
+def test_a_solution_made_this_run_replaces_the_viewer_copys_older_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, solved_this_run: bool
+) -> None:
+    """A new solution replaces the viewer copy's; a reused one does not."""
+    from astrometricslib.pipelines.stacking import stage
+
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    seen: list[bool] = []
+    monkeypatch.setattr(
+        stage, "save_solution_in_viewer_copy", lambda _path, _wcs, *, replace: seen.append(replace)
+    )
+
+    module.identify_stack_stars(path, config=None, wcs=_wcs(), wcs_solved_this_run=solved_this_run)
+
+    assert seen == [solved_this_run]

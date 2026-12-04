@@ -11,10 +11,10 @@ import { StatusChip } from '../components/StatusChip';
 
 /** The tooltip of the switch while it is off. */
 export const ASTROMETRY_TOGGLE_TOOLTIP =
-  'Label the named stars of the stack on this picture. Stars with photometry are marked in gold, and a click opens the star in the Astronomy Manager.';
+  'Show star names. Yellow stars have photometry.';
 
 /** The tooltip of the switch while it is disabled for a target with no imaging stack. */
-export const NO_STACK_TOOLTIP = 'This target has no imaging stack yet, so there are no stars to label.';
+export const NO_STACK_TOOLTIP = 'No imaging stack yet.';
 
 /** Props for {@link AstrometryToggle}. */
 export interface AstrometryToggleProps {
@@ -44,7 +44,7 @@ export const AstrometryToggle: React.FC<AstrometryToggleProps> = ({
   enabled, onChange, disabled = false, disabledReason = NO_STACK_TOOLTIP, loading = false, detail = null,
   noPlateSolution = false,
 }) => {
-  const base = loading ? 'Getting astrometry results' : enabled ? 'Hide the star labels' : ASTROMETRY_TOGGLE_TOOLTIP;
+  const base = loading ? 'Naming stars' : enabled ? 'Hide star names' : ASTROMETRY_TOGGLE_TOOLTIP;
   const tooltip = disabled ? disabledReason : enabled && detail && !loading ? `${base}. ${detail}` : base;
   return (
     <>
@@ -63,7 +63,7 @@ export const AstrometryToggle: React.FC<AstrometryToggleProps> = ({
         <StatusChip
           status="warning"
           label="No plate solution"
-          title="This picture has no plate solution, so its stars cannot be named. Run astrometry on the stack."
+          title="No plate solution. Run astrometry on the stack."
         />
       )}
     </>

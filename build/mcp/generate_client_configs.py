@@ -376,7 +376,7 @@ AGENT_PROMPT = (
     "one). To analyze a target, run one pipeline at a time, as the "
     "Analyze Target menu does: `processing_astrometry_run` (it plate solves the stack and names its stars as "
     "its last step; an unchanged stack is skipped unless `force` is true; read the names with "
-    '`target_query` and `fields` set to `["stacking.stacks_by_configuration.*.field_stars"]`, '
+    '`target_query` and `fields` set to `["stacking.stacks.*.field_stars"]`, '
     "paged with `list_limit` "
     "and `list_offset`), `processing_photometry_run`, "
     "`processing_spectroscopy_run` or `processing_spectroscopy_record_variation`. Photometry and "

@@ -369,7 +369,7 @@ class ImageService:
         target = self.target_service.subjects.target(target_id)
         entries: list[TargetPicture] = []
         for stacking in (target.stacking, target.spectral_stacking):
-            for stack in stacking.stacks_by_configuration.values():
+            for stack in stacking.stacks:
                 for path in stack.pictures:
                     entries.append(
                         TargetPicture(

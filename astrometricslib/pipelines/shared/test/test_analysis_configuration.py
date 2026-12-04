@@ -9,7 +9,6 @@ that names them.
 import math
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,7 +21,7 @@ from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.observatory_setups import load_observatory_setups
 from astrometricslib.foundation.parameter_context import equipment_parameter_context
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
@@ -246,8 +245,10 @@ def test_a_stack_that_cannot_be_read_falls_back_to_the_recorded_configuration(tm
     """Use the target's recorded stack for the path when the file is gone."""
     target = make_target(tmp_path)
     missing = str(tmp_path / "gone.fits")
-    target.stacking.stacks_by_configuration["x"] = SimpleNamespace(
-        stacked_image=missing, camera=FRAME_CAMERA, focal_length_mm=405.0
+    target.stacking.stacks.append(
+        StackConfigurationResult(
+            configuration_key="x", stacked_image=missing, camera=FRAME_CAMERA, focal_length_mm=405.0
+        )
     )
 
     assert stack_configuration(missing, target) == AnalysisConfiguration(FRAME_CAMERA, 405.0)
@@ -370,18 +371,18 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
     from astrometricslib.models.target import StackConfigurationResult
 
     nikon_stack = write_stack(tmp_path / "nikon300.fits", NIKON, 300.0)
-    target.stacking.stacks_by_configuration = {
-        "asi@405": StackConfigurationResult(
+    target.stacking.stacks = [
+        StackConfigurationResult(
             configuration_key="asi@405",
             camera=FRAME_CAMERA,
             focal_length_mm=405.0,
             stacked_image=target.stacking.stacked_image,
             is_preferred=True,
         ),
-        "nikon@300": StackConfigurationResult(
+        StackConfigurationResult(
             configuration_key="nikon@300", camera=NIKON, focal_length_mm=300.0, stacked_image=nikon_stack
         ),
-    }
+    ]
     return nikon_stack
 
 

@@ -1530,7 +1530,7 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
     # The stack points at the observatory configuration its frames share.
     configuration_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
     configuration_id = next(iter(configuration_ids)) if len(configuration_ids) == 1 else None
-    target.stacking.stacks_by_configuration[configuration_key] = StackConfigurationResult(
+    new_stack = StackConfigurationResult(
         configuration_key=configuration_key,
         configuration_id=configuration_id,
         camera=camera,
@@ -1539,6 +1539,14 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         stacked_image=stacked_path,
         is_preferred=is_preferred,
     )
+    # A new stack of a setup replaces that setup's earlier entry in place.
+    stacks = target.stacking.stacks
+    for index, earlier in enumerate(stacks):
+        if earlier.configuration_key == configuration_key:
+            stacks[index] = new_stack
+            break
+    else:
+        stacks.append(new_stack)
 
     if is_preferred:
         return True
@@ -1548,8 +1556,8 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
     # primary must still have a stacked_image.
     return not any(
         recorded.is_preferred
-        for key, recorded in target.stacking.stacks_by_configuration.items()
-        if key != configuration_key
+        for recorded in target.stacking.stacks
+        if recorded.configuration_key != configuration_key
     )
 
 

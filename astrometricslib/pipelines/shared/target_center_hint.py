@@ -151,7 +151,7 @@ def _find_matching_solved_stack(target: Any, spectral_stack_path: str) -> tuple[
         return None
 
     candidate_paths = [target.stacking.stacked_image] + [
-        configuration.stacked_image for configuration in target.stacking.stacks_by_configuration.values()
+        configuration.stacked_image for configuration in target.stacking.stacks
     ]
     for candidate_path in dict.fromkeys(path for path in candidate_paths if path):
         if not os.path.exists(candidate_path):

@@ -99,3 +99,42 @@ def test_frame_subject_id_names_a_frame_by_target_and_lights_path() -> None:
     assert target.frame_subject_id(path) == frame_subject_id(path, "M13")
     assert target.frame_subject_id(path) == "M13/Scope/Cam/frame_001.fits"
     assert target.frame_subject_id(FrameRecord(path=path)) == target.frame_subject_id(path)
+
+
+def test_an_old_record_with_stacks_by_configuration_loads_into_the_stacks_list() -> None:
+    """A saved mapping becomes a list in order and is saved as `stacks`."""
+    saved = {
+        "id": "M 13",
+        "stacking": {
+            "stackedImage": "/a.fits",
+            "colorPreviewImage": "/a_color_preview.fits",
+            "stacksByConfiguration": {
+                "Nikon@300mm": {"camera": "Nikon", "stackedImage": "/n.fits"},
+                "ZWO@405mm": {"configurationKey": "ZWO@405mm", "camera": "ZWO", "stackedImage": "/a.fits"},
+            },
+        },
+    }
+
+    target = Target.model_validate(saved)
+
+    assert [stack.configuration_key for stack in target.stacking.stacks] == ["Nikon@300mm", "ZWO@405mm"]
+    assert target.stacking.stack_for("ZWO@405mm").camera == "ZWO"
+    assert target.stacking.stack_for("missing") is None
+    resaved = target.serialize()
+    assert [stack["configurationKey"] for stack in resaved["stacking"]["stacks"]] == [
+        "Nikon@300mm",
+        "ZWO@405mm",
+    ]
+    assert "stacksByConfiguration" not in resaved["stacking"]
+    assert "colorPreviewImage" not in resaved["stacking"]
+    assert Target.model_validate(resaved).stacking.stacks == target.stacking.stacks
+
+
+def test_an_old_flat_record_keeps_its_stacks_in_order() -> None:
+    """The flat-field migration hands the old mapping to the stacks list."""
+    target = Target.model_validate({
+        "id": "M 13",
+        "stacksByConfiguration": {"B@1mm": {"stackedImage": "/b.fits"}, "A@2mm": {"stackedImage": "/a.fits"}},
+    })
+
+    assert [stack.configuration_key for stack in target.stacking.stacks] == ["B@1mm", "A@2mm"]

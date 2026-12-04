@@ -67,7 +67,7 @@ class AstrometryPipeline(_Pipeline):
         (never a pointing read from the header), records the stars and, as its
         last step, names the stack's detected stars from Gaia and SIMBAD. The
         names are saved beside the stack and read with
-        ``target.stacking.stacks_by_configuration[configuration_key]``
+        ``target.stacking.stack_for(configuration_key)``
         (its ``field_stars`` and ``wcs``). A single frame, or a stack with
         no plate solution, is not named; the result says why. A naming
         failure leaves the run's own result in place, with a note in

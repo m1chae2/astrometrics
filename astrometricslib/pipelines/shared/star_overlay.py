@@ -381,7 +381,7 @@ def _saved_centers_fit(target: Any, image_path: str | None, reference_path: str 
     except FITS_READ_ERRORS:
         return False
     stacking = getattr(target, "stacking", None)
-    configurations = getattr(stacking, "stacks_by_configuration", None) or {}
+    configurations = getattr(stacking, "stacks", None) or []
     return len(configurations) <= 1
 
 

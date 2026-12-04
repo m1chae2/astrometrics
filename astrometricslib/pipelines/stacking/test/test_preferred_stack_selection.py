@@ -32,8 +32,26 @@ class _Stacking:
     """A `TargetStackingResult` stand-in holding per-configuration stacks."""
 
     def __init__(self) -> None:
-        self.stacks_by_configuration = {}
+        self.stacks = []
         self.stacked_image = ""
+
+
+def _stack_for(target: _Target, configuration_key: str) -> object:
+    """Find the recorded stack entry of a setup key.
+
+    Parameters
+    ----------
+    target : `_Target`
+        The stand-in target.
+    configuration_key : `str`
+        The setup key.
+
+    Returns
+    -------
+    stack : `object`
+        The entry with that ``configuration_key``.
+    """
+    return next(stack for stack in target.stacking.stacks if stack.configuration_key == configuration_key)
 
 
 class _Target:
@@ -77,7 +95,7 @@ def test_the_primary_configuration_becomes_the_stacked_image() -> None:
     target = _Target()
 
     assert _record_configuration_stack(target, [_Frame()], "/primary.fits") is True
-    assert target.stacking.stacks_by_configuration["ZWO ASI533MM Pro@405mm"].is_preferred is True
+    assert _stack_for(target, "ZWO ASI533MM Pro@405mm").is_preferred is True
 
 
 def test_a_non_primary_optic_does_not_displace_the_primary() -> None:
@@ -92,7 +110,7 @@ def test_a_non_primary_optic_does_not_displace_the_primary() -> None:
     displaced = _record_configuration_stack(target, [_Frame(focal_length_mm=300.0)], "/secondary.fits")
 
     assert displaced is False
-    assert len(target.stacking.stacks_by_configuration) == 2
+    assert len(target.stacking.stacks) == 2
 
 
 def test_a_non_primary_camera_does_not_displace_the_primary() -> None:
@@ -151,7 +169,7 @@ def test_a_blended_stack_is_not_recorded_but_still_sets_the_image() -> None:
     frames = [_Frame(focal_length_mm=405.0), _Frame(focal_length_mm=300.0)]
 
     assert _record_configuration_stack(target, frames, "/blended.fits") is True
-    assert target.stacking.stacks_by_configuration == {}
+    assert target.stacking.stacks == []
 
 
 def test_frames_without_a_focal_length_still_set_the_image() -> None:
@@ -179,7 +197,7 @@ def test_the_recorded_entry_carries_its_frame_count() -> None:
     target = _Target()
     _record_configuration_stack(target, [_Frame() for _ in range(21)], "/primary.fits")
 
-    assert target.stacking.stacks_by_configuration["ZWO ASI533MM Pro@405mm"].frames_stacked == 21
+    assert _stack_for(target, "ZWO ASI533MM Pro@405mm").frames_stacked == 21
 
 
 def test_module_exposes_the_recorder() -> None:

@@ -10,7 +10,7 @@ LRGB method, where L is the luminance. The monochrome picture and both
 stacks are never changed.
 
 1. *Which color stack.* The target's stacks of other setups
-   (``stacks_by_configuration``) are searched for a color stack with a
+   (``stacks``) are searched for a color stack with a
    finished picture. One at the same focal length is preferred, else the
    nearest focal length.
 2. *Alignment.* Siril plate-solves the monochrome stack and the color stack
@@ -506,7 +506,7 @@ def choose_color_stack(stacking: Any, mono_stacked_path: str) -> tuple[ColorStac
     Parameters
     ----------
     stacking : `TargetStackingResult`
-        The target's imaging stacks (``stacks_by_configuration``).
+        The target's imaging stacks (``stacks``).
     mono_stacked_path : `str`
         The monochrome stack.
 
@@ -519,18 +519,19 @@ def choose_color_stack(stacking: Any, mono_stacked_path: str) -> tuple[ColorStac
     reason : `str`
         Why none was chosen, or an empty string.
     """
-    configurations = dict(getattr(stacking, "stacks_by_configuration", None) or {})
+    configurations = list(getattr(stacking, "stacks", None) or [])
     mono_focal_length = next(
         (
             entry.focal_length_mm
-            for entry in configurations.values()
+            for entry in configurations
             if entry.stacked_image == mono_stacked_path and entry.focal_length_mm
         ),
         None,
     ) or _focal_length_from_header(mono_stacked_path)
     candidates = []
     without_picture = []
-    for key, entry in configurations.items():
+    for entry in configurations:
+        key = entry.configuration_key
         path = entry.stacked_image
         if not path or path == mono_stacked_path or not os.path.isfile(path) or not is_colour_image(path):
             continue
@@ -1384,11 +1385,11 @@ def make_color_preview_for_target(
 
     It runs after the monochrome picture is made. Any earlier color picture
     of the stack is removed first, so a picture never shows an older stack.
-    The target's ``stacking.color_preview_image`` names the new picture (its
-    FITS, else its JPEG), or is cleared; the caller saves the target. It is
-    skipped, as information, when the setting is off, the stack is a
-    spectral or color stack, or the target has no color stack. A failure is
-    logged as a warning and added to `skipped_steps`.
+    Nothing is recorded on the target: the new picture is found beside the
+    stack (the stack entry's ``pictures``). It is skipped, as information,
+    when the setting is off, the stack is a spectral or color stack, or the
+    target has no color stack. A failure is logged as a warning and added to
+    `skipped_steps`.
 
     Parameters
     ----------
@@ -1411,37 +1412,7 @@ def make_color_preview_for_target(
     except OSError as error:
         logger.warning("Could not remove the old color picture of '%s': %s.", stacked_path, error)
     outcome = _make_color_preview(target, stacked_path, is_spectral, skipped_steps)
-    _record_on_target(target, stacked_path, outcome)
     return outcome
-
-
-def _record_on_target(target: Any, stacked_path: str, outcome: ColorPreviewOutcome) -> None:
-    """Point the target at its color picture, or clear a stale pointer.
-
-    Only the stack the target shows is recorded. The caller saves the target.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target that owns the stack.
-    stacked_path : `str`
-        The monochrome stack.
-    outcome : `ColorPreviewOutcome`
-        What the step did.
-    """
-    stacking = getattr(target, "stacking", None)
-    if stacking is None or not hasattr(stacking, "color_preview_image"):
-        return
-    if outcome.made and outcome.path and stacking.stacked_image == stacked_path:
-        # The FITS is shown when there is one, because the viewer can zoom
-        # into it and measure on it. The JPEG is the fallback.
-        color_fits_path = color_preview_fits_path_for(stacked_path)
-        stacking.color_preview_image = color_fits_path if os.path.isfile(color_fits_path) else outcome.path
-    elif stacking.color_preview_image in (
-        color_preview_path_for(stacked_path),
-        color_preview_fits_path_for(stacked_path),
-    ) or (stacking.color_preview_image and not os.path.isfile(stacking.color_preview_image)):
-        stacking.color_preview_image = ""
 
 
 def _make_color_preview(

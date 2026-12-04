@@ -195,22 +195,18 @@ def test_holding_a_stack_entry_reads_no_file(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(stack_labels.json, "load", fail)
     monkeypatch.setattr(stack_labels, "read_stack_wcs", fail)
     target = Target(id="Test")
-    target.stacking.stacks_by_configuration = {
-        "A@300mm": StackConfigurationResult(
-            configurationKey="A@300mm", stackedImage=str(tmp_path / "a.fits")
-        ),
-    }
-    assert list(target.stacking.stacks_by_configuration) == ["A@300mm"]
+    target.stacking.stacks = [
+        StackConfigurationResult(configurationKey="A@300mm", stackedImage=str(tmp_path / "a.fits"))
+    ]
+    assert [stack.configuration_key for stack in target.stacking.stacks] == ["A@300mm"]
 
 
 def test_an_entry_reads_its_stars_and_solution_when_asked(tmp_path: Path) -> None:
     """`stars` and `wcs` come from the files, fresh on every read."""
     stack = _make_stack(tmp_path)
     target = Target(id="Test")
-    target.stacking.stacks_by_configuration = {
-        "A@300mm": StackConfigurationResult(configurationKey="A@300mm", stackedImage=stack)
-    }
-    entry = target.stacking.stacks_by_configuration["A@300mm"]
+    target.stacking.stacks = [StackConfigurationResult(configurationKey="A@300mm", stackedImage=stack)]
+    entry = target.stacking.stack_for("A@300mm")
     assert entry.field_stars == []
 
     stack_identification._save_labels(stack, _identification(stack))

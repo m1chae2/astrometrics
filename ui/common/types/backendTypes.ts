@@ -228,8 +228,7 @@ export interface StackConfigurationResult {
 export interface TargetStackingResult {
   stackedImage?: string;
   processedImage?: string;
-  colorPreviewImage?: string;
-  stacksByConfiguration?: Record<string, StackConfigurationResult>;
+  stacks?: StackConfigurationResult[];
   qualitySummary?: StackQualitySummary | null;
 }
 

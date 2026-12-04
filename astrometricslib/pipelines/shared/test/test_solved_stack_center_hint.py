@@ -61,9 +61,7 @@ def _target(stacked_image: str = "", **configurations: str) -> SimpleNamespace:
     return SimpleNamespace(
         stacking=SimpleNamespace(
             stacked_image=stacked_image,
-            stacks_by_configuration={
-                key: SimpleNamespace(stacked_image=path) for key, path in configurations.items()
-            },
+            stacks=[SimpleNamespace(stacked_image=path) for path in configurations.values()],
         )
     )
 

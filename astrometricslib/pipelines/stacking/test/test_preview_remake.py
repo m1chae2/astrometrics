@@ -223,21 +223,21 @@ def add_configuration_stack(target: Target, folder: Path) -> Path:
     other.write_bytes(b"other stack")
     Path(preview_path_for(str(other))).write_bytes(b"other old jpeg")
     main = target.stacking.stacked_image
-    target.stacking.stacks_by_configuration = {
-        "ASI533@405mm": StackConfigurationResult(
+    target.stacking.stacks = [
+        StackConfigurationResult(
             configuration_key="ASI533@405mm",
             camera="ZWO ASI533MM Pro",
             focal_length_mm=405.0,
             stacked_image=main,
             is_preferred=True,
         ),
-        "Nikon@300mm": StackConfigurationResult(
+        StackConfigurationResult(
             configuration_key="Nikon@300mm",
             camera="Nikon DSLR DSC D5300",
             focal_length_mm=300.0,
             stacked_image=str(other),
         ),
-    }
+    ]
     return other
 
 
@@ -249,7 +249,6 @@ def test_a_remake_of_another_configuration_writes_only_its_own_pictures(
     target = make_target(stacked)
     other = add_configuration_stack(target, stacked.parent)
     pointer = target.stacking.processed_image
-    target.stacking.color_preview_image = ""
 
     result = remake_stack_preview(target, False, PreviewSettings(), stack_path=str(other))
 
@@ -262,8 +261,7 @@ def test_a_remake_of_another_configuration_writes_only_its_own_pictures(
     assert Path(processed_fits_path_for(str(stacked))).read_bytes() == b"old fits"
     assert target.stacking.stacked_image == str(stacked)
     assert target.stacking.processed_image == pointer
-    assert target.stacking.color_preview_image == ""
-    assert target.stacking.stacks_by_configuration["ASI533@405mm"].is_preferred is True
+    assert target.stacking.stack_for("ASI533@405mm").is_preferred is True
 
 
 def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:

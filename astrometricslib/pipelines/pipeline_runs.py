@@ -109,7 +109,7 @@ def _other_imaging_stack(target: Target, stack_path: str | None) -> str | None:
     """
     if not stack_path or _same_file(stack_path, target.stacking.stacked_image):
         return None
-    recorded = (item.stacked_image for item in target.stacking.stacks_by_configuration.values())
+    recorded = (item.stacked_image for item in target.stacking.stacks)
     return stack_path if any(_same_file(stack_path, path) for path in recorded) else None
 
 

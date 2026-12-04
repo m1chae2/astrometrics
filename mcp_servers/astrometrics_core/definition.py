@@ -73,7 +73,7 @@ none, in pixels. The library's default (2000) suits the app's viewer; a
 smaller picture keeps an AI reply light."""
 
 TARGET_READABLE_PROPERTIES = {
-    f"{stacking}.stacks_by_configuration.*.{name}": serializer
+    f"{stacking}.stacks.*.{name}": serializer
     for stacking in ("stacking", "spectral_stacking")
     for name, serializer in (
         ("field_stars", serialize_field_stars),
@@ -83,7 +83,7 @@ TARGET_READABLE_PROPERTIES = {
 }
 """The plain properties of a target that ``target_query``'s ``fields`` may
 read, each with its serializer: the ``field_stars``, ``wcs`` and ``pictures``
-of each stack entry (``*`` stands for every configuration key). Any other
+of each stack entry (``*`` stands for every entry of the list). Any other
 path that is not a field of the record is refused."""
 
 CLIENT_LIMITS = {

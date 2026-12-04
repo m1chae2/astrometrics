@@ -36,15 +36,18 @@ class FakeStacking(BaseModel):
     frame_count: int = 0
 
     @property
-    def stacks_by_configuration(self) -> dict[str, SimpleNamespace]:
-        """Give one fake stack entry with a plate solution and 450 stars."""
+    def stacks(self) -> list[SimpleNamespace]:
+        """Give two fake stack entries; the first has a WCS and 450 stars."""
         wcs = WCS(naxis=2)
         wcs.wcs.crpix = [10.0, 20.0]
         wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
         stars = [
             SimpleNamespace(name=f"S{index}", x=float(index), y=2.0, star_id=index) for index in range(450)
         ]
-        return {"ASI@405mm": SimpleNamespace(wcs=wcs, field_stars=stars, pictures=["a_processed.fits"])}
+        return [
+            SimpleNamespace(wcs=wcs, field_stars=stars, pictures=["a_processed.fits"]),
+            SimpleNamespace(wcs=None, field_stars=stars[:3], pictures=[]),
+        ]
 
 
 class FakeTarget(BaseModel):
@@ -60,11 +63,11 @@ class FakeTarget(BaseModel):
         return "no"
 
 
-STARS = "stacking.stacks_by_configuration.*.field_stars"
+STARS = "stacking.stacks.*.field_stars"
 SELECTION = FieldSelection({
     STARS: serialize_field_stars,
-    "stacking.stacks_by_configuration.*.wcs": serialize_stack_wcs,
-    "stacking.stacks_by_configuration.*.pictures": serialize_plain_property,
+    "stacking.stacks.*.wcs": serialize_stack_wcs,
+    "stacking.stacks.*.pictures": serialize_plain_property,
 })
 
 
@@ -107,10 +110,10 @@ def test_the_listed_properties_are_serialized_and_paged() -> None:
     """A ``*`` reads each stack entry: stars in a window, WCS, pictures."""
     reply = _select([
         STARS,
-        "stacking.stacks_by_configuration.*.wcs",
-        "stacking.stacks_by_configuration.*.pictures",
+        "stacking.stacks.*.wcs",
+        "stacking.stacks.*.pictures",
     ])
-    entry = reply["stacking"]["stacks_by_configuration"]["ASI@405mm"]
+    entry = reply["stacking"]["stacks"][0]
     assert len(entry["field_stars"]) == 200
     assert entry["field_stars"][0] == {"name": "S0", "x": 0.0, "y": 2.0, "star_id": 0}
     assert entry["wcs"]["CRPIX1"] == pytest.approx(10.0)
@@ -120,17 +123,23 @@ def test_the_listed_properties_are_serialized_and_paged() -> None:
     assert "list_offset=200" in reply["list_paging"]["note"]
 
 
+def test_a_star_over_a_list_reads_every_entry_in_order() -> None:
+    """A ``*`` over the stack list gives a list in the record's order."""
+    reply = _select(["stacking.stacks.*.pictures"], limit=200)
+    assert [entry["pictures"] for entry in reply["stacking"]["stacks"]] == [["a_processed.fits"], []]
+
+
 def test_the_last_page_has_no_next_offset() -> None:
     """When the window reaches the end, nothing is left to page."""
     reply = _select([STARS], offset=400, limit=200)
-    entry = reply["stacking"]["stacks_by_configuration"]["ASI@405mm"]
+    entry = reply["stacking"]["stacks"][0]
     assert len(entry["field_stars"]) == 50
     assert "list_paging" not in reply
 
 
 def test_a_property_not_on_the_list_is_refused() -> None:
     """A non-field path is refused and the message names the readable ones."""
-    with pytest.raises(InvalidArgumentError, match=r"stacks_by_configuration\.\*\.field_stars"):
+    with pytest.raises(InvalidArgumentError, match=r"stacks\.\*\.field_stars"):
         _select(["other"])
     with pytest.raises(InvalidArgumentError, match="not a field"):
         _select(["missing.path"])
@@ -139,11 +148,11 @@ def test_a_property_not_on_the_list_is_refused() -> None:
 def test_the_reply_budget_cuts_the_star_list_and_says_how_to_page() -> None:
     """A small budget halves the list; the note says how to resume."""
     reply = _select([STARS], limit=400, budget=3_000)
-    entry = reply["stacking"]["stacks_by_configuration"]["ASI@405mm"]
+    entry = reply["stacking"]["stacks"][0]
     assert 0 < len(entry["field_stars"]) < 200
     paging = reply["list_paging"]
     assert "reply budget of 3,000 characters" in paging["note"]
-    assert "ASI@405mm.field_stars" in paging["note"]
+    assert "stacking.stacks.0.field_stars" in paging["note"]
     assert paging["next_list_offset"] == len(entry["field_stars"])
 
 

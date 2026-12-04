@@ -270,7 +270,7 @@ class StackingPipeline:
         """Find a target's imaging stack of one observatory configuration.
 
         A target stacked with several configurations keeps one stack for
-        each (``stacking.stacks_by_configuration``). The result is what a
+        each (``stacking.stacks``). The result is what a
         pipeline's ``stack=`` argument takes.
 
         Owner:

@@ -305,21 +305,21 @@ def _two_stack_target() -> Target:
     """
     target = _mixed_target()
     target.stacking.stacked_image = "/no/such/asi405_Stacked.fits"
-    target.stacking.stacks_by_configuration = {
-        "asi@405mm": StackConfigurationResult(
+    target.stacking.stacks = [
+        StackConfigurationResult(
             configuration_key="asi@405mm",
             camera=_ASI,
             focal_length_mm=405.0,
             stacked_image="/no/such/asi405_Stacked.fits",
             is_preferred=True,
         ),
-        "nikon@300mm": StackConfigurationResult(
+        StackConfigurationResult(
             configuration_key="nikon@300mm",
             camera=_NIKON,
             focal_length_mm=300.0,
             stacked_image="/no/such/nikon300_Stacked.fits",
         ),
-    }
+    ]
     return target
 
 
@@ -334,7 +334,7 @@ def test_a_run_analyzes_the_stack_of_the_configuration_given(
     """
     pipelines, recorder = setups_pipelines
     target = _two_stack_target()
-    nikon_stack = target.stacking.stacks_by_configuration["nikon@300mm"]
+    nikon_stack = target.stacking.stack_for("nikon@300mm")
 
     pipelines.astrometry.run(target, nikon_stack)
     pipelines.photometry.run(target, stack=nikon_stack)

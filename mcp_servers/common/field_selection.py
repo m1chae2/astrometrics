@@ -9,12 +9,14 @@ Each item in the reply then holds only those paths, laid out the way the
 record is (``{"id": ..., "stacking": {"processed_image": ...}}``).
 
 A path may name a field of a pydantic record, a key of a mapping or an
-entry of a list. A plain Python property is read only when its dotted path
-is in the server's explicit list (`FieldSelection.readable_properties`),
-because a property can do slow or large work. A ``*`` segment stands for
-every key of a mapping, so ``stacking.stacks_by_configuration.*.field_stars``
-reads the property of each stack entry. Each listed property has a
-serializer that turns its value into plain JSON. Star lists inside such a
+entry of a list (by its index). A plain Python property is read only when
+its dotted path is in the server's explicit list
+(`FieldSelection.readable_properties`), because a property can do slow or
+large work. A ``*`` segment stands for every key of a mapping or every entry
+of a list, so ``stacking.stacks.*.field_stars`` reads the property of each
+stack entry. A list is laid out as a list in the reply, in the record's
+order. Each listed property has a serializer that turns its value into
+plain JSON. Star lists inside such a
 value are paged with ``list_limit`` and ``list_offset``, and are cut again,
 with a note, when the whole reply would pass the reply budget.
 
@@ -99,8 +101,8 @@ class ListWindow:
 PropertySerializer = Callable[[Any, ListWindow, str], Any]
 """Turns the value of a readable property into plain JSON, paging its lists
 through the `ListWindow`. The third argument is the property's path with each
-``*`` replaced by the key it matched, to name a cut list in the reply's
-note."""
+``*`` replaced by the key or list index it matched, to name a cut list in
+the reply's note."""
 
 
 @dataclass(frozen=True)
@@ -112,7 +114,7 @@ class FieldSelection:
     readable_properties : `Mapping` [`str`, `PropertySerializer`]
         Dotted path of each plain property a client may read, from the
         record's root, and the function that serializes its value. A ``*``
-        segment matches every key of a mapping.
+        segment matches every key of a mapping or every entry of a list.
     """
 
     readable_properties: Mapping[str, PropertySerializer] = field(default_factory=dict)
@@ -230,8 +232,8 @@ def _read_path(
 ) -> list[tuple[str, Any, PropertySerializer | None]]:
     """Read one dotted path from a record.
 
-    A ``*`` segment on a mapping reads the rest of the path from every entry,
-    so one path can give several values.
+    A ``*`` segment on a mapping or a list reads the rest of the path from
+    every entry, so one path can give several values.
 
     Parameters
     ----------
@@ -245,9 +247,9 @@ def _read_path(
     Returns
     -------
     values : `list` [`tuple` [`str`, `Any`, `PropertySerializer` or `None`]]
-        For each value: its path with each ``*`` replaced by the key it
-        matched, what it holds, and the serializer of a readable property
-        (else `None`).
+        For each value: its path with each ``*`` replaced by the key (or
+        list index) it matched, what it holds, and the serializer of a
+        readable property (else `None`).
     """
     return _walk_path(record, path.split("."), 0, [], selection, path)
 
@@ -266,7 +268,7 @@ def _walk_path(
     depth : `int`
         Index of the next segment to read.
     concrete : `list` [`str`]
-        The segments read so far, each ``*`` replaced by its key.
+        The segments read so far, each ``*`` replaced by its key or index.
     selection : `FieldSelection`
         Names the properties that may be read.
     path : `str`
@@ -292,6 +294,11 @@ def _walk_path(
         for key, value in current.items():
             found.extend(_walk_path(value, parts, depth + 1, [*concrete, str(key)], selection, path))
         return found
+    if part == "*" and isinstance(current, list | tuple):
+        found = []
+        for index, value in enumerate(current):
+            found.extend(_walk_path(value, parts, depth + 1, [*concrete, str(index)], selection, path))
+        return found
     if isinstance(current, BaseModel) and part in type(current).model_fields:
         child = getattr(current, part)
     elif isinstance(current, Mapping) and part in current:
@@ -316,7 +323,10 @@ def _walk_path(
 
 
 def _set_nested(destination: dict[str, Any], path: str, value: Any) -> None:
-    """Store a value at a dotted path, creating the inner dicts.
+    """Store a value at a dotted path, creating the inner dicts and lists.
+
+    A segment of digits is a list index, so a path that came from a ``*`` over
+    a list is stored as a list, in order.
 
     Parameters
     ----------
@@ -328,12 +338,56 @@ def _set_nested(destination: dict[str, Any], path: str, value: Any) -> None:
         The serialized value.
     """
     *parents, last = path.split(".")
-    for part in parents:
-        child = destination.get(part)
-        if not isinstance(child, dict):
-            child = destination[part] = {}
-        destination = child
-    destination[last] = value
+    current: Any = destination
+    following_parts = [*parents[1:], last]
+    for part, following in zip(parents, following_parts, strict=False):
+        child = _child_at(current, part)
+        if not isinstance(child, dict | list):
+            child = [] if following.isdigit() else {}
+            _put_child(current, part, child)
+        current = child
+    _put_child(current, last, value)
+
+
+def _child_at(container: dict[str, Any] | list[Any], part: str) -> Any:
+    """Read one segment of the item being built.
+
+    Parameters
+    ----------
+    container : `dict` or `list`
+        The dict (a key) or the list (an index) to read.
+    part : `str`
+        The key, or the index as digits.
+
+    Returns
+    -------
+    child : `Any`
+        What is stored there, or `None`.
+    """
+    if isinstance(container, list):
+        index = int(part)
+        return container[index] if index < len(container) else None
+    return container.get(part)
+
+
+def _put_child(container: dict[str, Any] | list[Any], part: str, value: Any) -> None:
+    """Store a value at one segment of the item being built.
+
+    Parameters
+    ----------
+    container : `dict` or `list`
+        The dict (a key) or the list (an index) to write.
+    part : `str`
+        The key, or the index as digits. A list grows to hold the index.
+    value : `Any`
+        The value to store.
+    """
+    if isinstance(container, list):
+        index = int(part)
+        container.extend([None] * (index + 1 - len(container)))
+        container[index] = value
+    else:
+        container[part] = value
 
 
 def select_record(

@@ -140,15 +140,15 @@ def test_file_list_names_the_preferred_stack_configuration() -> None:
     """The file list names the camera and optic of the current stack."""
     target = _target("M 31")
     target.stacking = target.stacking.model_validate({
-        "stacksByConfiguration": {
-            "nikon": {"configurationKey": "nikon", "camera": "Nikon D5300", "focalLengthMm": 300.0},
-            "asi": {
+        "stacks": [
+            {"configurationKey": "nikon", "camera": "Nikon D5300", "focalLengthMm": 300.0},
+            {
                 "configurationKey": "asi",
                 "camera": "ZWO ASI 533MM Pro",
                 "focalLengthMm": 405.2,
                 "isPreferred": True,
             },
-        },
+        ],
     })
 
     result = _service_with(target).get_file_list("M 31")
@@ -169,21 +169,21 @@ def test_file_list_lists_each_stack_on_disk_with_the_main_one_first(tmp_path: Pa
     target = _target("M 27")
     target.stacking = target.stacking.model_validate({
         "stackedImage": str(main_stack),
-        "stacksByConfiguration": {
-            "Nikon@300mm": {
+        "stacks": [
+            {
                 "configurationKey": "Nikon@300mm",
                 "camera": "Nikon D5300",
                 "focalLengthMm": 300.0,
                 "framesStacked": 40,
                 "stackedImage": str(nikon_stack),
             },
-            "Nikon@405mm": {
+            {
                 "configurationKey": "Nikon@405mm",
                 "camera": "Nikon D5300",
                 "focalLengthMm": 405.0,
                 "stackedImage": str(tmp_path / "missing.fits"),
             },
-            "ZWO@405mm": {
+            {
                 "configurationKey": "ZWO@405mm",
                 "camera": "ZWO ASI 533MM Pro",
                 "focalLengthMm": 405.2,
@@ -191,7 +191,7 @@ def test_file_list_lists_each_stack_on_disk_with_the_main_one_first(tmp_path: Pa
                 "stackedImage": str(main_stack),
                 "isPreferred": True,
             },
-        },
+        ],
     })
 
     stacks = _service_with(target).get_file_list("M 27")["stacks"]

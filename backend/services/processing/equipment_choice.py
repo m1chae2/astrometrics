@@ -202,11 +202,7 @@ def stack_for_equipment(
         If neither is given, or no stack or more than one matches. The
         message and ``details["configurations"]`` list the target's stacks.
     """
-    keys = sorted(
-        recorded.configuration_key
-        for recorded in target.stacking.stacks_by_configuration.values()
-        if recorded.stacked_image
-    )
+    keys = sorted(recorded.configuration_key for recorded in target.stacking.stacks if recorded.stacked_image)
     details = {"target": target.id, "configurations": keys}
     if not camera_id and focal_length_mm is None:
         raise InvalidArgumentError(

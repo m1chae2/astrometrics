@@ -16,7 +16,7 @@ the configuration. By default the old pictures are copied into a
 failed run puts them back. The stack file is never opened for writing.
 
 A target stacked with several cameras or optics keeps one imaging stack for
-each (``stacks_by_configuration``). A run can name one of those stacks; its
+each (``stacks``). A run can name one of those stacks; its
 own pictures are made again, and the target's main stack and its
 processed-image pointer stay as they were.
 
@@ -207,11 +207,7 @@ def remake_stack_preview(
         known = (
             set()
             if spectral
-            else {
-                recorded.stacked_image
-                for recorded in stacking.stacks_by_configuration.values()
-                if recorded.stacked_image
-            }
+            else {recorded.stacked_image for recorded in stacking.stacks if recorded.stacked_image}
         )
         if stack_path not in known:
             raise InvalidArgumentError(

@@ -462,13 +462,13 @@ class TargetService:
         """
         main_path = self._existing_stack_path(target.stacking.stacked_image)
         choices = []
-        for key, configuration in target.stacking.stacks_by_configuration.items():
+        for configuration in target.stacking.stacks:
             path = self._existing_stack_path(configuration.stacked_image)
             if not path:
                 continue
             focal_length = configuration.focal_length_mm
             choices.append({
-                "configurationKey": configuration.configuration_key or key,
+                "configurationKey": configuration.configuration_key,
                 "camera": configuration.camera,
                 "focalLengthMm": None if focal_length is None else round(float(focal_length)),
                 "framesStacked": int(configuration.frames_stacked),
@@ -496,7 +496,7 @@ class TargetService:
             only stack. `None` when the target
             has no stack by configuration, or several and none preferred.
         """
-        configurations = list(target.stacking.stacks_by_configuration.values())
+        configurations = list(target.stacking.stacks)
         chosen = [item for item in configurations if item.is_preferred]
         if not chosen and len(configurations) == 1:
             chosen = configurations

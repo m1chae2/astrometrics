@@ -698,3 +698,17 @@ def test_the_baseline_comparison_reports_new_and_stale_entries(tmp_path: Path) -
     problems = baseline_problems({"a.b.c: verb", "a.b.e: verb"}, baseline)
     assert len(problems) == 2
     assert "a.b.e: verb" in problems[0] and "a.b.d: owner" in problems[1]
+
+
+def test_target_stacking_result_pins_its_fields() -> None:
+    """The stacking result holds one list of stacks and no color field."""
+    from astrometricslib.models.target import TargetStackingResult
+
+    assert set(TargetStackingResult.model_fields) == {
+        "stacked_image",
+        "processed_image",
+        "stacks",
+        "quality_summary",
+    }
+    assert TargetStackingResult.model_fields["stacks"].alias == "stacks"
+    assert "color_preview_image" not in TargetStackingResult.model_fields

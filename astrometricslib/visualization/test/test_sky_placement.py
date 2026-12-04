@@ -133,9 +133,10 @@ def test_the_color_picture_wins_and_the_stretched_stack_is_named_after_the_stack
     assert processed == str(tmp_path / "M_31_Stacked_processed.fits")
     assert picture == str(tmp_path / "M_31_Stacked_preview.jpg")
 
-    stacking.color_preview_image = str(tmp_path / "M_31_Stacked_color_preview.jpg")
-    assert sky_picture_files(stacking)[1] == stacking.color_preview_image
-    stacking.color_preview_image = str(tmp_path / "M_31_Stacked_color_preview.fits")
+    # A color JPEG alone is not used: the stack's color picture (FITS) decides.
+    (tmp_path / "M_31_Stacked_color_preview.jpg").write_bytes(b"jpeg")
+    assert sky_picture_files(stacking)[1] == str(tmp_path / "M_31_Stacked_preview.jpg")
+    (tmp_path / "M_31_Stacked_color_preview.fits").write_bytes(b"fits")
     assert sky_picture_files(stacking)[1] == str(tmp_path / "M_31_Stacked_color_preview.jpg")
     assert sky_picture_files(TargetStackingResult()) == ("", "")
 
@@ -180,9 +181,8 @@ def _target_with_pictures(folder: Path, name: str) -> tuple[Target, Path, Path]:
     )
     picture = folder / f"{name}_Stacked_color_preview.jpg"
     picture.write_bytes(b"jpeg")
-    stacking = TargetStackingResult(
-        stacked_image=str(folder / f"{name}_Stacked.fits"), color_preview_image=str(picture)
-    )
+    (folder / f"{name}_Stacked_color_preview.fits").write_bytes(b"fits")
+    stacking = TargetStackingResult(stacked_image=str(folder / f"{name}_Stacked.fits"))
     return Target(id=name, stacking=stacking), processed, picture
 
 

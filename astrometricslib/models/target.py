@@ -451,17 +451,67 @@ class TargetStackingResult(BaseModel):
 
     stacked_image: str = Field(default="", alias="stackedImage")
     processed_image: str = Field(default="", alias="processedImage")
-    # The color picture of a monochrome stack, with its color taken from a
-    # color stack of another setup (see `color_from_other_stack`). Empty when
-    # there is none. It sits beside the stack's own picture and never
-    # replaces it.
-    color_preview_image: str = Field(default="", alias="colorPreviewImage")
-    # A dictionary tracking the finished pictures from every telescope
-    # setup used on this target. The key is a label like "CameraName@300mm".
-    stacks_by_configuration: dict[str, StackConfigurationResult] = Field(
-        default_factory=dict, alias="stacksByConfiguration"
-    )
+    # The finished stack of every telescope and camera setup used on this
+    # target, in the order they were recorded. Each entry carries its own
+    # ``configuration_key`` (a label like "CameraName@300mm") and
+    # ``configuration_id``.
+    stacks: list[StackConfigurationResult] = Field(default_factory=list, alias="stacks")
     quality_summary: StackQualitySummary | None = Field(default=None, alias="qualitySummary")
+
+    @model_validator(mode="before")
+    @classmethod
+    def load_old_stacks_mapping(cls, data: Any) -> Any:
+        """Turn an old saved ``stacksByConfiguration`` mapping into ``stacks``.
+
+        Records saved before the stacks became one list hold a mapping from
+        the setup key to the stack entry. This makes the list from it, in
+        the same order, and fills in an entry's ``configurationKey`` from
+        the mapping key when the entry lacks one. It also drops the old
+        ``colorPreviewImage`` key, which is no longer stored. Records are
+        written in the new form the next time they are saved.
+
+        Returns
+        -------
+        data : `Any`
+            `data` unchanged if it holds no old keys, otherwise a copy
+            with ``stacks`` set and the old keys removed.
+        """
+        if not isinstance(data, dict):
+            return data
+        old_names = ("stacksByConfiguration", "stacks_by_configuration")
+        dropped = ("colorPreviewImage", "color_preview_image")
+        if not any(name in data for name in (*old_names, *dropped)):
+            return data
+        migrated = {key: value for key, value in data.items() if key not in dropped}
+        for name in old_names:
+            if name not in migrated:
+                continue
+            mapping = migrated.pop(name)
+            if "stacks" not in migrated and isinstance(mapping, dict):
+                entries = []
+                for key, entry in mapping.items():
+                    if isinstance(entry, dict) and not (
+                        entry.get("configurationKey") or entry.get("configuration_key")
+                    ):
+                        entry = {**entry, "configurationKey": key}
+                    entries.append(entry)
+                migrated["stacks"] = entries
+        return migrated
+
+    def stack_for(self, configuration_key: str) -> StackConfigurationResult | None:
+        """Find the stack recorded for a setup key.
+
+        Parameters
+        ----------
+        configuration_key : `str`
+            The setup label, like "CameraName@300mm".
+
+        Returns
+        -------
+        stack : `StackConfigurationResult` or `None`
+            The first entry with that ``configuration_key``, or `None`.
+        """
+        return next((stack for stack in self.stacks if stack.configuration_key == configuration_key), None)
 
     @property
     def preview_path(self) -> str | None:

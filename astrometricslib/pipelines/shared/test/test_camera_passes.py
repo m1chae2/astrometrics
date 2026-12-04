@@ -236,9 +236,7 @@ def _target_with_stack(target_id: str, frames: list, camera: str, focal_length_m
     """
     stack_path = f"/no/such/{target_id}_{round(focal_length_mm)}mm_Stacked.fits"
     recorded = SimpleNamespace(stacked_image=stack_path, camera=camera, focal_length_mm=focal_length_mm)
-    stacking = SimpleNamespace(
-        stacked_image=stack_path, stacks_by_configuration={f"{camera}@{round(focal_length_mm)}mm": recorded}
-    )
+    stacking = SimpleNamespace(stacked_image=stack_path, stacks=[recorded])
     return SimpleNamespace(
         id=target_id, frames=frames, stacking=stacking, spectral_stacking=SimpleNamespace(stacked_image=None)
     )
@@ -280,8 +278,8 @@ def test_a_named_stack_of_another_configuration_decides_the_frames() -> None:
     frames = [_frame(ASI, 405.0), _frame(NIKON, 300.0), _frame(NIKON, 405.0)]
     target = _target_with_stack("M27", frames, ASI, 405.0)
     nikon_stack = "/no/such/M27_nikon_300mm_Stacked.fits"
-    target.stacking.stacks_by_configuration["nikon@300mm"] = SimpleNamespace(
-        stacked_image=nikon_stack, camera=NIKON, focal_length_mm=300.0
+    target.stacking.stacks.append(
+        SimpleNamespace(stacked_image=nikon_stack, camera=NIKON, focal_length_mm=300.0)
     )
 
     main = resolve_processing_frames(target, _Config())

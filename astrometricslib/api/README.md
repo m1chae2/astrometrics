@@ -82,7 +82,7 @@ Every pipeline run records a job, whoever starts it: a stack, a preview, an anal
 - `delete(target, frames)` deletes frame files, removes their records and removes their stored quality measurements. With `target=None` each frame's target comes from its `lights/<target>` folder.
 - `get_statuses(target)` gives each frame its state for the File Browser's Status column: `included`, `flagged` (stacked, but its stars are stretched), `not_stacked` (taken after the newest stack file) or `set_aside`. `get_set_aside(target)` lists the set-aside frames with their kind and reason and says where the reason came from. `restore(target, frames)` moves chosen set-aside frames back and scans the target; a frame whose old place is taken, or that has no `excluded_frames.json` entry, stays where it is.
 
-A stack recorded by camera and focal length (`stacking.stacks_by_configuration`) also records the observatory configuration its frames share (`configuration_id`). `pipelines/shared/analysis_configuration.find_configuration_stack` finds a target's stack of one configuration, matching an older record by camera and focal length.
+A stack recorded by camera and focal length (`stacking.stacks`) also records the observatory configuration its frames share (`configuration_id`). `pipelines/shared/analysis_configuration.find_configuration_stack` finds a target's stack of one configuration, matching an older record by camera and focal length.
 
 ### `stars.py`
 
@@ -126,7 +126,7 @@ A stack recorded by camera and focal length (`stacking.stacks_by_configuration`)
 - `restore_excluded_frames(pipelines, target, apply=True)` is not a method either. It is an internal function in the same module, used by `scripts/restore_excluded_frames.py`. It moves frames the stacker set aside back into the frames folder. The stacker sets a frame aside, into an `_excluded` folder, when clouds or trailed stars (stars smeared into short lines) make it unusable.
 - `astrometry.solve(path)` works out where a FITS frame (the standard astronomy image file) points, using the stars in it. It returns a `PlateSolution` (the image center in `ra_deg` and `dec_deg`, `pixel_scale_arcsec`, `rotation_deg`, the size, and the pixel-to-sky mapping, a WCS or World Coordinate System, as header cards in `wcs_header`), or `None`. The centering step in wayfindinglib uses its center to point the telescope exactly at a target.
 - `astrometry.run` also names the stack's stars as its last step, and skips a stack nothing has changed on unless `force` is true.
-- Each stack entry, `target.stacking.stacks_by_configuration[key]`, gives its plate solution (`wcs`) and its named stars (`field_stars`).
+- Each stack entry, `target.stacking.stack_for(key)`, gives its plate solution (`wcs`) and its named stars (`field_stars`).
 - A run on a stack other than the main stack leaves `quality.astrometry` as it was.
 
 ### `calibration.py`

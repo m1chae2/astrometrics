@@ -234,7 +234,6 @@ export interface StackConfigurationResult {
   framesStacked?: number;
   stackedImage?: string;
   isPreferred?: boolean;
-  path?: string;
   quality?: StackQualitySummaries;
 }
 

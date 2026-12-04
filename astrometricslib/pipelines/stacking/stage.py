@@ -1539,7 +1539,6 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         frames_stacked=len(target_frames),
         stacked_image=stacked_path,
         is_preferred=is_preferred,
-        path=stacked_path,
     )
     # A new stack of a setup replaces that setup's earlier entry in place.
     stacks = target.stacking.stacks

@@ -45,10 +45,10 @@ def _two_stack_target(tmp_path: Path) -> Target:
     target.stacking.stacked_image = str(first)
     target.stacking.stacks = [
         StackConfigurationResult(
-            configuration_key="CamA@300mm", configuration_id="a", stacked_image=str(first), path=str(first)
+            configuration_key="CamA@300mm", configuration_id="a", stacked_image=str(first)
         ),
         StackConfigurationResult(
-            configuration_key="CamB@400mm", configuration_id="b", stacked_image=str(second), path=str(second)
+            configuration_key="CamB@400mm", configuration_id="b", stacked_image=str(second)
         ),
     ]
     return target
@@ -131,7 +131,7 @@ def _no_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -> None:
     """The new fields survive a save; an old record has them empty."""
-    entry = StackConfigurationResult(configuration_key="Cam@300mm", path="/s.fits")
+    entry = StackConfigurationResult(configuration_key="Cam@300mm", stacked_image="/s.fits")
 
     loaded = StackConfigurationResult.model_validate(entry.model_dump(by_alias=True, mode="json"))
     old = StackConfigurationResult.model_validate({
@@ -139,10 +139,10 @@ def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -
         "stackedImage": "/s.fits",
     })
 
-    assert loaded.path == "/s.fits"
+    assert loaded.stacked_image == "/s.fits"
     assert "madeAt" not in entry.model_dump(by_alias=True, mode="json")
     assert loaded.quality.astrometry is None
-    assert old.path == ""
+    assert old.stacked_image == "/s.fits"
     assert old.quality.stacking is None and old.quality.spectroscopy is None
 
 
@@ -151,14 +151,17 @@ def test_an_old_record_with_made_at_still_loads() -> None:
     entry = StackConfigurationResult.model_validate({
         "configurationKey": "Cam@300mm",
         "path": "/s.fits",
+        "stackedImage": "/s.fits",
         "madeAt": "2026-12-01T03:00:00+00:00",
     })
 
-    assert entry.path == "/s.fits"
+    assert entry.stacked_image == "/s.fits"
+    assert not hasattr(entry, "path")
+    assert "path" not in entry.model_dump(by_alias=True, mode="json")
     assert "madeAt" not in entry.model_dump(by_alias=True, mode="json")
 
 
-def test_stacking_sets_the_entry_path(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) -> None:
     """A recorded stack has its file and no time of its own."""
     monkeypatch.setattr(
         "astrometricslib.foundation.config.get_configuration",
@@ -174,7 +177,7 @@ def test_stacking_sets_the_entry_path(monkeypatch: pytest.MonkeyPatch) -> None:
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 
     (entry,) = target.stacking.stacks
-    assert entry.path == "/stack.fits"
+    assert entry.stacked_image == "/stack.fits"
     assert not hasattr(entry, "made_at")
 
 
@@ -194,7 +197,8 @@ def test_an_astrometry_run_fills_the_entry_and_the_target(tmp_path: Path) -> Non
 def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> None:
     """A run on another stack fills only that stack and not the target."""
     target = _two_stack_target(tmp_path)
-    request = PipelineRequest(target=target, catalog_access=None, path=target.stacking.stacks[1].path)
+    second_stack = target.stacking.stacks[1].stacked_image
+    request = PipelineRequest(target=target, catalog_access=None, path=second_stack)
 
     run_pipeline(_FakeAstrometry(), request)
 

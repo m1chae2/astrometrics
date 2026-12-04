@@ -383,10 +383,8 @@ class StackConfigurationResult(BaseModel):
     frames_stacked: int = Field(default=0, alias="framesStacked")
     stacked_image: str = Field(default="", alias="stackedImage")
     is_preferred: bool = Field(default=False, alias="isPreferred")
-    # The stacked FITS file (the same file as ``stacked_image`` for now), when
-    # the stack was made, and the summaries of the runs made on it. Empty on a
-    # record saved before they were kept.
-    path: str = Field(default="", alias="path")
+    # The summaries of the runs made on this stack. Empty on a record saved
+    # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
 
     @model_validator(mode="before")

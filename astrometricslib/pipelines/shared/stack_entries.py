@@ -32,8 +32,7 @@ def stack_entry_for_path(stacking: Any, path: str | None) -> Any | None:
         return None
     wanted = os.path.realpath(path)
     for entry in stacking.stacks:
-        entry_path = entry.path or entry.stacked_image
-        if entry_path and os.path.realpath(entry_path) == wanted:
+        if entry.stacked_image and os.path.realpath(entry.stacked_image) == wanted:
             return entry
     return None
 
@@ -53,9 +52,9 @@ def stacks_used_of(stacking: Any) -> list[StackUsed]:
         ``stacked_image``, that one file.
     """
     used = [
-        StackUsed(configuration_id=entry.configuration_id, path=entry.path or entry.stacked_image)
+        StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)
         for entry in stacking.stacks
-        if entry.path or entry.stacked_image
+        if entry.stacked_image
     ]
     if not used and stacking.stacked_image:
         used = [StackUsed(path=stacking.stacked_image)]

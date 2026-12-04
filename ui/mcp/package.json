@@ -13,8 +13,8 @@
     "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
-    "chrome-devtools-mcp": "^1.13.0",
+    "@types/node": "^24.19.4",
+    "chrome-devtools-mcp": "^1.14.0",
     "typescript": "^7.0.2"
   }
 }

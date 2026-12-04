@@ -43,8 +43,8 @@ export interface UseColorPreviewResult {
  */
 export function useColorPreview(targetId: string, showColor: boolean): UseColorPreviewResult {
     const [colorPreviewPath, setColorPreviewPath] = useState<string | null>(null);
-    const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const [imageBlob, setImageBlob] = useState<Blob | null>(null);
+    // Goes up when a picture was read and kept, so the picture is drawn.
+    const [loadedCount, setLoadedCount] = useState(0);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     // Goes up when the library changed, so the record is read again.
@@ -70,22 +70,11 @@ export function useColorPreview(targetId: string, showColor: boolean): UseColorP
     useEffect(() => {
         setShownColorPicture(wanted);
         setError(null);
-        if (!wanted) {
-            setImageUrl(null);
-            setImageBlob(null);
-            setLoading(false);
-            return;
-        }
-        const cached = getCachedColorPicture(wanted);
-        if (cached) {
-            setImageUrl(cached.objectUrl);
-            setImageBlob(cached.blob);
+        if (!wanted || getCachedColorPicture(wanted)) {
             setLoading(false);
             return;
         }
         const controller = new AbortController();
-        setImageUrl(null);
-        setImageBlob(null);
         setLoading(true);
         fetchColorPreviewPicture(wanted, controller.signal)
             .then((blob) => {
@@ -94,9 +83,9 @@ export function useColorPreview(targetId: string, showColor: boolean): UseColorP
                     setError('Could not show the color picture.');
                     return;
                 }
-                const entry = cacheColorPicture(wanted, blob);
-                setImageUrl(entry.objectUrl);
-                setImageBlob(entry.blob);
+                cacheColorPicture(wanted, blob);
+                // Draw again: the picture is read from the cache below.
+                setLoadedCount((count) => count + 1);
             })
             .catch((err: unknown) => {
                 if (err instanceof Error && err.name === 'AbortError') return;
@@ -108,6 +97,14 @@ export function useColorPreview(targetId: string, showColor: boolean): UseColorP
         // The object URL is kept in the cache, not freed here: a paused viewer runs this cleanup too.
         return () => controller.abort();
     }, [wanted, cacheVersion]);
+
+    // Read the picture from the cache while drawing, not in an effect. A switch back to a picture
+    // that is kept then never draws one empty frame, which would take the viewer apart and lose
+    // the zoom and position.
+    void loadedCount;
+    const entry = wanted ? getCachedColorPicture(wanted) : undefined;
+    const imageUrl = entry?.objectUrl ?? null;
+    const imageBlob = entry?.blob ?? null;
 
     return { colorPreviewPath, imageUrl, imageBlob, loading, error };
 }

@@ -80,7 +80,10 @@ export const ImageViewerDisplay: React.FC = () => {
   const [pictureChoice, setPictureChoice] = useState<PictureChoice>(DEFAULT_PICTURE_CHOICE);
   const colorPreview = useColorPreview(activeTarget, pictureChoice === 'color');
   const colorAvailable = Boolean(colorPreview.colorPreviewPath) && !openedFrame;
-  const showColor = colorAvailable && pictureChoice === 'color';
+  // While the color picture is still being read, the black-and-white picture stays on screen, so the
+  // viewer keeps its zoom and position when the color picture takes its place.
+  const showColor = colorAvailable && pictureChoice === 'color'
+    && (Boolean(colorPreview.imageUrl) || Boolean(colorPreview.error) || !imageUrl);
   // The imaging stack behind the picture: the Astrometry switch labels its named stars. Both the
   // black-and-white and the color picture are drawn on the stack's processed picture grid.
   const stackPath = useTargetStackPath(selectedTarget, reloadKey);

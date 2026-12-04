@@ -117,11 +117,12 @@ def _reference_image_path(target: Any) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The stacked image path, or `None` when the target has none.
+        The path of the target's newest image stack, or `None` when the
+        target has none.
     """
-    stacking = getattr(target, "stacking", None)
-    path = getattr(stacking, "stacked_image", None)
-    return str(path) if path else None
+    from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
+
+    return newest_stack_path(target, spectral=False) if target is not None else None
 
 
 def _read_reference_geometry(image_path: str | None) -> tuple[int | None, int | None, Any, str | None]:

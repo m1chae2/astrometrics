@@ -354,7 +354,7 @@ SUB_API_MEMBERS = {
         "spectroscopy",
         "stacking",
     },
-    "processing.stacking": {"get_stack", "get_summary", "predict", "predict_weights", "run"},
+    "processing.stacking": {"predict", "predict_weights", "run"},
     "processing.enhancement": {"get_bright_objects", "run"},
     "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
@@ -453,8 +453,6 @@ TARGET_FIELDS = {
     "field_of_view",
     "main_camera",
     "main_scope",
-    "stacking",
-    "spectral_stacking",
     "stacks",
     "asteroid_detection",
     "quality",
@@ -710,26 +708,47 @@ def test_the_baseline_comparison_reports_new_and_stale_entries(tmp_path: Path) -
     assert "a.b.e: verb" in problems[0] and "a.b.d: owner" in problems[1]
 
 
-def test_target_stacking_result_pins_its_fields() -> None:
-    """The stacking result holds one list of stacks and no color field."""
-    from astrometricslib.models.target import TargetStackingResult
+def test_a_target_has_no_main_stack() -> None:
+    """A target's stacks are `target.stacks` only; no stack is marked main."""
+    from astrometricslib.models import target as target_module
+    from astrometricslib.models.target import (
+        StackConfigurationResult,
+        StackQualitySummaries,
+        Target,
+        TargetQualitySummaries,
+    )
 
-    assert set(TargetStackingResult.model_fields) == {"stacked_image", "quality_summary"}
-    assert "color_preview_image" not in TargetStackingResult.model_fields
+    assert not hasattr(target_module, "TargetStackingResult")
+    assert not hasattr(Target(id="Test"), "stacking")
+    assert not hasattr(Target(id="Test"), "spectral_stacking")
+    assert "is_preferred" not in StackConfigurationResult.model_fields
+    assert set(TargetQualitySummaries.model_fields) == {"photometry", "spectroscopy_variation"}
+    assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy"}
+
+
+def test_enhancement_run_needs_a_stack() -> None:
+    """`processing.enhancement.run(target, stack, settings=None, *, ...)`."""
+    import inspect
+
+    from astrometricslib.api._processing_preview import EnhancementPipeline
+
+    parameters = inspect.signature(EnhancementPipeline.run).parameters
+    assert list(parameters) == ["self", "target", "stack", "settings", "keep_previous", "force"]
+    assert parameters["stack"].default is inspect.Parameter.empty
+    assert parameters["settings"].default is None
+    assert parameters["keep_previous"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
 def test_target_stacks_hold_every_stack_with_its_filter() -> None:
     """`Target.stacks` lists images and spectra; each stack has a `filter`."""
     from astrometricslib.models.observatory_configuration import Filter
-    from astrometricslib.models.target import StackConfigurationResult, Target, TargetStackingResult
+    from astrometricslib.models.target import StackConfigurationResult, Target
 
     assert Target.model_fields["stacks"].alias == "stacks"
     assert StackConfigurationResult.model_fields["filter"].alias == "filter"
     assert StackConfigurationResult.model_fields["filter"].default == ""
     assert "kind" not in StackConfigurationResult.model_fields
-    assert "stacks" not in TargetStackingResult.model_fields
-    assert not hasattr(Target().stacking, "stacks")
-    assert not hasattr(Target().spectral_stacking, "stacks")
     assert set(Filter.model_fields) == {"name", "grating"}
     assert Filter(name="Luminance").grating is False
 

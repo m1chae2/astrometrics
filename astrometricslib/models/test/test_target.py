@@ -8,7 +8,12 @@ layout (before the tiered reorganization) still loads correctly.
 
 import pytest
 
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import (
+    FrameRecord,
+    StackConfigurationResult,
+    Target,
+    TargetQualitySummaries,
+)
 
 
 def test_frame_record_measurements_default_to_none_and_round_trip() -> None:
@@ -100,69 +105,119 @@ def test_a_frame_with_no_old_measurement_fields_gets_an_empty_measurements() -> 
     assert frame.measurements.background_level is None
 
 
-def test_target_stacking_and_quality_default_to_empty_not_none() -> None:
+def test_target_results_default_to_empty_not_none() -> None:
     """Check every nested result group is always present, never `None`.
 
-    Matches `StellarObject`'s own pattern -- `target.stacking.stacked_image`
-    always works with no `None`-check, even for a brand-new target.
+    A brand-new target has no stacks, and its quality summaries are `None`.
+    It has no ``stacking`` or ``spectral_stacking`` attribute: a target's
+    stacks are in ``target.stacks`` only.
     """
     target = Target(id="Fresh")
-    assert target.stacking.stacked_image == ""
-    assert target.spectral_stacking.stacked_image == ""
+    assert target.stacks == []
     assert target.asteroid_detection.candidates == []
-    assert target.quality.astrometry is None
     assert target.quality.photometry is None
-    assert target.quality.spectroscopy is None
+    assert target.quality.spectroscopy_variation is None
+    assert not hasattr(target, "stacking")
+    assert not hasattr(target, "spectral_stacking")
+    assert set(TargetQualitySummaries.model_fields) == {"photometry", "spectroscopy_variation"}
 
 
 def test_target_nested_fields_round_trip_through_save_and_load() -> None:
     """Check the new tiered shape saves and reloads correctly."""
     target = Target(id="M13")
-    target.stacking.stacked_image = "/library/M13/stack.fits"
-    target.spectral_stacking.stacked_image = "/library/M13/spec.fits"
+    target.stacks = [
+        StackConfigurationResult(configuration_key="Cam@400mm", stacked_image="/library/M13/stack.fits")
+    ]
 
-    reloaded = Target.model_validate(target.serialize())
-    assert reloaded.stacking.stacked_image == "/library/M13/stack.fits"
-    assert reloaded.spectral_stacking.stacked_image == "/library/M13/spec.fits"
+    saved = target.serialize()
+    reloaded = Target.model_validate(saved)
+    assert [stack.stacked_image for stack in reloaded.stacks] == ["/library/M13/stack.fits"]
+    assert "stacking" not in saved and "spectralStacking" not in saved
+    assert "isPreferred" not in saved["stacks"][0]
 
 
 def test_a_target_stored_with_old_flat_stacking_fields_still_loads() -> None:
-    """Check a target from before the tiered reorganization migrates.
+    """Check a target from before the tiered reorganization loads.
 
     Old rows have `stackedImage`/`stackedSpectralTarget`
-    as top-level siblings of `id`, not nested under `stacking`. This is
-    what makes the reorganization a non-breaking change for stored data:
-    no database rewrite is required.
+    as top-level siblings of `id`, not nested under `stacking`. The old main
+    stack is gone, so these keys are dropped. The stacks the row lists in
+    ``stacksByConfiguration`` are kept.
     """
     old_shaped = {
         "id": "M13",
         "stackedImage": "/library/M13/stack.fits",
         "stackedSpectralTarget": "/library/M13/spec.fits",
+        "stacksByConfiguration": {"Cam@400mm": {"stackedImage": "/library/M13/stack.fits"}},
     }
     target = Target.model_validate(old_shaped)
-    assert target.stacking.stacked_image == "/library/M13/stack.fits"
-    assert target.spectral_stacking.stacked_image == "/library/M13/spec.fits"
+    assert [(stack.configuration_key, stack.stacked_image) for stack in target.stacks] == [
+        ("Cam@400mm", "/library/M13/stack.fits")
+    ]
+    assert not hasattr(target, "stacking")
 
 
 def test_a_target_stored_with_old_flat_quality_summary_fields_still_loads() -> None:
-    """Check old `*QualitySummary` siblings migrate into `quality`."""
+    """Check an old flat astrometry summary loads and is dropped."""
     old_shaped = {
         "id": "M13",
-        "astrometryQualitySummary": {
-            "pipelineName": "astrometry",
-            "pipelineVersion": "1.0",
-            "targetId": "M13",
-            "astrometryMetrics": {
-                "sourcesDetected": 1,
-                "solveAttempted": True,
-                "plateSolveSucceeded": True,
-                "simbadMatchedCount": 0,
-            },
-        },
+        "astrometryQualitySummary": {"pipelineName": "astrometry", "targetId": "M13"},
+        "photometryQualitySummary": None,
     }
     target = Target.model_validate(old_shaped)
-    assert target.quality.astrometry is not None
-    assert target.quality.astrometry.pipeline_name == "astrometry"
+    assert target.quality.photometry is None
+    assert "astrometry" not in target.serialize()["quality"]
+
+
+def test_a_record_with_every_removed_key_loads_and_drops_them() -> None:
+    """A saved target holding the removed fields loads without them.
+
+    The old record kept the main stack (``stacking``, ``spectralStacking``),
+    the target-level astrometry and spectroscopy summaries
+    (``quality.astrometry``, ``quality.spectroscopy``), and ``isPreferred``
+    and ``madeAt`` on each stack entry. Their summaries were moved onto the
+    stacks, so they are dropped when the record loads and are not written
+    again.
+    """
+    old_record = {
+        "id": "M13",
+        "stacking": {
+            "stackedImage": "/a.fits",
+            "qualitySummary": {"pipelineName": "stacking"},
+            "stacks": [
+                {
+                    "configurationKey": "Cam@400mm",
+                    "stackedImage": "/a.fits",
+                    "isPreferred": True,
+                    "madeAt": "2026-10-01T00:00:00+00:00",
+                }
+            ],
+        },
+        "spectralStacking": {"stackedImage": "/spec.fits", "qualitySummary": {"pipelineName": "stacking"}},
+        "quality": {
+            "astrometry": {"pipelineName": "astrometry"},
+            "spectroscopy": {"pipelineName": "spectroscopy"},
+            "photometry": None,
+        },
+    }
+    target = Target.model_validate(old_record)
+    assert [stack.stacked_image for stack in target.stacks] == ["/a.fits"]
+    saved = target.serialize()
+    assert not {"stacking", "spectralStacking"} & saved.keys()
+    assert not {"astrometry", "spectroscopy"} & saved["quality"].keys()
+    assert not {"isPreferred", "madeAt"} & saved["stacks"][0].keys()
+    assert Target.model_validate(saved) == target
+
+
+def test_a_snake_case_record_with_removed_keys_loads() -> None:
+    """The removed keys are dropped in their snake_case spelling too."""
+    target = Target.model_validate({
+        "id": "M13",
+        "spectral_stacking": {"stacked_image": "/spec.fits"},
+        "quality": {"astrometry": None, "spectroscopy": None},
+        "stacks": [{"configuration_key": "k", "stacked_image": "/a.fits", "is_preferred": True}],
+    })
+    assert [stack.stacked_image for stack in target.stacks] == ["/a.fits"]
 
 
 def test_a_target_stored_with_old_flat_asteroid_fields_still_loads() -> None:
@@ -173,10 +228,10 @@ def test_a_target_stored_with_old_flat_asteroid_fields_still_loads() -> None:
 
 
 def test_a_target_already_in_the_new_shape_is_left_alone() -> None:
-    """Check a target that already has a `stacking` key is not re-migrated."""
-    new_shaped = {"id": "M13", "stacking": {"stackedImage": "/library/M13/stack.fits"}}
+    """Check a target that already has its stacks is not changed on load."""
+    new_shaped = {"id": "M13", "stacks": [{"configurationKey": "k", "stackedImage": "/a.fits"}]}
     target = Target.model_validate(new_shaped)
-    assert target.stacking.stacked_image == "/library/M13/stack.fits"
+    assert [stack.stacked_image for stack in target.stacks] == ["/a.fits"]
 
 
 def test_a_frame_stored_before_the_unit_name_rename_loads_with_numbers() -> None:
@@ -238,8 +293,4 @@ def test_an_old_record_with_a_processed_image_key_loads_without_it() -> None:
         "id": "M13",
         "stacking": {"stackedImage": "/a.fits", "processedImage": "/a.png"},
     })
-    assert nested.stacking.stacked_image == "/a.fits"
-    assert "processedImage" not in nested.serialize()["stacking"]
-    flat = Target.model_validate({"id": "M13", "stackedImage": "/a.fits", "processedImage": "/a.png"})
-    assert flat.stacking.stacked_image == "/a.fits"
-    assert "processedImage" not in flat.serialize()["stacking"]
+    assert "processedImage" not in str(nested.serialize())

@@ -75,7 +75,7 @@ def test_each_filter_of_a_setup_gets_its_own_entry(monkeypatch: pytest.MonkeyPat
 
 
 def test_a_spectral_stack_gets_an_entry_with_its_grating_filter(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A spectral stack is recorded like the others, never as preferred."""
+    """A spectral stack is recorded like the others."""
     monkeypatch.setattr(stacking_stage, "_check_stack_filter", lambda *arguments: None)
     target = Target(id="Vega")
 
@@ -87,7 +87,7 @@ def test_a_spectral_stack_gets_an_entry_with_its_grating_filter(monkeypatch: pyt
     image, spectrum = target.stacks
     assert (image.filter, spectrum.filter) == ("Luminance", "Star Analyzer 200")
     assert spectrum.configuration_key == image.configuration_key
-    assert spectrum.frames_stacked == 5 and spectrum.is_preferred is False
+    assert spectrum.frames_stacked == 5
     assert imaging_stacks_of(target) == [image]
     assert spectral_stacks_of(target) == [spectrum]
 

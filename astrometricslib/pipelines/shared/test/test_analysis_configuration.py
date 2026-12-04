@@ -226,8 +226,18 @@ def make_target(tmp_path: Path) -> Target:
         make_frame("s1", FRAME_CAMERA, 405.0, FilterType.SPEC),
         make_frame("s2", FRAME_CAMERA, 405.0, FilterType.SPEC),
     ]
-    target.stacking.stacked_image = write_stack(tmp_path / "L.fits", STACK_CAMERA, 405.0)
-    target.spectral_stacking.stacked_image = write_stack(tmp_path / "SPEC.fits", STACK_CAMERA, 405.0)
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="main", stacked_image=write_stack(tmp_path / "L.fits", STACK_CAMERA, 405.0)
+        )
+    )
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="spectral",
+            filter="Star Analyzer 200",
+            stacked_image=write_stack(tmp_path / "SPEC.fits", STACK_CAMERA, 405.0),
+        )
+    )
     return target
 
 
@@ -235,7 +245,7 @@ def test_the_stack_header_names_the_camera_and_optic(tmp_path: Path) -> None:
     """Read INSTRUME and FOCALLEN from the stack, not from the first frame."""
     target = make_target(tmp_path)
 
-    configuration = stack_configuration(target.stacking.stacked_image, target)
+    configuration = stack_configuration(target.stacks[0].stacked_image, target)
 
     assert configuration == AnalysisConfiguration(STACK_CAMERA, 405.0)
     assert configuration.label == f"{STACK_CAMERA}@405mm"
@@ -262,7 +272,7 @@ def test_equipment_values_come_from_the_stack_camera_not_the_first_frame(tmp_pat
     spell it differently, and all three resolve to one setup.
     """
     target = make_target(tmp_path)
-    configuration = stack_configuration(target.spectral_stacking.stacked_image, target)
+    configuration = stack_configuration(target.stacks[1].stacked_image, target)
     lines = camera_parameter("test.grating_lines_per_mm", 600.0)
     distance = camera_parameter("test.grating_distance_mm", 30.0)
     pixel = camera_parameter("test.pixel_size_um", 5.0)
@@ -343,7 +353,7 @@ def test_a_stack_based_stage_takes_its_camera_from_the_image(tmp_path: Path) -> 
     target = make_target(tmp_path)
 
     configuration, kept, left_out = analysis_frames_and_configuration(
-        target, "spectroscopy", None, target.spectral_stacking.stacked_image, None
+        target, "spectroscopy", None, target.stacks[1].stacked_image, None
     )
 
     assert configuration == AnalysisConfiguration(STACK_CAMERA, 405.0)
@@ -359,7 +369,7 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
     Parameters
     ----------
     target : `Target`
-        The target, whose recorded stack stays the ASI533 one.
+        The target, whose first stack stays the ASI533 one.
     tmp_path : `pathlib.Path`
         Where the Nikon stack is written.
 
@@ -376,8 +386,7 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
             configuration_key="asi@405",
             camera=FRAME_CAMERA,
             focal_length_mm=405.0,
-            stacked_image=target.stacking.stacked_image,
-            is_preferred=True,
+            stacked_image=target.stacks[0].stacked_image,
         ),
         StackConfigurationResult(
             configuration_key="nikon@300", camera=NIKON, focal_length_mm=300.0, stacked_image=nikon_stack
@@ -393,7 +402,7 @@ def test_a_camera_and_optic_find_the_stack_of_that_configuration(tmp_path: Path)
 
     assert configuration_stack_path(target, "D5300", 300.0) == nikon_stack
     assert configuration_stack_path(target, NIKON, None) == nikon_stack
-    assert configuration_stack_path(target, None, 405.0) == target.stacking.stacked_image
+    assert configuration_stack_path(target, None, 405.0) == target.stacks[0].stacked_image
     assert configuration_stack_path(target, NIKON, 405.0) is None
     assert configuration_stack_path(target, None, None) is None
 

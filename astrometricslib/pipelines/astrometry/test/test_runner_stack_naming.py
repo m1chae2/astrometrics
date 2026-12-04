@@ -293,13 +293,11 @@ def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
     old_time = datetime(2000, 1, 1, tzinfo=UTC).timestamp()
     os.utime(main_stack, (old_time, old_time))
     target = Target(id="Test Target")
-    target.stacking.stacked_image = str(main_stack)
     target.stacks = [
         StackConfigurationResult(configurationKey="Main@300mm", stackedImage=str(main_stack)),
         StackConfigurationResult(configurationKey="Other@800mm", stackedImage=str(other_stack)),
     ]
-    target.quality.astrometry = _summary()
-    target.stacks[0].quality.astrometry = target.quality.astrometry
+    target.stacks[0].quality.astrometry = _summary()
     return target, str(main_stack), str(other_stack)
 
 
@@ -365,34 +363,37 @@ class _StubAdapter(runner.AstrometryPipelineAdapter):
         return {}
 
 
-def test_a_run_on_another_stack_leaves_the_target_summary_alone(tmp_path: Path) -> None:
-    """The target's summary and the main stack's staleness do not change."""
+def test_a_run_on_another_stack_leaves_the_first_stacks_summary_alone(tmp_path: Path) -> None:
+    """Each run keeps its summary on the stack it named."""
     target, main_stack, other_stack = _stack_target(tmp_path)
-    saved_summary = target.quality.astrometry
+    saved_summary = target.stacks[0].quality.astrometry
     assert tasks.stage_staleness_reason(target, "astrometry", main_stack) is None
     assert tasks.stage_staleness_reason(target, "astrometry", other_stack) == "its result is missing"
 
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=other_stack))
 
-    assert target.quality.astrometry is saved_summary
+    assert target.stacks[0].quality.astrometry is saved_summary
+    assert target.stacks[1].quality.astrometry is not None
     assert tasks.stage_staleness_reason(target, "astrometry", main_stack) is None
     assert tasks.stage_staleness_reason(target, "astrometry", other_stack) is None
 
 
-def test_a_run_on_the_main_stack_replaces_the_summary(tmp_path: Path) -> None:
-    """The main stack's run still records its summary."""
+def test_a_run_on_the_first_stack_replaces_its_summary(tmp_path: Path) -> None:
+    """A run on a stack replaces that stack's summary."""
     target, main_stack, _ = _stack_target(tmp_path)
-    saved_summary = target.quality.astrometry
+    saved_summary = target.stacks[0].quality.astrometry
 
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=main_stack))
 
-    assert target.quality.astrometry is not saved_summary
+    assert target.stacks[0].quality.astrometry is not saved_summary
+    assert target.stacks[1].quality.astrometry is None
 
 
-def test_a_target_with_no_stack_records_the_summary() -> None:
-    """With no main stack, the image analyzed is the one the run is about."""
+def test_an_image_that_is_no_stack_of_the_target_keeps_no_summary() -> None:
+    """An image the target does not record keeps its summary nowhere."""
     target = Target(id="Test Target")
 
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path="frame.fits"))
 
-    assert target.quality.astrometry is not None
+    assert target.stacks == []
+    assert not hasattr(target.quality, "astrometry")

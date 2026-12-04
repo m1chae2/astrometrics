@@ -383,12 +383,6 @@ CLASSIFICATION_RULES = (
         "Reads targets or stars in short, capped records.",
     ),
     _rule(
-        r"^processing_stacking_get_summary$",
-        "observe",
-        "high",
-        "Reads the summary saved with a target's stack. Measures and saves nothing.",
-    ),
-    _rule(
         r"^visualization_render(_newest)?$",
         "observe",
         "high",

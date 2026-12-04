@@ -71,7 +71,6 @@ def _record_stack(target: Target, stacked_path: str) -> None:
     stacked_path : `str`
         The stack file.
     """
-    target.stacking.stacked_image = stacked_path
     target.stacks.append(
         StackConfigurationResult(
             configuration_key="TestCam@0mm", filter="Luminance", stacked_image=stacked_path
@@ -104,14 +103,13 @@ def _solved_astrometry(target: Target, path: str) -> dict[str, Any]:
         AstrometryQualitySummary,
     )
 
-    target.quality.astrometry = AstrometryQualitySummary.model_construct(
-        created_at=datetime.now(UTC),
-        upstream_entity_id=None,
-        astrometry_metrics=AstrometryPipelineQualityMetrics.model_construct(plate_solve_succeeded=True),
-    )
     entry = stack_entry_for_path(target, path)
     if entry is not None:
-        entry.quality.astrometry = target.quality.astrometry
+        entry.quality.astrometry = AstrometryQualitySummary.model_construct(
+            created_at=datetime.now(UTC),
+            upstream_entity_id=None,
+            astrometry_metrics=AstrometryPipelineQualityMetrics.model_construct(plate_solve_succeeded=True),
+        )
     return {"wcs": object()}
 
 
@@ -288,7 +286,7 @@ def test_a_later_stage_crashing_does_not_discard_an_earlier_stage_save(
     # photometry ever ran and crashed -- their results are not lost.
     assert len(catalog_access.saved) == 2
     saved_target = catalog_access.saved[-1][0]
-    assert saved_target.stacking.stacked_image == stacked_path
+    assert [stack.stacked_image for stack in saved_target.stacks] == [stacked_path]
 
 
 def test_frames_the_stacking_stage_removed_are_not_handed_to_photometry(

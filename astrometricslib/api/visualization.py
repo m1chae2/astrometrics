@@ -109,7 +109,7 @@ class Visualization:
         --------
         >>> target = astrometrics.targets.get("M 13")  # doctest: +SKIP
         >>> picture = astrometrics.visualization.render(
-        ...     target.stacking.stacked_image
+        ...     target.stacks[0].stacked_image
         ... )  # doctest: +SKIP
         """
         from astrometricslib.pipelines.shared.image_conversions import render_image
@@ -203,8 +203,9 @@ class Visualization:
 
         Examples
         --------
+        >>> stack = target.stacks[0].stacked_image
         >>> figure = astrometrics.visualization.plot_image(
-        ...     target.stacking.stacked_image, overlays=["detections", "stars"]
+        ...     stack, overlays=["detections", "stars"]
         ... )  # doctest: +SKIP
         """
         from astrometricslib.visualization.image_display import plot_image

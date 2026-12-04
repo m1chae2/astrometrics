@@ -27,7 +27,7 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.frame_measurement_run import set_aside_measurements_for_frame
@@ -333,7 +333,7 @@ def test_get_statuses_find_the_stack_time_themselves(
         id="M 1",
         frames=[FrameRecord(path="/a.fits", timestamp=100.0), FrameRecord(path="/b.fits", timestamp=300.0)],
     )
-    target.stacking.stacked_image = str(stack)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack)))
     monkeypatch.setattr(
         "astrometricslib.pipelines.stacking.frame_status.list_set_aside_frames_with_reasons",
         lambda resolved, config: [],

@@ -27,7 +27,7 @@ from astrometricslib.models.stellar_source import (
     StellarObject,
     has_catalog_magnitude,
 )
-from astrometricslib.models.target import StackConfigurationResult, Target, TargetStackingResult
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.shared.star_catalog_queries import is_unresolved_detection
 from astrometricslib.pipelines.shared.star_overlay import place_target_stars
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
@@ -245,7 +245,10 @@ def test_overlay_places_stars_through_the_image_wcs(catalog: StellarCatalog, tmp
     """Stars inside the image get pixel positions, most useful first."""
     image = tmp_path / "m13_stack.fits"
     _write_reference_image(image)
-    target = Target(id="M 13", stacking=TargetStackingResult(stacked_image=str(image)))
+    target = Target(
+        id="M 13",
+        stacks=[StackConfigurationResult(configuration_key="Camera A@300mm", stacked_image=str(image))],
+    )
     catalog._catalog_access.put([target], "target_catalog", {})
 
     overlay = _overlay(catalog, "M_13", limit=10).stars
@@ -309,7 +312,6 @@ def _two_stack_target(stack_path: Path, other_path: Path) -> Target:
     """
     return Target(
         id="M 13",
-        stacking=TargetStackingResult(stacked_image=str(stack_path)),
         stacks=[
             StackConfigurationResult(configuration_key="Camera A@300mm", stacked_image=str(stack_path)),
             StackConfigurationResult(configuration_key="Camera B@400mm", stacked_image=str(other_path)),
@@ -386,7 +388,10 @@ def test_overlay_uses_saved_centers_for_the_only_stack(tmp_path: Path) -> None:
     _put_centered_star(catalog)
     stack = tmp_path / "only_stack.fits"
     _write_plain_image(stack, 300, 150)
-    target = Target(id="M 13", stacking=TargetStackingResult(stacked_image=str(stack)))
+    target = Target(
+        id="M 13",
+        stacks=[StackConfigurationResult(configuration_key="Camera A@300mm", stacked_image=str(stack))],
+    )
     catalog._catalog_access.put([target], "target_catalog", {})
 
     answer = _overlay(catalog, "M 13", image_path=str(stack))

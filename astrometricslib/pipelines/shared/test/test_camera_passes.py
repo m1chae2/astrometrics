@@ -237,14 +237,7 @@ def _target_with_stack(target_id: str, frames: list, camera: str, focal_length_m
     """
     stack_path = f"/no/such/{target_id}_{round(focal_length_mm)}mm_Stacked.fits"
     recorded = SimpleNamespace(stacked_image=stack_path, camera=camera, focal_length_mm=focal_length_mm)
-    stacking = SimpleNamespace(stacked_image=stack_path)
-    return SimpleNamespace(
-        id=target_id,
-        frames=frames,
-        stacking=stacking,
-        stacks=[recorded],
-        spectral_stacking=SimpleNamespace(stacked_image=None),
-    )
+    return SimpleNamespace(id=target_id, frames=frames, stacks=[recorded])
 
 
 def test_a_300mm_only_target_uses_its_300mm_stack_not_the_primary_optic() -> None:

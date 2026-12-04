@@ -86,7 +86,7 @@ def _with_hint(reply: Any, hint: str) -> Any:
         "camera and a focal length, or give the exact frames. A choice that matches no frame, or frames "
         "from two cameras or optics, is refused before a job starts. It sets bad frames aside (never "
         "deletes them), keeps one previous stack, saves the target, then makes the stack's picture. Read "
-        "the result with processing_stacking_get_summary. Needs the app's backend to be running."
+        "the result with jobs_get. Needs the app's backend to be running."
     ),
     {
         "type": "object",
@@ -185,7 +185,7 @@ async def tool_processing_stacking_run(
         "star_toning": star_toning,
     })
     reply = await execute_rpc("processing:stack", parameters)
-    return _with_hint(reply, FOLLOW_A_JOB + " The result is in processing_stacking_get_summary once it ends.")
+    return _with_hint(reply, FOLLOW_A_JOB + " The result is in the job once it ends.")
 
 
 def _first_text(*values: Any) -> str | None:
@@ -256,7 +256,7 @@ _ANALYSIS_SCHEMA = {
             "type": "string",
             "description": (
                 "Required. The stack to analyze: the file of one of the target's stacks "
-                "(see processing_stacking_get_summary or target_query with fields "
+                "(see target_query with fields "
                 '["stacks.*.stacked_image"]). A missing or unknown path is refused with the target\'s stacks.'
             ),
         },
@@ -837,7 +837,7 @@ async def tool_processing_enhancement_run(
         Strengths for this run.
     camera_id : `str`, optional
         Remake the target's stack of this camera (``processing_stacking_run``'s
-        meaning: the full name or part of it). The main stack by default.
+        meaning: the full name or part of it).
     focal_length_mm : `float`, optional
         Remake the target's stack taken at this focal length.
 

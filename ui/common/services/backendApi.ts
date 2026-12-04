@@ -374,7 +374,7 @@ export interface ActionRegistry {
     "quality:record_frame_measurements": { payload: { target_id: string; limit?: number }; response: { started: boolean; target_id: string } };
     // Stack some of a target's frames apart from its library stack and measure the noise of each result.
     "processing:measure_noise": { payload: { target_id: string; kind?: 'growth' | 'night_contributions' | 'odd_even_difference'; maximum_steps?: number; include?: Array<'night_contributions' | 'odd_even_difference'>; keep_halves?: boolean }; response: { started: boolean; target_id: string } };
-    "processing:stack_summary": { payload: { target: string; kind?: 'imaging' | 'spectral' }; response: import('../types/backendTypes').StackSummary };
+    "processing:stack_summary": { payload: { target: string; stack_path: string }; response: import('../types/backendTypes').StackSummary };
     // The nebulae and galaxies SIMBAD lists inside the target's stack (`message` says why there are none).
     "processing:list_bright_objects": { payload: { target: string; refresh?: boolean }; response: import('../types/backendTypes').BrightObjectChoices };
     // Saves which object the preview's masked stretch protects (used the next time the target is stacked or post-processed).
@@ -385,7 +385,7 @@ export interface ActionRegistry {
     // prediction, or the job to follow. `image_files` are the frames the Stack Frames click would send.
     "processing:check_stack": { payload: { target_id: string; image_files?: string[]; kind?: 'imaging' | 'spectral'; filter_name?: string; camera_id?: string; focal_length_mm?: number }; response: import('../types/backendTypes').StackReviewStart };
     // Compares a stack with the previous one (a background job): the answer is the report, or the job to follow.
-    "quality:measure_stack": { payload: { target_id: string; kind?: 'imaging' | 'spectral' }; response: import('../types/backendTypes').StackReviewStart };
+    "quality:measure_stack": { payload: { target_id: string; stack_path?: string }; response: import('../types/backendTypes').StackReviewStart };
     // The frames the stacker set aside for a target, each with the reason it has on record.
     "quality:set_aside_frames": { payload: { target: string }; response: import('../types/backendTypes').SetAsideFrameRecord[] };
     // A typical frame of a frame's session and one reference star in both, for the Blink button (a read; nothing is stored).

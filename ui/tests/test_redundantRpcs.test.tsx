@@ -137,7 +137,7 @@ describe('redundant backend calls', () => {
       <QueryClientProvider client={client}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
           <DepthGoalRow targetId="M 31" refreshKey="0-idle" />
-          <StackSummaryPanel targetId="M 31" kind="imaging" refreshKey="0-idle" />
+          <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey="0-idle" />
         </Activity>
       </QueryClientProvider>
     );
@@ -158,7 +158,7 @@ describe('redundant backend calls', () => {
     const Both: React.FC<{ keyName: string }> = ({ keyName }) => (
       <>
         <DepthGoalRow targetId="M 31" refreshKey={keyName} />
-        <StackSummaryPanel targetId="M 31" kind="imaging" refreshKey={keyName} />
+        <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey={keyName} />
       </>
     );
     const view = render(<Both keyName="0-busy" />, { wrapper });

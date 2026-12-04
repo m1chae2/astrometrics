@@ -54,8 +54,8 @@ __all__ = [
 ]
 
 StackChoice = StackConfigurationResult | str | os.PathLike[str]
-"""The stack a run works on: a record from `processing.stacking.get_stack`,
-or the path of a stack or image."""
+"""The stack a run works on: an entry of ``target.stacks``, or the path of a
+stack or image."""
 
 
 def stack_choice_path(stack: StackChoice | None) -> str | None:

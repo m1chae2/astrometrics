@@ -263,21 +263,7 @@ export interface StackConfigurationResult {
   framesStacked?: number;
   filter?: string;
   stackedImage?: string;
-  isPreferred?: boolean;
   quality?: StackQualitySummaries;
-}
-
-/**
- * One stacking pass's output and quality assessment, nested together.
- *
- * `Target` has two of these -- `stacking` for the ordinary imaging
- * stack, `spectral_stacking` for the spectroscopy stack -- rather than
- * the previous six loosely related flat fields (three of them
- * ambiguously named around which stack they belonged to).
- */
-export interface TargetStackingResult {
-  stackedImage?: string;
-  qualitySummary?: StackQualitySummary | null;
 }
 
 /**
@@ -289,18 +275,15 @@ export interface AsteroidDetectionResult {
 }
 
 /**
- * The per-pipeline quality summaries `Target` keeps by itself.
+ * The quality summaries `Target` keeps by itself.
  *
- * Astrometry, photometry, and spectroscopy each write their per-star
- * findings onto `StellarObject`, not `Target` -- they don't own a
- * result the way stacking and asteroid detection do -- so `Target`
- * only needs to keep each pipeline's run-level summary, grouped here
- * instead of as three flat sibling fields.
+ * Photometry and the spectral variation stage combine frames over many
+ * nights and setups, so their summaries belong to the target. The summaries
+ * of the stacking, astrometry and spectroscopy runs belong to one stack
+ * each (`StackQualitySummaries`).
  */
 export interface TargetQualitySummaries {
-  astrometry?: AstrometryQualitySummary | null;
   photometry?: PhotometryQualitySummary | null;
-  spectroscopy?: SpectroscopyQualitySummary | null;
   spectroscopyVariation?: SpectroscopyQualitySummary | null;
 }
 
@@ -351,8 +334,6 @@ export interface TargetObject {
   fieldOfView?: string;
   mainCamera?: string;
   mainScope?: string;
-  stacking?: TargetStackingResult;
-  spectralStacking?: TargetStackingResult;
   stacks?: StackConfigurationResult[];
   asteroidDetection?: AsteroidDetectionResult;
   quality?: TargetQualitySummaries;

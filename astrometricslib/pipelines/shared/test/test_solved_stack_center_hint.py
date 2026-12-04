@@ -57,11 +57,15 @@ def _write_stack(
     return str(path)
 
 
-def _target(stacked_image: str = "", **configurations: str) -> SimpleNamespace:
-    return SimpleNamespace(
-        stacking=SimpleNamespace(stacked_image=stacked_image),
-        stacks=[SimpleNamespace(stacked_image=path) for path in configurations.values()],
-    )
+def _target(*stacked_images: str) -> SimpleNamespace:
+    """Make a target stand-in whose stacks are the given files.
+
+    Returns
+    -------
+    target : `SimpleNamespace`
+        A target with a ``stacks`` list.
+    """
+    return SimpleNamespace(stacks=[SimpleNamespace(stacked_image=path) for path in stacked_images])
 
 
 def test_the_hint_is_the_centre_of_the_matching_solved_stack(tmp_path: Path) -> None:
@@ -104,9 +108,7 @@ def test_a_configuration_stack_is_found_when_the_main_one_is_missing(tmp_path: P
     spectral = _write_stack(tmp_path / "spec.fits", solved=False)
     solved = _write_stack(tmp_path / "L.fits")
 
-    center_ra, _ = resolve_solved_stack_center_hint(
-        _target(stacked_image=str(tmp_path / "gone.fits"), config=solved), spectral
-    )
+    center_ra, _ = resolve_solved_stack_center_hint(_target(str(tmp_path / "gone.fits"), solved), spectral)
 
     assert center_ra == pytest.approx(279.2414, abs=1e-3)
 

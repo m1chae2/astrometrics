@@ -590,7 +590,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         return {"status": "started", "jobId": job_id, "logFile": log_file, **extra}
 
     @staticmethod
-    def _stack_named(target: Any, stack_path: str) -> tuple[Any | None, bool]:
+    def _stack_named(target: Any, stack_path: str) -> tuple[Any, bool]:
         """Check that a stack belongs to the target, and say what kind it is.
 
         Parameters
@@ -602,9 +602,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         Returns
         -------
-        record : `StackConfigurationResult` or `None`
-            The stack's entry in ``target.stacks``. `None` for a stack only
-            an older record names (the target's recorded ``stacked_image``).
+        record : `StackConfigurationResult`
+            The stack's entry in ``target.stacks``.
         spectral : `bool`
             `True` when the stack is a spectrum.
 
@@ -616,10 +615,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         record = find_stack(target, stack_path)
         if record is not None:
             return record, is_spectrum(record)
-        if _same_file(stack_path, target.spectral_stacking.stacked_image):
-            return None, True
-        if _same_file(stack_path, target.stacking.stacked_image):
-            return None, False
         listing = stack_listing(target)
         raise InvalidArgumentError(
             f"{stack_path!r} is not a stack of {target.id!r}. Its stacks: "

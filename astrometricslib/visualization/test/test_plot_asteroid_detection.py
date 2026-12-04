@@ -36,11 +36,27 @@ def _write_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argum
     fits.PrimaryHDU(np.zeros((64, 64), dtype=np.float32), header=header).writeto(path, overwrite=True)
 
 
+def _stack(path: Path) -> SimpleNamespace:
+    """Make a stand-in for a target's image stack at a path.
+
+    Returns
+    -------
+    stack : `SimpleNamespace`
+        An entry with the fields `newest_stack_path` reads.
+    """
+    return SimpleNamespace(
+        filter="Luminance",
+        configuration_id=None,
+        stacked_image=str(path),
+        quality=SimpleNamespace(stacking=None),
+    )
+
+
 def test_plot_asteroid_detection_raises_on_missing_stacked_image() -> None:
     """Verify a target with no stacked_image is rejected."""
     target = SimpleNamespace(
         id="M 13",
-        stacking=SimpleNamespace(stacked_image=None),
+        stacks=[],
         asteroid_detection=SimpleNamespace(candidates=[]),
     )
 
@@ -78,7 +94,7 @@ def test_plot_asteroid_detection_draws_a_track_for_each_candidate(tmp_path: Path
     )
     target = SimpleNamespace(
         id="M 13",
-        stacking=SimpleNamespace(stacked_image=str(stack_path)),
+        stacks=[_stack(stack_path)],
         asteroid_detection=SimpleNamespace(candidates=[candidate]),
     )
 
@@ -95,7 +111,7 @@ def test_plot_asteroid_detection_with_no_candidates_still_renders_the_image(tmp_
     _write_stack_fits(stack_path)
     target = SimpleNamespace(
         id="M 13",
-        stacking=SimpleNamespace(stacked_image=str(stack_path)),
+        stacks=[_stack(stack_path)],
         asteroid_detection=SimpleNamespace(candidates=[]),
     )
 
@@ -112,15 +128,7 @@ def test_plot_asteroid_detection_draws_the_newest_image_stack(tmp_path: Path) ->
     _write_stack_fits(stack_path)
     target = SimpleNamespace(
         id="M 13",
-        stacks=[
-            SimpleNamespace(
-                filter="Luminance",
-                configuration_id=None,
-                stacked_image=str(stack_path),
-                quality=SimpleNamespace(stacking=None),
-            )
-        ],
-        stacking=SimpleNamespace(stacked_image=""),
+        stacks=[_stack(stack_path)],
         asteroid_detection=SimpleNamespace(candidates=[]),
     )
 

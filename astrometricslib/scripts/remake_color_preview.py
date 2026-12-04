@@ -142,7 +142,6 @@ def remake_one(target: Any, stacked_path: str) -> bool:
             return True
         for name in os.listdir(keep):
             shutil.copy2(os.path.join(keep, name), os.path.dirname(stacked_path))
-        target.stacking.color_preview_image = color_preview_path_for(stacked_path)
         print(f"{target.id}: not remade ({outcome.reason}); the old picture was put back")
         return False
 

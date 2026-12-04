@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.pre_processing import (
@@ -199,7 +199,15 @@ def test_the_solved_imaging_stack_names_the_stars_first(tmp_path: Path, calls: _
     """Verify the borrowed solution wins, even over the stack's own."""
     imaging = _write_stack(tmp_path / "imaging.fits", IMAGING_CENTER)
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
-    target = Target(id="Vega", stacked_image=imaging, stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
 
     _run(target, spectral)
 
@@ -214,7 +222,15 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
     """Verify a solved spectral stack is read as it is, with no shift."""
     imaging = _write_stack(tmp_path / "imaging.fits", None)
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
-    target = Target(id="Vega", stacked_image=imaging, stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
 
     _run(target, spectral)
 
@@ -229,7 +245,14 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
 def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Calls) -> None:
     """Verify a sky map without the plate-solved card does not count."""
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER, plate_solved_card=False)
-    target = Target(id="Vega", stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
 
     _run(target, spectral)
 
@@ -240,7 +263,14 @@ def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Cal
 def test_with_no_solution_a_direct_call_keeps_the_geometry_match(tmp_path: Path, calls: _Calls) -> None:
     """Verify the geometry match stays for a direct call with no solution."""
     spectral = _write_stack(tmp_path / "spectral.fits", None)
-    target = Target(id="Vega", stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
 
     _run(target, spectral)
 

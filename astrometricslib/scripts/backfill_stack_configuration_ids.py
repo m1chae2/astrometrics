@@ -7,8 +7,8 @@ each stack entry that has none, in this order:
 
 1. When the stack's frames all point at one configuration, that one is used.
    The stack's frames are the target's frames with the same camera and focal
-   length key, imaging frames for ``stacking`` and spectral frames for
-   ``spectral_stacking``.
+   length key, imaging frames for an image stack and spectral frames for a
+   spectral stack.
 2. Otherwise the stored configuration with the stack's camera (any spelling
    the camera profiles know) and focal length, to the millimeter, is used,
    when exactly one has them.
@@ -58,7 +58,7 @@ class StackDecision:
     target_id : `str`
         The target's id.
     kind : `str`
-        ``stacking`` or ``spectral_stacking``.
+        ``imaging`` or ``spectral``.
     configuration_key : `str`
         The stack's camera-and-focal-length key.
     configuration_id : `str` or `None`
@@ -112,7 +112,7 @@ def decide_target(
         if stack.configuration_id:
             continue
         spectral = stack_is_spectrum(stack)
-        kind = "spectral_stacking" if spectral else "stacking"
+        kind = "spectral" if spectral else "imaging"
         frames = [
             frame
             for frame in target.frames or []
@@ -150,7 +150,7 @@ def apply_decisions(target: Target, decisions: Iterable[StackDecision]) -> int:
             if (
                 stack.configuration_key == decision.configuration_key
                 and not stack.configuration_id
-                and (decision.kind == "spectral_stacking") == stack_is_spectrum(stack)
+                and (decision.kind == "spectral") == stack_is_spectrum(stack)
             ):
                 stack.configuration_id = decision.configuration_id
                 changed += 1

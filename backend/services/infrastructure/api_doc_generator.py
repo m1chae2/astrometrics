@@ -689,7 +689,7 @@ def generate_api_index() -> str:
         "# Read a target and draw its stack with the detected stars and the named stars",
         'target = astrometrics.targets.get("M 13")',
         "figure = astrometrics.visualization.plot_image(",
-        '    target.stacking.stacked_image, overlays=["detections", "stars"]',
+        '    target.stacks[0].stacked_image, overlays=["detections", "stars"]',
         ")",
         "",
         "# Check visibility from your observatory location",

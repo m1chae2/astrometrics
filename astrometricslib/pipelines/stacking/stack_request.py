@@ -45,6 +45,7 @@ from astrometricslib.pipelines.shared.optic_selection import (
     ensure_single_optic,
 )
 from astrometricslib.pipelines.shared.quality.frame_selection import FrameSelection, select_library_frames
+from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
 from astrometricslib.pipelines.stacking.post_processing.preview_settings import PreviewSettings
 
 if TYPE_CHECKING:
@@ -277,8 +278,7 @@ def run_stack(
             details={"target": target.id},
         )
     save_targets()
-    stacking = target.spectral_stacking if kind == "spectral" else target.stacking
-    quality = getattr(stacking, "quality_summary", None)
+    quality = stacking_summary_for_path(target, stacked_path)
     return result.model_copy(
         update={
             "stacked_path": stacked_path,

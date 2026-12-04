@@ -413,12 +413,8 @@ def _solved_stack_stars(target: Target, extra_stack_paths: tuple[str, ...] = ())
     stars : `list` [`StellarObject`]
         The named stars of every stack that has the file, each id once.
     """
-    stacking = getattr(target, "stacking", None)
-    if stacking is None:
-        return []
     stack_paths = [
         *extra_stack_paths,
-        stacking.stacked_image,
         *(configuration.stacked_image for configuration in imaging_stacks_of(target)),
     ]
     stars: dict[str, Any] = {}

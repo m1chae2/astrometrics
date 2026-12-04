@@ -142,7 +142,6 @@ DECISIONS = {
         "processing_enhance.",
         tool_class="observe",
     ),
-    "processing_find_stack_configuration": ToolDecision("keep", tool_class="observe"),
     # ---- Drop ----
     "planning_get_constellation_lines": ToolDecision(
         "drop", "Draws the Planetarium with about 750 fixed line segments, which is of no use to an AI."
@@ -200,7 +199,6 @@ DECISIONS = {
     "target_frames_get_newest": ToolDecision("keep", tool_class="observe"),
     "target_query": ToolDecision("keep"),
     "planning_query_sources": ToolDecision("keep"),
-    "processing_stack_summary": ToolDecision("keep", tool_class="observe"),
     "star_query": ToolDecision("keep"),
     "star_get": ToolDecision("keep"),
     "visualization_get_star_overlay": ToolDecision("keep", tool_class="observe"),
@@ -549,8 +547,6 @@ TOOL_RENAMES: dict[str, str] = {
     "processing_stack": "processing_stacking_run",
     "processing_predict_stack": "processing_stacking_predict",
     "processing_predict_stack_weights": "processing_stacking_predict_weights",
-    "processing_stack_summary": "processing_stacking_get_summary",
-    "processing_find_stack_configuration": "processing_stacking_get_stack",
     "processing_remake_preview": "processing_enhancement_run",
     "processing_list_preview_bright_objects": "processing_enhancement_get_bright_objects",
     "processing_plate_solve": "processing_astrometry_solve",

@@ -1,7 +1,7 @@
 """Data structures for the quality checks on frames and stacks.
 
-`astrometrics.quality` measures raw frames and finished stacks, and
-`processing.stacking.get_summary` reads back what the stacking stage saved.
+`astrometrics.quality` measures raw frames and finished stacks. A stack's
+saved stacking summary is `stack.quality.stacking`.
 Each check returns one of these structures. A check never saves anything, so
 these only describe; they never change a target.
 

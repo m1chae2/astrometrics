@@ -628,15 +628,14 @@ def _log_what_the_saved_record_names(
     if saved is None:
         logger.error("The saved record for %s could not be read back after the save.", target_id)
         return
-    recorded_stacks = {saved.stacking.stacked_image, saved.spectral_stacking.stacked_image}
-    recorded_stacks.update(result.stacked_image for result in saved.stacks)
+    recorded_stacks = {result.stacked_image for result in saved.stacks}
     if final_path not in recorded_stacks:
         logger.error(
             "The stack was made at %s, but the saved record for %s does not name it (it names %s). "
             "The viewer will not show this stack until the record is repaired.",
             final_path,
             target_id,
-            saved.stacking.stacked_image or "no stack",
+            ", ".join(sorted(path for path in recorded_stacks if path)) or "no stack",
         )
         return
     logger.info("The saved record for %s names the stack.", target_id)
@@ -680,15 +679,17 @@ def _make_stack_picture(processing: Any, target: Any, settings: Any, stack_path:
     settings : `EnhancementSettings` or `None`
         The picture choices the caller sent.
     stack_path : `str` or `None`
-        The stack that was made.
+        The stack that was made. With none, no picture is made.
 
     Raises
     ------
     RunAbandonedError
         If the job was cancelled: a cancelled job still stops here.
     """
+    if not stack_path:
+        return
     try:
-        processing.enhancement.run(target, settings, stack_path)
+        processing.enhancement.run(target, stack_path, settings)
     except RunAbandonedError:
         raise
     except AstrometricsError as error:

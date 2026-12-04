@@ -60,13 +60,13 @@ describe('StackComparisonControl', () => {
 
     it('shows a sentence for each number and does not name a winner', async () => {
         callBackendMock.mockResolvedValue({ status: 'completed', job_id: 'j1', result: report });
-        render(<StackComparisonControl targetId="M 81" kind="imaging" />);
+        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81.fits" />);
         pressCompare();
         expect(await screen.findByText(/noise in empty sky: not measured/)).toBeTruthy();
         expect(screen.getByText(/sky level/)).toBeTruthy();
         expect(screen.getByRole('status').textContent).not.toMatch(/better|worse|winner/i);
         expect(callBackendMock).toHaveBeenCalledWith(
-            'quality:measure_stack', { target_id: 'M 81', kind: 'imaging' }, { silent: true });
+            'quality:measure_stack', { target_id: 'M 81', stack_path: '/stacks/M81.fits' }, { silent: true });
         expect(screen.getByText('Previous stack: No registration record was kept.')).toBeTruthy();
     });
 
@@ -75,7 +75,7 @@ describe('StackComparisonControl', () => {
             status: 'completed', job_id: 'j1',
             result: { stack_path: 'x', comparison: null, notes: ['No previous stack is kept, so there is nothing to compare with.'] },
         });
-        render(<StackComparisonControl targetId="M 81" kind="imaging" />);
+        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81.fits" />);
         pressCompare();
         expect(await screen.findByText(NO_PREVIOUS_STACK)).toBeTruthy();
     });
@@ -86,7 +86,7 @@ describe('StackComparisonControl', () => {
             if (action === 'quality:measure_stack') return { status: 'running', job_id: 'j7', result: null };
             return { detail: 'full', job: { id: 'j7', job_type: 'diagnostics', status: 'completed', output_metrics: { result: report } } };
         });
-        render(<StackComparisonControl targetId="M 81" kind="spectral" />);
+        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81_SPEC.fits" />);
         pressCompare();
         expect(await screen.findByText(/about ten minutes/)).toBeTruthy();
         await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
@@ -95,7 +95,7 @@ describe('StackComparisonControl', () => {
 
     it('shows the message of a failed job and an error that comes back at once', async () => {
         failure.error = new Error('The stack file is missing.');
-        render(<StackComparisonControl targetId="M 81" kind="imaging" />);
+        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81.fits" />);
         pressCompare();
         expect((await screen.findByRole('alert')).textContent).toMatch(/The stack file is missing/);
     });

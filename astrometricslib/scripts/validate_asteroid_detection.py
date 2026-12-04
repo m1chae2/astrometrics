@@ -401,7 +401,8 @@ def real_field_counts(database: str, target_id: str, maximum_frames: int | None 
     frames.sort(key=lambda item: item[1])
     if maximum_frames:
         frames = frames[:maximum_frames]
-    stack = (document.get("stacking") or {}).get("stackedImage") or ""
+    stacks = [entry["stackedImage"] for entry in document.get("stacks") or [] if entry.get("stackedImage")]
+    stack = stacks[-1] if stacks else ""
     pipeline = AsteroidDetectionPipeline()
     candidates = pipeline.process(target_id, stack, frames)
     counts = Counter(candidate.cascade_stage.name for candidate in candidates)

@@ -23,10 +23,18 @@ def _target(name: str, stack: Path) -> SimpleNamespace:
     Returns
     -------
     target : `SimpleNamespace`
-        A stand-in with an id and a stacking record.
+        A stand-in with an id and one image stack.
     """
     return SimpleNamespace(
-        id=name, stacking=SimpleNamespace(stacked_image=str(stack), color_preview_image="")
+        id=name,
+        stacks=[
+            SimpleNamespace(
+                stacked_image=str(stack),
+                filter="Luminance",
+                configuration_id=None,
+                quality=SimpleNamespace(stacking=None),
+            )
+        ],
     )
 
 
@@ -67,4 +75,3 @@ def test_a_step_that_makes_nothing_puts_the_old_picture_back(
 
     assert remake_color_preview.remake_one(target, str(stack)) is False
     assert jpeg.read_bytes() == b"old"
-    assert target.stacking.color_preview_image == str(jpeg)

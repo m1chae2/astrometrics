@@ -40,8 +40,15 @@ from astrometricslib.jobs import (
     report_started_jobs,
     run_as_background_job,
 )
-from backend.services.data.stack_kinds import newest_stack_path
+from backend.services.data.stack_kinds import (
+    find_stack,
+    is_spectrum,
+    known_configurations,
+    newest_stack_path,
+    stack_listing,
+)
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
+from backend.services.processing.stack_summary import summarize_stack
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -172,22 +179,39 @@ class _QuickReads:
     _astrometrics: Any
     _subjects: SubjectResolver
 
-    def get_stack_summary(self, target: str, kind: Literal["imaging", "spectral"] = "imaging") -> Any:
-        """Summarize a target's current stack (``processing:stack_summary``).
+    def get_stack_summary(self, target: str, stack_path: str) -> Any:
+        """Summarize one stack of a target (``processing:stack_summary``).
 
         Parameters
         ----------
         target : `str`
             The target id.
-        kind : `str`, optional
-            ``"imaging"`` (default) or ``"spectral"`` stack.
+        stack_path : `str`
+            The stack's file, as the target's ``stacks`` records it.
 
         Returns
         -------
         summary : `StackSummary`
-            The library's summary of the saved stack.
+            The summary of the stack, read from the stacking summary saved
+            with it.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the file is no stack of the target. The message lists them.
         """
-        return self._astrometrics.processing.stacking.get_summary(self._subjects.target(target), kind)
+        subject = self._subjects.target(target)
+        stack = find_stack(subject, stack_path)
+        if stack is None:
+            listing = stack_listing(subject)
+            raise InvalidArgumentError(
+                f"{stack_path!r} is not a stack of {subject.id!r}. Its stacks: "
+                + ("; ".join(listing) or "none")
+                + ".",
+                details={"target_id": subject.id, "stacks": listing},
+            )
+        spectral = is_spectrum(stack, known_configurations(self._astrometrics))
+        return summarize_stack(subject.id, stack, spectral=spectral)
 
     def list_bright_objects(self, target: str, refresh: bool = False) -> Any:
         """List the objects the picture's stretch can protect.
@@ -374,9 +398,8 @@ class StackReviewService(_QuickReads):
         star_stretch : `float`, optional
             With ``starnet``, the strength of the stars' own stretch.
         stack_path : `str`, optional
-            The stack to make the picture of: the main stack or the stack of
-            one camera and optic. Left out, the main stack. Another camera's
-            stack never changes the picture the target shows.
+            The stack to make the picture of, as the target's ``stacks``
+            records it. Left out, the newest stack of the kind.
         camera_id : `str`, optional
             Instead of ``stack_path``: the camera of the stack (its full name,
             an alias or part of its name). The library finds the stack.
@@ -395,7 +418,7 @@ class StackReviewService(_QuickReads):
             If a camera or optic is given with ``stack_path`` or for a
             spectral stack, or names no stack of the target, or more than one.
         NotFoundError
-            If a spectral stack is asked for and the target has none.
+            If the target has no stack of the kind asked for.
         """
         enhancement = self._astrometrics.processing.enhancement
         target = self._subjects.target(target_id)
@@ -410,11 +433,12 @@ class StackReviewService(_QuickReads):
                 )
             stack = stack_for_equipment(self._astrometrics, target, camera_id, focal_length_mm)
             configuration_key = stack.configuration_key
-        elif kind == "spectral" and not stack_path:
-            stack = newest_stack_path(target, spectral=True)
+        elif not stack_path:
+            stack = newest_stack_path(target, spectral=kind == "spectral")
             if not stack:
                 raise NotFoundError(
-                    f"Target '{target_id}' has no spectral stack.", details={"target": target_id}
+                    f"Target '{target_id}' has no {'spectral ' if kind == 'spectral' else ''}stack.",
+                    details={"target": target_id},
                 )
         settings = EnhancementSettings(
             denoise=denoise,
@@ -450,7 +474,7 @@ class StackReviewService(_QuickReads):
                 with bind_abandonment(abandonment), report_started_jobs(remember_job):
                     # The button always makes the picture again, even when it
                     # is up to date.
-                    return enhancement.run(target, settings, stack, force=True)
+                    return enhancement.run(target, stack, settings, force=True)
             finally:
                 with _preview_abandonments_lock:
                     for job_id in recorded_job_ids:
@@ -459,8 +483,8 @@ class StackReviewService(_QuickReads):
         reply = self._start(remake)
         return reply.model_copy(update={"configuration": configuration_key}) if configuration_key else reply
 
-    def start_stack_comparison(self, target_id: str, kind: str = "imaging") -> StackReviewStart:
-        """Compare a target's stack with the previous one, as a job.
+    def start_stack_comparison(self, target_id: str, stack_path: str | None = None) -> StackReviewStart:
+        """Compare one of a target's stacks with the previous one, as a job.
 
         The library measures both stacks the same way. A failed plate solve
         can take about ten minutes, so this always runs as a job.
@@ -468,9 +492,10 @@ class StackReviewService(_QuickReads):
         Parameters
         ----------
         target_id : `str`
-            The target whose current stack to measure.
-        kind : `str`, optional
-            ``"imaging"`` (default) or ``"spectral"``.
+            The target whose stack to measure.
+        stack_path : `str`, optional
+            The stack to measure, as the target's ``stacks`` records it. Left
+            out, the target's newest image stack.
 
         Returns
         -------
@@ -489,21 +514,9 @@ class StackReviewService(_QuickReads):
             report : `StackQualityReport`
                 The library's report.
 
-            Raises
-            ------
-            NotFoundError
-                If the target has no spectral stack when one was asked for.
             """
             target = self._subjects.target(target_id)
-            stack = None
-            if kind == "spectral":
-                stack = newest_stack_path(target, spectral=True)
-                if not stack:
-                    raise NotFoundError(
-                        f"Target '{target.id}' has no spectral stack.",
-                        details={"target": target.id, "kind": kind},
-                    )
-            return stacks.measure(target, stack=stack, include=[], compare_to="previous")
+            return stacks.measure(target, stack=stack_path, include=[], compare_to="previous")
 
         return self._start(compare)
 

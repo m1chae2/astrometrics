@@ -158,9 +158,7 @@ def newest_stack_path(
     Returns
     -------
     path : `str` or `None`
-        The newest matching stack's file. A target whose record has no
-        matching entry gives its old recorded stack of that kind, or `None`
-        when it has none.
+        The newest matching stack's file, or `None` when there is none.
     """
     known = list(configurations)
     floor = datetime.min.replace(tzinfo=UTC)
@@ -176,10 +174,7 @@ def newest_stack_path(
         made_at = stack_created_at(stack) or floor
         if newest is None or made_at >= newest_time:
             newest, newest_time = stack, made_at
-    if newest is not None:
-        return str(newest.stacked_image)
-    recorded = target.spectral_stacking if spectral else target.stacking
-    return recorded.stacked_image or None
+    return str(newest.stacked_image) if newest is not None else None
 
 
 def _same_path(first: str | None, second: str | None) -> bool:

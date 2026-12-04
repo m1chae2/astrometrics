@@ -12,6 +12,7 @@ import pytest
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.models.target import StackConfigurationResult
 from backend.services.data.target_service import TargetService
 
 
@@ -52,7 +53,9 @@ def _target(target_id: str) -> Target:
         frames=[FrameRecord(path="/a.fits"), FrameRecord(path="/b.fits")],
     )
     target.exposure_s = 120.0
-    target.stacking.stacked_image = f"/stacks/{target_id}.fits"
+    target.stacks.append(
+        StackConfigurationResult(configuration_key="main", stacked_image=f"/stacks/{target_id}.fits")
+    )
     return target
 
 
@@ -74,7 +77,7 @@ def test_the_summary_list_has_no_frames_and_the_same_everything_else() -> None:
     assert summary[0].frames == []
     assert summary[0].ra == original.ra
     assert summary[0].exposure_s == pytest.approx(120.0)
-    assert summary[0].stacking.stacked_image == "/stacks/M 33.fits"
+    assert [stack.stacked_image for stack in summary[0].stacks] == ["/stacks/M 33.fits"]
     dumped = summary[0].model_dump(mode="json", by_alias=True)
     expected = original.model_dump(mode="json", by_alias=True)
     assert dumped == {**expected, "frames": []}
@@ -157,7 +160,6 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
     asi_stack.write_text("x")
     nikon_stack.write_text("x")
     target = _target("M 27")
-    target.stacking.stacked_image = str(asi_stack)
     target.stacks = target.model_validate({
         "stacks": [
             {
@@ -181,7 +183,6 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
                 "framesStacked": 90,
                 "filter": "Luminance",
                 "stackedImage": str(asi_stack),
-                "isPreferred": True,
             },
         ],
     }).stacks

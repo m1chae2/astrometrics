@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from astrometricslib import FilterType
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.analytics.result_quality.star_result_rules import (
     AMBIGUOUS_RMS_GAP_LIMIT,
@@ -272,7 +273,62 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
             node = node.get(key) if isinstance(node, dict) else None
         if isinstance(node, dict):
             found[pipeline] = node
+    # A record saved since the main stack was removed keeps the stacking,
+    # astrometry and spectroscopy summaries on each stack. The newest stack
+    # of each kind stands for the target, where the old record had one.
+    stacks = [stack for stack in document.get("stacks") or [] if isinstance(stack, dict)]
+    for spectral, names in (
+        (False, ("stacking", "astrometry")),
+        (True, ("spectral_stacking", "spectroscopy")),
+    ):
+        newest = _newest_stored_stack([
+            stack for stack in stacks if _is_grating_filter(stack.get("filter")) == spectral
+        ])
+        for name in names:
+            summary = (newest or {}).get("quality", {}).get(name.removeprefix("spectral_"))
+            if isinstance(summary, dict):
+                found.setdefault(name, summary)
     return found
+
+
+def _is_grating_filter(name: Any) -> bool:
+    """Say whether a stored stack's filter is a grating.
+
+    Parameters
+    ----------
+    name : `Any`
+        The filter name the stack entry records.
+
+    Returns
+    -------
+    is_grating : `bool`
+        `True` when the name is the library's spectroscopy filter.
+    """
+    return str(name or "").upper() in {FilterType.SPEC.value.upper(), FilterType.SPEC.name, "SPECTROSCOPY"}
+
+
+def _newest_stored_stack(stacks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Pick the stored stack entry whose stacking summary is the newest.
+
+    Parameters
+    ----------
+    stacks : `list` [`dict`]
+        Stored stack entries of one kind.
+
+    Returns
+    -------
+    stack : `dict` or `None`
+        The entry with the latest ``quality.stacking.createdAt`` (a stack
+        with no stacking summary counts as oldest, and of two equal ones the
+        later entry wins), or `None` when there is no entry.
+    """
+    newest: dict[str, Any] | None = None
+    newest_time = ""
+    for stack in stacks:
+        made_at = str((stack.get("quality", {}).get("stacking") or {}).get("createdAt") or "")
+        if newest is None or made_at >= newest_time:
+            newest, newest_time = stack, made_at
+    return newest
 
 
 def read_stored_summaries(
@@ -345,6 +401,39 @@ def old_state_from_summary(summary: Any, stored: Mapping[str, Any] | None = None
     return OldPipelineState(flagged=flagged, flag_reasons=[], gates=gates)
 
 
+def _newest_stack(target: Any, *, spectral: bool) -> Any | None:
+    """Pick the target's newest stack of one kind.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target record.
+    spectral : `bool`
+        `True` for the spectral stacks, `False` for the image stacks.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult` or `None`
+        The stack whose stacking summary is the latest (a stack with no
+        summary counts as oldest, and of two equal ones the later entry
+        wins), or `None` when the target has none of that kind.
+    """
+    newest: Any = None
+    newest_time = datetime.min.replace(tzinfo=UTC)
+    for stack in target.stacks:
+        if _is_grating_filter(stack.filter) != spectral:
+            continue
+        summary = stack.quality.stacking
+        made_at = newest_time
+        if summary is not None:
+            made_at = summary.created_at
+            if made_at.tzinfo is None:
+                made_at = made_at.replace(tzinfo=UTC)
+        if newest is None or made_at >= newest_time:
+            newest, newest_time = stack, made_at
+    return newest
+
+
 def old_states_from_target(
     target: Any, stored: Mapping[str, Mapping[str, Any]] | None = None
 ) -> dict[str, OldPipelineState]:
@@ -363,13 +452,15 @@ def old_states_from_target(
     states : `dict` [`str`, `OldPipelineState`]
         One entry per pipeline that has a stored summary.
     """
+    image_stack = _newest_stack(target, spectral=False)
+    spectral_stack = _newest_stack(target, spectral=True)
     summaries = {
-        "stacking": target.stacking.quality_summary,
-        "spectral_stacking": target.spectral_stacking.quality_summary,
+        "stacking": image_stack.quality.stacking if image_stack else None,
+        "spectral_stacking": spectral_stack.quality.stacking if spectral_stack else None,
         "asteroid_detection": target.asteroid_detection.quality_summary,
-        "astrometry": target.quality.astrometry,
+        "astrometry": image_stack.quality.astrometry if image_stack else None,
         "photometry": target.quality.photometry,
-        "spectroscopy": target.quality.spectroscopy,
+        "spectroscopy": spectral_stack.quality.spectroscopy if spectral_stack else None,
     }
     states = {}
     for pipeline, summary in summaries.items():

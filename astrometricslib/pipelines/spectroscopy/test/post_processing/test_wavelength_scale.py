@@ -423,7 +423,7 @@ def test_the_batch_merge_records_the_summary_and_the_gate() -> None:
 
     batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
 
-    recorded = target.quality.spectroscopy
+    recorded = target.quality.spectroscopy_variation
     scale = recorded.spectroscopy_metrics.wavelength_scale_summary
     assert scale is not None
     assert scale.spectrum_count == 3

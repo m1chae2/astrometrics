@@ -107,8 +107,7 @@ def test_the_file_list_names_every_stack_newest_first_with_its_kind(tmp_path: Pa
 
 def test_the_file_list_sends_nothing_from_the_old_main_stack() -> None:
     """The payload has files, the exposure total and stacks only."""
-    target = Target(id="M 27")
-    target.stacking.stacked_image = "/s/old_main.fits"
+    target = Target.model_validate({"id": "M 27", "stacking": {"stackedImage": "/s/old_main.fits"}})
     target.stacks = [_stack("/s/L.fits", "Luminance", _MADE)]
 
     listing = _service(target).get_file_list("M 27")
@@ -165,8 +164,7 @@ def test_a_stack_whose_file_is_gone_and_a_stack_with_no_time_are_handled() -> No
 
 def test_the_target_list_names_each_stack_file_and_no_main_stack() -> None:
     """The light target list names each stack file, not a main stack."""
-    target = Target(id="M 27")
-    target.stacking.stacked_image = "/s/old_main.fits"
+    target = Target.model_validate({"id": "M 27", "stacking": {"stackedImage": "/s/old_main.fits"}})
     target.stacks = [_stack("/s/L.fits", "Luminance", _MADE)]
     service = _service(target)
     service.astrometrics.targets.query.return_value = [target]

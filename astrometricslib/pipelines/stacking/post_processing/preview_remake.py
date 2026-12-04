@@ -15,16 +15,14 @@ the configuration. By default the old pictures are copied into a
 ``_previous_preview`` folder first, so the new and old can be compared, and a
 failed run puts them back. The stack file is never opened for writing.
 
-A target stacked with several cameras or optics keeps one imaging stack for
-each (``stacks``). A run can name one of those stacks; its
-own pictures are made again, and the target's main stack and its
-processed-image pointer stay as they were.
+A target stacked with several cameras or optics keeps one stack for each
+(``stacks``). A run names one of those stacks, and its own pictures are made
+again.
 
 `enhance_target` is the owner of `processing.enhancement.run`. It checks the
 run's settings, keeps a picture that is already up to date for its stack
-(unless forced), records a ``preview`` job that holds a job slot, makes the
-picture with `remake_stack_preview` and saves the target when the viewer
-shows the new picture.
+(unless forced), records a ``preview`` job that holds a job slot and makes
+the picture with `remake_stack_preview`.
 """
 
 import logging
@@ -38,7 +36,11 @@ from pydantic import ValidationError
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError, ProcessingError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.processing_results import PreviewRemakeResult, PreviewSettingsRecord
-from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
+from astrometricslib.pipelines.shared.stack_entries import (
+    newest_stack_path,
+    stack_entry_for_path,
+    stack_is_spectrum,
+)
 from astrometricslib.pipelines.shared.stack_preview_path import (
     background_sky_map_path_for,
     color_preview_fits_path_for,
@@ -154,15 +156,15 @@ def remake_stack_preview(
     configuration: Any | None = None,
     stack_path: str | None = None,
 ) -> PreviewRemakeResult:
-    """Make the preview of a target's current stack again.
+    """Make the preview of one of a target's stacks again.
 
     Parameters
     ----------
     target : `Target`
-        The target that owns the stack. Its processed-image pointer is
-        updated; the caller saves it.
+        The target that owns the stack.
     spectral : `bool`
-        Use the spectral stack rather than the imaging stack.
+        Whether the stack is a spectrum. Left without ``stack_path``, the
+        target's newest stack of that kind is used.
     settings : `PreviewSettings`
         Choices for this run that replace the saved settings.
     keep_previous : `bool`, optional
@@ -176,10 +178,8 @@ def remake_stack_preview(
     configuration : `AppConfiguration`, optional
         Where the quality store lives. The process-wide one if omitted.
     stack_path : `str`, optional
-        The stack to make the picture of. It must be the target's main stack
-        or one of its stacks by camera and optic. Left out, the main stack.
-        Another configuration's stack gets its own pictures; the target's
-        processed-image pointer is changed only for the stack it shows.
+        The stack to make the picture of. It must be one of the target's
+        stacks. Left out, the newest stack of the kind.
 
     Returns
     -------
@@ -199,22 +199,16 @@ def remake_stack_preview(
     RunAbandonedError
         If the job was cancelled. The old pictures are put back first.
     """
-    stacking = target.spectral_stacking if spectral else target.stacking
     kind = "spectral stack" if spectral else "stack"
-    stacked_path = stacking.stacked_image
-    if stack_path and stack_path != stacked_path:
-        # Spectral stacks are kept only for the main configuration.
-        known = (
-            set()
-            if spectral
-            else {recorded.stacked_image for recorded in imaging_stacks_of(target) if recorded.stacked_image}
-        )
-        if stack_path not in known:
+    if stack_path:
+        if stack_entry_for_path(target, stack_path) is None:
             raise InvalidArgumentError(
                 f"'{stack_path}' is not a {kind} of '{target.id}'.",
                 details={"target": target.id, "stack_path": stack_path},
             )
         stacked_path = stack_path
+    else:
+        stacked_path = newest_stack_path(target, spectral=spectral)
     if not stacked_path:
         raise NotFoundError(f"Target '{target.id}' has no {kind}.", details={"target": target.id})
     if not os.path.isfile(stacked_path):
@@ -248,8 +242,7 @@ def remake_stack_preview(
     if preview_path is not None:
         # A monochrome stack also gets its color picture again (see
         # `color_from_other_stack`). It never fails the remake. A color stack
-        # is skipped, and only the stack the target shows changes the
-        # target's color-picture pointer.
+        # is skipped.
         color_outcome = make_color_preview_for_target(target, stacked_path, spectral, skipped_steps)
     record_preview_step_notices(
         skipped_steps, target.id, os.path.basename(stacked_path), job_id, measured_at, configuration
@@ -318,33 +311,26 @@ def _check_enhancement_settings(settings: Any) -> PreviewSettings:
     )
 
 
-def _stack_to_enhance(target: Any, stack_path: str | None) -> tuple[str | None, bool]:
-    """Find the stack a run makes the picture of, and whether it is spectral.
+def _stack_to_enhance(target: Any, stack_path: str) -> tuple[str, bool]:
+    """Find whether the stack a run makes the picture of is a spectrum.
 
     Parameters
     ----------
     target : `Target`
         The target.
-    stack_path : `str` or `None`
-        The stack the caller named, or `None`.
+    stack_path : `str`
+        The stack the caller named.
 
     Returns
     -------
-    stack_path : `str` or `None`
-        The stack: the one named, else the main imaging stack, else the
-        spectral stack. `None` when the target has neither.
+    stack_path : `str`
+        The stack, as named.
     spectral : `bool`
-        Whether it is the spectral stack.
+        Whether it is a spectral stack. A file that is no entry of the target
+        is not (the remake then refuses it).
     """
-    spectral_stack = target.spectral_stacking.stacked_image or None
-    if stack_path:
-        is_spectral = bool(spectral_stack) and os.path.realpath(stack_path) == os.path.realpath(
-            spectral_stack
-        )
-        return stack_path, is_spectral
-    if target.stacking.stacked_image:
-        return target.stacking.stacked_image, False
-    return spectral_stack, spectral_stack is not None
+    entry = stack_entry_for_path(target, stack_path)
+    return stack_path, entry is not None and stack_is_spectrum(entry)
 
 
 def _picture_is_current(stacked_path: str) -> bool:
@@ -374,8 +360,8 @@ def _picture_is_current(stacked_path: str) -> bool:
 
 def enhance_target(
     target: Any,
+    stack: Any,
     settings: Any = None,
-    stack: Any = None,
     *,
     keep_previous: bool = True,
     force: bool = False,
@@ -388,11 +374,10 @@ def enhance_target(
     ----------
     target : `Target`
         The target that owns the stack.
+    stack : `StackConfigurationResult` or `str`
+        The stack: one of the target's ``stacks``, or the path of its file.
     settings : `EnhancementSettings`, optional
         Picture choices for this run. Left out, the configured values.
-    stack : `StackConfigurationResult` or `str`, optional
-        The stack: the main imaging stack (the default), the spectral stack,
-        or one of the target's stacks by camera and optic.
     keep_previous : `bool`, optional
         Copy the current pictures aside first. On by default.
     force : `bool`, optional
@@ -411,19 +396,20 @@ def enhance_target(
 
     Raises
     ------
-    NotFoundError
-        If the target has no stack, or its file is missing.
+    InvalidArgumentError
+        If no stack is named, or it is not one of the target's stacks.
     """
     from astrometricslib.foundation.jobs.runner import current_job_id, registered_job
     from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
     from astrometricslib.pipelines.pipeline_runs import stack_choice_path
 
     preview_settings = _check_enhancement_settings(settings)
-    stacked_path, spectral = _stack_to_enhance(target, stack_choice_path(stack))
-    if not stacked_path:
-        raise NotFoundError(
-            f"Target '{target.id}' has no stack to make a picture of.", details={"target": target.id}
+    stack_path = stack_choice_path(stack)
+    if not stack_path:
+        raise InvalidArgumentError(
+            "A run needs a stack: pass an entry of target.stacks or the path of its stacked file."
         )
+    stacked_path, spectral = _stack_to_enhance(target, stack_path)
     if not force and settings is None and _picture_is_current(stacked_path):
         processed_path = processed_fits_path_for(stacked_path)
         return PreviewRemakeResult(

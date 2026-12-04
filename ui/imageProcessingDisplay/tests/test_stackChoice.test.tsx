@@ -71,7 +71,9 @@ vi.mock('../../common/components/FitsHeaderModal', () => ({ FitsHeaderModal: () 
 vi.mock('../components/BrightObjectRow', () => ({ BrightObjectRow: () => <div data-testid="bright-object" /> }));
 vi.mock('../components/DepthGoalRow', () => ({ DepthGoalRow: () => <div /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
-    StackSummaryPanel: () => <div data-testid="stack-summary" />,
+    StackSummaryPanel: (props: { stackPath?: string | null }) => (
+        <div data-testid="stack-summary">{props.stackPath}</div>
+    ),
 }));
 vi.mock('../imageDetailsManager/ImageDetailsManager', () => ({
     ImageDetailsManager: (props: {
@@ -262,13 +264,13 @@ describe('Image Processing stack choice', () => {
         await pickStack(/Nikon DSLR DSC D5300 300 mm/);
         await waitFor(() => expect(screen.getByTestId('selected').textContent).toBe(NIKON_300));
         expect(screen.getByTestId('analysis-stack').textContent).toBe(NIKON_300);
-        expect(screen.getByTestId('stack-summary')).toBeTruthy();
+        expect(screen.getByTestId('stack-summary').textContent).toBe(NIKON_300);
 
         await pickStack(/Luminance/);
         await waitFor(() => expect(screen.getByTestId('selected').textContent).toBe(ZWO_L));
         expect(screen.getByTestId('analysis-stack').textContent).toBe(ZWO_L);
-        // The luminance stack is not the newest image stack, so the summary says it is for another one.
-        expect(screen.queryByTestId('stack-summary')).toBeNull();
+        // The summary is the chosen stack's, even when it is not the newest image stack.
+        expect(screen.getByTestId('stack-summary').textContent).toBe(ZWO_L);
         expect(screen.getByTestId('other-stack-note')).toBeTruthy();
         // The file list was read once; choosing a stack asks the backend for nothing new.
         expect(callBackendMock.mock.calls.filter(([method]) => method === 'target:get_files')).toHaveLength(1);

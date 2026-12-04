@@ -24,7 +24,7 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ConflictError
 from astrometricslib.models.moving_object import CascadeStage
 from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.frame_grouping import add_frame
 from astrometricslib.pipelines.shared.star_recording import (
@@ -612,7 +612,7 @@ def test_target_analyze_target_asteroid_detection(tmp_path: Path, mocker: Mocker
     _write_asteroid_detection_stack_fits(stack_path)
 
     target = Target(id="AsteroidDetectionTestTarget", frames=frames)
-    target.stacking.stacked_image = str(stack_path)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path)))
 
     result = tasks.analyze_target(target, pipeline_type="asteroid_detection")
 
@@ -660,7 +660,7 @@ def test_target_analyze_target_asteroid_detection_drops_rejected_candidates(
     _write_asteroid_detection_stack_fits(stack_path)
 
     target = Target(id="AsteroidDetectionMixedTestTarget", frames=frames)
-    target.stacking.stacked_image = str(stack_path)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path)))
 
     result = tasks.analyze_target(target, pipeline_type="asteroid_detection")
 

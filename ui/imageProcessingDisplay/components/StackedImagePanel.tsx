@@ -34,7 +34,7 @@ interface StackedImagePanelProps {
 }
 
 /** The note shown while a stack that is not the newest of its kind is in use. */
-export const OTHER_STACK_NOTE = 'This is not the newest stack of its kind. The stack summary and the Enhance row are for the newest one.';
+export const OTHER_STACK_NOTE = 'This is not the newest stack of its kind. The Enhance row is for the newest one.';
 
 /** What one stack's own FITS header tells: its exposure time and its plate solution. */
 interface StackHeaderInfo {
@@ -209,7 +209,7 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
 
     // The picker is shown only when there is more than one stack to choose from.
     const showPicker = stacks.length > 1 && Boolean(onChooseStack);
-    // The summary and the Enhance row are for the newest stack of each kind, so they show only while it is in use.
+    // The Enhance row is for the newest stack of each kind, so it shows only while that stack is in use. The summary is for the stack in use.
     const isNewestShown = !stack || isNewestOfKind(stacks, stack);
 
     // One tree for every case. The slots keep their positions, so the depth
@@ -236,12 +236,12 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             {stack && !isNewestShown ? (
                 <div className="stacked-image-panel__total" data-testid="other-stack-note">{OTHER_STACK_NOTE}</div>
             ) : null}
-            {path && isNewestShown ? <StackSummaryPanel targetId={targetId} kind="imaging" refreshKey={depthGoalRefreshKey} /> : null}
+            {path ? <StackSummaryPanel targetId={targetId} stackPath={path} kind="imaging" refreshKey={depthGoalRefreshKey} /> : null}
             {path && isNewestShown ? <BrightObjectRow targetId={targetId} stackPath={path} /> : null}
             {renderItem(spectralPath || "", "Spectral Stack")}
             {spectralPath ? renderExposure(spectralHeader.exposure, 'spectral-exposure') : null}
             {spectralPath ? renderPlateRows(spectralHeader.geometry, 'spectral') : null}
-            {spectralPath && isNewestShown ? <StackSummaryPanel targetId={targetId} kind="spectral" refreshKey={depthGoalRefreshKey} /> : null}
+            {spectralPath ? <StackSummaryPanel targetId={targetId} stackPath={spectralPath} kind="spectral" refreshKey={depthGoalRefreshKey} /> : null}
             <DepthGoalRow targetId={targetId} refreshKey={depthGoalRefreshKey} />
         </div>
     );

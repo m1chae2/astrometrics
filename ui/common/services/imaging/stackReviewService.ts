@@ -67,15 +67,16 @@ export async function startPreviewRemake(
 }
 
 /**
- * Reads the saved summary of a target's imaging or spectral stack: how it was made, its path
- * and the job that made it. A target with no saved summary is a normal case.
+ * Reads the saved summary of one stack of a target: how it was made, its path and the job that
+ * made it. A stack with no saved summary is a normal case.
  * @param targetId The target.
- * @param kind The imaging or spectral stack.
- * @return The summary, or `null` when the target has no such stack.
+ * @param stackPath The file of the stack.
+ * @return The summary, or `null` when the target has no such stack or the stack has no summary.
  */
-export async function fetchStackSummary(targetId: string, kind: StackKind): Promise<StackSummary | null> {
+export async function fetchStackSummary(targetId: string, stackPath: string): Promise<StackSummary | null> {
     try {
-        return await callBackend('processing:stack_summary', { target: targetId, kind }, { silent: true });
+        return await callBackend(
+            'processing:stack_summary', { target: targetId, stack_path: stackPath }, { silent: true });
     } catch (error) {
         if (error instanceof BackendError && error.code === 'not_found') return null;
         throw error;
@@ -230,13 +231,13 @@ export interface StackComparisonReportView {
 }
 
 /**
- * Starts comparing a target's stack with the one before it.
+ * Starts comparing one stack of a target with the one before it.
  * @param targetId The target.
- * @param kind The imaging or spectral stack.
+ * @param stackPath The file of the stack.
  * @return The report when it finished at once, or the job to follow.
  */
-export async function startStackComparison(targetId: string, kind: StackKind): Promise<StackReviewStart> {
-    return callBackend('quality:measure_stack', { target_id: targetId, kind }, { silent: true });
+export async function startStackComparison(targetId: string, stackPath: string): Promise<StackReviewStart> {
+    return callBackend('quality:measure_stack', { target_id: targetId, stack_path: stackPath }, { silent: true });
 }
 
 /**

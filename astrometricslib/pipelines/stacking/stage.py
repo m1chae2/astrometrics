@@ -17,7 +17,7 @@ from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.filter_selection import frame_filter_name
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking.calibration_health import measure_calibration_health
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.fwhm_sampling import measure_fwhm_degradation, stored_frame_widths
@@ -612,9 +612,9 @@ def _judge_calibration_frames(run: StackRun) -> None:
 
 
 def _summarize_stack(run: StackRun) -> StackQualitySummary:
-    """Build the quality summary and store it on the target.
+    """Build the quality summary of the stack just made.
 
-    The summary goes on the target's spectral or standard stacking record.
+    The summary is stored on the stack's entry by `_point_target_at_stack`.
 
     Parameters
     ----------
@@ -640,10 +640,6 @@ def _summarize_stack(run: StackRun) -> StackQualitySummary:
         stack_weight=run.stack_weight,
         configuration=None if run.quality_recording is None else run.quality_recording.configuration,
     )
-    if run.has_spectral:
-        run.target.spectral_stacking.quality_summary = summary
-    else:
-        run.target.stacking.quality_summary = summary
     return summary
 
 
@@ -665,7 +661,7 @@ def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySu
     # A cancelled job stops between steps. The inputs record is saved last,
     # so a stack cut short here is stacked again by the next run.
     raise_if_abandoned()
-    _point_target_at_stack(run, stacked_path)
+    _point_target_at_stack(run, stacked_path, summary)
     _record_provenance(run, stacked_path, summary)
     _save_registration_record(run, stacked_path, summary)
     begin_stage(
@@ -935,8 +931,8 @@ def _record_stack_turn_notice(run: StackRun, stacked_path: str, degrees: int, re
         logger.exception("The turn notice of the stack %s was not stored", stacked_path)
 
 
-def _point_target_at_stack(run: StackRun, stacked_path: str) -> None:
-    """Make the target's stacked image the new stack, where that is right.
+def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
+    """Record the stack that was made in the target's ``stacks``.
 
     Parameters
     ----------
@@ -944,20 +940,12 @@ def _point_target_at_stack(run: StackRun, stacked_path: str) -> None:
         The run, with a stack made.
     stacked_path : `str`
         The stack that was made.
+    summary : `StackQualitySummary`
+        The stack's quality summary, kept on its entry.
     """
-    if run.has_spectral:
-        run.target.spectral_stacking.stacked_image = stacked_path
-        _record_configuration_stack(run.target, run.target_frames, stacked_path, spectral=True)
-    elif _record_configuration_stack(run.target, run.target_frames, stacked_path):
-        run.target.stacking.stacked_image = stacked_path
-    # The stack's own entry also keeps its stacking summary.
+    _record_configuration_stack(run.target, run.target_frames, stacked_path, spectral=run.has_spectral)
     entry = stack_entry_for_path(run.target, stacked_path)
     if entry is not None:
-        summary = (
-            run.target.spectral_stacking.quality_summary
-            if run.has_spectral
-            else run.target.stacking.quality_summary
-        )
         entry.quality.stacking = summary
 
 
@@ -1328,11 +1316,7 @@ def _record_unchanged_stack(
     is_spectral : `bool`
         `True` for the target's spectral stack.
     """
-    if is_spectral:
-        target.spectral_stacking.stacked_image = stacked_path
-        _record_configuration_stack(target, target_frames, stacked_path, spectral=True)
-    elif _record_configuration_stack(target, target_frames, stacked_path):
-        target.stacking.stacked_image = stacked_path
+    _record_configuration_stack(target, target_frames, stacked_path, spectral=is_spectral)
 
 
 def _expected_stack_path(target_id: str, output_file: str) -> str:
@@ -1476,13 +1460,11 @@ def _disambiguating_configuration_tag(target: Target, target_frames: list[Any]) 
 
 def _record_configuration_stack(
     target: Target, target_frames: list[Any], stacked_path: str, *, spectral: bool = False
-) -> bool:
-    """Record a stack for one setup and filter; say if it's the preferred one.
+) -> None:
+    """Record a stack for one setup and filter in the target's ``stacks``.
 
-    This works alongside the older `stacked_image` property so that other
-    parts of the program (like the UI) still work normally. This allows a
-    target photographed through different telescopes to safely keep all of
-    its separate, stacked images at the same time.
+    This allows a target photographed through different telescopes to safely
+    keep all of its separate, stacked images at the same time.
 
     Parameters
     ----------
@@ -1494,48 +1476,29 @@ def _record_configuration_stack(
         Where the new stacked image is saved.
     spectral : `bool`, optional
         `True` for a spectral stack. It is recorded like the others, with its
-        grating as its filter, and is never the preferred one.
-
-    Returns
-    -------
-    should_become_stacked_image : `bool`
-        True if this new image should become the main, default image for the
-        target.
+        grating as its filter.
     """
     from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
 
     keys = {frame_configuration_key(frame) for frame in target_frames}
     keys.discard(None)
-    if len(keys) != 1:
-        # Either no frame carried a focal length, or -- the case this
-        # whole mechanism exists to prevent -- the stack blended several
-        # optics. Recording it under a single key would assert something
-        # untrue, but the stack itself is still the only one there is.
+    camera = (target_frames[0].camera or "") if target_frames else ""
+    focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
+    if len(keys) == 1:
+        configuration_key = str(next(iter(keys)))
+        configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
+    else:
+        # Either no frame carried a focal length, or the stack blended
+        # several optics. Naming one setup would assert something untrue, so
+        # the stack is recorded with no setup key and no configuration.
         logger.debug(
-            "Not recording a per-configuration stack for '%s': %d configurations present.",
+            "Recording the stack of '%s' with no configuration: %d configurations present.",
             getattr(target, "id", "?"),
             len(keys),
         )
-        return True
-
-    configuration_key = next(iter(keys))
-    camera = (target_frames[0].camera or "") if target_frames else ""
-    focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
-
-    configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
-    # The stack of the default observatory configuration is the preferred
-    # one. A spectral stack never is.
-    default_id = None
-    try:
-        from astrometricslib._internal.drivers.default_configuration import default_configuration
-        from astrometricslib.foundation.config import get_configuration
-
-        default = default_configuration(get_configuration())
-        default_id = default.id if default is not None else None
-    except (AstrometricsError, OSError, ValueError) as configuration_error:
-        logger.debug("Could not read the default observatory configuration: %s", configuration_error)
-    is_preferred = bool(configuration_id and configuration_id == default_id) and not spectral
+        configuration_key = ""
+        configuration_id = None
 
     filter_name = _stack_filter_name(target_frames)
     _check_stack_filter(target.id, configuration_id, filter_name)
@@ -1547,7 +1510,6 @@ def _record_configuration_stack(
         frames_stacked=len(target_frames),
         filter=filter_name,
         stacked_image=stacked_path,
-        is_preferred=is_preferred,
     )
     # A new stack of a setup and filter replaces its earlier entry in place.
     # An entry saved before stacks kept their filter has none, and an image
@@ -1564,18 +1526,6 @@ def _record_configuration_stack(
             break
     else:
         stacks.append(new_stack)
-
-    if spectral or is_preferred:
-        return True
-
-    # Nothing preferred exists, so this stack is the best answer
-    # available -- a target whose only optic is not the observatory's
-    # primary must still have a stacked_image.
-    return not any(
-        recorded.is_preferred
-        for recorded in imaging_stacks_of(target)
-        if recorded.configuration_key != configuration_key
-    )
 
 
 def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length: float | None) -> str | None:

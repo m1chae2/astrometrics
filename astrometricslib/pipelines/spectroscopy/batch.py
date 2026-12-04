@@ -597,8 +597,7 @@ def process_spectroscopy_frames_by_session(
         two frames is skipped (its frames are listed in the summary's
         ``skipped`` with the reason), nothing is saved to the star catalog,
         and the summary is kept in ``target.quality.spectroscopy_variation``
-        so it does not replace the master stack's
-        ``target.quality.spectroscopy``.
+        (it is kept there with or without this option).
 
     Returns
     -------
@@ -717,9 +716,7 @@ def process_spectroscopy_frames_by_session(
     )
     merged_summary.notes["followed_stars"] = followed_stars
     if session_results or not follow_only:
-        _attach_spectroscopy_quality_summary(
-            target, merged_summary, session_results, job_id, measured_at, follow_only=follow_only
-        )
+        _attach_spectroscopy_quality_summary(target, merged_summary, session_results, job_id, measured_at)
     return merged_summary, session_results
 
 
@@ -729,15 +726,14 @@ def _attach_spectroscopy_quality_summary(
     session_results: list,
     job_id: str | None = None,
     measured_at: datetime | None = None,
-    follow_only: bool = False,
 ) -> None:
     """Gather up all the worker results into a single quality report.
 
     This updates the target with a summary of how well the spectroscopy
     processing went across all the images. The summary goes in
-    ``target.quality.spectroscopy``, or in
-    ``target.quality.spectroscopy_variation`` with ``follow_only``, so a run
-    that follows the raw frames never replaces the master stack's summary.
+    ``target.quality.spectroscopy_variation``. A run on the raw frames is not
+    about one stack, so a stack's own summary (``stack.quality.spectroscopy``)
+    is never replaced by it.
     """
     import statistics
 
@@ -816,10 +812,7 @@ def _attach_spectroscopy_quality_summary(
         ),
     )
     quality_summary.stacks_used = stacks_used_of(target, spectral=True)
-    if follow_only:
-        target.quality.spectroscopy_variation = quality_summary
-    else:
-        target.quality.spectroscopy = quality_summary
+    target.quality.spectroscopy_variation = quality_summary
     gates = [
         *spectroscopy_run_gates(
             all_spectrum_facts,

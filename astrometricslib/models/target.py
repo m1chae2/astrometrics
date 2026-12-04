@@ -48,7 +48,6 @@ __all__ = [
     "Target",
     "TargetObjectType",
     "TargetQualitySummaries",
-    "TargetStackingResult",
 ]
 
 
@@ -350,6 +349,10 @@ class FrameRecord(BaseModel):
         return v
 
 
+# The keys a saved stack entry no longer keeps.
+_OLD_STACK_ENTRY_KEYS = frozenset({"madeAt", "made_at", "isPreferred", "is_preferred"})
+
+
 class StackQualitySummaries(BaseModel):
     """The quality summaries of the runs made on one stack.
 
@@ -387,29 +390,29 @@ class StackConfigurationResult(BaseModel):
     # is a grating, which makes the stack a spectrum.
     filter: str = Field(default="", alias="filter")
     stacked_image: str = Field(default="", alias="stackedImage")
-    is_preferred: bool = Field(default=False, alias="isPreferred")
     # The summaries of the runs made on this stack. Empty on a record saved
     # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
 
     @model_validator(mode="before")
     @classmethod
-    def _drop_old_made_at(cls, data: Any) -> Any:
-        """Drop the old ``madeAt`` key of a saved stack entry.
+    def _drop_old_keys(cls, data: Any) -> Any:
+        """Drop the old keys of a saved stack entry.
 
         A stack has no time of its own. When it was made is its stacking
-        summary's ``created_at`` (``quality.stacking.created_at``). Records
-        saved while the entry had ``madeAt`` still load; the key is left
-        out and is not written again.
+        summary's ``created_at`` (``quality.stacking.created_at``). No stack
+        is marked as the main one either. Records saved while the entry had
+        ``madeAt`` or ``isPreferred`` still load; those keys are left out and
+        are not written again.
 
         Returns
         -------
         data : `Any`
             `data` unchanged if it has no old key, otherwise a copy without it.
         """
-        if not isinstance(data, dict) or not ({"madeAt", "made_at"} & data.keys()):
+        if not isinstance(data, dict) or not (_OLD_STACK_ENTRY_KEYS & data.keys()):
             return data
-        return {key: value for key, value in data.items() if key not in ("madeAt", "made_at")}
+        return {key: value for key, value in data.items() if key not in _OLD_STACK_ENTRY_KEYS}
 
     @property
     def pictures(self) -> list[str]:
@@ -480,7 +483,25 @@ class StackConfigurationResult(BaseModel):
 
 _OLD_STACK_LIST_KEY = "stacks"
 _OLD_STACK_MAPPING_KEYS = ("stacksByConfiguration", "stacks_by_configuration")
-_OLD_STACK_KEYS = (_OLD_STACK_LIST_KEY, *_OLD_STACK_MAPPING_KEYS)
+# The target-level keys of the old main stack and its summaries: the
+# ``stacking`` and ``spectralStacking`` sections and the flat fields before.
+_OLD_TARGET_STACK_KEYS = (
+    "stacking",
+    "spectral_stacking",
+    "spectralStacking",
+    "stackedImage",
+    "stacked_image",
+    "stackedSpectralTarget",
+    "stacked_spectral_target",
+    "stackQualitySummary",
+    "stack_quality_summary",
+    "spectralStackQualitySummary",
+    "spectral_stack_quality_summary",
+    "astrometryQualitySummary",
+    "astrometry_quality_summary",
+    "spectroscopyQualitySummary",
+    "spectroscopy_quality_summary",
+)
 
 
 def _take_old_stacks(section: dict[str, Any], *, list_key: bool) -> tuple[dict[str, Any], list[Any]]:
@@ -522,69 +543,6 @@ def _take_old_stacks(section: dict[str, Any], *, list_key: bool) -> tuple[dict[s
     return {key: value for key, value in section.items() if key not in dropped}, entries
 
 
-class TargetStackingResult(BaseModel):
-    """One stacking pass's output and quality assessment, nested together.
-
-    `Target` has two of these -- `stacking` for the ordinary imaging
-    stack, `spectral_stacking` for the spectroscopy stack -- rather than
-    the previous six loosely related flat fields (three of them
-    ambiguously named around which stack they belonged to).
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    stacked_image: str = Field(default="", alias="stackedImage")
-    quality_summary: StackQualitySummary | None = Field(default=None, alias="qualitySummary")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_old_keys(cls, data: Any) -> Any:
-        """Drop the keys of a saved record that are no longer stored here.
-
-        The stacks moved to ``Target.stacks``, and a stack's pictures are
-        found beside the stack, so the old ``stacks``,
-        ``stacksByConfiguration``, ``colorPreviewImage`` and
-        ``processedImage`` keys are left out. `Target` reads the stacks from
-        the old keys before this runs.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it holds no old keys, otherwise a copy
-            without them.
-        """
-        if not isinstance(data, dict):
-            return data
-        dropped = (
-            *_OLD_STACK_KEYS,
-            "colorPreviewImage",
-            "color_preview_image",
-            "processedImage",
-            "processed_image",
-        )
-        if not any(name in data for name in dropped):
-            return data
-        return {key: value for key, value in data.items() if key not in dropped}
-
-    @property
-    def preview_path(self) -> str | None:
-        """Where the stack's preview picture (JPEG) is, or would be.
-
-        The name comes from the stack's file name, so this is worked out
-        every time and is not saved. The file may not exist.
-
-        Returns
-        -------
-        preview_path : `str` or `None`
-            The preview picture's path, or `None` when there is no stack.
-        """
-        if not self.stacked_image:
-            return None
-        from astrometricslib.utilities.stack_preview_path import preview_path_for
-
-        return preview_path_for(self.stacked_image)
-
-
 class AsteroidDetectionResult(BaseModel):
     """One asteroid-detection run's candidates and quality assessment."""
 
@@ -595,26 +553,41 @@ class AsteroidDetectionResult(BaseModel):
 
 
 class TargetQualitySummaries(BaseModel):
-    """The per-pipeline quality summaries `Target` keeps by itself.
+    """The quality summaries `Target` keeps by itself.
 
-    Astrometry, photometry, and spectroscopy each write their per-star
-    findings onto `StellarObject`, not `Target` -- they don't own a
-    result the way stacking and asteroid detection do -- so `Target`
-    only needs to keep each pipeline's run-level summary, grouped here
-    instead of as three flat sibling fields.
+    Photometry and the spectral variation stage combine frames over many
+    nights and setups, so their summaries belong to the target. The summaries
+    of the stacking, astrometry and spectroscopy runs belong to one stack
+    each (`StackQualitySummaries`).
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
     photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
-    spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
     # The summary of the spectral variation stage, which follows the stars
-    # across the raw spectral frames. It is kept apart from `spectroscopy`,
-    # which describes the master stack, so neither replaces the other.
+    # across the raw spectral frames.
     spectroscopy_variation: SpectroscopyQualitySummary | None = Field(
         default=None, alias="spectroscopyVariation"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_old_summaries(cls, data: Any) -> Any:
+        """Drop the old target-level astrometry and spectroscopy summaries.
+
+        Those summaries moved onto the stacks they describe. Records saved
+        with them still load; the two keys are left out and are not written
+        again.
+
+        Returns
+        -------
+        data : `Any`
+            `data` unchanged if it has neither key, otherwise a copy without
+            them.
+        """
+        if not isinstance(data, dict) or not ({"astrometry", "spectroscopy"} & data.keys()):
+            return data
+        return {key: value for key, value in data.items() if key not in ("astrometry", "spectroscopy")}
 
 
 class TargetObjectType(StrEnum):
@@ -708,14 +681,6 @@ class Target(BaseModel):
     field_of_view: str = Field(default="0′", alias="fieldOfView")
     main_camera: str = Field(default="", alias="mainCamera")
     main_scope: str = Field(default="", alias="mainScope")
-    # The ordinary imaging stack -- its finished picture(s) and quality
-    # summary, nested together (see `TargetStackingResult`).
-    stacking: TargetStackingResult = Field(default_factory=TargetStackingResult, alias="stacking")
-    # The spectroscopy stack -- same shape as `stacking`, kept separate
-    # since a target can be both imaged and spectroscoped independently.
-    spectral_stacking: TargetStackingResult = Field(
-        default_factory=TargetStackingResult, alias="spectralStacking"
-    )
     # Every stack of the target, images and spectra, in the order they were
     # recorded. Each entry names its setup (``configuration_id``) and the
     # filter it was shot through.
@@ -738,19 +703,24 @@ class Target(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _move_old_stacks_to_target(cls, data: Any) -> Any:
-        """Gather the stacks an old record kept in its stacking sections.
+        """Gather the stacks an old record kept, and drop the old sections.
 
         A record saved before ``Target.stacks`` holds them in
         ``stacking.stacks`` (imaging) and ``spectralStacking.stacks``, or in
         the older ``stacksByConfiguration`` mappings, even at the top level
         of a flat record. This puts them in one ``stacks`` list, the imaging
-        ones first and each group in its saved order. Records are written in
-        the new form the next time they are saved.
+        ones first and each group in its saved order.
+
+        The old ``stacking`` and ``spectralStacking`` sections (the target's
+        main stack and its summary) and the flat fields they came from are
+        left out. Their summaries were moved onto the stacks they describe;
+        one that matched no stack is dropped. Records are written in the new
+        form the next time they are saved.
 
         Returns
         -------
         data : `Any`
-            `data` unchanged if it holds no old stacks, otherwise a copy with
+            `data` unchanged if it holds nothing old, otherwise a copy with
             ``stacks`` set and the old keys removed.
         """
         if not isinstance(data, dict):
@@ -762,28 +732,27 @@ class Target(BaseModel):
             for name in names:
                 section = migrated.get(name)
                 if isinstance(section, dict):
-                    migrated[name], found = _take_old_stacks(section, list_key=True)
+                    _, found = _take_old_stacks(section, list_key=True)
                     entries.extend(found)
         entries = flat_entries + entries
-        if not entries:
-            return migrated if migrated != data else data
-        if "stacks" not in migrated:
+        for name in _OLD_TARGET_STACK_KEYS:
+            migrated.pop(name, None)
+        if entries and "stacks" not in migrated:
             migrated["stacks"] = entries
-        return migrated
+        return migrated if migrated != data else data
 
     @model_validator(mode="before")
     @classmethod
     def migrate_flat_result_fields(cls, data: Any) -> Any:
         """Reshape an old, flat-field target record into the tiered shape.
 
-        A `Target` stored before this reorganization has its stacking,
-        spectral-stacking, asteroid-detection, and per-pipeline quality
-        fields as top-level siblings of `id`/`ra`/`dec` instead of
-        nested under `stacking`/`spectral_stacking`/`asteroid_detection`/
-        `quality`. This reshapes an old-shaped dict into the new one
-        before pydantic validates it, so a target stored under the old
-        field layout loads correctly with no database rewrite -- it is
-        written back out in the new shape the next time it is saved.
+        A `Target` stored before this reorganization has its asteroid-detection
+        and photometry fields as top-level siblings of `id`/`ra`/`dec`
+        instead of nested under `asteroid_detection`/`quality`. This reshapes
+        an old-shaped dict into the new one before pydantic validates it, so
+        a target stored under the old field layout loads correctly with no
+        database rewrite -- it is written back out in the new shape the next
+        time it is saved.
 
         Returns
         -------
@@ -793,7 +762,7 @@ class Target(BaseModel):
         """
         if not isinstance(data, dict):
             return data
-        if any(key in data for key in ("stacking", "spectral_stacking", "asteroid_detection", "quality")):
+        if any(key in data for key in ("asteroid_detection", "quality")):
             return data
 
         migrated = dict(data)
@@ -803,32 +772,6 @@ class Target(BaseModel):
                 if name in migrated:
                     return migrated.pop(name)
             return None
-
-        stacking = {
-            key: value
-            for key, value in (
-                ("stackedImage", pop_any("stackedImage", "stacked_image")),
-                ("stacksByConfiguration", pop_any("stacksByConfiguration", "stacks_by_configuration")),
-                ("qualitySummary", pop_any("stackQualitySummary", "stack_quality_summary")),
-            )
-            if value is not None
-        }
-        if stacking:
-            migrated["stacking"] = stacking
-
-        spectral_stacking = {
-            key: value
-            for key, value in (
-                ("stackedImage", pop_any("stackedSpectralTarget", "stacked_spectral_target")),
-                (
-                    "qualitySummary",
-                    pop_any("spectralStackQualitySummary", "spectral_stack_quality_summary"),
-                ),
-            )
-            if value is not None
-        }
-        if spectral_stacking:
-            migrated["spectral_stacking"] = spectral_stacking
 
         asteroid_detection = {
             key: value
@@ -844,20 +787,9 @@ class Target(BaseModel):
         if asteroid_detection:
             migrated["asteroid_detection"] = asteroid_detection
 
-        quality = {
-            key: value
-            for key, value in (
-                ("astrometry", pop_any("astrometryQualitySummary", "astrometry_quality_summary")),
-                ("photometry", pop_any("photometryQualitySummary", "photometry_quality_summary")),
-                (
-                    "spectroscopy",
-                    pop_any("spectroscopyQualitySummary", "spectroscopy_quality_summary"),
-                ),
-            )
-            if value is not None
-        }
-        if quality:
-            migrated["quality"] = quality
+        photometry = pop_any("photometryQualitySummary", "photometry_quality_summary")
+        if photometry is not None:
+            migrated["quality"] = {"photometry": photometry}
 
         return migrated
 

@@ -69,13 +69,11 @@ def _target(tmp_path: Path, *, with_summary: bool = True) -> tuple[Target, str]:
     stack = tmp_path / "main_stacked.fits"
     stack.write_bytes(b"stack")
     target = Target(id="Test Target")
-    target.stacking.stacked_image = str(stack)
     entry = StackConfigurationResult(
         configuration_key="Cam@400mm", filter="Luminance", stacked_image=str(stack)
     )
     if with_summary:
-        target.quality.astrometry = _summary()
-        entry.quality.astrometry = target.quality.astrometry
+        entry.quality.astrometry = _summary()
     target.stacks.append(entry)
     return target, str(stack)
 

@@ -18,6 +18,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import JobStore
+from astrometricslib.models.target import StackConfigurationResult
 from backend.services.analysis import analysis_orchestrator
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.processing.job_service import JobService
@@ -317,10 +318,20 @@ class TestChosenStages:
         target = Target(id="M 57")
         if imaging:
             (tmp_path / "M_57_L.fits").write_bytes(b"")
-            target.stacking.stacked_image = str(tmp_path / "M_57_L.fits")
+            target.stacks.append(
+                StackConfigurationResult(
+                    configuration_key="main", stacked_image=str(tmp_path / "M_57_L.fits")
+                )
+            )
         if spectral:
             (tmp_path / "M_57_SPEC.fits").write_bytes(b"")
-            target.spectral_stacking.stacked_image = str(tmp_path / "M_57_SPEC.fits")
+            target.stacks.append(
+                StackConfigurationResult(
+                    configuration_key="spectral",
+                    filter="Star Analyzer 200",
+                    stacked_image=str(tmp_path / "M_57_SPEC.fits"),
+                )
+            )
         return target
 
     @staticmethod
@@ -350,8 +361,6 @@ class TestChosenStages:
         return SimpleNamespace(
             id="M 57",
             stacks=stacks,
-            stacking=SimpleNamespace(stacked_image=""),
-            spectral_stacking=SimpleNamespace(stacked_image=""),
         )
 
     def test_chosen_stages_reach_the_worker(self) -> None:
@@ -536,8 +545,12 @@ class TestChosenStages:
         spectral_stack.write_bytes(b"")
         target = Target(
             id="HasStacksTarget",
-            stacked_image=str(imaging_stack),
-            stacked_spectral_target=str(spectral_stack),
+            stacks=[
+                StackConfigurationResult(configuration_key="main", stacked_image=str(imaging_stack)),
+                StackConfigurationResult(
+                    configuration_key="main", filter="Star Analyzer 200", stacked_image=str(spectral_stack)
+                ),
+            ],
             frames=[FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")],
         )
         orchestrator, pipelines = self._make_setup(

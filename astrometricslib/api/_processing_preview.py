@@ -43,8 +43,8 @@ class EnhancementPipeline:
     def run(
         self,
         target: Target,
+        stack: StackChoice,
         settings: EnhancementSettings | None = None,
-        stack: StackChoice | None = None,
         *,
         keep_previous: bool = True,
         force: bool = False,
@@ -57,8 +57,7 @@ class EnhancementPipeline:
         run only and are never written to the configuration. By default the
         old pictures are copied into a ``_previous_preview`` folder beside the
         stack first, so the two can be compared; a failed run puts them back.
-        The target is saved when the viewer shows the new picture. A
-        monochrome stack whose target also has a color stack from another
+        A monochrome stack whose target also has a color stack from another
         setup gets its color picture made again too. A picture that is
         already up to date (newer than the stack and made with the settings
         now in force) is kept unless ``force`` is set or ``settings`` are
@@ -71,16 +70,13 @@ class EnhancementPipeline:
         ----------
         target : `Target`
             The target whose stack to make a picture of.
+        stack : `StackConfigurationResult` or `str`
+            The stack: one of ``target.stacks``, or the path of its file.
+            Each stack gets its own pictures.
         settings : `EnhancementSettings`, optional
             Picture choices for this run, such as
             ``EnhancementSettings(denoise=False)``. Left out, the configured
             values.
-        stack : `StackConfigurationResult` or `str`, optional
-            The stack: one from ``processing.stacking.get_stack``, the
-            target's spectral stack (its path), or the main imaging stack
-            (the default; a target with only a spectral stack uses that).
-            Another configuration's stack gets its own pictures, and the
-            target's main picture stays as it was.
         keep_previous : `bool`, optional
             Copy the current pictures aside first. On by default.
         force : `bool`, optional
@@ -97,15 +93,15 @@ class EnhancementPipeline:
         -----
         Raises `InvalidArgumentError` if a setting is out of range or
         ``stack`` is not one of the target's stacks; `NotFoundError` if the
-        target has no stack or its file is missing; `ProcessingError` if no
+        stack file is missing; `ProcessingError` if no
         picture was made.
         """
         from astrometricslib.pipelines.stacking.post_processing.preview_remake import enhance_target
 
         return enhance_target(
             _check_target(target),
-            settings,
             stack,
+            settings,
             keep_previous=keep_previous,
             force=force,
             catalog=self._pipelines._targets,

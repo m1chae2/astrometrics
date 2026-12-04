@@ -311,7 +311,7 @@ def test_the_stars_astrometry_named_on_the_stack_are_references(tmp_path: Path) 
     assert save_solved_stars(stack_path, [named, far])
     assert [star.id for star in read_solved_stars(stack_path)] == ["HD 183912", "HD 1"]
     saved = _star("Gaia DR3 7", FIELD_CENTER[0], FIELD_CENTER[1] - 0.01, ["Albireo"])
-    target = SimpleNamespace(id="Albireo", stacking=SimpleNamespace(stacked_image=stack_path, stacks=[]))
+    target = SimpleNamespace(id="Albireo", stacks=[SimpleNamespace(stacked_image=stack_path)])
 
     candidates = _registration_reference_candidates(target, _Catalog([saved]), FIELD_CENTER)
 

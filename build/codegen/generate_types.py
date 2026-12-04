@@ -149,7 +149,6 @@ from astrometricslib.models.target import (
     Target,
     TargetObjectType,
     TargetQualitySummaries,
-    TargetStackingResult,
 )
 from astrometricslib.models.wavelength_scale import (
     WavelengthScaleSummary,
@@ -578,7 +577,6 @@ def render_types() -> str:
         generate_interface(StackUsed, "StackUsed"),
         generate_interface(StackQualitySummaries, "StackQualitySummaries"),
         generate_interface(StackConfigurationResult, "StackConfigurationResult"),
-        generate_interface(TargetStackingResult, "TargetStackingResult"),
         generate_interface(AsteroidDetectionResult, "AsteroidDetectionResult"),
         generate_interface(TargetQualitySummaries, "TargetQualitySummaries"),
         generate_interface(PreviewBrightObject, "PreviewBrightObject"),

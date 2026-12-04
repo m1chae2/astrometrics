@@ -281,19 +281,20 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
     combined_skipped = 0
     for target_id, data_json in connection.execute("SELECT id, data_json FROM targets"):
         document = json.loads(data_json)
-        stacking = document.get("stacking") or {}
-        metrics = (stacking.get("qualitySummary") or {}).get("stackingMetrics") or {}
-        path = stacking.get("stackedImage") or ""
-        if not metrics or not path or not os.path.exists(path):
+        for stack in document.get("stacks") or []:
+            summary = (stack.get("quality") or {}).get("stacking") or {}
+            metrics = summary.get("stackingMetrics") or {}
+            path = stack.get("stackedImage") or ""
+            if metrics and path and os.path.exists(path):
+                break
+        else:
             continue
         try:
             with fits.open(path, memmap=False) as hdul:
                 data = np.asarray(hdul[0].data)
         except OSError:
             continue
-        level = ((stacking.get("qualitySummary") or {}).get("cameraProfile") or {}).get(
-            "saturationThresholdAdu"
-        )
+        level = (summary.get("cameraProfile") or {}).get("saturationThresholdAdu")
         zero, saturated = pixel_fractions(data, level)
         if metrics.get("zeroPixelFraction") is not None:
             stored = float(metrics["zeroPixelFraction"])

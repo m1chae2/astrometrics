@@ -4,7 +4,7 @@ Description: The library's analysis runs name their stack. Until the screens
 pass the stack on screen, a run the app starts without a choice takes the
 newest stack of the right kind (`stack_kinds.newest_stack_path`). These tests
 check the choice by each stack's stacking time, the split between image and
-spectral stacks, and the fallback to the old recorded stack.
+spectral stacks, and that an old record's main stack is not a stack.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -64,16 +64,16 @@ def test_the_newest_stack_of_each_kind_is_the_one_made_last() -> None:
     assert newest_stack_path(target, spectral=True) == "/lib/spec_new.fits"
 
 
-def test_a_target_with_no_entry_gives_its_old_recorded_stack() -> None:
-    """Verify an older record still names a stack, and none gives `None`."""
-    target = Target(id="Old")
+def test_a_target_with_no_entry_has_no_newest_stack() -> None:
+    """Verify an old record's main stack is not a stack."""
+    target = Target.model_validate({
+        "id": "Old",
+        "stacking": {"stackedImage": "/lib/old_main.fits"},
+        "spectralStacking": {"stackedImage": "/lib/old_spec.fits"},
+    })
+
     assert newest_stack_path(target, spectral=False) is None
-
-    target.stacking.stacked_image = "/lib/old_main.fits"
-    target.spectral_stacking.stacked_image = "/lib/old_spec.fits"
-
-    assert newest_stack_path(target, spectral=False) == "/lib/old_main.fits"
-    assert newest_stack_path(target, spectral=True) == "/lib/old_spec.fits"
+    assert newest_stack_path(target, spectral=True) is None
 
 
 def test_a_stack_is_found_by_its_file_and_listed_by_name() -> None:

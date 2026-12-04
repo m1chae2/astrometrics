@@ -218,12 +218,12 @@ def test_each_stack_is_judged_by_its_own_astrometry_summary(tmp_path: Path) -> N
     assert tasks.stage_staleness_reason(target, "astrometry", unsolved) == "its result is missing"
 
 
-def test_a_target_level_summary_does_not_make_a_stack_current(tmp_path: Path) -> None:
-    """Verify only the stack's own summary counts, not the target's old one."""
+def test_a_stack_with_no_summary_of_its_own_is_missing_its_result(tmp_path: Path) -> None:
+    """Verify only the stack's own summary counts."""
     target = Target(id="OldSummary")
     path = _add_stack(target, tmp_path, "A")
-    target.quality.astrometry = _astrometry(_STACKED + timedelta(hours=1))
 
+    assert not hasattr(target.quality, "astrometry")
     assert tasks.stage_staleness_reason(target, "astrometry", path) == "its result is missing"
 
 

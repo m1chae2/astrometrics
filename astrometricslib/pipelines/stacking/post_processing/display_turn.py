@@ -31,6 +31,7 @@ from typing import Any
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, up_angle_degrees
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.stacking.post_processing.quarter_turn import QUARTER_TURN_KEYWORD
 
 __all__ = ["display_turn_degrees", "frame_north_angle_degrees", "frame_rotation", "nearest_quarter_turn"]
@@ -145,11 +146,11 @@ def frame_rotation(target: Target, frame: FrameRecord | str) -> int:
 
     Frames taken on the two sides of a meridian flip are upside down from
     each other. A viewer shows each raw frame turned by a quarter turn
-    (clockwise) so it looks the same way round as the target's imaging
-    stack: the stack's rotation from its plate solution minus the frame's
-    capture rotation (``CROTA2``), rounded to a quarter turn, or half a turn
-    for a frame from the other side of the pier (``PIERSIDE``) when it has
-    no ``CROTA2``. A stack with no plate solution, a frame with its own
+    (clockwise) so it looks the same way round as the target's newest
+    imaging stack: the stack's rotation from its plate solution minus the
+    frame's capture rotation (``CROTA2``), rounded to a quarter turn, or half
+    a turn for a frame from the other side of the pier (``PIERSIDE``) when it
+    has no ``CROTA2``. A stack with no plate solution, a frame with its own
     plate solution, a frame already turned to north and a file that cannot
     be read all give 0.
 
@@ -174,15 +175,14 @@ def frame_rotation(target: Target, frame: FrameRecord | str) -> int:
     from astrometricslib.foundation.errors import InvalidArgumentError
 
     path = frame if isinstance(frame, str) else frame.path
-    belongs = any(item.path == path for item in target.frames) or path in (
-        target.stacking.stacked_image,
-        target.spectral_stacking.stacked_image,
+    belongs = any(item.path == path for item in target.frames) or any(
+        path == stack.stacked_image for stack in target.stacks
     )
     if not belongs:
         raise InvalidArgumentError(
             f"Path {path} does not belong to target {target.id}", details={"path": path}
         )
-    stack_path = target.stacking.stacked_image
+    stack_path = newest_stack_path(target, spectral=False)
     if not stack_path:
         return 0
     try:

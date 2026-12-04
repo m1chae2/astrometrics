@@ -293,29 +293,6 @@ def _save_stack_detections(path: str, star_identifier: Any) -> None:
     save_run_detections(path)
 
 
-def _is_other_stack(target: Any, path: str | None) -> bool:
-    """Say whether an image is a stack other than the target's main stack.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    path : `str` or `None`
-        The image the run works on.
-
-    Returns
-    -------
-    is_other : `bool`
-        `True` when the target has a main stack and `path` is a different
-        file. A target with no stack has no main stack, so any image is the
-        one the run is about.
-    """
-    main_stack = getattr(getattr(target, "stacking", None), "stacked_image", "")
-    if not main_stack or not path:
-        return False
-    return Path(main_stack).resolve() != Path(path).resolve()
-
-
 def _name_stack_stars(
     path: str | None, context: Any, request: PipelineRequest, star_identifier: Any = None
 ) -> dict[str, Any]:
@@ -413,21 +390,6 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
             Always ``"astrometry"``.
         """
         return "astrometry"
-
-    def records_summary_on_target(self, request: PipelineRequest) -> bool:
-        """Keep the run's summary only when the run is on the main stack.
-
-        A run on a stack other than the target's main one writes that stack's
-        plate solution and names, but leaves the target's one astrometry
-        summary alone: photometry reads it to decide whether the main stack's
-        solution is current.
-
-        Returns
-        -------
-        records : `bool`
-            `False` when `request.path` is a stack other than the main stack.
-        """
-        return not _is_other_stack(request.target, request.path)
 
     def process_input(self, request: PipelineRequest) -> Result:
         """Astrometry has no "nothing to do" case left to check.

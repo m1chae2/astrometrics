@@ -365,7 +365,7 @@ def test_the_batch_merge_carries_every_frames_gaia_rows_into_the_summary() -> No
 
     batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
 
-    quality = target.quality.spectroscopy
+    quality = target.quality.spectroscopy_variation
     assert quality.spectroscopy_metrics.gaia_xp_summary.compared_star_count == 3
     assert quality.gate(GAIA_XP_GATE_NAME).status is GateStatus.FAILED
     assert np.isclose(quality.gate(GAIA_XP_GATE_NAME).measured_value, 4.0)

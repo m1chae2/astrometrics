@@ -36,13 +36,12 @@ def _two_stack_target(tmp_path: Path) -> Target:
     Returns
     -------
     target : `Target`
-        The target. Its main stack is the first entry's file.
+        The target, with two stacks.
     """
     first, second = tmp_path / "first.fits", tmp_path / "second.fits"
     for path in (first, second):
         path.write_bytes(b"")
     target = Target(id="M 31")
-    target.stacking.stacked_image = str(first)
     target.stacks = [
         StackConfigurationResult(
             configuration_key="CamA@300mm", configuration_id="a", stacked_image=str(first)
@@ -179,21 +178,21 @@ def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) 
     assert not hasattr(entry, "made_at")
 
 
-def test_an_astrometry_run_fills_the_entry_and_the_target(tmp_path: Path) -> None:
-    """A run on the main stack keeps its summary in both places."""
+def test_an_astrometry_run_fills_the_entry_it_named(tmp_path: Path) -> None:
+    """A run on a stack keeps its summary on that stack and nowhere else."""
     target = _two_stack_target(tmp_path)
-    request = PipelineRequest(target=target, catalog_access=None, path=target.stacking.stacked_image)
+    request = PipelineRequest(target=target, catalog_access=None, path=target.stacks[0].stacked_image)
 
     run_pipeline(_FakeAstrometry(), request)
 
     first = target.stacks[0]
     assert first.quality.astrometry is not None
-    assert first.quality.astrometry is target.quality.astrometry
     assert target.stacks[1].quality.astrometry is None
+    assert not hasattr(target.quality, "astrometry")
 
 
 def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> None:
-    """A run on another stack fills only that stack and not the target."""
+    """A run on another stack fills only that stack."""
     target = _two_stack_target(tmp_path)
     second_stack = target.stacks[1].stacked_image
     request = PipelineRequest(target=target, catalog_access=None, path=second_stack)
@@ -202,7 +201,6 @@ def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> Non
 
     assert target.stacks[1].quality.astrometry is not None
     assert target.stacks[0].quality.astrometry is None
-    assert target.quality.astrometry is None
 
 
 def test_a_photometry_summary_names_the_stacks_it_used(tmp_path: Path) -> None:

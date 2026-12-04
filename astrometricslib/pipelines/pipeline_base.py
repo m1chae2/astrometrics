@@ -135,25 +135,6 @@ class AnalysisPipeline(ABC):
         checks this, so the two cannot silently drift apart.
         """
 
-    def records_summary_on_target(self, request: PipelineRequest) -> bool:
-        """Say whether the run's summary replaces the target's saved one.
-
-        Most runs do. A pipeline overrides this when a run can be about
-        something other than the target's own result (astrometry on a second
-        stack).
-
-        Parameters
-        ----------
-        request : `PipelineRequest`
-            The run.
-
-        Returns
-        -------
-        records : `bool`
-            `True` (the default) to save the summary on the target.
-        """
-        return True
-
     @abstractmethod
     def process_input(self, request: PipelineRequest) -> Result:
         """Check the input and hand back a starting `Result`.
@@ -272,8 +253,8 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
     This is the one place that calls all four `AnalysisPipeline` methods
     in order, so no pipeline's caller has to know the sequence -- or,
     critically, remember that `validate_output` does not assign the
-    summary onto `target` itself (`target.quality.<pipeline_name>` for
-    astrometry/photometry/spectroscopy,
+    summary itself (`stack.quality.<pipeline_name>` for astrometry and
+    spectroscopy, `target.quality.photometry` for photometry,
     `target.asteroid_detection.quality_summary` for asteroid detection).
 
     Parameters
@@ -296,11 +277,10 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
 
     summary = adapter.validate_output(request, result)
     _record_summary_on_stack(adapter.pipeline_name, request, summary)
-    if adapter.records_summary_on_target(request):
-        if adapter.pipeline_name == "asteroid_detection":
-            request.target.asteroid_detection.quality_summary = summary
-        else:
-            setattr(request.target.quality, adapter.pipeline_name, summary)
+    if adapter.pipeline_name == "asteroid_detection":
+        request.target.asteroid_detection.quality_summary = summary
+    elif adapter.pipeline_name == "photometry":
+        request.target.quality.photometry = summary
 
     from astrometricslib.pipelines.shared.provenance_recording import (
         record_pipeline_run,

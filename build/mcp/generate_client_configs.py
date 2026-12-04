@@ -367,7 +367,7 @@ AGENT_PROMPT = (
     "`processing_stacking_run` stacks a target's frames exactly as the app's Stack button does, then "
     "makes the stack's picture: choose `kind` imaging or spectral, and a filter, file range or time range "
     "(a choice that matches no frame is refused before a job starts), then follow the job with "
-    "`jobs_get`, and read the result with `processing_stacking_get_summary`. It replaces the target's "
+    "`jobs_get`, and read the result in the finished job. It replaces the target's "
     "current stack (the app keeps one previous copy) and sets bad frames aside without deleting them, so "
     "say which frames you chose and why. "
     "If only a preview setting changed (denoise, star toning), use `processing_enhancement_run` instead "

@@ -19,7 +19,7 @@ import pytest
 
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
 from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines import pipeline_runs, tasks
@@ -103,7 +103,7 @@ def test_astrometry_solves_the_stack_or_the_image_given(
 ) -> None:
     """Verify the stack to solve reaches the dispatch call, entry or path."""
     pipelines, recorder = recording_pipelines
-    target = Target(id="AstrometryParamsTarget", stacked_image="/fake/stack.fits")
+    target = Target(id="AstrometryParamsTarget")
     entry = StackConfigurationResult(configuration_key="cam@400mm", stacked_image="/fake/stack.fits")
 
     pipelines.astrometry.run(target, entry)
@@ -136,7 +136,7 @@ def test_spectroscopy_takes_a_star_limit(
 ) -> None:
     """Verify ``max_stars`` reaches the spectroscopy dispatch as its limit."""
     pipelines, recorder = recording_pipelines
-    target = Target(id="SpectroscopyParamsTarget", stacked_spectral_target="/fake/spec.fits")
+    target = Target(id="SpectroscopyParamsTarget")
 
     pipelines.spectroscopy.run(target, "/fake/spec.fits", max_stars=5)
 
@@ -162,7 +162,7 @@ def test_every_analysis_run_needs_its_stack(
 ) -> None:
     """Verify a run without a stack raises `TypeError` before any work."""
     pipelines, recorder = recording_pipelines
-    target = Target(id="NoStackNamed", stacked_image="/fake/stack.fits")
+    target = Target(id="NoStackNamed")
 
     with pytest.raises(TypeError, match="stack"):
         pipelines.astrometry.run(target)  # ty: ignore[missing-argument]
@@ -195,7 +195,7 @@ def test_the_asteroid_search_dispatches_its_pipeline(
 ) -> None:
     """Verify ``asteroids.run`` runs the asteroid detection pipeline."""
     pipelines, recorder = recording_pipelines
-    pipelines.asteroids.run(Target(id="AsteroidTarget", stacked_image="/fake/stack.fits"), "/fake/stack.fits")
+    pipelines.asteroids.run(Target(id="AsteroidTarget"), "/fake/stack.fits")
     assert [call["pipeline_type"] for call in recorder.calls] == ["asteroid_detection"]
     assert recorder.calls[0]["path"] == "/fake/stack.fits"
 
@@ -209,11 +209,11 @@ def test_a_pipeline_refuses_a_target_name(
         pipelines.photometry.run("M 13", stack="/fake/stack.fits")
 
 
-def test_stack_summary_reports_a_target_with_no_stack() -> None:
-    """A target without a saved stack summary raises NotFoundError."""
-    target = Target(id="Nothing_Yet", name="Nothing Yet")
-    with pytest.raises(NotFoundError, match="has no saved summary"):
-        ProcessingPipelines(AppConfiguration(), MagicMock()).stacking.get_summary(target)
+def test_the_stacking_pipeline_has_no_summary_or_stack_lookup() -> None:
+    """A target's stacks are `target.stacks`; the pipeline has no getters."""
+    stacking = ProcessingPipelines(AppConfiguration(), MagicMock()).stacking
+    assert not hasattr(stacking, "get_summary")
+    assert not hasattr(stacking, "get_stack")
 
 
 _ASI = "ZWO ASI 533MM Pro"
@@ -324,17 +324,15 @@ def _two_stack_target() -> Target:
     Returns
     -------
     target : `Target`
-        The target. Its recorded (main) stack is the ASI533 one.
+        The target, with an ASI533 stack and a Nikon stack.
     """
     target = _mixed_target()
-    target.stacking.stacked_image = "/no/such/asi405_Stacked.fits"
     target.stacks = [
         StackConfigurationResult(
             configuration_key="asi@405mm",
             camera=_ASI,
             focal_length_mm=405.0,
             stacked_image="/no/such/asi405_Stacked.fits",
-            is_preferred=True,
         ),
         StackConfigurationResult(
             configuration_key="nikon@300mm",

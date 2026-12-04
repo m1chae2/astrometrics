@@ -53,9 +53,8 @@ __all__ = ["build_frame_statuses", "latest_stack_time", "set_aside_limits_by_pat
 def latest_stack_time(target: Target, stacks_path: str | None) -> float | None:
     """Find when the newest of a target's stack files was written.
 
-    The imaging stack, the spectral stack and the stack of every saved stack
-    configuration count. A stack whose file is on disk nowhere is a status
-    (there is no stack), not an error.
+    Every stack in the target's ``stacks`` counts. A stack whose file is on
+    disk nowhere is a status (there is no stack), not an error.
 
     Parameters
     ----------
@@ -70,8 +69,7 @@ def latest_stack_time(target: Target, stacks_path: str | None) -> float | None:
         The newest stack file's modification time, in seconds since the Unix
         epoch, or `None` when the target has no stack on disk.
     """
-    recorded = [target.stacking.stacked_image, target.spectral_stacking.stacked_image]
-    recorded.extend(configuration.stacked_image for configuration in target.stacks)
+    recorded = [configuration.stacked_image for configuration in target.stacks]
     paths = {existing_stack_path(path, stacks_path) for path in recorded}
     times = [os.path.getmtime(path) for path in paths if path]
     return max(times) if times else None

@@ -395,7 +395,7 @@ class TestAttachSpectroscopyQualitySummary:
 
     Ported from backend/tests/test_analysis_orchestrator.py when this
     aggregation moved from AnalysisOrchestrator into astrometricslib
-    itself, so `target.quality.spectroscopy` is attached by
+    itself, so `target.quality.spectroscopy_variation` is attached by
     the library run, not built by the backend after the fact.
     """
 
@@ -428,19 +428,19 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, session_results)
 
-        assert target.quality.spectroscopy is not None
-        metrics = target.quality.spectroscopy.spectroscopy_metrics
+        assert target.quality.spectroscopy_variation is not None
+        metrics = target.quality.spectroscopy_variation.spectroscopy_metrics
         assert metrics.dispersion_angle_deg == pytest.approx(12.5)
         assert metrics.trail_width_profile_available is True
         assert metrics.median_trail_width_px == pytest.approx(4.0)
         assert metrics.zero_order_saturated_pixel_fraction == pytest.approx(0.2)
 
-        assert target.quality.spectroscopy.target_session_ids == [session.id]
-        breakdown = target.quality.spectroscopy.target_session_breakdown
+        assert target.quality.spectroscopy_variation.target_session_ids == [session.id]
+        breakdown = target.quality.spectroscopy_variation.target_session_breakdown
         assert len(breakdown) == 1
         assert breakdown[0].frames_contributed == 2
         assert breakdown[0].frames_clipped == 0
-        assert target.quality.spectroscopy.upstream_quality_summary_reference == "raw_frames"
+        assert target.quality.spectroscopy_variation.upstream_quality_summary_reference == "raw_frames"
 
     def test_merges_the_stage_quality_rows_of_every_frame(self) -> None:
         """Checkpoints from every frame roll up into one summary and gate."""
@@ -491,7 +491,7 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
 
-        recorded = target.quality.spectroscopy
+        recorded = target.quality.spectroscopy_variation
         rollups = recorded.spectroscopy_metrics.stage_quality_summary
         assert rollups is not None
         assert rollups[0].stage == "processing"
@@ -523,7 +523,7 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
 
-        recorded = target.quality.spectroscopy
+        recorded = target.quality.spectroscopy_variation
         assert recorded.camera_profile is not None
         assert recorded.camera_profile.profile_name == "ZWO ASI533MM Pro"
 
@@ -535,7 +535,7 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
 
-        recorded = target.quality.spectroscopy
+        recorded = target.quality.spectroscopy_variation
         assert recorded.gate("spectra_extracted").detail == "no star produced a spectrum"
 
     def test_flags_target_when_zero_order_saturation_significant(self) -> None:
@@ -560,7 +560,7 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, session_results)
 
-        gate = target.quality.spectroscopy.gate("zero_order_saturation")
+        gate = target.quality.spectroscopy_variation.gate("zero_order_saturation")
         assert gate.status.value == "failed"
         assert "zero-order saturated" in gate.detail
 
@@ -611,10 +611,10 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, session_results)
 
-        metrics = target.quality.spectroscopy.spectroscopy_metrics
+        metrics = target.quality.spectroscopy_variation.spectroscopy_metrics
         assert metrics.poor_match_classification_count == 1
         assert metrics.ambiguous_classification_count == 1
-        classification_gate = target.quality.spectroscopy.gate("spectral_classification")
+        classification_gate = target.quality.spectroscopy_variation.gate("spectral_classification")
         assert classification_gate.status.value == "failed"
         assert classification_gate.detail.startswith("spectral classification uncertain for 2 star(s)")
 
@@ -643,7 +643,7 @@ class TestAttachSpectroscopyQualitySummary:
 
         breakdown_by_session = {
             contribution.session_id: contribution
-            for contribution in target.quality.spectroscopy.target_session_breakdown
+            for contribution in target.quality.spectroscopy_variation.target_session_breakdown
         }
         assert breakdown_by_session[session_a.id].frames_contributed == 2
         assert breakdown_by_session[session_a.id].frames_clipped == 1
@@ -658,10 +658,18 @@ class TestAttachSpectroscopyQualitySummary:
 
         batch._attach_spectroscopy_quality_summary(target, summary, [])
 
-        assert target.quality.spectroscopy.gate("spectra_extracted").detail == "no star produced a spectrum"
-        assert target.quality.spectroscopy.gate("zero_order_saturation").status.value == "not_checked"
-        assert target.quality.spectroscopy.spectroscopy_metrics.zero_order_saturated_pixel_fraction is None
-        assert target.quality.spectroscopy.spectroscopy_metrics.median_trail_width_px is None
+        assert (
+            target.quality.spectroscopy_variation.gate("spectra_extracted").detail
+            == "no star produced a spectrum"
+        )
+        assert (
+            target.quality.spectroscopy_variation.gate("zero_order_saturation").status.value == "not_checked"
+        )
+        assert (
+            target.quality.spectroscopy_variation.spectroscopy_metrics.zero_order_saturated_pixel_fraction
+            is None
+        )
+        assert target.quality.spectroscopy_variation.spectroscopy_metrics.median_trail_width_px is None
 
 
 if __name__ == "__main__":
@@ -778,7 +786,7 @@ class TestFollowOnlyMode:
     def test_a_session_of_one_frame_is_skipped_with_a_reason_and_the_summary_is_kept_apart(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Verify short sessions are skipped and the stack summary stays."""
+        """Verify short sessions are skipped and the summary is kept."""
         monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
         config = AppConfiguration()
         config.update_config({"Image Library": {"path": str(tmp_path)}})
@@ -798,8 +806,6 @@ class TestFollowOnlyMode:
                 )
 
         target = Target(id="FollowOnlyBatchTarget", frames=frame_records)
-        stack_summary = SimpleNamespace(marker="from the stack")
-        target.quality.spectroscopy = stack_summary
 
         from astrometricslib.pipelines.shared import session_identification
 
@@ -837,7 +843,6 @@ class TestFollowOnlyMode:
         assert len(session_results) == 1
         assert [path for path, _reason in summary.skipped] == [str(tmp_path / "s1_f0.fits")]
         assert "fewer than 2 frames" in summary.skipped[0][1]
-        assert target.quality.spectroscopy is stack_summary
         assert target.quality.spectroscopy_variation is not None
         assert target.quality.spectroscopy_variation.upstream_quality_summary_reference == "raw_frames"
 

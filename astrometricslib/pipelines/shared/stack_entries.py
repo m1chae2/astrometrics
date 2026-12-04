@@ -133,6 +133,26 @@ def stack_entry_for_path(target: Any, path: str | None) -> Any | None:
     return None
 
 
+def stacking_summary_for_path(target: Any, path: str | None) -> Any | None:
+    """Give the stacking summary of the target's stack whose file is ``path``.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    path : `str` or `None`
+        A stacked image path.
+
+    Returns
+    -------
+    summary : `StackQualitySummary` or `None`
+        ``quality.stacking`` of the entry naming the same file, or `None` when
+        there is no such entry or it has no stacking summary.
+    """
+    entry = stack_entry_for_path(target, path)
+    return None if entry is None else entry.quality.stacking
+
+
 def stack_made_at(stack: Any) -> datetime | None:
     """Give the time a stack was made, from its stacking summary.
 
@@ -202,15 +222,11 @@ def newest_stack_path(target: Any, *, spectral: bool) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The newest entry's ``stacked_image`` (see `newest_stack_of`). A
-        target whose record has no entries yet gives its recorded
-        ``stacked_image`` of that kind. `None` when there is none.
+        The newest entry's ``stacked_image`` (see `newest_stack_of`), or
+        `None` when there is none.
     """
     entry = newest_stack_of(target, spectral=spectral)
-    if entry is not None:
-        return str(entry.stacked_image)
-    recorded = getattr(target, "spectral_stacking" if spectral else "stacking", None)
-    return getattr(recorded, "stacked_image", None) or None
+    return str(entry.stacked_image) if entry is not None else None
 
 
 def stacks_used_of(target: Any, *, spectral: bool, stack_path: str | None = None) -> list[StackUsed]:
@@ -231,7 +247,6 @@ def stacks_used_of(target: Any, *, spectral: bool, stack_path: str | None = None
     used : `list` [`StackUsed`]
         The one stack the run used. A named file that is no entry of the
         target is listed by its path alone. With no named stack and no entry,
-        the target's recorded ``stacked_image`` when it has one; otherwise
         the list is empty.
     """
     if stack_path:
@@ -242,5 +257,4 @@ def stacks_used_of(target: Any, *, spectral: bool, stack_path: str | None = None
     entry = newest_stack_of(target, spectral=spectral)
     if entry is not None:
         return [StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)]
-    recorded = target.spectral_stacking if spectral else target.stacking
-    return [StackUsed(path=recorded.stacked_image)] if recorded.stacked_image else []
+    return []

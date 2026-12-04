@@ -4,18 +4,11 @@
  * same stack path as before, so a viewer that shows that stack must be told to read it again. This
  * file sends that news once per finished job, whichever part of the screen noticed the end first.
  */
-import {
-    fetchJob,
-    fetchStackSummary,
-    STACK_PICTURE_REMADE_EVENT,
-} from '../../common/services/imaging/stackReviewService';
-import type { StackKind } from '../../common/services/imaging/stackReviewService';
+import { fetchJob, STACK_PICTURE_REMADE_EVENT } from '../../common/services/imaging/stackReviewService';
+import { fetchTargetFiles } from '../../common/services/targetService';
 import type { ProcessingJob } from '../../common/types/backendTypes';
 import { emit as emitEvent } from '../../common/utils/eventBus';
 import { isJobEnded } from '../../common/fitsViewer/utils/jobStatus';
-
-/** The stack kinds a stacking job can make. */
-const STACK_KINDS: StackKind[] = ['imaging', 'spectral'];
 
 /** The jobs already announced (or being announced), so a job is never announced twice. */
 const announcedJobIds = new Set<string>();
@@ -26,24 +19,23 @@ export function resetAnnouncedStackJobs(): void {
 }
 
 /**
- * Reads the path of one kind of stack from the saved stack summary.
+ * Reads the files of a target's stacks from the file list.
  *
  * @param targetId The target.
- * @param kind The imaging or spectral stack.
- * @return The stack's path, or `null` when the target has no such stack.
+ * @return The stacked files, or an empty list when they cannot be read.
  */
-async function readStackPath(targetId: string, kind: StackKind): Promise<string | null> {
+async function readStackPaths(targetId: string): Promise<string[]> {
     try {
-        const summary = await fetchStackSummary(targetId, kind);
-        return summary?.stack_path ?? null;
+        const files = await fetchTargetFiles(targetId);
+        return (files.stacks ?? []).map((stack) => stack.stackedImage).filter(Boolean);
     } catch {
-        return null;
+        return [];
     }
 }
 
 /**
  * Announces a finished stacking job once. A job that completed makes the library data refresh
- * (`targetsUpdated`) and tells each viewer showing one of its stacks to read it again. A job that
+ * (`targetsUpdated`) and tells each viewer showing one of the target's stacks to read it again. A job that
  * failed or was cancelled announces nothing. A job that is still running is left for a later call.
  *
  * @param targetId The target the job stacked.
@@ -70,9 +62,9 @@ export async function announceFinishedStack(
     }
     if (job.status !== 'completed') return;
 
-    const paths = await Promise.all(STACK_KINDS.map((kind) => readStackPath(targetId, kind)));
+    const paths = await readStackPaths(targetId);
     emitEvent('targetsUpdated', { id: targetId });
     for (const stackPath of paths) {
-        if (stackPath) emitEvent(STACK_PICTURE_REMADE_EVENT, { targetId, stackPath });
+        emitEvent(STACK_PICTURE_REMADE_EVENT, { targetId, stackPath });
     }
 }

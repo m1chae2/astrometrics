@@ -12,6 +12,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -147,7 +148,16 @@ def _depth_goal_container(
     targets = [
         MagicMock(
             id=name,
-            stacking=MagicMock(stacked_image="a.fits" if name in with_picture else ""),
+            stacks=[
+                SimpleNamespace(
+                    stacked_image="a.fits",
+                    filter="Luminance",
+                    configuration_id=None,
+                    quality=SimpleNamespace(stacking=None),
+                )
+            ]
+            if name in with_picture
+            else [],
         )
         for name in imaged
     ]

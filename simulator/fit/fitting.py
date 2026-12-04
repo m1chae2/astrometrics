@@ -3,19 +3,65 @@
 Description: `fit_values` takes the candidates that
 `simulator.fit.measurements` found and the facts about the simulated cameras
 (`simulator.fit.world_setup`), and produces one `FittedValue` for each
-property of the table in simulator/README.md ("Fitted settings"), plus
-the guide controller settings for PHD2.
+property of the "Fitted settings" table below, plus the guide controller
+settings for PHD2.
 
 For every row the best candidate in the fallback order wins:
 the newest real record, a fit to the recorded history, the performance
 envelope, then the simulator's own default. A row without any candidate falls
-back one step: where the README says "zero" (periodic error, polar error,
+back one step: where the table says "zero" (periodic error, polar error,
 go-to error and Dec backlash) the property is written as zero, where it
-says "simulator default" nothing is written and the INDI simulator keeps
-its own value. Each value is clamped to its property's range
-(`simulator.fit.ranges`), and the clamp is recorded. Conversions use the
-drivers' own formulas, inverted by hand (`simulator.fit.driver_model`), so
-there is no start-up loop of exposures.
+says "default" nothing is written and the INDI simulator keeps
+its own value.
+
+Fitted settings (row: INDI property; public call; conversion; without data):
+
+* ``guide_rate``: mount ``GUIDE_RATE_WE``, ``GUIDE_RATE_NS`` (0 to 1);
+  ``control.guiding.query_guider_calibrations``, else the newest run of
+  ``review.guiding.query_runs``; Dec speed in arcsec/s divided by 15, used on
+  both axes (a log's right ascension speed includes cos(dec)); default.
+* ``periodic_error``: main ``SIM_PEPERIOD``, ``SIM_PEMAX``; guide
+  ``SIM_PE_PERIOD``, ``SIM_PE_MAX``; ``review.guiding.measure_unguided_error``
+  (medians over the runs); zero-to-peak amplitude divided by cos(dec), a period
+  above the main simulator's 60 s clamped with the amplitude scaled to keep the
+  peak speed; zero.
+* ``guiding_disturbance``: guide ``SIM_RA_RAND``, ``SIM_DEC_RAND``,
+  ``SIM_RA_DRIFT``, ``SIM_DEC_DRIFT``; the same measurement; drift is the
+  median signed drift per minute divided by 60, random is the median
+  frame-to-frame change divided by sqrt(2) times sqrt(3), right ascension
+  divided by cos(dec); default.
+* ``polar_error``: both cameras ``SIM_POLAR`` (arcmin), ``SIM_POLARDRIFT``;
+  ``review.alignment.get_polar_alignment``; total error divided by 60, drift
+  element 1; zero.
+* ``mount_model``: mount ``MOUNT_MODEL`` ``MM_IH``, ``MM_ID`` in arcminutes
+  (the other terms always 0, `MOUNT_MODEL_ZERO_TERMS`); the first solve of each
+  target session from ``review.alignment.query``; median signed offset (solved
+  minus commanded), right ascension divided by cos(dec), divided by 60, times
+  `MOUNT_MODEL_SIGNS`; the scatter (`MAD_TO_SIGMA` times the median absolute
+  deviation) goes to the results file's ``go_to_scatter`` entry; zero and no
+  scatter with fewer than 5 first attempts.
+* ``dec_backlash``: mount ``DEC_BACKLASH`` (ms);
+  ``review.guiding.measure_spectrum``; as estimated; zero.
+* ``guide_controller``: the PHD2 profile; ``review.guiding.query_runs``;
+  aggressiveness, hysteresis, minimum move and exposure of the newest PHD2 run;
+  PHD2's defaults.
+* ``seeing``: main ``SIM_FOCUSING.SIM_SEEING``, guide ``SIM_SEEING``;
+  ``review.performance.get_envelope`` (median star width); main as is, guide
+  converted by `simulator.fit.driver_model` and never narrower than
+  ``GUIDE_MINIMUM_STAR_FWHM_PIXELS``; default.
+* ``sky_glow``: main ``SIM_SKYGLOW``; ``review.performance.predict_sky_rate``
+  (on the meridian when the pointing is below the horizon); solved from the
+  driver's flux formula (`simulator.fit.driver_model`); default.
+* ``noise`` (noise, bias, maximum): main ``SIM_NOISE``, ``SIM_MAXVAL``,
+  ``CCD_OFFSET``; guide ``SIM_NOISE``, ``SIM_MAXVAL``, ``SIM_BIAS``; the camera
+  profile in the settings; solved by `simulator.fit.driver_model`; default.
+* ``focus_drift`` (``review.performance.measure_focus_temperature``) and
+  ``download_time``: recorded only, not applied.
+
+Each value is clamped to its property's range (`simulator.fit.ranges`), and
+the clamp is recorded. Conversions use the drivers' own formulas, inverted
+by hand (`simulator.fit.driver_model`), so there is no start-up loop of
+exposures.
 
 Two things the INDI simulators cannot do are recorded, not applied: the
 focus drift with temperature (no property couples focus to temperature) and
@@ -125,7 +171,8 @@ class FittedValue:
     Attributes
     ----------
     row : `str`
-        The row of the table in simulator/README.md, such as ``"sky_glow"``.
+        The row of the "Fitted settings" table in this module's docstring,
+        such as ``"sky_glow"``.
     label : `str`
         A short name for people.
     device, property_name, element : `str`
@@ -620,7 +667,10 @@ def _mount_model(measurements: Measurements, result: FitResult) -> None:
                 0.0,
                 None,
                 "always zero: only the index terms are simulated",
-                note="Not simulated: the app's pointing model is not used (see simulator/README.md).",
+                note=(
+                    "Not simulated: the app's pointing model is not used "
+                    "(see MOUNT_MODEL_ZERO_TERMS in simulator/fit/fitting.py)."
+                ),
             )
         )
 

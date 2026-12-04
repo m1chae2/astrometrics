@@ -1,19 +1,21 @@
 /**
  * @file test_namingJobNotAnalysis.test.tsx
  * @description A stack's star-naming job is recorded as an `analysis` job. Image Processing must
- * not treat it as an Analyze Target run: no busy state and no "Analysis failed" when it ends.
+ * show the busy state, so the button turns into Cancel and cancels it, but must not end as an
+ * Analyze Target run: no result fetch and no "Analysis failed" when it ends.
  * A real Analyze Target run that ends without a result still shows its error.
  */
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAnalysisJob } from '../hooks/useAnalysisJob';
+import { cancelAnalysis } from '../../common/services/imaging/processingService';
 
 const fetchAnalysisResultsMock = vi.fn();
 let mockActiveJobs: unknown[] = [];
 
 vi.mock('../../common/services/imaging/processingService', () => ({
     analyzeTarget: vi.fn(),
-    cancelAnalysis: vi.fn(),
+    cancelAnalysis: vi.fn(async () => ({ cancelled: true, reason: null })),
     fetchAnalysisResults: (...args: unknown[]) => fetchAnalysisResultsMock(...args),
 }));
 vi.mock('../../common/services/imaging/stackReviewService', () => ({ fetchJob: vi.fn(async () => null) }));
@@ -39,13 +41,15 @@ describe('analysis jobs in Image Processing', () => {
         mockActiveJobs = [];
     });
 
-    /** The naming job neither makes the target busy nor ends as a failed analysis. */
-    it('ignores a star-naming job from start to end', async () => {
+    /** The naming job shows the busy state, cancels by target, and does not end as a failed analysis. */
+    it('shows a star-naming job as busy, cancels it, and ignores its end', async () => {
         const onLog = vi.fn();
         mockActiveJobs = [namingJob];
         const { result, rerender } = renderHook(() => useAnalysisJob('NGC 7331', true, onLog));
         await waitFor(() => expect(fetchAnalysisResultsMock).toHaveBeenCalledTimes(1));
-        expect(result.current.isAnalyzing).toBe(false);
+        expect(result.current.isAnalyzing).toBe(true);
+        await result.current.cancelAnalysisJob();
+        expect(cancelAnalysis).toHaveBeenCalledWith('NGC 7331');
         mockActiveJobs = [];
         rerender();
         await new Promise((resolve) => setTimeout(resolve, 20));

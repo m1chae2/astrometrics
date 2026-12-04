@@ -30,6 +30,12 @@ export function useAnalysisJob(
     onClearLogs?: () => void
 ): AnalysisJobResult {
     const { activeJobs } = useAstrometrics();
+    // A naming job and an analysis run work on the same stack, so the backend allows only one at a time.
+    // A naming job counts as busy (the button shows Cancel, which stops it) but is not an analysis run:
+    // the end-of-job handling below ignores it, so its end fetches no result and logs no failure.
+    const isNamingStars = Boolean(selectedTarget) && activeJobs.some(
+        (j) => j.targetId === selectedTarget && j.jobType === 'analysis' && isStackNamingJob(j)
+    );
     const [analyzingTargetId, setAnalyzingTargetId] = useState<string | null>(null);
     const [analysisResults, setAnalysisResults] = useState<AnalysisResult | null>(null);
     const [activeAnalysisJobId, setActiveAnalysisJobId] = useState<string | null>(null);
@@ -216,7 +222,7 @@ export function useAnalysisJob(
     };
 
     return {
-        isAnalyzing: analyzingTargetId === selectedTarget,
+        isAnalyzing: analyzingTargetId === selectedTarget || isNamingStars,
         analysisError,
         analysisResults,
         startAnalysis,

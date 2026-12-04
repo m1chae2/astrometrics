@@ -18,6 +18,7 @@ import {
     IntrospectionEndpoint,
     LiveGuidingStatus,
     RenderedImage,
+    TargetPicture,
     SequenceItem,
     SequencePlan,
     MosaicPanel,
@@ -188,7 +189,7 @@ export interface ActionRegistry {
     "target:get_frames": { payload: { target_id: string }; response: FrameRecord[] };
     "target:get_frames_grouped": { payload: { target_id: string; camera?: string }; response: GroupedFrameStat[] };
     "target:add_data": { payload: { target_id: string; image_file: string }; response: boolean };
-    "target:send_to_phone": { payload: { target_id: string; picture?: 'mono' | 'color' }; response: { path: string; method: string; device?: string } };
+    "target:send_to_phone": { payload: { target_id: string; picture_path?: string }; response: { path: string; method: string; device?: string } };
     "target:refresh": { payload: { target_id: string; prune_missing?: boolean }; response: void };
     "target:get_frame_header": { payload: { frame_path: string; target_id?: string }; response: FrameHeaderAnswer };
 
@@ -400,6 +401,7 @@ export interface ActionRegistry {
     "imaging:stop_capture": { payload: Record<string, never>; response: boolean };
 
     // Images
+    "images:list_pictures": { payload: { target_id: string }; response: TargetPicture[] };
     "images:get_target_frame": { payload: { target_id: string; gain: number | null; exposure_s: number; index?: number }; response: string };
     "images:get_light_frame_data": { payload: { target_id: string; gain: number | null; exposure_s: number; index?: number; stretch?: boolean }; response: RenderedImage };
     "images:convert_fits": { payload: { path: string; stretch?: boolean }; response: RenderedImage };

@@ -467,6 +467,17 @@ def test_target_pins_its_public_fields_and_keeps_results_out_of_them() -> None:
     assert "results" not in target.model_dump(by_alias=True)
 
 
+def test_stack_pictures_is_a_property_not_a_field() -> None:
+    """`StackConfigurationResult.pictures` is read from disk, not stored."""
+    from astrometricslib.models.target import StackConfigurationResult
+
+    assert "pictures" not in StackConfigurationResult.model_fields
+    assert isinstance(StackConfigurationResult.__dict__["pictures"], property)
+    result = StackConfigurationResult(configuration_key="Cam@300mm")
+    assert "pictures" not in result.model_dump()
+    assert "pictures" not in result.model_dump(by_alias=True)
+
+
 def test_the_root_object_only_holds_its_sub_apis() -> None:
     """`Astrometrics` has no methods: only settings, storage and sub-APIs."""
     from unittest.mock import MagicMock

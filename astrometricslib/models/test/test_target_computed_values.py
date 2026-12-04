@@ -7,11 +7,13 @@ functions. They are properties, not stored fields, so they must agree with
 the helpers they replace and must not change what a record saves.
 """
 
+from pathlib import Path
+
 import pytest
 
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target, TargetStackingResult
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target, TargetStackingResult
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.shared.stack_preview_path import preview_path_for
 from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
@@ -59,6 +61,20 @@ def test_preview_path_follows_the_stack_name() -> None:
     stacking = TargetStackingResult(stacked_image="/stacks/M13/M13_L.fits")
     assert stacking.preview_path == preview_path_for("/stacks/M13/M13_L.fits")
     assert TargetStackingResult().preview_path is None
+
+
+def test_stack_pictures_list_the_existing_fits_pictures_processed_first(tmp_path: Path) -> None:
+    """Only the files on disk are listed: processed first, then color."""
+    stack = tmp_path / "M13_L.fits"
+    result = StackConfigurationResult(configuration_key="Cam@300mm", stacked_image=str(stack))
+    assert result.pictures == []
+    color = tmp_path / "M13_L_color_preview.fits"
+    color.write_bytes(b"x")
+    assert result.pictures == [str(color)]
+    processed = tmp_path / "M13_L_processed.fits"
+    processed.write_bytes(b"x")
+    assert result.pictures == [str(processed), str(color)]
+    assert StackConfigurationResult(configuration_key="none").pictures == []
 
 
 def test_the_values_are_not_saved() -> None:

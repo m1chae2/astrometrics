@@ -1,6 +1,6 @@
 import { callBackend, fetchImageFile, loadStaticMounts, resolveImageSrc } from '../backendApi';
 import { reportError } from '../../utils/reportError';
-import { pickColorPicturePath, pickProcessedImagePath } from './measurementPath';
+import type { TargetPicture } from '../../types/backendTypes';
 
 /**
  * @fileoverview Service for managing, retrieving, and converting FITS files and target images.
@@ -55,75 +55,54 @@ async function fetchPreviewPicture(processedFitsPath: string, signal?: AbortSign
 }
 
 /**
- * Looks up a target's color picture: the FITS file made for a black-and-white stack from the colors
- * of another stack of the same target. The target record names it (as the JPEG or the FITS), so no
- * file is asked for that the record does not mention.
+ * Lists every stretched FITS picture of a target, newest first: each stack's black and white
+ * (or a color camera's own color) picture and any color picture made from another setup.
  *
- * @param objectId The target.
+ * @param targetId The target.
  * @param signal Cancels the request.
- * @returns The FITS file's path, or null when the target has no color picture.
+ * @returns The pictures that exist on disk; empty when the target has none.
  */
-export async function fetchColorPreviewPath(objectId: string, signal?: AbortSignal): Promise<string | null> {
-    const target = await callBackend('target:get', { target_id: objectId }, { silent: true, signal });
-    // A named target is one record; only a call with no target lists them.
-    return Array.isArray(target) || !target ? null : pickColorPicturePath(target);
+export async function fetchTargetPictures(targetId: string, signal?: AbortSignal): Promise<TargetPicture[]> {
+    return callBackend('images:list_pictures', { target_id: targetId }, { silent: true, signal });
 }
 
 /**
- * Reads a target's color picture (a FITS file) from the folders the backend serves.
+ * Finds the path of a target's newest picture.
  *
- * @param path Path of the color FITS file, from `fetchColorPreviewPath`.
- * @param signal Cancels the download.
- * @returns The file typed as FITS, or null when the file is missing or empty.
+ * @param targetId The target.
+ * @param signal Cancels the request.
+ * @returns The newest picture's FITS path, or null when the target has no picture.
  */
-export async function fetchColorPreviewPicture(path: string, signal?: AbortSignal): Promise<Blob | null> {
-    await loadStaticMounts();
-    const src = resolveImageSrc(path);
-    if (!src) return null;
-    const response = await fetchImageFile(src, signal, true);
-    if (response.status === 404 || response.status === 204) return null;
-    if (!response.ok) {
-        throw new Error(`Failed to read the color picture ${path}: ${response.status} ${response.statusText}`);
-    }
-    // Retyped because a static server may label FITS as an image type, which the viewer would draw as a picture.
-    const bytes = await response.arrayBuffer();
-    return bytes.byteLength > 0 ? new Blob([bytes], { type: FITS_BLOB_TYPE }) : null;
+export async function fetchNewestPicturePath(targetId: string, signal?: AbortSignal): Promise<string | null> {
+    const pictures = await fetchTargetPictures(targetId, signal);
+    return pictures[0]?.path ?? null;
 }
 
 /**
- * Fetches the stretched FITS picture (`<stack>_processed.fits`) of a target. It hands over the small
- * JPEG preview through `onPreview`, usually well before the FITS file arrives. The preview is only a
- * placeholder while the FITS loads. The viewer never shows another kind of file.
+ * Fetches one stretched FITS picture (`<stack>_processed.fits` or `<stack>_color_preview.fits`). For a
+ * processed picture it hands over the small JPEG preview through `onPreview`, usually well before the
+ * FITS file arrives. The preview is only a placeholder while the FITS loads. The viewer never shows
+ * another kind of file.
  *
- * @param objectId The target.
+ * @param picturePath Path of the FITS picture, from `fetchTargetPictures`.
  * @param signal Cancels the requests.
  * @param onPreview Called with the small preview picture when it arrives.
- * @returns The FITS file typed as FITS, or null when the target has no such file.
+ * @returns The FITS file typed as FITS, or null when the file is missing or empty.
  */
-export async function fetchProcessedImage(
-    objectId: string,
+export async function fetchPicture(
+    picturePath: string,
     signal?: AbortSignal,
     onPreview?: (preview: Blob) => void
 ): Promise<Blob | null> {
     try {
-        const target = await callBackend("target:get", { target_id: objectId });
-        if (!target || Array.isArray(target)) {
-            return null;
-        }
-
-        const imagePath = pickProcessedImagePath(target);
-        if (!imagePath) {
-            return null;
-        }
-
         await loadStaticMounts();
-        const src = resolveImageSrc(imagePath);
+        const src = resolveImageSrc(picturePath);
         if (!src) {
             return null;
         }
         // Start the small preview alongside the big file, so it can be drawn first.
         if (onPreview) {
-            void fetchPreviewPicture(imagePath, signal).then((preview) => {
+            void fetchPreviewPicture(picturePath, signal).then((preview) => {
                 if (preview && !signal?.aborted) onPreview(preview);
             });
         }
@@ -133,12 +112,13 @@ export async function fetchProcessedImage(
         }
         if (!response.ok) {
             throw new Error(
-                `Failed to fetch processed FITS from static path ${src}: ${response.status} ${response.statusText}`
+                `Failed to fetch the FITS picture from static path ${src}: ${response.status} ${response.statusText}`
             );
         }
         // Retyped because a static server may label FITS as an image type,
         // which the viewer would try to decode as a picture.
-        return new Blob([await response.arrayBuffer()], { type: FITS_BLOB_TYPE });
+        const bytes = await response.arrayBuffer();
+        return bytes.byteLength > 0 ? new Blob([bytes], { type: FITS_BLOB_TYPE }) : null;
     } catch (err: unknown) {
         if (err instanceof Error && err.name === 'AbortError') throw err;
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');

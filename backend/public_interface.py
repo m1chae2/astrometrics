@@ -285,6 +285,11 @@ RPC_METHODS: tuple[str, ...] = (
     "imaging:capture",
     "imaging:stop_capture",
     # Images and FITS files
+    # `list_pictures` (`target_id`) lists every stretched FITS picture of a
+    # target, newest first: `path`, `kind` ("black and white" or "color"),
+    # `configurationKey`, `camera`, `focalLengthMm`, `stackPath` and
+    # `modifiedTime`.
+    "images:list_pictures",
     "images:get_target_frame",
     "images:get_light_frame_data",
     "images:convert_fits",

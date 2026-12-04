@@ -1,17 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FitsViewerManager } from '../../common/fitsViewer/FitsViewerManager';
 import type { FitsRendererHandle } from '../../common/fitsViewer/FitsViewerManager';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { SwitchDisplayButton } from '../../common/components/SwitchDisplayButton';
 import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
-import { Tabs } from '../../common/components/Tabs';
+import { PopoverSelect } from '../../common/components/PopoverSelect';
 import { AstrometryToggle } from '../../common/fitsViewer/AstrometryToggle';
 import { useStackAstrometryOverlay } from '../../common/fitsViewer/hooks/useStackAstrometryOverlay';
 import { openStarInAstronomyManager } from '../../common/fitsViewer/utils/openStarInAstronomyManager';
 import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
-import { isColorPreviewFitsPath } from '../../common/services/imaging/colorPicturePath';
-import { resolveProcessedImagePath } from '../../common/services/imaging/measurementPath';
+import type { TargetPicture } from '../../common/types/backendTypes';
+import { pictureLabel } from './pictureLabel';
 
 /** Said in the star profile panel: the picture is already stretched, so its brightness is not in camera counts. */
 const STRETCHED_PICTURE_NOTE = 'This picture is already stretched, so its brightness values are not raw counts. The widths are still good.';
@@ -26,15 +26,6 @@ const NO_PIXEL_DATA_MESSAGE = 'This picture is not a FITS file, so its stars can
  * Declared once so the viewer is not redrawn on every render.
  */
 const STRETCHED_PICTURE_RANGE = [0, 1] as const;
-
-/** Which picture of a target is shown: the black-and-white stack or its color picture. */
-export type PictureChoice = 'mono' | 'color';
-
-/** The two choices of the picture switch. */
-const PICTURE_CHOICES = [
-  { id: 'mono', label: 'Black and white' },
-  { id: 'color', label: 'Color' },
-];
 
 /** Props for the TargetViewerManager component. */
 interface Props {
@@ -51,25 +42,22 @@ interface Props {
   /** The target ID currently selected. */
   selectedTarget?: string;
   /**
-   * The picture chosen with the black-and-white or color switch. Leave it out when the
-   * target has no color picture; the switch is then hidden.
+   * Every picture of the target, newest first. The picture chooser lists them. Leave it out, or give
+   * fewer than two, and the chooser is hidden: there is nothing to switch to.
    */
-  pictureChoice?: PictureChoice;
-  /** Called with the picture the user chose. */
-  onPictureChoiceChange?: (choice: PictureChoice) => void;
+  pictures?: TargetPicture[];
+  /** FITS path of the picture on screen. The star profile measures this file. */
+  picturePath?: string | null;
+  /** Called with the FITS path of the picture the user chose. */
+  onPicturePathChange?: (picturePath: string) => void;
   /**
-   * File path of the target's imaging stack (`target.stacking.stackedImage`). The Astrometry switch
-   * labels this stack's named stars. Leave it out, or pass null, for a target with no imaging stack:
-   * the switch is then disabled.
+   * File path of the stack the shown picture was made from (`stackPath` of the picture). The
+   * Astrometry switch labels this stack's named stars, and both of a stack's pictures share its pixel
+   * grid. Leave it out, or pass null, for a target with no stack: the switch is then disabled.
    */
   stackPath?: string | null;
   /** True while one opened frame is shown in place of the stack's picture; the labels are hidden then. */
   singleFrameShown?: boolean;
-  /**
-   * Path of the color picture while the Color view is shown, or null in Black and white. When it
-   * names a color FITS file, the star profile measures that file, because it is the one on screen.
-   */
-  colorPicturePath?: string | null;
 }
 
 /**
@@ -87,11 +75,11 @@ export const TargetViewerManager: React.FC<Props> = ({
   loading,
   error,
   selectedTarget,
-  pictureChoice,
-  onPictureChoiceChange,
+  pictures = [],
+  picturePath = null,
+  onPicturePathChange,
   stackPath = null,
   singleFrameShown = false,
-  colorPicturePath = null,
 }) => {
   const rendererRef = useRef<FitsRendererHandle | null>(null);
   // True while the picture is labeled with the named stars of the target's stack.
@@ -122,14 +110,20 @@ export const TargetViewerManager: React.FC<Props> = ({
   // True while the picture is at its smallest zoom (the fit), so the zoom-out button is off.
   const [viewAtMinimumZoom, setViewAtMinimumZoom] = useState(false);
 
-  /** Finds the FITS file of the target's picture, so the backend measures the file on screen. */
+  /** Gives the FITS file of the picture on screen, so the backend measures the file shown. */
   const resolveMeasurePath = useCallback(
-    async (): Promise<string | null> => {
-      // In Color view the picture on screen is the color FITS file, when there is one.
-      if (isColorPreviewFitsPath(colorPicturePath)) return colorPicturePath;
-      return selectedTarget ? resolveProcessedImagePath(selectedTarget) : null;
-    },
-    [selectedTarget, colorPicturePath]
+    async (): Promise<string | null> => picturePath,
+    [picturePath]
+  );
+
+  /** One entry per picture of the target, for the chooser. */
+  const pictureOptions = useMemo(
+    () => pictures.map((picture) => ({
+      id: picture.path,
+      label: pictureLabel(picture),
+      title: new Date(picture.modifiedTime * 1000).toLocaleString(),
+    })),
+    [pictures]
   );
 
   return (
@@ -139,14 +133,13 @@ export const TargetViewerManager: React.FC<Props> = ({
         className="flex-fill"
         headerContent={
           <div className="fits-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            {pictureChoice && onPictureChoiceChange && (
-              <Tabs
+            {pictures.length > 1 && picturePath && onPicturePathChange && (
+              <PopoverSelect
                 size="compact"
-                idPrefix="image-viewer-picture"
-                ariaLabel="Picture colors"
-                tabs={PICTURE_CHOICES}
-                selectedId={pictureChoice}
-                onChange={(choice) => onPictureChoiceChange(choice as PictureChoice)}
+                label="Picture"
+                options={pictureOptions}
+                selectedId={picturePath}
+                onSelect={(id) => { if (id) onPicturePathChange(id); }}
               />
             )}
             <AstrometryToggle

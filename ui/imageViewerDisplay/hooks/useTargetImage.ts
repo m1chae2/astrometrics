@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react';
-import { fetchProcessedImage } from '../../common/services/imaging/imageService';
-import { reportError } from '../../common/utils/reportError';
+import { fetchPicture } from '../../common/services/imaging/imageService';
 import {
     cacheTargetImage,
     cacheTargetPreview,
@@ -13,13 +12,13 @@ import {
 
 /** Result of the useTargetImage hook. */
 export interface UseTargetImageResult {
-    /** Object URL of the processed image. */
+    /** Object URL of the picture. */
     imageUrl: string | null;
-    /** Raw Blob of the processed image data. */
+    /** Raw Blob of the picture data. */
     imageBlob: Blob | null;
     /**
      * Small JPEG preview of a stretched FITS picture, available before the picture itself (at once when kept from an earlier visit or a prefetch).
-     * Null when there is none. It stays until the target changes; the viewer stops drawing it once the picture is ready.
+     * Null when there is none. It stays until the picture changes; the viewer stops drawing it once the picture is ready.
      */
     previewBlob: Blob | null;
     /** Whether the image is currently being fetched. */
@@ -29,12 +28,20 @@ export interface UseTargetImageResult {
 }
 
 /**
- * Custom hook to fetch and cache processed target images.
+ * Custom hook to fetch and cache one stretched FITS picture of a target.
+ *
+ * While another picture of the same target is being read, the picture on screen stays, so the
+ * viewer keeps its zoom and position when the new picture has the same size.
+ *
  * @param targetId The ID of the target to load an image for.
+ * @param picturePath The FITS picture to show, or null when the target has none (or its list is not read yet).
+ * @param picturesLoaded Whether the target's list of pictures was read, so a null path means "no picture".
  * @param onImageLoaded Optional callback triggered when the image is successfully loaded.
  */
 export function useTargetImage(
     targetId: string,
+    picturePath: string | null,
+    picturesLoaded: boolean,
     onImageLoaded?: (target: string) => void
 ): UseTargetImageResult {
     const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -52,6 +59,9 @@ export function useTargetImage(
     const [error, setError] = useState<string | null>(null);
 
     const fetchController = useRef<AbortController | null>(null);
+    // The target and cache version the picture on screen belongs to. A picture of the same target and
+    // version stays on screen while another one is read; anything else is cleared first.
+    const shownFor = useRef<{ targetId: string; version: number } | null>(null);
     // The pictures are kept outside this component (see targetImageCache.ts),
     // so they survive the display being paused while hidden. The version goes
     // up when the library changed and the pictures must be read again.
@@ -62,12 +72,12 @@ export function useTargetImage(
         onLoadedRef.current = onImageLoaded;
     }, [onImageLoaded]);
 
-    // Fetch the image whenever targetId changes or cache is invalidated.
+    // Fetch the image whenever the target or the chosen picture changes or the cache is invalidated.
     useEffect(() => {
         if (!targetId) return;
 
         // The picture of this target is in use: the cache must not free it.
-        setShownTargetImage(targetId);
+        setShownTargetImage(picturePath);
 
         // Abort any outstanding fetch.
         try {
@@ -78,15 +88,36 @@ export function useTargetImage(
         const controller = new AbortController();
         fetchController.current = controller;
 
-        setLoading(true);
+        const previous = shownFor.current;
+        if (!previous || previous.targetId !== targetId || previous.version !== cacheVersion) {
+            setImageUrl(null);
+            setImageBlob(null);
+        }
+        shownFor.current = { targetId, version: cacheVersion };
+
         setError(null);
-        setImageUrl(null);
-        setImageBlob(null);
+        if (!picturesLoaded) {
+            // The list of pictures is still being read.
+            setPreviewBlob(null);
+            setLoading(true);
+            return;
+        }
+        if (!picturePath) {
+            // No FITS picture for this target (a status, not an error): the viewer says so.
+            setImageUrl(null);
+            setImageBlob(null);
+            setPreviewBlob(null);
+            setLoading(false);
+            onLoadedRef.current?.(targetId);
+            return;
+        }
+
+        setLoading(true);
         // A kept preview is shown at once, whether or not the full picture is kept.
-        setPreviewBlob(getCachedTargetPreview(targetId) ?? null);
+        setPreviewBlob(getCachedTargetPreview(picturePath) ?? null);
 
         // Prefer session cache if available.
-        const cached = getCachedTargetImage(targetId);
+        const cached = getCachedTargetImage(picturePath);
         if (cached && cached.objectUrl) {
             setImageUrl(cached.objectUrl);
             setImageBlob(cached.blob);
@@ -95,14 +126,14 @@ export function useTargetImage(
             return;
         }
 
-        // The preview stays until the target changes; the viewer stops drawing it once the full picture is ready.
-        fetchProcessedImage(targetId, controller.signal, (preview) => {
-            cacheTargetPreview(targetId, preview);
+        // The preview stays until the picture changes; the viewer stops drawing it once the full picture is ready.
+        fetchPicture(picturePath, controller.signal, (preview) => {
+            cacheTargetPreview(picturePath, preview);
             if (!controller.signal.aborted) setPreviewBlob(preview);
         })
             .then((blob) => {
                 if (!blob) {
-                    // No FITS picture for this target (a status, not an error): the viewer says so.
+                    // The picture file is gone (a status, not an error): the viewer says so.
                     // The small preview goes too, because it is only a placeholder for the FITS.
                     if (!controller.signal.aborted) {
                         setImageUrl(null);
@@ -112,11 +143,8 @@ export function useTargetImage(
                     onLoadedRef.current?.(targetId);
                     return;
                 }
-                if (blob.size === 0) {
-                    throw new Error('Received empty image data');
-                }
                 if (!controller.signal.aborted) {
-                    const url = cacheTargetImage(targetId, blob).objectUrl;
+                    const url = cacheTargetImage(picturePath, blob).objectUrl;
                     setImageUrl(url);
                     setImageBlob(blob);
                     onLoadedRef.current?.(targetId);
@@ -143,7 +171,7 @@ export function useTargetImage(
                 // Ignore.
             }
         };
-    }, [targetId, cacheVersion]);
+    }, [targetId, picturePath, picturesLoaded, cacheVersion]);
 
     return { imageUrl, imageBlob, previewBlob, loading, error };
 }

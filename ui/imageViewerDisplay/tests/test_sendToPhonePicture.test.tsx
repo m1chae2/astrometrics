@@ -1,7 +1,6 @@
 /**
  * @file test_sendToPhonePicture.test.tsx
- * @description Checks that Send to Phone names the picture on screen: color in the Color view,
- * black and white otherwise.
+ * @description Checks that Send to Phone names the picture on screen, by its FITS path.
  */
 
 import React from 'react';
@@ -24,17 +23,18 @@ describe('Send to Phone picks the picture on screen', () => {
     sendTargetToPhoneMock.mockClear();
   });
 
-  /** In the Color view the color picture is named. */
-  it('sends the color picture in the Color view', async () => {
-    render(<TargetDetailsManager selectedTarget="M 57" pictureShown="color" />);
+  /** The chosen picture's FITS path is handed over, so the backend sends the JPEG beside it. */
+  it('sends the picture on screen', async () => {
+    const picture = '/stacks/M 57/M_57_L_color_preview.fits';
+    render(<TargetDetailsManager selectedTarget="M 57" picturePath={picture} />);
     fireEvent.click(screen.getByText('Send to Phone'));
-    await waitFor(() => expect(sendTargetToPhoneMock).toHaveBeenCalledWith('M 57', 'color'));
+    await waitFor(() => expect(sendTargetToPhoneMock).toHaveBeenCalledWith('M 57', picture));
   });
 
-  /** Without a choice the black-and-white picture is named. */
-  it('sends the black-and-white picture otherwise', async () => {
+  /** With no picture named, the backend sends the target's newest. */
+  it('names no picture when none is shown', async () => {
     render(<TargetDetailsManager selectedTarget="M 57" />);
     fireEvent.click(screen.getByText('Send to Phone'));
-    await waitFor(() => expect(sendTargetToPhoneMock).toHaveBeenCalledWith('M 57', 'mono'));
+    await waitFor(() => expect(sendTargetToPhoneMock).toHaveBeenCalledWith('M 57', null));
   });
 });

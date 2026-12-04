@@ -1709,6 +1709,39 @@ export interface RenderedImage {
 }
 
 /**
+ * One stretched FITS picture of a target, as the picture list gives it.
+ *
+ * ``images:list_pictures`` returns these.
+ *
+ * Attributes
+ * ----------
+ * path : `str`
+ * The stretched FITS file.
+ * kind : `str`
+ * ``"black and white"`` or ``"color"``.
+ * configuration_key : `str`
+ * The camera-and-telescope setup key of the stack, such as
+ * ``"ASI533MM@1000mm"``.
+ * camera : `str`
+ * The stack's camera.
+ * focal_length_mm : `float` or `None`
+ * The stack's focal length, or `None` when not known.
+ * stack_path : `str`
+ * The stacked FITS file the picture was made from.
+ * modified_time : `float`
+ * The picture file's modification time, in seconds since the epoch.
+ */
+export interface TargetPicture {
+  path: string;
+  kind: string;
+  configurationKey: string;
+  camera?: string;
+  focalLengthMm?: number | null;
+  stackPath: string;
+  modifiedTime: number;
+}
+
+/**
  * A single instruction block inside an imaging sequence plan.
  */
 export interface SequenceItem {
@@ -6896,6 +6929,7 @@ export const RPC_METHODS = [
   "planetarium:get_stack_pictures",
   "imaging:capture",
   "imaging:stop_capture",
+  "images:list_pictures",
   "images:get_target_frame",
   "images:get_light_frame_data",
   "images:convert_fits",

@@ -30,18 +30,12 @@ const MAX_CACHED_IMAGES = 12;
  */
 const MAX_CACHED_PREVIEWS = 50;
 
-/** Order is use order (a read moves an entry to the end), so the first key is the least recently used. */
+/** Pictures by the path of their FITS file. Order is use order (a read moves an entry to the end), so the first key is the least recently used. */
 const cache = new Map<string, CachedTargetImage>();
-/** Small JPEG previews by target id, oldest first. They need no object URL. */
+/** Small JPEG previews by the path of their FITS picture, oldest first. They need no object URL. */
 const previews = new Map<string, Blob>();
-/** Most color pictures kept at once. Older ones are freed first. */
-const MAX_CACHED_COLOR_PICTURES = 4;
-/** Color pictures (made from another stack of the target) by file path, oldest first. */
-const colorPictures = new Map<string, CachedTargetImage>();
-/** The color picture on screen. Its entry is never pushed out. */
-let shownColorPath: string | null = null;
-/** The target whose picture is on screen. Its entry is never pushed out of the cache. */
-let shownTargetId: string | null = null;
+/** The picture on screen, by path. Its entry is never pushed out of the cache. */
+let shownPicturePath: string | null = null;
 let version = 0;
 const versionListeners = new Set<() => void>();
 
@@ -59,48 +53,48 @@ function release(entry: CachedTargetImage): void {
 }
 
 /**
- * Returns the cached picture of a target, if there is one.
+ * Returns the cached picture for a FITS file, if there is one.
  *
- * @param targetId The target's id.
+ * @param picturePath Path of the picture's FITS file.
  * @return The picture, or undefined.
  */
-export function getCachedTargetImage(targetId: string): CachedTargetImage | undefined {
-  const entry = cache.get(targetId);
+export function getCachedTargetImage(picturePath: string): CachedTargetImage | undefined {
+  const entry = cache.get(picturePath);
   if (entry) {
     // A read makes the entry the newest, so the least recently used one is freed first.
-    cache.delete(targetId);
-    cache.set(targetId, entry);
+    cache.delete(picturePath);
+    cache.set(picturePath, entry);
   }
   return entry;
 }
 
 /**
- * Says which target's picture is on screen, so its object URL is never freed while it is shown.
+ * Says which picture is on screen, so its object URL is never freed while it is shown.
  *
- * @param targetId The shown target's id, or null when none is shown.
+ * @param picturePath Path of the shown picture's FITS file, or null when none is shown.
  */
-export function setShownTargetImage(targetId: string | null): void {
-  shownTargetId = targetId;
+export function setShownTargetImage(picturePath: string | null): void {
+  shownPicturePath = picturePath;
 }
 
 /**
- * Keeps a picture for a target. A picture already kept for the target is freed.
+ * Keeps a picture. A picture already kept for the same file is freed.
  *
- * @param targetId The target's id.
+ * @param picturePath Path of the picture's FITS file.
  * @param blob The picture data.
  * @return The kept picture, with its new object URL.
  */
-export function cacheTargetImage(targetId: string, blob: Blob): CachedTargetImage {
-  const previous = cache.get(targetId);
+export function cacheTargetImage(picturePath: string, blob: Blob): CachedTargetImage {
+  const previous = cache.get(picturePath);
   if (previous) {
     release(previous);
-    cache.delete(targetId);
+    cache.delete(picturePath);
   }
   const entry: CachedTargetImage = { objectUrl: URL.createObjectURL(blob), blob };
-  cache.set(targetId, entry);
+  cache.set(picturePath, entry);
   while (cache.size > MAX_CACHED_IMAGES) {
     // The oldest entry that is not the picture on screen.
-    const oldestKey = [...cache.keys()].find((key) => key !== shownTargetId);
+    const oldestKey = [...cache.keys()].find((key) => key !== shownPicturePath);
     if (oldestKey === undefined) break;
     const oldest = cache.get(oldestKey);
     if (oldest) release(oldest);
@@ -110,79 +104,33 @@ export function cacheTargetImage(targetId: string, blob: Blob): CachedTargetImag
 }
 
 /**
- * Returns the cached preview of a target, if there is one.
+ * Returns the cached preview of a picture, if there is one.
  *
- * @param targetId The target's id.
+ * @param picturePath Path of the picture's FITS file.
  * @return The small JPEG preview, or undefined.
  */
-export function getCachedTargetPreview(targetId: string): Blob | undefined {
-  return previews.get(targetId);
+export function getCachedTargetPreview(picturePath: string): Blob | undefined {
+  return previews.get(picturePath);
 }
 
 /**
- * Keeps a preview for a target. A preview already kept for the target is replaced.
+ * Keeps a preview for a picture. A preview already kept for the picture is replaced.
  *
- * @param targetId The target's id.
+ * @param picturePath Path of the picture's FITS file.
  * @param preview The small JPEG preview.
  */
-export function cacheTargetPreview(targetId: string, preview: Blob): void {
-  previews.delete(targetId);
-  previews.set(targetId, preview);
+export function cacheTargetPreview(picturePath: string, preview: Blob): void {
+  previews.delete(picturePath);
+  previews.set(picturePath, preview);
   while (previews.size > MAX_CACHED_PREVIEWS) {
     previews.delete(previews.keys().next().value as string);
   }
-}
-
-/**
- * Returns the kept color picture for a file path, if there is one.
- *
- * @param path Path of the color picture on the backend's computer.
- * @return The picture, or undefined.
- */
-export function getCachedColorPicture(path: string): CachedTargetImage | undefined {
-  return colorPictures.get(path);
-}
-
-/**
- * Says which color picture is on screen, so its object URL is never freed while it is shown.
- *
- * @param path The shown color picture's path, or null when none is shown.
- */
-export function setShownColorPicture(path: string | null): void {
-  shownColorPath = path;
-}
-
-/**
- * Keeps a color picture. A picture already kept for the same path is freed.
- *
- * @param path Path of the color picture on the backend's computer.
- * @param blob The picture data.
- * @return The kept picture, with its new object URL.
- */
-export function cacheColorPicture(path: string, blob: Blob): CachedTargetImage {
-  const previous = colorPictures.get(path);
-  if (previous) {
-    release(previous);
-    colorPictures.delete(path);
-  }
-  const entry: CachedTargetImage = { objectUrl: URL.createObjectURL(blob), blob };
-  colorPictures.set(path, entry);
-  while (colorPictures.size > MAX_CACHED_COLOR_PICTURES) {
-    const oldestKey = [...colorPictures.keys()].find((key) => key !== shownColorPath);
-    if (oldestKey === undefined) break;
-    const oldest = colorPictures.get(oldestKey);
-    if (oldest) release(oldest);
-    colorPictures.delete(oldestKey);
-  }
-  return entry;
 }
 
 /** Frees every picture and tells the viewers to read their pictures again. */
 export function clearTargetImageCache(): void {
   cache.forEach(release);
   cache.clear();
-  colorPictures.forEach(release);
-  colorPictures.clear();
   previews.clear();
   version += 1;
   versionListeners.forEach((listener) => listener());

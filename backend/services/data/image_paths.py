@@ -16,10 +16,19 @@ from typing import Any
 from astrometricslib.drivers import is_path_inside, resolve_mounted_path, scratch_directory
 from astrometricslib.exceptions import InvalidArgumentError
 
-__all__ = ["OUTSIDE_THE_LIBRARY", "PROCESSED_PICTURE_ENDING", "allowed_image_roots", "resolve_allowed_image"]
+__all__ = [
+    "COLOR_PICTURE_FILE_ENDING",
+    "OUTSIDE_THE_LIBRARY",
+    "PROCESSED_PICTURE_ENDING",
+    "allowed_image_roots",
+    "resolve_allowed_image",
+]
 
 PROCESSED_PICTURE_ENDING = "_processed"
 """The ending of the picture the app shows for a stack, saved next to it."""
+
+COLOR_PICTURE_FILE_ENDING = "_color_preview.fits"
+"""The ending of the color picture saved next to a monochrome stack."""
 
 OUTSIDE_THE_LIBRARY = "The image must be inside the library folders."
 """The message of the refusal for a path outside the allowed folders."""

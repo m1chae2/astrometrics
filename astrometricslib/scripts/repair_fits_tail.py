@@ -28,8 +28,6 @@ import os
 import shutil
 import sys
 
-from astropy.io import fits
-
 from astrometricslib._internal.drivers.fits_access import read_header, stale_tail_start
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 
@@ -62,8 +60,8 @@ def repair_file(path: str, backup_folder: str, dry_run: bool = False) -> str:
     os.makedirs(backup_folder, exist_ok=True)
     shutil.copy2(path, os.path.join(backup_folder, os.path.basename(path)))
     stale_tail_start(path, trim=True)
-    with fits.open(path, memmap=False) as hdul:
-        hdul[0].header  # ruff: ignore[useless-expression] - opening the file proves it is readable again
+    # Reading the whole file again proves astropy accepts it now.
+    read_header(path)
     return f"{path}: cut {extra} stale bytes"
 
 

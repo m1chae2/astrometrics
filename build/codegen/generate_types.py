@@ -157,7 +157,7 @@ from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
-from backend.services.data.image_service import ViewerImage
+from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
@@ -649,6 +649,7 @@ def render_types() -> str:
         generate_interface(LiveGuidingStatus, "LiveGuidingStatus"),
         generate_interface(StretchParameters, "StretchParameters"),
         generate_interface(ViewerImage, "RenderedImage"),
+        generate_interface(TargetPicture, "TargetPicture"),
         generate_interface(SequenceItem, "SequenceItem"),
         generate_interface(SequencePlan, "SequencePlan"),
         generate_interface(CalibrationEntry, "CalibrationEntry"),

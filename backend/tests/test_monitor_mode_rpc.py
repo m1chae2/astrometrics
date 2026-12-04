@@ -110,6 +110,7 @@ READ_ONLY_METHODS = frozenset({
     "images:get_light_frame_data",
     "images:get_target_frame",
     "images:last",
+    "images:list_pictures",
     "images:map_position",
     "images:measure_detections",
     "images:measure_star_profile",

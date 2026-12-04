@@ -256,6 +256,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "imaging:capture": ("imaging_service", "capture_sequence"),
     "imaging:stop_capture": ("imaging_service", "stop_capture"),
     # Images and FITS files
+    "images:list_pictures": ("image_service", "list_pictures"),
     "images:get_target_frame": ("image_service", "get_target_frame_by_id"),
     "images:get_light_frame_data": ("image_service", "get_light_frame_data_by_id"),
     "images:convert_fits": ("image_service", "convert_fits"),

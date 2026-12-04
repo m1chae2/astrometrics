@@ -14,7 +14,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const callBackendMock = vi.fn();
 vi.mock('../../common/services/backendApi', () => ({ callBackend: (...args: unknown[]) => callBackendMock(...args) }));
 vi.mock('../../common/services/imaging/stackReviewService', () => ({ fetchJob: async () => ({ id: 'j1', status: 'started' }) }));
-vi.mock('../../common/services/imaging/measurementPath', () => ({ resolveProcessedImagePath: vi.fn() }));
 vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayButton: () => null }));
 const navigateMock = vi.fn(async (..._args: unknown[]) => ({ handledRemotely: true }));
 vi.mock('../../common/utils/displayCoordinator', () => ({ navigateToElement: (...args: unknown[]) => navigateMock(...args) }));

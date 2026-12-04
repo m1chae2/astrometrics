@@ -6,6 +6,7 @@ These classes only hold data; the actual work (stacking, analysis)
 happens elsewhere to keep the code organized and avoid import errors.
 """
 
+import os
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -369,6 +370,36 @@ class StackConfigurationResult(BaseModel):
     frames_stacked: int = Field(default=0, alias="framesStacked")
     stacked_image: str = Field(default="", alias="stackedImage")
     is_preferred: bool = Field(default=False, alias="isPreferred")
+
+    @property
+    def pictures(self) -> list[str]:
+        """List the stretched FITS pictures that exist beside this stack.
+
+        A stack has up to two: its black and white (or a color camera's own
+        color) picture, ``<stack>_processed.fits``, and, for a monochrome
+        stack, the color picture made from another setup,
+        ``<stack>_color_preview.fits``. The names come from the stack's file
+        name and each file is checked on disk, so this is worked out every
+        time and is not saved (it is a plain property, not a field).
+
+        Returns
+        -------
+        pictures : `list` [`str`]
+            The paths of the pictures that exist, the processed one first,
+            then the color one. Empty when the stack is not set or has none.
+        """
+        if not self.stacked_image:
+            return []
+        from astrometricslib.utilities.stack_preview_path import (
+            color_preview_fits_path_for,
+            processed_fits_path_for,
+        )
+
+        candidates = (
+            processed_fits_path_for(self.stacked_image),
+            color_preview_fits_path_for(self.stacked_image),
+        )
+        return [path for path in candidates if os.path.isfile(path)]
 
 
 class TargetStackingResult(BaseModel):

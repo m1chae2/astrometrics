@@ -75,3 +75,22 @@ def test_a_stack_is_found_by_its_file_and_listed_by_name() -> None:
     assert find_stack(target, "/lib/b.fits") is target.stacks[1]
     assert find_stack(target, "/lib/none.fits") is None
     assert stack_listing(target) == ["/lib/a.fits Luminance: /lib/a.fits", "/lib/b.fits Red: /lib/b.fits"]
+
+
+def test_the_default_configurations_newest_stack_comes_first() -> None:
+    """Verify the default configuration's stack beats a newer other stack."""
+    target = Target(id="Default")
+    older = _stack("/lib/default_old.fits", "Luminance", _MADE)
+    older.configuration_id = "default"
+    newer_default = _stack("/lib/default_new.fits", "Red", _MADE + timedelta(hours=1))
+    newer_default.configuration_id = "default"
+    other = _stack("/lib/other.fits", "Luminance", _MADE + timedelta(hours=5))
+    other.configuration_id = "other"
+    target.stacks = [older, newer_default, other]
+
+    assert newest_stack_path(target, spectral=False) == "/lib/other.fits"
+    assert newest_stack_path(target, spectral=False, default_configuration_id="default") == (
+        "/lib/default_new.fits"
+    )
+    # A default with no stack of the kind falls back to the newest overall.
+    assert newest_stack_path(target, spectral=False, default_configuration_id="missing") == "/lib/other.fits"

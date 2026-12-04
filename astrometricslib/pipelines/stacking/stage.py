@@ -9,7 +9,6 @@ import os
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib._internal.drivers.camera_profile_store import camera_identity
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
@@ -1524,28 +1523,20 @@ def _record_configuration_stack(
     camera = (target_frames[0].camera or "") if target_frames else ""
     focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
 
-    primary_camera = None
-    primary_focal_length = None
+    configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
+    # The stack of the default observatory configuration is the preferred
+    # one. A spectral stack never is.
+    default_id = None
     try:
+        from astrometricslib._internal.drivers.default_configuration import default_configuration
         from astrometricslib.foundation.config import get_configuration
 
-        configuration = get_configuration()
-        primary_camera = configuration.get_primary_camera_name()
-        primary_focal_length = configuration.get_primary_focal_length_mm()
+        default = default_configuration(get_configuration())
+        default_id = default.id if default is not None else None
     except (AstrometricsError, OSError, ValueError) as configuration_error:
-        logger.debug("Could not read the primary camera or optic: %s", configuration_error)
+        logger.debug("Could not read the default observatory configuration: %s", configuration_error)
+    is_preferred = bool(configuration_id and configuration_id == default_id) and not spectral
 
-    # Both must match. Focal length alone would mark two cameras sharing
-    # one focal length as equally preferred, and camera alone would do
-    # the same for one camera used through two optics -- and this
-    # library has both cases.
-    optic_matches = bool(
-        focal_length and primary_focal_length and round(focal_length) == round(primary_focal_length)
-    )
-    camera_matches = bool(primary_camera and camera and _camera_names_match(camera, primary_camera))
-    is_preferred = optic_matches and camera_matches and not spectral
-
-    configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
     filter_name = _stack_filter_name(target_frames)
     _check_stack_filter(target.id, configuration_id, filter_name)
     new_stack = StackConfigurationResult(
@@ -1691,27 +1682,6 @@ def _check_stack_filter(target_id: str, configuration_id: str | None, filter_nam
             filter_name,
             configuration.name or configuration_id,
         )
-
-
-def _camera_names_match(first: str, second: str) -> bool:
-    """Check whether two camera names mean the same camera.
-
-    Camera names in settings and image files are spelled differently (like
-    "ZWO ASI533MM Pro" vs. "ZWO ASI 533MM Pro", or "Nikon D5300" vs. the
-    header's "Nikon DSLR DSC D5300"). Case, spaces and punctuation are ignored,
-    and the aliases listed in a camera's profile count as the same camera.
-
-    Parameters
-    ----------
-    first, second : `str`
-        Camera names to compare.
-
-    Returns
-    -------
-    matches : `bool`
-        True if the names mean the same camera.
-    """
-    return camera_identity(first) == camera_identity(second)
 
 
 def _frames_in_combined_groups(target_frames: list[Any], diagnostics: dict) -> list[Any]:

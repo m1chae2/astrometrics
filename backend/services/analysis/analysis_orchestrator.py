@@ -524,7 +524,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             if target is None:
                 raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
             configuration_record = stack_for_equipment(self.astrometrics, target, camera_id, focal_length_mm)
-            if not _same_file(configuration_record.stacked_image, newest_stack_path(target, spectral=False)):
+            if not _same_file(configuration_record.stacked_image, self._newest_stack(target, spectral=False)):
                 # The pipelines analyze this stack, and photometry measures
                 # the frames of its camera and optic.
                 pinned = "imaging"
@@ -1493,7 +1493,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         # the newest of its kind.
         imaging_stack = None if chosen_is_spectral else chosen_stack
         if imaging_stack is None:
-            newest_imaging = newest_stack_path(target, spectral=False)
+            newest_imaging = self._newest_stack(target, spectral=False)
             if _existing_file(newest_imaging):
                 imaging_stack = newest_imaging
             elif sent_light_paths:
@@ -1501,7 +1501,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         spectral_stack = None
         max_stars = None
-        newest_spectral = newest_stack_path(target, spectral=True)
+        newest_spectral = self._newest_stack(target, spectral=True)
         if chosen_is_spectral:
             spectral_stack, max_stars = chosen_stack, MASTER_STACK_STAR_LIMIT
         elif _existing_file(newest_spectral):
@@ -1578,6 +1578,46 @@ class AnalysisOrchestrator(BaseBackgroundService):
             },
         }
 
+    def _default_configuration_id(self) -> str | None:
+        """Give the id of the default observatory configuration.
+
+        Returns
+        -------
+        configuration_id : `str` or `None`
+            The default configuration's id, or `None` when there is none or
+            it cannot be read.
+        """
+        if self.astrometrics is None:
+            return None
+        try:
+            default = self.astrometrics.observatories.configurations.get_default()
+        except AstrometricsError, sqlite3.Error, OSError:
+            return None
+        return default.id if default is not None else None
+
+    def _newest_stack(self, target: Any, *, spectral: bool) -> str | None:
+        """Give the stack a run starts on when the person chose none.
+
+        This is the app's choice of what to open on, not the library's: the
+        newest stack of the default observatory configuration when it has
+        one, else the newest stack overall.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        spectral : `bool`
+            `True` for the spectral stacks, `False` for the image stacks.
+
+        Returns
+        -------
+        path : `str` or `None`
+            The stack's file, or `None` when the target has none.
+        """
+        return newest_stack_path(
+            target, spectral=spectral, default_configuration_id=self._default_configuration_id()
+        )
+
     def _photometry_frames(self, target: Any, filter_name: str | None, stack_path: str | None) -> Any:
         """Choose the frames photometry measures when the app names a filter.
 
@@ -1600,7 +1640,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if not filter_name:
             return None
         frames = list(self.astrometrics.targets.frames.query(target, filter_name=filter_name))
-        analyzed = stack_path or newest_stack_path(target, spectral=False)
+        analyzed = stack_path or self._newest_stack(target, spectral=False)
         record = next(
             (item for item in target.stacks if _same_file(item.stacked_image, analyzed)),
             None,
@@ -1723,7 +1763,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         # Photometry reads astrometry's solution of the stack it names (the
         # newest image stack). A target with no stack uses the first image
         # the app sent instead.
-        solve_path = newest_stack_path(target, spectral=False)
+        solve_path = self._newest_stack(target, spectral=False)
         if not _existing_file(solve_path) and paths:
             solve_path = paths[0]
 

@@ -55,6 +55,7 @@ Every pipeline run records a job, whoever starts it: a stack, a preview, an anal
 - `query(camera=, telescope=, time=, text=, limit=None, offset=0)` lists them, every match by default, as a `Page` (`items`, `total`, `next_offset`).
 - `create(configuration)` stores a new one: any change of equipment is a new configuration. `update(configuration, **changes)` changes only the name, notes and dates, refuses a copy whose revision is no longer the stored one, and returns the saved configuration.
 - `scan()` creates the configurations the settings and the frames imply and points each frame at its own. The first call of any method scans once by itself.
+- `get_default()` and `set_default(configuration)` read and save the default configuration (`default_configuration_id` in the settings): the equipment used where information is missing, and the one the screens open on. It never picks the stack of a run.
 
 ### `targets.py` and `_target_frames.py`
 

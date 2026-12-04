@@ -122,6 +122,7 @@ READ_ONLY_METHODS = frozenset({
     "observatory:get_equipment_configuration",
     "observatory:get_active_telescope",
     "observatory:list_cameras",
+    "observatory:list_configurations",
     "observatory:get_source",
     "observatory:safety_status",
     "processing:stack_summary",
@@ -213,6 +214,9 @@ LOCAL_WRITE_METHODS = frozenset({
     "observatory:record_focus_model",
     "observatory:record_guider_calibration",
     "observatory:set_active_camera",
+    # Saves which stored configuration is the default (the settings file); no
+    # device command.
+    "observatory:set_default_configuration",
     # Saves the observatory source choice and restarts the backend; no device
     # command (a simulator source starts only local stand-ins).
     "observatory:set_source",

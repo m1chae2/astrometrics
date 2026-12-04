@@ -125,7 +125,9 @@ def test_frames_are_matched_by_camera_spelling_and_focal_length(config: AppConfi
     result = seed_configurations(store, config, [target])
     mono = next(item for item in store.all() if item.name == "Mono on Refractor")
     assert target.frames[0].configuration_id == mono.id
-    assert target.frames[2].configuration_id is None
+    # A frame with no focal length is given the default configuration (the
+    # old default camera, migrated).
+    assert target.frames[2].configuration_id == mono.id
     assert result.changed_targets == [target]
     assert seed_configurations(store, config, [target]).changed_targets == []
 

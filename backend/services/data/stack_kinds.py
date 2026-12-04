@@ -63,7 +63,11 @@ def imaging_stacks(target: Any, configurations: Iterable[ObservatoryConfiguratio
 
 
 def newest_stack_path(
-    target: Any, *, spectral: bool, configurations: Iterable[ObservatoryConfiguration] = ()
+    target: Any,
+    *,
+    spectral: bool,
+    configurations: Iterable[ObservatoryConfiguration] = (),
+    default_configuration_id: str | None = None,
 ) -> str | None:
     """Give the file of the target's newest stack of one kind.
 
@@ -72,6 +76,10 @@ def newest_stack_path(
     stack of the right kind: the one whose stacking summary has the latest
     ``created_at``. A stack with no stacking summary counts as older than any
     with one, and of two equally old stacks the one recorded later wins.
+    When the default observatory configuration has a stack of the right kind,
+    the newest of those is taken instead of the newest overall. The library
+    never uses the default to choose a run's stack; this is the screens' and
+    the app's own choice of what to open on.
 
     Parameters
     ----------
@@ -81,6 +89,8 @@ def newest_stack_path(
         `True` for the spectral stacks, `False` for the image stacks.
     configurations : `iterable` [`ObservatoryConfiguration`], optional
         The configurations that mark which filters are gratings.
+    default_configuration_id : `str`, optional
+        The id of the default observatory configuration.
 
     Returns
     -------
@@ -91,11 +101,15 @@ def newest_stack_path(
     """
     known = list(configurations)
     floor = datetime.min.replace(tzinfo=UTC)
+    candidates = [
+        stack for stack in target.stacks if stack.stacked_image and is_spectrum(stack, known) == spectral
+    ]
+    of_default = [stack for stack in candidates if stack.configuration_id == default_configuration_id]
+    if default_configuration_id and of_default:
+        candidates = of_default
     newest: Any = None
     newest_time = floor
-    for stack in target.stacks:
-        if not stack.stacked_image or is_spectrum(stack, known) != spectral:
-            continue
+    for stack in candidates:
         summary = stack.quality.stacking
         made_at = floor
         if summary is not None:

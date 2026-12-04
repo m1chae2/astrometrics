@@ -205,8 +205,9 @@ def _record_camera_name(header_camera_name: str, config: Any) -> str:
     -------
     camera_name : `str`
         The camera's ``record_name`` from its profile, or the header's text
-        when it has none. When the header names no camera, the configured
-        primary camera is used, or ``"Unknown"`` if none is configured.
+        when it has none. When the header names no camera, the camera of
+        the default observatory configuration is used, or ``"Unknown"`` if
+        there is none.
     """
     if header_camera_name and header_camera_name != "Unknown":
         return record_name_for_camera(header_camera_name, config)
@@ -215,7 +216,7 @@ def _record_camera_name(header_camera_name: str, config: Any) -> str:
         return record_name_for_camera(primary_camera_name, config)
     warn_once(
         logger,
-        "An image header names no camera and no default_primary_camera is configured; "
+        "An image header names no camera and no default observatory configuration is set; "
         "the camera is recorded as 'Unknown'.",
     )
     return "Unknown"

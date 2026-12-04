@@ -104,6 +104,21 @@ export interface EquipmentConfigurationResult {
     fovHeightDeg: number;
 }
 
+/** One stored observatory configuration, as listed by observatory:list_configurations. */
+export interface ObservatoryConfigurationChoice {
+    id: string;
+    name: string;
+    camera: string;
+    telescope: string;
+    focalLengthMm: number;
+}
+
+/** The stored observatory configurations and the id of the default one (null when none is set). */
+export interface ObservatoryConfigurationChoices {
+    defaultId: string | null;
+    configurations: ObservatoryConfigurationChoice[];
+}
+
 // Result of a bulk delegation-state change (observatory:enter_monitoring_mode /
 // observatory:enter_controller_mode). Not a pydantic model, so not part of the
 // auto-generated backendTypes.ts -- kept in sync by hand with
@@ -221,6 +236,8 @@ export interface ActionRegistry {
     "observatory:list_cameras": { payload: Record<string, never>; response: EquipmentCameraProfile[] };
     "observatory:get_equipment_configuration": { payload: Record<string, never>; response: EquipmentConfigurationResult | null };
     "telescope:slew_target": { payload: { target_name: string }; response: boolean };
+    "observatory:list_configurations": { payload: Record<string, never>; response: ObservatoryConfigurationChoices };
+    "observatory:set_default_configuration": { payload: { configuration_id: string }; response: boolean };
     "observatory:set_active_camera": { payload: { camera_name: string }; response: boolean };
     "observatory:get_active_telescope": { payload: Record<string, never>; response: import('../types/backendTypes').Telescope | null };
     "observatory:set_active_telescope": { payload: { telescope_id: string; limits?: Record<string, number | boolean> }; response: boolean };

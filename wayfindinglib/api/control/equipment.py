@@ -73,10 +73,12 @@ class EquipmentControl(ControlChild):
     def get_active(self) -> ObservatoryConfiguration | None:
         """Read the observatory configuration that is active now.
 
-        One configuration is active at a time. The core library keeps every
-        past configuration (``astrometrics.observatories.configurations``);
-        when the active equipment has no stored configuration yet, one is
-        created from the settings.
+        One configuration is active at a time. It is the core library's
+        default configuration (``astrometrics.observatories.configurations``
+        ``.get_default``), so the equipment on the telescope and the default
+        for processing are one choice. When none is the default yet, the
+        stored configuration of the equipment the settings make active (or
+        one created from them) becomes it.
 
         Owner:
             wayfindinglib.tasks.control_tasks.equipment_activation.get_active_configuration
@@ -84,10 +86,10 @@ class EquipmentControl(ControlChild):
         Returns
         -------
         configuration : `ObservatoryConfiguration` or `None`
-            The active configuration, or `None` when the settings make no
-            telescope or no camera active. Its telescope's pointing limits
-            are those saved with the configuration; `get_status` gives the
-            current ones.
+            The active configuration, or `None` when none is the default and
+            the settings make no telescope or no camera active. Its
+            telescope's pointing limits are those saved with the
+            configuration; `get_status` gives the current ones.
         """
         from wayfindinglib.tasks.control_tasks.equipment_activation import get_active_configuration
 
@@ -98,7 +100,8 @@ class EquipmentControl(ControlChild):
 
         Its telescope, camera, guide scope and guide camera become the active
         ones; with setups in the settings, the setup that pairs the camera
-        with the telescope becomes active.
+        with the telescope becomes active. It also becomes the core
+        library's default configuration.
 
         Owner:
             wayfindinglib.tasks.control_tasks.equipment_activation.set_active_configuration
@@ -117,7 +120,7 @@ class EquipmentControl(ControlChild):
         """
         from wayfindinglib.tasks.control_tasks.equipment_activation import set_active_configuration
 
-        set_active_configuration(self._context.config, configuration)
+        set_active_configuration(self._context.config, configuration, self._context.astrometrics)
 
     def set_pointing_limits(
         self,

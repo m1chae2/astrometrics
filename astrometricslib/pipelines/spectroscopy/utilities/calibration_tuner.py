@@ -230,7 +230,7 @@ class SpectroscopyCalibrationTuner:
         image = AstrometricsImage(image_path)
 
         if camera_name is None:
-            camera_name = self.config.get_value("Observatory.Camera", "default_primary_camera", "Unknown")
+            camera_name = self.config.get_primary_camera_name() or "Unknown"
 
         # Load the custom spectroscopy configuration for the target camera
         from astrometricslib.utilities import ConfigLoader

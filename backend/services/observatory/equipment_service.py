@@ -9,6 +9,10 @@ the RPC calls on to those two and turns their replies into plain data. It
 also turns the fields the screens send for a guider calibration or a focus
 model into the record the library stores.
 
+The default configuration is the active one (`list_configurations`,
+`set_default_configuration`): one choice for the equipment on the telescope
+and for the processing defaults, made in Settings.
+
 The screens still choose a camera or a telescope on its own
 (``observatory:set_active_camera``, ``observatory:set_active_telescope``).
 The library chooses a whole configuration, so this service finds the stored
@@ -118,6 +122,59 @@ class EquipmentService:
         return max(
             candidates, key=lambda configuration: (configuration.valid_from or date.min, configuration.id)
         )
+
+    def list_configurations(self) -> dict[str, Any]:
+        """List the stored configurations and say which is the default.
+
+        Returns
+        -------
+        choice : `dict`
+            ``defaultId`` (the default configuration's id, or `None`) and
+            ``configurations``: one entry per stored configuration, with
+            ``id``, ``name``, ``camera``, ``telescope`` and
+            ``focalLengthMm``, oldest start date first.
+        """
+        default = self._observatory.equipment.get_active()
+        return {
+            "defaultId": default.id if default is not None else None,
+            "configurations": [
+                {
+                    "id": configuration.id,
+                    "name": configuration.name,
+                    "camera": configuration.camera.name,
+                    "telescope": configuration.telescope.name,
+                    "focalLengthMm": round(float(configuration.telescope.focal_length_mm)),
+                }
+                for configuration in self._configurations.query()
+            ],
+        }
+
+    def set_default_configuration(self, configuration_id: str) -> bool:
+        """Make a stored configuration the default one.
+
+        The configuration becomes the active one, so its equipment is the
+        telescope's too. When the settings do not list its equipment (a
+        configuration made from old frames), only the default is saved.
+
+        Parameters
+        ----------
+        configuration_id : `str`
+            The configuration's id.
+
+        Returns
+        -------
+        saved : `bool`
+            `True` when the default is saved; `False` when no stored
+            configuration has the id.
+        """
+        configuration = self._configurations.get(configuration_id)
+        if configuration is None:
+            return False
+        try:
+            self._observatory.equipment.set_active(configuration)
+        except InvalidArgumentError:
+            self._configurations.set_default(configuration)
+        return True
 
     def list_camera_profiles(self) -> Any:
         """List the camera profiles the configuration knows.

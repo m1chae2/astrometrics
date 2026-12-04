@@ -163,11 +163,9 @@ def test_an_old_record_with_made_at_still_loads() -> None:
 
 def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) -> None:
     """A recorded stack has its file and no time of its own."""
+    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: SimpleNamespace())
     monkeypatch.setattr(
-        "astrometricslib.foundation.config.get_configuration",
-        lambda: SimpleNamespace(
-            get_primary_camera_name=lambda: None, get_primary_focal_length_mm=lambda: None
-        ),
+        "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     target = Target(id="M 31")
     frames = [FrameRecord(path=f"/f{index}.fits", camera="Mono") for index in range(2)]

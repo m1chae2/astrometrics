@@ -17,6 +17,7 @@ import numpy as np
 from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
+from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import load_field_gaia_stars
 from astrometricslib.pipelines.astrometry.processing.gaia_match import GaiaMatch, measure_gaia_match
@@ -160,8 +161,41 @@ class PlateSolutionSteps(SimbadMatching):
                 logger.warning("Could not calculate pixel scale from metadata.")
                 return None, None
 
+        default_scale = self._default_configuration_scale()
+        if default_scale is not None:
+            logger.info(
+                "Equipment metadata missing; using the default configuration's pixel scale: "
+                "%.3f arcsec/pixel",
+                default_scale,
+            )
+            return default_scale * 0.95, default_scale * 1.05
+
         logger.info("Equipment metadata missing; proceeding with blind scale search.")
         return None, None
+
+    def _default_configuration_scale(self) -> float | None:
+        """Read the pixel scale of the default observatory configuration.
+
+        It is the last guess, used only when the header and the settings
+        give no pixel size or focal length: the default configuration's
+        camera pixel size (unbinned) over its telescope's focal length.
+
+        Returns
+        -------
+        scale : `float` or `None`
+            The scale in arcseconds per pixel, or `None` when there is no
+            default configuration or it has no usable size.
+        """
+        from astrometricslib._internal.drivers.default_configuration import default_configuration
+
+        try:
+            configuration = default_configuration(self.config)
+            if configuration is None:
+                return None
+            scale = float(configuration.plate_scale_arcsec_per_px)
+        except AstrometricsError, OSError, ValueError, AttributeError, TypeError, ZeroDivisionError:
+            return None
+        return scale if math.isfinite(scale) and scale > 0 else None
 
     def _measure_wcs_against_gaia(self, wcs: WCS, sources: list[dict], height: int, width: int) -> None:
         """Measure the plate solution against the field's Gaia stars.

@@ -32,7 +32,7 @@ from astrometricslib.utilities import parallel_batch
 
 
 @pytest.fixture
-def isolated_config(tmp_path: Path) -> Iterator[AppConfiguration]:
+def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[AppConfiguration]:
     """Swap the process-wide config singleton for a fresh, tmp_path-scoped one.
 
     `_process_single_spectroscopy_frame_worker_v2` constructs its own
@@ -59,7 +59,7 @@ def isolated_config(tmp_path: Path) -> Iterator[AppConfiguration]:
         # dispersion geometry, so it extracts a spectrum of zero length;
         # the pipeline now reports that as an error instead of quietly
         # saving an empty spectrum.
-        "Observatory.Camera": {"default_primary_camera": "ZWO ASI 533MM Pro"},
+        "Observatory.Camera": {"models": "ZWO ASI 533MM Pro"},
         "Observatory.Camera.ZWO ASI 533MM Pro": {
             "name": "ZWO ASI 533MM Pro",
             "pixel_size_μm": "3.76",
@@ -74,6 +74,11 @@ def isolated_config(tmp_path: Path) -> Iterator[AppConfiguration]:
             "grating_lines_per_mm": "200",
         },
     })
+    # The default observatory configuration has this camera.
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.default_configuration.default_camera_name",
+        lambda _config: "ZWO ASI 533MM Pro",
+    )
     original_instance = config_loader._instance
     config_loader._instance = config
     yield config

@@ -152,6 +152,8 @@ def test_the_active_configuration_round_trips(
     )
     control.equipment.set_active(rig_b)
     assert control.equipment.get_active() == rig_b
+    # The active configuration is the library's default configuration.
+    assert configurations.get_default() == rig_b
     assert control.equipment.get_status(include=["telescope"]).telescope.id == "Rig B"
     control.equipment.set_pointing_limits(min_altitude_deg=25.0)
     assert control.equipment.get_status(include=["telescope"]).telescope.min_altitude_deg == pytest.approx(

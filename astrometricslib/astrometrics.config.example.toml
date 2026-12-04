@@ -162,8 +162,17 @@ max_altitude = "90.0"
 
 ["Observatory.Camera"]
 models = "Nikon D5300, ZWO ASI533MM Pro, ZWO ASI120MC-S"
-default_primary_camera = "ZWO ASI533MM Pro"
 default_secondary_camera = "ZWO ASI120MC-S"
+
+# The default observatory configuration: the stored equipment set the app
+# uses where information is missing (a frame whose header names no camera, a
+# plate-solve scale) and the one its screens open on. It never picks the stack
+# of an analysis run. Choose it in Settings > Equipment, or leave it unset:
+# a file that still has the old `default_primary_camera = "<camera>"` key in
+# [Observatory.Camera] is migrated once, when exactly one stored configuration
+# has that camera.
+["Observatory.Configuration"]
+default_configuration_id = ""
 
 # --- Camera profiles -------------------------------------------------------
 #

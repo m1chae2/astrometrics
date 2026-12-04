@@ -5,27 +5,29 @@ per configuration, but `stacking.stacked_image` names exactly one so that every
 existing reader and the UI keep working. Which one it names has to be
 deterministic: assigning it on every successful stack made it whichever
 pass happened to run last, so a run over both optics left it pointing at
-the non-primary one.
+the stack of a configuration that is not the default one.
 """
 
 import pytest
 
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
-from astrometricslib.pipelines.stacking.stage import (
-    _camera_names_match,
-    _record_configuration_stack,
-)
+from astrometricslib.pipelines.stacking.stage import _record_configuration_stack
 
 PRIMARY_CAMERA = "ZWO ASI533MM Pro"
 PRIMARY_FOCAL_MM = 405.0
+DEFAULT_CONFIGURATION_ID = "default-configuration"
 
 
 class _Frame:
-    """A frame record stand-in carrying camera and optic."""
+    """A frame record stand-in carrying camera, optic and configuration."""
 
-    def __init__(self, camera=PRIMARY_CAMERA, focal_length_mm=PRIMARY_FOCAL_MM) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(
+        self, camera: str = PRIMARY_CAMERA, focal_length_mm: float | None = PRIMARY_FOCAL_MM
+    ) -> None:
         self.camera = camera
         self.focal_length_mm = focal_length_mm
+        is_default = camera == PRIMARY_CAMERA and focal_length_mm == PRIMARY_FOCAL_MM
+        self.configuration_id = DEFAULT_CONFIGURATION_ID if is_default else f"{camera}@{focal_length_mm}"
 
 
 def _stack_for(target: _Target, configuration_key: str) -> object:
@@ -55,31 +57,17 @@ class _Target:
 
 
 @pytest.fixture(autouse=True)
-def configured_primary(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin the primary camera and optic for every test here."""
+def configured_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the default observatory configuration for every test here."""
 
-    class _Configuration:
-        def get_primary_camera_name(self) -> str:
-            """Return the pinned primary camera.
+    class _Default:
+        id = DEFAULT_CONFIGURATION_ID
 
-            Returns
-            -------
-            camera_name : `str`
-                The primary camera name.
-            """
-            return PRIMARY_CAMERA
-
-        def get_primary_focal_length_mm(self) -> float:
-            """Return the pinned primary focal length.
-
-            Returns
-            -------
-            focal_length_mm : `float`
-                The primary focal length in millimetres.
-            """
-            return PRIMARY_FOCAL_MM
-
-    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: _Configuration())
+    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: object())
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.default_configuration.default_configuration",
+        lambda config: _Default(),
+    )
 
 
 def test_the_primary_configuration_becomes_the_stacked_image() -> None:
@@ -169,19 +157,6 @@ def test_frames_without_a_focal_length_still_set_the_image() -> None:
     target = _Target()
 
     assert _record_configuration_stack(target, [_Frame(focal_length_mm=None)], "/unknown.fits") is True
-
-
-def test_camera_names_match_across_spelling_differences() -> None:
-    """Configuration and FITS headers spell the same camera differently."""
-    assert _camera_names_match("ZWO ASI533MM Pro", "ZWO ASI 533MM Pro")
-    assert _camera_names_match("zwo asi533mm pro", "ZWO ASI533MM Pro")
-    assert not _camera_names_match("ZWO ASI533MM Pro", "Nikon DSLR DSC D5300")
-
-
-def test_camera_names_match_across_profile_aliases() -> None:
-    """The header's spelling and the config's are the same camera."""
-    assert _camera_names_match("Nikon DSLR DSC D5300", "Nikon D5300")
-    assert _camera_names_match("ZWO CCD ASI533MM Pro", "ZWO ASI 533MM Pro")
 
 
 def test_the_recorded_entry_carries_its_frame_count() -> None:

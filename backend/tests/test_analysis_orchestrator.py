@@ -234,7 +234,11 @@ class TestChosenStages:
                 frame for frame in subject.frames if not frame.is_spectral
             ]
         )
-        astrometrics = SimpleNamespace(processing=pipelines, targets=SimpleNamespace(frames=frames))
+        astrometrics = SimpleNamespace(
+            processing=pipelines,
+            targets=SimpleNamespace(frames=frames),
+            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+        )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = MagicMock()
         # The worker writes to the job's log file, so give it no path to write.
@@ -666,7 +670,10 @@ class TestRecordedSteps:
                 results={},
             )
 
-        astrometrics = SimpleNamespace(processing=SimpleNamespace(photometry=SimpleNamespace(run=run)))
+        astrometrics = SimpleNamespace(
+            processing=SimpleNamespace(photometry=SimpleNamespace(run=run)),
+            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+        )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service
         orchestrator._target_service.get_targets.return_value = Target(id="M 31")
@@ -692,7 +699,8 @@ class TestRecordedSteps:
             results={"photometry": {"status": "skipped", "reason": "needs astrometry: no stack"}},
         )
         astrometrics = SimpleNamespace(
-            processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome)))
+            processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome))),
+            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service

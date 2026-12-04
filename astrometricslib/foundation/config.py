@@ -679,7 +679,7 @@ class AppConfiguration:
                 "focal_ratio": "0.0",
                 "remote_pictures_path": "/home/stellarmate/Pictures",
             },
-            "Observatory.Camera": {"default_primary_camera": "Unknown", "models": "Unknown"},
+            "Observatory.Camera": {"models": "Unknown"},
             "Observatory.Constraints": {"min_altitude": "0.0", "max_altitude": "90.0"},
             "Processing.Siril": {
                 # The -cli entry point, matching the config template.
@@ -1490,8 +1490,8 @@ class AppConfiguration:
         Parameters
         ----------
         camera_name : `str`, optional
-            The camera to look up. If `None` (default), the configured
-            default primary camera is used instead.
+            The camera to look up. If `None` (default), the camera of the
+            default observatory configuration is used instead.
 
         Returns
         -------
@@ -1503,8 +1503,8 @@ class AppConfiguration:
             matches.
         """
         if not camera_name:
-            # Fallback to default primary camera
-            camera_name = self.app_config.get("Observatory.Camera", "default_primary_camera", fallback=None)
+            # Fall back to the default configuration's camera.
+            camera_name = self.get_primary_camera_name()
             if not camera_name:
                 return {}
 
@@ -1663,23 +1663,23 @@ class AppConfiguration:
         return focal_length if focal_length and focal_length > 0 else None
 
     def get_primary_camera_name(self) -> str | None:
-        """Return the observer's primary camera name, if one is configured.
+        """Return the camera of the default observatory configuration.
 
-        Used with `get_primary_focal_length_mm` to decide which of a
-        target's stacks its `stacked_image` points at. Camera alone is
-        not enough -- one camera used through two optics produces two
-        stacks that must not be conflated -- and focal length alone is
-        not either, since two cameras can share a focal length.
+        Used where a frame's header names no camera. The default
+        configuration is stored as ``[Observatory.Configuration]
+        default_configuration_id`` (see
+        `astrometricslib._internal.drivers.default_configuration`).
 
         Returns
         -------
         camera_name : `str` or `None`
-            The configured ``default_primary_camera``, or `None` when
-            unset.
+            The default configuration's camera, or `None` when there is no
+            default configuration.
         """
-        camera_name = self.app_config.get("Observatory.Camera", "default_primary_camera", fallback="")
-        camera_name = (camera_name or "").strip()
-        return camera_name or None
+        # Imported here: that module imports this one.
+        from astrometricslib._internal.drivers.default_configuration import default_camera_name
+
+        return default_camera_name(self)
 
     def get_observatory_setups(self) -> ObservatorySetups:
         """Return the optics and the camera-and-optic pairings in the config.

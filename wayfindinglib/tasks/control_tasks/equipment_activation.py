@@ -8,11 +8,14 @@ both Control and Planning need, but *changing* which entry is active is a
 Control operation, so it lives here rather than in
 `data_access/equipment_catalog_reader.py`.
 
-One configuration is active at a time. Making one active changes the
-settings so its telescope and camera are the catalog's active ones (with
-setups, the setup that pairs them becomes active). Selection checks before it
-records: equipment the settings do not list is refused instead of saved, so a
-typo cannot leave the active selection pointing at nothing.
+One configuration is active at a time. It is also the core library's default
+configuration (``astrometrics.observatories.configurations.get_default``): the
+equipment on the telescope and the default for processing are one stored
+choice. Making one active changes the settings so its telescope and camera
+are the catalog's active ones (with setups, the setup that pairs them becomes
+active). Selection checks before it records: equipment the settings do not
+list is refused instead of saved, so a typo cannot leave the active selection
+pointing at nothing.
 
 `list_camera_profiles` and `get_equipment_configuration` read the same
 equipment catalog and report it in the camelCase dictionary shapes the
@@ -53,10 +56,6 @@ logger = logging.getLogger(__name__)
 
 SETUPS_SECTION = "Observatory.Setups"
 ACTIVE_SETUP_KEY = "active"
-CONFIGURATION_SECTION = "Observatory.Configuration"
-"""The settings section that names the active observatory configuration."""
-ACTIVE_CONFIGURATION_KEY = "active"
-"""The key in `CONFIGURATION_SECTION` that holds the active one's id."""
 
 
 def live_configuration(config: AppConfiguration) -> ObservatoryConfiguration | None:
@@ -123,12 +122,11 @@ def _same_equipment(stored: ObservatoryConfiguration, live: ObservatoryConfigura
 def get_active_configuration(config: AppConfiguration, astrometrics: Any) -> ObservatoryConfiguration | None:
     """Return the stored observatory configuration that is active now.
 
-    The settings say which camera and telescope are active. The stored
-    configuration named by ``[Observatory.Configuration] active`` is returned
-    while it still has that equipment; otherwise the stored configuration
-    with that equipment that is in use today (the newest when several are).
-    When none is stored, one is created from the settings, so the equipment
-    in use always has a record.
+    This is the core library's default configuration. When none is set, the
+    stored configuration with the equipment the settings make active (the
+    newest in use today when several have it) becomes the default, or one is
+    created from the settings first, so the equipment in use always has a
+    record.
 
     Parameters
     ----------
@@ -140,33 +138,38 @@ def get_active_configuration(config: AppConfiguration, astrometrics: Any) -> Obs
     Returns
     -------
     configuration : `ObservatoryConfiguration` or `None`
-        The active configuration, or `None` when the settings make no
-        telescope or no camera active.
+        The active configuration, or `None` when none is the default and the
+        settings make no telescope or no camera active.
     """
+    configurations = astrometrics.observatories.configurations
+    default = configurations.get_default()
+    if default is not None:
+        return default
     live = live_configuration(config)
     if live is None:
         return None
-    configurations = astrometrics.observatories.configurations
-    active_id = config.get_value(CONFIGURATION_SECTION, ACTIVE_CONFIGURATION_KEY)
-    if active_id:
-        stored = configurations.get(active_id)
-        if stored is not None and _same_equipment(stored, live):
-            return stored
     candidates = [
         stored for stored in configurations.query(time=date.today()) if _same_equipment(stored, live)
     ]
-    if candidates:
-        return max(candidates, key=lambda stored: (stored.valid_from or date.min, stored.id))
-    return configurations.create(live)
+    active = (
+        max(candidates, key=lambda stored: (stored.valid_from or date.min, stored.id))
+        if candidates
+        else configurations.create(live)
+    )
+    configurations.set_default(active)
+    return active
 
 
-def set_active_configuration(config: AppConfiguration, configuration: ObservatoryConfiguration) -> None:
+def set_active_configuration(
+    config: AppConfiguration, configuration: ObservatoryConfiguration, astrometrics: Any
+) -> None:
     """Make an observatory configuration the active one, and save the choice.
 
     The settings are changed so the configuration's telescope, camera, guide
     scope and guide camera are the active ones. When the settings list
     setups, the setup that pairs the camera with the telescope becomes the
-    active setup. The configuration's id is saved too.
+    active setup. The configuration also becomes the core library's default
+    configuration, which stores its id.
 
     Parameters
     ----------
@@ -174,6 +177,8 @@ def set_active_configuration(config: AppConfiguration, configuration: Observator
         The application configuration to update.
     configuration : `ObservatoryConfiguration`
         A stored configuration.
+    astrometrics : `Astrometrics`
+        The science library, which keeps the configurations and the default.
 
     Raises
     ------
@@ -206,7 +211,6 @@ def set_active_configuration(config: AppConfiguration, configuration: Observator
         GUIDE_SCOPE_SECTION: {
             ACTIVE_GUIDE_SCOPE_KEY: configuration.guide_scope.id if configuration.guide_scope else ""
         },
-        CONFIGURATION_SECTION: {ACTIVE_CONFIGURATION_KEY: configuration.id},
     }
     setups = config.get_observatory_setups()
     if setups.setups:
@@ -219,6 +223,8 @@ def set_active_configuration(config: AppConfiguration, configuration: Observator
         update[SETUPS_SECTION] = {ACTIVE_SETUP_KEY: setup.name}
     else:
         update[TELESCOPE_SECTION] = {ACTIVE_TELESCOPE_KEY: telescope.id}
+    # Refuses a configuration that is not stored, before any setting changes.
+    astrometrics.observatories.configurations.set_default(configuration)
     config.update_config(update)
     logger.info("Active observatory configuration set to %r (%s)", configuration.name, configuration.id)
 

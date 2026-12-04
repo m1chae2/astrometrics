@@ -295,7 +295,15 @@ def test_every_public_name_actually_resolves() -> None:
 
 SUB_API_MEMBERS = {
     "observatories": {"configurations"},
-    "observatories.configurations": {"create", "get", "query", "scan", "update"},
+    "observatories.configurations": {
+        "create",
+        "get",
+        "get_default",
+        "query",
+        "scan",
+        "set_default",
+        "update",
+    },
     "targets": {
         "add",
         "count_by_camera",

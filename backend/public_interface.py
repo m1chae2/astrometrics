@@ -161,6 +161,8 @@ RPC_METHODS: tuple[str, ...] = (
     # Equipment set-up and control mode
     "observatory:list_cameras",
     "observatory:get_equipment_configuration",
+    "observatory:list_configurations",
+    "observatory:set_default_configuration",
     "observatory:set_active_camera",
     "observatory:get_active_telescope",
     "observatory:set_active_telescope",

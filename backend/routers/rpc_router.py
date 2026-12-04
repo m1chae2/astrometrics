@@ -130,6 +130,8 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Equipment set-up and control mode
     "observatory:list_cameras": ("equipment_service", "list_camera_profiles"),
     "observatory:get_equipment_configuration": ("equipment_service", "get_equipment_configuration"),
+    "observatory:list_configurations": ("equipment_service", "list_configurations"),
+    "observatory:set_default_configuration": ("equipment_service", "set_default_configuration"),
     "observatory:set_active_camera": ("equipment_service", "set_active_camera"),
     "observatory:get_active_telescope": ("equipment_service", "get_active_telescope"),
     "observatory:set_active_telescope": ("equipment_service", "set_active_telescope"),

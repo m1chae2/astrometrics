@@ -136,11 +136,9 @@ def test_a_stack_is_found_by_its_configuration_or_by_its_equipment() -> None:
 
 def test_a_new_stack_records_the_configuration_its_frames_share(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stage keeps the frames' shared configuration id on the record."""
+    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: SimpleNamespace())
     monkeypatch.setattr(
-        "astrometricslib.foundation.config.get_configuration",
-        lambda: SimpleNamespace(
-            get_primary_camera_name=lambda: None, get_primary_focal_length_mm=lambda: None
-        ),
+        "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     target = Target(id="M 31")
     frames = [FrameRecord(path=f"/f{index}.fits", camera="Mono") for index in range(2)]
@@ -158,14 +156,13 @@ def test_a_new_stack_finds_its_configuration_by_camera_and_focal_length(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Frames with no id still give the stack the configuration that fits."""
+    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: SimpleNamespace())
     monkeypatch.setattr(
-        "astrometricslib.foundation.config.get_configuration",
-        lambda: SimpleNamespace(
-            get_primary_camera_name=lambda: None, get_primary_focal_length_mm=lambda: None
-        ),
+        "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     monkeypatch.setattr(
-        "astrometricslib.pipelines.shared.equipment.camera_identity", lambda name, config: name.lower()
+        "astrometricslib._internal.drivers.default_configuration.camera_identity",
+        lambda name, config: name.lower(),
     )
     monkeypatch.setattr(
         "astrometricslib._internal.drivers.observatory_configuration_store.ObservatoryConfigurationStore",

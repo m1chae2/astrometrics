@@ -19,6 +19,7 @@ from astrometricslib.models.quality.quality_summary import SPECTROSCOPY_PIPELINE
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
+from astrometricslib.pipelines.shared.stack_entries import stacks_used_of
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
     gaia_xp_gate,
     gaia_xp_rows,
@@ -814,6 +815,7 @@ def _attach_spectroscopy_quality_summary(
             wavelength_scale_summary=wavelength_scale,
         ),
     )
+    quality_summary.stacks_used = stacks_used_of(target.spectral_stacking)
     if follow_only:
         target.quality.spectroscopy_variation = quality_summary
     else:

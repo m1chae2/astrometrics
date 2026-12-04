@@ -301,3 +301,21 @@ def test_a_run_without_notices_stores_no_notice_rows(tmp_path: Path, monkeypatch
     metrics = {row.metric for row in store.query(job_id="job-11", latest_only=False)}
     assert PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS not in metrics
     assert PHOTOMETRY_NOTICE_LOGGED_WARNINGS not in metrics
+
+
+def test_the_summary_records_the_stacks_it_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The photometry summary names the target's stacks."""
+    from astrometricslib.models.target import StackConfigurationResult
+
+    _, request = _store_and_request(tmp_path, monkeypatch)
+    request.target.stacking.stacks = [
+        StackConfigurationResult(
+            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/s.fits"
+        )
+    ]
+
+    summary = runner.PhotometryPipelineAdapter().validate_output(
+        request, runner._empty_photometry_result("no frames for the requested filter")
+    )
+
+    assert [(used.configuration_id, used.path) for used in summary.stacks_used] == [("c1", "/s.fits")]

@@ -67,6 +67,7 @@ from astrometricslib.pipelines.pipeline_base import (
 )
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.session_identification import plate_solution_problem
+from astrometricslib.pipelines.shared.stack_entries import stacks_used_of
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
     merge_photometry_stellar_object,
@@ -841,6 +842,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         star_photometry = [star.photometry for star in result.stellar_objects if star.photometry is not None]
         noise_model = fit_noise_model(*_noise_model_inputs(star_photometry))
         summary = PhotometryQualitySummary(
+            stacks_used=stacks_used_of(target.stacking),
             target_id=target.id,
             target_session_ids=[session.id for session in photometry_sessions],
             target_session_breakdown=photometry_session_breakdown,

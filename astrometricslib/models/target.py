@@ -7,6 +7,7 @@ happens elsewhere to keep the code organized and avoid import errors.
 """
 
 import os
+from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -350,6 +351,19 @@ class FrameRecord(BaseModel):
         return v
 
 
+class StackQualitySummaries(BaseModel):
+    """The quality summaries of the runs made on one stack.
+
+    Each is `None` until a run of that kind has been made on the stack.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    stacking: StackQualitySummary | None = Field(default=None, alias="stacking")
+    astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
+    spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
+
+
 class StackConfigurationResult(BaseModel):
     """The final stacked image for a specific telescope/camera setup.
 
@@ -370,6 +384,12 @@ class StackConfigurationResult(BaseModel):
     frames_stacked: int = Field(default=0, alias="framesStacked")
     stacked_image: str = Field(default="", alias="stackedImage")
     is_preferred: bool = Field(default=False, alias="isPreferred")
+    # The stacked FITS file (the same file as ``stacked_image`` for now), when
+    # the stack was made, and the summaries of the runs made on it. Empty on a
+    # record saved before they were kept.
+    path: str = Field(default="", alias="path")
+    made_at: datetime | None = Field(default=None, alias="madeAt")
+    quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
 
     @property
     def pictures(self) -> list[str]:

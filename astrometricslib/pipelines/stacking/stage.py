@@ -6,7 +6,7 @@ and checking the quality of the final stacked images.
 
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity
@@ -17,6 +17,7 @@ from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking.calibration_health import measure_calibration_health
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.fwhm_sampling import measure_fwhm_degradation, stored_frame_widths
@@ -945,6 +946,11 @@ def _point_target_at_stack(run: StackRun, stacked_path: str) -> None:
         run.target.spectral_stacking.stacked_image = stacked_path
     elif _record_configuration_stack(run.target, run.target_frames, stacked_path):
         run.target.stacking.stacked_image = stacked_path
+    if not run.has_spectral:
+        # The stack's own entry also keeps its stacking summary.
+        entry = stack_entry_for_path(run.target.stacking, stacked_path)
+        if entry is not None:
+            entry.quality.stacking = run.target.stacking.quality_summary
 
 
 def _record_provenance(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
@@ -1533,11 +1539,18 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         frames_stacked=len(target_frames),
         stacked_image=stacked_path,
         is_preferred=is_preferred,
+        path=stacked_path,
+        made_at=datetime.now(UTC),
     )
     # A new stack of a setup replaces that setup's earlier entry in place.
     stacks = target.stacking.stacks
     for index, earlier in enumerate(stacks):
         if earlier.configuration_key == configuration_key:
+            if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
+                # The same file kept as it was: keep when it was made and
+                # the summaries of the runs made on it.
+                new_stack.made_at = earlier.made_at or new_stack.made_at
+                new_stack.quality = earlier.quality
             stacks[index] = new_stack
             break
     else:

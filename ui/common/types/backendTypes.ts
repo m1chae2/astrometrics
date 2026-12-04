@@ -202,6 +202,25 @@ export interface StackChoice {
 }
 
 /**
+ * One stack a run used: its observatory configuration and its file.
+ */
+export interface StackUsed {
+  configurationId?: string | null;
+  path: string;
+}
+
+/**
+ * The quality summaries of the runs made on one stack.
+ *
+ * Each is `None` until a run of that kind has been made on the stack.
+ */
+export interface StackQualitySummaries {
+  stacking?: StackQualitySummary | null;
+  astrometry?: AstrometryQualitySummary | null;
+  spectroscopy?: SpectroscopyQualitySummary | null;
+}
+
+/**
  * The final stacked image for a specific telescope/camera setup.
  *
  * If a target was shot with two different telescopes, it will produce
@@ -215,6 +234,9 @@ export interface StackConfigurationResult {
   framesStacked?: number;
   stackedImage?: string;
   isPreferred?: boolean;
+  path?: string;
+  madeAt?: string | null;
+  quality?: StackQualitySummaries;
 }
 
 /**
@@ -2327,6 +2349,7 @@ export interface PhotometryQualitySummary {
   provenanceActivityId?: string | null;
   upstreamEntityId?: string | null;
   photometryMetrics: PhotometryPipelineQualityMetrics;
+  stacksUsed?: StackUsed[];
 }
 
 /**
@@ -2376,6 +2399,7 @@ export interface SpectroscopyQualitySummary {
   provenanceActivityId?: string | null;
   upstreamEntityId?: string | null;
   spectroscopyMetrics: SpectroscopyPipelineQualityMetrics;
+  stacksUsed?: StackUsed[];
 }
 
 /**

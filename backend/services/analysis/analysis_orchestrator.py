@@ -17,7 +17,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
 )
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment
-from backend.services.data.stack_kinds import newest_stack_path
+from backend.services.data.stack_kinds import find_stack, is_spectrum, newest_stack_path, stack_listing
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
@@ -52,8 +52,7 @@ first when its result is missing or older than the spectral stack. The
 experimental asteroid search is left out: only a script asks for it."""
 
 SPECTRAL_STAGES = ("spectroscopy", "spectral_variation")
-"""The stages that work on spectra. Their stack is kept only for a target's
-main camera and optic."""
+"""The stages that work on spectra. They need a spectral stack."""
 
 
 def _json_default(value: Any) -> Any:
@@ -447,6 +446,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         camera_id: str | None = None,
         focal_length_mm: float | None = None,
         force: bool = False,
+        stack_path: str | None = None,
     ) -> dict[str, Any]:
         """Start a background analysis job.
 
@@ -473,12 +473,17 @@ class AnalysisOrchestrator(BaseBackgroundService):
         camera_id : `str`, optional
             The camera of the stack to analyze (its full name, an alias or
             part of its name), when the target has a stack for each camera
-            and optic. Left out, the target's main stack is analyzed.
+            and optic. Left out, the target's newest image stack is
+            analyzed.
         focal_length_mm : `float`, optional
             The optic of the stack to analyze, in millimeters.
         force : `bool`, optional
             Run astrometry even when the stack's star names are current
             (``processing.astrometry.run(force=True)``). `False` by default.
+        stack_path : `str`, optional
+            The stack to analyze: the file of one of the target's stacks.
+            It takes the place of ``camera_id`` and ``focal_length_mm``.
+            Left out, each stage takes the newest stack of its kind.
 
         Returns
         -------
@@ -493,12 +498,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
         ------
         InvalidArgumentError
             Before any job starts: if the ``stages`` list is empty or names a
-            stage that cannot be chosen; if the camera and optic name no
-            stack of the target, or more than one; or if a spectral stage is
-            asked for a stack that is not the main one.
+            stage that cannot be chosen; if ``stack_path`` is not one of the
+            target's stacks (the message lists them); if the camera and optic
+            name no stack of the target, or more than one; or if a stage is
+            asked for the wrong kind of stack (spectroscopy for an image
+            stack, photometry for a spectral stack).
         NotFoundError
-            Before any job starts: if a camera or optic is given for a target
-            that is not in the library, or (from `_default_stages` or
+            Before any job starts: if a stack, camera or optic is given for a
+            target that is not in the library, or (from `_default_stages` or
             `_check_stage_sources`) no files are sent and a stage has nothing
             to work on (no stack, or no raw spectrum frames).
         """
@@ -506,29 +513,41 @@ class AnalysisOrchestrator(BaseBackgroundService):
         target = self._target_service.get_targets(target_id) if self._target_service else None
         configuration_record = None
         configuration: dict[str, Any] = {}
-        if camera_id or focal_length_mm is not None:
+        pinned: str | None = None
+        if stack_path:
+            if target is None:
+                raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
+            configuration_record, spectral = self._stack_named(target, stack_path)
+            pinned = "spectral" if spectral else "imaging"
+            configuration = {"stack_path": stack_path, **({"spectral": True} if spectral else {})}
+        elif camera_id or focal_length_mm is not None:
             if target is None:
                 raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
             configuration_record = stack_for_equipment(self.astrometrics, target, camera_id, focal_length_mm)
-        other_stack = configuration_record is not None and not _same_file(
-            configuration_record.stacked_image, target.stacking.stacked_image if target else None
-        )
-        if other_stack:
-            # The pipelines analyze this stack, and photometry measures the
-            # frames of its camera and optic.
-            configuration = {"stack_path": configuration_record.stacked_image}
-        if other_stack and chosen_stages:
-            spectral_requested = [stage for stage in chosen_stages if stage in SPECTRAL_STAGES]
-            if spectral_requested:
+            if not _same_file(configuration_record.stacked_image, newest_stack_path(target, spectral=False)):
+                # The pipelines analyze this stack, and photometry measures
+                # the frames of its camera and optic.
+                pinned = "imaging"
+                configuration = {"stack_path": configuration_record.stacked_image}
+        if pinned and chosen_stages:
+            wrong = [
+                stage
+                for stage in chosen_stages
+                if (pinned == "imaging" and stage in SPECTRAL_STAGES)
+                or (pinned == "spectral" and stage == "photometry")
+            ]
+            if wrong:
+                kind = "an image" if pinned == "imaging" else "a spectral"
+                needs = "a spectral" if pinned == "imaging" else "an image"
                 raise InvalidArgumentError(
-                    f"Spectral stacks are kept only for the main configuration of {target_id!r}, not for "
-                    f"{configuration_record.configuration_key}. Choose astrometry or photometry.",
-                    details={"target_id": target_id, "stages": spectral_requested},
+                    f"The stack chosen for {target_id!r} is {kind} stack; "
+                    f"{', '.join(wrong)} needs {needs} stack.",
+                    details={"target_id": target_id, "stages": wrong},
                 )
         if chosen_stages is None:
-            chosen_stages = self._default_stages(target, bool(image_files), other_stack)
+            chosen_stages = self._default_stages(target, bool(image_files), pinned)
         if chosen_stages is not None and not image_files:
-            self._check_stage_sources(target_id, target, chosen_stages, other_stack)
+            self._check_stage_sources(target_id, target, chosen_stages, pinned)
         # Isolated log file per job
         safe_target = target_id.replace(" ", "_").replace("/", "_")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -565,6 +584,45 @@ class AnalysisOrchestrator(BaseBackgroundService):
         return {"status": "started", "jobId": job_id, "logFile": log_file, **extra}
 
     @staticmethod
+    def _stack_named(target: Any, stack_path: str) -> tuple[Any | None, bool]:
+        """Check that a stack belongs to the target, and say what kind it is.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        stack_path : `str`
+            The stack's file.
+
+        Returns
+        -------
+        record : `StackConfigurationResult` or `None`
+            The stack's entry in ``target.stacks``. `None` for a stack only
+            an older record names (the target's recorded ``stacked_image``).
+        spectral : `bool`
+            `True` when the stack is a spectrum.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the file is no stack of the target. The message lists them.
+        """
+        record = find_stack(target, stack_path)
+        if record is not None:
+            return record, is_spectrum(record)
+        if _same_file(stack_path, target.spectral_stacking.stacked_image):
+            return None, True
+        if _same_file(stack_path, target.stacking.stacked_image):
+            return None, False
+        listing = stack_listing(target)
+        raise InvalidArgumentError(
+            f"{stack_path!r} is not a stack of {target.id!r}. Its stacks: "
+            + ("; ".join(listing) or "none")
+            + ".",
+            details={"target_id": target.id, "stacks": listing},
+        )
+
+    @staticmethod
     def _checked_stages(stages: list[str] | None) -> list[str] | None:
         """Check the stages a client asked for.
 
@@ -596,7 +654,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         return [stage for stage in selectable if stage in stages]
 
     @staticmethod
-    def _default_stages(target: Any, files_sent: bool, other_stack: bool) -> list[str] | None:
+    def _default_stages(target: Any, files_sent: bool, pinned: str | None) -> list[str] | None:
         """Choose the stages when the client names none.
 
         This is the Analyze Target button's choice, kept in one place for
@@ -612,9 +670,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The target, or `None` when it is not in the library.
         files_sent : `bool`
             Whether the client sent image files.
-        other_stack : `bool`
-            Whether the client chose the stack of another camera and optic
-            than the main stack. Only imaging stages apply to it.
+        pinned : `str` or `None`
+            The kind of stack the client chose (``"imaging"`` or
+            ``"spectral"``), or `None` when it chose none.
 
         Returns
         -------
@@ -626,10 +684,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
         NotFoundError
             When no files are sent and the target has no stack.
         """
-        if other_stack:
-            return ["photometry"]
-        imaging = _existing_file(target.stacking.stacked_image) if target else False
-        spectral = _existing_file(target.spectral_stacking.stacked_image) if target else False
+        if pinned:
+            return ["spectroscopy"] if pinned == "spectral" else ["photometry"]
+        imaging = _existing_file(newest_stack_path(target, spectral=False)) if target else False
+        spectral = _existing_file(newest_stack_path(target, spectral=True)) if target else False
         if imaging and spectral:
             return ["photometry", "spectroscopy"]
         if files_sent:
@@ -645,7 +703,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         )
 
     @staticmethod
-    def _check_stage_sources(target_id: str, target: Any, stages: list[str], other_stack: bool) -> None:
+    def _check_stage_sources(target_id: str, target: Any, stages: list[str], pinned: str | None) -> None:
         """Refuse a stage that has nothing to work on, before a job starts.
 
         Only used when the client sent no files, so each stage must use the
@@ -661,8 +719,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The target, or `None` when it is not in the library.
         stages : `list` [`str`]
             The checked stages.
-        other_stack : `bool`
-            Whether another camera and optic's stack was chosen (it exists).
+        pinned : `str` or `None`
+            The kind of stack the client chose (``"imaging"`` or
+            ``"spectral"``; the stack exists), or `None`.
 
         Raises
         ------
@@ -671,10 +730,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         for stage in stages:
             if stage in ("astrometry", "photometry"):
-                ready = other_stack or bool(target and _existing_file(target.stacking.stacked_image))
+                ready = bool(pinned) or bool(
+                    target and _existing_file(newest_stack_path(target, spectral=False))
+                )
                 kind = "imaging"
             elif stage == "spectroscopy":
-                ready = bool(target and _existing_file(target.spectral_stacking.stacked_image))
+                ready = pinned == "spectral" or bool(
+                    target and _existing_file(newest_stack_path(target, spectral=True))
+                )
                 kind = "spectral"
             else:
                 ready = bool(target and any(frame.filter == FilterType.SPEC for frame in target.frames))
@@ -1383,8 +1446,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         without a current plate solution, the library skips them with the
         reason ``needs astrometry: ...``, which lands in ``stagesSkipped``,
         the job's recorded steps (the Recent Jobs subtitle) and the job's
-        warnings. Astrometry and spectroscopy use the
-        target's stack. A sent file takes the stack's place only for a stage
+        warnings. Each stage uses the stack the client chose, else the newest
+        stack of its kind. A sent file takes the stack's place only for a stage
         whose stack the target lacks.
 
         Parameters
@@ -1400,8 +1463,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         stages : `list` [`str`]
             The checked stages.
         configuration : `dict`, optional
-            ``stack_path``: another camera and optic's stack to analyze
-            instead of the main stack. Empty or left out: the main stack.
+            ``stack_path``: the stack to analyze, and ``spectral`` (`True`
+            for a spectral stack). Empty or left out: the newest stack of
+            each stage's kind.
         force : `bool`, optional
             Run astrometry even when the stack's names are current.
 
@@ -1423,10 +1487,11 @@ class AnalysisOrchestrator(BaseBackgroundService):
         sent_light_paths = [path for path in paths if path not in spectral_paths]
         sent_spectral_paths = [path for path in paths if path in spectral_paths]
 
-        other_stack = (configuration or {}).get("stack_path")
-        # Every library run names its stack. Until the screens pass the stack
-        # on screen, a run with no chosen stack takes the newest of its kind.
-        imaging_stack = other_stack
+        chosen_stack = (configuration or {}).get("stack_path")
+        chosen_is_spectral = bool((configuration or {}).get("spectral"))
+        # Every library run names its stack. A run with no chosen stack takes
+        # the newest of its kind.
+        imaging_stack = None if chosen_is_spectral else chosen_stack
         if imaging_stack is None:
             newest_imaging = newest_stack_path(target, spectral=False)
             if _existing_file(newest_imaging):
@@ -1437,7 +1502,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         spectral_stack = None
         max_stars = None
         newest_spectral = newest_stack_path(target, spectral=True)
-        if _existing_file(newest_spectral):
+        if chosen_is_spectral:
+            spectral_stack, max_stars = chosen_stack, MASTER_STACK_STAR_LIMIT
+        elif _existing_file(newest_spectral):
             spectral_stack, max_stars = newest_spectral, MASTER_STACK_STAR_LIMIT
         elif sent_spectral_paths:
             spectral_stack = sent_spectral_paths[0]
@@ -1450,7 +1517,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         processing = self.astrometrics.processing
         calls = {
-            "astrometry": lambda: processing.astrometry.run(target, imaging_stack, force=force),
+            "astrometry": lambda: processing.astrometry.run(
+                target, chosen_stack or imaging_stack, force=force
+            ),
             "photometry": lambda: processing.photometry.run(
                 target, imaging_stack, self._photometry_frames(target, filter_name, imaging_stack)
             ),

@@ -48,6 +48,7 @@ def _check_belongs(path: str, target: Target) -> None:
     belongs = any(frame.path == path for frame in target.frames) or path in (
         target.stacking.stacked_image,
         target.spectral_stacking.stacked_image,
+        *(stack.stacked_image for stack in target.stacks),
     )
     if not belongs:
         raise InvalidArgumentError(

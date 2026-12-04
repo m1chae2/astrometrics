@@ -40,6 +40,7 @@ from astrometricslib.jobs import (
     report_started_jobs,
     run_as_background_job,
 )
+from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
 from backend.services.subject_resolver import SubjectResolver
 
@@ -410,7 +411,7 @@ class StackReviewService(_QuickReads):
             stack = stack_for_equipment(self._astrometrics, target, camera_id, focal_length_mm)
             configuration_key = stack.configuration_key
         elif kind == "spectral" and not stack_path:
-            stack = target.spectral_stacking.stacked_image
+            stack = newest_stack_path(target, spectral=True)
             if not stack:
                 raise NotFoundError(
                     f"Target '{target_id}' has no spectral stack.", details={"target": target_id}
@@ -496,7 +497,7 @@ class StackReviewService(_QuickReads):
             target = self._subjects.target(target_id)
             stack = None
             if kind == "spectral":
-                stack = target.spectral_stacking.stacked_image
+                stack = newest_stack_path(target, spectral=True)
                 if not stack:
                     raise NotFoundError(
                         f"Target '{target.id}' has no spectral stack.",

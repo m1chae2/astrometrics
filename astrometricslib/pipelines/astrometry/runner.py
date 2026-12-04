@@ -42,7 +42,7 @@ from astrometricslib.pipelines.pipeline_base import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.session_identification import write_wcs_to_fits_header
 from astrometricslib.pipelines.shared.solved_star_list import save_solved_stars
-from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
     merge_astrometry_stellar_object,
@@ -708,7 +708,7 @@ def run_astrometry_analysis(
     note_stacked_image_upstream(
         kwargs,
         target.id,
-        solved_stack.stacked_image if solved_stack is not None else target.stacking.stacked_image,
+        solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=False),
         "input_image",
     )
 

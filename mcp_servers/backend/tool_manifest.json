@@ -63,7 +63,7 @@
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": ""
+      "note": "Needs a stack_path, and a missing one is refused with the target's stacks."
     },
     "processing_cancel": {
       "tool_class": "process",
@@ -91,7 +91,7 @@
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": ""
+      "note": "Needs a stack_path, and a missing one is refused with the target's stacks."
     },
     "processing_spectroscopy_record_variation": {
       "tool_class": "process",
@@ -105,7 +105,7 @@
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": ""
+      "note": "Needs a stack_path, and a missing one is refused with the target's stacks."
     },
     "processing_stacking_run": {
       "tool_class": "process",

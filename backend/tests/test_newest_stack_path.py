@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from astrometricslib import Target
 from astrometricslib.models.quality.quality_summary import StackQualitySummary
 from astrometricslib.models.target import StackConfigurationResult
-from backend.services.data.stack_kinds import newest_stack_path
+from backend.services.data.stack_kinds import find_stack, newest_stack_path, stack_listing
 
 _MADE = datetime(2026, 12, 1, 22, 0, tzinfo=UTC)
 
@@ -65,3 +65,13 @@ def test_a_target_with_no_entry_gives_its_old_recorded_stack() -> None:
 
     assert newest_stack_path(target, spectral=False) == "/lib/old_main.fits"
     assert newest_stack_path(target, spectral=True) == "/lib/old_spec.fits"
+
+
+def test_a_stack_is_found_by_its_file_and_listed_by_name() -> None:
+    """Verify a stack is found by its file and listed by name."""
+    target = Target(id="Choice")
+    target.stacks = [_stack("/lib/a.fits", "Luminance", _MADE), _stack("/lib/b.fits", "Red", _MADE)]
+
+    assert find_stack(target, "/lib/b.fits") is target.stacks[1]
+    assert find_stack(target, "/lib/none.fits") is None
+    assert stack_listing(target) == ["/lib/a.fits Luminance: /lib/a.fits", "/lib/b.fits Red: /lib/b.fits"]

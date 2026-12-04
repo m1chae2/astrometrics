@@ -29,6 +29,7 @@ import tempfile
 from typing import Any
 
 from astrometricslib import Astrometrics, configure_logging
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.shared.stack_preview_path import (
     color_preview_fits_path_for,
     color_preview_path_for,
@@ -109,7 +110,7 @@ def select_stacks(
     for target in targets:
         if names is not None and target.id not in names:
             continue
-        stacked_path = target.stacking.stacked_image
+        stacked_path = newest_stack_path(target, spectral=False)
         if not stacked_path or not os.path.isfile(color_preview_path_for(stacked_path)):
             continue
         if missing_fits_only and os.path.isfile(color_preview_fits_path_for(stacked_path)):

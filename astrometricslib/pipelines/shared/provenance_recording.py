@@ -179,8 +179,8 @@ def stacked_image_entity_id(target_id: str, stacked_image_path: str) -> str:
 
     Keyed by the target and the stacked image's own path, not by the
     stacking run's job id, so any later pipeline (astrometry,
-    spectroscopy, asteroid detection) can recompute the same id from
-    `target.stacking.stacked_image` alone, without needing to have remembered
+    spectroscopy, asteroid detection) can recompute the same id from the
+    stack's ``stacked_image`` alone, without needing to have remembered
     which job produced it.
 
     Parameters

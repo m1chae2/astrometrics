@@ -17,7 +17,7 @@ from astrometricslib._internal.processing_scripts import tune_spectroscopy_calib
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.quality_summary import PipelineQualitySummaryBase
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_of
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_of, newest_stack_path
 
 
 def failed_gate_names(summary: PipelineQualitySummaryBase | None) -> list[str]:
@@ -61,11 +61,12 @@ def run_spectroscopy_validation(astrometrics: Astrometrics, camera_name: str) ->
 
     # Target 1: Vega calibration tuning
     vega_target = astrometrics.targets.get("Vega")
-    if vega_target and vega_target.spectral_stacking.stacked_image:
-        print(f"Executing Vega calibration tuning on: {vega_target.spectral_stacking.stacked_image}")
+    vega_stack = newest_stack_path(vega_target, spectral=True) if vega_target else None
+    if vega_stack:
+        print(f"Executing Vega calibration tuning on: {vega_stack}")
         try:
             tune_res = tune_spectroscopy_calibration(
-                astrometrics.processing, vega_target.spectral_stacking.stacked_image, camera_id=camera_name
+                astrometrics.processing, vega_stack, camera_id=camera_name
             )
             rms_err = tune_res.rms_error_nm
             print(f"  Vega Calibration RMS Error: {rms_err:.3f} nm")
@@ -79,11 +80,12 @@ def run_spectroscopy_validation(astrometrics: Astrometrics, camera_name: str) ->
         if t:
             print(f"Running spectroscopy analysis on target: {t.id}")
             try:
-                res = astrometrics.processing.spectroscopy.run(
-                    t, newest_stack_of(t, spectral=True), max_stars=10
-                ).results["spectroscopy"]
+                spectral_stack = newest_stack_of(t, spectral=True)
+                res = astrometrics.processing.spectroscopy.run(t, spectral_stack, max_stars=10).results[
+                    "spectroscopy"
+                ]
                 if res and "context" in res:
-                    summary = t.quality.spectroscopy
+                    summary = spectral_stack.quality.spectroscopy
                     failed_gates = failed_gate_names(summary)
                     print(f"  Target {t.id} Spectroscopy Completed. Failed gates: {failed_gates or 'none'}")
                     results[t.id] = {"status": "success", "failed_gates": failed_gates}
@@ -179,7 +181,7 @@ def run_asteroid_detection_validation(astrometrics: Astrometrics, camera_name: s
 
     for tid in ["NGC 2403", "M 81", "M 1", "M 45", "M 67", "NGC 2903", "M 16", "NGC 1893"]:
         target = astrometrics.targets.get(tid)
-        if target and target.stacking.stacked_image:
+        if target and newest_stack_path(target, spectral=False):
             print(f"Running Asteroid Detection Analysis on target: {target.id}")
             try:
                 astrometrics.processing.asteroids.run(target, newest_stack_of(target, spectral=False))
@@ -226,7 +228,7 @@ def run_astrometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
 
     for tid in ["NGC 1893", "M 45", "NGC 2403", "M 81"]:
         target = astrometrics.targets.get(tid)
-        if target and target.stacking.stacked_image:
+        if target and newest_stack_path(target, spectral=False):
             print(f"Running Astrometry WCS Plate-Solve on target: {target.id}")
             try:
                 answer = astrometrics.processing.astrometry.run(
@@ -274,7 +276,8 @@ def run_stacking_validation(astrometrics: Astrometrics, camera_name: str) -> dic
     for tid in ["NGC 2403", "M 81", "M 13"]:
         target = astrometrics.targets.get(tid)
         if target:
-            summary = target.stacking.quality_summary
+            newest = newest_stack_of(target, spectral=False)
+            summary = newest.quality.stacking if newest is not None else None
             if summary:
                 print(f"  Target {target.id} Stack Quality Summary Found:")
                 print(f"    Failed gates: {failed_gate_names(summary) or 'none'}")

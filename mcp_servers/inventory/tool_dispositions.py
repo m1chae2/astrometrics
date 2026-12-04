@@ -180,10 +180,12 @@ DECISIONS = {
             "processing_astrometry_run",
             "processing_photometry_run",
             "processing_spectroscopy_run",
-            "processing_spectroscopy_record_variation",
         ),
-        ToolDecision("keep", "", "process"),
+        ToolDecision(
+            "keep", "Needs a stack_path, and a missing one is refused with the target's stacks.", "process"
+        ),
     ),
+    "processing_spectroscopy_record_variation": ToolDecision("keep", "", "process"),
     "processing_cancel": ToolDecision("keep", "", "process"),
     "processing_enhance": ToolDecision("keep", "", "process"),
     "processing_remake_preview": ToolDecision("keep", "", "process"),

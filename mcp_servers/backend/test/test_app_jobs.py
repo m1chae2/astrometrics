@@ -123,11 +123,20 @@ async def test_astrometry_run_passes_force_to_the_analysis_job(monkeypatch: pyte
         {"analysis:analyze_image": {"status": "started", "jobId": "job-9", "stages": ["astrometry"]}},
     )
 
-    await app_jobs.tool_processing_astrometry_run("M 13", force=True)
-    await app_jobs.tool_processing_astrometry_run("M 13")
+    await app_jobs.tool_processing_astrometry_run("M 13", "/lib/M_13_L.fits", force=True)
+    await app_jobs.tool_processing_astrometry_run("M 13", "/lib/M_13_L.fits")
 
-    assert requests[0]["params"] == {"target_id": "M 13", "stages": ["astrometry"], "force": True}
-    assert requests[1]["params"] == {"target_id": "M 13", "stages": ["astrometry"]}
+    assert requests[0]["params"] == {
+        "target_id": "M 13",
+        "stages": ["astrometry"],
+        "stack_path": "/lib/M_13_L.fits",
+        "force": True,
+    }
+    assert requests[1]["params"] == {
+        "target_id": "M 13",
+        "stages": ["astrometry"],
+        "stack_path": "/lib/M_13_L.fits",
+    }
 
 
 STARTED = {"status": "started", "jobId": "job-12", "logFile": "/logs/analysis.log"}
@@ -140,7 +149,6 @@ STARTED = {"status": "started", "jobId": "job-12", "logFile": "/logs/analysis.lo
         (app_jobs.tool_processing_astrometry_run, "astrometry"),
         (app_jobs.tool_processing_photometry_run, "photometry"),
         (app_jobs.tool_processing_spectroscopy_run, "spectroscopy"),
-        (app_jobs.tool_processing_spectroscopy_record_variation, "spectral_variation"),
     ],
 )
 @pytest.mark.anyio
@@ -150,29 +158,59 @@ async def test_each_pipeline_tool_starts_the_analysis_job_with_its_one_stage(
     """One tool per pipeline: each sends its own stage and nothing else."""
     requests = fake_backend(monkeypatch, {"analysis:analyze_image": {**STARTED, "stages": [stage]}})
 
-    reply = await tool("M 13")
+    reply = await tool("M 13", "/lib/M_13_stack.fits")
 
     assert [request["method"] for request in requests] == ["analysis:analyze_image"]
-    assert requests[0]["params"] == {"target_id": "M 13", "stages": [stage]}
+    assert requests[0]["params"] == {
+        "target_id": "M 13",
+        "stages": [stage],
+        "stack_path": "/lib/M_13_stack.fits",
+    }
     assert reply["jobId"] == "job-12"
     assert "jobs_get" in reply["follow"]
 
 
 @pytest.mark.anyio
-async def test_a_pipeline_tool_forwards_the_camera_and_optic(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Camera and focal length go to the backend unchanged."""
-    answer = {**STARTED, "stages": ["photometry"], "configuration": "Nikon DSLR DSC D5300@300mm"}
-    requests = fake_backend(monkeypatch, {"analysis:analyze_image": answer})
+async def test_the_variation_tool_takes_no_stack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spectral variation follows raw frames and sends no stack."""
+    requests = fake_backend(
+        monkeypatch, {"analysis:analyze_image": {**STARTED, "stages": ["spectral_variation"]}}
+    )
 
-    reply = await app_jobs.tool_processing_photometry_run("M 27", camera_id="D5300", focal_length_mm=300)
+    await app_jobs.tool_processing_spectroscopy_record_variation("M 13")
 
-    assert requests[0]["params"] == {
-        "target_id": "M 27",
-        "stages": ["photometry"],
-        "camera_id": "D5300",
-        "focal_length_mm": 300,
-    }
-    assert reply["configuration"] == "Nikon DSLR DSC D5300@300mm"
+    assert requests[0]["params"] == {"target_id": "M 13", "stages": ["spectral_variation"]}
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        app_jobs.tool_processing_astrometry_run,
+        app_jobs.tool_processing_photometry_run,
+        app_jobs.tool_processing_spectroscopy_run,
+    ],
+)
+@pytest.mark.anyio
+async def test_a_pipeline_tool_without_a_stack_is_refused_with_the_targets_stacks(
+    monkeypatch: pytest.MonkeyPatch, tool: Any
+) -> None:
+    """A tool without ``stack_path`` starts no job and lists the stacks."""
+    requests = fake_backend(
+        monkeypatch,
+        {
+            "target:get": {
+                "id": "M 27",
+                "stacks": [
+                    {"configurationKey": "ZWO@405mm", "filter": "Luminance", "stackedImage": "/lib/L.fits"}
+                ],
+            }
+        },
+    )
+
+    with pytest.raises(InvalidArgumentError, match=r"stack_path.*ZWO@405mm, filter Luminance: /lib/L.fits"):
+        await tool("M 27")
+
+    assert [request["method"] for request in requests] == ["target:get"]
 
 
 @pytest.mark.anyio
@@ -183,7 +221,7 @@ async def test_a_pipeline_tool_passes_an_already_running_answer_through(
     running = {"status": "already_running", "jobId": "job-3", "logFile": "/logs/analysis.log"}
     fake_backend(monkeypatch, {"analysis:analyze_image": running})
 
-    reply = await app_jobs.tool_processing_astrometry_run("M 13")
+    reply = await app_jobs.tool_processing_astrometry_run("M 13", "/lib/M_13_L.fits")
 
     assert reply["status"] == "already_running"
     assert reply["jobId"] == "job-3"

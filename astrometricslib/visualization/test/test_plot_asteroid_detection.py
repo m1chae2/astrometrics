@@ -104,3 +104,27 @@ def test_plot_asteroid_detection_with_no_candidates_still_renders_the_image(tmp_
     (ax,) = fig.axes
     assert len(ax.lines) == 0
     plt.close(fig)
+
+
+def test_plot_asteroid_detection_draws_the_newest_image_stack(tmp_path: Path) -> None:
+    """Verify the picture is the newest image stack, not the old main field."""
+    stack_path = tmp_path / "stack.fits"
+    _write_stack_fits(stack_path)
+    target = SimpleNamespace(
+        id="M 13",
+        stacks=[
+            SimpleNamespace(
+                filter="Luminance",
+                configuration_id=None,
+                stacked_image=str(stack_path),
+                quality=SimpleNamespace(stacking=None),
+            )
+        ],
+        stacking=SimpleNamespace(stacked_image=""),
+        asteroid_detection=SimpleNamespace(candidates=[]),
+    )
+
+    fig = plot_asteroid_detection(target)
+
+    assert len(fig.axes) == 1
+    plt.close(fig)

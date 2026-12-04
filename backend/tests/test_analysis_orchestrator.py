@@ -319,6 +319,37 @@ class TestChosenStages:
             target.spectral_stacking.stacked_image = str(tmp_path / "M_57_SPEC.fits")
         return target
 
+    @staticmethod
+    def _stand_in_with_stacks(tmp_path: Path, spectral_too: bool = True) -> SimpleNamespace:
+        """Build a target stand-in with an image stack and a spectral stack.
+
+        Returns
+        -------
+        target : `SimpleNamespace`
+            The stand-in, with ``stacks`` in the order image, spectrum. The
+            files exist in ``tmp_path``.
+        """
+        stacks = []
+        for name, filter_name in (("M_57_L.fits", "Luminance"), ("M_57_SPEC.fits", "Star Analyzer 200")):
+            if filter_name == "Star Analyzer 200" and not spectral_too:
+                continue
+            (tmp_path / name).write_bytes(b"")
+            stacks.append(
+                SimpleNamespace(
+                    configuration_key="ZWO@405mm",
+                    configuration_id=None,
+                    filter=filter_name,
+                    stacked_image=str(tmp_path / name),
+                    quality=SimpleNamespace(stacking=None),
+                )
+            )
+        return SimpleNamespace(
+            id="M 57",
+            stacks=stacks,
+            stacking=SimpleNamespace(stacked_image=""),
+            spectral_stacking=SimpleNamespace(stacked_image=""),
+        )
+
     def test_chosen_stages_reach_the_worker(self) -> None:
         """Verify `stages` reaches the job; sent files alone choose by kind."""
         orchestrator = self._submitting_orchestrator(None)
@@ -415,10 +446,65 @@ class TestChosenStages:
             ),
         )
 
-        with pytest.raises(InvalidArgumentError, match="only for the main configuration"):
+        with pytest.raises(InvalidArgumentError, match="image stack"):
             orchestrator.run_analysis("M 57", [], stages=["spectroscopy"], camera_id="Nikon")
 
         orchestrator._submit_job.assert_not_called()
+
+    def test_a_named_stack_reaches_the_worker(self, tmp_path: Path) -> None:
+        """Verify ``stack_path`` pins that stack and its kind for the job."""
+        target = self._stand_in_with_stacks(tmp_path)
+        orchestrator = self._submitting_orchestrator(target)
+        imaging, spectral = (stack.stacked_image for stack in target.stacks)
+
+        reply = orchestrator.run_analysis("M 57", [], stack_path=imaging)
+        orchestrator.run_analysis("M 57", [], stack_path=spectral)
+
+        calls = orchestrator._submit_job.call_args_list
+        assert calls[0].args[-1] == {"stack_path": imaging}
+        assert calls[0].args[-2] == ["photometry"]
+        assert reply["configuration"] == "ZWO@405mm"
+        assert calls[1].args[-1] == {"stack_path": spectral, "spectral": True}
+        assert calls[1].args[-2] == ["spectroscopy"]
+
+    def test_a_path_that_is_no_stack_is_refused_with_the_stacks(self, tmp_path: Path) -> None:
+        """Verify an unknown ``stack_path`` is refused with the stacks."""
+        orchestrator = self._submitting_orchestrator(self._stand_in_with_stacks(tmp_path, spectral_too=False))
+
+        with pytest.raises(InvalidArgumentError, match=r"not a stack of 'M 57'.*ZWO@405mm Luminance"):
+            orchestrator.run_analysis("M 57", [], stack_path=str(tmp_path / "other.fits"))
+
+        orchestrator._submit_job.assert_not_called()
+
+    def test_a_stage_of_the_wrong_kind_for_the_named_stack_is_refused(self, tmp_path: Path) -> None:
+        """Verify a stage of the wrong kind for the named stack is refused."""
+        target = self._stand_in_with_stacks(tmp_path)
+        orchestrator = self._submitting_orchestrator(target)
+        imaging, spectral = (stack.stacked_image for stack in target.stacks)
+
+        with pytest.raises(InvalidArgumentError, match="photometry needs an image stack"):
+            orchestrator.run_analysis("M 57", [], stages=["photometry"], stack_path=spectral)
+        with pytest.raises(InvalidArgumentError, match="spectroscopy needs a spectral stack"):
+            orchestrator.run_analysis("M 57", [], stages=["spectroscopy"], stack_path=imaging)
+
+        orchestrator._submit_job.assert_not_called()
+
+    def test_a_named_spectral_stack_reaches_the_library(self) -> None:
+        """Verify the library is given the named spectral stack."""
+        target = Target(id="M 27", frames=[])
+        orchestrator, pipelines = self._make_setup(target, self._outcome())
+
+        orchestrator._run_chosen_stages(
+            "job1",
+            "M 27",
+            [],
+            None,
+            ["astrometry", "spectroscopy"],
+            {"stack_path": "/lib/spec_stack.fits", "spectral": True},
+        )
+
+        pipelines.astrometry.run.assert_called_once_with(target, "/lib/spec_stack.fits", force=False)
+        assert pipelines.spectroscopy.run.call_args.args[:2] == (target, "/lib/spec_stack.fits")
 
     def test_another_configurations_stack_reaches_the_library(self) -> None:
         """Verify the pipelines are given that camera and optic's stack."""

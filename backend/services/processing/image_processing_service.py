@@ -12,6 +12,7 @@ from astrometricslib import CaptureSetting
 from astrometricslib.arguments import check_frames
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment, run_as_background_job
+from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import frames_for_selection
@@ -334,7 +335,7 @@ class ImageProcessingService(BaseBackgroundService):
             return False
 
         # Prioritize the stacked image if it exists
-        path = target.stacking.stacked_image or target.spectral_stacking.stacked_image
+        path = newest_stack_path(target, spectral=False) or newest_stack_path(target, spectral=True)
 
         if not path or not os.path.exists(path):
             # Fallback: if no stacked image, try to find the first

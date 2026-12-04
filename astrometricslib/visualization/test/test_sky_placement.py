@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.target import Target, TargetStackingResult
+from astrometricslib.models.target import StackConfigurationResult, Target, TargetStackingResult
 from astrometricslib.visualization import sky_placement
 from astrometricslib.visualization.sky_placement import (
     GRID_POINTS_PER_SIDE,
@@ -229,3 +229,22 @@ def test_the_sky_picture_is_kept_until_a_file_changes(
     os.utime(processed, (later, later))
     get_sky_picture(target)
     assert len(calls) == 2
+
+
+def test_the_sky_picture_is_the_newest_stacks_not_the_main_field(tmp_path: Path) -> None:
+    """The chart lays the newest image stack's picture, not the old field's."""
+    _, _, picture = _target_with_pictures(tmp_path, "M_45")
+    stacking = TargetStackingResult(stacked_image=str(tmp_path / "Old_Stacked.fits"))
+    target = Target(id="M 45", stacking=stacking)
+    target.stacks = [
+        StackConfigurationResult(
+            configuration_key="ZWO@405mm",
+            filter="Luminance",
+            stacked_image=str(tmp_path / "M_45_Stacked.fits"),
+        )
+    ]
+
+    placement = get_sky_picture(target)
+
+    assert placement is not None
+    assert placement.picture_path == str(picture)

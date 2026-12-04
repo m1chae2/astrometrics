@@ -28,6 +28,7 @@ import sys
 from typing import Any
 
 from astrometricslib import Astrometrics, configure_logging
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.shared.stack_preview_path import preview_path_for, processed_fits_path_for
 from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_target
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import write_stack_preview
@@ -111,9 +112,9 @@ def stacks_of(target: Any, kind: str) -> list[tuple[bool, str]]:
     """
     candidates = []
     if kind in ("imaging", "both"):
-        candidates.append((False, target.stacking.stacked_image))
+        candidates.append((False, newest_stack_path(target, spectral=False)))
     if kind in ("spectral", "both"):
-        candidates.append((True, target.spectral_stacking.stacked_image))
+        candidates.append((True, newest_stack_path(target, spectral=True)))
     return [(is_spectral, path) for is_spectral, path in candidates if path and os.path.isfile(path)]
 
 

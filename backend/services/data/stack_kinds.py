@@ -8,6 +8,7 @@ module reads that from the stack's filter: the library's spectroscopy filter
 leave the spectra out.
 """
 
+import os
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
@@ -106,3 +107,57 @@ def newest_stack_path(
         return str(newest.stacked_image)
     recorded = target.spectral_stacking if spectral else target.stacking
     return recorded.stacked_image or None
+
+
+def _same_path(first: str | None, second: str | None) -> bool:
+    """Say whether two recorded paths name the same file.
+
+    Parameters
+    ----------
+    first, second : `str` or `None`
+        The paths.
+
+    Returns
+    -------
+    same : `bool`
+        `True` when both are set and resolve to the same path.
+    """
+    return bool(first) and bool(second) and os.path.realpath(str(first)) == os.path.realpath(str(second))
+
+
+def find_stack(target: Any, stack_path: str) -> Any | None:
+    """Find the entry of ``target.stacks`` whose stacked file is a path.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    stack_path : `str`
+        The stack's file.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult` or `None`
+        The entry, or `None` when no stack of the target has that file.
+    """
+    return next((stack for stack in target.stacks if _same_path(stack.stacked_image, stack_path)), None)
+
+
+def stack_listing(target: Any) -> list[str]:
+    """List a target's stacks as short text, to name them in a message.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    listing : `list` [`str`]
+        One line per stack: its configuration, filter and file.
+    """
+    return [
+        f"{stack.configuration_key} {stack.filter}: {stack.stacked_image}"
+        for stack in target.stacks
+        if stack.stacked_image
+    ]

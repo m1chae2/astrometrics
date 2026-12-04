@@ -227,11 +227,13 @@ RPC_METHODS: tuple[str, ...] = (
     # `analyze_image` takes `target_id`, `image_files`, `filter_name`, `type`
     # and an optional `stages` (a list from the library's selectable stages;
     # omitted, the backend chooses as the Analyze Target button does). An
-    # optional `camera_id` and `focal_length_mm` analyze the target's stack of
-    # that camera and optic instead of its main stack. The library adds a
-    # stage first when another needs it and its result is missing or older
-    # than the stack. An optional `force` runs astrometry on a stack whose star
-    # names are current (an unchanged stack is skipped without it).
+    # optional `stack_path` (the file of one of the target's stacks) names the
+    # stack to analyze; a path that is no stack of the target is refused with
+    # the target's stacks. Left out, each stage takes the newest stack of its
+    # kind. An optional `camera_id` and `focal_length_mm` choose the target's
+    # stack of that camera and optic instead. An optional `force` runs
+    # astrometry on a stack whose star names are current (an unchanged stack
+    # is skipped without it).
     "analysis:analyze_image",
     "analysis:get_results",
     "analysis:cancel",

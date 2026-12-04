@@ -30,7 +30,7 @@ from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.pipelines.shared.analysis_context import KnownTarget
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
 from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ def _find_matching_solved_stack(target: Any, spectral_stack_path: str) -> tuple[
     if not spectral_camera or spectral_focal_length is None:
         return None
 
-    candidate_paths = [target.stacking.stacked_image] + [
+    candidate_paths = [newest_stack_path(target, spectral=False)] + [
         configuration.stacked_image for configuration in imaging_stacks_of(target)
     ]
     for candidate_path in dict.fromkeys(path for path in candidate_paths if path):

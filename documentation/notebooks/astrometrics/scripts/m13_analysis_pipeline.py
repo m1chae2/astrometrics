@@ -3,10 +3,9 @@
 Populates the persisted stellar catalog that `09_end_to_end_pipeline_M13.ipynb`
 section 9 and `m13_combined_dashboard.py` read from -- both only display
 already-persisted results, neither runs any pipeline stage itself. Assumes
-`stacking.stacked_image` (Luminance) and `spectral_stacking.stacked_image`
-(SPEC) already exist for the target (i.e. stacking, sections 3-4 of the
-notebook, has already been done); this script only runs the three
-analysis stages and saves.
+the target already has a Luminance stack and a SPEC stack in `target.stacks`
+(i.e. stacking, sections 3-4 of the notebook, has already been done); this
+script only runs the three analysis stages and saves.
 
 **Architecture Note:** This script demonstrates the **Domain Logic Layer**.
 The pipeline acts as a client orchestrating underlying scientific domain
@@ -25,6 +24,9 @@ from astrometricslib import Astrometrics, FilterType, configure_logging
 
 logger = logging.getLogger(__name__)
 
+SPECTRAL_FILTER = "Star Analyzer 200"
+"""The filter name a spectral stack records."""
+
 
 def run_pipeline(target_id: str = "M 13") -> None:
     """Run astrometry, photometry, and spectroscopy analysis, then save.
@@ -37,17 +39,23 @@ def run_pipeline(target_id: str = "M 13") -> None:
     Raises
     ------
     ValueError
-        Raised if `target_id` doesn't exist, or is missing
-        `stacking.stacked_image` or `spectral_stacking.stacked_image`.
+        Raised if `target_id` doesn't exist, or has no image stack or no
+        spectral stack.
     """
     astrometrics = Astrometrics()
     target = astrometrics.targets.get(target_id)
     if not target:
         raise ValueError(f"Target {target_id!r} not found in the library.")
-    if not target.stacking.stacked_image:
-        raise ValueError(f"Target {target_id!r} has no stacked_image; stack the Luminance frames first.")
-    if not target.spectral_stacking.stacked_image:
-        raise ValueError(f"Target {target_id!r} has no stacked_spectral_target; stack the SPEC frames first.")
+    # A target's stacks are in `target.stacks`, one per camera, optic and
+    # filter. The filter tells a spectrum from an image.
+    spectral_stacks = [entry for entry in target.stacks if entry.filter == SPECTRAL_FILTER]
+    image_stacks = [entry for entry in target.stacks if entry.filter != SPECTRAL_FILTER]
+    if not image_stacks:
+        raise ValueError(f"Target {target_id!r} has no image stack; stack the Luminance frames first.")
+    if not spectral_stacks:
+        raise ValueError(f"Target {target_id!r} has no spectral stack; stack the SPEC frames first.")
+    image_stack = image_stacks[-1].stacked_image
+    spectral_stack = spectral_stacks[-1].stacked_image
 
     l_frames = [
         frame
@@ -58,9 +66,7 @@ def run_pipeline(target_id: str = "M 13") -> None:
     logger.info("%s Luminance frames for photometry.", len(l_frames))
 
     logger.info("Running astrometry analysis...")
-    astrometry_result = astrometrics.processing.astrometry.run(target, target.stacking.stacked_image).results[
-        "astrometry"
-    ]
+    astrometry_result = astrometrics.processing.astrometry.run(target, image_stack).results["astrometry"]
     logger.info(
         "Astrometry solved: %s; %s stars identified.",
         astrometry_result.get("wcs") is not None,
@@ -68,15 +74,15 @@ def run_pipeline(target_id: str = "M 13") -> None:
     )
 
     logger.info("Running photometry analysis...")
-    photometry_result = astrometrics.processing.photometry.run(
-        target, frames=l_frames, stack=target.stacking.stacked_image
-    ).results["photometry"]
+    photometry_result = astrometrics.processing.photometry.run(target, image_stack, frames=l_frames).results[
+        "photometry"
+    ]
     logger.info("Photometry status: %s", photometry_result.get("status"))
 
     logger.info("Running spectroscopy analysis...")
-    spectroscopy_result = astrometrics.processing.spectroscopy.run(
-        target, target.spectral_stacking.stacked_image
-    ).results["spectroscopy"]
+    spectroscopy_result = astrometrics.processing.spectroscopy.run(target, spectral_stack).results[
+        "spectroscopy"
+    ]
     spectral_stars = spectroscopy_result.get("stellar_objects", [])
     matched = sum(1 for star in spectral_stars if astrometrics.stars.get_spectrum(star) is not None)
     logger.info(

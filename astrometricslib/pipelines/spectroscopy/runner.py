@@ -46,7 +46,11 @@ from astrometricslib.pipelines.pipeline_base import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.solved_star_list import read_solved_stars
-from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
+from astrometricslib.pipelines.shared.stack_entries import (
+    imaging_stacks_of,
+    newest_stack_path,
+    stack_entry_for_path,
+)
 from astrometricslib.pipelines.shared.target_center_hint import (
     SpectralStackSolution,
     resolve_known_target,
@@ -944,7 +948,7 @@ def run_spectroscopy_analysis(
     note_stacked_image_upstream(
         kwargs,
         target.id,
-        solved_stack.stacked_image if solved_stack is not None else target.spectral_stacking.stacked_image,
+        solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=True),
         "input_image",
     )
 

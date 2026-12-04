@@ -114,6 +114,13 @@
       "interim_block": "",
       "note": ""
     },
+    "observatory_configuration_get_default": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
     "observatory_configuration_query": {
       "tool_class": "observe",
       "category": "observatory-status",
@@ -127,6 +134,13 @@
       "disposition": "withhold",
       "interim_block": "",
       "note": "Writes the database and the frame records. The AI is read-only."
+    },
+    "observatory_configuration_set_default": {
+      "tool_class": "unclassified",
+      "category": "observatory-status",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Changes a setting. The AI is read-only."
     },
     "observatory_configuration_update": {
       "tool_class": "unclassified",

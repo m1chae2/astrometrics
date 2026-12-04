@@ -35,6 +35,8 @@ export interface PreviewRemakeOptions {
     denoiseStrength?: number;
     /** Turn the star toning on or off for this run. */
     starToning?: boolean;
+    /** The stacked file to make the picture of. Left out, the backend takes the newest stack of the kind. */
+    stackPath?: string;
 }
 
 /**
@@ -58,6 +60,7 @@ export async function startPreviewRemake(
             denoise: options.denoise,
             denoise_strength: options.denoiseStrength,
             star_toning: options.starToning,
+            stack_path: options.stackPath,
         },
         { silent: true }
     );

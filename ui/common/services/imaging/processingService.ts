@@ -105,6 +105,8 @@ export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy' | '
  * @param stages The stages to run, a non-empty subset of astrometry, photometry, spectroscopy and spectral variation.
  *   Leave it out to let the backend choose from the file type. Photometry and spectroscopy never
  *   run astrometry: without a solved stack the backend skips them and says why.
+ * @param stackPath The stacked file the run is for (the stack on screen). Left out, the backend takes the
+ *   newest stack of each stage's kind.
  * @returns The started job, or null if the request failed.
  */
 export async function analyzeImage(
@@ -112,7 +114,8 @@ export async function analyzeImage(
     imageFiles?: string[],
     filterType?: string,
     type: string = 'photometry',
-    stages?: AnalysisStageName[]
+    stages?: AnalysisStageName[],
+    stackPath?: string
 ): Promise<AnalysisResult | null> {
     try {
         const result = await callBackend('analysis:analyze_image', {
@@ -120,7 +123,8 @@ export async function analyzeImage(
             image_files: imageFiles,
             filter_name: filterType,
             type: type,
-            ...(stages && stages.length > 0 ? { stages } : {})
+            ...(stages && stages.length > 0 ? { stages } : {}),
+            ...(stackPath ? { stack_path: stackPath } : {})
         });
         return result || null;
     } catch {
@@ -132,8 +136,9 @@ export const analyzeTarget = (
     objectId: string,
     imageFiles?: string[],
     filterType?: string,
-    stages?: AnalysisStageName[]
-) => analyzeImage(objectId, imageFiles, filterType, 'photometry', stages);
+    stages?: AnalysisStageName[],
+    stackPath?: string
+) => analyzeImage(objectId, imageFiles, filterType, 'photometry', stages, stackPath);
 
 
 /**

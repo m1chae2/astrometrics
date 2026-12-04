@@ -14,10 +14,10 @@ import { JobHistoryList } from './JobHistoryList';
 import { StarShapesSummary } from './StarShapesSummary';
 
 import { useImageProcessingContext } from '../context/ImageProcessingContext';
-import { refreshTarget, updateTargetById } from '../../common/services/targetService';
+import { refreshTarget } from '../../common/services/targetService';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
 import { chooseCalibrationScope } from '../utils/calibrationLine';
-import { FrameStatusReport, GroupedFrameStat, StackChoice, StackConfigurationRef, StarShapeReview } from '../../common/types/backendTypes';
+import { FrameStatusReport, GroupedFrameStat, ListedStack, StackConfigurationRef, StarShapeReview } from '../../common/types/backendTypes';
 import type { FrameStatusInfo } from '../utils/frameStatus';
 import { getMultiOpticStatus } from '../utils/opticSelection';
 import { chooseAnalysisSelection, chooseStageSelection, NO_SOURCE_TO_ANALYZE_REASON, type AnalysisStage } from '../utils/analysisSelection';
@@ -27,23 +27,17 @@ interface FrameAnalysisPanelProps {
   allFiles: any[];
   filteredFiles: any[];
   checkedFiles: Set<string>;
-  stackedImage: string | null;
-  stackedSpectralTarget: string | null;
   handleSelectFile: (path: string | null) => void;
-  /** The camera and optic of the target's current stack, if it has one. */
-  stackConfiguration?: StackConfigurationRef | null;
   /** The File Browser's camera, or "All". */
   fileBrowserCamera?: string;
   /** The File Browser's optic in whole millimeters as text, or "". */
   fileBrowserOptic?: string;
-  /** Every stack of the target by camera and optic, the main one first. */
-  stackChoices?: readonly StackChoice[];
-  /** The stack being looked at: the chosen one, or the main stack. Analysis still uses `stackedImage`. */
-  viewedStack?: string | null;
-  /** The configuration key of `viewedStack`, or null when it is not known. */
-  viewedStackKey?: string | null;
-  /** Called with the configuration key of the stack the person picked. */
-  onChooseStack?: (configurationKey: string) => void;
+  /** Every stack of the target (images and spectra), newest first. */
+  stacks?: readonly ListedStack[];
+  /** The stack in use: the chosen one, or the default. Analysis, the file list and the overlay use it. */
+  currentStack?: ListedStack | null;
+  /** Called with the file of the stack the person chose. */
+  onChooseStack?: (stackPath: string) => void;
 
   // Control Props
   handleAddImages: () => void;
@@ -69,9 +63,9 @@ interface FrameAnalysisPanelProps {
  * Handles frame analysis results, exposure statistics, and image controls.
  */
 export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
-  allFiles, filteredFiles, checkedFiles, stackedImage, stackedSpectralTarget,
-  handleSelectFile, stackConfiguration = null, fileBrowserCamera = 'All', fileBrowserOptic = '',
-  stackChoices = [], viewedStack, viewedStackKey = null, onChooseStack,
+  allFiles, filteredFiles, checkedFiles,
+  handleSelectFile, fileBrowserCamera = 'All', fileBrowserOptic = '',
+  stacks = [], currentStack = null, onChooseStack,
   handleAddImages, setIsAddModalOpen,
   selectedFile, onShowHeader, starShapeReview = null, frameReport = null, frameStatuses,
   analysisCollapsed, setAnalysisCollapsed, controlsCollapsed, setControlsCollapsed
@@ -117,7 +111,18 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   const groupedFrames = useGroupedFrameStats(selectedTarget);
   const lightStats = useMemo<GroupedFrameStat[]>(() => groupedFrames.groups ?? [], [groupedFrames.groups]);
 
-  // Calibration follows the one camera and optic a stack or analysis uses.
+  // Calibration follows the one camera and optic a stack or analysis uses: the stack in use, when the
+  // File Browser is not narrowed to a camera.
+  const stackConfiguration = useMemo<StackConfigurationRef | null>(
+    () => (currentStack
+      ? {
+          camera: currentStack.camera ?? '',
+          focalLengthMm: currentStack.focalLengthMm ?? null,
+          label: currentStack.configurationKey,
+        }
+      : null),
+    [currentStack],
+  );
   const calibrationScope = useMemo(
     () => chooseCalibrationScope(fileBrowserCamera, fileBrowserOptic, stackConfiguration),
     [fileBrowserCamera, fileBrowserOptic, stackConfiguration],
@@ -162,8 +167,9 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   // What the Analyze actions would send right now.
   const selectionInput = {
     filterType: filterStatus.filterType,
-    stackedImage,
-    stackedSpectralTarget,
+    stackPath: currentStack?.stackedImage ?? null,
+    stackIsSpectrum: Boolean(currentStack?.isSpectrum),
+    stacks,
     checkedFiles,
     selectedFile,
     filteredFilePaths: filteredFiles.map(f => f.path),
@@ -243,15 +249,13 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
               content: (
                 <>
                   <StackedImagePanel
-                    path={(viewedStack ?? stackedImage) || ''}
-                    spectralPath={stackedSpectralTarget || ''}
+                    stack={currentStack}
                     targetId={selectedTarget}
                     selectedFile={selectedFile}
                     onView={handleSelectFile}
                     onShowHeader={onShowHeader}
                     depthGoalRefreshKey={`${reloadKey}-${isProcessing ? 'busy' : 'idle'}`}
-                    stackChoices={stackChoices}
-                    viewedStackKey={viewedStackKey}
+                    stacks={stacks}
                     onChooseStack={onChooseStack}
                   />
                   <AnalysisResults results={analysisResults} />
@@ -309,13 +313,19 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
           hasMultipleFilters={filterStatus.hasMultiple}
           selectedFilters={filterStatus.filters}
           onAnalyze={() => {
-            if (analysisSelection) startAnalysis(analysisSelection.paths, analysisSelection.filterType, analysisSelection.stages);
+            if (analysisSelection) {
+              startAnalysis(
+                analysisSelection.paths, analysisSelection.filterType, analysisSelection.stages, analysisSelection.stackPath
+              );
+            }
           }}
           analyzeDisabledReason={analysisSelection ? undefined : NO_SOURCE_TO_ANALYZE_REASON}
           analysisSelectionInput={selectionInput}
           onAnalyzeStage={(stage: AnalysisStage) => {
             const stageSelection = chooseStageSelection(selectionInput, stage);
-            if (stageSelection) startAnalysis(stageSelection.paths, stageSelection.filterType, [stage]);
+            if (stageSelection) {
+              startAnalysis(stageSelection.paths, stageSelection.filterType, [stage], stageSelection.stackPath);
+            }
           }}
           isAnalyzing={isAnalyzing}
           onOpenSiril={() => {
@@ -325,16 +335,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
             await refreshTarget(selectedTarget, true);
             invalidate('targets', [selectedTarget]);
           } : undefined}
-          onSetStackedProperty={async (property, filePath) => {
-            if (selectedTarget && filePath) {
-              try {
-                await updateTargetById(selectedTarget, { [property]: filePath });
-                invalidate('targets', [selectedTarget]);
-              } catch (err) {
-                console.error("Failed to set stacked property", err);
-              }
-            }
-          }}
         />
       </SectionPanel>
       )}

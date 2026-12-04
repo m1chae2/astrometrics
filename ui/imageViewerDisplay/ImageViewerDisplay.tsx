@@ -14,6 +14,7 @@ import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTargetImage } from './hooks/useTargetImage';
 import { useNeighborPrefetch } from './hooks/useNeighborPrefetch';
 import { useTargetPictures } from './hooks/useTargetPictures';
+import { chooseDefaultPicture } from '../common/utils/pictureChoice';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
 import { CitedFramesPanel } from './citedFrames/CitedFramesPanel';
@@ -60,13 +61,12 @@ export const ImageViewerDisplay: React.FC = () => {
 
   const activeTarget = selectedTarget || pendingTarget;
 
-  // Every picture of the target, newest first. The viewer opens on the newest; the picture chooser
-  // lists the rest. The choice is kept for this target while the app runs.
+  // Every picture of the target, newest first. The viewer opens on the newest picture of the default
+  // configuration, else the newest of all; the picture chooser lists the rest. The choice is kept for this target while the app runs.
   const { pictures, loaded: picturesLoaded } = useTargetPictures(activeTarget);
   const [choice, setChoice] = useState<{ targetId: string; picturePath: string } | null>(null);
   const picture = pictures.find((candidate) => candidate.path === (choice?.targetId === activeTarget ? choice.picturePath : ''))
-    ?? pictures[0]
-    ?? null;
+    ?? chooseDefaultPicture(pictures);
   const { imageUrl, imageBlob, previewBlob, loading, error } = useTargetImage(
     activeTarget,
     picture?.path ?? null,

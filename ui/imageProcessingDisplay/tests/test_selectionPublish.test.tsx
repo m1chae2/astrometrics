@@ -76,7 +76,10 @@ const STACK_STAR = { id: 'det-1', name: 'HD 1', libraryId: 'HD 1', hasPhotometry
 function answerBackend() {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_files') {
-            return { files: RAW_FILES, stackedImage: '/stack/M81.fits', stackedSpectralTarget: null, totalExposure: 70 };
+            return {
+                files: RAW_FILES, totalExposure: 70,
+                stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/stack/M81.fits', isSpectrum: false }],
+            };
         }
         if (method === 'analysis:get_stack_identification') {
             return {

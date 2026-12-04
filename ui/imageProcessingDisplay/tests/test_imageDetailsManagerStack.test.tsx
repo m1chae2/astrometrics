@@ -29,8 +29,12 @@ vi.mock('../../common/services/imaging/processingService', () => ({
 
 const bothStacks: AnalysisSelectionInput = {
     filterType: 'L',
-    stackedImage: '/t/L_stack.fits',
-    stackedSpectralTarget: '/t/SPEC_stack.fits',
+    stackPath: '/t/L_stack.fits',
+    stackIsSpectrum: false,
+    stacks: [
+        { stackedImage: '/t/L_stack.fits', isSpectrum: false },
+        { stackedImage: '/t/SPEC_stack.fits', isSpectrum: true },
+    ],
     checkedFiles: new Set<string>(),
     selectedFile: null,
     filteredFilePaths: [],
@@ -110,11 +114,10 @@ describe('ImageDetailsManager Stack Frames split button', () => {
         expect(main.getAttribute('title')).toContain('200, 530 mm');
     });
 
-    /** The menu has one entry, which remakes the imaging picture and then the spectral one. */
-    it('remakes the picture of each stack in order and tells the viewer', async () => {
+    /** The menu entry remakes the picture of the chosen stack only, and names its file. */
+    it('remakes the picture of the chosen stack and tells the viewer', async () => {
         const user = userEvent.setup();
-        callBackendMock.mockImplementation(async (_action: string, params?: { kind: string }) =>
-            finished(params?.kind === 'imaging' ? '/t/L_stack.fits' : '/t/SPEC_stack.fits'));
+        callBackendMock.mockImplementation(async () => finished('/t/L_stack.fits'));
         const remade = vi.fn();
         const detach = onEvent(STACK_PICTURE_REMADE_EVENT, remade);
         const updated = vi.fn();
@@ -123,36 +126,40 @@ describe('ImageDetailsManager Stack Frames split button', () => {
         await openMenu(user);
         expect(screen.getAllByRole('menuitem')).toHaveLength(2);
         await user.click(screen.getByRole('menuitem', { name: /Post Process Target/ }));
-        await waitFor(() => expect(onShowPicture).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(onShowPicture).toHaveBeenCalledTimes(1));
         const calls = callBackendMock.mock.calls.filter(([action]) => action === 'processing:remake_preview');
-        expect(calls.map(([, params]) => params.kind)).toEqual(['imaging', 'spectral']);
+        expect(calls).toHaveLength(1);
         expect(calls[0][1]).toEqual({
-            target_id: 'M 57', kind: 'imaging', denoise: undefined, denoise_strength: undefined, star_toning: undefined,
+            target_id: 'M 57', kind: 'imaging', denoise: undefined, denoise_strength: undefined,
+            star_toning: undefined, stack_path: '/t/L_stack.fits',
         });
-        expect(onShowPicture.mock.calls.map(([path]) => path)).toEqual(['/t/L_stack.fits', '/t/SPEC_stack.fits']);
-        expect(remade).toHaveBeenCalledTimes(2);
-        expect(updated).toHaveBeenCalledTimes(2);
+        expect(onShowPicture.mock.calls.map(([path]) => path)).toEqual(['/t/L_stack.fits']);
+        expect(remade).toHaveBeenCalledTimes(1);
+        expect(updated).toHaveBeenCalledTimes(1);
         expect(onProcess).not.toHaveBeenCalled();
         detach();
         detachUpdated();
     });
 
-    /** With only a spectral stack, only that one is remade. */
-    it('remakes only the stack that exists', async () => {
+    /** With a spectrum stack chosen, that stack is remade as a spectral stack. */
+    it('remakes the spectrum stack when it is the chosen one', async () => {
         const user = userEvent.setup();
         callBackendMock.mockResolvedValue(finished('/t/SPEC_stack.fits'));
-        const { onShowPicture } = setup({ analysisSelectionInput: { ...bothStacks, stackedImage: null } });
+        const { onShowPicture } = setup({
+            analysisSelectionInput: { ...bothStacks, stackPath: '/t/SPEC_stack.fits', stackIsSpectrum: true },
+        });
         await openMenu(user);
         await user.click(screen.getByRole('menuitem', { name: /Post Process Target/ }));
         await waitFor(() => expect(onShowPicture).toHaveBeenCalledTimes(1));
         expect(callBackendMock).toHaveBeenCalledTimes(1);
         expect(callBackendMock.mock.calls[0][1].kind).toBe('spectral');
+        expect(callBackendMock.mock.calls[0][1].stack_path).toBe('/t/SPEC_stack.fits');
     });
 
     /** With no stack, the entry is off and says why. */
     it('turns the entry off with a reason when there is no stack', async () => {
         const user = userEvent.setup();
-        setup({ analysisSelectionInput: { ...bothStacks, stackedImage: null, stackedSpectralTarget: null } });
+        setup({ analysisSelectionInput: { ...bothStacks, stackPath: null, stacks: [] } });
         await openMenu(user);
         const entry = screen.getByRole('menuitem', { name: /Post Process Target/ });
         expect(entry.getAttribute('aria-disabled')).toBe('true');
@@ -167,7 +174,7 @@ describe('ImageDetailsManager Stack Frames split button', () => {
         let finish: (value: unknown) => void = () => undefined;
         callBackendMock.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
         cancelProcessingMock.mockClear();
-        setup({ analysisSelectionInput: { ...bothStacks, stackedSpectralTarget: null }, onCancel: vi.fn() });
+        setup({ analysisSelectionInput: bothStacks, onCancel: vi.fn() });
         await openMenu(user);
         await user.click(screen.getByRole('menuitem', { name: /Post Process Target/ }));
         const busy = await screen.findByRole('button', { name: /Post Processing/ });

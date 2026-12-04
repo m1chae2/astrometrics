@@ -1,15 +1,16 @@
 /**
  * @fileoverview Decides which files an "Analyze" click sends to the backend.
  *
- * The main click analyzes both master stacks when both exist. A master stack of the needed kind is
- * always used when it exists. With no such stack, the file
- * selected in the file browser (the previewed file) is used.
+ * Every analysis names one stack: the stack chosen in the stack chooser. Photometry and astrometry
+ * need an image stack. Spectroscopy needs a spectrum stack (a stack whose filter is a grating) and
+ * also needs the target to have an image stack to take its astrometry from. A target with no stack
+ * of the needed kind falls back to the file selected in the file browser (the previewed file).
  *
- * Spectroscopy measures the master stacked spectral image, which has the best signal-to-noise
- * ratio, and sets the baseline for the target's dispersion geometry, wavelengths, absorption
- * features and spectral type. Spectral Variation is a separate menu stage that follows the raw
- * spectral frames over time. Keeping them separate stops a leftover checkbox selection of raw
- * frames from replacing the master stack analysis.
+ * Spectroscopy measures a stacked spectral image, which has the best signal-to-noise ratio, and
+ * sets the baseline for the target's dispersion geometry, wavelengths, absorption features and
+ * spectral type. Spectral Variation is a separate menu stage that follows the raw spectral frames
+ * over time. Keeping them separate stops a leftover checkbox selection of raw frames from
+ * replacing the stack analysis.
  */
 
 /** Filter names that mean the frames are spectroscopy frames. */
@@ -19,6 +20,8 @@ const SPECTRAL_FILTER_TYPES = ['SPEC', 'Spectroscopy', 'Star Analyzer 200'];
 export interface AnalysisSelection {
     /** Paths of the files to analyze. */
     paths: string[];
+    /** The stacked file the run is for (sent as `stack_path`), or undefined when it is not a stack run. */
+    stackPath?: string;
     /** Filter type to tell the backend, or undefined to let it decide. */
     filterType?: string;
     /** Stages to run by name. Left out to let the backend choose from the files. */
@@ -29,10 +32,12 @@ export interface AnalysisSelection {
 export interface AnalysisSelectionInput {
     /** The filter shared by the files in view, or null when mixed or none. */
     filterType: string | null;
-    /** Path of the master stacked image, if one exists. */
-    stackedImage: string | null;
-    /** Path of the master stacked spectral image, if one exists. */
-    stackedSpectralTarget: string | null;
+    /** Path of the stack chosen in the stack chooser, or null when the target has no stack. */
+    stackPath: string | null;
+    /** Whether the chosen stack is a spectrum (its filter is a grating). */
+    stackIsSpectrum: boolean;
+    /** The stacks of the target: the path of each and whether it is a spectrum. */
+    stacks: ReadonlyArray<{ stackedImage: string; isSpectrum?: boolean }>;
     /** Paths the user ticked in the file list. */
     checkedFiles: ReadonlySet<string>;
     /** Path of the file being previewed, if any. */
@@ -65,6 +70,12 @@ export interface StageAvailability {
     /** The reason the stage is off, for a tooltip. Empty when the stage is on. */
     reason: string;
 }
+
+/** The reason shown when an image stage is asked while the chosen stack is a spectrum. */
+export const SPECTRUM_STACK_CHOSEN_REASON = 'The chosen stack is a spectrum. Choose an image stack first';
+
+/** The reason shown when spectroscopy is asked while the chosen stack is an image. */
+export const IMAGE_STACK_CHOSEN_REASON = 'The chosen stack is an image. Choose a spectrum stack first';
 
 /** The reason shown when the main Analyze Target click has no stack and no selected file. */
 export const NO_SOURCE_TO_ANALYZE_REASON = 'Stack the frames or select a file in the file list first';
@@ -101,32 +112,74 @@ function chooseRawSpectralFrames(input: AnalysisSelectionInput): string[] {
  * Says what kind of frame the selected file is.
  *
  * The selected file is the one the user picked in the file browser (the file in the viewer).
- * It is a spectral frame when it is the master spectral stack or its filter is a spectral filter.
+ * It is a spectral frame when it is a spectrum stack or its filter is a spectral filter.
  *
  * @param input The current selection state.
  * @returns 'spectral', 'imaging', or null when no file is selected.
  */
 export function selectedFileKind(input: AnalysisSelectionInput): AnalysisFrameKind | null {
     if (!input.selectedFile) return null;
-    if (input.selectedFile === input.stackedSpectralTarget) return 'spectral';
-    if (input.selectedFile === input.stackedImage) return 'imaging';
+    const stack = input.stacks.find((item) => item.stackedImage === input.selectedFile);
+    if (stack) return stack.isSpectrum ? 'spectral' : 'imaging';
     return isSpectralFilter(input.selectedFileFilter) ? 'spectral' : 'imaging';
+}
+
+/** The file an analysis of one kind is given, and the stack it is for. */
+interface AnalysisSource {
+    /** The file to send. */
+    path: string;
+    /** The stack the run is for, or undefined when the file is a raw frame. */
+    stackPath?: string;
 }
 
 /**
  * Picks the one file an analysis of a given kind should be given.
  *
- * A master stack of the needed kind always wins, whatever is ticked or previewed.
- * With no such stack, the selected file is used, but only when it is the right kind.
+ * The chosen stack is used when it is of the needed kind. A stack of the other kind is never used.
+ * When the target has no stack of the needed kind at all, the selected file is used, but only when
+ * it is the right kind.
+ *
+ * @param input The current selection state.
+ * @param kind The kind of frame the analysis works on.
+ * @returns The source to send, or null when there is nothing to analyze.
+ */
+export function chooseSource(input: AnalysisSelectionInput, kind: AnalysisFrameKind): AnalysisSource | null {
+    const wantSpectrum = kind === 'spectral';
+    if (input.stackPath && input.stackIsSpectrum === wantSpectrum) {
+        return { path: input.stackPath, stackPath: input.stackPath };
+    }
+    const hasStackOfKind = input.stacks.some((stack) => Boolean(stack.isSpectrum) === wantSpectrum);
+    if (hasStackOfKind) return null;
+    return selectedFileKind(input) === kind && input.selectedFile ? { path: input.selectedFile } : null;
+}
+
+/**
+ * Picks the one file path an analysis of a given kind should be given.
  *
  * @param input The current selection state.
  * @param kind The kind of frame the analysis works on.
  * @returns The path to send, or null when there is nothing to analyze.
  */
 export function chooseSourceFile(input: AnalysisSelectionInput, kind: AnalysisFrameKind): string | null {
-    const stack = kind === 'spectral' ? input.stackedSpectralTarget : input.stackedImage;
-    if (stack) return stack;
-    return selectedFileKind(input) === kind ? input.selectedFile : null;
+    return chooseSource(input, kind)?.path ?? null;
+}
+
+/**
+ * Says why a stage has no source: the chosen stack is of the other kind (and the target has a stack
+ * of the needed kind to choose instead), or there is nothing yet.
+ *
+ * @param input The current selection state.
+ * @param kind The kind of frame the stage works on.
+ * @param noSourceReason The reason to give when the target simply has nothing of that kind.
+ * @returns The reason text.
+ */
+function reasonForNoSource(input: AnalysisSelectionInput, kind: AnalysisFrameKind, noSourceReason: string): string {
+    const wantSpectrum = kind === 'spectral';
+    const hasStackOfKind = input.stacks.some((stack) => Boolean(stack.isSpectrum) === wantSpectrum);
+    if (input.stackPath && input.stackIsSpectrum !== wantSpectrum && hasStackOfKind) {
+        return wantSpectrum ? IMAGE_STACK_CHOSEN_REASON : SPECTRUM_STACK_CHOSEN_REASON;
+    }
+    return noSourceReason;
 }
 
 /**
@@ -140,15 +193,18 @@ export function chooseSourceFile(input: AnalysisSelectionInput, kind: AnalysisFr
  * @returns For each stage, whether it is on and the reason when it is off.
  */
 export function describeStageAvailability(input: AnalysisSelectionInput): Record<AnalysisStage, StageAvailability> {
-    const canRunAstrometry = chooseSourceFile(input, 'imaging') !== null;
-    const hasSpectralSource = chooseSourceFile(input, 'spectral') !== null;
+    const canRunAstrometry = chooseSource(input, 'imaging') !== null;
+    const hasSpectralSource = chooseSource(input, 'spectral') !== null;
+    // Spectroscopy takes its astrometry from an image stack, or from a selected image frame.
+    const hasImagingSource = input.stacks.some((stack) => !stack.isSpectrum)
+        || (selectedFileKind(input) === 'imaging' && Boolean(input.selectedFile));
     const imagingState: StageAvailability = canRunAstrometry
         ? { enabled: true, reason: '' }
-        : { enabled: false, reason: NO_IMAGING_SOURCE_REASON };
+        : { enabled: false, reason: reasonForNoSource(input, 'imaging', NO_IMAGING_SOURCE_REASON) };
     let spectroscopyState: StageAvailability = { enabled: true, reason: '' };
     if (!hasSpectralSource) {
-        spectroscopyState = { enabled: false, reason: NO_SPECTRAL_SOURCE_REASON };
-    } else if (!canRunAstrometry) {
+        spectroscopyState = { enabled: false, reason: reasonForNoSource(input, 'spectral', NO_SPECTRAL_SOURCE_REASON) };
+    } else if (!hasImagingSource) {
         spectroscopyState = { enabled: false, reason: NO_ASTROMETRY_SOURCE_REASON };
     }
     const variationState: StageAvailability =
@@ -168,7 +224,7 @@ export function describeStageAvailability(input: AnalysisSelectionInput): Record
  *
  * @param input The current selection state.
  * @param stage The stage the user picked.
- * @returns The file and filter type to send, or null when the stage cannot run.
+ * @returns The file, stack and filter type to send, or null when the stage cannot run.
  */
 export function chooseStageSelection(input: AnalysisSelectionInput, stage: AnalysisStage): AnalysisSelection | null {
     if (!describeStageAvailability(input)[stage].enabled) return null;
@@ -176,41 +232,41 @@ export function chooseStageSelection(input: AnalysisSelectionInput, stage: Analy
         return { paths: chooseRawSpectralFrames(input), filterType: 'SPEC' };
     }
     if (stage === 'spectroscopy') {
-        const path = chooseSourceFile(input, 'spectral');
-        return path ? { paths: [path], filterType: 'SPEC' } : null;
+        const source = chooseSource(input, 'spectral');
+        return source ? { paths: [source.path], stackPath: source.stackPath, filterType: 'SPEC' } : null;
     }
-    const path = chooseSourceFile(input, 'imaging');
+    const source = chooseSource(input, 'imaging');
     const filterType = isSpectralFilter(input.filterType) ? undefined : input.filterType || undefined;
-    return path ? { paths: [path], filterType } : null;
+    return source ? { paths: [source.path], stackPath: source.stackPath, filterType } : null;
 }
 
 /** The tooltip of the main Analyze Target button when it has something to analyze. */
 export const ANALYZE_TARGET_TOOLTIP =
-    'Analyze Target: measures the stars of the imaging stack and, when there is one, the spectra of the spectral stack';
+    'Analyze Target: measures the stars of the chosen image stack, or the spectra of the chosen spectrum stack';
 
 /**
- * Chooses the files for the main "Analyze Target" click. It names no stages: the backend chooses them.
+ * Chooses the files for the main "Analyze Target" click. It names no stages: the backend chooses them
+ * from the kind of the stack.
  *
- * When the target has both an imaging stack and a spectral stack, both are sent, and the backend runs
- * photometry on the imaging stack and spectroscopy on the spectral stack in one job, whatever filter
- * is in view. With only one of the two stacks, that stack is sent, following the filter in view.
- * With neither, the selected file is used. With no file either, nothing is returned and the action
+ * The chosen stack is analyzed: an image stack gets photometry, a spectrum stack gets spectroscopy.
+ * With no stack, the selected file is used. With no file either, nothing is returned and the action
  * is off. The backend reports a stage it had to skip in the job message.
  *
  * @param input The current selection state.
- * @returns The files and filter type to analyze, or null when there is nothing to analyze.
+ * @returns The files, stack and filter type to analyze, or null when there is nothing to analyze.
  */
 export function chooseAnalysisSelection(input: AnalysisSelectionInput): AnalysisSelection | null {
-    if (input.stackedImage && input.stackedSpectralTarget) {
+    if (input.stackPath) {
         return {
-            paths: [input.stackedImage, input.stackedSpectralTarget],
-            filterType: isSpectralFilter(input.filterType) ? undefined : input.filterType || undefined,
+            paths: [input.stackPath],
+            stackPath: input.stackPath,
+            filterType: input.stackIsSpectrum ? 'SPEC' : (isSpectralFilter(input.filterType) ? undefined : input.filterType || undefined),
         };
     }
     if (isSpectralFilter(input.filterType)) {
-        const path = chooseSourceFile(input, 'spectral');
-        return path ? { paths: [path], filterType: 'SPEC' } : null;
+        const source = chooseSource(input, 'spectral');
+        return source ? { paths: [source.path], filterType: 'SPEC' } : null;
     }
-    const path = chooseSourceFile(input, 'imaging');
-    return path ? { paths: [path], filterType: input.filterType || undefined } : null;
+    const source = chooseSource(input, 'imaging');
+    return source ? { paths: [source.path], filterType: input.filterType || undefined } : null;
 }

@@ -153,6 +153,7 @@ def _orchestrator(
         return header
 
     astrometrics = SimpleNamespace(
+        observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
         processing=SimpleNamespace(astrometry=SimpleNamespace(run=run or MagicMock())),
         targets=SimpleNamespace(frames=SimpleNamespace(get_header=get_header)),
         stars=SimpleNamespace(

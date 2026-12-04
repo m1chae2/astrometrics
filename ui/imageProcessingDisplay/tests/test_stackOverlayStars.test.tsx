@@ -62,7 +62,10 @@ const STARS = [
 function answerBackend() {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_files') {
-            return { files: [], stackedImage: '/stack/M81.fits', stackedSpectralTarget: null, totalExposure: 70 };
+            return {
+                files: [], totalExposure: 70,
+                stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/stack/M81.fits', isSpectrum: false }],
+            };
         }
         if (method === 'analysis:get_stack_identification') {
             return {

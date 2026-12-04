@@ -9,7 +9,7 @@ import { reportError } from '../utils/reportError';
 import { emitToast } from '../utils/emitToast';
 import {
     TargetObject,
-    TargetFilesResponse,
+    TargetFileList,
     GroupedFrameStat,
     FitsHeaderEntry,
     ObjectVisibility
@@ -18,18 +18,18 @@ import {
 /**
  * Fetches the pre-shaped file list for a target.
  * @param targetId The identifier of the target.
- * @return The target files response.
+ * @return The target's files and its stacks.
  */
-export async function fetchTargetFiles(targetId: string): Promise<TargetFilesResponse> {
+export async function fetchTargetFiles(targetId: string): Promise<TargetFileList> {
     try {
         const data = await callBackend("target:get_files", { target_id: targetId });
         if (data) {
-            return data as TargetFilesResponse;
+            return data as TargetFileList;
         }
-        return { files: [], stackedImage: null, stackedSpectralTarget: null, totalExposure: 0 };
+        return { files: [], stacks: [], totalExposure: 0 };
     } catch (err: unknown) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        return { files: [], stackedImage: null, stackedSpectralTarget: null, totalExposure: 0 };
+        return { files: [], stacks: [], totalExposure: 0 };
     }
 }
 

@@ -8,11 +8,20 @@ spectral stacks, and the fallback to the old recorded stack.
 """
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 from astrometricslib import Target
+from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.models.quality.quality_summary import StackQualitySummary
 from astrometricslib.models.target import StackConfigurationResult
-from backend.services.data.stack_kinds import find_stack, newest_stack_path, stack_listing
+from backend.services.data.stack_kinds import (
+    default_configuration_id,
+    find_stack,
+    known_configurations,
+    newest_stack_path,
+    stack_created_at,
+    stack_listing,
+)
 
 _MADE = datetime(2026, 12, 1, 22, 0, tzinfo=UTC)
 
@@ -94,3 +103,23 @@ def test_the_default_configurations_newest_stack_comes_first() -> None:
     )
     # A default with no stack of the kind falls back to the newest overall.
     assert newest_stack_path(target, spectral=False, default_configuration_id="missing") == "/lib/other.fits"
+
+
+def test_a_stack_is_made_when_the_stacking_summary_says() -> None:
+    """Verify `stack_created_at` gives the summary time, or `None`."""
+    naive = _stack("/lib/naive.fits", "Luminance", datetime(2026, 12, 1, 22, 0))
+    undated = _stack("/lib/undated.fits", "Luminance", None)
+
+    assert stack_created_at(naive) == _MADE
+    assert stack_created_at(undated) is None
+
+
+def test_an_unreadable_library_gives_no_default_and_no_configurations() -> None:
+    """Verify a failing library gives `None` and `[]`, not an error."""
+    library = MagicMock()
+    configurations = library.observatories.configurations
+    configurations.get_default.side_effect = AstrometricsError("unreadable")
+    configurations.query.side_effect = AstrometricsError("unreadable")
+
+    assert default_configuration_id(library) is None
+    assert known_configurations(library) == []

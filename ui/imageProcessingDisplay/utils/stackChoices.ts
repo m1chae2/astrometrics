@@ -1,49 +1,89 @@
 /**
  * @file stackChoices.ts
- * @description Names the stacks of a target for the stack picker in Image Processing. A target
- * imaged with more than one camera or lens has one stack for each; the backend lists them in the
- * file list (`stacks`), the main stack first. Picking a stack also sets the File Browser's camera
- * and optic filters to that stack's, when the File Browser lists a matching camera and optic.
+ * @description Names the stacks of a target for the stack chooser in Image Processing. A target can
+ * have many stacks: one for each camera, optic and filter (a spectrum is a stack too). The backend
+ * lists every one in the file list (`stacks`), newest first. The chooser keys each stack by the path
+ * of its stacked file, so two filters on one setup never share a key. Picking a stack also sets the
+ * File Browser's camera and optic filters to that stack's, when the File Browser lists a matching
+ * camera and optic.
  */
-import type { StackChoice } from '../../common/types/backendTypes';
+import type { ListedStack } from '../../common/types/backendTypes';
 import type { PopoverSelectOption } from '../../common/components/PopoverSelect';
 import { buildOpticOptions, filterFilesByCamera, roundFocalLength, type OpticFrame } from './opticSelection';
 
 /**
- * Writes the name of one stack, such as "ZWO ASI 533MM Pro · 405 mm (main)".
+ * Writes the name of one stack, such as "ASI533MM 405 mm · Luminance".
  *
- * @param choice One stack from the file list.
- * @returns The camera, then the focal length when known, then "(main)" for the main stack.
+ * @param stack One stack from the file list.
+ * @returns The camera, then the focal length when known, then the filter. A camera with no filter
+ *   wheel (filter "None") has no filter part.
  */
-export function stackChoiceLabel(choice: StackChoice): string {
-    const camera = choice.camera?.trim() || choice.configurationKey;
-    const optic = choice.focalLengthMm != null ? ` · ${Math.round(choice.focalLengthMm)} mm` : '';
-    return `${camera}${optic}${choice.isMain ? ' (main)' : ''}`;
+export function stackChoiceLabel(stack: ListedStack): string {
+    const camera = stack.camera?.trim() || stack.configurationKey;
+    const optic = stack.focalLengthMm != null ? ` ${Math.round(stack.focalLengthMm)} mm` : '';
+    const filter = stack.filter && stack.filter !== 'None' ? ` · ${stack.filter}` : '';
+    return `${camera}${optic}${filter}`;
 }
 
 /**
- * Turns the stacks into picker entries, with the number of frames in each as the detail.
+ * Turns the stacks into chooser entries, with the number of frames in each as the detail.
  *
- * @param choices The stacks from the file list.
- * @returns One entry per stack, keyed by its configuration key.
+ * @param stacks The stacks from the file list.
+ * @returns One entry per stack, keyed by the path of its stacked file.
  */
-export function stackChoiceOptions(choices: readonly StackChoice[]): PopoverSelectOption[] {
-    return choices.map((choice) => ({
-        id: choice.configurationKey,
-        label: stackChoiceLabel(choice),
-        detail: choice.framesStacked ? `${choice.framesStacked} frames` : undefined,
+export function stackChoiceOptions(stacks: readonly ListedStack[]): PopoverSelectOption[] {
+    return stacks.map((stack) => ({
+        id: stack.stackedImage,
+        label: stackChoiceLabel(stack),
+        detail: stack.framesStacked ? `${stack.framesStacked} frames` : undefined,
     }));
 }
 
 /**
- * Tells whether a path is one of the target's stacks by camera and optic.
+ * Tells whether a path is the stacked file of one of the target's stacks.
  *
- * @param choices The stacks from the file list.
+ * @param stacks The stacks from the file list.
  * @param path The path to check, or null.
  * @returns True when one of the stacks has that path.
  */
-export function isStackChoicePath(choices: readonly StackChoice[], path: string | null): boolean {
-    return path !== null && choices.some((choice) => choice.stackedImage === path);
+export function isStackChoicePath(stacks: readonly ListedStack[], path: string | null): boolean {
+    return path !== null && stacks.some((stack) => stack.stackedImage === path);
+}
+
+/**
+ * Finds the stack a screen opens on: the newest stack of the default observatory configuration,
+ * else the newest stack of all. The backend lists the stacks newest first, and a stack with no
+ * stacking time is the oldest, so the first listed stack of the group is the newest.
+ *
+ * @param stacks The stacks from the file list.
+ * @returns The stack to open on, or null when the target has none.
+ */
+export function chooseDefaultStack(stacks: readonly ListedStack[]): ListedStack | null {
+    const timeOf = (stack: ListedStack): number => {
+        const parsed = stack.createdAt ? Date.parse(stack.createdAt) : NaN;
+        return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+    };
+    const ofDefault = stacks.filter((stack) => stack.isDefaultConfiguration);
+    const candidates = ofDefault.length > 0 ? ofDefault : stacks;
+    let newest: ListedStack | null = null;
+    for (const stack of candidates) {
+        // Only a strictly newer stack replaces the one found, so of two equally old stacks the one
+        // listed first (the one the backend put first) stays.
+        if (newest === null || timeOf(stack) > timeOf(newest)) newest = stack;
+    }
+    return newest;
+}
+
+/**
+ * Tells whether a stack is the newest of its kind (image or spectrum) in the list.
+ *
+ * @param stacks The stacks from the file list, newest first.
+ * @param stack The stack to check.
+ * @returns True when no stack of the same kind is listed before it.
+ */
+export function isNewestOfKind(stacks: readonly ListedStack[], stack: ListedStack): boolean {
+    const first = stacks.find((item) => Boolean(item.isSpectrum) === Boolean(stack.isSpectrum));
+    return first?.stackedImage === stack.stackedImage;
 }
 
 /** The File Browser filters that match one stack. null means "no match, leave that filter alone". */
@@ -125,7 +165,7 @@ export function matchCameraName(stackCamera: string, cameraNames: readonly strin
  * @returns The camera filter and optic filter values to use. Each is null when the File Browser
  *   has no matching choice, so that filter is left as it is.
  */
-export function stackFilterMatch(choice: StackChoice, files: readonly OpticFrame[]): StackFilterMatch {
+export function stackFilterMatch(choice: ListedStack, files: readonly OpticFrame[]): StackFilterMatch {
     const cameraNames = files.map((file) => file.camera ?? '');
     const camera = choice.camera ? matchCameraName(choice.camera, cameraNames) : null;
     // The optic choices are for the camera filter that will be in force.

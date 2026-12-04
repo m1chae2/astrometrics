@@ -17,7 +17,9 @@ export interface AnalysisJobResult {
     /** Why the last analysis job failed (its own message), or `null`. */
     analysisError: string | null;
     analysisResults: AnalysisResult | null;
-    startAnalysis: (imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[]) => Promise<void>;
+    startAnalysis: (
+        imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[], stackPath?: string
+    ) => Promise<void>;
     /** Stops the running analysis job. The busy state ends when the job reaches cancelled. */
     cancelAnalysisJob: () => Promise<void>;
 }
@@ -180,7 +182,9 @@ export function useAnalysisJob(
 
     // The job log panel follows the job's log itself (see useJobLog), whatever kind of job it is.
 
-    const startAnalysis = async (imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[]) => {
+    const startAnalysis = async (
+        imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[], stackPath?: string
+    ) => {
         if (!selectedTarget) return;
         const targetToAnalyze = selectedTarget;
         setAnalyzingTargetId(targetToAnalyze);
@@ -191,7 +195,7 @@ export function useAnalysisJob(
         onLogRef.current?.(`[${new Date().toLocaleTimeString()}] Analysis started for ${targetToAnalyze}...`);
 
         try {
-            const result = await analyzeTarget(targetToAnalyze, imageFiles, filterType, stages);
+            const result = await analyzeTarget(targetToAnalyze, imageFiles, filterType, stages, stackPath);
             const jobId: string | undefined = result ? (result as any).jobId : undefined;
             if (jobId) {
                 setActiveAnalysisJobId(jobId);

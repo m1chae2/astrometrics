@@ -115,6 +115,9 @@ DECISIONS = {
     ),
     "observatory_configuration_create": ToolDecision("withhold", "Writes the database. The AI is read-only."),
     "observatory_configuration_update": ToolDecision("withhold", "Writes the database. The AI is read-only."),
+    "observatory_configuration_set_default": ToolDecision(
+        "withhold", "Changes a setting. The AI is read-only."
+    ),
     "observatory_configuration_scan": ToolDecision(
         "withhold", "Writes the database and the frame records. The AI is read-only."
     ),
@@ -346,6 +349,7 @@ DECISIONS = {
     "observatory_safety_status": ToolDecision("keep", "", "observe"),
     "observatory_equipment_get_active": ToolDecision("keep", "", "observe"),
     "observatory_configuration_get": ToolDecision("keep", "", "observe"),
+    "observatory_configuration_get_default": ToolDecision("keep", "", "observe"),
     "observatory_configuration_query": ToolDecision("keep", "", "observe"),
     "observatory_equipment_status": ToolDecision("keep", "", "observe"),
     "observatory_remote_list": ToolDecision("keep", "", "observe"),

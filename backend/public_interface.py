@@ -254,6 +254,10 @@ RPC_METHODS: tuple[str, ...] = (
     "target:add_data",
     "target:send_to_phone",
     "target:refresh",
+    # A target's frames and every stack it has (images and spectra, newest
+    # first): `stacks` entries have `stackedImage`, `configurationKey`,
+    # `configurationId`, `camera`, `focalLengthMm`, `filter`, `framesStacked`,
+    # `isSpectrum`, `createdAt` and `isDefaultConfiguration`.
     "target:get_files",
     "target:get_frame_statuses",
     "target:put_back_frames",

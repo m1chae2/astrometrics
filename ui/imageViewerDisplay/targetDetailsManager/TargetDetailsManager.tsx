@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { fetchTargetObject, sendTargetToPhone, fetchTargetFrameHeader, fetchTargetFiles } from '../../common/services/targetService';
 import { reportError } from '../../common/utils/reportError';
+import { newestStack } from '../../common/hooks/targetListFiltering';
 import { getTargetsUpdatedVersion } from '../../common/utils/targetsUpdatedVersion';
 import { FrameFilterGroup, TargetDetails } from './targetDetails/TargetDetails';
 import { SectionPanel } from '../../common/components/SectionPanel';
@@ -131,7 +132,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
 
     setFilterGroups(parsedFilterGroups);
 
-    const processedPath = obj.stacking?.stackedImage || obj.spectralStacking?.stackedImage;
+    const processedPath = newestStack(obj.stacks)?.stackedImage;
 
     let exptimeSec: number | null = null;
     const isFits = typeof processedPath === 'string' && (processedPath.toLowerCase().endsWith('.fits') || processedPath.toLowerCase().endsWith('.fit'));

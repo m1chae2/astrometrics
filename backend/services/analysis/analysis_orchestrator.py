@@ -17,7 +17,13 @@ from astrometricslib.exceptions import (
     NotFoundError,
 )
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment
-from backend.services.data.stack_kinds import find_stack, is_spectrum, newest_stack_path, stack_listing
+from backend.services.data.stack_kinds import (
+    default_configuration_id,
+    find_stack,
+    is_spectrum,
+    newest_stack_path,
+    stack_listing,
+)
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
@@ -1589,11 +1595,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         if self.astrometrics is None:
             return None
-        try:
-            default = self.astrometrics.observatories.configurations.get_default()
-        except AstrometricsError, sqlite3.Error, OSError:
-            return None
-        return default.id if default is not None else None
+        return default_configuration_id(self.astrometrics)
 
     def _newest_stack(self, target: Any, *, spectral: bool) -> str | None:
         """Give the stack a run starts on when the person chose none.

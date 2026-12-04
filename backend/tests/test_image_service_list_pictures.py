@@ -67,13 +67,15 @@ def _write(path: Path, planes: int, modified: float, date: str | None = None) ->
     os.utime(path, (modified, modified))
 
 
-def _service(target: Target) -> ImageService:
+def _service(target: Target, default_configuration_id: str | None = None) -> ImageService:
     """Make an image service that finds ``target``.
 
     Parameters
     ----------
     target : `Target`
         The target the service gives.
+    default_configuration_id : `str`, optional
+        The id of the default observatory configuration the library reports.
 
     Returns
     -------
@@ -81,7 +83,11 @@ def _service(target: Target) -> ImageService:
         The service.
     """
     subjects = SimpleNamespace(target=lambda _id: target)
-    return ImageService(SimpleNamespace(subjects=subjects, config=None, astrometrics=None))
+    default = None if default_configuration_id is None else SimpleNamespace(id=default_configuration_id)
+    astrometrics = SimpleNamespace(
+        observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: default))
+    )
+    return ImageService(SimpleNamespace(subjects=subjects, config=None, astrometrics=astrometrics))
 
 
 def test_list_pictures_is_newest_first_across_both_stackings_and_reads_the_kind(tmp_path: Path) -> None:
@@ -137,3 +143,30 @@ def test_list_pictures_is_empty_when_no_picture_file_exists(tmp_path: Path) -> N
 
     assert _service(target).list_pictures("M 57") == []
     assert _service(Target(id="M 1")).list_pictures("M 1") == []
+
+
+def test_list_pictures_marks_the_pictures_of_the_default_configuration(tmp_path: Path) -> None:
+    """Only pictures of a default-configuration stack carry the flag."""
+    default_stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
+    default_stack.configuration_id = "asi533-1000"
+    other_stack = _stack(tmp_path, "M_57_RGB.fits", "D5600@400mm", "D5600", 400.0)
+    other_stack.configuration_id = "d5600-400"
+    target = Target(id="M 57", stacks=[default_stack, other_stack])
+    _write(tmp_path / "M_57_L_processed.fits", 1, 1000.0, "2026-12-01T00:00:00")
+    _write(tmp_path / "M_57_RGB_processed.fits", 1, 2000.0, "2026-12-02T00:00:00")
+
+    pictures = _service(target, default_configuration_id="asi533-1000").list_pictures("M 57")
+
+    flags = {Path(picture["path"]).name: picture["isDefaultConfiguration"] for picture in pictures}
+    assert flags == {"M_57_RGB_processed.fits": False, "M_57_L_processed.fits": True}
+
+
+def test_list_pictures_marks_none_when_there_is_no_default_configuration(tmp_path: Path) -> None:
+    """With no default configuration no picture is flagged."""
+    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
+    target = Target(id="M 57", stacks=[stack])
+    _write(tmp_path / "M_57_L_processed.fits", 1, 1000.0)
+
+    pictures = _service(target).list_pictures("M 57")
+
+    assert [picture["isDefaultConfiguration"] for picture in pictures] == [False]

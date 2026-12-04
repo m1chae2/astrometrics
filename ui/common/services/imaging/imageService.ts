@@ -1,6 +1,7 @@
 import { callBackend, fetchImageFile, loadStaticMounts, resolveImageSrc } from '../backendApi';
 import { reportError } from '../../utils/reportError';
 import type { TargetPicture } from '../../types/backendTypes';
+import { chooseDefaultPicture } from '../../utils/pictureChoice';
 
 /**
  * @fileoverview Service for managing, retrieving, and converting FITS files and target images.
@@ -67,15 +68,15 @@ export async function fetchTargetPictures(targetId: string, signal?: AbortSignal
 }
 
 /**
- * Finds the path of a target's newest picture.
+ * Finds the path of the picture the Image Viewer opens on: the newest of the default configuration, else the newest of all.
  *
  * @param targetId The target.
  * @param signal Cancels the request.
- * @returns The newest picture's FITS path, or null when the target has no picture.
+ * @returns That picture's FITS path, or null when the target has no picture.
  */
 export async function fetchNewestPicturePath(targetId: string, signal?: AbortSignal): Promise<string | null> {
     const pictures = await fetchTargetPictures(targetId, signal);
-    return pictures[0]?.path ?? null;
+    return chooseDefaultPicture(pictures)?.path ?? null;
 }
 
 /**

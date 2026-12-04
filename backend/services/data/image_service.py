@@ -28,6 +28,7 @@ from backend.services.data.image_paths import (
     PROCESSED_PICTURE_ENDING,
     resolve_allowed_image,
 )
+from backend.services.data.stack_kinds import default_configuration_id
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +194,9 @@ class TargetPicture(BaseModel):
         The stack's focal length, or `None` when not known.
     stack_path : `str`
         The stacked FITS file the picture was made from.
+    is_default_configuration : `bool`
+        `True` when the stack was made with the default observatory
+        configuration. The viewer opens on the newest such picture.
     modified_time : `float`
         The picture file's modification time, in seconds since the epoch.
     made_time : `float`
@@ -209,6 +213,7 @@ class TargetPicture(BaseModel):
     camera: str = Field(default="", alias="camera")
     focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
     stack_path: str = Field(alias="stackPath")
+    is_default_configuration: bool = Field(default=False, alias="isDefaultConfiguration")
     modified_time: float = Field(alias="modifiedTime")
     made_time: float = Field(alias="madeTime")
 
@@ -396,16 +401,18 @@ class ImageService:
             One entry per picture that exists on disk: ``path``, ``kind``
             (``"black and white"`` or ``"color"``), ``configurationKey``,
             ``camera``, ``focalLengthMm`` (`None` when not known),
-            ``stackPath``, ``modifiedTime`` (the file's modification
-            time, seconds since the epoch) and ``madeTime`` (the header
-            ``DATE``, or the file time when there is none). Newest first
-            by ``madeTime``.
+            ``stackPath``, ``isDefaultConfiguration`` (the stack was made
+            with the default observatory configuration), ``modifiedTime``
+            (the file's modification time, seconds since the epoch) and
+            ``madeTime`` (the header ``DATE``, or the file time when there is
+            none). Newest first by ``madeTime``.
 
         Notes
         -----
         An unknown target is the library's `NotFoundError`.
         """
         target = self.target_service.subjects.target(target_id)
+        default_id = default_configuration_id(self._astrometrics)
         entries: list[TargetPicture] = []
         for stack in target.stacks:
             for path in stack.pictures:
@@ -417,6 +424,7 @@ class ImageService:
                         camera=stack.camera,
                         focal_length_mm=stack.focal_length_mm,
                         stack_path=stack.stacked_image,
+                        is_default_configuration=bool(default_id) and stack.configuration_id == default_id,
                         modified_time=os.path.getmtime(path),
                         made_time=_picture_made_time(path),
                     )

@@ -9,11 +9,13 @@ leave the spectra out.
 """
 
 import os
+import sqlite3
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib import FilterType, ObservatoryConfiguration
+from astrometricslib.exceptions import AstrometricsError
 
 _GRATING_NAMES = frozenset({FilterType.SPEC.value, FilterType.SPEC.name, "SPECTROSCOPY"})
 
@@ -41,6 +43,67 @@ def is_spectrum(stack: Any, configurations: Iterable[ObservatoryConfiguration] =
                 if known.name == stack.filter:
                     return known.grating
     return stack.filter.upper() in {name.upper() for name in _GRATING_NAMES}
+
+
+def known_configurations(astrometrics: Any) -> list[ObservatoryConfiguration]:
+    """List the stored observatory configurations, which mark the gratings.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library handle.
+
+    Returns
+    -------
+    configurations : `list` [`ObservatoryConfiguration`]
+        Every stored configuration, or an empty list when they cannot be read.
+    """
+    try:
+        return list(astrometrics.observatories.configurations.query())
+    except AstrometricsError, sqlite3.Error, OSError:
+        return []
+
+
+def default_configuration_id(astrometrics: Any) -> str | None:
+    """Give the id of the default observatory configuration.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library handle.
+
+    Returns
+    -------
+    configuration_id : `str` or `None`
+        The default configuration's id, or `None` when there is none or it
+        cannot be read.
+    """
+    try:
+        default = astrometrics.observatories.configurations.get_default()
+    except AstrometricsError, sqlite3.Error, OSError:
+        return None
+    return default.id if default is not None else None
+
+
+def stack_created_at(stack: Any) -> datetime | None:
+    """Give when a stack was made: its stacking summary's ``created_at``.
+
+    Parameters
+    ----------
+    stack : `StackConfigurationResult`
+        The stack entry.
+
+    Returns
+    -------
+    created_at : `datetime` or `None`
+        The time, with a time zone, or `None` for a stack with no stacking
+        summary.
+    """
+    summary = stack.quality.stacking
+    if summary is None:
+        return None
+    made_at = summary.created_at
+    return made_at if made_at.tzinfo is not None else made_at.replace(tzinfo=UTC)
 
 
 def imaging_stacks(target: Any, configurations: Iterable[ObservatoryConfiguration] = ()) -> list[Any]:
@@ -110,11 +173,7 @@ def newest_stack_path(
     newest: Any = None
     newest_time = floor
     for stack in candidates:
-        summary = stack.quality.stacking
-        made_at = floor
-        if summary is not None:
-            made_at = summary.created_at
-            made_at = made_at if made_at.tzinfo is not None else made_at.replace(tzinfo=UTC)
+        made_at = stack_created_at(stack) or floor
         if newest is None or made_at >= newest_time:
             newest, newest_time = stack, made_at
     if newest is not None:

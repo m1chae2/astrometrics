@@ -13,6 +13,7 @@ tools:
   - mcp__astrometricslib-core__jobs_get_warnings
   - mcp__astrometricslib-core__jobs_query
   - mcp__astrometricslib-core__observatory_configuration_get
+  - mcp__astrometricslib-core__observatory_configuration_get_default
   - mcp__astrometricslib-core__observatory_configuration_query
   - mcp__astrometricslib-core__processing_astrometry_solve
   - mcp__astrometricslib-core__processing_stacking_get_stack

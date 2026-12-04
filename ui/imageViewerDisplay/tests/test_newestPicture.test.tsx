@@ -13,14 +13,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const NEWEST = '/stacks/M 27/M_27_L_color_preview.fits';
 const OLDER = '/stacks/M 27/M_27_L_processed.fits';
 const OTHER_SETUP = '/stacks/M 27/M_27_RGB_processed.fits';
-const makePicture = (path: string, kind: string, stackPath: string, modifiedTime: number) => ({
+const makePicture = (
+  path: string, kind: string, stackPath: string, modifiedTime: number, isDefaultConfiguration = false,
+) => ({
   path, kind, configurationKey: 'ASI533MM@1000mm', camera: 'ASI533MM', focalLengthMm: 1000, stackPath, modifiedTime, madeTime: modifiedTime,
+  isDefaultConfiguration,
 });
-let listed = [
+const makeDefaultList = () => [
   makePicture(NEWEST, 'color', '/stacks/M 27/M_27_L.fits', 3000),
   makePicture(OLDER, 'black and white', '/stacks/M 27/M_27_L.fits', 2000),
   makePicture(OTHER_SETUP, 'color', '/stacks/M 27/M_27_RGB.fits', 1000),
 ];
+let listed = makeDefaultList();
 const fetchPictureMock = vi.fn(async (path: string) => new Blob([path], { type: 'application/fits' }));
 vi.mock('../../common/services/imaging/imageService', () => ({
   fetchTargetPictures: async () => listed,
@@ -86,6 +90,7 @@ describe('Image Viewer opens on the newest picture', () => {
     let counter = 0;
     URL.createObjectURL = vi.fn(() => `blob:${(counter += 1)}`);
     URL.revokeObjectURL = vi.fn();
+    listed = makeDefaultList();
     fetchPictureMock.mockClear();
     drawn.length = 0;
     localStorage.clear();
@@ -103,6 +108,18 @@ describe('Image Viewer opens on the newest picture', () => {
     await waitFor(() => expect(fetchPictureMock).toHaveBeenCalledTimes(1));
     expect(fetchPictureMock.mock.calls[0][0]).toBe(NEWEST);
     expect(detailsPicture).toBe(NEWEST);
+  });
+
+  /** The newest picture of the default configuration wins over a newer picture of another configuration. */
+  it('opens on the newest picture of the default configuration, then the newest overall', async () => {
+    listed = [
+      makePicture(NEWEST, 'color', '/stacks/M 27/M_27_L.fits', 3000, false),
+      makePicture(OLDER, 'black and white', '/stacks/M 27/M_27_L.fits', 2000, true),
+      makePicture(OTHER_SETUP, 'color', '/stacks/M 27/M_27_RGB.fits', 1000, true),
+    ];
+    render(<ImageViewerDisplay />);
+    await waitFor(() => expect(screen.getByTestId('shown').textContent).toBe(OLDER));
+    expect(detailsPicture).toBe(OLDER);
   });
 
   /** The labels use the stack of the chosen picture; Send to Phone gets its path. */

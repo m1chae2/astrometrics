@@ -13,8 +13,12 @@ import type { AnalysisSelectionInput } from '../utils/analysisSelection';
 
 const bothStacks: AnalysisSelectionInput = {
     filterType: 'L',
-    stackedImage: '/t/L_stack.fits',
-    stackedSpectralTarget: '/t/SPEC_stack.fits',
+    stackPath: '/t/L_stack.fits',
+    stackIsSpectrum: false,
+    stacks: [
+        { stackedImage: '/t/L_stack.fits', isSpectrum: false },
+        { stackedImage: '/t/SPEC_stack.fits', isSpectrum: true },
+    ],
     checkedFiles: new Set<string>(),
     selectedFile: null,
     filteredFilePaths: [],
@@ -50,7 +54,7 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         expect(onAnalyzeStage).not.toHaveBeenCalled();
     });
 
-    /** The main button's tooltip says it covers both stacks. */
+    /** The main button's tooltip says it covers the stars of an image stack and the spectra of a spectrum stack. */
     it('describes both analyses in the main button tooltip', () => {
         setup();
         const title = screen.getByRole('button', { name: 'Analyze Target' }).getAttribute('title');
@@ -80,7 +84,11 @@ describe('ImageDetailsManager Analyze Target split button', () => {
     /** With no imaging stack and no selected frame, imaging stages are off and say why. */
     it('turns off astrometry and photometry without an imaging source', async () => {
         const user = userEvent.setup();
-        const { onAnalyzeStage } = setup({ analysisSelectionInput: { ...bothStacks, stackedImage: null } });
+        const { onAnalyzeStage } = setup({
+            analysisSelectionInput: {
+                ...bothStacks, stackPath: null, stacks: [{ stackedImage: '/t/SPEC_stack.fits', isSpectrum: true }],
+            },
+        });
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
         const astrometry = screen.getByRole('menuitem', { name: /Astrometry/ });
         expect(astrometry.getAttribute('aria-disabled')).toBe('true');
@@ -93,7 +101,7 @@ describe('ImageDetailsManager Analyze Target split button', () => {
     /** Spectroscopy is off with no spectral source, while the imaging stages stay on. */
     it('turns off spectroscopy without a spectral source', async () => {
         const user = userEvent.setup();
-        setup({ analysisSelectionInput: { ...bothStacks, stackedSpectralTarget: null } });
+        setup({ analysisSelectionInput: { ...bothStacks, stacks: [bothStacks.stacks[0]] } });
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
         const spectroscopy = screen.getByRole('menuitem', { name: /Spectroscopy/ });
         expect(spectroscopy.getAttribute('aria-disabled')).toBe('true');

@@ -8,8 +8,9 @@ import { FileItem } from '../fileBrowser/FileBrowser';
 import { putBackFrames } from '../../common/services/imaging/frameReviewService';
 import { useStarShapeReview } from './useStarShapeReview';
 import { useFrameStatuses } from './useFrameStatuses';
-import type { StackChoice, StackConfigurationRef } from '../../common/types/backendTypes';
+import type { ListedStack } from '../../common/types/backendTypes';
 import { buildOpticOptions, chooseDefaultOptic, filterFilesByCamera, filterFilesByOptic } from '../utils/opticSelection';
+import { chooseDefaultStack } from '../utils/stackChoices';
 
 /**
  * Hook to manage file listing, filtering, and deletion for a target.
@@ -43,14 +44,11 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const [exposureCounts, setExposureCounts] = useState<Record<string, number>>({});
     const [fileFilterText, setFileFilterText] = useState('');
     const [selectedFile, setSelectedFile] = useState<string | null>(null);
-    const [stackedImage, setStackedImage] = useState<string | null>(null);
-    const [stackedSpectralTarget, setStackedSpectralTarget] = useState<string | null>(null);
-    const [stackConfiguration, setStackConfiguration] = useState<StackConfigurationRef | null>(null);
     const [totalExposure, setTotalExposure] = useState<number>(0);
-    // Every stack of the target by camera and optic, the main one first (empty when it has none).
-    const [stackChoices, setStackChoices] = useState<StackChoice[]>([]);
-    // The stack the person chose to look at. null means the main stack. The main stack never changes.
-    const [chosenStackKey, setChosenStackKey] = useState<string | null>(null);
+    // Every stack of the target (images and spectra), newest first (empty when it has none).
+    const [stacks, setStacks] = useState<ListedStack[]>([]);
+    // The path of the stack the person chose. null means "not chosen yet, use the default stack".
+    const [chosenStackPath, setChosenStackPath] = useState<string | null>(null);
 
     // The optic the user picked: null means "not picked yet, use the default",
     // and '' means the user chose "All optics".
@@ -85,18 +83,12 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
 
             setAllFiles(mappedFiles);
             setExposureCounts(res.exposureCounts || {});
-            setStackedImage(res.stackedImage ?? null);
-            setStackedSpectralTarget(res.stackedSpectralTarget ?? null);
-            setStackConfiguration(res.stackConfiguration ?? null);
-            setStackChoices(res.stacks ?? []);
+            setStacks(res.stacks ?? []);
             setTotalExposure(res.totalExposure ?? 0);
         }).catch(err => {
             console.error("Failed to load target files", err);
             setAllFiles([]);
-            setStackedImage(null);
-            setStackedSpectralTarget(null);
-            setStackConfiguration(null);
-            setStackChoices([]);
+            setStacks([]);
             setTotalExposure(0);
             setExposureCounts({});
         }).finally(() => {
@@ -113,11 +105,8 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const [filesOwnerTarget, setFilesOwnerTarget] = useState(selectedTarget);
     if (filesOwnerTarget !== selectedTarget) {
         setFilesOwnerTarget(selectedTarget);
-        setStackedImage(null);
-        setStackedSpectralTarget(null);
-        setStackConfiguration(null);
-        setStackChoices([]);
-        setChosenStackKey(null);
+        setStacks([]);
+        setChosenStackPath(null);
         setSelectedFile(null);
         setAllFiles([]);
         setExposureCounts({});
@@ -148,16 +137,13 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         return opticFiles.filter(f => matchesQuery({ ...f, status: frameReview.statuses.get(f.path)?.filterText }, fileFilterText));
     }, [allFiles, fileFilterText, selectedCamera, selectedOptic, frameReview.statuses]);
 
-    // The stack being looked at: the chosen one, or the main stack. A choice that is no longer
-    // listed (the stack was remade or removed) falls back to the main stack.
-    const chosenStack = useMemo(
-        () => (chosenStackKey ? stackChoices.find(choice => choice.configurationKey === chosenStackKey) ?? null : null),
-        [chosenStackKey, stackChoices],
+    // The stack in use: the chosen one, or else the newest stack of the default configuration (the
+    // newest stack overall when that configuration has none). A choice that is no longer listed (the
+    // stack was remade or removed) falls back to that default.
+    const currentStack = useMemo(
+        () => stacks.find(stack => stack.stackedImage === chosenStackPath) ?? chooseDefaultStack(stacks),
+        [chosenStackPath, stacks],
     );
-    const viewedStack = chosenStack?.stackedImage ?? stackedImage;
-    const viewedStackKey = chosenStack?.configurationKey
-        ?? stackChoices.find(choice => choice.isMain)?.configurationKey
-        ?? null;
 
     // The frames the stacker moved into `_excluded`. They are not part of the target's frames, so
     // they stay out of every stack and delete; the File Browser shows them so none disappears.
@@ -269,13 +255,9 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         setCheckedFiles,
         toggleFile,
         toggleAllFiles,
-        stackedImage,
-        stackedSpectralTarget,
-        stackConfiguration,
-        stackChoices,
-        viewedStack,
-        viewedStackKey,
-        setChosenStackKey,
+        stacks,
+        currentStack,
+        setChosenStackPath,
         totalExposure,
         starShapeReview,
         frameStatuses: frameReview.statuses,

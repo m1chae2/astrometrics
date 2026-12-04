@@ -7,7 +7,7 @@
       "category": "calibration",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Judges the dark, bias or flat sets of the library from the stored numbers. Flats are measured when asked. Writes nothing."
+      "note": ""
     },
     "calibration_frames_add": {
       "tool_class": "unclassified",
@@ -35,28 +35,28 @@
       "category": "calibration",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-01. Reads the stored facts about one camera model: aliases, limits and gains."
+      "note": ""
     },
     "calibration_match": {
       "tool_class": "observe",
       "category": "calibration",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 from calibration_query's target match (#206): groups a target's light frames by setting with the darks, biases and flats the stacker would use. Writes nothing."
+      "note": ""
     },
     "calibration_measure_sensor_noise": {
       "tool_class": "compute",
       "category": "calibration",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since 2026-11-27 (#206) it only reads: it measures a setting's gain and read noise from the library's flats and biases and writes nothing, like the other measure_ tools. calibration_record_sensor_noise is the writer and stays withheld."
+      "note": ""
     },
     "calibration_query": {
       "tool_class": "observe",
       "category": "calibration",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-05. Calibration counts per kind and setting, narrowed by a capture setting (also for a plan with no frames yet). Writes nothing."
+      "note": ""
     },
     "calibration_record_sensor_noise": {
       "tool_class": "compute",
@@ -70,35 +70,35 @@
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 one job's whole record, with its stored result. Reads the logs database only."
+      "note": ""
     },
     "jobs_get_lineage": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the pipeline runs that produced a target's data. Reads the logs database only."
+      "note": ""
     },
     "jobs_get_log": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the last lines of one job's log, at most 200. Reads the logs database only."
+      "note": ""
     },
     "jobs_get_warnings": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the warnings one job detected: its failed quality checks, with value, limit and register entry. Reads the quality database only."
+      "note": ""
     },
     "jobs_query": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-03. Lists jobs from the logs database, opened read-only. A job stuck at 'started' after the app stopped shows as stale. Since #206 the AI gets 20 jobs unless it asks, at most 50, without their stored numbers; one job, its log, its warnings and a target's lineage have their own tools."
+      "note": ""
     },
     "observatory_configuration_create": {
       "tool_class": "unclassified",
@@ -112,14 +112,14 @@
       "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Reads one stored observatory configuration. Reads only."
+      "note": ""
     },
     "observatory_configuration_query": {
       "tool_class": "observe",
       "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Lists the stored observatory configurations, past and present. Reads only."
+      "note": ""
     },
     "observatory_configuration_scan": {
       "tool_class": "unclassified",
@@ -140,42 +140,42 @@
       "category": "image-processing",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Since #206 the asteroid search of processing_process_target, which was withheld: The AI is read-only, so a tool that writes is not offered."
+      "note": "Writes results, and the AI is read-only."
     },
     "processing_astrometry_solve": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since 2026-11-26 (#199) returns a PlateSolution: the image center, pixel scale, rotation and the sky map's header cards. Solves one image in memory and writes nothing."
+      "note": ""
     },
     "processing_enhancement_get_bright_objects": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Built 2026-11-22 for the Image Processing screen's bright-object menu. It asks SIMBAD and saves the list beside the stack. The AI reads it, and sets the choice, through processing_enhance, which the astrometrics-backend server serves; this library tool stays withheld."
+      "note": "Asks SIMBAD and saves a list beside the stack; the AI works with bright objects through processing_enhance."
     },
     "processing_stacking_get_stack": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26. Names the one stack of a target taken with a camera and optic, or says why none or several match and lists the target's configurations. Reads the target record only."
+      "note": ""
     },
     "processing_stacking_get_summary": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-04. One short answer for a target's stack: frames stacked and skipped, rejected fraction, star width against the inputs and each exposure group. Reads the saved summary."
+      "note": ""
     },
     "processing_stacking_predict": {
       "tool_class": "unclassified",
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Reads every frame of the target (the cloud and trailing check), which takes minutes, so the app runs it as the background job processing:check_stack for its Check Frames button. A library call would hold the tool open. An AI lists the frames already set aside with quality_set_aside_frames."
+      "note": "Reads every frame of the target and takes minutes, so the app runs it as a background job; an AI lists set-aside frames with quality_set_aside_frames."
     },
     "processing_stacking_predict_weights": {
       "tool_class": "unclassified",
@@ -189,7 +189,7 @@
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 as a Command Console building block. Aperture photometry of given pixel positions of a FITS file, with flux uncertainties from the camera profile's gain and read noise. Reads the file only; nothing is stored."
+      "note": ""
     },
     "quality_blocks_measure_clipped_values": {
       "tool_class": "unclassified",
@@ -203,7 +203,7 @@
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-16. Measures one star at a pixel position of a FITS file: profile, Moffat and Gaussian fits, a cut and the ring around it. Reads the file only; nothing is stored."
+      "note": ""
     },
     "quality_blocks_measure_robust_sigma": {
       "tool_class": "unclassified",
@@ -217,126 +217,126 @@
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 as a Command Console building block. Measures the empty sky's level and noise of a FITS file. Reads the file only; nothing is stored."
+      "note": ""
     },
     "quality_blocks_measure_sky_corners": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 as a Command Console building block. Gives a plate-solved FITS file's corners on the sky from its header, with RADESYS and EQUINOX; none for an unsolved file. Reads the header only."
+      "note": ""
     },
     "quality_blocks_measure_sky_gradient": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 as a Command Console building block. Measures the sky's tilt across a FITS file as the preview does. Reads the file only; nothing is stored."
+      "note": ""
     },
     "quality_blocks_measure_stars": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 as a Command Console building block. Runs the astrometry star finder (default) or the plain DAOStarFinder on a FITS file. Reads the file only; nothing is stored."
+      "note": ""
     },
     "quality_blocks_measure_widths": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 as a Command Console building block. Measures the star width of each color channel of a FITS file. Reads the file only; nothing is stored."
+      "note": ""
     },
     "quality_frames_get_blink_partner": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-20. Picks a typical frame of a frame's session and one reference star in both, for the viewer's Blink button. Reads the frames and the stored measurements only; nothing is stored."
+      "note": ""
     },
     "quality_frames_map_positions": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-26 from the backend's images:map_position. Follows a pixel of one FITS file to another through their plate solutions and the stacks' registration records. Reads headers and records only; nothing is stored."
+      "note": ""
     },
     "quality_frames_measure": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-03. Statistics on raw frames. Nothing is saved. Since 2026-10-31 kind=spectral measures raw spectrum frames (zero-order position, tilt, width, peaks, saturated patches along the spectrum, a predicted peak at another exposure, a summary by exposure and pier side); it replaces quality_check_spectral_frames. Since 2026-11-26 it takes a target only: a folder goes to quality_measure_folder, and the set-aside preview to processing_predict_stack."
+      "note": ""
     },
     "quality_frames_record": {
       "tool_class": "change-data",
       "category": "image-processing",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Measures a target's light frames and writes the numbers into the quality database, and stamps each measured frame on the target record. It never changes a frame file. The AI is read-only, so it reads the stored numbers with quality_query instead."
+      "note": "Writes frame measurements into the quality database, and the AI is read-only; it reads the stored numbers with quality_query."
     },
     "quality_records_get": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206). Reads one stored quality row by its id, even when a newer row replaced it, so a cited row can be read back. Writes nothing and creates no table."
+      "note": ""
     },
     "quality_records_get_calibration_identities": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-25. Reads which flat, bias and dark masters, optic, camera, Siril version and stacking algorithm version each library stacking run used, by run id or target, so two runs confounded by a calibration change can be told apart. Writes nothing and creates no table."
+      "note": ""
     },
     "quality_records_get_camera_data_version": {
       "tool_class": "unclassified",
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#182). Gives an opaque text that changes when a camera's stored measurements or calibration records change, so a cache knows when to work out again. Of no use to an AI client."
+      "note": "Gives an opaque cache token for a camera's measurements, which is of no use to an AI client."
     },
     "quality_records_get_capture_settings": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-24. Reads the camera, telescope, filter, exposure, gain setting, offset and binning that stored quality measurements point at, by capture setting id. Writes nothing and creates no table."
+      "note": ""
     },
     "quality_records_get_data_version": {
       "tool_class": "unclassified",
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#182). Gives an opaque text that changes when the stored quality rows of a metric, level or target change, so a cache knows when to read them again. Of no use to an AI client, which reads the rows with quality_records_query."
+      "note": "Gives an opaque cache token for stored quality rows, which is of no use to an AI client."
     },
     "quality_records_get_metric": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206). Reads the whole declaration of one quality metric by name. Fixed text, nothing is read from disk."
+      "note": ""
     },
     "quality_records_get_metrics": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-21. Lists the declared quality metrics (or one, given its name, or those of one checkpoint). The default detail is a short summary (unit, checkpoint, levels, purpose); detail=full adds the meaning, which way is better and how it is estimated. Fixed text, nothing is read from disk."
+      "note": ""
     },
     "quality_records_get_paths": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-25. Turns stored quality row ids into the frame or stack file each row is about, with a plain reason when a picture cannot be found, and lists the ids no row has. Reads only."
+      "note": ""
     },
     "quality_records_query": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-21. Reads the quality measurements that earlier runs stored (the latest for each subject and metric, or every row). Writes nothing and creates no table."
+      "note": ""
     },
     "quality_stacks_get_aperture_record": {
       "tool_class": "unclassified",
@@ -350,49 +350,49 @@
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#182). Gives an opaque text that changes when the library's stack-level measurements, calibration records or capture settings change. Of no use to an AI client."
+      "note": "Gives an opaque cache token for stack-level measurements, which is of no use to an AI client."
     },
     "quality_stacks_measure": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-05. Measures a stack (star width, rejected share, registration) and compares it with the previous stack or another stack file. Saves nothing."
+      "note": ""
     },
     "quality_stacks_record_night_contributions": {
       "tool_class": "change-data",
       "category": "image-processing",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206) from processing_measure_noise kind=night_contributions. Stacks the library stack's frames without each night into the target's _subsets folder and writes the noise into the quality database. It takes minutes. The AI is read-only, so it reads the stored numbers with quality_records_query instead."
+      "note": "Stacks frames and writes noise into the quality database, and the AI is read-only; it reads the stored numbers with quality_records_query."
     },
     "quality_stacks_record_noise_growth": {
       "tool_class": "change-data",
       "category": "image-processing",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Stacks some of a target's frames into the target's _subsets folder (never over the library stack, its previews or its records) and writes the noise of each result into the quality database. It costs one stack for each subset, so it takes minutes (kind=odd_even_difference stacks two halves, about one library stack's time in all). The AI is read-only, so it reads the stored numbers with quality_query instead."
+      "note": "Stacks subsets of a target's frames and writes noise into the quality database, which takes minutes; the AI reads the stored numbers with quality_query."
     },
     "quality_stacks_record_odd_even_noise": {
       "tool_class": "change-data",
       "category": "image-processing",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206) from processing_measure_noise kind=odd_even_difference. Stacks two halves of the library stack's frames into the target's _subsets folder and writes the noise of their difference into the quality database, about one library stack's time. The AI is read-only, so it reads the stored numbers with quality_records_query instead."
+      "note": "Stacks two halves of the frames and writes noise into the quality database, and the AI is read-only; it reads the stored numbers with quality_records_query."
     },
     "star_count_by_class": {
       "tool_class": "observe",
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the class counts that star_query's detail='class_counts' gave. Counts the stars of each spectral class from the indexed columns and writes nothing."
+      "note": ""
     },
     "star_count_by_target": {
       "tool_class": "observe",
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the per-target counts that star_query's detail='target_counts' gave. Counts each target's stars from the indexed columns and writes nothing."
+      "note": ""
     },
     "star_create": {
       "tool_class": "change-data",
@@ -406,14 +406,14 @@
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Reads one star's full record by id. Writes nothing."
+      "note": ""
     },
     "star_get_data_version": {
       "tool_class": "observe",
       "category": "stars",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#182). Gives an opaque text that changes on any write to the star catalog, so a cache knows when to work out again. Of no use to an AI client."
+      "note": "Gives an opaque cache token for the star catalog, which is of no use to an AI client."
     },
     "star_get_spectrum": {
       "tool_class": "observe",
@@ -427,28 +427,28 @@
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the library statistics that star_query's detail='stats' gave. Counts the star records and writes nothing."
+      "note": ""
     },
     "star_measure_periodicity": {
       "tool_class": "compute",
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the period and transit searches of star_record_periodicity without the save. Runs the searches on one star's light curve and writes nothing."
+      "note": ""
     },
     "star_query": {
       "tool_class": "observe",
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-03. Library star lookup. Since #206 it returns a page of star records without their light curves; the tool's reply is cut to 50 stars and the tool asks for at most 200."
+      "note": ""
     },
     "star_record_periodicity": {
       "tool_class": "change-data",
       "category": "stars",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Writes the period and transit results into the live star catalog. The AI is read-only, so it runs the same searches with star_measure_periodicity instead."
+      "note": "Writes the period and transit results into the live star catalog, and the AI is read-only; it runs the same searches with star_measure_periodicity."
     },
     "star_update": {
       "tool_class": "change-data",
@@ -469,14 +469,14 @@
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206). The light frames each camera took, and each target's frames per configured camera. Reads only."
+      "note": ""
     },
     "target_count_by_night": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206). How many targets have frames from each observing night. Reads only."
+      "note": ""
     },
     "target_create": {
       "tool_class": "change-data",
@@ -497,42 +497,42 @@
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Reads one FITS header. Since 2026-11-26 (#199) it is the one header reader (target_get_header is gone); an AI client passes as_cards=true for key, value and comment text."
+      "note": ""
     },
     "target_frames_get_newest": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206). A target's newest light frame. Reads only."
+      "note": ""
     },
     "target_frames_get_nights": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-01. Groups one target's frames into nights. Reads only."
+      "note": ""
     },
     "target_frames_get_rotation": {
       "tool_class": "unclassified",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-26 for the image viewer: the quarter turn that shows a raw frame the same way round as its stack, for display only. Of no use to an AI client."
+      "note": "Turns a raw frame for display only, which is of no use to an AI client."
     },
     "target_frames_get_set_aside": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-24. Lists the frames lying in a target's _excluded folders with the kind and reason, and says whether the reason came from a stored quality row, the folder's manifest file, or nothing but the folder. Moves nothing and writes nothing."
+      "note": ""
     },
     "target_frames_get_statuses": {
       "tool_class": "unclassified",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-26 for the File Browser's Status column. It takes a target and works out the newest stack file's time itself; the reply is one row per frame, sized for a table on screen. quality_set_aside_frames and review_targets_get_star_shapes serve an AI client."
+      "note": "Fills the File Browser's Status column, and quality_set_aside_frames serves an AI client."
     },
     "target_frames_query": {
       "tool_class": "unclassified",
@@ -546,56 +546,56 @@
       "category": "targets",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Moves chosen set-aside frames out of a target's _excluded folder back into the target and rescans it. It moves files, and the AI is read-only, so a person puts frames back in the File Browser. The AI lists them with quality_set_aside_frames."
+      "note": "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them with quality_set_aside_frames."
     },
     "target_frames_scan": {
       "tool_class": "unclassified",
       "category": "targets",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Writes the frame records. A dry_run mode that only reports what would change would let an AI use it."
+      "note": "Writes the frame records, and a dry run that only reports would let an AI use it."
     },
     "target_get": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Replaced by target_query."
+      "note": "Use target_query instead."
     },
     "target_get_data_version": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#182). Gives an opaque text that changes when one target's record, measurements or calibration records change. Of no use to an AI client."
+      "note": "Gives an opaque cache token for one target, which is of no use to an AI client."
     },
     "target_get_record_versions": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#182). Gives an opaque text for each stored target record, so a cache reads again only the targets that changed. Of no use to an AI client."
+      "note": "Gives an opaque cache token for each target record, which is of no use to an AI client."
     },
     "target_measure_field_centers": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-04. The distinct sky positions imaged, read from FITS headers (about 35 s on this library), so it runs as a background job."
+      "note": ""
     },
     "target_query": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-04. Targets as short rows or one grouped record, the cameras used, or each target's frames per camera; replaces target_get and target_list. Since #227 it takes fields (dotted paths, e.g. [\"id\",\"stacking.processed_image\"]) so a reply holds only those paths, with list_limit and list_offset to page a stack's identified stars; this closes capability gap #6."
+      "note": ""
     },
     "target_resolve": {
       "tool_class": "observe",
       "category": "targets",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-11-27 (#206). Turns a name into a sky position: the library's targets, then its stars, then SIMBAD. Reads only; a name the library does not know uses the network."
+      "note": ""
     },
     "target_update": {
       "tool_class": "unclassified",
@@ -609,91 +609,91 @@
       "category": "developer",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Developer check."
+      "note": ""
     },
     "visualization_get_sky_picture": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Built 2026-11-26 for the Planetarium's Images layer: places a target's picture on the sky as a grid of sky positions. Since #206 it is visualization_get_sky_picture. Of no use to an AI client."
+      "note": "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
     },
     "visualization_get_star_overlay": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the overlay that star_query's detail='overlay' gave. Places a target's catalog stars in pixels on its stack or a named image and writes nothing."
+      "note": ""
     },
     "visualization_plot_asteroids": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the asteroid track chart of visualization_plot. Saves nothing."
+      "note": ""
     },
     "visualization_plot_astrometry": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the astrometry chart of visualization_plot. Saves nothing."
+      "note": ""
     },
     "visualization_plot_focus": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the focus against temperature chart of visualization_plot. Saves nothing."
+      "note": ""
     },
     "visualization_plot_image": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the figure kind of visualization_render_fits: one frame or stack at full resolution with the optional detections and named-stars overlays; the registry sends it as a PNG image. Saves nothing."
+      "note": ""
     },
     "visualization_plot_photometry": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the photometry chart of visualization_plot. Saves nothing."
+      "note": ""
     },
     "visualization_plot_spectroscopy": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the spectroscopy chart of visualization_plot. Saves nothing."
+      "note": ""
     },
     "visualization_plot_star": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the star chart of visualization_plot: light curve over spectrum. Saves nothing."
+      "note": ""
     },
     "visualization_plot_target": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-05. Draws the combined chart of a target; the registry sends it as a PNG image. Since #206 it is visualization_plot_target, and each other chart has its own tool. Saves nothing."
+      "note": ""
     },
     "visualization_render": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Built 2026-10-03. Returns a real image of a frame, with a stretch, an optional zoom and a manual brightness range; 1200 pixels on its longest side unless asked. Since #206 it is visualization_render; the overlays moved to visualization_plot_image. Saves nothing."
+      "note": ""
     },
     "visualization_render_newest": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Since #206 the newest FITS file in the frames folder, drawn as a real image (the old visualization_get_last_captured_image sent base64 text the reply limit cut). Saves nothing."
+      "note": ""
     }
   }
 }

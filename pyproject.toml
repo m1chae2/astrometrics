@@ -92,7 +92,8 @@ mcp = [
 ]
 dev = [
     "flake8>=7.0.0",
-    "ruff>=0.17.0",
+    # Same version as the lint workflow (.github/workflows/lint.yml), so local checks match CI.
+    "ruff==0.17.0",
     "safety>=3.0.0",
     "pyinstaller",
     # Type checker configured by pyrefly.toml. Previously that config was

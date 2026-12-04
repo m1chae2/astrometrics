@@ -232,6 +232,7 @@ export interface StackConfigurationResult {
   camera?: string;
   focalLengthMm?: number | null;
   framesStacked?: number;
+  filter?: string;
   stackedImage?: string;
   isPreferred?: boolean;
   quality?: StackQualitySummaries;
@@ -247,7 +248,6 @@ export interface StackConfigurationResult {
  */
 export interface TargetStackingResult {
   stackedImage?: string;
-  stacks?: StackConfigurationResult[];
   qualitySummary?: StackQualitySummary | null;
 }
 
@@ -324,6 +324,7 @@ export interface TargetObject {
   mainScope?: string;
   stacking?: TargetStackingResult;
   spectralStacking?: TargetStackingResult;
+  stacks?: StackConfigurationResult[];
   asteroidDetection?: AsteroidDetectionResult;
   quality?: TargetQualitySummaries;
   exposureS?: number;

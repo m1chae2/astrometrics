@@ -245,7 +245,7 @@ def test_a_stack_that_cannot_be_read_falls_back_to_the_recorded_configuration(tm
     """Use the target's recorded stack for the path when the file is gone."""
     target = make_target(tmp_path)
     missing = str(tmp_path / "gone.fits")
-    target.stacking.stacks.append(
+    target.stacks.append(
         StackConfigurationResult(
             configuration_key="x", stacked_image=missing, camera=FRAME_CAMERA, focal_length_mm=405.0
         )
@@ -371,7 +371,7 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
     from astrometricslib.models.target import StackConfigurationResult
 
     nikon_stack = write_stack(tmp_path / "nikon300.fits", NIKON, 300.0)
-    target.stacking.stacks = [
+    target.stacks = [
         StackConfigurationResult(
             configuration_key="asi@405",
             camera=FRAME_CAMERA,

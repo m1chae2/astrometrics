@@ -39,6 +39,7 @@ from astrometricslib.models.processing_results import ProcessTargetResult
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frame_list, frames_from_choice
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 
 __all__ = [
     "StackChoice",
@@ -109,7 +110,7 @@ def _other_imaging_stack(target: Target, stack_path: str | None) -> str | None:
     """
     if not stack_path or _same_file(stack_path, target.stacking.stacked_image):
         return None
-    recorded = (item.stacked_image for item in target.stacking.stacks)
+    recorded = (item.stacked_image for item in imaging_stacks_of(target))
     return stack_path if any(_same_file(stack_path, path) for path in recorded) else None
 
 

@@ -243,8 +243,8 @@ class AnalysisPipeline(ABC):
 def _record_summary_on_stack(pipeline_name: str, request: PipelineRequest, summary: Any) -> None:
     """Keep an astrometry or spectroscopy summary on the stack it was made on.
 
-    The stack is the entry of ``target.stacking.stacks`` or
-    ``target.spectral_stacking.stacks`` whose file is ``request.path``. A
+    The stack is the entry of ``target.stacks`` whose file is
+    ``request.path``. A
     run on an image that is no entry's file, and every other pipeline, keeps
     nothing here. Photometry records the stacks it used on its own summary.
 
@@ -261,11 +261,9 @@ def _record_summary_on_stack(pipeline_name: str, request: PipelineRequest, summa
         return
     from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 
-    for stacking in (request.target.stacking, request.target.spectral_stacking):
-        entry = stack_entry_for_path(stacking, request.path)
-        if entry is not None:
-            setattr(entry.quality, pipeline_name, summary)
-            return
+    entry = stack_entry_for_path(request.target, request.path)
+    if entry is not None:
+        setattr(entry.quality, pipeline_name, summary)
 
 
 def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[str, Any]:

@@ -815,7 +815,7 @@ def _attach_spectroscopy_quality_summary(
             wavelength_scale_summary=wavelength_scale,
         ),
     )
-    quality_summary.stacks_used = stacks_used_of(target.spectral_stacking)
+    quality_summary.stacks_used = stacks_used_of(target, spectral=True)
     if follow_only:
         target.quality.spectroscopy_variation = quality_summary
     else:

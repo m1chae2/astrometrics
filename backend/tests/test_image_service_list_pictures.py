@@ -94,8 +94,7 @@ def test_list_pictures_is_newest_first_across_both_stackings_and_reads_the_kind(
     _write(tmp_path / "M_57_RGB_processed.fits", 3, 2000.0)
     _write(tmp_path / "M_57_S_processed.fits", 1, 500.0)
     target = Target(id="M 57")
-    target.stacking.stacks = [imaging, other]
-    target.spectral_stacking.stacks = [spectral]
+    target.stacks = [imaging, other, spectral]
 
     pictures = _service(target).list_pictures("M 57")
 
@@ -121,8 +120,7 @@ def test_list_pictures_orders_by_header_date_not_file_time(tmp_path: Path) -> No
     _write(tmp_path / "M_57_L_processed.fits", 1, 9000.0, "2026-01-01T00:00:00")
     _write(tmp_path / "M_57_S_processed.fits", 1, 1000.0, "2026-06-01T00:00:00")
     target = Target(id="M 57")
-    target.stacking.stacks = [stack]
-    target.spectral_stacking.stacks = [other]
+    target.stacks = [stack, other]
 
     pictures = _service(target).list_pictures("M 57")
 
@@ -135,7 +133,7 @@ def test_list_pictures_is_empty_when_no_picture_file_exists(tmp_path: Path) -> N
     """A stack with no picture files, or no stacks, lists nothing."""
     target = Target(id="M 57")
     stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
-    target.stacking.stacks = [stack]
+    target.stacks = [stack]
 
     assert _service(target).list_pictures("M 57") == []
     assert _service(Target(id="M 1")).list_pictures("M 1") == []

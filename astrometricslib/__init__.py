@@ -63,7 +63,7 @@ The package root holds 29 names:
   ICRS degrees that is neither a target nor a star;
 - the equipment: `ObservatoryConfiguration` and the models it is built
   from, `Telescope`, `Camera`, `GuideScope`, `Mount`, `Focuser` and
-  `FilterWheel`.
+  `FilterWheel`, and `Filter`, one filter or grating the setup can use.
 
 Five public modules hold the rest:
 
@@ -107,6 +107,7 @@ from astrometricslib.foundation.logging import configure_logging
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.observatory_configuration import (
     Camera,
+    Filter,
     FilterWheel,
     Focuser,
     GuideScope,
@@ -307,6 +308,7 @@ __all__ = [
     "Camera",
     "CaptureSetting",
     "EnhancementSettings",
+    "Filter",
     "FilterType",
     "FilterWheel",
     "Focuser",

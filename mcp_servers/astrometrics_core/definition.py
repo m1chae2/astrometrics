@@ -73,8 +73,7 @@ none, in pixels. The library's default (2000) suits the app's viewer; a
 smaller picture keeps an AI reply light."""
 
 TARGET_READABLE_PROPERTIES = {
-    f"{stacking}.stacks.*.{name}": serializer
-    for stacking in ("stacking", "spectral_stacking")
+    f"stacks.*.{name}": serializer
     for name, serializer in (
         ("field_stars", serialize_field_stars),
         ("wcs", serialize_stack_wcs),

@@ -407,21 +407,20 @@ class ImageService:
         """
         target = self.target_service.subjects.target(target_id)
         entries: list[TargetPicture] = []
-        for stacking in (target.stacking, target.spectral_stacking):
-            for stack in stacking.stacks:
-                for path in stack.pictures:
-                    entries.append(
-                        TargetPicture(
-                            path=path,
-                            kind=_picture_kind(path),
-                            configuration_key=stack.configuration_key,
-                            camera=stack.camera,
-                            focal_length_mm=stack.focal_length_mm,
-                            stack_path=stack.stacked_image,
-                            modified_time=os.path.getmtime(path),
-                            made_time=_picture_made_time(path),
-                        )
+        for stack in target.stacks:
+            for path in stack.pictures:
+                entries.append(
+                    TargetPicture(
+                        path=path,
+                        kind=_picture_kind(path),
+                        configuration_key=stack.configuration_key,
+                        camera=stack.camera,
+                        focal_length_mm=stack.focal_length_mm,
+                        stack_path=stack.stacked_image,
+                        modified_time=os.path.getmtime(path),
+                        made_time=_picture_made_time(path),
                     )
+                )
         entries.sort(key=lambda entry: entry.made_time, reverse=True)
         return [entry.model_dump(by_alias=True) for entry in entries]
 

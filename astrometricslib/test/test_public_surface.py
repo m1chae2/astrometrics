@@ -65,6 +65,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "Camera",
     "CaptureSetting",
     "EnhancementSettings",
+    "Filter",
     "FilterType",
     "FilterWheel",
     "Focuser",
@@ -446,6 +447,7 @@ TARGET_FIELDS = {
     "main_scope",
     "stacking",
     "spectral_stacking",
+    "stacks",
     "asteroid_detection",
     "quality",
     "exposure_s",
@@ -704,10 +706,31 @@ def test_target_stacking_result_pins_its_fields() -> None:
     """The stacking result holds one list of stacks and no color field."""
     from astrometricslib.models.target import TargetStackingResult
 
-    assert set(TargetStackingResult.model_fields) == {
-        "stacked_image",
-        "stacks",
-        "quality_summary",
-    }
-    assert TargetStackingResult.model_fields["stacks"].alias == "stacks"
+    assert set(TargetStackingResult.model_fields) == {"stacked_image", "quality_summary"}
     assert "color_preview_image" not in TargetStackingResult.model_fields
+
+
+def test_target_stacks_hold_every_stack_with_its_filter() -> None:
+    """`Target.stacks` lists images and spectra; each stack has a `filter`."""
+    from astrometricslib.models.observatory_configuration import Filter
+    from astrometricslib.models.target import StackConfigurationResult, Target, TargetStackingResult
+
+    assert Target.model_fields["stacks"].alias == "stacks"
+    assert StackConfigurationResult.model_fields["filter"].alias == "filter"
+    assert StackConfigurationResult.model_fields["filter"].default == ""
+    assert "kind" not in StackConfigurationResult.model_fields
+    assert "stacks" not in TargetStackingResult.model_fields
+    assert not hasattr(Target().stacking, "stacks")
+    assert not hasattr(Target().spectral_stacking, "stacks")
+    assert set(Filter.model_fields) == {"name", "grating"}
+    assert Filter(name="Luminance").grating is False
+
+
+def test_observatory_configuration_lists_its_filters() -> None:
+    """A configuration lists its `Filter`s; the wheel keeps `filter_names`."""
+    from astrometricslib.models.observatory_configuration import FilterWheel, ObservatoryConfiguration
+
+    assert ObservatoryConfiguration.model_fields["filters"].alias is None
+    assert ObservatoryConfiguration.model_fields["filters"].default == ()
+    assert set(FilterWheel.model_fields) == {"name", "filter_names"}
+    assert "filters" in ObservatoryConfiguration.model_fields

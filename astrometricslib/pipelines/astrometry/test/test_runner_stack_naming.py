@@ -294,7 +294,7 @@ def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
     os.utime(main_stack, (old_time, old_time))
     target = Target(id="Test Target")
     target.stacking.stacked_image = str(main_stack)
-    target.stacking.stacks = [
+    target.stacks = [
         StackConfigurationResult(configurationKey="Main@300mm", stackedImage=str(main_stack)),
         StackConfigurationResult(configurationKey="Other@800mm", stackedImage=str(other_stack)),
     ]

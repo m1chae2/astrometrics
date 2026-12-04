@@ -21,6 +21,7 @@ from typing import Any
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Target
 from astrometricslib.arguments import check_frames
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from backend.services.data.stack_kinds import imaging_stacks
 from backend.services.subject_resolver import find_camera
 
 
@@ -202,7 +203,7 @@ def stack_for_equipment(
         If neither is given, or no stack or more than one matches. The
         message and ``details["configurations"]`` list the target's stacks.
     """
-    keys = sorted(recorded.configuration_key for recorded in target.stacking.stacks if recorded.stacked_image)
+    keys = sorted(recorded.configuration_key for recorded in imaging_stacks(target) if recorded.stacked_image)
     details = {"target": target.id, "configurations": keys}
     if not camera_id and focal_length_mm is None:
         raise InvalidArgumentError(

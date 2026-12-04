@@ -204,6 +204,7 @@ def rebuild_target(astrometrics: Astrometrics, name: str, backup_directory: str)
         Where the existing stacks are copied first.
     """
     from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
+    from astrometricslib.pipelines.shared.filter_selection import split_frames_by_filter
     from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
     from astrometricslib.pipelines.tasks import stack_frames_with_timeout
 
@@ -224,11 +225,11 @@ def rebuild_target(astrometrics: Astrometrics, name: str, backup_directory: str)
             [f for f in usable if not frame_is_spectral(f)],
             [f for f in usable if frame_is_spectral(f)],
         ):
-            if kind_frames:
-                print(f"[{name}] Stacking {len(kind_frames)} frame(s) of {key}")
+            for filter_frames in split_frames_by_filter(kind_frames).values():
+                print(f"[{name}] Stacking {len(filter_frames)} frame(s) of {key}")
                 stack_frames_with_timeout(
                     target,
-                    kind_frames,
+                    filter_frames,
                     measured_at=datetime.now(UTC),
                     quality_recording=quality_recording,
                 )

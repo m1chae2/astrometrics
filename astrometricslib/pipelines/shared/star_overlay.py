@@ -53,6 +53,7 @@ from astrometricslib.models.star_catalog import StarOverlay
 from astrometricslib.models.stellar_source import StellarObject, has_catalog_magnitude
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 from astrometricslib.pipelines.shared.star_catalog_queries import (
     POSITION_ONLY_STAR_ID_PREFIX,
     StarFilters,
@@ -378,9 +379,7 @@ def _saved_centers_fit(target: Any, image_path: str | None, reference_path: str 
             return False
     except FITS_READ_ERRORS:
         return False
-    stacking = getattr(target, "stacking", None)
-    configurations = getattr(stacking, "stacks", None) or []
-    return len(configurations) <= 1
+    return len(imaging_stacks_of(target)) <= 1
 
 
 def build_overlay(

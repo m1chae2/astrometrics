@@ -46,6 +46,7 @@ from astrometricslib.pipelines.pipeline_base import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.solved_star_list import read_solved_stars
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 from astrometricslib.pipelines.shared.target_center_hint import (
     SpectralStackSolution,
     resolve_known_target,
@@ -414,7 +415,7 @@ def _solved_stack_stars(target: Target, extra_stack_paths: tuple[str, ...] = ())
     stack_paths = [
         *extra_stack_paths,
         stacking.stacked_image,
-        *(configuration.stacked_image for configuration in stacking.stacks),
+        *(configuration.stacked_image for configuration in imaging_stacks_of(target)),
     ]
     stars: dict[str, Any] = {}
     for stack_path in dict.fromkeys(path for path in stack_paths if isinstance(path, str) and path):

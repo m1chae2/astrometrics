@@ -19,6 +19,7 @@ from astrometricslib._internal.drivers.observatory_configuration_store import Ob
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.observatory_configuration import (
     Camera,
+    Filter,
     ObservatoryConfiguration,
     Telescope,
 )
@@ -196,9 +197,9 @@ class ObservatoryConfigurations:
         return create_configuration(self._store, configuration)
 
     def update(
-        self, configuration: ObservatoryConfiguration, **changes: str | date | None
+        self, configuration: ObservatoryConfiguration, **changes: str | date | tuple[Filter, ...] | None
     ) -> ObservatoryConfiguration:
-        """Change a stored configuration's name, notes or dates.
+        """Change a stored configuration's name, notes, filters or dates.
 
         Owner: astrometricslib.pipelines.shared.equipment.update_configuration
 
@@ -208,8 +209,8 @@ class ObservatoryConfigurations:
             The configuration as you read it. Its revision must still be the
             stored one.
         **changes
-            New values for any of ``name``, ``notes``, ``valid_from`` and
-            ``valid_until``.
+            New values for any of ``name``, ``notes``, ``filters``,
+            ``valid_from`` and ``valid_until``.
 
         Returns
         -------

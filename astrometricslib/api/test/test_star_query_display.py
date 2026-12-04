@@ -309,13 +309,11 @@ def _two_stack_target(stack_path: Path, other_path: Path) -> Target:
     """
     return Target(
         id="M 13",
-        stacking=TargetStackingResult(
-            stacked_image=str(stack_path),
-            stacks=[
-                StackConfigurationResult(configuration_key="Camera A@300mm", stacked_image=str(stack_path)),
-                StackConfigurationResult(configuration_key="Camera B@400mm", stacked_image=str(other_path)),
-            ],
-        ),
+        stacking=TargetStackingResult(stacked_image=str(stack_path)),
+        stacks=[
+            StackConfigurationResult(configuration_key="Camera A@300mm", stacked_image=str(stack_path)),
+            StackConfigurationResult(configuration_key="Camera B@400mm", stacked_image=str(other_path)),
+        ],
     )
 
 

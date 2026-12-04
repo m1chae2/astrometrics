@@ -82,6 +82,7 @@ from astrometricslib.pipelines.shared.analysis_configuration import (
     report_left_out,
 )
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection
+from astrometricslib.pipelines.shared.filter_selection import split_frames_by_filter
 from astrometricslib.pipelines.shared.frame_grouping import (
     frame_is_spectral,
     select_frames_for_processing,
@@ -1517,25 +1518,27 @@ def _stack_camera_frames(
             "[%s] Target contains mixed frames. Stacking standard and spectral frames separately.", target.id
         )
 
-    for kind, frames in (("standard", standard_frames), ("spectral", spectral_frames)):
-        if not frames:
-            continue
-        try:
-            # Caught broadly and deliberately: this kind's failure, whatever
-            # its cause, must not take down the other kind's stack.
-            stacked_path = stack_frames_with_timeout(
-                target, frames, measured_at=measured_at, quality_recording=quality_recording
-            )
-        except Exception:
-            logger.exception("[%s] %s stacking raised an error", target.id, kind.capitalize())
-            continue
-        if not stacked_path or not os.path.exists(stacked_path):
-            logger.warning(
-                "[%s] %s stacking pipeline returned no valid output path.", target.id, kind.capitalize()
-            )
-            continue
-        logger.info("[%s] %s stacking succeeded: %s", target.id, kind.capitalize(), stacked_path)
-        stack_outputs[kind] = stacked_path
+    for kind, kind_frames in (("standard", standard_frames), ("spectral", spectral_frames)):
+        # Each filter gets its own stack. The filter with the most frames is
+        # stacked last, so its stack is the one the later stages work on.
+        groups = sorted(split_frames_by_filter(kind_frames).values(), key=len)
+        for frames in groups:
+            try:
+                # Caught broadly and deliberately: this stack's failure,
+                # whatever its cause, must not take down the other stacks.
+                stacked_path = stack_frames_with_timeout(
+                    target, frames, measured_at=measured_at, quality_recording=quality_recording
+                )
+            except Exception:
+                logger.exception("[%s] %s stacking raised an error", target.id, kind.capitalize())
+                continue
+            if not stacked_path or not os.path.exists(stacked_path):
+                logger.warning(
+                    "[%s] %s stacking pipeline returned no valid output path.", target.id, kind.capitalize()
+                )
+                continue
+            logger.info("[%s] %s stacking succeeded: %s", target.id, kind.capitalize(), stacked_path)
+            stack_outputs[kind] = stacked_path
 
     if not standard_frames and not spectral_frames:
         logger.warning(

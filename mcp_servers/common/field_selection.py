@@ -13,7 +13,7 @@ entry of a list (by its index). A plain Python property is read only when
 its dotted path is in the server's explicit list
 (`FieldSelection.readable_properties`), because a property can do slow or
 large work. A ``*`` segment stands for every key of a mapping or every entry
-of a list, so ``stacking.stacks.*.field_stars`` reads the property of each
+of a list, so ``stacks.*.field_stars`` reads the property of each
 stack entry. A list is laid out as a list in the reply, in the record's
 order. Each listed property has a serializer that turns its value into
 plain JSON. Star lists inside such a

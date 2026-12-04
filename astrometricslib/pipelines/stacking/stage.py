@@ -16,8 +16,9 @@ from astrometricslib.foundation.errors import AstrometricsError, ConflictError
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Target
+from astrometricslib.pipelines.shared.filter_selection import frame_filter_name
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
 from astrometricslib.pipelines.stacking.calibration_health import measure_calibration_health
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.fwhm_sampling import measure_fwhm_degradation, stored_frame_widths
@@ -199,8 +200,8 @@ def _stack_frames_guarded(
     -----
     A `ConflictError` is raised, by the steps, when the target has no frames
     to stack, mixes spectral and standard imaging frames, or has frames from
-    more than one camera or optic. A `ProcessingError` is raised, by the frame
-    screening, when no usable frames are left after filtering out
+    more than one camera, optic or filter. A `ProcessingError` is raised, by
+    the frame screening, when no usable frames are left after filtering out
     mismatched or bad frames.
     """
     run = StackRun(
@@ -269,7 +270,7 @@ def _stack_frames_guarded(
 
 
 def _choose_frames(run: StackRun) -> None:
-    """Pick the frames to stack and check they come from one camera and optic.
+    """Pick the frames to stack and check they share camera, optic and filter.
 
     Sets ``run.target_frames``. The target's stacked, starless and star-mask
     pictures are never stacked.
@@ -282,8 +283,8 @@ def _choose_frames(run: StackRun) -> None:
     Raises
     ------
     ConflictError
-        If there are no frames, or they come from more than one camera or
-        more than one optic (focal length).
+        If there are no frames, or they come from more than one camera,
+        more than one optic (focal length) or more than one filter.
     """
     if run.frames_to_stack is not None:
         run.target_frames = run.frames_to_stack
@@ -322,8 +323,10 @@ def _check_frame_types(run: StackRun) -> None:
     Raises
     ------
     ConflictError
-        If spectral and standard frames are mixed.
+        If spectral and standard frames are mixed, or the frames come from
+        more than one filter.
     """
+    from astrometricslib.pipelines.shared.filter_selection import ensure_single_filter
     from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 
     has_spectral = any(frame_is_spectral(f) for f in run.target_frames)
@@ -333,6 +336,7 @@ def _check_frame_types(run: StackRun) -> None:
             "Target contains a mixed set of spectral ('SPEC') and standard imaging frames. "
             "Stacking mixed frame types is not permitted."
         )
+    ensure_single_filter(run.target_frames)
     run.has_spectral = has_spectral
 
 
@@ -944,13 +948,18 @@ def _point_target_at_stack(run: StackRun, stacked_path: str) -> None:
     """
     if run.has_spectral:
         run.target.spectral_stacking.stacked_image = stacked_path
+        _record_configuration_stack(run.target, run.target_frames, stacked_path, spectral=True)
     elif _record_configuration_stack(run.target, run.target_frames, stacked_path):
         run.target.stacking.stacked_image = stacked_path
-    if not run.has_spectral:
-        # The stack's own entry also keeps its stacking summary.
-        entry = stack_entry_for_path(run.target.stacking, stacked_path)
-        if entry is not None:
-            entry.quality.stacking = run.target.stacking.quality_summary
+    # The stack's own entry also keeps its stacking summary.
+    entry = stack_entry_for_path(run.target, stacked_path)
+    if entry is not None:
+        summary = (
+            run.target.spectral_stacking.quality_summary
+            if run.has_spectral
+            else run.target.stacking.quality_summary
+        )
+        entry.quality.stacking = summary
 
 
 def _record_provenance(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
@@ -1322,6 +1331,7 @@ def _record_unchanged_stack(
     """
     if is_spectral:
         target.spectral_stacking.stacked_image = stacked_path
+        _record_configuration_stack(target, target_frames, stacked_path, spectral=True)
     elif _record_configuration_stack(target, target_frames, stacked_path):
         target.stacking.stacked_image = stacked_path
 
@@ -1465,8 +1475,10 @@ def _disambiguating_configuration_tag(target: Target, target_frames: list[Any]) 
     )
 
 
-def _record_configuration_stack(target: Target, target_frames: list[Any], stacked_path: str) -> bool:
-    """Record a stack for one setup and say if it's the preferred one.
+def _record_configuration_stack(
+    target: Target, target_frames: list[Any], stacked_path: str, *, spectral: bool = False
+) -> bool:
+    """Record a stack for one setup and filter; say if it's the preferred one.
 
     This works alongside the older `stacked_image` property so that other
     parts of the program (like the UI) still work normally. This allows a
@@ -1481,6 +1493,9 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         The images used to create this stack.
     stacked_path : `str`
         Where the new stacked image is saved.
+    spectral : `bool`, optional
+        `True` for a spectral stack. It is recorded like the others, with its
+        grating as its filter, and is never the preferred one.
 
     Returns
     -------
@@ -1528,22 +1543,28 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         focal_length and primary_focal_length and round(focal_length) == round(primary_focal_length)
     )
     camera_matches = bool(primary_camera and camera and _camera_names_match(camera, primary_camera))
-    is_preferred = optic_matches and camera_matches
+    is_preferred = optic_matches and camera_matches and not spectral
 
     configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
+    filter_name = _stack_filter_name(target_frames)
+    _check_stack_filter(target.id, configuration_id, filter_name)
     new_stack = StackConfigurationResult(
         configuration_key=configuration_key,
         configuration_id=configuration_id,
         camera=camera,
         focal_length_mm=focal_length,
         frames_stacked=len(target_frames),
+        filter=filter_name,
         stacked_image=stacked_path,
         is_preferred=is_preferred,
     )
-    # A new stack of a setup replaces that setup's earlier entry in place.
-    stacks = target.stacking.stacks
+    # A new stack of a setup and filter replaces its earlier entry in place.
+    # An entry saved before stacks kept their filter has none, and an image
+    # stack of the setup takes it over.
+    stacks = target.stacks
     for index, earlier in enumerate(stacks):
-        if earlier.configuration_key == configuration_key:
+        same_filter = earlier.filter == filter_name or (earlier.filter == "" and not spectral)
+        if earlier.configuration_key == configuration_key and same_filter:
             if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
                 # The same file kept as it was: keep the summaries of the
                 # runs made on it.
@@ -1553,7 +1574,7 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
     else:
         stacks.append(new_stack)
 
-    if is_preferred:
+    if spectral or is_preferred:
         return True
 
     # Nothing preferred exists, so this stack is the best answer
@@ -1561,7 +1582,7 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
     # primary must still have a stacked_image.
     return not any(
         recorded.is_preferred
-        for recorded in target.stacking.stacks
+        for recorded in imaging_stacks_of(target)
         if recorded.configuration_key != configuration_key
     )
 
@@ -1605,6 +1626,71 @@ def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length:
     except (AstrometricsError, OSError, ValueError, AttributeError) as lookup_error:
         logger.debug("Could not look up the stack's configuration: %s", lookup_error)
         return None
+
+
+def _stack_filter_name(target_frames: list[Any]) -> str:
+    """Give the filter a stack's frames were shot through.
+
+    Parameters
+    ----------
+    target_frames : `list`
+        The frames of the stack.
+
+    Returns
+    -------
+    filter_name : `str`
+        The one filter name the frames' headers record (``Luminance``,
+        ``Star Analyzer 200``, ``None``), or an empty string when the frames
+        have none or more than one.
+    """
+    names = {frame_filter_name(frame) for frame in target_frames}
+    names.discard("")
+    return next(iter(names)) if len(names) == 1 else ""
+
+
+def _check_stack_filter(target_id: str, configuration_id: str | None, filter_name: str) -> None:
+    """Check that a new stack's filter is one its configuration lists.
+
+    A configuration that lists no filters yet accepts any, with a note in the
+    log. A filter the configuration does not list is logged as a warning; the
+    stack is kept, since it is already made.
+
+    Parameters
+    ----------
+    target_id : `str`
+        The target, for the log.
+    configuration_id : `str` or `None`
+        The stack's observatory configuration, or `None` when it has none.
+    filter_name : `str`
+        The stack's filter name.
+    """
+    if not configuration_id or not filter_name:
+        return
+    try:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+
+        configuration = ObservatoryConfigurationStore(get_configuration()).get(configuration_id)
+    except (AstrometricsError, OSError, ValueError, AttributeError) as lookup_error:
+        logger.debug("Could not look up the stack's configuration: %s", lookup_error)
+        return
+    if configuration is None:
+        return
+    if not configuration.filters:
+        logger.info(
+            "[%s] Configuration '%s' lists no filters yet, so the filter '%s' is accepted.",
+            target_id,
+            configuration.name or configuration_id,
+            filter_name,
+        )
+    elif filter_name not in {known.name for known in configuration.filters}:
+        logger.warning(
+            "[%s] The filter '%s' is not one of the filters of configuration '%s'.",
+            target_id,
+            filter_name,
+            configuration.name or configuration_id,
+        )
 
 
 def _camera_names_match(first: str, second: str) -> bool:

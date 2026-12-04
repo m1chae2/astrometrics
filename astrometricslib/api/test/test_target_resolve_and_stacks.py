@@ -119,7 +119,7 @@ def _configuration(configuration_id: str, camera: str, focal_length_mm: float) -
 def test_a_stack_is_found_by_its_configuration_or_by_its_equipment() -> None:
     """A recorded id wins; an older record matches by its equipment."""
     target = Target(id="M 31")
-    target.stacking.stacks = [
+    target.stacks = [
         StackConfigurationResult(
             configuration_key="Mono@400mm", configuration_id="c1", camera="Mono", stacked_image="/a.fits"
         ),
@@ -150,7 +150,7 @@ def test_a_new_stack_records_the_configuration_its_frames_share(monkeypatch: pyt
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 
-    (record,) = target.stacking.stacks
+    (record,) = target.stacks
     assert record.configuration_id == "c1"
 
 
@@ -177,5 +177,5 @@ def test_a_new_stack_finds_its_configuration_by_camera_and_focal_length(
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 
-    (record,) = target.stacking.stacks
+    (record,) = target.stacks
     assert record.configuration_id == "c7"

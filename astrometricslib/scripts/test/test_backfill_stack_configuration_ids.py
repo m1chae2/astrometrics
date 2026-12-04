@@ -50,7 +50,7 @@ def _target(frame_configuration_id: str | None = None) -> Target:
             configurationId=frame_configuration_id,
         )
     ]
-    target.stacking.stacks = [
+    target.stacks = [
         StackConfigurationResult(
             configuration_key="Mono@400mm", camera="Mono", focal_length_mm=400.0, stacked_image="/s.fits"
         )
@@ -86,13 +86,13 @@ def test_a_stack_no_configuration_fits_is_reported_and_left_alone() -> None:
     assert none_fit.configuration_id is None and "no stored configuration" in none_fit.reason
     assert several.configuration_id is None and "several" in several.reason
     assert backfill.apply_decisions(target, [none_fit, several]) == 0
-    assert target.stacking.stacks[0].configuration_id is None
+    assert target.stacks[0].configuration_id is None
 
 
 def test_a_stack_that_has_an_id_is_never_changed() -> None:
     """Only entries without an id get a decision."""
     target = _target()
-    target.stacking.stacks[0].configuration_id = "kept"
+    target.stacks[0].configuration_id = "kept"
 
     assert backfill.decide_target(target, [_configuration("c1", "Mono", 400.0)]) == []
 
@@ -118,10 +118,10 @@ def test_a_dry_run_saves_nothing_and_a_run_saves_each_changed_target(
     )
 
     assert backfill.main(["--dry-run"]) == 0
-    assert saved == [] and target.stacking.stacks[0].configuration_id is None
+    assert saved == [] and target.stacks[0].configuration_id is None
     assert "would set c1" in capsys.readouterr().out
 
     assert backfill.main([]) == 0
-    assert saved == [target] and target.stacking.stacks[0].configuration_id == "c1"
+    assert saved == [target] and target.stacks[0].configuration_id == "c1"
     assert backfill.main([]) == 0
     assert saved == [target]

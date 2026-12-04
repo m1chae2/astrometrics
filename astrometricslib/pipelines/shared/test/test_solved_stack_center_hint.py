@@ -59,10 +59,8 @@ def _write_stack(
 
 def _target(stacked_image: str = "", **configurations: str) -> SimpleNamespace:
     return SimpleNamespace(
-        stacking=SimpleNamespace(
-            stacked_image=stacked_image,
-            stacks=[SimpleNamespace(stacked_image=path) for path in configurations.values()],
-        )
+        stacking=SimpleNamespace(stacked_image=stacked_image),
+        stacks=[SimpleNamespace(stacked_image=path) for path in configurations.values()],
     )
 
 

@@ -282,7 +282,7 @@ def _analysis_description(summary: str) -> str:
         "unknown one is refused with the target's list). Spectral stacks are kept only for the main "
         "configuration. Stack the target first: a pipeline with nothing to work on is refused. If an "
         "analysis of the target is already running, no second one starts. Read the results with "
-        'star_query and target_query (fields=["stacking.stacks.*.field_stars"]). '
+        'star_query and target_query (fields=["stacks.*.field_stars"]). '
         "Needs the app's backend to be running."
     )
 
@@ -332,7 +332,7 @@ async def _start_analysis(
         reply,
         FOLLOW_A_JOB
         + " Read the results with star_query and target_query"
-        + ' (fields=["stacking.stacks.*.field_stars"]).',
+        + ' (fields=["stacks.*.field_stars"]).',
     )
 
 

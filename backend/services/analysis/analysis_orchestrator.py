@@ -997,7 +997,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         target = self._target_service.get_targets(target_id) if self._target_service else None
         if not target or isinstance(target, list):
             return None
-        entries = target.stacking.stacks
+        entries = target.stacks
         entry = next((item for item in entries if _same_file(item.stacked_image, stack_path)), None)
         if entry is None:
             return None
@@ -1526,7 +1526,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         frames = list(self.astrometrics.targets.frames.query(target, filter_name=filter_name))
         analyzed = stack_path or target.stacking.stacked_image
         record = next(
-            (item for item in target.stacking.stacks if _same_file(item.stacked_image, analyzed)),
+            (item for item in target.stacks if _same_file(item.stacked_image, analyzed)),
             None,
         )
         if record is not None and record.camera:

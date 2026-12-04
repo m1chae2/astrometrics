@@ -37,6 +37,7 @@ from astrometricslib.pipelines.shared.camera_selection import (
     ensure_single_camera,
     split_frames_by_camera,
 )
+from astrometricslib.pipelines.shared.filter_selection import ensure_single_filter
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.shared.optic_selection import (
@@ -117,7 +118,8 @@ def choose_frames_to_stack(
     Returns
     -------
     chosen : `list` [`FrameRecord`]
-        The frames, in file-name order, all from one camera and one optic.
+        The frames, in file-name order, all from one camera, optic and
+        filter.
 
     Raises
     ------
@@ -128,8 +130,8 @@ def choose_frames_to_stack(
     Notes
     -----
     An invalid-argument error is raised, through `ensure_single_camera` and
-    `ensure_single_optic`, when the chosen frames come from more than one
-    camera or optic.
+    `ensure_single_optic` and `ensure_single_filter`, when the chosen frames
+    come from more than one camera, optic or filter.
     """
     spectral = kind == "spectral"
     lights = [
@@ -156,6 +158,7 @@ def choose_frames_to_stack(
         )
     ensure_single_camera(chosen, target_id=target.id)
     ensure_single_optic(chosen, target_id=target.id)
+    ensure_single_filter(chosen, target_id=target.id)
     return chosen
 
 
@@ -302,15 +305,16 @@ def frames_for_stack(target: Target, frames: FrameChoice | None) -> tuple[list[F
     Returns
     -------
     chosen : `list` [`FrameRecord`]
-        The frames, from one camera and one optic.
+        The frames, from one camera, one optic and one filter.
     kind : {"imaging", "spectral"}
         Which kind of frames they are.
 
     Notes
     -----
     Raises `InvalidArgumentError` if ``frames`` is empty or a page cut short,
-    its frames come from more than one camera or optic, or they mix imaging
-    and spectral frames; the message names each group and its frame count.
+    its frames come from more than one camera, optic or filter, or they mix
+    imaging and spectral frames; the message names each group and its frame
+    count.
     Raises `NotFoundError` if ``frames`` is `None` and the target has no
     imaging light frame, or a path is not one of the target's frames.
     """
@@ -320,6 +324,7 @@ def frames_for_stack(target: Target, frames: FrameChoice | None) -> tuple[list[F
         return choose_frames_to_stack(target, "imaging", FrameSelection(), None), "imaging"
     chosen = frames_from_choice(frames, target)
     check_frame_list(chosen, target_id=target.id)
+    ensure_single_filter(chosen, target_id=target.id)
     return chosen, "spectral" if frame_is_spectral(chosen[0]) else "imaging"
 
 

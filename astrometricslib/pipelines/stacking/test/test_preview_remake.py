@@ -221,7 +221,7 @@ def add_configuration_stack(target: Target, folder: Path) -> Path:
     other.write_bytes(b"other stack")
     Path(preview_path_for(str(other))).write_bytes(b"other old jpeg")
     main = target.stacking.stacked_image
-    target.stacking.stacks = [
+    target.stacks = [
         StackConfigurationResult(
             configuration_key="ASI533@405mm",
             camera="ZWO ASI533MM Pro",
@@ -256,9 +256,7 @@ def test_a_remake_of_another_configuration_writes_only_its_own_pictures(
     assert Path(preview_path_for(str(stacked))).read_bytes() == b"old jpeg"
     assert Path(processed_fits_path_for(str(stacked))).read_bytes() == b"old fits"
     assert target.stacking.stacked_image == str(stacked)
-    assert (
-        next(s for s in target.stacking.stacks if s.configuration_key == "ASI533@405mm").is_preferred is True
-    )
+    assert next(s for s in target.stacks if s.configuration_key == "ASI533@405mm").is_preferred is True
 
 
 def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:

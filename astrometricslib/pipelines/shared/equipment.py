@@ -59,7 +59,7 @@ from astrometricslib.utilities.observing_night import observing_night_id
 
 logger = logging.getLogger(__name__)
 
-EDITABLE_FIELDS = frozenset({"name", "notes", "valid_from", "valid_until"})
+EDITABLE_FIELDS = frozenset({"name", "notes", "filters", "valid_from", "valid_until"})
 """The fields `update_configuration` may change. Any other change is new
 equipment, which is a new configuration."""
 
@@ -493,7 +493,7 @@ def create_configuration(
 def update_configuration(
     store: ObservatoryConfigurationStore, configuration: ObservatoryConfiguration, **changes: Any
 ) -> ObservatoryConfiguration:
-    """Change a stored configuration's name, notes or dates.
+    """Change a stored configuration's name, notes, filters or dates.
 
     The revision of `configuration` must be the stored one, so a change based
     on an old copy is refused.
@@ -505,8 +505,8 @@ def update_configuration(
     configuration : `ObservatoryConfiguration`
         The configuration as read.
     **changes
-        New values for any of ``name``, ``notes``, ``valid_from`` and
-        ``valid_until``.
+        New values for any of ``name``, ``notes``, ``filters``,
+        ``valid_from`` and ``valid_until``.
 
     Returns
     -------

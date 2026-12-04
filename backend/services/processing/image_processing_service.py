@@ -628,7 +628,7 @@ def _log_what_the_saved_record_names(
         logger.error("The saved record for %s could not be read back after the save.", target_id)
         return
     recorded_stacks = {saved.stacking.stacked_image, saved.spectral_stacking.stacked_image}
-    recorded_stacks.update(result.stacked_image for result in saved.stacking.stacks)
+    recorded_stacks.update(result.stacked_image for result in saved.stacks)
     if final_path not in recorded_stacks:
         logger.error(
             "The stack was made at %s, but the saved record for %s does not name it (it names %s). "

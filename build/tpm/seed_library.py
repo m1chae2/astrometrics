@@ -268,7 +268,7 @@ def seed(sandbox: Path) -> dict[str, int]:
         Image.fromarray(preview).convert("RGB").save(preview_path, quality=85)
         target = Target(id=target_id, ra=right_ascension, dec=declination, frames=records)
         target.stacking.stacked_image = str(stack_path)
-        target.stacking.stacks = [
+        target.stacks = [
             StackConfigurationResult(
                 configuration_key=CAMERA,
                 camera=CAMERA,

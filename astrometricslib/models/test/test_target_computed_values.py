@@ -117,16 +117,14 @@ def test_an_old_record_with_stacks_by_configuration_loads_into_the_stacks_list()
 
     target = Target.model_validate(saved)
 
-    assert [stack.configuration_key for stack in target.stacking.stacks] == ["Nikon@300mm", "ZWO@405mm"]
-    assert [stack.camera for stack in target.stacking.stacks] == ["Nikon", "ZWO"]
+    assert [stack.configuration_key for stack in target.stacks] == ["Nikon@300mm", "ZWO@405mm"]
+    assert [stack.camera for stack in target.stacks] == ["Nikon", "ZWO"]
     resaved = target.serialize()
-    assert [stack["configurationKey"] for stack in resaved["stacking"]["stacks"]] == [
-        "Nikon@300mm",
-        "ZWO@405mm",
-    ]
+    assert [stack["configurationKey"] for stack in resaved["stacks"]] == ["Nikon@300mm", "ZWO@405mm"]
+    assert "stacks" not in resaved["stacking"]
     assert "stacksByConfiguration" not in resaved["stacking"]
     assert "colorPreviewImage" not in resaved["stacking"]
-    assert Target.model_validate(resaved).stacking.stacks == target.stacking.stacks
+    assert Target.model_validate(resaved).stacks == target.stacks
 
 
 def test_an_old_flat_record_keeps_its_stacks_in_order() -> None:
@@ -136,4 +134,33 @@ def test_an_old_flat_record_keeps_its_stacks_in_order() -> None:
         "stacksByConfiguration": {"B@1mm": {"stackedImage": "/b.fits"}, "A@2mm": {"stackedImage": "/a.fits"}},
     })
 
-    assert [stack.configuration_key for stack in target.stacking.stacks] == ["B@1mm", "A@2mm"]
+    assert [stack.configuration_key for stack in target.stacks] == ["B@1mm", "A@2mm"]
+
+
+def test_old_stacking_and_spectral_stacking_lists_load_into_stacks_in_order() -> None:
+    """The imaging list comes first, then the spectral list, in saved order."""
+    target = Target.model_validate({
+        "id": "M 13",
+        "stacking": {"stacks": [{"configurationKey": "B@1mm"}, {"configurationKey": "A@2mm"}]},
+        "spectralStacking": {"stacks": [{"configurationKey": "C@3mm", "stackedImage": "/s.fits"}]},
+    })
+
+    assert [stack.configuration_key for stack in target.stacks] == ["B@1mm", "A@2mm", "C@3mm"]
+    assert [stack.filter for stack in target.stacks] == ["", "", ""]
+    resaved = target.serialize()
+    assert [stack["configurationKey"] for stack in resaved["stacks"]] == ["B@1mm", "A@2mm", "C@3mm"]
+    assert "stacks" not in resaved["stacking"]
+    assert "stacks" not in resaved["spectralStacking"]
+    assert Target.model_validate(resaved).stacks == target.stacks
+
+
+def test_a_record_in_the_new_form_keeps_its_stacks_and_filters() -> None:
+    """A record that already has `stacks` loads them unchanged."""
+    target = Target.model_validate({
+        "id": "M 13",
+        "stacks": [{"configurationKey": "A@2mm", "filter": "Star Analyzer 200"}],
+    })
+
+    assert [(stack.configuration_key, stack.filter) for stack in target.stacks] == [
+        ("A@2mm", "Star Analyzer 200")
+    ]

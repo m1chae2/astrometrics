@@ -43,7 +43,7 @@ def _two_stack_target(tmp_path: Path) -> Target:
         path.write_bytes(b"")
     target = Target(id="M 31")
     target.stacking.stacked_image = str(first)
-    target.stacking.stacks = [
+    target.stacks = [
         StackConfigurationResult(
             configuration_key="CamA@300mm", configuration_id="a", stacked_image=str(first)
         ),
@@ -176,7 +176,7 @@ def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) 
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 
-    (entry,) = target.stacking.stacks
+    (entry,) = target.stacks
     assert entry.stacked_image == "/stack.fits"
     assert not hasattr(entry, "made_at")
 
@@ -188,22 +188,22 @@ def test_an_astrometry_run_fills_the_entry_and_the_target(tmp_path: Path) -> Non
 
     run_pipeline(_FakeAstrometry(), request)
 
-    first = target.stacking.stacks[0]
+    first = target.stacks[0]
     assert first.quality.astrometry is not None
     assert first.quality.astrometry is target.quality.astrometry
-    assert target.stacking.stacks[1].quality.astrometry is None
+    assert target.stacks[1].quality.astrometry is None
 
 
 def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> None:
     """A run on another stack fills only that stack and not the target."""
     target = _two_stack_target(tmp_path)
-    second_stack = target.stacking.stacks[1].stacked_image
+    second_stack = target.stacks[1].stacked_image
     request = PipelineRequest(target=target, catalog_access=None, path=second_stack)
 
     run_pipeline(_FakeAstrometry(), request)
 
-    assert target.stacking.stacks[1].quality.astrometry is not None
-    assert target.stacking.stacks[0].quality.astrometry is None
+    assert target.stacks[1].quality.astrometry is not None
+    assert target.stacks[0].quality.astrometry is None
     assert target.quality.astrometry is None
 
 
@@ -211,10 +211,10 @@ def test_a_photometry_summary_names_the_stacks_it_used(tmp_path: Path) -> None:
     """`stacks_used` lists each stack's configuration and file."""
     target = _two_stack_target(tmp_path)
 
-    used = stacks_used_of(target.stacking)
+    used = stacks_used_of(target, spectral=False)
 
-    assert stack_entry_for_path(target.stacking, str(tmp_path / "second.fits")) is target.stacking.stacks[1]
-    assert stack_entry_for_path(target.stacking, "/none.fits") is None
+    assert stack_entry_for_path(target, str(tmp_path / "second.fits")) is target.stacks[1]
+    assert stack_entry_for_path(target, "/none.fits") is None
     assert used == [
         StackUsed(configuration_id="a", path=str(tmp_path / "first.fits")),
         StackUsed(configuration_id="b", path=str(tmp_path / "second.fits")),

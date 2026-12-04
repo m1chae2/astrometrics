@@ -1,10 +1,9 @@
 r"""Fill in the configuration of stacks saved before they recorded one.
 
-Every saved stack entry (``target.stacking.stacks`` and
-``target.spectral_stacking.stacks``) names the observatory configuration it
-was made with (``configuration_id``). Stacks saved before frames carried a
-configuration id have none. This script fills it in, for each stack entry
-that has none, in this order:
+Every saved stack entry (``target.stacks``) names the observatory
+configuration it was made with (``configuration_id``). Stacks saved before
+frames carried a configuration id have none. This script fills it in, for
+each stack entry that has none, in this order:
 
 1. When the stack's frames all point at one configuration, that one is used.
    The stack's frames are the target's frames with the same camera and focal
@@ -44,6 +43,7 @@ from astrometricslib.models.observatory_configuration import ObservatoryConfigur
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.shared.equipment import find_stack_configuration_id
 from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
+from astrometricslib.pipelines.shared.stack_entries import stack_is_spectrum
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
 logger = logging.getLogger(__name__)
@@ -108,22 +108,21 @@ def decide_target(
     """
     stored = list(configurations)
     decisions: list[StackDecision] = []
-    for kind, spectral in (("stacking", False), ("spectral_stacking", True)):
-        for stack in getattr(target, kind).stacks:
-            if stack.configuration_id:
-                continue
-            frames = [
-                frame
-                for frame in target.frames or []
-                if frame_is_spectral(frame) == spectral
-                and frame_configuration_key(frame) == stack.configuration_key
-            ]
-            configuration_id, reason = find_stack_configuration_id(
-                frames, stack.camera, stack.focal_length_mm, stored, config
-            )
-            decisions.append(
-                StackDecision(target.id, kind, stack.configuration_key, configuration_id, reason)
-            )
+    for stack in target.stacks:
+        if stack.configuration_id:
+            continue
+        spectral = stack_is_spectrum(stack)
+        kind = "spectral_stacking" if spectral else "stacking"
+        frames = [
+            frame
+            for frame in target.frames or []
+            if frame_is_spectral(frame) == spectral
+            and frame_configuration_key(frame) == stack.configuration_key
+        ]
+        configuration_id, reason = find_stack_configuration_id(
+            frames, stack.camera, stack.focal_length_mm, stored, config
+        )
+        decisions.append(StackDecision(target.id, kind, stack.configuration_key, configuration_id, reason))
     return decisions
 
 
@@ -146,9 +145,13 @@ def apply_decisions(target: Target, decisions: Iterable[StackDecision]) -> int:
     for decision in decisions:
         if decision.configuration_id is None:
             continue
-        stacks: list[StackConfigurationResult] = getattr(target, decision.kind).stacks
+        stacks: list[StackConfigurationResult] = target.stacks
         for stack in stacks:
-            if stack.configuration_key == decision.configuration_key and not stack.configuration_id:
+            if (
+                stack.configuration_key == decision.configuration_key
+                and not stack.configuration_id
+                and (decision.kind == "spectral_stacking") == stack_is_spectrum(stack)
+            ):
                 stack.configuration_id = decision.configuration_id
                 changed += 1
     return changed

@@ -19,6 +19,7 @@ from backend.services.data.image_paths import (
     resolve_allowed_image,
 )
 from backend.services.data.image_service import ImageService
+from backend.services.data.stack_kinds import imaging_stacks
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.phone_share import send_file_to_phone
 from backend.services.processing.calibration_service import CalibrationService, light_frame_counts
@@ -451,7 +452,7 @@ class TargetService:
         """
         main_path = self._existing_stack_path(target.stacking.stacked_image)
         choices = []
-        for configuration in target.stacking.stacks:
+        for configuration in imaging_stacks(target):
             path = self._existing_stack_path(configuration.stacked_image)
             if not path:
                 continue
@@ -485,7 +486,7 @@ class TargetService:
             only stack. `None` when the target
             has no stack by configuration, or several and none preferred.
         """
-        configurations = list(target.stacking.stacks)
+        configurations = imaging_stacks(target)
         chosen = [item for item in configurations if item.is_preferred]
         if not chosen and len(configurations) == 1:
             chosen = configurations

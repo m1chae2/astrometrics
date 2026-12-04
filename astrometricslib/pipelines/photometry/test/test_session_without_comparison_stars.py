@@ -308,7 +308,7 @@ def test_the_summary_records_the_stacks_it_used(tmp_path: Path, monkeypatch: pyt
     from astrometricslib.models.target import StackConfigurationResult
 
     _, request = _store_and_request(tmp_path, monkeypatch)
-    request.target.stacking.stacks = [
+    request.target.stacks = [
         StackConfigurationResult(
             configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/s.fits"
         )

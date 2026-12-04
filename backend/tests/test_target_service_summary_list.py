@@ -139,7 +139,7 @@ def test_file_list_reports_only_stacks_that_exist(tmp_path: Path) -> None:
 def test_file_list_names_the_preferred_stack_configuration() -> None:
     """The file list names the camera and optic of the current stack."""
     target = _target("M 31")
-    target.stacking = target.stacking.model_validate({
+    target.stacks = target.model_validate({
         "stacks": [
             {"configurationKey": "nikon", "camera": "Nikon D5300", "focalLengthMm": 300.0},
             {
@@ -149,7 +149,7 @@ def test_file_list_names_the_preferred_stack_configuration() -> None:
                 "isPreferred": True,
             },
         ],
-    })
+    }).stacks
 
     result = _service_with(target).get_file_list("M 31")
 
@@ -167,8 +167,8 @@ def test_file_list_lists_each_stack_on_disk_with_the_main_one_first(tmp_path: Pa
     main_stack.write_text("x")
     nikon_stack.write_text("x")
     target = _target("M 27")
-    target.stacking = target.stacking.model_validate({
-        "stackedImage": str(main_stack),
+    target.stacking.stacked_image = str(main_stack)
+    target.stacks = target.model_validate({
         "stacks": [
             {
                 "configurationKey": "Nikon@300mm",
@@ -192,7 +192,7 @@ def test_file_list_lists_each_stack_on_disk_with_the_main_one_first(tmp_path: Pa
                 "isPreferred": True,
             },
         ],
-    })
+    }).stacks
 
     stacks = _service_with(target).get_file_list("M 27")["stacks"]
 
@@ -207,3 +207,22 @@ def test_file_list_lists_each_stack_on_disk_with_the_main_one_first(tmp_path: Pa
     }
     assert stacks[1]["isMain"] is False
     assert stacks[1]["stackedImage"] == str(nikon_stack)
+
+
+def test_file_list_leaves_the_spectral_stacks_out_of_the_image_choices(tmp_path: Path) -> None:
+    """A spectrum is a stack of the target but not an image choice."""
+    image = tmp_path / "M27_L.fits"
+    spectrum = tmp_path / "M27_SPEC.fits"
+    image.write_text("x")
+    spectrum.write_text("x")
+    target = _target("M 27")
+    target.stacks = target.model_validate({
+        "stacks": [
+            {"configurationKey": "ZWO@405mm", "filter": "Luminance", "stackedImage": str(image)},
+            {"configurationKey": "ZWO@405mm", "filter": "Star Analyzer 200", "stackedImage": str(spectrum)},
+        ],
+    }).stacks
+
+    stacks = _service_with(target).get_file_list("M 27")["stacks"]
+
+    assert [stack["stackedImage"] for stack in stacks] == [str(image)]

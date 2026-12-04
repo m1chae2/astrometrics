@@ -71,7 +71,7 @@ def latest_stack_time(target: Target, stacks_path: str | None) -> float | None:
         epoch, or `None` when the target has no stack on disk.
     """
     recorded = [target.stacking.stacked_image, target.spectral_stacking.stacked_image]
-    recorded.extend(configuration.stacked_image for configuration in target.stacking.stacks)
+    recorded.extend(configuration.stacked_image for configuration in target.stacks)
     paths = {existing_stack_path(path, stacks_path) for path in recorded}
     times = [os.path.getmtime(path) for path in paths if path]
     return max(times) if times else None

@@ -38,6 +38,7 @@ from pydantic import ValidationError
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError, ProcessingError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.processing_results import PreviewRemakeResult, PreviewSettingsRecord
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 from astrometricslib.pipelines.shared.stack_preview_path import (
     background_sky_map_path_for,
     color_preview_fits_path_for,
@@ -206,7 +207,7 @@ def remake_stack_preview(
         known = (
             set()
             if spectral
-            else {recorded.stacked_image for recorded in stacking.stacks if recorded.stacked_image}
+            else {recorded.stacked_image for recorded in imaging_stacks_of(target) if recorded.stacked_image}
         )
         if stack_path not in known:
             raise InvalidArgumentError(

@@ -381,6 +381,11 @@ class StackConfigurationResult(BaseModel):
     camera: str = Field(default="", alias="camera")
     focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
     frames_stacked: int = Field(default=0, alias="framesStacked")
+    # The filter the stacked frames were shot through, as their FITS headers
+    # record it ("Luminance", "Star Analyzer 200", "None"). Empty on a stack
+    # recorded before stacks kept it. The setup's `filters` say whether it
+    # is a grating, which makes the stack a spectrum.
+    filter: str = Field(default="", alias="filter")
     stacked_image: str = Field(default="", alias="stackedImage")
     is_preferred: bool = Field(default=False, alias="isPreferred")
     # The summaries of the runs made on this stack. Empty on a record saved
@@ -473,6 +478,50 @@ class StackConfigurationResult(BaseModel):
         return read_field_stars(self.stacked_image) if self.stacked_image else []
 
 
+_OLD_STACK_LIST_KEY = "stacks"
+_OLD_STACK_MAPPING_KEYS = ("stacksByConfiguration", "stacks_by_configuration")
+_OLD_STACK_KEYS = (_OLD_STACK_LIST_KEY, *_OLD_STACK_MAPPING_KEYS)
+
+
+def _take_old_stacks(section: dict[str, Any], *, list_key: bool) -> tuple[dict[str, Any], list[Any]]:
+    """Take the stack entries out of one old stacking record.
+
+    A record saved before the stacks moved to the target keeps them in its
+    ``stacking`` or ``spectralStacking`` section, as a list (``stacks``) or,
+    earlier still, as a mapping from the setup key to the entry
+    (``stacksByConfiguration``). An entry that lacks a ``configurationKey``
+    gets the mapping key.
+
+    Parameters
+    ----------
+    section : `dict`
+        The old record's stacking section.
+    list_key : `bool`
+        Whether to read the ``stacks`` list too. `False` for the top level of
+        a flat record, where ``stacks`` is the new key.
+
+    Returns
+    -------
+    section : `dict`
+        A copy of `section` without the old keys.
+    entries : `list`
+        The entries, in their saved order.
+    """
+    entries: list[Any] = []
+    for name, value in section.items():
+        if name == _OLD_STACK_LIST_KEY and list_key and isinstance(value, list):
+            entries.extend(value)
+        elif name in _OLD_STACK_MAPPING_KEYS and isinstance(value, dict):
+            for key, entry in value.items():
+                if isinstance(entry, dict) and not (
+                    entry.get("configurationKey") or entry.get("configuration_key")
+                ):
+                    entry = {**entry, "configurationKey": key}
+                entries.append(entry)
+    dropped = (*_OLD_STACK_MAPPING_KEYS, *((_OLD_STACK_LIST_KEY,) if list_key else ()))
+    return {key: value for key, value in section.items() if key not in dropped}, entries
+
+
 class TargetStackingResult(BaseModel):
     """One stacking pass's output and quality assessment, nested together.
 
@@ -485,53 +534,37 @@ class TargetStackingResult(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     stacked_image: str = Field(default="", alias="stackedImage")
-    # The finished stack of every telescope and camera setup used on this
-    # target, in the order they were recorded. Each entry carries its own
-    # ``configuration_key`` (a label like "CameraName@300mm") and
-    # ``configuration_id``.
-    stacks: list[StackConfigurationResult] = Field(default_factory=list, alias="stacks")
     quality_summary: StackQualitySummary | None = Field(default=None, alias="qualitySummary")
 
     @model_validator(mode="before")
     @classmethod
-    def _load_old_stacks_mapping(cls, data: Any) -> Any:
-        """Turn an old saved ``stacksByConfiguration`` mapping into ``stacks``.
+    def _drop_old_keys(cls, data: Any) -> Any:
+        """Drop the keys of a saved record that are no longer stored here.
 
-        Records saved before the stacks became one list hold a mapping from
-        the setup key to the stack entry. This makes the list from it, in
-        the same order, and fills in an entry's ``configurationKey`` from
-        the mapping key when the entry lacks one. It also drops the old
-        ``colorPreviewImage`` and ``processedImage`` keys, which are no
-        longer stored (a stack's pictures are found beside the stack).
-        Records are written in the new form the next time they are saved.
+        The stacks moved to ``Target.stacks``, and a stack's pictures are
+        found beside the stack, so the old ``stacks``,
+        ``stacksByConfiguration``, ``colorPreviewImage`` and
+        ``processedImage`` keys are left out. `Target` reads the stacks from
+        the old keys before this runs.
 
         Returns
         -------
         data : `Any`
             `data` unchanged if it holds no old keys, otherwise a copy
-            with ``stacks`` set and the old keys removed.
+            without them.
         """
         if not isinstance(data, dict):
             return data
-        old_names = ("stacksByConfiguration", "stacks_by_configuration")
-        dropped = ("colorPreviewImage", "color_preview_image", "processedImage", "processed_image")
-        if not any(name in data for name in (*old_names, *dropped)):
+        dropped = (
+            *_OLD_STACK_KEYS,
+            "colorPreviewImage",
+            "color_preview_image",
+            "processedImage",
+            "processed_image",
+        )
+        if not any(name in data for name in dropped):
             return data
-        migrated = {key: value for key, value in data.items() if key not in dropped}
-        for name in old_names:
-            if name not in migrated:
-                continue
-            mapping = migrated.pop(name)
-            if "stacks" not in migrated and isinstance(mapping, dict):
-                entries = []
-                for key, entry in mapping.items():
-                    if isinstance(entry, dict) and not (
-                        entry.get("configurationKey") or entry.get("configuration_key")
-                    ):
-                        entry = {**entry, "configurationKey": key}
-                    entries.append(entry)
-                migrated["stacks"] = entries
-        return migrated
+        return {key: value for key, value in data.items() if key not in dropped}
 
     @property
     def preview_path(self) -> str | None:
@@ -683,6 +716,10 @@ class Target(BaseModel):
     spectral_stacking: TargetStackingResult = Field(
         default_factory=TargetStackingResult, alias="spectralStacking"
     )
+    # Every stack of the target, images and spectra, in the order they were
+    # recorded. Each entry names its setup (``configuration_id``) and the
+    # filter it was shot through.
+    stacks: list[StackConfigurationResult] = Field(default_factory=list, alias="stacks")
     asteroid_detection: AsteroidDetectionResult = Field(
         default_factory=AsteroidDetectionResult, alias="asteroidDetection"
     )
@@ -697,6 +734,42 @@ class Target(BaseModel):
         validation_alias=AliasChoices("exposureS", "exposure_s", "exposureTime", "exposure_sec"),
     )
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _move_old_stacks_to_target(cls, data: Any) -> Any:
+        """Gather the stacks an old record kept in its stacking sections.
+
+        A record saved before ``Target.stacks`` holds them in
+        ``stacking.stacks`` (imaging) and ``spectralStacking.stacks``, or in
+        the older ``stacksByConfiguration`` mappings, even at the top level
+        of a flat record. This puts them in one ``stacks`` list, the imaging
+        ones first and each group in its saved order. Records are written in
+        the new form the next time they are saved.
+
+        Returns
+        -------
+        data : `Any`
+            `data` unchanged if it holds no old stacks, otherwise a copy with
+            ``stacks`` set and the old keys removed.
+        """
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        entries: list[Any] = []
+        migrated, flat_entries = _take_old_stacks(migrated, list_key=False)
+        for names in (("stacking",), ("spectral_stacking", "spectralStacking")):
+            for name in names:
+                section = migrated.get(name)
+                if isinstance(section, dict):
+                    migrated[name], found = _take_old_stacks(section, list_key=True)
+                    entries.extend(found)
+        entries = flat_entries + entries
+        if not entries:
+            return migrated if migrated != data else data
+        if "stacks" not in migrated:
+            migrated["stacks"] = entries
+        return migrated
 
     @model_validator(mode="before")
     @classmethod

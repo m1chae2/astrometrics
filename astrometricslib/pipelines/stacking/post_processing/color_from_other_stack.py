@@ -99,6 +99,7 @@ from astrometricslib.pipelines.shared.gaia_star_colors import (
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, image_corners_on_sky
 from astrometricslib.pipelines.shared.simbad_object_types import STAR_REGION_VOTABLE_FIELDS
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 from astrometricslib.pipelines.shared.stack_preview_path import (
     PREVIEW_JPEG_QUALITY,
     color_preview_fits_path_for,
@@ -500,13 +501,13 @@ def _focal_length_from_header(path: str) -> float | None:
         return None
 
 
-def choose_color_stack(stacking: Any, mono_stacked_path: str) -> tuple[ColorStackChoice | None, str]:
+def choose_color_stack(target: Any, mono_stacked_path: str) -> tuple[ColorStackChoice | None, str]:
     """Choose the color stack that colors a monochrome stack.
 
     Parameters
     ----------
-    stacking : `TargetStackingResult`
-        The target's imaging stacks (``stacks``).
+    target : `Target`
+        The target, whose imaging stacks (``stacks``) are the choices.
     mono_stacked_path : `str`
         The monochrome stack.
 
@@ -519,7 +520,7 @@ def choose_color_stack(stacking: Any, mono_stacked_path: str) -> tuple[ColorStac
     reason : `str`
         Why none was chosen, or an empty string.
     """
-    configurations = list(getattr(stacking, "stacks", None) or [])
+    configurations = imaging_stacks_of(target)
     mono_focal_length = next(
         (
             entry.focal_length_mm
@@ -1446,7 +1447,7 @@ def _make_color_preview(
         return ColorPreviewOutcome(False, "a spectral stack is not colored")
     if not os.path.isfile(stacked_path) or is_colour_image(stacked_path):
         return ColorPreviewOutcome(False, "the stack is not a monochrome stack")
-    choice, reason = choose_color_stack(target.stacking, stacked_path)
+    choice, reason = choose_color_stack(target, stacked_path)
     if choice is None:
         outcome = ColorPreviewOutcome(False, reason)
         logger.info("No color picture for '%s': %s.", os.path.basename(stacked_path), reason)

@@ -25,6 +25,8 @@ the command that starts it:
   ``<home>/PHD2``, one of the folders the app's log download searches.
   ``WAYLAND_DISPLAY`` is unset and ``GDK_BACKEND`` is ``x11``, because PHD2
   runs on X.
+* It removes the lock file an earlier session left for the same instance
+  (`remove_stale_lock`), or PHD2 would think it is already running.
 
 Safety: `require_world_home` refuses a ``HOME`` that is not inside the
 simulator's folder. The module opens no connection of its own beyond looking
@@ -57,12 +59,14 @@ __all__ = [
     "display_prefix",
     "event_port",
     "find_phd2",
+    "lock_file_name",
     "phd2_command",
     "phd2_environment",
     "phd2_missing_note",
     "phd2_missing_reason",
     "profile_name",
     "profile_text",
+    "remove_stale_lock",
     "require_world_home",
     "second_port",
     "write_profile",
@@ -282,6 +286,25 @@ def config_file_name(instance: int) -> str:
     return ".PHDGuidingV2" if instance <= 1 else f".PHDGuidingV2-instance{instance}"
 
 
+def lock_file_name(instance: int) -> str:
+    """Give the name of PHD2's single-instance lock file.
+
+    PHD2 writes this file in its ``HOME`` folder. It holds the process ID
+    (PID) of the running PHD2.
+
+    Parameters
+    ----------
+    instance : `int`
+        The instance number.
+
+    Returns
+    -------
+    name : `str`
+        For example ``phd2.2``.
+    """
+    return f"phd2.{instance}"
+
+
 def find_phd2(environ: Mapping[str, str] | None = None) -> Path | None:
     """Find the PHD2 program.
 
@@ -453,6 +476,28 @@ def require_world_home(home: Path, root: Path) -> None:
         raise ValueError(
             f"Refusing to run PHD2 with HOME {home}: it is not inside the simulator folder {root}."
         )
+
+
+def remove_stale_lock(home: Path, root: Path, instance: int) -> None:
+    """Remove the lock file an earlier session left for a PHD2 instance.
+
+    The operating system reuses process IDs, so the PID in an old lock file
+    may now belong to an unrelated program. PHD2 then shows an "already
+    running" dialog on its hidden display and never opens its port. Call this
+    only after the instance's ports were found free, just before PHD2 starts.
+
+    Parameters
+    ----------
+    home : `pathlib.Path`
+        The stand-in telescope computer's home folder (PHD2's ``HOME``).
+    root : `pathlib.Path`
+        The simulator's root folder; `home` must be inside it.
+    instance : `int`
+        PHD2's instance number. A `home` that is the user's own, or is
+        outside `root`, raises `ValueError` and nothing is removed.
+    """
+    require_world_home(home, root)
+    (home / lock_file_name(instance)).unlink(missing_ok=True)
 
 
 def controller_settings_text(controller_settings: Mapping[str, float] | None) -> tuple[str, int]:

@@ -239,6 +239,47 @@ def test_real_phd2_that_cannot_start_falls_back_with_a_note(
     assert not list((tmp_path / "world").rglob(".PHDGuidingV2*"))
 
 
+def test_a_stale_lock_is_removed_before_phd2_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The instance's old lock file is gone when PHD2 is launched."""
+    monkeypatch.setattr(phd2_launch, "phd2_missing_reason", lambda environ=None: None)
+    monkeypatch.setattr(phd2_launch, "find_phd2", lambda environ=None: Path("/x/phd2"))
+    monkeypatch.setattr(phd2_launch, "choose_instance", lambda candidates: candidates[0])
+    monkeypatch.setattr(phd2_launch, "phd2_command", lambda *args: ["/x/phd2"])
+    world = make_observatory(tmp_path, GuiderKind.PHD2, 4401)
+    world.standin_home.mkdir(parents=True)
+    lock = world.standin_home / "phd2.2"
+    other = world.standin_home / "phd2.3"
+    lock.write_text("1234", encoding="utf-8")
+    other.write_text("5678", encoding="utf-8")
+    seen = []
+
+    def fake_launch(*args: object) -> None:
+        """Note whether the lock is there, and start nothing.
+
+        Raises
+        ------
+        RuntimeError
+            Always, so the start stops here.
+        """
+        seen.append(lock.exists())
+        raise RuntimeError("no real PHD2 in this test")
+
+    monkeypatch.setattr(world, "_launch", fake_launch)
+    with pytest.raises(RuntimeError, match="no real PHD2"):
+        world._start_real_phd2()
+    assert seen == [False]
+    assert other.exists()
+
+
+def test_a_lock_outside_the_world_is_left_alone(tmp_path: Path) -> None:
+    """Only a lock file inside the simulator folder may be removed."""
+    lock = tmp_path / "phd2.2"
+    lock.write_text("1234", encoding="utf-8")
+    with pytest.raises(ValueError, match="not inside the simulator folder"):
+        phd2_launch.remove_stale_lock(tmp_path, tmp_path / "world", 2)
+    assert lock.exists()
+
+
 def test_the_driver_replays_no_guide_log_with_real_phd2(tmp_path: Path) -> None:
     """With the real PHD2 the exposure driver gets no guide log."""
     world = make_observatory(tmp_path, GuiderKind.PHD2)

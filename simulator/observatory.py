@@ -1171,6 +1171,8 @@ class SimulatedObservatory:
             )
         except ValueError as error:
             return str(error)
+        # write_profile has checked that this home is inside the world.
+        phd2_launch.remove_stale_lock(self.standin_home, self.root, instance)
         self._launch(
             "phd2",
             phd2_launch.phd2_command(executable, instance, os.environ),

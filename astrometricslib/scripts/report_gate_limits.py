@@ -15,7 +15,6 @@ truly poor. It says where the limits sit against the data they judge. The
 values are the latest saved for each target, one per target per pipeline.
 """
 
-import json
 import os
 import sqlite3
 import statistics
@@ -25,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATION_FLAG_THRESHOLD
 from astrometricslib.pipelines.stacking.post_processing.stack_quality import (
@@ -383,27 +383,23 @@ def format_report(summaries: Sequence[MetricSummary], target_count: int) -> str:
 
 
 def load_targets(connection: sqlite3.Connection) -> list[Document]:
-    """Read every saved target document.
+    """Read every saved target as a document.
+
+    Each target is read through the library's target store and dumped with
+    its stored (camelCase) field names, the shape the metric readers expect.
 
     Parameters
     ----------
     connection : `sqlite3.Connection`
-        An open connection to the catalog database.
+        An open connection to the catalog database, from
+        `open_library_database`.
 
     Returns
     -------
     targets : `list` [`dict`]
-        The documents that parse.
+        One document per target.
     """
-    documents = []
-    for (data_json,) in connection.execute("SELECT data_json FROM targets"):
-        try:
-            document = json.loads(data_json)
-        except TypeError, ValueError:
-            continue
-        if isinstance(document, dict):
-            documents.append(document)
-    return documents
+    return [target.model_dump(by_alias=True, mode="json") for target in TargetStore.load_with(connection)]
 
 
 def main() -> int:
@@ -418,7 +414,7 @@ def main() -> int:
     if not os.path.exists(database):
         print(f"No catalog database at {database}.")
         return 1
-    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    connection = open_library_database(database, read_only=True)
     try:
         targets = load_targets(connection)
     finally:

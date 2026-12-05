@@ -541,9 +541,9 @@ def spectroscopy_run_gates(
     return gates
 
 
-# The metric that stands for each gate, and how its limit was obtained. The
-# history fill (`scripts/backfill_quality_measurements.py`) reads this table
-# too, so a limit is described in one place.
+# The metric that stands for each gate, and how its limit was obtained. Each
+# gate this step records takes its limit from this table, so a limit is
+# described in one place.
 #
 # A count that must be zero, or the one spectrum a run needs, follows from
 # what the check is for, so those limits are geometry. The other four are

@@ -726,6 +726,10 @@ class AppConfiguration:
                 "simbad_preferred_server": DEFAULT_SIMBAD_SERVER,
                 "vizier_preferred_server": DEFAULT_VIZIER_SERVER,
             },
+            # Days to keep log lines in the logs database; 0 keeps them
+            # forever. Warnings and errors are kept longer, since they are
+            # the lines a later look back at a night needs.
+            "Logs": {"retention_days": "30", "warning_retention_days": "180"},
             "Processing": {
                 # Off: the user wants nothing to download until they allow it.
                 "prefetch_frames": "false",

@@ -7,12 +7,15 @@ a field with no mover confirms nothing.
 """
 
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib._internal.drivers.library_tables import TargetStore
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage, FrameDetection
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.scripts import validate_asteroid_detection as validation
 
 
@@ -124,13 +127,57 @@ def test_the_recovery_table_has_a_row_per_brightness_and_a_column_per_speed() ->
 
 def test_asking_for_an_unknown_real_target_is_an_error(tmp_path: Path) -> None:
     """A target that is not in the database raises a clear error."""
-    import sqlite3
-
     database = tmp_path / "catalog.db"
-    connection = sqlite3.connect(database)
-    connection.execute("CREATE TABLE targets (id TEXT, data_json TEXT)")
-    connection.commit()
-    connection.close()
+    TargetStore(str(database)).save([Target(id="M 27")])
 
     with pytest.raises(ValueError, match="No target named"):
         validation.real_field_counts(str(database), "Nowhere")
+
+
+def test_real_field_reads_light_frames_and_the_last_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use timed light frames that exist, in time order, and the last stack."""
+    first, second = tmp_path / "a.fits", tmp_path / "b.fits"
+    first.write_bytes(b"")
+    second.write_bytes(b"")
+    database = tmp_path / "catalog.db"
+    TargetStore(str(database)).save([
+        Target(
+            id="M 27",
+            frames=[
+                FrameRecord(path=str(second), timestamp=20.0),
+                FrameRecord(path=str(first), timestamp=10.0),
+                FrameRecord(path=str(tmp_path / "dark.fits"), timestamp=5.0, role="DARK"),
+                FrameRecord(path=str(tmp_path / "missing.fits"), timestamp=1.0),
+            ],
+            stacks=[
+                StackConfigurationResult(configuration_key="a", filter="L", stacked_image="/s/old.fits"),
+                StackConfigurationResult(configuration_key="b", filter="L", stacked_image="/s/new.fits"),
+            ],
+        )
+    ])
+    calls = []
+
+    class FakePipeline:
+        """Records what the detector was given."""
+
+        last_run_metrics: ClassVar[dict] = {}
+
+        def process(self, target_id: str, stack: str, frames: list) -> list:
+            """Record the call and find nothing.
+
+            Returns
+            -------
+            candidates : `list`
+                Always empty.
+            """
+            calls.append((target_id, stack, frames))
+            return []
+
+    monkeypatch.setattr(validation, "AsteroidDetectionPipeline", FakePipeline)
+
+    counts = validation.real_field_counts(str(database), "M 27")
+
+    assert counts["frames"] == 2
+    assert calls == [("M 27", "/s/new.fits", [(str(first), 10.0), (str(second), 20.0)])]

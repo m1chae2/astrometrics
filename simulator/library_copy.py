@@ -44,7 +44,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from astrometricslib.exceptions import AstrometricsError
 from simulator import path_guard
 from simulator.errors import SimulationUnavailableError
 from simulator.real_folders import real_folders
@@ -902,20 +901,14 @@ def nearest_target_name(
     try:
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=10)
         try:
-            rows = connection.execute("SELECT data_json FROM targets").fetchall()
+            rows = connection.execute(
+                "SELECT id, ra_deg, dec_deg FROM targets WHERE ra_deg IS NOT NULL AND dec_deg IS NOT NULL"
+            ).fetchall()
         finally:
             connection.close()
     except sqlite3.Error:
         return None
-    from astrometricslib import Target
-
-    targets: list[tuple[str, float, float]] = []
-    for (data_json,) in rows:
-        try:
-            target = Target.model_validate(json.loads(data_json))
-            targets.append((target.id, float(target.ra_deg), float(target.dec_deg)))
-        except ValueError, TypeError, AstrometricsError:
-            continue
+    targets = [(str(target_id), float(ra_deg), float(dec_deg)) for target_id, ra_deg, dec_deg in rows]
     return nearest_target_id(targets, ra_hours, dec_degrees, radius_degrees)
 
 

@@ -3,12 +3,20 @@
 An independent check must itself be checked, or its disagreements mean
 nothing. The star-width method is tried on artificial stars of known width
 with random sub-pixel positions and noise, to show its bias is small; the
-other recomputations are tried on small known cases.
+other recomputations are tried on small known cases. Two tests read a small
+library database saved through the library's stores.
 """
+
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
+from astropy.io import fits
 
+from astrometricslib._internal.drivers.library_tables import StarStore, TargetStore, open_library_database
+from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.scripts import recompute_headline_numbers as recompute
 
 
@@ -134,3 +142,65 @@ def test_the_report_truncates_a_long_list_of_disagreements() -> None:
     text = recompute.format_report([comparison], maximum_listed=3)
 
     assert "and 9 more" in text
+
+
+def test_stack_numbers_are_read_from_the_library_tables(tmp_path: Path) -> None:
+    """A stored stack's zero-pixel share is compared with its file."""
+    image = np.full((64, 64), 100.0, dtype=np.float32)
+    image[:8, :] = 0.0
+    path = tmp_path / "stack.fits"
+    fits.PrimaryHDU(image).writeto(path)
+    stack = StackConfigurationResult.model_validate({
+        "configurationKey": "cam@405mm",
+        "filter": "L",
+        "stackedImage": str(path),
+        "quality": {
+            "stacking": {
+                "targetId": "M 27",
+                "stackingMetrics": {
+                    "isSpectral": False,
+                    "framesSubmitted": 3,
+                    "framesStacked": 3,
+                    "zeroPixelFraction": 0.125,
+                },
+            }
+        },
+    })
+    database = str(tmp_path / "astrometrics.db")
+    TargetStore(database).save([Target(id="M 27", stacks=[stack])])
+
+    connection = open_library_database(database, read_only=True)
+    try:
+        zero_check = recompute.check_stacks(connection)[0]
+    finally:
+        connection.close()
+
+    assert zero_check.compared == 1
+    assert zero_check.disagreements == []
+
+
+def test_light_curves_are_read_from_the_library_tables(tmp_path: Path) -> None:
+    """A stored CV that does not match the stored light curve is listed."""
+    start = datetime(2026, 1, 1)
+    star = StellarObject(
+        id="S1",
+        photometry=PhotometryResult(
+            timestamps=[start + timedelta(minutes=index) for index in range(4)],
+            fluxes_normalized=[1.0, 1.0, 1.0, 1.0],
+            coefficient_of_variation=0.5,
+            mean_flux=1.0,
+        ),
+    )
+    database = str(tmp_path / "astrometrics.db")
+    StarStore(database, str(tmp_path)).save([star])
+
+    connection = open_library_database(database, read_only=True)
+    try:
+        cv_check, mean_check, _period_check = recompute.check_light_curves(connection, str(tmp_path))
+    finally:
+        connection.close()
+
+    assert cv_check.compared == 1
+    assert len(cv_check.disagreements) == 1
+    assert mean_check.compared == 1
+    assert mean_check.disagreements == []

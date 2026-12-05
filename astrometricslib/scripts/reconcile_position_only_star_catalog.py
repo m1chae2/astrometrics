@@ -5,7 +5,7 @@ number (``Gaia DR3 <source_id>``), and keeps the SIMBAD names as its display
 name and aliases (see `star_recording` and the star identifier). Rows saved
 before that change, and the position-only rows (``FIELD_J...``) saved when a
 Gaia query failed or the field was too large to ask for, still carry the
-old ids. This script brings the saved catalog in line, in five steps:
+old ids. This script brings the saved catalog in line, in four steps:
 
 1. **Find each row's Gaia star.** A row named ``Gaia DR3 <n>``, or one that
    stores a Gaia number from SIMBAD's list of names, is that Gaia star. Any
@@ -30,9 +30,9 @@ old ids. This script brings the saved catalog in line, in five steps:
    rows is left alone as a crowded patch). Rows that stay alone are
    genuine sources with no Gaia star (asteroids, passing objects, image
    artifacts) and keep their ``FIELD_J`` id.
-5. **Rewrite every row** in the short stored form (see
-   `stellar_storage_payload`), and give back the freed space (``VACUUM``).
-   A row is rewritten only when it reads back equal to what it was.
+With ``--apply`` it then gives back the freed space (``VACUUM``). The stars
+are read and saved through the library's star store (`StarStore`), which
+writes every row in the short stored form.
 
 Merging keeps every measurement it safely can: two light curves are joined
 by measurement time (where both have a point at the same time, the kept
@@ -42,9 +42,7 @@ is not merged), the spectrum with the most samples is kept, and other
 empty fields are filled from the merged rows (`merge_cluster`). A group
 whose light curves cannot be joined safely is left alone and reported. The
 merged row takes the most familiar of all its rows' names as its display
-name and keeps the others as aliases. A field of an older stored record that
-today's model no longer has (such as ``spectraHistory``) is kept when it
-holds data.
+name and keeps the others as aliases.
 
 Star ids are referred to only by the star table itself: the quality rows
 name frames, stacks and runs, and the target records hold no star ids
@@ -61,20 +59,22 @@ Check first, then apply::
         --apply
 
 ``--database PATH`` works on another copy of the catalog database instead
-of the library's own. ``--apply`` first copies the database to a timestamped
-``.bak`` file next to it (checked for integrity), and writes nothing if that
-fails.
+of the library's own; ``--stacks PATH`` then names the stacks folder that
+holds that copy's spectrum files (required with ``--apply``, so a copy never
+writes into the library's own folder). ``--apply`` first copies the database
+to a timestamped ``.bak`` file next to it (checked for integrity), and writes
+nothing if that fails. The merged stars are saved first and the merged-away
+rows deleted after, each through the star store; a run stopped between the
+two leaves duplicates, which a second run merges.
 """
 
 import argparse
-import json
 import logging
 import math
 import os
 import sqlite3
 import sys
 import time
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -84,16 +84,11 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from astrometricslib import Astrometrics, configure_logging
-from astrometricslib._internal.drivers.catalog_access import (
-    STAR_RECORD_COLUMNS,
-    stellar_object_from_row,
-    stellar_row_values,
-)
 from astrometricslib._internal.drivers.catalog_store import GAIA_TILE_LEVEL, stars_in_tiles
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib._internal.drivers.local_database import snapshot_sqlite_database
 from astrometricslib._internal.drivers.sky_tiles import healpix_pixels_of_points
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.foundation.storage.data_versions import STARS_KIND, bump_data_version
 from astrometricslib.models.stellar_source import StellarObject, has_catalog_magnitude
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC,
@@ -143,14 +138,6 @@ SAME_FRAME_FLUX_RATIO_LIMIT = 2.0
 # the next, is a crowded patch where distinct sources link up, and is left
 # alone.
 MAXIMUM_POSITION_ONLY_CLUSTER = 6
-
-# Top-level keys a star's stored record may hold that today's model does
-# not read. They are kept on rewrite when they hold data.
-_MODEL_KEYS = {
-    *(info.alias or name for name, info in StellarObject.model_fields.items()),
-    *StellarObject.model_fields,
-    *(info.alias or name for name, info in StellarObject.model_computed_fields.items()),
-}
 
 
 @dataclass
@@ -238,11 +225,6 @@ class CleanupReport:
         Merges of step 4.
     skipped_groups : `list` [`tuple` [`list` [`str`], `str`]]
         Groups left alone, with the reason.
-    rows_compacted : `int`
-        Rows rewritten in the short stored form.
-    rows_not_compacted : `int`
-        Rows kept as they were because the short form did not read back
-        equal.
     rows_kept_as_neighbors : `int`
         Rows near a star but left as they were, because their light curve
         shows a different star in the same frames.
@@ -259,8 +241,6 @@ class CleanupReport:
     position_only_into_named: int = 0
     position_only_duplicate_groups: int = 0
     skipped_groups: list[tuple[list[str], str]] = field(default_factory=list)
-    rows_compacted: int = 0
-    rows_not_compacted: int = 0
     gaia_numbers_corrected: int = 0
     rows_kept_as_neighbors: int = 0
 
@@ -596,84 +576,47 @@ def build_position_only_groups(
     return list(into_named_by_id.values()), duplicates, skipped
 
 
-def _read_raw_rows(connection: sqlite3.Connection, ids: Iterable[str]) -> dict[str, tuple[dict, dict]]:
-    """Read the stored records and columns of some rows.
-
-    Returns
-    -------
-    rows : `dict` [`str`, `tuple` [`dict`, `dict`]]
-        For each id found: the parsed record and the row's columns.
-    """
-    wanted = list(ids)
-    found: dict[str, tuple[dict, dict]] = {}
-    columns_sql = ", ".join(STAR_RECORD_COLUMNS)
-    for start in range(0, len(wanted), 900):
-        chunk = wanted[start : start + 900]
-        marks = ",".join("?" * len(chunk))
-        query = f"SELECT data_json, {columns_sql} FROM stellar_objects WHERE id IN ({marks})"  # ruff: ignore[hardcoded-sql-expression]
-        for data_json, *values in connection.execute(query, chunk):
-            columns = dict(zip(STAR_RECORD_COLUMNS, values, strict=True))
-            found[columns["id"]] = (json.loads(data_json), columns)
-    return found
-
-
-def _legacy_fields(record: dict) -> dict:
-    """Pick the fields of a stored record that today's model does not read.
-
-    Returns
-    -------
-    legacy : `dict`
-        The keys the model does not know, when they hold data.
-    """
-    return {
-        key: value
-        for key, value in record.items()
-        if key not in _MODEL_KEYS and value not in (None, [], {}, "")
-    }
-
-
-def _star_from_record(record: dict, columns: dict) -> StellarObject:
-    """Build a star from a copy of its stored record and its columns.
+def _fresh(star: StellarObject) -> StellarObject:
+    """Copy a stored star, so a merge never changes the star as read.
 
     Returns
     -------
     star : `StellarObject`
-        The star as the catalog reads it.
+        A deep copy.
     """
-    return stellar_object_from_row(json.loads(json.dumps(record)), dict(columns))
+    return star.model_copy(deep=True)
 
 
-def merge_group(
-    group: MergeGroup, raw_rows: dict[str, tuple[dict, dict]]
-) -> tuple[StellarObject, dict, list[str]] | str:
+def merge_group(group: MergeGroup, stored: dict[str, StellarObject]) -> tuple[StellarObject, list[str]] | str:
     """Merge the rows of one group into one star.
 
     Parameters
     ----------
     group : `MergeGroup`
         The rows and the id to save them under.
-    raw_rows : `dict`
-        The stored records and columns of the group's rows.
+    stored : `dict` [`str`, `StellarObject`]
+        The group's stars as the star store read them, by id. They are not
+        changed.
 
     Returns
     -------
     result : `tuple` or `str`
-        ``(star, legacy_fields, removed_ids)``, or a sentence saying why the
-        group was left alone.
+        ``(star, removed_ids)``, or a sentence saying why the group was left
+        alone.
     """
-    present = [member_id for member_id in group.member_ids if member_id in raw_rows]
+    present = [member_id for member_id in group.member_ids if member_id in stored]
     if not present:
         return "nothing to merge"
     if present == [group.final_id]:
         # Only the row under its own Gaia number: fill in its stored Gaia
         # number, or correct one an earlier merge copied in from another
         # star.
-        star = _star_from_record(*raw_rows[group.final_id])
+        star = _fresh(stored[group.final_id])
         if group.gaia_source_id is None or star.gaia_dr3_source_id == group.gaia_source_id:
             return "nothing to merge"
         star.gaia_dr3_source_id = group.gaia_source_id
-        return star, _legacy_fields(raw_rows[group.final_id][0]), []
-    stars = {member_id: _star_from_record(*raw_rows[member_id]) for member_id in present}
+        return star, []
+    stars = {member_id: _fresh(stored[member_id]) for member_id in present}
     # The row already saved under the final id is the base; otherwise the
     # row with the best id, then the one with the longest light curve.
     if group.final_id in stars:
@@ -711,11 +654,6 @@ def merge_group(
         return result
     survivor, _ = result
 
-    legacy = _legacy_fields(raw_rows[base_id][0])
-    for member_id in present:
-        for key, value in _legacy_fields(raw_rows[member_id][0]).items():
-            legacy.setdefault(key, value)
-
     survivor.id = group.final_id
     if group.gaia_source_id is not None:
         survivor.gaia_dr3_source_id = group.gaia_source_id
@@ -725,7 +663,7 @@ def merge_group(
     elif any(star.is_catalog_identified for star in stars.values()):
         survivor.is_catalog_identified = True
     settle_names(survivor, others)
-    return survivor, legacy, [member_id for member_id in present if member_id != group.final_id]
+    return survivor, [member_id for member_id in present if member_id != group.final_id]
 
 
 def light_curves_disagree(first: StellarObject, second: StellarObject) -> bool:
@@ -759,94 +697,6 @@ def light_curves_disagree(first: StellarObject, second: StellarObject) -> bool:
         return False
     median_ratio = float(np.median(ratios))
     return not (1.0 / SAME_FRAME_FLUX_RATIO_LIMIT <= median_ratio <= SAME_FRAME_FLUX_RATIO_LIMIT)
-
-
-def _row_values_with_legacy(star: StellarObject, legacy: dict) -> dict[str, Any]:
-    """Give a star's row values, with any older fields added to its record.
-
-    Returns
-    -------
-    values : `dict`
-        The row's columns, as `stellar_row_values` gives them.
-    """
-    values = stellar_row_values(star)
-    if legacy:
-        record = json.loads(values["data_json"])
-        record.update(legacy)
-        values["data_json"] = json.dumps(record)
-    return values
-
-
-def _write_row(connection: sqlite3.Connection, values: dict[str, Any]) -> None:
-    """Save one star row, replacing any row with the same id."""
-    columns = list(values)
-    marks = ",".join("?" * len(columns))
-    connection.execute(
-        f"INSERT OR REPLACE INTO stellar_objects ({','.join(columns)}) VALUES ({marks})",  # ruff: ignore[hardcoded-sql-expression]
-        [values[column] for column in columns],
-    )
-
-
-def compact_rows(connection: sqlite3.Connection, apply: bool) -> tuple[int, int]:
-    """Rewrite every row in the short stored form (step 5).
-
-    A row is rewritten only when its short form reads back equal to the
-    star its current record gives; otherwise it is kept as it is.
-
-    Parameters
-    ----------
-    connection : `sqlite3.Connection`
-        An open connection to the catalog database.
-    apply : `bool`
-        Write the rows; otherwise only count them.
-
-    Returns
-    -------
-    compacted, kept : `int`
-        Rows rewritten (or that would be), and rows kept as they were.
-    """
-    compacted = kept = 0
-    columns_sql = ", ".join(STAR_RECORD_COLUMNS)
-    reader = connection.cursor()
-    reader.execute(f"SELECT data_json, {columns_sql} FROM stellar_objects")  # ruff: ignore[hardcoded-sql-expression]
-    pending: list[dict[str, Any]] = []
-    while batch := reader.fetchmany(2000):
-        for data_json, *values in batch:
-            record = json.loads(data_json)
-            columns = dict(zip(STAR_RECORD_COLUMNS, values, strict=True))
-            star = _star_from_record(record, columns)
-            new_values = _row_values_with_legacy(star, _legacy_fields(record))
-            if new_values["data_json"] == data_json:
-                continue
-            reread = stellar_object_from_row(json.loads(new_values["data_json"]), _columns_of(new_values))
-            if reread.model_dump(mode="json") != star.model_dump(mode="json"):
-                kept += 1
-                continue
-            compacted += 1
-            if apply:
-                pending.append(new_values)
-        if apply and pending:
-            for row_values in pending:
-                _write_row(connection, row_values)
-            pending.clear()
-    return compacted, kept
-
-
-def _columns_of(values: dict[str, Any]) -> dict[str, Any]:
-    """Pick the columns `stellar_object_from_row` reads out of row values.
-
-    A number that is not finite is saved by the database as empty.
-
-    Returns
-    -------
-    columns : `dict`
-        The values of `STAR_RECORD_COLUMNS`.
-    """
-    columns = {column: values.get(column) for column in STAR_RECORD_COLUMNS}
-    for column in ("ra", "dec", "magnitude"):
-        if isinstance(columns[column], float) and not math.isfinite(columns[column]):
-            columns[column] = None
-    return columns
 
 
 def plan_cleanup(
@@ -885,20 +735,28 @@ def plan_cleanup(
 
 
 def run_cleanup(
-    connection: sqlite3.Connection, config: Any, apply: bool, compact: bool = True
+    connection: sqlite3.Connection, config: Any, apply: bool, stacks_path: str | None = None
 ) -> CleanupReport:
     """Plan and (with `apply`) carry out the whole cleanup.
+
+    The stars are read through the star store on `connection` and, with
+    `apply`, saved and deleted through the star store (which opens its own
+    connections): the merged stars are saved first, then the merged-away
+    rows are deleted.
 
     Parameters
     ----------
     connection : `sqlite3.Connection`
-        An open connection to the catalog database.
+        An open connection to the catalog database, from
+        `open_library_database`. It holds no transaction of its own.
     config : `AppConfiguration`
-        Locates the Gaia cache.
+        Locates the Gaia cache, and the stacks folder when `stacks_path` is
+        not given.
     apply : `bool`
-        Write the changes, in one transaction; otherwise only report them.
-    compact : `bool`, optional
-        Also rewrite every row in the short stored form (step 5).
+        Write the changes; otherwise only report them.
+    stacks_path : `str`, optional
+        The stacks folder that holds the database's spectrum files. Defaults
+        to the configured one.
 
     Returns
     -------
@@ -906,42 +764,43 @@ def run_cleanup(
         What was found or done.
     """
     groups, report = plan_cleanup(connection, config)
-    all_ids = {member_id for _, group in groups for member_id in group.member_ids}
-    raw_rows = _read_raw_rows(connection, sorted(all_ids))
-    try:
-        for step, group in groups:
-            result = merge_group(group, raw_rows)
-            report.rows_kept_as_neighbors += len(group.neighbor_ids)
-            if isinstance(result, str):
-                if result != "nothing to merge":
-                    report.skipped_groups.append((group.member_ids, result))
-                continue
-            star, legacy, removed_ids = result
-            if not removed_ids and group.final_id in raw_rows:
-                report.gaia_numbers_corrected += 1
-                if apply:
-                    _write_row(connection, _row_values_with_legacy(star, legacy))
-                continue
-            report.rows_merged += len(removed_ids) - (0 if group.final_id in raw_rows else 1)
-            report.ids_rewritten += 0 if group.final_id in raw_rows else 1
+    all_ids = sorted({member_id for _, group in groups for member_id in group.member_ids})
+    database_path = connection.execute("PRAGMA database_list").fetchone()[2]
+    store = StarStore(
+        database_path, stacks_path if stacks_path is not None else str(config.get_stacks_path())
+    )
+    stored = {star.id: star for star in store.read_with(connection, all_ids)}
+    # The writes in the order the merges make them: a later save of an id
+    # undoes an earlier delete of it, and the other way round.
+    to_save: dict[str, StellarObject] = {}
+    to_delete: dict[str, None] = {}
+    for step, group in groups:
+        result = merge_group(group, stored)
+        report.rows_kept_as_neighbors += len(group.neighbor_ids)
+        if isinstance(result, str):
+            if result != "nothing to merge":
+                report.skipped_groups.append((group.member_ids, result))
+            continue
+        star, removed_ids = result
+        if not removed_ids and group.final_id in stored:
+            report.gaia_numbers_corrected += 1
+        else:
+            report.rows_merged += len(removed_ids) - (0 if group.final_id in stored else 1)
+            report.ids_rewritten += 0 if group.final_id in stored else 1
             if step == "gaia":
                 report.gaia_groups += 1
             elif step == "into_named":
                 report.position_only_into_named += 1
             else:
                 report.position_only_duplicate_groups += 1
-            if apply:
-                for removed_id in removed_ids:
-                    connection.execute("DELETE FROM stellar_objects WHERE id = ?", (removed_id,))
-                _write_row(connection, _row_values_with_legacy(star, legacy))
-        if compact:
-            report.rows_compacted, report.rows_not_compacted = compact_rows(connection, apply)
-        if apply:
-            bump_data_version(connection, STARS_KIND)
-            connection.commit()
-    except BaseException:
-        connection.rollback()
-        raise
+            for removed_id in removed_ids:
+                to_save.pop(removed_id, None)
+                to_delete[removed_id] = None
+        to_delete.pop(star.id, None)
+        to_save[star.id] = star
+    if apply:
+        store.save(list(to_save.values()))
+        store.delete(list(to_delete))
     report.rows_after = connection.execute("SELECT COUNT(*) FROM stellar_objects").fetchone()[0]
     return report
 
@@ -952,7 +811,8 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     Returns
     -------
     parser : `argparse.ArgumentParser`
-        Parser covering the database, whether to write, and compaction.
+        Parser covering the database, the stacks folder, whether to write,
+        and compaction.
     """
     parser = argparse.ArgumentParser(
         prog="reconcile_position_only_star_catalog",
@@ -962,6 +822,11 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--database",
         help="The catalog database to clean. Defaults to the library's own astrometrics.db.",
+    )
+    parser.add_argument(
+        "--stacks",
+        help="The stacks folder that holds the spectrum files of the --database copy. Required with "
+        "--database and --apply. Defaults to the library's own stacks folder.",
     )
     parser.add_argument(
         "--apply",
@@ -974,7 +839,7 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-compact",
         action="store_true",
-        help="Leave the stored records in their current form (skip step 5 and VACUUM).",
+        help="Do not give back the freed space afterwards (skip VACUUM).",
     )
     return parser
 
@@ -990,8 +855,6 @@ def _print_report(report: CleanupReport, applied: bool) -> None:
     print(f"Rows {verb}merged into another row and removed: {report.rows_merged}")
     print(f"Rows kept apart as neighbors (light curves differ in one frame): {report.rows_kept_as_neighbors}")
     print(f"Stored Gaia numbers {verb}filled in or corrected: {report.gaia_numbers_corrected}")
-    print(f"Rows {verb}rewritten in the short form: {report.rows_compacted}")
-    print(f"Rows kept as they were (short form did not read back equal): {report.rows_not_compacted}")
     print(f"Groups left alone: {len(report.skipped_groups)}")
     for ids, reason in report.skipped_groups[:10]:
         print(f"  ({reason}): {', '.join(ids[:6])}{' ...' if len(ids) > 6 else ''}")
@@ -1010,8 +873,9 @@ def run_reconciliation(argv: list[str] | None = None) -> int:
     Returns
     -------
     exit_code : `int`
-        ``0`` on success, ``1`` if the database is missing or `--apply` was
-        requested but the safety backup could not be made.
+        ``0`` on success, ``1`` if the database is missing, if `--apply` was
+        requested for a `--database` copy without `--stacks`, or if the
+        safety backup could not be made.
     """
     arguments = _build_argument_parser().parse_args(argv)
     configure_logging("reconcile_position_only_star_catalog", level=logging.INFO, log_dir="")
@@ -1020,6 +884,11 @@ def run_reconciliation(argv: list[str] | None = None) -> int:
     if not os.path.isfile(database):
         print(f"No catalog database at {database}.")
         return 1
+    if arguments.apply and arguments.database and not arguments.stacks:
+        print("Give --stacks with --database and --apply, so the copy's spectrum files are not written into")
+        print("the library's own stacks folder. Nothing was written.")
+        return 1
+    stacks_path = arguments.stacks or str(config.get_stacks_path())
 
     if arguments.apply:
         backup_path = f"{database}.{time.strftime('%Y%m%d_%H%M%S')}.bak"
@@ -1029,9 +898,9 @@ def run_reconciliation(argv: list[str] | None = None) -> int:
         print(f"Backed up the catalog database to {backup_path}.")
 
     size_before = os.path.getsize(database)
-    connection = sqlite3.connect(database, timeout=60.0)
+    connection = open_library_database(database, read_only=not arguments.apply)
     try:
-        report = run_cleanup(connection, config, apply=arguments.apply, compact=not arguments.no_compact)
+        report = run_cleanup(connection, config, apply=arguments.apply, stacks_path=stacks_path)
         if arguments.apply and not arguments.no_compact:
             print("Giving back the freed space (VACUUM)...")
             connection.execute("VACUUM")

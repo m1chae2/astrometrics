@@ -1,6 +1,7 @@
 import { Button } from '../../../common/components/Button';
 import { Checkbox } from '../../../common/components/Checkbox';
 import { TextInput } from '../../../common/components/TextInput';
+import { NumberInput } from '../../../common/components/NumberInput';
 import { PopoverSelect } from '../../../common/components/PopoverSelect';
 import { ConfigData } from '../utils/configUtils';
 import { DISPLAY_DEFINITIONS, isDisplayEnabled } from '../../../common/constants/displayFlags';
@@ -18,6 +19,7 @@ interface GeneralFormProps {
 }
 
 const IMAGE_LIBRARY_SECTION = 'Image Library';
+const LOGS_SECTION = 'Logs';
 
 export const GeneralForm: React.FC<GeneralFormProps> = ({
     secondaryWindowEnabled,
@@ -108,6 +110,32 @@ export const GeneralForm: React.FC<GeneralFormProps> = ({
                     <p className="settings__help-text">
                         Scans all local folders (lights, darks, flats, biases) and synchronizes the index files.
                     </p>
+                    <label className="settings__field">
+                        <span className="settings__label">Keep Log Lines (days)</span>
+                        <NumberInput
+                            min={0}
+                            step={1}
+                            value={String(configData[LOGS_SECTION]?.['retention_days'] ?? '30')}
+                            onChange={(e) => handleConfigChange(LOGS_SECTION, 'retention_days', e.target.value)}
+                            disabled={loadingConfig}
+                        />
+                        <div className="settings__help">
+                            How long the app keeps info and debug log lines. 0 keeps them forever.
+                        </div>
+                    </label>
+                    <label className="settings__field">
+                        <span className="settings__label">Keep Warnings and Errors (days)</span>
+                        <NumberInput
+                            min={0}
+                            step={1}
+                            value={String(configData[LOGS_SECTION]?.['warning_retention_days'] ?? '180')}
+                            onChange={(e) => handleConfigChange(LOGS_SECTION, 'warning_retention_days', e.target.value)}
+                            disabled={loadingConfig}
+                        />
+                        <div className="settings__help">
+                            How long the app keeps warning and error log lines. 0 keeps them forever.
+                        </div>
+                    </label>
                 </div>
             </div>
         </div>

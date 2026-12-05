@@ -12,6 +12,10 @@ pass no hint and let plate solving fall back to a blind solve, rather than
 fail outright, or silently center on RA=0/Dec=0. This keeps that fallback in
 one place instead of four.
 
+Photometry borrows the same solved stack's plate solution for a raw frame
+that has none, turned the way the frame faces
+(`resolve_solved_stack_frame_wcs`).
+
 It also finds the plate solution a spectral stack is read with
 (`resolve_spectral_stack_solution`). Astrometry is the core layer, so
 spectroscopy never solves a field itself: it borrows the solution of the
@@ -21,6 +25,7 @@ spectral stack's own solution when astrometry has solved that stack.
 
 import logging
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,6 +34,10 @@ from astropy.wcs import WCS
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved, read_header
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.pipelines.shared.analysis_context import KnownTarget
+from astrometricslib.pipelines.shared.frame_orientation import (
+    orient_stack_wcs_to_frame,
+    read_stack_orientation,
+)
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.quarter_turn_wcs import registration_grid_header
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
@@ -207,6 +216,46 @@ def resolve_solved_stack_wcs(target: Any, spectral_stack_path: str) -> WCS | Non
         return None
     _candidate_path, header = match
     return celestial_wcs(registration_grid_header(header))
+
+
+def resolve_solved_stack_frame_wcs(
+    target: Any, frame_path: str, frame_header: Mapping[str, Any] | None
+) -> WCS | None:
+    """Borrow the solved stack's plate solution for one raw frame.
+
+    The solution comes from the target's solved stack of the frame's camera
+    and focal length, moved back to the unturned registration grid (as in
+    `resolve_solved_stack_wcs`). The registration grid faces the way the
+    stack's reference frame did, and a raw frame from the other side of a
+    meridian flip is upside down from it. So the solution is then turned the
+    frame's way (`frame_orientation.orient_stack_wcs_to_frame`): by the
+    frame's transform in the stack's registration record, else half a turn
+    when the frame's ``PIERSIDE`` differs from the reference frame's.
+
+    Parameters
+    ----------
+    target : `astrometricslib.models.target.Target`
+        The target whose standard stacks are searched.
+    frame_path : `str`
+        The raw frame that needs the solution. Its ``INSTRUME`` and
+        ``FOCALLEN`` header entries choose the stack.
+    frame_header : `astropy.io.fits.Header` or `Mapping` or `None`
+        The frame's header, which gives its size and side of the pier.
+
+    Returns
+    -------
+    wcs : `astropy.wcs.WCS` or `None`
+        The solution turned to face the frame's way, or `None` when there is
+        no matching solved stack.
+    """
+    match = _find_matching_solved_stack(target, frame_path)
+    if match is None:
+        return None
+    stack_path, header = match
+    orientation = read_stack_orientation(stack_path, header)
+    if orientation is None:
+        return None
+    return orient_stack_wcs_to_frame(orientation, frame_path, frame_header)
 
 
 @dataclass(frozen=True)

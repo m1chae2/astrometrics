@@ -5,7 +5,6 @@ that a planted offset is flagged, that a good position and an unknown name are
 not, and that the script opens the database read-only.
 """
 
-import json
 import os
 import sqlite3
 from pathlib import Path
@@ -15,6 +14,8 @@ import numpy as np
 import pytest
 from astropy.table import Table
 
+from astrometricslib._internal.drivers.library_tables import TargetStore
+from astrometricslib.models.target import Target
 from astrometricslib.scripts import audit_target_positions as audit
 
 RING = (283.396, 33.029)
@@ -50,17 +51,11 @@ class FakeSimbad:
 
 
 def make_database(path: Path, rows: list[tuple[str, str, str, dict]]) -> None:
-    """Write a minimal ``targets`` table of (id, ra, dec, extra JSON) rows."""
-    connection = sqlite3.connect(path)
-    connection.execute(
-        "CREATE TABLE targets (id TEXT PRIMARY KEY, name TEXT, ra TEXT, dec TEXT, data_json TEXT)"
-    )
-    for target_id, ra, dec, extra in rows:
-        connection.execute(
-            "INSERT INTO targets VALUES (?, ?, ?, ?, ?)", (target_id, "", ra, dec, json.dumps(extra))
-        )
-    connection.commit()
-    connection.close()
+    """Save (id, ra, dec, extra fields) targets through the target store."""
+    TargetStore(str(path)).save([
+        Target.model_validate({"id": target_id, "ra": ra, "dec": dec, **extra})
+        for target_id, ra, dec, extra in rows
+    ])
 
 
 def test_planted_offset_is_flagged(tmp_path: Path) -> None:

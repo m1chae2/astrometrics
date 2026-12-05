@@ -6,6 +6,15 @@ Description: `JobStore` reads and writes two tables in the logs database
 * ``processing_jobs``: one `ProcessingJob` row per background job, with
   its status, progress, and results.
 * ``log_entries``: the log lines a job wrote, so the app can show them.
+* ``log_retention``: one row, the time the daily log clean-up last ran.
+
+Log lines do not stay forever. Deleting a job deletes its lines too, and
+`JobStore._prune_log_entries` removes lines past the ages set by
+``[Logs] retention_days`` and ``[Logs] warning_retention_days``. The first
+store a process opens on a logs database runs that clean-up in a
+background thread, at most once a day, and so does each new job a store
+records, so a program that runs for days, such as the backend, still
+cleans up daily.
 
 `DbLogHandler` is a `logging.Handler` that writes each record it receives
 into ``log_entries``. The job runner (`astrometricslib.foundation.jobs.runner`)
@@ -17,7 +26,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from astrometricslib.foundation.jobs.models import ProcessingJob
@@ -30,6 +39,89 @@ logger = logging.getLogger(__name__)
 # second "database is locked" at once instead of waiting.
 _SETUP_LOCK = threading.Lock()
 _SET_UP_DATABASES: set[str] = set()
+
+# Log retention. A day is the shortest gap between two clean-ups that a
+# store starts by itself; the backend also runs one every hour.
+_LOG_PRUNE_BATCH_SIZE = 5000
+_DEFAULT_LOG_RETENTION_DAYS = 30
+_DEFAULT_WARNING_LOG_RETENTION_DAYS = 180
+_DAILY_PRUNE_INTERVAL = timedelta(days=1)
+# A line whose job is not in the job list is deleted only once it is this
+# old, so a line written just before its job row is saved is not lost.
+_ORPHAN_LINE_GRACE = timedelta(hours=1)
+# The three deletes of the clean-up, each one batch of at most ``LIMIT``
+# lines. WARNING, ERROR and CRITICAL lines are kept for the longer time; every
+# other level (INFO, DEBUG and the backend's VERBOSE) for the shorter one.
+_DELETE_ORPHAN_LINES = (
+    "DELETE FROM log_entries WHERE id IN (SELECT id FROM log_entries "
+    "WHERE job_id = ? AND created_at < ? LIMIT ?)"
+)
+_DELETE_OLD_LINES = (
+    "DELETE FROM log_entries WHERE id IN (SELECT id FROM log_entries "
+    "WHERE created_at < ? AND level NOT IN ('WARNING', 'ERROR', 'CRITICAL') LIMIT ?)"
+)
+_DELETE_OLD_WARNING_LINES = (
+    "DELETE FROM log_entries WHERE id IN (SELECT id FROM log_entries "
+    "WHERE created_at < ? AND level IN ('WARNING', 'ERROR', 'CRITICAL') LIMIT ?)"
+)
+# The same rules, asked as look-ups for one line.
+_FIND_ORPHAN_LINE = (
+    "SELECT 1 FROM log_entries WHERE job_id IS NOT NULL AND created_at < ? "
+    "AND job_id NOT IN (SELECT id FROM processing_jobs) LIMIT 1"
+)
+_FIND_OLD_LINE = (
+    "SELECT 1 FROM log_entries WHERE created_at < ? AND level NOT IN ('WARNING', 'ERROR', 'CRITICAL') LIMIT 1"
+)
+_FIND_OLD_WARNING_LINE = (
+    "SELECT 1 FROM log_entries WHERE created_at < ? AND level IN ('WARNING', 'ERROR', 'CRITICAL') LIMIT 1"
+)
+
+
+def _configured_retention_days() -> tuple[int, int]:
+    """Read the two log retention ages from the settings.
+
+    Returns
+    -------
+    retention_days : `int`
+        Days to keep INFO and DEBUG lines (``[Logs] retention_days``).
+    warning_retention_days : `int`
+        Days to keep WARNING and ERROR lines
+        (``[Logs] warning_retention_days``). For both, 0 keeps lines
+        forever, and a value that is not a whole number of 0 or more gives
+        the default.
+    """
+    from astrometricslib.foundation.config import get_configuration
+
+    configuration = get_configuration()
+    values = []
+    for key, default in (
+        ("retention_days", _DEFAULT_LOG_RETENTION_DAYS),
+        ("warning_retention_days", _DEFAULT_WARNING_LOG_RETENTION_DAYS),
+    ):
+        raw = configuration.get_value("Logs", key, fallback=str(default))
+        try:
+            days = int(raw)
+        except TypeError, ValueError:
+            days = default
+        values.append(days if days >= 0 else default)
+    return values[0], values[1]
+
+
+def _timestamp_text(moment: datetime) -> str:
+    """Write a time the way ``log_entries.created_at`` stores it.
+
+    Parameters
+    ----------
+    moment : `datetime`
+        The local time to write.
+
+    Returns
+    -------
+    text : `str`
+        The time as ``YYYY-MM-DD HH:MM:SS.mmm``, so text comparison in SQL
+        orders it the same as the stored times.
+    """
+    return moment.isoformat(sep=" ", timespec="milliseconds")
 
 
 class JobStore:
@@ -57,6 +149,8 @@ class JobStore:
         """
         self.db_path = db_path
         self.read_only = read_only
+        # The thread of the daily log clean-up this store started, if any.
+        self._daily_prune_thread: threading.Thread | None = None
         if not read_only:
             self._init_db_once()
 
@@ -64,7 +158,8 @@ class JobStore:
         """Set the database up the first time this process opens it.
 
         Later stores for the same file skip the setup. The lock makes threads
-        that start together wait for the first one instead of racing it.
+        that start together wait for the first one instead of racing it. The
+        store that sets the database up also starts the daily log clean-up.
         """
         database_key = str(Path(self.db_path).resolve())
         with _SETUP_LOCK:
@@ -72,6 +167,227 @@ class JobStore:
                 return
             self._init_db()
             _SET_UP_DATABASES.add(database_key)
+        self._start_daily_prune()
+
+    def _start_daily_prune(self) -> None:
+        """Start the log clean-up in a background thread if it is due.
+
+        It is due when it has not run on this database in the last day and
+        at least one line is past its keeping time, so a new or tidy
+        database starts no thread. The run is claimed before the thread
+        starts, so two programs that start together do not both run it. The
+        thread keeps a job start or the backend start from waiting while
+        many old lines are deleted. A store whose clean-up thread still runs
+        starts no second one.
+        """
+        if self._daily_prune_thread is not None and self._daily_prune_thread.is_alive():
+            return
+        try:
+            claimed = self._claim_daily_prune(datetime.now())
+        except sqlite3.Error as exc:
+            logger.warning("Could not check when the log clean-up last ran: %s", exc)
+            return
+        if not claimed:
+            return
+        self._daily_prune_thread = threading.Thread(
+            target=self._run_daily_prune, daemon=True, name="LogRetentionThread"
+        )
+        self._daily_prune_thread.start()
+
+    def _claim_daily_prune(self, now: datetime) -> bool:
+        """Record a clean-up run now if one is due.
+
+        A run is due when none ran in the last day and a line is past its
+        keeping time.
+
+        Parameters
+        ----------
+        now : `datetime`
+            The current local time.
+
+        Returns
+        -------
+        claimed : `bool`
+            `True` if the run was recorded and should go ahead.
+        """
+        conn = self._connect()
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT last_pruned_at FROM log_retention WHERE id = 1").fetchone()
+            if row and row[0]:
+                try:
+                    last_run = datetime.fromisoformat(row[0])
+                except ValueError:
+                    last_run = None
+                if last_run is not None and now - last_run < _DAILY_PRUNE_INTERVAL:
+                    conn.execute("ROLLBACK")
+                    return False
+            if not self._has_lines_to_prune(conn, now):
+                conn.execute("ROLLBACK")
+                return False
+            conn.execute(
+                "INSERT INTO log_retention (id, last_pruned_at) VALUES (1, ?) "
+                "ON CONFLICT(id) DO UPDATE SET last_pruned_at = excluded.last_pruned_at",
+                (now.isoformat(),),
+            )
+            conn.execute("COMMIT")
+            return True
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _has_lines_to_prune(conn: sqlite3.Connection, now: datetime) -> bool:
+        """Say whether any log line is past its keeping time.
+
+        Parameters
+        ----------
+        conn : `sqlite3.Connection`
+            An open connection to the logs database.
+        now : `datetime`
+            The current local time.
+
+        Returns
+        -------
+        found : `bool`
+            `True` if `_prune_log_entries` would delete at least one line.
+        """
+        retention_days, warning_retention_days = _configured_retention_days()
+        if conn.execute(_FIND_ORPHAN_LINE, (_timestamp_text(now - _ORPHAN_LINE_GRACE),)).fetchone():
+            return True
+        for query, days in (
+            (_FIND_OLD_LINE, retention_days),
+            (_FIND_OLD_WARNING_LINE, warning_retention_days),
+        ):
+            if days > 0 and conn.execute(query, (_timestamp_text(now - timedelta(days=days)),)).fetchone():
+                return True
+        return False
+
+    def _run_daily_prune(self) -> None:
+        """Run the log clean-up; the body of the daily clean-up thread."""
+        try:
+            removed = self._prune_log_entries()
+        except sqlite3.Error as exc:
+            logger.warning("The daily log clean-up stopped early: %s", exc)
+            return
+        if removed:
+            logger.info("Removed %s old log lines from %s.", removed, self.db_path)
+
+    def _prune_log_entries(
+        self,
+        retention_days: int | None = None,
+        warning_retention_days: int | None = None,
+        batch_size: int = _LOG_PRUNE_BATCH_SIZE,
+        now: datetime | None = None,
+    ) -> int:
+        """Delete log lines that are past their keeping time.
+
+        Three kinds of line go, each in batches of ``batch_size`` with a
+        commit after each batch, so a writer never waits long:
+
+        - lines of a job that is no longer in the job list (older than an
+          hour, so a line saved just before its job row is kept);
+        - INFO, DEBUG and other lower lines older than ``retention_days``;
+        - WARNING, ERROR and CRITICAL lines older than
+          ``warning_retention_days``.
+
+        Only ``log_entries`` changes. The job list and the provenance tables
+        in the same file are never touched.
+
+        Parameters
+        ----------
+        retention_days : `int`, optional
+            Days to keep lower lines; 0 keeps them forever. Defaults to
+            ``[Logs] retention_days`` (30).
+        warning_retention_days : `int`, optional
+            Days to keep warning and error lines; 0 keeps them forever.
+            Defaults to ``[Logs] warning_retention_days`` (180).
+        batch_size : `int`, optional
+            Most lines deleted in one transaction. Defaults to 5,000.
+        now : `datetime`, optional
+            The local time the ages count back from. Defaults to now.
+
+        Returns
+        -------
+        removed : `int`
+            How many lines were deleted.
+
+        Notes
+        -----
+        A database error (`sqlite3.Error`) reaches the caller. Batches
+        deleted before it stay deleted.
+        """
+        if retention_days is None or warning_retention_days is None:
+            configured_days, configured_warning_days = _configured_retention_days()
+            if retention_days is None:
+                retention_days = configured_days
+            if warning_retention_days is None:
+                warning_retention_days = configured_warning_days
+        moment = now or datetime.now()
+        removed = 0
+        conn = self._connect()
+        try:
+            conn.isolation_level = None
+            orphan_cutoff = _timestamp_text(moment - _ORPHAN_LINE_GRACE)
+            orphan_job_ids = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT DISTINCT job_id FROM log_entries WHERE job_id IS NOT NULL "
+                    "AND job_id NOT IN (SELECT id FROM processing_jobs)"
+                ).fetchall()
+            ]
+            for job_id in orphan_job_ids:
+                removed += self._delete_in_batches(
+                    conn, _DELETE_ORPHAN_LINES, (job_id, orphan_cutoff), batch_size
+                )
+            if retention_days > 0:
+                removed += self._delete_in_batches(
+                    conn,
+                    _DELETE_OLD_LINES,
+                    (_timestamp_text(moment - timedelta(days=retention_days)),),
+                    batch_size,
+                )
+            if warning_retention_days > 0:
+                removed += self._delete_in_batches(
+                    conn,
+                    _DELETE_OLD_WARNING_LINES,
+                    (_timestamp_text(moment - timedelta(days=warning_retention_days)),),
+                    batch_size,
+                )
+        finally:
+            conn.close()
+        return removed
+
+    @staticmethod
+    def _delete_in_batches(
+        conn: sqlite3.Connection, statement: str, parameters: tuple, batch_size: int
+    ) -> int:
+        """Run one of the clean-up deletes until it finds no more lines.
+
+        Parameters
+        ----------
+        conn : `sqlite3.Connection`
+            An open connection in autocommit mode, so each batch is its own
+            transaction.
+        statement : `str`
+            One of the module's ``_DELETE_*`` statements. Its last ``?`` is
+            the batch size.
+        parameters : `tuple`
+            The values for the statement's other ``?`` marks.
+        batch_size : `int`
+            Most lines deleted in one batch.
+
+        Returns
+        -------
+        removed : `int`
+            How many lines were deleted.
+        """
+        removed = 0
+        while True:
+            cursor = conn.execute(statement, (*parameters, batch_size))
+            removed += cursor.rowcount
+            if cursor.rowcount < batch_size:
+                return removed
 
     def _connect(self, timeout: float = 30.0) -> sqlite3.Connection:
         """Open a connection to astrometrics_log.db with WAL mode.
@@ -164,6 +480,12 @@ class JobStore:
                 )
             """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_log_entries_job_id ON log_entries(job_id, id)")
+            # The log clean-up finds old lines by time.
+            cursor.execute("CREATE INDEX IF NOT EXISTS log_entries_created_at ON log_entries(created_at)")
+            cursor.execute(
+                "CREATE TABLE IF NOT EXISTS log_retention "
+                "(id INTEGER PRIMARY KEY CHECK (id = 1), last_pruned_at TEXT)"
+            )
 
             conn.execute("COMMIT")
             conn.close()
@@ -180,7 +502,8 @@ class JobStore:
             Job record to insert (if `job.id` is new) or update (if
             `job.id` already exists in the processing_jobs table). A job
             stored as "cancelled" is final: a write that gives it any
-            other status is ignored.
+            other status is ignored. Recording a new job also starts the
+            daily log clean-up if it is due.
 
         Raises
         ------
@@ -269,6 +592,8 @@ class JobStore:
         except sqlite3.Error:
             logger.exception("Error upserting job %s", job.id)
             raise
+        if not exists:
+            self._start_daily_prune()
 
     def get_job(self, job_id: str) -> ProcessingJob | None:
         """Retrieve a specific job by ID.
@@ -356,7 +681,10 @@ class JobStore:
             return []
 
     def delete_job(self, job_id: str) -> bool:
-        """Delete a job entry from the database.
+        """Delete a job entry and its log lines from the database.
+
+        The job row and its lines go in one transaction, so a job is never
+        left without lines that it had or lines without their job.
 
         Parameters
         ----------
@@ -377,8 +705,9 @@ class JobStore:
             conn = self._connect()
             cursor = conn.cursor()
             cursor.execute("DELETE FROM processing_jobs WHERE id = ?", (job_id,))
-            conn.commit()
             deleted = cursor.rowcount > 0
+            cursor.execute("DELETE FROM log_entries WHERE job_id = ?", (job_id,))
+            conn.commit()
             conn.close()
             return deleted
         except sqlite3.Error:

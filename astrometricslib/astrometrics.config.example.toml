@@ -517,6 +517,15 @@ simbad_preferred_server = "simbad.harvard.edu"
 # warning.
 vizier_preferred_server = "vizier.cfa.harvard.edu"
 
+["Logs"]
+# Days to keep INFO and DEBUG lines in the logs database (astrometrics_log.db).
+# 0 keeps them forever. Older lines are removed at most once a day, when a
+# program opens the logs database or records a new job.
+retention_days = "30"
+# Days to keep WARNING and ERROR lines. 0 keeps them forever. Deleting a job
+# deletes all of its lines, whatever their age.
+warning_retention_days = "180"
+
 ["Processing.Parallelism"]
 target_workers = "auto"
 photometry_workers = "auto"

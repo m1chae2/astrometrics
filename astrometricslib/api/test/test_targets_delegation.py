@@ -195,7 +195,9 @@ def test_delete_removes_the_target_and_refuses_an_unknown_one() -> None:
     catalog._targets.append(target)
     stored = [target]
     catalog._catalog_access.get.side_effect = lambda *_args: list(stored)
-    catalog._catalog_access.put.side_effect = lambda targets, *_args: stored.__setitem__(slice(None), targets)
+    catalog._catalog_access.delete_by_ids.side_effect = lambda _kind, ids: stored.__setitem__(
+        slice(None), [kept for kept in stored if kept.id not in ids]
+    )
 
     catalog.delete(target)
 

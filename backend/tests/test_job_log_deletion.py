@@ -67,3 +67,13 @@ def test_dotdot_path_that_escapes_the_logs_folder_is_kept(tmp_path: Path) -> Non
     assert logs_folder.is_dir()
     assert service.delete_job("old-job") is True
     assert victim.read_text() == "keep me"
+
+
+def test_pruning_an_old_job_deletes_its_log_lines(tmp_path: Path) -> None:
+    """Pruning an old job also removes its lines from the database."""
+    service, store, _logs = _service_with_job(tmp_path, tmp_path / "own_logs" / "stacking.log")
+    store.add_log_entry("test", "test", "INFO", "a line", job_id="old-job")
+
+    assert service.prune_old_jobs(days=7) == 1
+
+    assert store.get_log_entries_for_job("old-job") == []

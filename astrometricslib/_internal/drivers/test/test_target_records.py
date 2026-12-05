@@ -302,7 +302,9 @@ def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -
     astrometrics = Astrometrics(config=config)
     # What the service hands the stacking stage.
     stage_target = astrometrics.targets.get("Stacked Target")
-    stage_target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=new_stack))
+    stage_target.stacks.append(
+        StackConfigurationResult(configuration_key="main", filter="L", stacked_image=new_stack)
+    )
 
     # The viewer asks for the target list while the stack is still running.
     astrometrics.targets.query(include_empty=True)

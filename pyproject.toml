@@ -344,6 +344,8 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # string value that escapes the query.
 "astrometricslib/foundation/storage/butler.py" = ["hardcoded-sql-expression"]
 "astrometricslib/_internal/drivers/local_database.py" = ["hardcoded-sql-expression"]
+"astrometricslib/_internal/drivers/library_tables.py" = ["hardcoded-sql-expression"]
+"astrometricslib/scripts/migrate_library_2026_12.py" = ["hardcoded-sql-expression"] # table names come from the database's own table list
 "astrometricslib/foundation/jobs/store.py" = ["hardcoded-sql-expression"]
 "wayfindinglib/drivers/control_record_store.py" = ["hardcoded-sql-expression"]
 "wayfindinglib/drivers/catalog/gaia_catalog_driver.py" = ["hardcoded-sql-expression"]

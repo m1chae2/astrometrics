@@ -181,7 +181,7 @@ def _run_variability_analysis_for_session(
         from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
         from astrometricslib._internal.drivers.image import AstrometricsImage
         from astrometricslib.pipelines.shared.session_identification import identify_session_stars
-        from astrometricslib.pipelines.shared.target_center_hint import resolve_solved_stack_wcs
+        from astrometricslib.pipelines.shared.target_center_hint import resolve_solved_stack_frame_wcs
 
         center_ra, center_dec = resolve_target_center_hint(target)
 
@@ -193,9 +193,11 @@ def _run_variability_analysis_for_session(
             # from the mount's pointing is not one). Borrow the solution of
             # the target's solved stack taken with the same camera and
             # focal length, never the main stack of another setup (a Nikon
-            # session must not take the ZWO stack's map). It is checked
-            # against the catalog like any reused map.
-            stack_wcs = resolve_solved_stack_wcs(target, session.frame_paths[0])
+            # session must not take the ZWO stack's map). The map is turned
+            # the way this frame faces, so a frame from the other side of a
+            # meridian flip is not read upside down. It is checked against
+            # the catalog like any reused map.
+            stack_wcs = resolve_solved_stack_frame_wcs(target, session.frame_paths[0], header)
             if stack_wcs is not None and stack_wcs.has_celestial:
                 reference_image.wcs = stack_wcs
                 borrowed_stack_wcs = True

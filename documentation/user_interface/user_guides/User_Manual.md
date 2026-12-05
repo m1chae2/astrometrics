@@ -462,6 +462,8 @@ The Open settings button in the status header opens the System Configuration dia
 | Displays check boxes | One box for each view. Clear a box to hide that view from the mode menu |
 | Library Path | The folder of your image library. Captured frames live in a `frames` folder inside it |
 | Reindex Library | Scans all local folders of lights, darks, flats and biases, and brings the index files up to date |
+| Keep Log Lines (days) | How long the app keeps info and debug log lines (30 by default). 0 keeps them forever |
+| Keep Warnings and Errors (days) | How long the app keeps warning and error log lines (180 by default). 0 keeps them forever |
 
 ### Observatory tab
 

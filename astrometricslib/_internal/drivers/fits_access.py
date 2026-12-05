@@ -16,6 +16,7 @@ import logging
 import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -431,3 +432,66 @@ def header_is_plate_solved(header: fits.Header) -> bool:
     if not all(key in header for key in _SKY_AXIS_KEYWORDS):
         return False
     return header_card_is_true(header.get(PLATE_SOLVED_KEYWORD, False)) or "A_ORDER" in header
+
+
+def write_table_file(
+    handle: Any, columns: dict[str, np.ndarray], header_cards: dict[str, Any], extension_name: str
+) -> None:
+    """Write a FITS file with one table extension of 64-bit float columns.
+
+    The primary block holds no pixels, only the given header cards. The
+    table holds one row per value.
+
+    Parameters
+    ----------
+    handle : file object
+        An open binary file to write into.
+    columns : `dict` [`str`, `numpy.ndarray`]
+        The columns, by name, all the same length.
+    header_cards : `dict` [`str`, `Any`]
+        Cards for the primary header.
+    extension_name : `str`
+        The table's ``EXTNAME``.
+    """
+    primary = fits.PrimaryHDU()
+    for key, value in header_cards.items():
+        primary.header[key] = value
+    table = fits.BinTableHDU.from_columns(
+        [
+            fits.Column(name=name, format="D", array=np.asarray(values, dtype=np.float64))
+            for name, values in columns.items()
+        ],
+        name=extension_name,
+    )
+    fits.HDUList([primary, table]).writeto(handle)
+
+
+def read_table_file(path: str, extension_name: str) -> tuple[fits.Header, dict[str, np.ndarray]]:
+    """Read the primary header and the columns of one table extension.
+
+    The file is read whole (no memory mapping) and closed before returning.
+
+    Parameters
+    ----------
+    path : `str`
+        The FITS file.
+    extension_name : `str`
+        The table's ``EXTNAME``.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header`
+        A copy of the primary header.
+    columns : `dict` [`str`, `numpy.ndarray`]
+        Each column as native 64-bit floats. Empty when the file has no
+        such table.
+    """
+    with fits.open(path, memmap=False) as hdul:
+        header = hdul[0].header.copy()
+        if extension_name not in hdul:
+            return header, {}
+        data = hdul[extension_name].data
+        names = list(hdul[extension_name].columns.names)
+        if data is None:
+            return header, {name: np.zeros(0, dtype=np.float64) for name in names}
+        return header, {name: np.array(data[name], dtype=np.float64) for name in names}

@@ -5,11 +5,12 @@ summaries, the share beyond a limit, tolerance of missing data, and the
 combined ratios.
 """
 
-import json
-import sqlite3
+from pathlib import Path
 
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.scripts import report_gate_limits as report
 
 
@@ -120,15 +121,27 @@ def test_the_report_names_each_limit_and_how_often_it_fires() -> None:
     assert "1/2" in text
 
 
-def test_targets_are_read_from_the_database_and_bad_rows_are_skipped() -> None:
-    """A row that is not valid JSON is skipped, not fatal."""
-    connection = sqlite3.connect(":memory:")
-    connection.execute("CREATE TABLE targets (id TEXT, data_json TEXT)")
-    connection.execute("INSERT INTO targets VALUES ('good', ?)", (json.dumps(stack(0.1)),))
-    connection.execute("INSERT INTO targets VALUES ('bad', 'not json')")
-    connection.execute("INSERT INTO targets VALUES ('list', '[1, 2]')")
+def test_targets_are_read_from_the_library_tables(tmp_path: Path) -> None:
+    """Targets saved through the target store come back as documents."""
+    database = str(tmp_path / "astrometrics.db")
+    TargetStore(database).save([
+        Target(
+            id="M 27",
+            stacks=[
+                StackConfigurationResult(configuration_key="cam@405mm", filter="L", stacked_image="/s/a.fits")
+            ],
+        ),
+        Target(id="M 57"),
+    ])
 
-    assert len(report.load_targets(connection)) == 1
+    connection = open_library_database(database, read_only=True)
+    try:
+        documents = report.load_targets(connection)
+    finally:
+        connection.close()
+
+    assert [document["id"] for document in documents] == ["M 27", "M 57"]
+    assert documents[0]["stacks"][0]["stackedImage"] == "/s/a.fits"
 
 
 def test_photometry_metrics_are_read_from_the_newest_stack_summary() -> None:

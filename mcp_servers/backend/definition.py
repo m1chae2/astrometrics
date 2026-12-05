@@ -649,7 +649,8 @@ not offered either: the AI tells the person in its own reply."""
     (
         "Report the app's live state: backend health, the telescope (position, tracking or parked, pier "
         "side, ambient and camera temperature, focuser, filter), guiding, INDI devices and their "
-        "properties, system resources, and the jobs that are running. Reads only."
+        "properties, system resources (with any star spectra whose file is missing from the stacks "
+        "folder), and the jobs that are running. Reads only."
     ),
     {
         "type": "object",

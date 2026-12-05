@@ -346,8 +346,8 @@ def test_one_write_reads_only_that_document(config: AppConfiguration) -> None:
     assert access.full_reads == 0
     assert access.read_ids == ["T 4"]
     assert [target.model_dump_json() for target in listed] == _full_listing(config)
-    # The written row moved to the end of the table, and the list follows it.
-    assert listed[-1].id == "T 4"
+    # The written target keeps its place in the list.
+    assert [target.id for target in listed] == list(before)
     for target in listed:
         assert target is before[target.id]
 

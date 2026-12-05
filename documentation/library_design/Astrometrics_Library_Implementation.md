@@ -163,11 +163,11 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 - **Stores.** `calibration_library.py`, `camera_profile_store.py`, `provenance_store.py`, `catalog_access.py`.
 - **Images.** `fits_access.py`, `image.py`. <!-- impl: astrometricslib._internal.drivers.fits_access.header_is_plate_solved -->
 
-`catalog_access.py` uses the Butler (Section 4.8) [9], not SQL.
+`catalog_access.py` stores via `library_tables.py`, lists stars via the Butler [9]. <!-- impl: astrometricslib._internal.drivers.library_tables.TargetStore -->
 
 ### 4.8 Shared storage backend
 
-*Code:* `astrometricslib/foundation/storage/`: `butler.py`, `local_database.py`, `process_locks.py`, `mount.py` (no writes to an unmounted frames mount).
+*Code:* `astrometricslib/foundation/storage/`: `butler.py`, `local_database.py`, `process_locks.py`, `mount.py` (no writes to unmounted frames mounts).
 
 ### 4.9 Job framework
 
@@ -609,8 +609,8 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 
 Code behind the [validation sessions](validation/index.md#6-validation-sessions):
 
-- **Scripts** in `astrometricslib/scripts/`: `run_empirical_validation.py` (campaign), `run_all_target_processing.py` (batch; restack options in the scripts README), `seed_local_star_catalog.py`, `benchmark_siril_concurrency.py`, `backfill_focal_length.py`, `calibrate_class_gap_against_snr.py` (class gap table, [SPE-30](validation/spectroscopy.md#spe-30)), `backfill_variable_star_flags.py` (with `--refresh-vsx-ranges`, [PHO-19](validation/photometry.md#pho-19)).
-- **History fill.** `scripts/backfill_quality_measurements.py`; record: [Section 6.4](validation/index.md#64-history-fill-of-the-quality-store).
+- **Scripts** in `astrometricslib/scripts/`: `run_empirical_validation.py` (campaign), `run_all_target_processing.py` (batch; restack options: scripts README), `seed_local_star_catalog.py`, `benchmark_siril_concurrency.py`, `backfill_focal_length.py`, `calibrate_class_gap_against_snr.py` (class gap table, [SPE-30](validation/spectroscopy.md#spe-30)), `backfill_variable_star_flags.py` (with `--refresh-vsx-ranges`, [PHO-19](validation/photometry.md#pho-19)).
+- **History fill.** `scripts/backfill_quality_measurements.py` (run once, removed); record: [Section 6.4](validation/index.md#64-history-fill-of-the-quality-store).
 - **Calibration identities.** `QualityStore.write_calibration_identities` (`_internal/drivers/quality_store.py`, schema 3; columns in the drivers README) stores one row per library stack. `QualityMeasurements.get_calibration_identities` and MCP `quality_calibration_identities` read it; `record_stacking_quality` writes it through `record_calibration_identities` (`pipelines/stacking/post_processing/calibration_record.py`).
 - **Capture settings.** `CaptureSetting` rounds `pixel_scale_arcsec` to `PIXEL_SCALE_SIGNIFICANT_FIGURES` = 4 (`round_pixel_scale`). <!-- impl: astrometricslib.models.quality.capture_setting.PIXEL_SCALE_SIGNIFICANT_FIGURES --> Schema 4 merges equal settings on first open; back up first. Design estimate ([STK-D29](validation/stacking.md#design-estimates)).
 - **Per-session photometry.** `analyze_target(pipeline_type="photometry")` runs `VariabilityAnalyzer` per `TargetSession` ([PHO-14](validation/photometry.md#pho-14)).

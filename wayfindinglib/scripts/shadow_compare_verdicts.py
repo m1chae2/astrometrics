@@ -259,7 +259,8 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
     Parameters
     ----------
     document : `dict`
-        The target document as stored (``targets.data_json``).
+        A target as stored: its ``asteroidDetection`` result and its
+        ``stacks`` (each with ``filter`` and ``quality``).
 
     Returns
     -------
@@ -345,8 +346,8 @@ def read_stored_summaries(
     Returns
     -------
     summaries : `dict` [`str`, `StoredFlags`]
-        The raw summaries of each target, by target id. A target whose JSON
-        does not parse as an object has none.
+        The raw summaries of each target, by target id, read from the
+        ``targets`` and ``stacks`` tables.
 
     Raises
     ------
@@ -357,18 +358,46 @@ def read_stored_summaries(
         raise FileNotFoundError(f"No catalog database at {database_path}.")
     connection = sqlite3.connect(f"file:{quote(database_path)}?mode=ro", uri=True)
     try:
-        rows = connection.execute("SELECT id, data_json FROM targets").fetchall()
+        targets = connection.execute(
+            "SELECT target_key, id, asteroid_detection_json FROM targets ORDER BY target_key"
+        ).fetchall()
+        stacks: dict[int, list[dict[str, Any]]] = {}
+        for target_key, filter_name, quality_json in connection.execute(
+            "SELECT target_key, filter, quality_json FROM stacks ORDER BY target_key, position, stack_key"
+        ):
+            stacks.setdefault(target_key, []).append({
+                "filter": filter_name,
+                "quality": _parsed(quality_json),
+            })
     finally:
         connection.close()
     summaries: dict[str, StoredFlags] = {}
-    for target_id, data_json in rows:
-        try:
-            document = json.loads(data_json)
-        except TypeError, ValueError:
-            continue
-        if isinstance(document, dict):
-            summaries[str(target_id)] = stored_summaries_from_document(document)
+    for target_key, target_id, asteroid_detection_json in targets:
+        document = {
+            "asteroidDetection": _parsed(asteroid_detection_json),
+            "stacks": stacks.get(target_key, []),
+        }
+        summaries[str(target_id)] = stored_summaries_from_document(document)
     return summaries
+
+
+def _parsed(text: Any) -> Any:
+    """Parse a stored JSON column, or give an empty object.
+
+    Parameters
+    ----------
+    text : `Any`
+        The stored text.
+
+    Returns
+    -------
+    value : `Any`
+        The parsed value, or ``{}`` when the text is not JSON.
+    """
+    try:
+        return json.loads(text)
+    except TypeError, ValueError:
+        return {}
 
 
 def old_state_from_summary(summary: Any, stored: Mapping[str, Any] | None = None) -> OldPipelineState | None:

@@ -31,6 +31,12 @@ astrometricslib/_internal/drivers/gaia_xp_driver.py,ANGSTROM_PER_NANOMETRE,unit 
 astrometricslib/_internal/drivers/gaia_xp_driver.py,DOWNLOAD_TIMEOUT_SECONDS,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
+astrometricslib/_internal/drivers/library_tables.py,LIBRARY_SCHEMA_VERSION,Storage format version of the library database
+astrometricslib/_internal/drivers/library_tables.py,ORPHAN_SPECTRUM_FILE_AGE_SECONDS,"Plumbing: timeout, cache size, retention or query size"
+astrometricslib/_internal/drivers/library_tables.py,SPECTRUM_FILE_SCHEMA,Storage format version written into each spectrum file
+astrometricslib/_internal/drivers/library_tables.py,StarStore.save.chunk_size,"Plumbing: stars per transaction, bounds how long the write lock is held"
+astrometricslib/_internal/drivers/library_tables.py,_IDS_PER_QUERY,"Plumbing: query size, retry, report interval"
+astrometricslib/_internal/drivers/library_tables.py,_TIMES_ARE_AWARE_BIT,Bit flag of a stored bit mask; a storage format code
 astrometricslib/_internal/drivers/outside_services/gateway.py,_note.seconds,"Plumbing: a duration to record, zero when none"
 astrometricslib/_internal/drivers/outside_services/services.py,ASTROMETRY_NET_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,BACKOFF_BASE_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
@@ -122,6 +128,9 @@ astrometricslib/foundation/jobs/store.py,JobStore.get_recent_log_entries_for_job
 astrometricslib/foundation/jobs/store.py,JobStore.interrupt_orphaned_jobs.stale_after_minutes,Housekeeping for old jobs that have no owner
 astrometricslib/foundation/jobs/store.py,JobStore.query_jobs.limit,Row or item cap that callers pass; plumbing
 astrometricslib/foundation/jobs/store.py,JobStore.query_jobs.offset,Pagination start; 0 means from the first row
+astrometricslib/foundation/jobs/store.py,_DEFAULT_LOG_RETENTION_DAYS,Data retention policy chosen by the user (default of [Logs] retention_days); not tuning
+astrometricslib/foundation/jobs/store.py,_DEFAULT_WARNING_LOG_RETENTION_DAYS,Data retention policy chosen by the user (default of [Logs] warning_retention_days); not tuning
+astrometricslib/foundation/jobs/store.py,_LOG_PRUNE_BATCH_SIZE,Plumbing: lines deleted per transaction
 astrometricslib/foundation/logging.py,_LOG_FILES_KEPT,software plumbing
 astrometricslib/foundation/logging.py,_MAX_LOG_BYTES,software plumbing
 astrometricslib/foundation/parameter_context.py,DEFAULT_CONTEXT_REUSE_SECONDS,"Cache lifetime of the default parameter context, matching the config recheck interval; plumbing"

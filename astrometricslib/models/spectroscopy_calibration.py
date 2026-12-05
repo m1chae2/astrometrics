@@ -4,7 +4,7 @@
 - `SpectroscopyCalibrationResult` is the whole report.
 """
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import BaseModel, Field
 
 __all__ = ["CalibrationLineFit", "SpectroscopyCalibrationResult"]
 
@@ -69,9 +69,7 @@ class SpectroscopyCalibrationResult(BaseModel):
     fitted_grating_distance_mm: float
     fitted_dispersion_start_px: float
     rms_error_nm: float
-    detected_angle_deg: float = Field(
-        validation_alias=AliasChoices("detected_angle_deg", "detected_angle_degrees")
-    )
+    detected_angle_deg: float
     detailed_calibration: list[CalibrationLineFit] = Field(default_factory=list)
     use_flare_mask_extraction: bool = False
     max_extraction_length_px: float | None = None

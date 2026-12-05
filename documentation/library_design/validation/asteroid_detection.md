@@ -229,7 +229,7 @@ for gate in summary.gates:
 - **What to look at:** The raw per-frame pointing error, the median spacing of the field's stars, and the per-frame position error after the correction, all in arcseconds. Also the number of confirmed movers that match no known body. A working correction leaves a position error of a few arcseconds and few unmatched movers.
 - **Our result:** Before the correction was added, real NGC 2403 (DS-NGC2403, 36 frames) and M 81 (DS-M81, 257 frames) data gave 11,990 and 19,068 track candidates and 187 and 97 confirmed movers, with no SkyBoT matches. The per-frame mount offsets measured against NGC 2403's own stars were 10 to 40 arcsec. A plain nearest-star match left a residual scatter of about 13 arcsec, because NGC 2403's stars are a median 48 arcsec apart, close to the size of the pointing error, so many detections paired with the wrong star. The vote with 5 arcsec bins replaced it. Date not recorded.
 - **Verdict:** Not judged.
-- **Limits:** One target set the bin width. The radius was chosen to contain a mount error of several arcminutes; mount errors near that size have not been tested. The result predates the per-frame turn of each frame's WCS (2026-12-05). Before it, a frame from the other side of a meridian flip got a WCS turned half a turn, and so did every frame of a stack turned north-up (from 2026-11-26).
+- **Limits:** One target set the bin width. The radius was chosen to contain a mount error of several arcminutes; mount errors near that size have not been tested. The result predates the per-frame turn of each frame's WCS (2026-12-05). Before it, a frame from the other side of a meridian flip got a WCS turned half a turn, and so did every frame of a stack turned north-up (from 2026-11-26). A frame's turn now also includes its exposure group's turn onto the combined stack, a few hundredths of a degree on M 27; see [MOV-09](#mov-09).
 - **To tune for your setup:** If your mount is off by more than a few arcminutes, raise the pairing radius. If your field is much denser than NGC 2403, narrow the bin so that chance pairs spread out, but keep it well above your centroid noise. Re-run step 3 after each change.
 - **Regenerate with:** No script; measured by hand, date not recorded. The source is the comment beside the constants in `pipeline.py`.
 - **Guarded by tests:** Unit tests check that the vote recovers a known offset: `astrometricslib/pipelines/asteroid_detection/test/test_pointing_correction_ra_wrap.py`.
@@ -330,6 +330,49 @@ print(f"{len(detections)} detections chained in {time.perf_counter() - start:.1f
 - **To tune for your setup:** Raise `chain_match_radius_max_arcsec` for long gaps within one night, at the cost of more false links. Re-run [MOV-03](#mov-03) afterwards.
 - **Regenerate with:** No script.
 - **Guarded by tests:** `astrometricslib/pipelines/asteroid_detection/test/test_session_chaining.py` (`test_two_stars_half_a_degree_apart_a_month_apart_make_no_mover`, `test_a_real_mover_is_found_on_one_night_with_its_true_rate`, `test_the_match_radius_stops_growing_at_the_cap_inside_one_night`).
+- **Raw record:** None kept.
+
+### MOV-09
+
+**Composed sky maps of raw frames from a stack of exposure groups**
+
+- **Claim:** A raw frame's sky map composed from the stack's plate solution, Siril's transform of the frame onto its group's reference frame and the group's alignment onto the combined stack puts Gaia stars within about 0.1 pixel (median) of where Siril's own plate solution of the frame puts them.
+- **Settings it supports:**
+  - Fit grid: code constant `_FIT_POINTS_PER_SIDE` = 16 in `astrometricslib/pipelines/shared/frame_orientation.py` (changing it means editing the code). Relation: confirmed by this entry. <!-- impl: astrometricslib.pipelines.shared.frame_orientation._FIT_POINTS_PER_SIDE -->
+- **Status:** Partly measured. One target, one camera and one stack of three exposure groups; Siril's per-frame solutions are the reference, not an independent catalog fit.
+- **Data you need:** A stack made of two or more exposure groups, with its registration record (`<stack name>_registration_frames.json`) and its group manifest (`groups/<stack name>_manifest.json`), its light frames, and Siril's plate solution of each frame.
+- **Procedure:**
+  1. Read the stack's registration facts and each frame's composed map, and the largest distance between the fitted map and the exact move (internal functions, not part of the public API; may change). <!-- impl: astrometricslib.pipelines.shared.frame_orientation.read_stack_orientation --> <!-- impl: astrometricslib.pipelines.shared.frame_orientation.orient_stack_wcs_to_frame --> <!-- impl: astrometricslib.pipelines.shared.frame_orientation.compose_frame_wcs -->
+  2. Solve each frame with Siril and project about 220 isolated Gaia stars (G 9.5 to 14.5, matched in the stack's identification) through both maps. Count stars at least 20 pixels inside the frame.
+
+```python
+from astropy.io import fits
+
+from astrometricslib.pipelines.shared.frame_orientation import (  # internal
+    compose_frame_wcs,
+    orient_stack_wcs_to_frame,
+    read_stack_orientation,
+)
+
+stack_path = "M_27_L_Stacked_ZWO_ASI_533MM_Pro_405mm.fits"
+frame_path = "M_27_Light_Luminance_004.fits"
+orientation = read_stack_orientation(stack_path, fits.getheader(stack_path))
+header = fits.getheader(frame_path)
+frame_wcs = orient_stack_wcs_to_frame(orientation, frame_path, header)
+transform = orientation.transform_for(frame_path)
+_, fit_residual_px = compose_frame_wcs(
+    orientation.registration_wcs, transform, header["NAXIS1"], header["NAXIS2"]
+)
+```
+
+- **Acceptance criterion:** A median distance well below the star centering scatter (about 0.2 pixel here) on every night, including the nights outside the reference group.
+- **What to look at:** The median, 95th percentile and largest distance in pixels per night, and the fit residual.
+- **Our result:** M 27, ZWO ASI533MM Pro, Luminance, 405 mm, stack turned half a turn north-up; groups of 30 s (2026-09-23, 19 frames), 60 s (2026-09-24, 21 frames) and 120 s (2026-10-02, the reference group, 8 frames), 220 stars, checked 2026-12-05. Composed map against Siril (median / 95th percentile / largest, pixels): 0.060 / 0.17 / 0.48 on 2026-09-23, 0.066 / 0.17 / 0.53 on 2026-09-24, 0.068 / 0.16 / 0.39 on 2026-10-02. The fitted TAN-SIP maps are within 0.0003 pixel of the exact move. Before, the transforms were taken to lead onto the combined stack and the map was linear at the frame center: 377 pixels off (median) on the two nights outside the reference group, and 0.30 pixel (median; 0.71 largest) on the reference night. Six of the 54 frames have no transform (five not in the stack, one Siril left out) and get the stack's map as it is: 463 to 474 pixels off for the five, and 195 pixels for the one left out. That map ignores the stack's trim (188 columns here) as well as the frame's own pointing.
+- **Verdict:** Pass.
+- **Limits:** One stack, with an older manifest whose shift gives where the group stack's center lands; a newer manifest gives which group pixel lands on the combined stack's center, and only the synthetic tests check that reading. The group alignment is a shift, a turn and a scale, so a difference in lens distortion between groups is not followed. Frames with no transform are not fixed.
+- **To tune for your setup:** Nothing to tune. If the fit residual grows past about 0.01 pixel on a strongly distorted optic, raise `_FIT_POINTS_PER_SIDE`.
+- **Regenerate with:** No script in the repository; the check was run on copies of the stack and frames with the calls above.
+- **Guarded by tests:** `astrometricslib/pipelines/shared/test/test_frame_orientation.py` (`test_frame_of_a_second_exposure_group_lands_on_its_stars`, `test_composed_map_keeps_the_stack_distortion`, `test_manifest_that_does_not_fit_the_record_falls_back_to_the_pier_side`).
 - **Raw record:** None kept.
 
 ## Design estimates

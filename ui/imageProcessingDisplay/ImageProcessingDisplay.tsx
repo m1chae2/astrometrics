@@ -169,9 +169,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
   const overlayTargetRef = useRef<string | null>(null);
 
   // The star picked on the picture, kept across a refresh.
-  const [selectedStarId, setSelectedStarId] = usePersistentText(
-    'astrometrics:imageProcessing:selectedStar', null, { legacyKey: 'astrometrics:imageProcessingSelectedStar' },
-  );
+  const [selectedStarId, setSelectedStarId] = usePersistentText('astrometrics:imageProcessing:selectedStar', null);
 
   const pendingEnableAstrometryRef = useRef<boolean>(false);
 

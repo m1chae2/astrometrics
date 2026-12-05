@@ -23,18 +23,33 @@ def stack(rejected: float, stacked_fwhm: float = 3.0, expected: float = 3.0) -> 
         A target with the given stacking metrics.
     """
     return {
-        "stacking": {
-            "qualitySummary": {
-                "stackingMetrics": {
-                    "rejectedPixelFraction": rejected,
-                    "stackedFwhmPx": stacked_fwhm,
-                    "expectedStackFwhmPx": expected,
-                    "framesSubmitted": 10,
-                    "framesStacked": 8,
+        "stacks": [
+            {
+                "quality": {
+                    "stacking": {
+                        "stackingMetrics": {
+                            "rejectedPixelFraction": rejected,
+                            "stackedFwhmPx": stacked_fwhm,
+                            "expectedStackFwhmPx": expected,
+                            "framesSubmitted": 10,
+                            "framesStacked": 8,
+                        }
+                    }
                 }
             }
-        }
+        ]
     }
+
+
+def astrometry(**metrics: float) -> dict:
+    """Build a target document with one stack astrometry summary.
+
+    Returns
+    -------
+    document : `dict`
+        A target with the given astrometry metrics.
+    """
+    return {"stacks": [{"quality": {"astrometry": {"astrometryMetrics": metrics}}}]}
 
 
 def metric_named(name: str) -> report.Metric:
@@ -50,7 +65,7 @@ def metric_named(name: str) -> report.Metric:
 
 def test_the_share_beyond_a_limit_is_counted_over_the_targets_that_have_a_value() -> None:
     """Two of four rejected fractions are at or above 0.15; gaps skipped."""
-    targets = [stack(0.01), stack(0.15), stack(0.30), stack(0.05), {"stacking": None}]
+    targets = [stack(0.01), stack(0.15), stack(0.30), stack(0.05), {"stacks": [{"quality": {}}]}]
 
     summary = report.summarize(metric_named("rejected pixel fraction"), targets)
 
@@ -73,10 +88,7 @@ def test_a_ratio_metric_combines_two_stored_numbers_and_tolerates_gaps() -> None
 
 def test_a_metric_with_no_limit_reports_only_its_spread() -> None:
     """The plate-solve fit residual has no limit here, so nothing can fire."""
-    targets = [
-        {"quality": {"astrometry": {"astrometryMetrics": {"plateSolveFitResidualRmsArcsec": value}}}}
-        for value in (1.0, 2.0, 9.0)
-    ]
+    targets = [astrometry(plateSolveFitResidualRmsArcsec=value) for value in (1.0, 2.0, 9.0)]
 
     summary = report.summarize(metric_named("plate-solve fit residual RMS (arcsec)"), targets)
 
@@ -85,15 +97,11 @@ def test_a_metric_with_no_limit_reports_only_its_spread() -> None:
     assert summary.maximum == pytest.approx(9.0)
 
 
-def test_the_catalog_separation_is_read_under_either_of_its_names() -> None:
-    """Older summaries hold the separation as astrometricResidualRmsArcsec.
-
-    The report once labelled that older key "plate-solve residual RMS"; it is
-    the catalog match separation, and is now reported as such.
-    """
+def test_the_catalog_separation_is_read_from_the_stack_summary() -> None:
+    """The catalog match separation comes from the stack astrometry summary."""
     targets = [
-        {"quality": {"astrometry": {"astrometryMetrics": {"astrometricResidualRmsArcsec": 2.0}}}},
-        {"quality": {"astrometry": {"astrometryMetrics": {"catalogMatchSeparationRmsArcsec": 4.0}}}},
+        astrometry(catalogMatchSeparationRmsArcsec=2.0),
+        astrometry(catalogMatchSeparationRmsArcsec=4.0),
     ]
 
     summary = report.summarize(metric_named("catalog match separation RMS (arcsec)"), targets)
@@ -104,7 +112,7 @@ def test_the_catalog_separation_is_read_under_either_of_its_names() -> None:
 
 def test_a_library_with_no_values_gives_an_empty_summary() -> None:
     """No data is a count of zero, not an error."""
-    summary = report.summarize(metric_named("zero pixel fraction"), [{}, {"stacking": {}}])
+    summary = report.summarize(metric_named("zero pixel fraction"), [{}, {"stacks": [{"quality": {}}]}])
 
     assert summary.count == 0
     assert summary.median is None

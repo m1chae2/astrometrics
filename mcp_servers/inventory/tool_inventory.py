@@ -616,9 +616,8 @@ def apply_decisions(record: ToolRecord) -> None:
     ----------
     record : `ToolRecord`
         The record to update in place. It already has a drafted class. A
-        tool with no row in ``DECISIONS`` (under its name, or under an old
-        name that ``TOOL_RENAMES`` maps to it) stays ``undecided``, so no
-        client gets it.
+        tool with no row in ``DECISIONS`` stays ``undecided``, so no client
+        gets it.
     """
     record.interim_block = INTERIM_BLOCKS.get(record.name, "")
     decision = decision_for(record.name)

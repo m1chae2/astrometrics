@@ -1512,12 +1512,9 @@ def _record_configuration_stack(
         stacked_image=stacked_path,
     )
     # A new stack of a setup and filter replaces its earlier entry in place.
-    # An entry saved before stacks kept their filter has none, and an image
-    # stack of the setup takes it over.
     stacks = target.stacks
     for index, earlier in enumerate(stacks):
-        same_filter = earlier.filter == filter_name or (earlier.filter == "" and not spectral)
-        if earlier.configuration_key == configuration_key and same_filter:
+        if earlier.configuration_key == configuration_key and earlier.filter == filter_name:
             if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
                 # The same file kept as it was: keep the summaries of the
                 # runs made on it.

@@ -12,21 +12,22 @@ stacking step turned it so north is near the top (``QTURN``, undone with
 `registration_grid_header`). A raw picture need not face the same way as
 that grid. A picture taken on the other side of a meridian flip is upside
 down from the reference frame. So each picture's own turn comes from the
-transform Siril saved for it in the stack's registration record. A picture
-the record does not hold (no record, or Siril left it out) is turned half a
-turn when its ``PIERSIDE`` differs from the reference frame's, and not at all
-otherwise. The stack's registration facts and the turn come from
+transform Siril saved for it in the stack's registration record and, for a
+stack of exposure groups, the turn that lined its group up with the combined
+stack. A picture the record does not hold (no record, or Siril left it out),
+or whose group cannot be told, is turned half a turn when its ``PIERSIDE``
+differs from the reference frame's, and not at all otherwise. The stack's
+registration facts and the turn come from
 `pipelines/shared/frame_orientation.py`, which photometry uses too.
 """
 
 import logging
-from collections.abc import Sequence
 
 import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
 
-from astrometricslib.pipelines.shared.frame_orientation import frame_to_reference_matrix, pier_side
+from astrometricslib.pipelines.shared.frame_orientation import FrameTransform, pier_side
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 def estimate_frame_wcs_from_mount_pointing(
     registration_wcs: WCS,
     frame_fits_header: fits.Header,
-    frame_homography: Sequence[float] | None = None,
+    frame_transform: FrameTransform | None = None,
     reference_pier_side: str | None = None,
 ) -> WCS | None:
     """Calculate how pixels map to the sky for one specific picture.
@@ -52,9 +53,10 @@ def estimate_frame_wcs_from_mount_pointing(
         never turned uses its own sky map.
     frame_fits_header : `astropy.io.fits.Header`
         The data header loaded from this specific picture's file.
-    frame_homography : `Sequence` [`float`], optional
-        The nine numbers of the transform Siril saved for this picture, which
-        moves it onto the reference frame. When given, the picture's turn
+    frame_transform : `FrameTransform`, optional
+        The picture's move onto the registration grid: the transform Siril
+        saved for it and its exposure group's alignment
+        (`StackOrientation.transform_for`). When given, the picture's turn
         (and any small rotation) comes from it.
     reference_pier_side : `str`, optional
         ``EAST`` or ``WEST`` for the registration reference frame. Used only
@@ -91,10 +93,8 @@ def estimate_frame_wcs_from_mount_pointing(
         return None
 
     frame_to_reference = None
-    if frame_homography is not None:
-        frame_to_reference = frame_to_reference_matrix(
-            frame_homography, float(frame_width_px), float(frame_height_px)
-        )
+    if frame_transform is not None:
+        frame_to_reference = frame_transform.matrix_at_center(int(frame_width_px), int(frame_height_px))
     if frame_to_reference is None:
         frame_side = pier_side(frame_fits_header)
         flipped = None not in (frame_side, reference_pier_side) and frame_side != reference_pier_side

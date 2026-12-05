@@ -13,7 +13,7 @@ fail outright, or silently center on RA=0/Dec=0. This keeps that fallback in
 one place instead of four.
 
 Photometry borrows the same solved stack's plate solution for a raw frame
-that has none, turned the way the frame faces
+that has none, put on the frame through its registration transform
 (`resolve_solved_stack_frame_wcs`).
 
 It also finds the plate solution a spectral stack is read with
@@ -227,10 +227,12 @@ def resolve_solved_stack_frame_wcs(
     and focal length, moved back to the unturned registration grid (as in
     `resolve_solved_stack_wcs`). The registration grid faces the way the
     stack's reference frame did, and a raw frame from the other side of a
-    meridian flip is upside down from it. So the solution is then turned the
-    frame's way (`frame_orientation.orient_stack_wcs_to_frame`): by the
-    frame's transform in the stack's registration record, else half a turn
-    when the frame's ``PIERSIDE`` differs from the reference frame's.
+    meridian flip is upside down from it. So the solution is then put on the
+    frame (`frame_orientation.orient_stack_wcs_to_frame`): composed from the
+    frame's transform in the stack's registration record and, for a stack of
+    exposure groups, its group's alignment onto the combined stack; else
+    turned half a turn when the frame's ``PIERSIDE`` differs from the
+    reference frame's.
 
     Parameters
     ----------
@@ -245,8 +247,8 @@ def resolve_solved_stack_frame_wcs(
     Returns
     -------
     wcs : `astropy.wcs.WCS` or `None`
-        The solution turned to face the frame's way, or `None` when there is
-        no matching solved stack.
+        The solution put on the frame, or `None` when there is no matching
+        solved stack.
     """
     match = _find_matching_solved_stack(target, frame_path)
     if match is None:

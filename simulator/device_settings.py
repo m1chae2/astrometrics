@@ -12,12 +12,12 @@ the frames until the fitted settings of `simulator.fit` are applied):
 * the main camera simulator's resolution and pixel size (``SIM_XRES``,
   ``SIM_YRES``, ``SIM_XSIZE``, ``SIM_YSIZE``), from the primary camera's
   profile;
-* the guide camera simulator's, from the secondary camera's profile;
+* the guide camera simulator's, from the guide camera's profile;
 * the focal length and aperture both camera simulators use to compute the
   field scale (``SCOPE_INFO``), from ``Observatory.Telescope`` (main camera)
   and the active guide scope (guide camera);
 * the filter wheel simulator's slot names (``FILTER_NAME``), from
-  ``[Observatory.Filters]`` (``available``, else the older ``owned``), and the
+  ``[Observatory.Filters] available``, and the
   camera simulator's link to that wheel (``ACTIVE_FILTER``), so the frames'
   ``FILTER`` header reads the real names;
 * the main camera's cooler target (``CCD_TEMPERATURE``), from the temperature
@@ -194,7 +194,7 @@ def _camera_profile(settings: Mapping[str, Any], role_key: str) -> Mapping[str, 
     settings : `~collections.abc.Mapping`
         The parsed settings.
     role_key : `str`
-        ``default_primary_camera`` or ``default_secondary_camera``.
+        ``default_primary_camera`` or ``default_guide_camera``.
 
     Returns
     -------
@@ -269,14 +269,13 @@ def _entry_gain(entry: Mapping[str, Any]) -> Any:
     Returns
     -------
     gain : `Any`
-        The entry's ``gain``, or its ``gain_setting`` when the entry was
-        written before that key was renamed.
+        The entry's ``gain``.
 
     Notes
     -----
-    Raises `KeyError` when the entry has neither key.
+    Raises `KeyError` when the entry has no ``gain``.
     """
-    return entry["gain"] if "gain" in entry else entry["gain_setting"]
+    return entry["gain"]
 
 
 def _bias_level_adu(profile: Mapping[str, Any], gain: float, offset: float) -> float | None:
@@ -353,11 +352,11 @@ def guide_pixel_scale(settings: Mapping[str, Any]) -> float | None:
         over the active guide scope's focal length (millimeters). `None`
         when either is missing.
     """
-    secondary = _camera_profile(settings, "default_secondary_camera")
+    guide = _camera_profile(settings, "default_guide_camera")
     scopes = settings.get("Observatory.GuideScope", {})
     scope = settings.get(f"Observatory.GuideScope.{scopes.get('active_guide_scope', '')}", {})
     focal_length = _number(scope.get("focal_length_mm"))
-    pixel_size = _number(secondary.get("pixel_size_\u03bcm"))
+    pixel_size = _number(guide.get("pixel_size_\u03bcm"))
     if not focal_length or not pixel_size:
         return None
     return PIXEL_SCALE_CONSTANT * pixel_size / focal_length
@@ -374,11 +373,11 @@ def real_filter_names(settings: Mapping[str, Any]) -> list[str]:
     Returns
     -------
     names : `list` [`str`]
-        The names in ``[Observatory.Filters] available`` (else ``owned``),
+        The names in ``[Observatory.Filters] available``,
         in order, without blanks or repeats.
     """
     section = settings.get("Observatory.Filters", {})
-    text = section.get("available", section.get("owned", ""))
+    text = section.get("available", "")
     names: list[str] = []
     for raw in str(text).split(","):
         name = raw.strip()
@@ -452,8 +451,8 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
     """
     result: list[DeviceSetting] = _filter_settings(settings)
     primary = _camera_profile(settings, "default_primary_camera")
-    secondary = _camera_profile(settings, "default_secondary_camera")
-    for device, profile in ((MAIN_CAMERA, primary), (GUIDE_CAMERA, secondary)):
+    guide = _camera_profile(settings, "default_guide_camera")
+    for device, profile in ((MAIN_CAMERA, primary), (GUIDE_CAMERA, guide)):
         sensor = _sensor_setting(device, profile)
         if sensor is not None:
             result.append(sensor)

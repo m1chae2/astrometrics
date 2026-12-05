@@ -48,7 +48,7 @@ Each `processing.<pipeline>.run` (`pipelines/pipeline_runs.py`) runs its stage t
 | Camera profile (§2.3) | `CameraProfile` (schema 2), `SensorSettingNoise`, `ProvenancedValue`, `AppliedCameraProfile` | `models/camera_profile.py`, `models/applied_camera_profile.py` |
 | Provenance (§2.3) | IVOA Provenance Data Model [7] classes (`Agent`, `Entity`) | `models/provenance.py` |
 
-Camera profiles: `_internal/drivers/camera_profile_store.py`, `camera_profile_migration.py`, `pipelines/shared/applied_camera_profile.py`. Provenance: `pipelines/shared/provenance_recording.py`, `_internal/drivers/provenance_store.py`. `CameraProfile` gives two saturation levels: `pixel_saturation_level_adu` (capped at the clip ceiling) counts saturated pixels; `usable_peak_level_adu` (also capped at the linearity limit) decides if a star is photometric ([STK-36](validation/stacking.md#stk-36)).
+Camera profiles: `_internal/drivers/camera_profile_store.py`, `pipelines/shared/applied_camera_profile.py`. Provenance: `pipelines/shared/provenance_recording.py`, `_internal/drivers/provenance_store.py`. `CameraProfile` gives two saturation levels: `pixel_saturation_level_adu` (capped at the clip ceiling) counts saturated pixels; `usable_peak_level_adu` (also capped at the linearity limit) decides if a star is photometric ([STK-36](validation/stacking.md#stk-36)).
 
 ## 4. Pipelines
 

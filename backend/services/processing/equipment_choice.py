@@ -179,9 +179,7 @@ def _stack_of_configuration(target: Target, configuration: ObservatoryConfigurat
     """Find the target's one image stack of an observatory configuration.
 
     A stack records the configuration its frames share
-    (``configuration_id``). A stack recorded before frames had one is matched
-    by its camera name (or an alias) and its focal length, rounded to whole
-    millimeters.
+    (``configuration_id``).
 
     Parameters
     ----------
@@ -198,19 +196,7 @@ def _stack_of_configuration(target: Target, configuration: ObservatoryConfigurat
     """
     recorded = [stack for stack in imaging_stacks(target) if stack.stacked_image]
     by_id = [stack for stack in recorded if stack.configuration_id == configuration.id]
-    if len(by_id) == 1:
-        return by_id[0]
-    focal_length = round(float(configuration.telescope.focal_length_mm))
-    camera_names = {name.casefold() for name in (configuration.camera.name, *configuration.camera.aliases)}
-    by_equipment = [
-        stack
-        for stack in recorded
-        if stack.configuration_id is None
-        and stack.focal_length_mm is not None
-        and round(float(stack.focal_length_mm)) == focal_length
-        and stack.camera.casefold() in camera_names
-    ]
-    return by_equipment[0] if len(by_equipment) == 1 else None
+    return by_id[0] if len(by_id) == 1 else None
 
 
 def stack_for_equipment(

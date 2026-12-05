@@ -10,7 +10,7 @@ be revised from the first real distribution of Phase 2 divergence data
 design estimates, per `Wayfinding_Library_Architecture.md` Section 7.2).
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CorrectionConfig(BaseModel):
@@ -35,11 +35,7 @@ class CorrectionConfig(BaseModel):
     # ASI533MM Pro shows hundreds of stars, far above the 25 the solver
     # needs (register entry WAY-77); the Nikon needs 40 to 100, which 5 s
     # also gives.
-    alignment_exposure_s: float = Field(
-        default=5.0,
-        gt=0.0,
-        validation_alias=AliasChoices("alignment_exposure_s", "alignment_exposure_seconds"),
-    )
+    alignment_exposure_s: float = Field(default=5.0, gt=0.0)
     # On since the model passed its real-data check (WAY-77, issue #182):
     # centering takes the exposure from the equipment's measurements and falls
     # back to `alignment_exposure_s` when an input is missing.

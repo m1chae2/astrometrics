@@ -255,13 +255,9 @@ class Container:
         self.astrometrics_service = AstrometricsService(self.socket_manager)
 
         # The queue is kept in the user's state folder, which is writable even
-        # when the code folder is read-only. A file left beside the code by an
-        # older version is copied there once.
+        # when the code folder is read-only.
         notification_path = os.path.join(str(self.config_service.get_state_path()), "notifications.json")
-        legacy_notification_path = os.path.join(os.path.dirname(__file__), "notifications.json")
-        self.notification_service = NotificationService(
-            storage_path=notification_path, legacy_path=legacy_notification_path
-        )
+        self.notification_service = NotificationService(storage_path=notification_path)
         self.handoff_service = HandoffService(socket_manager=self.socket_manager)
 
         from backend.services.infrastructure.app_selection_service import AppSelectionService

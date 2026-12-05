@@ -48,19 +48,15 @@ export const NO_PLATE_SOLUTION_TEXT = 'No plate solution for this picture, so it
 /**
  * Says whether the backend's answer means the stack has no plate solution.
  *
- * The backend says so with `identification.noPlateSolution`. The text of a job's error is kept only
- * as a fallback for an old job that failed with that reason.
+ * The backend says so with `identification.noPlateSolution`.
  *
  * @param state The backend's answer.
  * @returns True when the stack has no plate solution and no star is named.
  */
 export function hasNoPlateSolution(state: StackIdentificationState | undefined): boolean {
   if (!state || state.running) return false;
-  if (state.identification) {
-    return state.identification.noPlateSolution === true && state.identification.stars.length === 0;
-  }
-  if (!state.error) return false;
-  return /plate solution|plate-solv|not solved|no solution/i.test(state.error);
+  if (!state.identification) return false;
+  return state.identification.noPlateSolution === true && state.identification.stars.length === 0;
 }
 
 /**

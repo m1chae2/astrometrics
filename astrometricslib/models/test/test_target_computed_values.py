@@ -91,56 +91,6 @@ def test_frame_subject_id_names_a_frame_by_target_and_lights_path() -> None:
     assert target.frame_subject_id(FrameRecord(path=path)) == target.frame_subject_id(path)
 
 
-def test_an_old_record_with_stacks_by_configuration_loads_into_the_stacks_list() -> None:
-    """A saved mapping becomes a list in order and is saved as `stacks`."""
-    saved = {
-        "id": "M 13",
-        "stacking": {
-            "stackedImage": "/a.fits",
-            "colorPreviewImage": "/a_color_preview.fits",
-            "stacksByConfiguration": {
-                "Nikon@300mm": {"camera": "Nikon", "stackedImage": "/n.fits"},
-                "ZWO@405mm": {"configurationKey": "ZWO@405mm", "camera": "ZWO", "stackedImage": "/a.fits"},
-            },
-        },
-    }
-
-    target = Target.model_validate(saved)
-
-    assert [stack.configuration_key for stack in target.stacks] == ["Nikon@300mm", "ZWO@405mm"]
-    assert [stack.camera for stack in target.stacks] == ["Nikon", "ZWO"]
-    resaved = target.serialize()
-    assert [stack["configurationKey"] for stack in resaved["stacks"]] == ["Nikon@300mm", "ZWO@405mm"]
-    assert "stacking" not in resaved
-    assert Target.model_validate(resaved).stacks == target.stacks
-
-
-def test_an_old_flat_record_keeps_its_stacks_in_order() -> None:
-    """The flat-field migration hands the old mapping to the stacks list."""
-    target = Target.model_validate({
-        "id": "M 13",
-        "stacksByConfiguration": {"B@1mm": {"stackedImage": "/b.fits"}, "A@2mm": {"stackedImage": "/a.fits"}},
-    })
-
-    assert [stack.configuration_key for stack in target.stacks] == ["B@1mm", "A@2mm"]
-
-
-def test_old_stacking_and_spectral_stacking_lists_load_into_stacks_in_order() -> None:
-    """The imaging list comes first, then the spectral list, in saved order."""
-    target = Target.model_validate({
-        "id": "M 13",
-        "stacking": {"stacks": [{"configurationKey": "B@1mm"}, {"configurationKey": "A@2mm"}]},
-        "spectralStacking": {"stacks": [{"configurationKey": "C@3mm", "stackedImage": "/s.fits"}]},
-    })
-
-    assert [stack.configuration_key for stack in target.stacks] == ["B@1mm", "A@2mm", "C@3mm"]
-    assert [stack.filter for stack in target.stacks] == ["", "", ""]
-    resaved = target.serialize()
-    assert [stack["configurationKey"] for stack in resaved["stacks"]] == ["B@1mm", "A@2mm", "C@3mm"]
-    assert "stacking" not in resaved and "spectralStacking" not in resaved
-    assert Target.model_validate(resaved).stacks == target.stacks
-
-
 def test_a_record_in_the_new_form_keeps_its_stacks_and_filters() -> None:
     """A record that already has `stacks` loads them unchanged."""
     target = Target.model_validate({

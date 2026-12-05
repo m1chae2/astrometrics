@@ -213,7 +213,7 @@ def test_frame_of_a_turned_stack_uses_the_unturned_grid(tmp_path: Path) -> None:
     frame_wcs = estimate_frame_wcs_from_mount_pointing(
         orientation.registration_wcs,
         frame_header,
-        orientation.homography_for("frame.fits"),
+        orientation.transform_for("frame.fits"),
         orientation.reference_pier_side,
     )
 
@@ -298,7 +298,7 @@ def test_frame_turn_comes_from_the_registration_record(tmp_path: Path) -> None:
     frame_wcs = estimate_frame_wcs_from_mount_pointing(
         orientation.registration_wcs,
         frame_header,
-        orientation.homography_for(frame_path),
+        orientation.transform_for(frame_path),
         orientation.reference_pier_side,
     )
 

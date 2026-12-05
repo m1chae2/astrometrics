@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Self
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from astrometricslib import CaptureSetting
 from astrometricslib.reports import MeasurementReference
@@ -230,21 +230,9 @@ class StartingPoint(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     capture_setting: CaptureSetting | None = Field(default=None, alias="captureSetting")
-    exposure_s: float | None = Field(
-        default=None,
-        gt=0.0,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, gt=0.0, alias="exposureS")
     exposure_reason: str = Field(min_length=1, alias="exposureReason")
-    clipping_cap_s: float | None = Field(
-        default=None,
-        gt=0.0,
-        alias="clippingCapS",
-        validation_alias=AliasChoices(
-            "clippingCapS", "clipping_cap_s", "clippingCapSeconds", "clipping_cap_seconds"
-        ),
-    )
+    clipping_cap_s: float | None = Field(default=None, gt=0.0, alias="clippingCapS")
     clipping_cap_reason: str = Field(min_length=1, alias="clippingCapReason")
     confidence: Confidence
 

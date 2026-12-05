@@ -638,8 +638,9 @@ GUIDING_SAMPLE_KEYS = ("time", "dra", "ddec", "pulseRa", "pulseDec", "snr", "rms
 MAXIMUM_INDI_PROPERTIES = 80
 """Most INDI properties one device answer lists."""
 
-APP_CONTROL_ACTIONS = ("navigate",)
-"""What an AI may do in the app. Pausing and resuming pipelines freeze or
+APP_CONTROL_ACTIONS = ("navigate", "capture")
+"""What an AI may do in the app: switch the view, or save a picture of the
+main window for the user guides. Pausing and resuming pipelines freeze or
 thaw Siril and the plate solver, so they are not offered. Notifications are
 not offered either: the AI tells the person in its own reply."""
 
@@ -944,14 +945,20 @@ async def _active_jobs() -> Any:
 
 @tool(
     "app_controls",
-    "Do what the person can do in the app: switch the view.",
+    (
+        "Do what the person can do in the app: switch the view, or save a picture of the app's main "
+        "window to the user guides' picture folder (switch the view first and wait about a second)."
+    ),
     {
         "type": "object",
         "properties": {
             "action": {
                 "type": "string",
                 "enum": list(APP_CONTROL_ACTIONS),
-                "description": "navigate: switch to a view (and select a target).",
+                "description": (
+                    "navigate: switch to a view (and select a target). capture: save a picture of the "
+                    "main window as <name>.png."
+                ),
             },
             "mode": {
                 "type": "string",
@@ -965,6 +972,10 @@ async def _active_jobs() -> Any:
                 "description": "For navigate: the view to show.",
             },
             "target": {"type": "string", "description": "For navigate: a target to select."},
+            "name": {
+                "type": "string",
+                "description": "For capture: a file name of letters, digits, '_' and '-'.",
+            },
         },
         "required": ["action"],
     },
@@ -973,22 +984,27 @@ async def tool_app_controls(
     action: str,
     mode: str | None = None,
     target: str | None = None,
+    name: str | None = None,
 ) -> dict[str, Any]:
-    """Switch the app's view.
+    """Switch the app's view, or save a picture of its main window.
 
     Parameters
     ----------
     action : `str`
-        ``"navigate"``.
+        ``"navigate"`` or ``"capture"``.
     mode : `str`, optional
         The view, for ``navigate``.
     target : `str`, optional
         A target to select, for ``navigate``.
+    name : `str`, optional
+        The picture's file name, for ``capture``. It is saved in the user
+        guides' picture folder through ``ui:capture_window``.
 
     Returns
     -------
     result : `dict` [`str`, `Any`]
-        What was dispatched.
+        What was dispatched, or for ``capture`` the saved ``path``,
+        ``width`` and ``height``.
 
     Raises
     ------
@@ -1000,6 +1016,10 @@ async def tool_app_controls(
         if not mode:
             raise InvalidArgumentError("action='navigate' needs mode.")
         return await tool_ui_navigate_mode(mode, target)
+    if action == "capture":
+        if not name:
+            raise InvalidArgumentError("action='capture' needs name.")
+        return _unwrap(await execute_rpc("ui:capture_window", {"name": name, "folder": "docs"}))
     raise InvalidArgumentError(
         f"action must be one of {list(APP_CONTROL_ACTIONS)}. Pausing jobs and notifications are not offered."
     )

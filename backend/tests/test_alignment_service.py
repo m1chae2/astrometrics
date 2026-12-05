@@ -34,10 +34,10 @@ class _Logs:
         Returns
         -------
         logs : `list` [`dict` [`str`, `Any`]]
-            Two rows, the newer one with an old status name.
+            Two rows.
         """
         return [
-            {"status": "synced", "delta_ra_arcsec": 3.0, "mount_ra": 11.0, "timestamp": 200.0},
+            {"status": "aligned", "delta_ra_arcsec": 3.0, "mount_ra": 11.0, "timestamp": 200.0},
             {"status": "warning", "delta_ra_arcsec": 1.5, "delta_dec_arcsec": -2.5, "timestamp": 100.0},
         ]
 

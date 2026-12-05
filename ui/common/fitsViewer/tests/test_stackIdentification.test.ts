@@ -33,14 +33,11 @@ describe('describeStackIdentification', () => {
     expect(describeStackIdentification(undefined)).toBeNull();
   });
 
-  it('shows a stack with no plate solution as a status', () => {
-    const state = { ...base, error: 'The stack has no plate solution' };
-    expect(hasNoPlateSolution(state)).toBe(true);
-    expect(describeStackIdentification(state)).toBe(NO_PLATE_SOLUTION_TEXT);
-    expect(hasNoPlateSolution({ ...base, error: 'disk full' })).toBe(false);
+  it('reads only the no-plate-solution flag the backend sends, not the text of an error', () => {
+    expect(hasNoPlateSolution({ ...base, error: 'The stack has no plate solution' })).toBe(false);
   });
 
-  it('reads the no-plate-solution flag the backend sends, before any error text', () => {
+  it('shows a stack with no plate solution as a status', () => {
     const identification = { stars: [], namedCount: 0, photometryCount: 0, noPlateSolution: true };
     const state = { ...base, identification };
     expect(hasNoPlateSolution(state)).toBe(true);

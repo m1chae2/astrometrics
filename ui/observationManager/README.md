@@ -47,7 +47,6 @@ The display only shows what the library returns. The library chooses which packa
 
 - Sessions are set up by hand here and in Ekos for now. The sequencer stays in the code so that the app can run sessions without Ekos later.
 - Target-level quality statements are not shown here. They are for the library and the AI companion.
-- The old names Observation Planner and Observation Execution open this display (`ui/common/utils/normalizeAppMode.ts`).
 
 Every button, text box, number box, check box and slider here comes from the shared parts in `ui/common/components/` (`Button`, `TextInput`, `NumberInput`, `Checkbox`, `Slider`). This folder's CSS only places them; it does not restyle them.
 

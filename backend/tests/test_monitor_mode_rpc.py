@@ -260,6 +260,8 @@ LOCAL_WRITE_METHODS = frozenset({
     "terminal:save_script",
     # Interrupts the console's own running code; sends nothing to a device.
     "terminal:stop",
+    # Writes a picture of the app's own window to a file.
+    "ui:capture_window",
     "ui:editor_set",
     "ui:inspect_variable",
     "ui:navigate",

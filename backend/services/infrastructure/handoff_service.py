@@ -4,16 +4,21 @@ Tracks the active workspace state (mode, selected target, coordinates,
 mount state) and synchronizes state across desktop and mobile companion
 clients via the ``handoff:*`` RPC methods and real-time WebSocket events.
 It also lets an agent move the desktop app to another screen
-(``ui:navigate``) or show a terminal variable (``ui:inspect_variable``).
+(``ui:navigate``), show a terminal variable (``ui:inspect_variable``), or
+save a picture of the app's main window for the user guides
+(``ui:capture_window``).
 """
 
 import logging
+import re
+import struct
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from astrometricslib.drivers import network_is_offline
+from astrometricslib.drivers import network_is_offline, scratch_directory
 from astrometricslib.exceptions import (
     ConfigurationError,
     ExternalServiceError,
@@ -73,6 +78,99 @@ def _check_planning_time(planning_time: str) -> None:
             f"planning_time needs a UTC offset, such as 2026-10-24T22:00:00-06:00; got {planning_time!r}.",
             details={"planning_time": planning_time},
         )
+
+
+#: Where ``ui:capture_window`` may save pictures, by the name the caller gives.
+#: ``docs`` is the user guides' picture folder in a source checkout. It
+#: matches ``electron/window_capture.js``, which checks the path again.
+CAPTURE_FOLDERS: dict[str, str] = {
+    "docs": "documentation/user_interface/user_guides/assets",
+    "scratch": "",
+}
+
+#: A picture name: letters, digits, ``_`` and ``-``, at most 80 characters.
+_CAPTURE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+
+#: How long ``ui:capture_window`` waits for the app to save the picture.
+CAPTURE_TIMEOUT_SECONDS = 10.0
+
+
+def _capture_folder(folder: str) -> Path:
+    """Give the folder a window picture goes to.
+
+    Parameters
+    ----------
+    folder : `str`
+        ``"docs"`` or ``"scratch"``.
+
+    Returns
+    -------
+    path : `Path`
+        The folder, which exists.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If `folder` is not one of `CAPTURE_FOLDERS`.
+    ConfigurationError
+        If the user guides' folder is missing, as in an installed app.
+    """
+    if folder not in CAPTURE_FOLDERS:
+        raise InvalidArgumentError(
+            f"folder must be one of {sorted(CAPTURE_FOLDERS)}; got {folder!r}.", details={"folder": folder}
+        )
+    if folder == "scratch":
+        return Path(scratch_directory())
+    repository = Path(__file__).resolve().parents[3]
+    path = repository / CAPTURE_FOLDERS[folder]
+    if not path.is_dir():
+        raise ConfigurationError(
+            "The user guides' picture folder exists only in a source checkout.", details={"folder": str(path)}
+        )
+    return path
+
+
+def _file_stamp(path: Path) -> tuple[int, int] | None:
+    """Give what changes when a file is replaced: its inode and change time.
+
+    Parameters
+    ----------
+    path : `Path`
+        The file.
+
+    Returns
+    -------
+    stamp : `tuple` [`int`, `int`] or `None`
+        The inode number and modification time in nanoseconds, or `None`
+        when there is no file.
+    """
+    try:
+        status = path.stat()
+    except OSError:
+        return None
+    return (status.st_ino, status.st_mtime_ns)
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Read a PNG picture's width and height from its header.
+
+    Parameters
+    ----------
+    path : `Path`
+        The PNG file.
+
+    Returns
+    -------
+    size : `tuple` [`int`, `int`]
+        The width and height in pixels, or ``(0, 0)`` when the header is
+        not a PNG header.
+    """
+    with path.open("rb") as handle:
+        header = handle.read(24)
+    if len(header) < 24 or not header.startswith(b"\x89PNG"):
+        return (0, 0)
+    width, height = struct.unpack(">II", header[16:24])
+    return (width, height)
 
 
 class HandoffService:
@@ -214,6 +312,68 @@ class HandoffService:
         """
         if self._socket_manager:
             self._socket_manager.broadcast_ui_event_sync("inspect-variable", {"variable_name": variable_name})
+
+    def capture_window(
+        self, name: str, folder: str = "docs", timeout_seconds: float = CAPTURE_TIMEOUT_SECONDS
+    ) -> dict[str, Any]:
+        """Ask the desktop app to save a picture of its main window.
+
+        The backend sends the ``capture-window`` event with the file path.
+        The app's main window passes it to Electron, which checks the path
+        again and saves the window as it looks now. This call waits until
+        the file is written. Switching the view first, and waiting for it
+        to draw, is the caller's job.
+
+        Parameters
+        ----------
+        name : `str`
+            The file name, such as ``"planetarium"``. Letters, digits, ``_``
+            and ``-`` only; a ``.png`` ending is allowed and added if absent.
+        folder : `str`, optional
+            ``"docs"`` (the user guides' picture folder) or ``"scratch"``
+            (the backend's scratch folder).
+        timeout_seconds : `float`, optional
+            How long to wait for the file.
+
+        Returns
+        -------
+        result : `dict`
+            ``path`` of the saved file, and its ``width`` and ``height`` in
+            pixels.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the name or folder is not allowed.
+        ConfigurationError
+            If the user guides' folder is missing, or no app is connected.
+        ExternalServiceError
+            If no app saved the picture in time.
+        """
+        stem = name[:-4] if isinstance(name, str) and name.lower().endswith(".png") else name
+        if not isinstance(stem, str) or not _CAPTURE_NAME.match(stem):
+            raise InvalidArgumentError(
+                "name must be letters, digits, '_' and '-' (at most 80), optionally ending in .png.",
+                details={"name": name},
+            )
+        path = _capture_folder(folder) / f"{stem}.png"
+        if not self._socket_manager:
+            raise ConfigurationError("No app window is connected to save the picture.")
+        # A new picture replaces the file, which changes its identity and time.
+        before = _file_stamp(path)
+        self._socket_manager.broadcast_ui_event_sync("capture-window", {"path": str(path)})
+        deadline = time.monotonic() + timeout_seconds
+        while time.monotonic() < deadline:
+            stamp = _file_stamp(path)
+            if stamp is not None and stamp != before:
+                width, height = _png_size(path)
+                return {"path": str(path), "width": width, "height": height}
+            time.sleep(0.1)
+        raise ExternalServiceError(
+            "The app did not save the window picture. It must be the desktop app, restarted since "
+            "this feature was added.",
+            details={"path": str(path)},
+        )
 
     def beam_to_device(
         self,

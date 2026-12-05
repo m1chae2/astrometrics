@@ -138,25 +138,9 @@ def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -
     })
 
     assert loaded.stacked_image == "/s.fits"
-    assert "madeAt" not in entry.model_dump(by_alias=True, mode="json")
     assert loaded.quality.astrometry is None
     assert old.stacked_image == "/s.fits"
     assert old.quality.stacking is None and old.quality.spectroscopy is None
-
-
-def test_an_old_record_with_made_at_still_loads() -> None:
-    """An entry saved with ``madeAt`` still loads, without the key."""
-    entry = StackConfigurationResult.model_validate({
-        "configurationKey": "Cam@300mm",
-        "path": "/s.fits",
-        "stackedImage": "/s.fits",
-        "madeAt": "2026-12-01T03:00:00+00:00",
-    })
-
-    assert entry.stacked_image == "/s.fits"
-    assert not hasattr(entry, "path")
-    assert "path" not in entry.model_dump(by_alias=True, mode="json")
-    assert "madeAt" not in entry.model_dump(by_alias=True, mode="json")
 
 
 def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) -> None:

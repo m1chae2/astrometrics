@@ -51,7 +51,11 @@ from astrometricslib.pipelines.asteroid_detection.frame_wcs_composer import (
     estimate_frame_wcs_from_mount_pointing,
 )
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
-from astrometricslib.pipelines.shared.frame_orientation import StackOrientation, read_stack_orientation
+from astrometricslib.pipelines.shared.frame_orientation import (
+    FrameTransform,
+    StackOrientation,
+    read_stack_orientation,
+)
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
@@ -463,7 +467,7 @@ def _detect_sources_in_one_frame(
     frame_path: str,
     frame_timestamp: float,
     registration_wcs: WCS,
-    frame_homography: tuple[float, ...] | None,
+    frame_transform: FrameTransform | None,
     reference_pier_side: str | None,
     fwhm: float,
     threshold_sigma: float,
@@ -480,9 +484,10 @@ def _detect_sources_in_one_frame(
 
     Parameters
     ----------
-    registration_wcs, frame_homography, reference_pier_side
-        The stack's sky map on the registration grid, the transform Siril
-        saved for this frame (or `None`) and the reference frame's side of
+    registration_wcs, frame_transform, reference_pier_side
+        The stack's sky map on the registration grid, this frame's move onto
+        it (Siril's transform and its exposure group's alignment, or `None`)
+        and the reference frame's side of
         the pier, which together turn the frame's sky map the way the frame
         faces (see `estimate_frame_wcs_from_mount_pointing`).
     reference_tree, reference_ra_deg, reference_dec_deg,
@@ -517,7 +522,7 @@ def _detect_sources_in_one_frame(
         return "read_failed", []
 
     frame_wcs = estimate_frame_wcs_from_mount_pointing(
-        registration_wcs, frame_header, frame_homography, reference_pier_side
+        registration_wcs, frame_header, frame_transform, reference_pier_side
     )
     if frame_wcs is None:
         return "no_wcs", []
@@ -820,7 +825,7 @@ class AsteroidDetectionPipeline:
                     frame_path,
                     frame_timestamp,
                     orientation.registration_wcs,
-                    orientation.homography_for(frame_path),
+                    orientation.transform_for(frame_path),
                     orientation.reference_pier_side,
                     self.config.detection_fwhm_px,
                     self.config.detection_threshold_sigma,

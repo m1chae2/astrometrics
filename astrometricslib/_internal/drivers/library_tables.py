@@ -27,10 +27,8 @@ transaction. So two programs that change different frames or fields of one
 target at the same time both keep their change. A target with no baseline
 (made in a script or a test) replaces what is stored.
 
-A database still in the old layout (one JSON document per target and the
-light curves inside each star's JSON) is refused with a `StorageError` that
-says to run ``astrometricslib.scripts.migrate_library_2026_12``. The library
-reads and writes only the version 2 tables.
+A database in any other layout is refused with a `LibrarySchemaError`. The
+library reads and writes only the version 2 tables.
 """
 
 import hashlib
@@ -65,7 +63,6 @@ __all__ = [
     "list_missing_spectrum_files",
     "read_spectrum_file",
     "resolve_spectrum_path",
-    "stellar_object_from_row",
     "stellar_storage_payload",
     "sweep_orphan_spectrum_files",
     "write_spectrum_file",
@@ -75,9 +72,6 @@ logger = logging.getLogger(__name__)
 
 LIBRARY_SCHEMA_VERSION = 2
 """The layout version this library reads and writes."""
-
-MIGRATION_COMMAND = "python -m astrometricslib.scripts.migrate_library_2026_12 --apply"
-"""The command that converts an old library database, named in the refusal."""
 
 
 class LibrarySchemaError(StorageError):
@@ -284,7 +278,7 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
     ------
     LibrarySchemaError
         If the database holds the old layout or a newer one. The message
-        says to run the migration.
+        says which layout it found.
     """
     identity = _file_identity(database_path)
     if identity is not None and _ENSURED_DATABASES.get(database_path) == identity:
@@ -293,8 +287,7 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
     if version is not None and version != LIBRARY_SCHEMA_VERSION:
         raise LibrarySchemaError(
             f"The library database {database_path} uses storage layout version {version}; this "
-            f"library reads and writes version {LIBRARY_SCHEMA_VERSION} only. Stop the app and run "
-            f"`{MIGRATION_COMMAND}` to convert it.",
+            f"library reads and writes version {LIBRARY_SCHEMA_VERSION} only.",
             details={"database": database_path, "version": version},
         )
     create_library_tables(connection)
@@ -349,7 +342,7 @@ def open_library_database(database_path: str, *, read_only: bool = False) -> sql
             connection.close()
             raise LibrarySchemaError(
                 f"The library database {database_path} is not in storage layout version "
-                f"{LIBRARY_SCHEMA_VERSION}. Run `{MIGRATION_COMMAND}`.",
+                f"{LIBRARY_SCHEMA_VERSION}.",
                 details={"database": database_path, "version": version},
             )
         return connection
@@ -1324,16 +1317,12 @@ _IDS_PER_QUERY = 900
 """How many ids one ``IN (...)`` query carries (below SQLite's limit)."""
 
 STAR_RECORD_COLUMNS = ("id", "name", "ra", "dec", "magnitude", "target_id")
-"""The columns of the star table that `stellar_object_from_row` reads
-together with the stored record."""
+"""The columns of the star table that are read together with the stored
+record."""
 
 _STAR_FIELDS_HELD_IN_COLUMNS = (("name", "name"), ("ra", "ra"), ("dec", "dec"), ("magnitude", "magnitude"))
 """The star's own columns that also stand for a field of its stored record,
 as (record key, column name)."""
-
-_NUMBER_KEYS_SAVED_BLANK_WHEN_UNKNOWN = ("ra", "dec", "flux", "magnitude", "bMinusV")
-"""Record keys that the old layout sometimes saved as blank text; read as
-`None` by `stellar_object_from_row`, which the migration uses."""
 
 
 def split_target_ids(joined_target_ids: Any) -> list[str]:
@@ -1648,33 +1637,6 @@ def stellar_storage_payload(stellar_object: Any) -> dict[str, Any]:
     if payload.get("spectroscopy", 0) is not None:
         payload.pop("spectroscopy", None)
     return payload
-
-
-def stellar_object_from_row(payload: dict[str, Any], columns: dict[str, Any]) -> Any:
-    """Build a star from a record in the old layout and its row's columns.
-
-    The migration reads the old ``stellar_objects`` rows with this. A
-    number field saved as blank text is read as `None`.
-
-    Parameters
-    ----------
-    payload : `dict`
-        The parsed ``data_json``. It is changed in place.
-    columns : `dict`
-        The row's values for `STAR_RECORD_COLUMNS`.
-
-    Returns
-    -------
-    stellar_object : `StellarObject`
-        The star.
-    """
-    from astrometricslib.models.stellar_source import StellarObject
-
-    for key in _NUMBER_KEYS_SAVED_BLANK_WHEN_UNKNOWN:
-        value = payload.get(key)
-        if isinstance(value, str) and not value.strip():
-            payload[key] = None
-    return StellarObject.model_validate(_fill_from_columns(payload, columns))
 
 
 def _fill_from_columns(payload: dict[str, Any], columns: dict[str, Any]) -> dict[str, Any]:

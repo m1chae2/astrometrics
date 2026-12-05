@@ -78,6 +78,8 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # What is picked in Image Processing, read by the console's `selection`.
     "ui:set_selection": ("app_selection_service", "set_selection"),
     "ui:inspect_variable": ("handoff_service", "inspect_variable"),
+    # Waits (up to 10 s) until the desktop app has saved the window picture.
+    "ui:capture_window": ("handoff_service", "capture_window"),
     # Hand-off of the workspace to a paired phone
     "handoff:get_state": ("handoff_service", "get_state"),
     "handoff:update_state": ("handoff_service", "update_state"),

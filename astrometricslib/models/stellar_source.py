@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, computed_field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.known_variability import (
@@ -865,47 +865,19 @@ class DifferentialRefractionRecord(BaseModel):
     # The time of mid-exposure, UTC, as an ISO string.
     mid_exposure_utc: str | None = Field(default=None, alias="midExposureUtc")
     # The target's altitude above the horizon, in degrees.
-    altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
-    )
+    altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
     # The position angle of the zenith as seen from the target, in degrees
     # from north through east.
-    parallactic_angle_deg: float | None = Field(
-        default=None,
-        alias="parallacticAngleDeg",
-        validation_alias=AliasChoices(
-            "parallacticAngleDeg",
-            "parallactic_angle_deg",
-            "parallacticAngleDegrees",
-            "parallactic_angle_degrees",
-        ),
-    )
+    parallactic_angle_deg: float | None = Field(default=None, alias="parallacticAngleDeg")
     # The position angle of the direction of increasing wavelength along
     # the trail, in degrees from north through east.
-    dispersion_position_angle_deg: float | None = Field(
-        default=None,
-        alias="dispersionPositionAngleDeg",
-        validation_alias=AliasChoices(
-            "dispersionPositionAngleDeg",
-            "dispersion_position_angle_deg",
-            "dispersionPositionAngleDegrees",
-            "dispersion_position_angle_degrees",
-        ),
-    )
+    dispersion_position_angle_deg: float | None = Field(default=None, alias="dispersionPositionAngleDeg")
     # The dispersion position angle minus the parallactic angle, wrapped to
     # -180 to 180 degrees. 0 means the red end of the spectrum points at the
     # zenith.
     parallactic_to_dispersion_angle_deg: float | None = Field(
         default=None,
         alias="parallacticToDispersionAngleDeg",
-        validation_alias=AliasChoices(
-            "parallacticToDispersionAngleDeg",
-            "parallactic_to_dispersion_angle_deg",
-            "parallacticToDispersionAngleDegrees",
-            "parallactic_to_dispersion_angle_degrees",
-        ),
     )
     # The sky angle of one pixel along the dispersion, in arcseconds.
     pixel_scale_arcsec: float | None = Field(default=None, alias="pixelScaleArcsec")
@@ -916,16 +888,7 @@ class DifferentialRefractionRecord(BaseModel):
     # standard atmosphere scaled to the site's elevation).
     pressure_hpa: float | None = Field(default=None, alias="pressureHpa")
     temperature_c: float | None = Field(default=None, alias="temperatureC")
-    relative_humidity_pct: float | None = Field(
-        default=None,
-        alias="relativeHumidityPct",
-        validation_alias=AliasChoices(
-            "relativeHumidityPct",
-            "relative_humidity_pct",
-            "relativeHumidityPercent",
-            "relative_humidity_percent",
-        ),
-    )
+    relative_humidity_pct: float | None = Field(default=None, alias="relativeHumidityPct")
     atmosphere_source: str | None = Field(default=None, alias="atmosphereSource")
     # The displacement of the light along the dispersion, relative to the
     # zero order, in arcseconds. Positive is toward longer wavelengths.

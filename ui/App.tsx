@@ -26,7 +26,6 @@ import { IngestionJobsProvider } from './common/context/IngestionJobsContext';
 import { RemoteStatusProvider } from './common/context/RemoteStatusContext';
 import { AstrometricsProvider, useAstrometrics } from './common/context/AstrometricsContext';
 import { fallbackDisplayMode } from './common/constants/displayFlags';
-import { normalizeAppMode } from './common/utils/normalizeAppMode';
 import { useIsModeReady } from './common/utils/appBootReadiness';
 import { useMountedModes } from './common/hooks/useMountedModes';
 import { postHandoff } from './common/utils/displayHandoffStore';
@@ -287,9 +286,9 @@ const AppContent: React.FC = () => {
     try {
       const params = new URLSearchParams(window.location.search);
       const urlMode = params.get('mode');
-      if (urlMode) return normalizeAppMode(urlMode);
+      if (urlMode) return urlMode;
       if (isAuxWindow) return 'Image Processing';
-      return normalizeAppMode(window.localStorage.getItem('appMode') || 'Image Viewer');
+      return window.localStorage.getItem('appMode') || 'Image Viewer';
     } catch {
       return 'Image Viewer';
     }
@@ -339,11 +338,10 @@ const AppContent: React.FC = () => {
       socketClient.connect();
 
       const handleAction = (action: string, payload: any) => {
-        if (action === 'navigate') {
+        if (action === UI_EVENTS['navigate-mode']) {
           if (payload.mode) {
-            const navigateMode = normalizeAppMode(payload.mode);
-            setMode(navigateMode);
-            window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: navigateMode }));
+            setMode(payload.mode);
+            window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
           }
         } else if (action === 'handoff') {
           // The shared target and planning time are adopted by HandoffProvider,
@@ -388,6 +386,14 @@ const AppContent: React.FC = () => {
             // The library shows "Suggestions updated: ..." from the newest refresh result.
             queryClient.setQueryData(PACKAGE_REFRESH_NOTICE_QUERY_KEY, { ...packagesPayload, receivedAt: Date.now() });
           }
+        } else if (action === UI_EVENTS['capture-window']) {
+          // The backend asked for a picture of the main window (for the user
+          // guides). Only the main desktop window answers; Electron checks the path.
+          const isAuxWindow = Boolean(new URLSearchParams(window.location.search).get('windowId'));
+          const filePath = (payload as { path?: string } | undefined)?.path;
+          if (!isAuxWindow && filePath && window.astrometrics?.app?.captureWindow) {
+            void window.astrometrics.app.captureWindow(filePath);
+          }
         } else if (action === UI_EVENTS['quality:measured']) {
           // A measurement job stored new quality rows (after a sync, an
           // ingestion, or when asked for): the stored quality queries for that
@@ -405,8 +411,7 @@ const AppContent: React.FC = () => {
 
     /** Handles custom mode change events. */
     const onModeChange = (e: Event): void => {
-      const rawDetail = (e as CustomEvent).detail;
-      const detail = normalizeAppMode(rawDetail);
+      const detail = (e as CustomEvent).detail;
       setMode(detail);
       setRequestedMode(detail);
       try {
@@ -430,9 +435,8 @@ const AppContent: React.FC = () => {
     if (window.astrometrics?.app?.onNavigateMode) {
       removeNavMode = window.astrometrics.app.onNavigateMode((navMode: string) => {
         if (navMode) {
-          const detail = normalizeAppMode(navMode);
-          setMode(detail);
-          window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail }));
+          setMode(navMode);
+          window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: navMode }));
         }
       });
     }

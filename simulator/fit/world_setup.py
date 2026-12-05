@@ -171,14 +171,14 @@ def world_setup_from_settings(settings: Mapping[str, Any], declination_deg: floa
     -------
     setup : `WorldSetup`
         The main camera (the primary camera's profile) and the guide camera
-        (the secondary camera's profile). The guide camera runs at INDI's
+        (the guide camera's profile). The guide camera runs at INDI's
         default gain, because the world sets none.
     """
     primary = device_settings._camera_profile(settings, "default_primary_camera")
-    secondary = device_settings._camera_profile(settings, "default_secondary_camera")
+    guide = device_settings._camera_profile(settings, "default_guide_camera")
     return WorldSetup(
         main=_camera_setup(primary, None),
-        guide=_camera_setup(secondary, GUIDE_DEFAULT_GAIN),
+        guide=_camera_setup(guide, GUIDE_DEFAULT_GAIN),
         declination_deg=declination_deg,
         guide_pixel_scale_arcsec=device_settings.guide_pixel_scale(settings),
     )

@@ -92,21 +92,6 @@ def test_a_spectral_stack_gets_an_entry_with_its_grating_filter(monkeypatch: pyt
     assert spectral_stacks_of(target) == [spectrum]
 
 
-def test_an_entry_without_a_filter_is_taken_over_by_the_next_image_stack(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A stack saved before filters were kept gets its filter on a restack."""
-    monkeypatch.setattr(stacking_stage, "_check_stack_filter", lambda *arguments: None)
-    target = Target.model_validate({
-        "id": "M 1",
-        "stacks": [{"configurationKey": "ZWO ASI 533MM Pro@405mm", "stackedImage": "/old.fits"}],
-    })
-
-    stacking_stage._record_configuration_stack(target, [_Frame("Luminance")], "/new.fits")
-
-    assert [(stack.filter, stack.stacked_image) for stack in target.stacks] == [("Luminance", "/new.fits")]
-
-
 def test_a_filter_the_configuration_does_not_list_is_noted_or_warned(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

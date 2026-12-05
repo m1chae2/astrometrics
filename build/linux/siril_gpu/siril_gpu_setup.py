@@ -1480,25 +1480,16 @@ def newest_siril_config(folder: Path) -> Path | None:
     return max(candidates)[1] if candidates else None
 
 
-def app_config_path(repository: Path) -> Path:
+def app_config_path() -> Path:
     """Find the app's settings file.
-
-    Parameters
-    ----------
-    repository : `Path`
-        The repository root, for an older install whose settings file is
-        still inside it.
 
     Returns
     -------
     path : `Path`
-        ``astrometrics.config.toml`` in the user's settings folder, unless
-        only the older copy exists.
+        ``astrometrics.config.toml`` in the user's settings folder.
     """
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    path = config_home / "astrometrics" / "astrometrics.config.toml"
-    legacy = repository / "astrometricslib" / "astrometrics.config.toml"
-    return legacy if not path.exists() and legacy.exists() else path
+    return config_home / "astrometrics" / "astrometrics.config.toml"
 
 
 @dataclass
@@ -1517,15 +1508,13 @@ class ConfigEdit:
     text: str
 
 
-def check_config(home: Path, repository: Path) -> tuple[PartReport, list[ConfigEdit]]:
+def check_config(home: Path) -> tuple[PartReport, list[ConfigEdit]]:
     """Report the settings that name the wrappers and work out the edits.
 
     Parameters
     ----------
     home : `Path`
         The home folder.
-    repository : `Path`
-        The repository root.
 
     Returns
     -------
@@ -1537,7 +1526,7 @@ def check_config(home: Path, repository: Path) -> tuple[PartReport, list[ConfigE
     report = PartReport("config", "Settings that name the wrappers")
     edits = []
 
-    app_path = app_config_path(repository)
+    app_path = app_config_path()
     graxpert = str(home / pins.GRAXPERT_WRAPPER.relative_path)
     label = f"{app_path} [{pins.APP_CONFIG_SECTION}] {pins.APP_CONFIG_KEY}"
     if not app_path.exists():
@@ -1664,7 +1653,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if unknown := sorted(set(parts) - set(PARTS)):
         parser.error(f"unknown part(s): {', '.join(unknown)}")
     home = Path.home()
-    repository = Path(__file__).resolve().parents[3]
     applying = not (arguments.check or arguments.dry_run)
 
     gpu = has_nvidia_gpu()
@@ -1759,7 +1747,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             finish(report, apply_wrappers)
 
         if "config" in parts:
-            report, edits = check_config(home, repository)
+            report, edits = check_config(home)
 
             def apply_config() -> None:
                 """Write the planned settings files."""

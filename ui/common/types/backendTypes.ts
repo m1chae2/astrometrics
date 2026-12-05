@@ -6862,6 +6862,7 @@ export const RPC_METHODS = [
   "ui:navigate",
   "ui:set_selection",
   "ui:inspect_variable",
+  "ui:capture_window",
   "handoff:get_state",
   "handoff:update_state",
   "handoff:beam",
@@ -7056,6 +7057,8 @@ export const UI_EVENTS = {
   "navigate-mode": "navigate-mode",
   /** Another client asked the terminal to show a variable. */
   "inspect-variable": "inspect-variable",
+  /** Another client asked the desktop app to save a picture of its main window. The payload is {path}, the PNG file to write; Electron checks it before saving. */
+  "capture-window": "capture-window",
   /** A device needs attention; shown on a paired phone. */
   "device_alert": "device_alert",
   /** An AI agent ran code in the terminal. */

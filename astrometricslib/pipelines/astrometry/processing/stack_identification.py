@@ -50,11 +50,9 @@ a stack entry's `field_stars` reads the stars from it. Star positions are
 A file saved
 before stars carried a library id gets one when read, from the star's Gaia
 number or its SIMBAD name. A file of the previous layout, which kept 0-based
-positions, is moved to 1-based pixels when read. The identification file
-version is unchanged by the one-detection-per-star rule, so a file saved
-before it may hold two detections matched to one star. The labels writer
-(`_save_labels`) removes such duplicates, keeping the closest detection, so
-labels made from an old file are clean.
+positions, is moved to 1-based pixels when read. The labels writer
+(`_save_labels`) keeps one detection per star, the closest, so the labels
+never name a star twice.
 """
 
 import logging
@@ -309,9 +307,8 @@ def _save_labels(stack_path: str, identification: StackIdentification) -> None:
     """Save the small labels file: only the matched stars, one line each.
 
     The file is complete (so a later run may skip the stack) only when SIMBAD
-    answered and no Gaia tile was missing. No two stars share an id: an
-    identification saved before the one-detection-per-star rule may hold
-    duplicates, and only the closest detection of each star is written.
+    answered and no Gaia tile was missing. No two stars share an id: when
+    two detections hold one star, only the closest is written.
 
     Parameters
     ----------

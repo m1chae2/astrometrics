@@ -157,20 +157,6 @@ def test_an_unknown_stored_id_gives_no_default(astrometrics: Astrometrics) -> No
     assert astrometrics.observatories.configurations.get_default() is None
 
 
-def test_the_old_default_camera_becomes_the_default_configuration_once(astrometrics: Astrometrics) -> None:
-    """The one configuration with the old default camera is migrated."""
-    configurations = astrometrics.observatories.configurations
-    assert astrometrics.config.get_value("Observatory.Configuration", "default_configuration_id") is None
-    default = configurations.get_default()
-    assert default is not None and default.name == "Mono on Refractor"
-    assert (
-        astrometrics.config.get_value("Observatory.Configuration", "default_configuration_id") == default.id
-    )
-    # A later change of the old key does not move the default again.
-    astrometrics.config.update_config({"Observatory.Camera": {"default_primary_camera": "Color Camera"}})
-    assert configurations.get_default() == default
-
-
 def test_an_old_default_camera_with_two_configurations_is_not_migrated(astrometrics: Astrometrics) -> None:
     """With two configurations of the camera, nothing is migrated."""
     configurations = astrometrics.observatories.configurations

@@ -526,42 +526,26 @@ def get_configuration() -> AppConfiguration:
     return _instance
 
 
-def find_config_file(package_dir: Path) -> Path:
+def find_config_file() -> Path:
     """Find the settings file, ``astrometrics.config.toml``.
 
-    The places are tried in this order:
-
-    1. The path in ``ASTROMETRICS_CONFIG_PATH`` (or ``ASTROMETRICS_CONFIG``),
-       whether or not the file exists yet.
-    2. The user's settings folder, ``~/.config/astrometrics``.
-    3. The project folder, where older installs kept it: the
-       ``astrometricslib`` folder, then ``backend``.
-
-    Parameters
-    ----------
-    package_dir : `Path`
-        The ``astrometricslib`` package folder.
+    It is the path in ``ASTROMETRICS_CONFIG_PATH`` (or
+    ``ASTROMETRICS_CONFIG``) when one is set, whether or not the file exists
+    yet, and otherwise the file in the user's settings folder,
+    ``~/.config/astrometrics``. When that file does not exist yet, the first
+    save creates it there.
 
     Returns
     -------
     config_path : `Path`
-        The first file found. When none exists, the path in the settings
-        folder, so the first save creates the file there.
+        The settings file, existing or not.
     """
     env_path = os.getenv("ASTROMETRICS_CONFIG_PATH") or os.getenv("ASTROMETRICS_CONFIG")
     if env_path:
         # Used even if it does not exist yet, so a save creates it there.
         return Path(env_path)
 
-    candidates = [
-        Path(config_directory()) / CONFIG_FILE_NAME,
-        package_dir / CONFIG_FILE_NAME,
-        package_dir.parent / "backend" / CONFIG_FILE_NAME,
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return candidates[0]
+    return Path(config_directory()) / CONFIG_FILE_NAME
 
 
 class AppConfiguration:
@@ -585,7 +569,7 @@ class AppConfiguration:
         config_path : `Path`
             The resolved configuration file path, existing or not.
         """
-        return find_config_file(self.base_dir.parent)
+        return find_config_file()
 
     def watch_for_changes(self) -> None:
         """Pick up edits to the config file without a restart.
@@ -1562,17 +1546,12 @@ class AppConfiguration:
         -------
         filters : `list` [`FilterType`]
             Configured filters, in the order listed under
-            ``[Observatory.Filters] available``. Older configuration
-            files name the same list ``owned``; it is used when
-            ``available`` is missing. Each name may be a
+            ``[Observatory.Filters] available``. Each name may be a
             `FilterType` member name (``L``, ``Ha``, ``SPEC``) or value
             (``Luminance``), in any case. A name that matches no filter is
             left out and logged.
         """
-        filters_str = self.app_config.get("Observatory.Filters", "available", fallback=None)
-        if filters_str is None:
-            # Older configuration files called this list "owned".
-            filters_str = self.app_config.get("Observatory.Filters", "owned", fallback="")
+        filters_str = self.app_config.get("Observatory.Filters", "available", fallback="")
         filters: list[FilterType] = []
         for raw_name in filters_str.split(","):
             wanted = raw_name.strip().lower()

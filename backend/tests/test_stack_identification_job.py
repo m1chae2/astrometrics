@@ -91,10 +91,7 @@ def _target(stack_path: str) -> Target:
     """
     return Target.model_validate({
         "id": "M 99",
-        "stacking": {
-            "stackedImage": stack_path,
-            "stacks": [{"configurationKey": "Cam@100mm", "stackedImage": stack_path}],
-        },
+        "stacks": [{"configurationKey": "Cam@100mm", "stackedImage": stack_path}],
     })
 
 

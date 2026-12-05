@@ -1121,28 +1121,6 @@ def test_a_group_stack_takes_its_reference_exposure_from_a_member_of_the_referen
     assert list(json.loads(Path(apertures).read_text())["sets"]) == ["unspecified|exp=120"]
 
 
-def test_an_aperture_file_keyed_without_an_exposure_is_never_used_and_is_replaced_once(
-    tmp_path: Path,
-) -> None:
-    """A key with no exposure matches nothing; one new set replaces it."""
-    apertures = Path(tmp_path / APERTURE_FILE_NAME)
-    stack_a, frame_a = _reference_pair(tmp_path, "a", 60.0)
-    assert measure_stack_noise(stack_a, frame_a, str(apertures)).result is not None
-    data = json.loads(apertures.read_text())
-    data["sets"] = {"unspecified": data["sets"]["unspecified|exp=60"]}
-    apertures.write_text(json.dumps(data))
-    assert load_apertures(str(apertures), "unspecified") is None
-    assert load_apertures(str(apertures)) is None
-    stack_b, frame_b = _reference_pair(tmp_path, "b", 60.0, seed=2)
-    refused = measure_stack_noise(stack_b, frame_b, str(apertures), may_choose_apertures=False)
-    assert refused.result is None and "no usable set" in refused.reason
-    chosen = measure_stack_noise(stack_b, frame_b, str(apertures)).result
-    assert chosen is not None and chosen.apertures_created
-    assert list(json.loads(apertures.read_text())["sets"]) == ["unspecified|exp=60"]
-    reused = measure_stack_noise(stack_b, frame_b, str(apertures)).result
-    assert reused is not None and not reused.apertures_created
-
-
 def test_a_stack_that_may_not_choose_uses_the_library_stacks_set_whatever_its_own_reference(
     tmp_path: Path,
 ) -> None:

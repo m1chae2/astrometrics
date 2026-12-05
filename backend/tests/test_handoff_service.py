@@ -12,7 +12,12 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from astrometricslib.exceptions import ConfigurationError, ExternalServiceError, NotFoundError
+from astrometricslib.exceptions import (
+    ConfigurationError,
+    ExternalServiceError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from backend.services.infrastructure.handoff_service import HandoffService
 
 
@@ -302,3 +307,78 @@ def test_share_file_method_reports_a_missing_file_as_not_found(client: TestClien
     assert error["code"] == "not_found"
     assert "does not exist" in error["message"]
     assert error["requestId"]
+
+
+def _png_bytes(width: int, height: int) -> bytes:
+    """Build the start of a PNG file: its signature and header chunk.
+
+    Parameters
+    ----------
+    width, height : `int`
+        The picture size to write in the header.
+
+    Returns
+    -------
+    data : `bytes`
+        Enough of a PNG for the size to be read back.
+    """
+    import struct
+
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", width, height)
+
+
+def test_capture_window_waits_for_the_app_to_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The call sends the file path and returns once the app has written it."""
+    from backend.services.infrastructure import handoff_service
+
+    monkeypatch.setattr(handoff_service, "scratch_directory", lambda: str(tmp_path))
+    socket_manager = MagicMock()
+
+    def save_picture(action: str, payload: dict[str, Any]) -> None:
+        """Stand in for the app: write the picture where the event asks."""
+        assert action == "capture-window"
+        Path(payload["path"]).write_bytes(_png_bytes(1280, 800))
+
+    socket_manager.broadcast_ui_event_sync.side_effect = save_picture
+    service = HandoffService(socket_manager=socket_manager)
+
+    result = service.capture_window("planetarium.png", folder="scratch", timeout_seconds=2)
+
+    assert result == {"path": str(tmp_path / "planetarium.png"), "width": 1280, "height": 800}
+
+
+def test_capture_window_ignores_an_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file left from before is not taken as the new picture."""
+    from backend.services.infrastructure import handoff_service
+
+    monkeypatch.setattr(handoff_service, "scratch_directory", lambda: str(tmp_path))
+    (tmp_path / "old.png").write_bytes(_png_bytes(10, 10))
+    service = HandoffService(socket_manager=MagicMock())
+
+    with pytest.raises(ExternalServiceError, match="did not save"):
+        service.capture_window("old", folder="scratch", timeout_seconds=0.3)
+
+
+@pytest.mark.parametrize("name", ["../escape", "a/b", "", ".hidden", "x.jpg", "a b", "x" * 81])
+def test_capture_window_refuses_bad_names(name: str) -> None:
+    """Names with folders, other endings or odd characters are refused."""
+    service = HandoffService(socket_manager=MagicMock())
+    with pytest.raises(InvalidArgumentError):
+        service.capture_window(name, folder="scratch", timeout_seconds=0.1)
+    service._socket_manager.broadcast_ui_event_sync.assert_not_called()
+
+
+def test_capture_window_refuses_other_folders() -> None:
+    """Only the user guides' folder and the scratch folder are offered."""
+    service = HandoffService(socket_manager=MagicMock())
+    with pytest.raises(InvalidArgumentError, match="folder must be one of"):
+        service.capture_window("shot", folder="/etc", timeout_seconds=0.1)
+
+
+def test_capture_window_docs_folder_is_the_guides_assets() -> None:
+    """The docs folder is the user guides' picture folder in this checkout."""
+    from backend.services.infrastructure.handoff_service import _capture_folder
+
+    folder = _capture_folder("docs")
+    assert folder.parts[-4:] == ("documentation", "user_interface", "user_guides", "assets")
+    assert folder.is_dir()

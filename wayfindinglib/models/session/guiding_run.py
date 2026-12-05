@@ -11,7 +11,7 @@ The session-quality analysis reads these records to judge whether a night's
 guiding data can be trusted before it analyses the guiding itself.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 GUIDING_RUN_SCHEMA_VERSION = 1
 """Bumped whenever the shape of `GuidingRunSummary` changes meaningfully."""
@@ -92,52 +92,17 @@ class GuidingRunSummary(BaseModel):
     ended_at: float | None = Field(default=None, alias="endedAt")
     pixel_scale_arcsec_per_px: float | None = Field(default=None, alias="pixelScaleArcsecPerPx")
     focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
-    ra_rate_arcsec_per_s: float | None = Field(
-        default=None,
-        alias="raRateArcsecPerS",
-        validation_alias=AliasChoices(
-            "raRateArcsecPerS", "ra_rate_arcsec_per_s", "raRateArcsecPerSecond", "ra_rate_arcsec_per_second"
-        ),
-    )
-    dec_rate_arcsec_per_s: float | None = Field(
-        default=None,
-        alias="decRateArcsecPerS",
-        validation_alias=AliasChoices(
-            "decRateArcsecPerS",
-            "dec_rate_arcsec_per_s",
-            "decRateArcsecPerSecond",
-            "dec_rate_arcsec_per_second",
-        ),
-    )
+    ra_rate_arcsec_per_s: float | None = Field(default=None, alias="raRateArcsecPerS")
+    dec_rate_arcsec_per_s: float | None = Field(default=None, alias="decRateArcsecPerS")
     frames_total: int = Field(default=0, alias="framesTotal")
     frames_lost: int = Field(default=0, alias="framesLost")
     frames_without_pixel_scale: int = Field(default=0, alias="framesWithoutPixelScale")
     samples_stored: int = Field(default=0, alias="samplesStored")
-    declination_deg: float | None = Field(
-        default=None,
-        alias="declinationDeg",
-        validation_alias=AliasChoices(
-            "declinationDeg", "declination_deg", "declinationDegrees", "declination_degrees"
-        ),
-    )
-    altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
-    )
-    azimuth_deg: float | None = Field(
-        default=None,
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
-    )
+    declination_deg: float | None = Field(default=None, alias="declinationDeg")
+    altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
+    azimuth_deg: float | None = Field(default=None, alias="azimuthDeg")
     pier_side: str | None = Field(default=None, alias="pierSide")
-    guide_exposure_s: float | None = Field(
-        default=None,
-        alias="guideExposureS",
-        validation_alias=AliasChoices(
-            "guideExposureS", "guide_exposure_s", "guideExposureSeconds", "guide_exposure_seconds"
-        ),
-    )
+    guide_exposure_s: float | None = Field(default=None, alias="guideExposureS")
     ra_algorithm: str | None = Field(default=None, alias="raAlgorithm")
     dec_algorithm: str | None = Field(default=None, alias="decAlgorithm")
     ra_aggressiveness: float | None = Field(default=None, alias="raAggressiveness")

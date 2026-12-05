@@ -7,13 +7,6 @@ camera or focal length, a header with no camera, a plate-solve scale) and
 says which stack the screens open on. It never chooses the stack of an
 analysis run.
 
-A settings file written before this key existed named a default camera
-(``[Observatory.Camera] default_primary_camera``) and, for the equipment
-control, an active configuration (``[Observatory.Configuration] active``).
-`get_default_configuration` turns either into the new key once. The old
-keys stay in the file, because the wayfindinglib equipment catalog still
-reads ``default_primary_camera`` as the camera on the telescope.
-
 This module also holds the camera-identity helpers the matching rules in
 `astrometricslib.pipelines.shared.equipment` share, so that the settings
 layer can read the default without importing the pipelines.
@@ -39,13 +32,6 @@ DEFAULT_CONFIGURATION_SECTION = "Observatory.Configuration"
 
 DEFAULT_CONFIGURATION_KEY = "default_configuration_id"
 """The key, in `DEFAULT_CONFIGURATION_SECTION`, that holds the default's id."""
-
-_LEGACY_ACTIVE_KEY = "active"
-"""The key an older settings file kept the active configuration's id in."""
-
-_LEGACY_CAMERA_SECTION = "Observatory.Camera"
-_LEGACY_CAMERA_KEY = "default_primary_camera"
-"""Where an older settings file named the default camera."""
 
 
 def camera_identities(configuration: ObservatoryConfiguration, identity: CameraIdentity) -> set[str]:
@@ -126,47 +112,10 @@ def _setting_text(config: Any, section: str, key: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _legacy_default_id(store: ObservatoryConfigurationStore, config: Any) -> str | None:
-    """Work out the default configuration an older settings file implied.
-
-    Parameters
-    ----------
-    store : `ObservatoryConfigurationStore`
-        The store.
-    config : `AppConfiguration`
-        The settings.
-
-    Returns
-    -------
-    configuration_id : `str` or `None`
-        The id an older ``[Observatory.Configuration] active`` key names, if
-        that configuration is stored. Otherwise the id of the one stored
-        configuration whose camera is the old ``default_primary_camera``.
-        `None` when there is no old value, or several configurations have
-        that camera.
-    """
-    active_id = _setting_text(config, DEFAULT_CONFIGURATION_SECTION, _LEGACY_ACTIVE_KEY)
-    if active_id and store.get(active_id) is not None:
-        return active_id
-    camera_name = _setting_text(config, _LEGACY_CAMERA_SECTION, _LEGACY_CAMERA_KEY)
-    if not camera_name or camera_name == "Unknown":
-        return None
-    identity = memoized_identity(config)
-    wanted = identity(camera_name)
-    matches = [item for item in store.all() if wanted in camera_identities(item, identity)]
-    return matches[0].id if len(matches) == 1 else None
-
-
 def get_default_configuration(
     store: ObservatoryConfigurationStore, config: Any
 ) -> ObservatoryConfiguration | None:
     """Read the default observatory configuration.
-
-    A settings file with no ``default_configuration_id`` is migrated once:
-    the id an older settings file implied (see `_legacy_default_id`) is
-    saved as the default. The old keys stay in the file, because the
-    wayfindinglib equipment catalog still reads ``default_primary_camera`` as
-    the camera on the telescope.
 
     Parameters
     ----------
@@ -182,14 +131,7 @@ def get_default_configuration(
         id names no stored configuration.
     """
     stored_id = _setting_text(config, DEFAULT_CONFIGURATION_SECTION, DEFAULT_CONFIGURATION_KEY)
-    if stored_id:
-        return store.get(stored_id)
-    migrated_id = _legacy_default_id(store, config)
-    if migrated_id is None:
-        return None
-    config.update_config({DEFAULT_CONFIGURATION_SECTION: {DEFAULT_CONFIGURATION_KEY: migrated_id}})
-    logger.info("Migrated the old default camera to default configuration %s.", migrated_id)
-    return store.get(migrated_id)
+    return store.get(stored_id) if stored_id else None
 
 
 def set_default_configuration(
@@ -235,12 +177,7 @@ def default_configuration(config: Any) -> ObservatoryConfiguration | None:
     configuration : `ObservatoryConfiguration` or `None`
         The default configuration, or `None` when there is none.
     """
-    settings = (
-        (DEFAULT_CONFIGURATION_SECTION, DEFAULT_CONFIGURATION_KEY),
-        (DEFAULT_CONFIGURATION_SECTION, _LEGACY_ACTIVE_KEY),
-        (_LEGACY_CAMERA_SECTION, _LEGACY_CAMERA_KEY),
-    )
-    if not any(_setting_text(config, section, key) for section, key in settings):
+    if not _setting_text(config, DEFAULT_CONFIGURATION_SECTION, DEFAULT_CONFIGURATION_KEY):
         # Nothing names a default, so there is no need to open the store.
         return None
     return get_default_configuration(ObservatoryConfigurationStore(config), config)

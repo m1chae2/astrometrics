@@ -347,7 +347,7 @@ def test_an_unmigrated_profile_gives_the_migration_reason() -> None:
 
     assert noise.gain_is_assumed and noise.read_noise_is_assumed
     assert noise.profile_gap_reason == (
-        "camera profile has no setting-keyed gain and read noise; run the profile migration"
+        "camera profile has no setting-keyed gain and read noise; its single values are not used"
     )
 
 

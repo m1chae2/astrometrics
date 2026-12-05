@@ -13,12 +13,13 @@ with:
 - a copy of the cached star catalogs and of the wayfinding database, so
   nothing is downloaded again.
 
-The copy starts with no images and no image database; the notebooks add the
-sample data themselves. The user's default observatory configuration id names
-a configuration in the real database, so it is removed. The copy then sets its
-own default from the first configuration its frames make. With
-``--without-default-configuration`` the older keys that would set that default
-are removed too, so the run has no default configuration at all.
+The copy starts with no images; the notebooks add the sample data themselves.
+Its image database holds only the user's default observatory configuration,
+copied from the real database, so the settings file's
+``default_configuration_id`` names a stored configuration. With
+``--without-default-configuration`` the copy holds no configuration and its
+settings file names no default, so the run has no default configuration at
+all.
 
 It prints the path of the copied settings file, for
 ``ASTROMETRICS_CONFIG_PATH``.
@@ -79,6 +80,59 @@ def _copy_folder_files(source: Path, destination: Path) -> None:
             _copy_file(path, destination / path.name)
 
 
+def _copy_configuration(real_database: Path, copy_database: Path, configuration_id: str) -> bool:
+    """Copy one stored observatory configuration into a new database.
+
+    Parameters
+    ----------
+    real_database : `Path`
+        The real library database. It is only read.
+    copy_database : `Path`
+        The copy's database. It must not exist yet.
+    configuration_id : `str`
+        The configuration to copy.
+
+    Returns
+    -------
+    copied : `bool`
+        `True` when the configuration was found and copied.
+    """
+    if not real_database.is_file():
+        return False
+    source = sqlite3.connect(f"file:{real_database}?mode=ro", uri=True)
+    try:
+        statements = [
+            row[0]
+            for row in source.execute(
+                "SELECT sql FROM sqlite_master WHERE tbl_name = 'observatory_configurations' "
+                "AND sql IS NOT NULL "
+                "ORDER BY type DESC"
+            )
+        ]
+        row = source.execute(
+            "SELECT id, data_json, configuration_key FROM observatory_configurations WHERE id = ?",
+            (configuration_id,),
+        ).fetchone()
+    except sqlite3.Error:
+        return False
+    finally:
+        source.close()
+    if row is None or not statements:
+        return False
+    destination = sqlite3.connect(copy_database)
+    try:
+        with destination:
+            for statement in statements:
+                destination.execute(statement)
+            destination.execute(
+                "INSERT INTO observatory_configurations (id, data_json, configuration_key) VALUES (?, ?, ?)",
+                row,
+            )
+    finally:
+        destination.close()
+    return True
+
+
 def build_notebook_library(project_root: Path, *, without_default_configuration: bool = False) -> Path:
     """Make the throwaway library and its settings file.
 
@@ -87,9 +141,7 @@ def build_notebook_library(project_root: Path, *, without_default_configuration:
     project_root : `Path`
         The checkout's root folder.
     without_default_configuration : `bool`, optional
-        Also remove the older settings (``default_primary_camera`` and the
-        ``active`` configuration) that would give the copy a default
-        configuration.
+        Leave the copy with no default observatory configuration.
 
     Returns
     -------
@@ -146,14 +198,17 @@ def build_notebook_library(project_root: Path, *, without_default_configuration:
         document["Wayfinding Library"] = tomlkit.table()
     document["Wayfinding Library"]["path"] = str(wayfinding_folder)
 
-    # The real default names a configuration of the real database.
+    # The real default names a configuration of the real database, so that
+    # one configuration is copied into the copy's database.
     configuration_section = document.get("Observatory.Configuration")
-    if configuration_section is not None:
+    default_id = str((configuration_section or {}).get("default_configuration_id", "") or "")
+    copied = False
+    if default_id and not without_default_configuration:
+        copied = _copy_configuration(
+            real_library / "astrometrics.db", data_folder / "astrometrics.db", default_id
+        )
+    if configuration_section is not None and not copied:
         configuration_section.pop("default_configuration_id", None)
-        if without_default_configuration:
-            configuration_section.pop("active", None)
-    if without_default_configuration and "Observatory.Camera" in document:
-        document["Observatory.Camera"].pop("default_primary_camera", None)
 
     config_path = run_folder / CONFIG_FILE_NAME
     config_path.write_text(tomlkit.dumps(document), encoding="utf-8")

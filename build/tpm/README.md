@@ -135,7 +135,6 @@ Why these matter: the dock changes which screens the Intel graphics must drive, 
 
 - A run whose key has a baseline is compared with it.
 - Any other run prints "DIFFERENT SETUP: no baseline for this setup key, not compared", and every TPM gets the status `unmatched` (a synthetic or real-snapshot run gets `trend`, because only a simulation run is compared). Run `--update-baseline` to start the baseline for the new setup. It writes only that key's entry and leaves the others alone.
-- The first file had one baseline and no keys. It was filed under the key of this workstation's setup (AC, balanced, docked with two screens, headless Chrome, software graphics). A file in the old format is still read and compared as before, with a note in the header.
 
 **Choosing the graphics card.** `--gpu auto|intel|nvidia`. It applies to the Electron window and to the browser flow. The Electron window loads the built UI from the private `app://` address, as the real app does; the browser flow uses the preview server over HTTP.
 

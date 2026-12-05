@@ -12,12 +12,9 @@ import json
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from astrometricslib import StellarObject
 from astrometricslib._internal.drivers import CatalogAccess
-from astrometricslib._internal.drivers.catalog_access import stellar_object_from_row, stellar_storage_payload
-from astrometricslib.foundation.storage.local_database import safe_json_dumps
+from astrometricslib._internal.drivers.catalog_access import stellar_storage_payload
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult
 
 
@@ -130,23 +127,6 @@ def test_a_measured_star_reads_back_equal_without_its_worked_out_values(tmp_path
     assert catalog_access.get("stellar_catalog", {}) == [star]
 
 
-def test_a_row_saved_in_the_old_full_form_still_reads_back_equal() -> None:
-    """Check the migration reader turns an old full-form row into the star."""
-    old_star = _measured_star()
-    columns = {
-        "id": old_star.id,
-        "name": old_star.name,
-        "ra": old_star.right_ascension,
-        "dec": old_star.declination,
-        "magnitude": old_star.magnitude,
-        "target_id": ",".join(old_star.target_ids),
-    }
-
-    read_back = stellar_object_from_row(json.loads(safe_json_dumps(old_star.serialize())), columns)
-
-    assert read_back == old_star
-
-
 def test_a_value_a_column_cannot_give_back_stays_in_the_record() -> None:
     """Check a position saved as text and a target id with a comma stay."""
     star = StellarObject(id="X 1", name="X 1", ra="12.5", dec=-3.0, targetIds=["A, B"])
@@ -181,30 +161,3 @@ def test_a_star_is_found_by_an_alias_when_no_id_or_name_matches(tmp_path: Path) 
     assert catalog_access.find_star_ids_by_name("hd 183912") == [star.id]
     assert catalog_access.find_star_ids_by_name("Albireo") == [star.id]
     assert catalog_access.find_star_ids_by_name("HD 1") == []
-
-
-def test_a_number_saved_as_blank_text_reads_back_as_not_known() -> None:
-    """Check the migration reader reads a blank-text magnitude as `None`.
-
-    Older versions saved ``"magnitude": ""`` for an unknown magnitude. The
-    Planetarium's sky sources need a number or `None` for the magnitude, so
-    the migration must not carry a blank stored value over as text.
-    """
-    star_id = "FIELD_J072.0604+38.5236"
-    columns = {
-        "id": star_id,
-        "name": star_id,
-        "ra": 72.0604,
-        "dec": 38.5236,
-        "magnitude": None,
-        "target_id": "M 1",
-    }
-    payload = {"magnitude": "", "flux": 0.5, "bMinusV": " ", "starData": {"id": 7}}
-
-    star = stellar_object_from_row(payload, columns)
-
-    assert star.magnitude is None
-    assert star.b_minus_v is None
-    assert star.flux == pytest.approx(0.5)
-    assert star.right_ascension == pytest.approx(72.0604)
-    assert not star.has_catalog_magnitude

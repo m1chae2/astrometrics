@@ -17,7 +17,6 @@ from pydantic import (
     Field,
     computed_field,
     field_validator,
-    model_validator,
 )
 
 from astrometricslib.foundation.enums import FilterType
@@ -123,15 +122,13 @@ class FrameRecord(BaseModel):
     filter: FilterType = Field(default=FilterType.NONE, alias="filter")
     role: str = Field(default="LIGHT", alias="role")  # LIGHT, DARK, FLAT, BIAS
     # The camera's gain setting, or the ISO of a DSLR (a plain number, not
-    # electrons per ADU), or None when it is not known. Records saved before
-    # the rename hold it as text under ``iso``.
-    gain: int | None = Field(default=800, alias="gain", validation_alias=AliasChoices("gain", "iso"))
+    # electrons per ADU), or None when it is not known.
+    gain: int | None = Field(default=800, alias="gain")
     # The constant the camera adds to every pixel.
     offset: int = Field(default=0, alias="offset")
-    # The exposure time of the frame, in seconds. Records saved before the
-    # rename hold it as text under ``exposure``.
+    # The exposure time of the frame, in seconds.
     exposure_s: float = Field(
-        default=1.0, alias="exposureS", validation_alias=AliasChoices("exposureS", "exposure_s", "exposure")
+        default=1.0, alias="exposureS", validation_alias=AliasChoices("exposureS", "exposure_s")
     )
     timestamp: float | None = Field(default=None, alias="timestamp")
     camera: str = Field(default="Unknown", alias="camera")
@@ -151,14 +148,10 @@ class FrameRecord(BaseModel):
     # horizon, where more air blurs and dims the picture.
     airmass: float | None = Field(default=None, alias="airmass")
     altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
+        default=None, alias="altitudeDeg", validation_alias=AliasChoices("altitudeDeg", "altitude_deg")
     )
     azimuth_deg: float | None = Field(
-        default=None,
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
+        default=None, alias="azimuthDeg", validation_alias=AliasChoices("azimuthDeg", "azimuth_deg")
     )
     # How much sky each pixel covers, in arcseconds. A smaller number
     # means a more zoomed-in picture.
@@ -212,93 +205,6 @@ class FrameRecord(BaseModel):
     # above, which are recorded straight from the camera at capture time.
     measurements: FrameMeasurements = Field(default_factory=FrameMeasurements, alias="measurements")
 
-    @model_validator(mode="before")
-    @classmethod
-    def migrate_flat_measurement_fields(cls, data: Any) -> Any:
-        """Reshape an old, flat-measurement-fields record into `measurements`.
-
-        Frames stored before `FrameMeasurements` existed have
-        ``backgroundLevel``, ``registrationFwhmXPx``, etc. as siblings
-        of ``path``/``camera``/etc. instead of nested under
-        ``measurements``. This moves them there before validation, so
-        an old row loads into the new shape with no database rewrite.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it is not an old-shaped mapping,
-            otherwise a copy with the measurement fields nested.
-        """
-        if not isinstance(data, dict) or "measurements" in data:
-            return data
-        measurement_keys = set(FrameMeasurements.model_fields) | {
-            field.alias for field in FrameMeasurements.model_fields.values() if field.alias
-        }
-        found = {key: data[key] for key in measurement_keys if key in data}
-        if not found:
-            return data
-        migrated = {key: value for key, value in data.items() if key not in found}
-        migrated["measurements"] = found
-        return migrated
-
-    @field_validator("gain", mode="before")
-    @classmethod
-    def read_gain_number(cls, value: Any) -> Any:
-        """Read a gain stored as text, such as ``"800"``, as a number.
-
-        Records saved before this field was a number hold it as text under
-        ``iso``. Text that holds no number, such as ``"Auto"``, means the
-        gain is not known.
-
-        Returns
-        -------
-        gain : `int` or `None`
-            The gain as a whole number, or `None` when it is not known.
-        """
-        from astrometricslib.utilities.iso_text import setting_number
-
-        return setting_number(value)
-
-    @field_validator("offset", mode="before")
-    @classmethod
-    def read_offset_number(cls, value: Any) -> Any:
-        """Read an offset stored as text, such as ``"10"``, as a number.
-
-        Records saved before this field was a number hold it as text. A
-        missing offset, or text that holds no number, counts as 0, the way
-        the calibration library files a frame with no ``OFFSET`` card.
-
-        Returns
-        -------
-        offset : `int`
-            The offset as a whole number.
-        """
-        from astrometricslib.utilities.iso_text import setting_number
-
-        number = setting_number(value)
-        return 0 if number is None else number
-
-    @field_validator("exposure_s", mode="before")
-    @classmethod
-    def read_exposure_number(cls, value: Any) -> Any:
-        """Read an exposure stored as text, such as ``"30.0"``, as a number.
-
-        Records saved before this field was a number hold it as text. Text
-        that holds no number gives the 1 second stand-in a header with no
-        ``EXPTIME`` gets.
-
-        Returns
-        -------
-        exposure_s : `Any`
-            The exposure in seconds.
-        """
-        if isinstance(value, str):
-            try:
-                return float(value.strip())
-            except ValueError:
-                return 1.0
-        return 1.0 if value is None else value
-
     @property
     def is_spectral(self) -> bool:
         """Whether this is a spectroscopy frame.
@@ -348,10 +254,6 @@ class FrameRecord(BaseModel):
         return v
 
 
-# The keys a saved stack entry no longer keeps.
-_OLD_STACK_ENTRY_KEYS = frozenset({"madeAt", "made_at", "isPreferred", "is_preferred"})
-
-
 class StackQualitySummaries(BaseModel):
     """The quality summaries of the runs made on one stack.
 
@@ -393,26 +295,6 @@ class StackConfigurationResult(BaseModel):
     # The summaries of the runs made on this stack. Empty on a record saved
     # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_old_keys(cls, data: Any) -> Any:
-        """Drop the old keys of a saved stack entry.
-
-        A stack has no time of its own. When it was made is its stacking
-        summary's ``created_at`` (``quality.stacking.created_at``). No stack
-        is marked as the main one either. Records saved while the entry had
-        ``madeAt`` or ``isPreferred`` still load; those keys are left out and
-        are not written again.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it has no old key, otherwise a copy without it.
-        """
-        if not isinstance(data, dict) or not (_OLD_STACK_ENTRY_KEYS & data.keys()):
-            return data
-        return {key: value for key, value in data.items() if key not in _OLD_STACK_ENTRY_KEYS}
 
     @property
     def pictures(self) -> list[str]:
@@ -479,68 +361,6 @@ class StackConfigurationResult(BaseModel):
         from astrometricslib.utilities.stack_labels import read_field_stars
 
         return read_field_stars(self.stacked_image) if self.stacked_image else []
-
-
-_OLD_STACK_LIST_KEY = "stacks"
-_OLD_STACK_MAPPING_KEYS = ("stacksByConfiguration", "stacks_by_configuration")
-# The target-level keys of the old main stack and its summaries: the
-# ``stacking`` and ``spectralStacking`` sections and the flat fields before.
-_OLD_TARGET_STACK_KEYS = (
-    "stacking",
-    "spectral_stacking",
-    "spectralStacking",
-    "stackedImage",
-    "stacked_image",
-    "stackedSpectralTarget",
-    "stacked_spectral_target",
-    "stackQualitySummary",
-    "stack_quality_summary",
-    "spectralStackQualitySummary",
-    "spectral_stack_quality_summary",
-    "astrometryQualitySummary",
-    "astrometry_quality_summary",
-    "spectroscopyQualitySummary",
-    "spectroscopy_quality_summary",
-)
-
-
-def _take_old_stacks(section: dict[str, Any], *, list_key: bool) -> tuple[dict[str, Any], list[Any]]:
-    """Take the stack entries out of one old stacking record.
-
-    A record saved before the stacks moved to the target keeps them in its
-    ``stacking`` or ``spectralStacking`` section, as a list (``stacks``) or,
-    earlier still, as a mapping from the setup key to the entry
-    (``stacksByConfiguration``). An entry that lacks a ``configurationKey``
-    gets the mapping key.
-
-    Parameters
-    ----------
-    section : `dict`
-        The old record's stacking section.
-    list_key : `bool`
-        Whether to read the ``stacks`` list too. `False` for the top level of
-        a flat record, where ``stacks`` is the new key.
-
-    Returns
-    -------
-    section : `dict`
-        A copy of `section` without the old keys.
-    entries : `list`
-        The entries, in their saved order.
-    """
-    entries: list[Any] = []
-    for name, value in section.items():
-        if name == _OLD_STACK_LIST_KEY and list_key and isinstance(value, list):
-            entries.extend(value)
-        elif name in _OLD_STACK_MAPPING_KEYS and isinstance(value, dict):
-            for key, entry in value.items():
-                if isinstance(entry, dict) and not (
-                    entry.get("configurationKey") or entry.get("configuration_key")
-                ):
-                    entry = {**entry, "configurationKey": key}
-                entries.append(entry)
-    dropped = (*_OLD_STACK_MAPPING_KEYS, *((_OLD_STACK_LIST_KEY,) if list_key else ()))
-    return {key: value for key, value in section.items() if key not in dropped}, entries
 
 
 class AsteroidDetectionResult(BaseModel):
@@ -650,103 +470,9 @@ class Target(BaseModel):
     asteroid_detection: AsteroidDetectionResult = Field(
         default_factory=AsteroidDetectionResult, alias="asteroidDetection"
     )
-    # The total exposure time of all the frames, in seconds. Records saved
-    # before the rename hold it under ``exposureTime``.
-    exposure_s: float = Field(
-        default=0,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureTime", "exposure_sec"),
-    )
+    # The total exposure time of all the frames, in seconds.
+    exposure_s: float = Field(default=0, alias="exposureS")
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _move_old_stacks_to_target(cls, data: Any) -> Any:
-        """Gather the stacks an old record kept, and drop the old sections.
-
-        A record saved before ``Target.stacks`` holds them in
-        ``stacking.stacks`` (imaging) and ``spectralStacking.stacks``, or in
-        the older ``stacksByConfiguration`` mappings, even at the top level
-        of a flat record. This puts them in one ``stacks`` list, the imaging
-        ones first and each group in its saved order.
-
-        The old ``stacking`` and ``spectralStacking`` sections (the target's
-        main stack and its summary) and the flat fields they came from are
-        left out. Their summaries were moved onto the stacks they describe;
-        one that matched no stack is dropped. Records are written in the new
-        form the next time they are saved.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it holds nothing old, otherwise a copy with
-            ``stacks`` set and the old keys removed.
-        """
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        entries: list[Any] = []
-        migrated, flat_entries = _take_old_stacks(migrated, list_key=False)
-        for names in (("stacking",), ("spectral_stacking", "spectralStacking")):
-            for name in names:
-                section = migrated.get(name)
-                if isinstance(section, dict):
-                    _, found = _take_old_stacks(section, list_key=True)
-                    entries.extend(found)
-        entries = flat_entries + entries
-        for name in _OLD_TARGET_STACK_KEYS:
-            migrated.pop(name, None)
-        if entries and "stacks" not in migrated:
-            migrated["stacks"] = entries
-        return migrated if migrated != data else data
-
-    @model_validator(mode="before")
-    @classmethod
-    def migrate_flat_result_fields(cls, data: Any) -> Any:
-        """Reshape an old, flat-field target record into the tiered shape.
-
-        A `Target` stored before this reorganization has its asteroid-detection
-        fields as top-level siblings of `id`/`ra`/`dec` instead of nested
-        under `asteroid_detection`. This reshapes
-        an old-shaped dict into the new one before pydantic validates it, so
-        a target stored under the old field layout loads correctly with no
-        database rewrite -- it is written back out in the new shape the next
-        time it is saved.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it is not an old-shaped mapping,
-            otherwise a copy reshaped into the tiered structure.
-        """
-        if not isinstance(data, dict):
-            return data
-        if any(key in data for key in ("asteroid_detection", "asteroidDetection")):
-            return data
-
-        migrated = dict(data)
-
-        def pop_any(*names: str) -> Any:
-            for name in names:
-                if name in migrated:
-                    return migrated.pop(name)
-            return None
-
-        asteroid_detection = {
-            key: value
-            for key, value in (
-                ("candidates", pop_any("asteroidCandidates", "asteroid_candidates")),
-                (
-                    "qualitySummary",
-                    pop_any("asteroidDetectionQualitySummary", "asteroid_detection_quality_summary"),
-                ),
-            )
-            if value is not None
-        }
-        if asteroid_detection:
-            migrated["asteroid_detection"] = asteroid_detection
-
-        return migrated
 
     @computed_field(alias="objectType")
     @property

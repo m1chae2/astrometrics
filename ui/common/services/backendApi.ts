@@ -471,6 +471,8 @@ export interface ActionRegistry {
     "ui:editor_set": { payload: { code_content: string }; response: { status: string; length: number } };
     "ui:navigate": { payload: { mode: string; target?: string | null }; response: void };
     "ui:inspect_variable": { payload: { variable_name: string }; response: void };
+    /** Saves a picture of the desktop app's main window as `<name>.png`, in the user guides' picture folder (`docs`) or the scratch folder. */
+    "ui:capture_window": { payload: { name: string; folder?: 'docs' | 'scratch' }; response: { path: string; width: number; height: number } };
     /** Image Processing tells the backend what is picked now, for the Command Console's `selection` object. The star's `x` and `y` count pixels from 1, on the picture shown. */
     "ui:set_selection": {
         payload: {

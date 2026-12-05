@@ -19,7 +19,7 @@ model's confidence (`TonightSkyModel`).
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import CaptureSetting
 from astrometricslib.reports import MeasurementReference
@@ -189,12 +189,7 @@ class RankedCandidate(BaseModel):
     altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
     capture_setting: CaptureSetting | None = Field(default=None, alias="captureSetting")
     frames_in_hour: int | None = Field(default=None, ge=0, alias="framesInHour")
-    exposure_s: float | None = Field(
-        default=None,
-        gt=0.0,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, gt=0.0, alias="exposureS")
     overhead_fraction: float | None = Field(default=None, ge=0.0, alias="overheadFraction")
     effective_hours_so_far: float | None = Field(default=None, ge=0.0, alias="effectiveHoursSoFar")
     sky_rate_e_per_s_per_px: float | None = Field(default=None, ge=0.0, alias="skyRateEPerSPerPx")

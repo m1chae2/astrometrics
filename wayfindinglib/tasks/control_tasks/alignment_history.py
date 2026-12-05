@@ -51,8 +51,7 @@ ALIGNMENT_PARTS = ("tracking",)
 """The heavy parts `query_alignment_records` can add."""
 
 ATTEMPT_STATUSES = ("solving", "failed", "warning", "aligned", "idle")
-"""The statuses an `AlignmentAttempt` can have. An older record with any
-other status is shown as ``aligned``."""
+"""The statuses an `AlignmentAttempt` can have."""
 
 
 def attempt_models(rows: list[dict[str, Any]]) -> list[AlignmentAttempt]:
@@ -66,12 +65,11 @@ def attempt_models(rows: list[dict[str, Any]]) -> list[AlignmentAttempt]:
     Returns
     -------
     attempts : `list` [`AlignmentAttempt`]
-        One per row. A status the model does not know is shown as
-        ``aligned``.
+        One per row.
     """
     return [
         AlignmentAttempt(
-            status=row.get("status") if row.get("status") in ATTEMPT_STATUSES else "aligned",
+            status=row.get("status"),
             delta_ra_arcsec=row.get("delta_ra_arcsec"),
             delta_dec_arcsec=row.get("delta_dec_arcsec"),
             ra=row.get("mount_ra"),
@@ -176,11 +174,10 @@ def polar_status_from_row(row: dict[str, Any]) -> PolarAlignmentStatus:
     Returns
     -------
     status : `PolarAlignmentStatus`
-        The run. A status the model does not know reads as ``aligned``.
+        The run.
     """
-    status = row.get("status", "aligned")
     return PolarAlignmentStatus(
-        status=status if status in ("idle", "in_progress", "aligned", "warning") else "aligned",
+        status=row.get("status"),
         total_error_arcsec=row.get("total_error_arcsec"),
         alt_error_arcsec=row.get("alt_error_arcsec"),
         az_error_arcsec=row.get("az_error_arcsec"),
@@ -223,8 +220,7 @@ def query_alignment_records(
     records : `AlignmentRecords`
         The attempts, oldest first, their grouping by target, and the
         latest polar alignment run of the night (of any night when no
-        night is given). A status the attempt model does not know reads as
-        ``aligned``.
+        night is given).
 
     Raises
     ------

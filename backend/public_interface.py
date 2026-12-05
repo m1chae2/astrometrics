@@ -118,6 +118,8 @@ RPC_METHODS: tuple[str, ...] = (
     "ui:navigate",
     "ui:set_selection",
     "ui:inspect_variable",
+    # Saves a picture of the desktop app's main window (for the user guides).
+    "ui:capture_window",
     # Hand-off of the workspace to a paired phone
     "handoff:get_state",
     "handoff:update_state",
@@ -414,6 +416,11 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     UiEvent("handoff", "The shared workspace state changed, such as the selected target."),
     UiEvent("navigate-mode", "Another client asked the app to switch to a screen."),
     UiEvent("inspect-variable", "Another client asked the terminal to show a variable."),
+    UiEvent(
+        "capture-window",
+        "Another client asked the desktop app to save a picture of its main window. The payload is "
+        "{path}, the PNG file to write; Electron checks it before saving.",
+    ),
     UiEvent("device_alert", "A device needs attention; shown on a paired phone."),
     UiEvent("terminal:agent_exec", "An AI agent ran code in the terminal."),
     UiEvent("terminal:plot_generated", "The terminal made a plot to show."),

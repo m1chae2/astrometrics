@@ -15,7 +15,7 @@ fields are deliberately not kept; altitude, azimuth, declination and pier
 side are consistent and are enough to place a sample on the sky.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 EKOS_SESSION_CONTEXT_SCHEMA_VERSION = 1
 """Bumped whenever the shape of `EkosSessionContext` changes meaningfully."""
@@ -42,20 +42,9 @@ class EkosMountPosition(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     timestamp: float
-    declination_deg: float = Field(
-        alias="declinationDeg",
-        validation_alias=AliasChoices(
-            "declinationDeg", "declination_deg", "declinationDegrees", "declination_degrees"
-        ),
-    )
-    altitude_deg: float = Field(
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
-    )
-    azimuth_deg: float = Field(
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
-    )
+    declination_deg: float = Field(alias="declinationDeg")
+    altitude_deg: float = Field(alias="altitudeDeg")
+    azimuth_deg: float = Field(alias="azimuthDeg")
     pier_side: str | None = Field(default=None, alias="pierSide")
 
 
@@ -106,10 +95,7 @@ class EkosCapture(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     completed_at: float = Field(alias="completedAt")
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     filter_name: str = Field(alias="filterName")
     half_flux_radius_px: float | None = Field(default=None, alias="halfFluxRadiusPx")
     star_count: int = Field(default=0, alias="starCount")
@@ -132,10 +118,7 @@ class EkosAbortedCapture(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     timestamp: float
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
 
 
 class EkosFocusSample(BaseModel):

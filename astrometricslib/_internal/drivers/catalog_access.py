@@ -22,7 +22,6 @@ from astrometricslib._internal.drivers.library_tables import (
     STAR_RECORD_COLUMNS,
     StarStore,
     TargetStore,
-    stellar_object_from_row,
     stellar_storage_payload,
 )
 from astrometricslib._internal.drivers.library_tables import coerce_float as _coerce_float
@@ -52,7 +51,6 @@ __all__ = [
     "StarPosition",
     "StarSummary",
     "holds_measurements",
-    "stellar_object_from_row",
     "stellar_storage_payload",
 ]
 

@@ -16,10 +16,8 @@ row until someone adds one. Until then the inventory marks it
 ``undecided``, no client gets it, and a test fails. Adding a library
 method is therefore also a choice about the AI tool list.
 
-When a public method is renamed, its tool is renamed too. ``TOOL_RENAMES``
-maps the old tool name to the new one, so the reviewed decision recorded
-under the old name holds for the new name (`decision_for`) until someone
-moves the row.
+When a public method is renamed, its tool is renamed too, and its row in
+``DECISIONS`` moves to the new name.
 """
 
 import re
@@ -121,7 +119,7 @@ DECISIONS = {
     "observatory_configuration_scan": ToolDecision(
         "withhold", "Writes the database and the frame records. The AI is read-only."
     ),
-    "observatory_safety_apply_promotion_decision": ToolDecision(
+    "observatory_safety_update": ToolDecision(
         "withhold", "Applies an operator's decision. Needs the operator."
     ),
     # ---- Fix first ----
@@ -135,30 +133,28 @@ DECISIONS = {
         " it runs the same searches with star_measure_periodicity.",
         "change-data",
     ),
-    "processing_plate_solve": ToolDecision("keep", tool_class="compute"),
-    "processing_list_preview_bright_objects": ToolDecision(
+    "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
+    "processing_enhancement_get_bright_objects": ToolDecision(
         "withhold",
         "Asks SIMBAD and saves a list beside the stack; the AI works with bright objects through "
         "processing_enhance.",
         tool_class="observe",
     ),
     # ---- Drop ----
-    "planning_get_constellation_lines": ToolDecision(
+    "planning_sky_get_constellation_lines": ToolDecision(
         "drop", "Draws the Planetarium with about 750 fixed line segments, which is of no use to an AI."
     ),
-    "execution_advance_session": ToolDecision(
-        "drop", "Needs callables that MCP cannot send. No MCP use today."
-    ),
+    "execution_run": ToolDecision("drop", "Needs callables that MCP cannot send. No MCP use today."),
     "execution_create_recorder": ToolDecision(
         "drop", "Builds an object. The result is only a text label over MCP."
     ),
     # ---- Not offered yet: parts of the old sync set not built ----
     "observatory_remote_sync_frames": ToolDecision("keep", "", "ingest"),
     "observatory_remote_sync_logs": ToolDecision("keep", "", "ingest"),
-    "quality_measure_frames": ToolDecision("keep"),
-    "review_get_live_session_status": ToolDecision("keep", "", "ingest"),
-    "visualization_render_fits": ToolDecision("keep"),
-    "visualization_stack_sky_picture_files": ToolDecision(
+    "quality_frames_measure": ToolDecision("keep"),
+    "review_nights_get_live_status": ToolDecision("keep", "", "ingest"),
+    "visualization_render": ToolDecision("keep"),
+    "visualization_get_sky_picture": ToolDecision(
         "drop", "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
     ),
     "visualization_render_newest": ToolDecision("keep"),
@@ -170,13 +166,13 @@ DECISIONS = {
     "review_alignment_record_external": ToolDecision(
         "drop", "Stores the syncs other programs queued, and the AI is read-only.", "ingest"
     ),
-    "review_query_alignment_records": ToolDecision("keep"),
+    "review_alignment_query": ToolDecision("keep"),
     "review_alignment_query_nights": ToolDecision("keep"),
     "review_alignment_get_pointing_model": ToolDecision("keep"),
-    "review_frame_guiding": ToolDecision("keep"),
+    "review_targets_get_frame_guiding": ToolDecision("keep"),
     "app_status": ToolDecision("keep"),
     "app_controls": ToolDecision("keep"),
-    "observatory_remote_frame_locations": ToolDecision("keep"),
+    "observatory_remote_get_frame_locations": ToolDecision("keep"),
     **dict.fromkeys(
         (
             "processing_astrometry_run",
@@ -189,15 +185,15 @@ DECISIONS = {
     ),
     "processing_cancel": ToolDecision("keep", "", "process"),
     "processing_enhance": ToolDecision("keep", "", "process"),
-    "processing_remake_preview": ToolDecision("keep", "", "process"),
-    "processing_stack": ToolDecision("keep", "", "process"),
-    "target_imaged_field_centers": ToolDecision("keep"),
+    "processing_enhancement_run": ToolDecision("keep", "", "process"),
+    "processing_stacking_run": ToolDecision("keep", "", "process"),
+    "target_measure_field_centers": ToolDecision("keep"),
     "target_resolve": ToolDecision("keep", tool_class="observe"),
     "target_count_by_camera": ToolDecision("keep", tool_class="observe"),
     "target_count_by_night": ToolDecision("keep", tool_class="observe"),
     "target_frames_get_newest": ToolDecision("keep", tool_class="observe"),
     "target_query": ToolDecision("keep"),
-    "planning_query_sources": ToolDecision("keep"),
+    "planning_catalogs_query_sources": ToolDecision("keep"),
     "star_query": ToolDecision("keep"),
     "star_get": ToolDecision("keep"),
     "visualization_get_star_overlay": ToolDecision("keep", tool_class="observe"),
@@ -210,61 +206,61 @@ DECISIONS = {
     "calibration_query": ToolDecision("keep"),
     "calibration_match": ToolDecision("keep", tool_class="observe"),
     "calibration_measure_sensor_noise": ToolDecision("keep", tool_class="compute"),
-    "quality_measure_star_profile": ToolDecision("keep", tool_class="compute"),
+    "quality_blocks_measure_profile": ToolDecision("keep", tool_class="compute"),
     "quality_blocks_measure_sky": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_find_stars": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_star_widths": ToolDecision("keep", tool_class="compute"),
+    "quality_blocks_measure_stars": ToolDecision("keep", tool_class="compute"),
+    "quality_blocks_measure_widths": ToolDecision("keep", tool_class="compute"),
     "quality_blocks_measure_sky_gradient": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_sky_corners": ToolDecision("keep", tool_class="compute"),
+    "quality_blocks_measure_sky_corners": ToolDecision("keep", tool_class="compute"),
     "quality_blocks_measure_aperture": ToolDecision("keep", tool_class="compute"),
-    "quality_map_position": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_robust_sigma": ToolDecision(
+    "quality_frames_map_positions": ToolDecision("keep", tool_class="compute"),
+    "quality_blocks_measure_robust_sigma": ToolDecision(
         "drop",
         "A Command Console building block: a spread of numbers the caller already has. Of no use to an AI "
         "client.",
     ),
-    "quality_blocks_sigma_clip": ToolDecision(
+    "quality_blocks_measure_clipped_values": ToolDecision(
         "drop",
         "A Command Console building block: clips numbers the caller already has. Of no use to an AI client.",
     ),
-    "quality_choose_blink_pair": ToolDecision("keep", tool_class="compute"),
-    "quality_measure_stack": ToolDecision("keep"),
-    "visualization_plot": ToolDecision("keep"),
+    "quality_frames_get_blink_partner": ToolDecision("keep", tool_class="compute"),
+    "quality_stacks_measure": ToolDecision("keep"),
+    "visualization_plot_target": ToolDecision("keep"),
     "visualization_plot_star": ToolDecision("keep"),
     "visualization_plot_astrometry": ToolDecision("keep"),
     "visualization_plot_photometry": ToolDecision("keep"),
     "visualization_plot_spectroscopy": ToolDecision("keep"),
     "visualization_plot_focus": ToolDecision("keep"),
     "visualization_plot_asteroids": ToolDecision("keep"),
-    "planning_query_catalogs": ToolDecision("keep"),
-    "planning_get_visibility": ToolDecision("keep"),
-    "review_get_advisory": ToolDecision("keep"),
+    "planning_catalogs_query": ToolDecision("keep"),
+    "planning_sky_get_visibility": ToolDecision("keep"),
+    "review_targets_get_report": ToolDecision("keep"),
     "review_targets_get_result": ToolDecision("keep"),
-    "planning_get_tonight_advice": ToolDecision("keep"),
-    "planning_get_plan": ToolDecision("keep"),
-    "planning_query_plans": ToolDecision("keep"),
+    "planning_sky_get_tonight_advice": ToolDecision("keep"),
+    "planning_sessions_get": ToolDecision("keep"),
+    "planning_sessions_query": ToolDecision("keep"),
     "planning_packages_get": ToolDecision("keep", tool_class="observe"),
     "planning_packages_query": ToolDecision("keep", tool_class="observe"),
     "planning_packages_query_suggestion_log": ToolDecision("keep", tool_class="observe"),
-    "planning_get_package_for_target": ToolDecision("keep"),
-    "planning_get_depth_goal": ToolDecision("keep"),
-    "planning_set_depth_goal": ToolDecision(
+    "planning_packages_get_for_target": ToolDecision("keep"),
+    "planning_packages_get_depth_goal": ToolDecision("keep"),
+    "planning_packages_set_depth_goal": ToolDecision(
         "withhold",
         "Writes a configuration choice to the database, and an AI may not change configuration.",
         "change-data",
     ),
-    "planning_get_deep_catalog_status": ToolDecision("keep"),
+    "planning_catalogs_get_deep_status": ToolDecision("keep"),
     "planning_catalogs_predict_deep_catalog": ToolDecision("keep", tool_class="compute"),
-    "planning_calculate_panels": ToolDecision("keep"),
-    "planning_build_deep_star_catalog": ToolDecision(
+    "planning_sky_get_panels": ToolDecision("keep"),
+    "planning_catalogs_record_deep_catalog": ToolDecision(
         "withhold", "Downloads from Gaia for hours and writes the catalog database."
     ),
-    "execution_abort_session": ToolDecision("withhold", "Closes a session and records it."),
-    "execution_reconcile_session": ToolDecision(
+    "execution_abort": ToolDecision("withhold", "Closes a session and records it."),
+    "execution_reconcile": ToolDecision(
         "withhold", "Writes the calibration counts and the session after a night."
     ),
     # ---- Keep ----
-    "review_query": ToolDecision("keep"),
+    "review_nights_query": ToolDecision("keep"),
     **dict.fromkeys(
         (
             "review_nights_get",
@@ -284,10 +280,10 @@ DECISIONS = {
     "jobs_get_log": ToolDecision("keep"),
     "jobs_get_warnings": ToolDecision("keep"),
     "jobs_get_lineage": ToolDecision("keep"),
-    "quality_query": ToolDecision("keep"),
-    "quality_capture_settings": ToolDecision("keep", tool_class="observe"),
-    "quality_calibration_identities": ToolDecision("keep", tool_class="observe"),
-    "quality_resolve_rows": ToolDecision("keep", tool_class="observe"),
+    "quality_records_query": ToolDecision("keep"),
+    "quality_records_get_capture_settings": ToolDecision("keep", tool_class="observe"),
+    "quality_records_get_calibration_identities": ToolDecision("keep", tool_class="observe"),
+    "quality_records_get_paths": ToolDecision("keep", tool_class="observe"),
     "quality_records_get": ToolDecision("keep", tool_class="observe"),
     "quality_records_get_data_version": ToolDecision(
         "drop", "Gives an opaque cache token for stored quality rows, which is of no use to an AI client."
@@ -318,38 +314,38 @@ DECISIONS = {
         "read-only; it reads the stored numbers with quality_records_query.",
         "change-data",
     ),
-    "quality_frame_statuses": ToolDecision(
+    "target_frames_get_statuses": ToolDecision(
         "drop", "Fills the File Browser's Status column, and quality_set_aside_frames serves an AI client."
     ),
-    "quality_set_aside_frames": ToolDecision("keep", tool_class="observe"),
-    "quality_metrics": ToolDecision("keep"),
-    "observatory_mount_abort_motion": ToolDecision(
+    "target_frames_get_set_aside": ToolDecision("keep", tool_class="observe"),
+    "quality_records_get_metrics": ToolDecision("keep"),
+    "observatory_mount_stop": ToolDecision(
         "drop", "Commands the mount, so it is dropped with the other hardware tools."
     ),
     "observatory_guiding_stop": ToolDecision(
         "drop", "Ends this app's guide loop. Dropped with the other hardware tools.", "safe-stop"
     ),
-    "review_get_performance_envelope": ToolDecision("keep", "", "observe"),
-    "review_measure_unguided_mount_error": ToolDecision("keep", "", "observe"),
-    "review_measure_guiding_spectrum": ToolDecision("keep", "", "observe"),
-    "review_measure_focus_temperature_coefficient": ToolDecision("keep", "", "observe"),
-    "review_get_sky_rate_prediction": ToolDecision("keep", "", "observe"),
-    "review_get_star_shape_review": ToolDecision("keep", "", "observe"),
+    "review_performance_get_envelope": ToolDecision("keep", "", "observe"),
+    "review_guiding_measure_unguided_error": ToolDecision("keep", "", "observe"),
+    "review_guiding_measure_spectrum": ToolDecision("keep", "", "observe"),
+    "review_performance_measure_focus_temperature": ToolDecision("keep", "", "observe"),
+    "review_performance_predict_sky_rate": ToolDecision("keep", "", "observe"),
+    "review_targets_get_star_shapes": ToolDecision("keep", "", "observe"),
     "observatory_mount_get_centering_exposure": ToolDecision("keep", "", "observe"),
     "observatory_remote_check_connection": ToolDecision("keep", "", "observe"),
     # ---- Status reads of the control children ----
-    "observatory_mount_status": ToolDecision("keep", "", "observe"),
-    "observatory_imaging_status": ToolDecision("keep", "", "observe"),
-    "observatory_guiding_status": ToolDecision("keep", "", "observe"),
-    "observatory_guiding_query_calibrations": ToolDecision("keep", "", "observe"),
+    "observatory_mount_get_status": ToolDecision("keep", "", "observe"),
+    "observatory_imaging_get_status": ToolDecision("keep", "", "observe"),
+    "observatory_guiding_get_status": ToolDecision("keep", "", "observe"),
+    "observatory_guiding_query_guider_calibrations": ToolDecision("keep", "", "observe"),
     "observatory_imaging_query_focus_models": ToolDecision("keep", "", "observe"),
-    "observatory_safety_status": ToolDecision("keep", "", "observe"),
+    "observatory_safety_get_status": ToolDecision("keep", "", "observe"),
     "observatory_equipment_get_active": ToolDecision("keep", "", "observe"),
     "observatory_configuration_get": ToolDecision("keep", "", "observe"),
     "observatory_configuration_get_default": ToolDecision("keep", "", "observe"),
     "observatory_configuration_query": ToolDecision("keep", "", "observe"),
-    "observatory_equipment_status": ToolDecision("keep", "", "observe"),
-    "observatory_remote_list": ToolDecision("keep", "", "observe"),
+    "observatory_equipment_get_status": ToolDecision("keep", "", "observe"),
+    "observatory_remote_query_folders": ToolDecision("keep", "", "observe"),
     "observatory_remote_query_files": ToolDecision("keep", "", "observe"),
     "observatory_imaging_check_capture": ToolDecision("keep", "", "observe"),
     "observatory_equipment_set_device_property": ToolDecision(
@@ -358,7 +354,7 @@ DECISIONS = {
         "actuate",
     ),
     "calibration_assess": ToolDecision("keep"),
-    "calibration_measure_frames": ToolDecision(
+    "calibration_frames_record": ToolDecision(
         "withhold",
         "Writes the measured numbers of dark and bias frames to the quality store and their "
         "stamps to the calibration index. The AI is read-only.",
@@ -370,34 +366,34 @@ DECISIONS = {
         "The AI is read-only.",
         tool_class="compute",
     ),
-    "target_display_turn": ToolDecision(
+    "target_frames_get_rotation": ToolDecision(
         "drop", "Turns a raw frame for display only, which is of no use to an AI client."
     ),
-    "target_read_frame_header": ToolDecision("keep", tool_class="observe"),
-    "target_select_frames": ToolDecision(
+    "target_frames_get_header": ToolDecision("keep", tool_class="observe"),
+    "target_frames_query": ToolDecision(
         "drop",
         "Returns whole frame records, which can overflow the reply. Scripts and wayfindinglib use it. "
         "review_targets_get_frame_guiding already serves an AI client.",
     ),
-    "calibration_camera_profile": ToolDecision("keep", tool_class="observe"),
-    "target_add_frames": ToolDecision(
+    "calibration_get_profile": ToolDecision("keep", tool_class="observe"),
+    "target_frames_add": ToolDecision(
         "withhold", "Moves files into the library from any path. The AI is read-only; wayfindinglib calls it."
     ),
-    "calibration_add_frames": ToolDecision(
+    "calibration_frames_add": ToolDecision(
         "withhold", "Moves files into the calibration library from any path. The AI is read-only."
     ),
-    "target_sessions": ToolDecision("keep", tool_class="observe"),
-    "quality_get_aperture_record": ToolDecision(
+    "target_frames_get_nights": ToolDecision("keep", tool_class="observe"),
+    "quality_stacks_get_aperture_record": ToolDecision(
         "drop",
         "Reads a file from any path and returns every aperture, which can overflow the reply. "
         "Scripts and wayfindinglib use it.",
     ),
-    "processing_predict_stack": ToolDecision(
+    "processing_stacking_predict": ToolDecision(
         "drop",
         "Reads every frame of the target and takes minutes, so the app runs it as a background job;"
         " an AI lists set-aside frames with quality_set_aside_frames.",
     ),
-    "processing_predict_stack_weights": ToolDecision(
+    "processing_stacking_predict_weights": ToolDecision(
         "drop", "Takes per-frame lists that only forecast code holds. An AI client has no way to supply them."
     ),
     "docs_get": ToolDecision("keep"),
@@ -407,24 +403,24 @@ DECISIONS = {
     "ui_build_check": ToolDecision("keep"),
     "typegen_contract_validator": ToolDecision("keep"),
     # ---- Class corrections found by reading the code ----
-    "observatory_safety_enter_controller_mode": ToolDecision(
+    "observatory_safety_set_mode": ToolDecision(
         "withhold",
         "Writes the Safe Mode toggle to the database, and an AI may not change configuration.",
         "change-data",
     ),
-    "observatory_guiding_record_calibration": ToolDecision(
+    "observatory_guiding_create_guider_calibration": ToolDecision(
         "withhold",
         "Saves a guider calibration record that the delegation rules trust, and the AI is read-"
         "only; it reads the saved one with observatory_guiding_status.",
         "change-data",
     ),
-    "observatory_imaging_record_focus_model": ToolDecision(
+    "observatory_imaging_create_focus_model": ToolDecision(
         "withhold",
         "Saves a focus model record that the delegation rules trust, and the AI is read-only; it "
         "reads the saved one with observatory_imaging_status.",
         "change-data",
     ),
-    "quality_put_back_set_aside_frames": ToolDecision(
+    "target_frames_restore": ToolDecision(
         "withhold",
         "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them "
         "with quality_set_aside_frames.",
@@ -433,7 +429,7 @@ DECISIONS = {
     # ---- Records: dropped ----
     # ---- No use, empty, or cannot be called through MCP ----
     # ---- Not wanted by the user ----
-    "observatory_guiding_run_loop": ToolDecision(
+    "observatory_guiding_start": ToolDecision(
         "drop", "Starts this app's guide loop, which sends guide pulses: the dropped control side.", "actuate"
     ),
     "review_guiding_record_spectrum": ToolDecision(
@@ -442,35 +438,35 @@ DECISIONS = {
     # ---- Writers with no read-only form ----
     **dict.fromkeys(
         (
-            "calibration_reindex_frames",
+            "calibration_frames_scan",
             "star_create",
             "star_update",
             "target_add",
             "target_create",
             "target_update",
-            "planning_create_mosaic",
-            "planning_create_package",
-            "planning_create_session",
-            "planning_add_to_queue",
-            "planning_reorder_queue",
-            "planning_remove_from_queue",
-            "planning_update_package",
-            "planning_undismiss_package",
-            "planning_refresh_suggestions",
+            "planning_packages_create_mosaic",
+            "planning_packages_create",
+            "planning_sessions_create",
+            "planning_sessions_add",
+            "planning_sessions_update",
+            "planning_sessions_remove",
+            "planning_packages_update",
+            "planning_packages_restore",
+            "planning_packages_record_suggestions",
         ),
         ToolDecision("withhold", READ_ONLY_NOTE),
     ),
     "processing_asteroids_run": ToolDecision(
         "withhold", "Writes results, and the AI is read-only.", "change-data"
     ),
-    "quality_record_frame_measurements": ToolDecision(
+    "quality_frames_record": ToolDecision(
         "withhold",
         "Writes frame measurements into the quality database, and the AI is read-only; it reads the"
         " stored numbers with quality_query.",
         "change-data",
     ),
     **dict.fromkeys(
-        ("processing_measure_noise",),
+        ("quality_stacks_record_noise_growth",),
         ToolDecision(
             "withhold",
             "Stacks subsets of a target's frames and writes noise into the quality database, which "
@@ -478,18 +474,18 @@ DECISIONS = {
             "change-data",
         ),
     ),
-    "target_reindex_frames": ToolDecision(
+    "target_frames_scan": ToolDecision(
         "withhold", "Writes the frame records, and a dry run that only reports would let an AI use it."
     ),
     # ---- Device commands ----
     **dict.fromkeys(
         (
-            "observatory_guiding_expose",
-            "observatory_imaging_capture_image",
-            "observatory_imaging_focus_move",
+            "observatory_guiding_capture",
+            "observatory_imaging_capture",
+            "observatory_imaging_move_focuser",
             "observatory_imaging_set_filter",
-            "observatory_imaging_stop_capture",
-            "observatory_mount_manual_move",
+            "observatory_imaging_stop",
+            "observatory_mount_move",
             "observatory_mount_park",
             "observatory_mount_set_slew_rate",
             "observatory_mount_set_tracking",
@@ -505,125 +501,9 @@ DECISIONS = {
 }
 """Tool name -> the decision about it. Every served tool has one."""
 
-TOOL_RENAMES: dict[str, str] = {
-    # Step 4a of #206: targets and their frames.
-    "target_select_frames": "target_frames_query",
-    "target_read_frame_header": "target_frames_get_header",
-    "target_display_turn": "target_frames_get_rotation",
-    "target_sessions": "target_frames_get_nights",
-    "target_imaged_field_centers": "target_measure_field_centers",
-    "target_add_frames": "target_frames_add",
-    "target_reindex_frames": "target_frames_scan",
-    "quality_frame_statuses": "target_frames_get_statuses",
-    "quality_set_aside_frames": "target_frames_get_set_aside",
-    "quality_put_back_set_aside_frames": "target_frames_restore",
-    # Step 4c of #206: calibration is a sub-API with a `frames` child.
-    "calibration_add_frames": "calibration_frames_add",
-    "calibration_reindex_frames": "calibration_frames_scan",
-    "calibration_measure_frames": "calibration_frames_record",
-    "calibration_camera_profile": "calibration_get_profile",
-    # Step 4e of #206: quality has the objects records, frames, stacks,
-    # detections and blocks.
-    "quality_query": "quality_records_query",
-    "quality_capture_settings": "quality_records_get_capture_settings",
-    "quality_calibration_identities": "quality_records_get_calibration_identities",
-    "quality_resolve_rows": "quality_records_get_paths",
-    "quality_metrics": "quality_records_get_metrics",
-    "quality_measure_frames": "quality_frames_measure",
-    "quality_record_frame_measurements": "quality_frames_record",
-    "quality_choose_blink_pair": "quality_frames_get_blink_partner",
-    "quality_map_position": "quality_frames_map_positions",
-    "quality_measure_stack": "quality_stacks_measure",
-    "quality_get_aperture_record": "quality_stacks_get_aperture_record",
-    "processing_measure_noise": "quality_stacks_record_noise_growth",
-    "quality_measure_star_profile": "quality_blocks_measure_profile",
-    "quality_blocks_star_widths": "quality_blocks_measure_widths",
-    "quality_blocks_find_stars": "quality_blocks_measure_stars",
-    "quality_blocks_sky_corners": "quality_blocks_measure_sky_corners",
-    "quality_blocks_robust_sigma": "quality_blocks_measure_robust_sigma",
-    "quality_blocks_sigma_clip": "quality_blocks_measure_clipped_values",
-    # Step 4d of #206: one object per pipeline under `processing`.
-    "processing_stack": "processing_stacking_run",
-    "processing_predict_stack": "processing_stacking_predict",
-    "processing_predict_stack_weights": "processing_stacking_predict_weights",
-    "processing_remake_preview": "processing_enhancement_run",
-    "processing_list_preview_bright_objects": "processing_enhancement_get_bright_objects",
-    "processing_plate_solve": "processing_astrometry_solve",
-    # Step 5b of #206: review has the objects nights, targets, guiding,
-    # performance and alignment.
-    "review_query": "review_nights_query",
-    "review_get_live_session_status": "review_nights_get_live_status",
-    "review_get_advisory": "review_targets_get_report",
-    "review_get_star_shape_review": "review_targets_get_star_shapes",
-    "review_frame_guiding": "review_targets_get_frame_guiding",
-    "review_measure_guiding_spectrum": "review_guiding_measure_spectrum",
-    "review_measure_unguided_mount_error": "review_guiding_measure_unguided_error",
-    "review_get_performance_envelope": "review_performance_get_envelope",
-    "review_get_sky_rate_prediction": "review_performance_predict_sky_rate",
-    "review_measure_focus_temperature_coefficient": "review_performance_measure_focus_temperature",
-    "review_query_alignment_records": "review_alignment_query",
-    # Step 4f of #206: visualization.
-    "visualization_render_fits": "visualization_render",
-    "visualization_plot": "visualization_plot_target",
-    "visualization_stack_sky_picture_files": "visualization_get_sky_picture",
-    # Step 5a of #206: planning has the objects sessions, packages, sky and
-    # catalogs. The queue edits merge into sessions_update and the package
-    # edits into packages_update; lookup_coordinates and
-    # get_calibration_advice went to the core (targets.resolve and
-    # calibration.query).
-    "planning_get_plan": "planning_sessions_get",
-    "planning_query_plans": "planning_sessions_query",
-    "planning_create_session": "planning_sessions_create",
-    "planning_add_to_queue": "planning_sessions_add",
-    "planning_remove_from_queue": "planning_sessions_remove",
-    "planning_reorder_queue": "planning_sessions_update",
-    "planning_get_package_for_target": "planning_packages_get_for_target",
-    "planning_create_package": "planning_packages_create",
-    "planning_update_package": "planning_packages_update",
-    "planning_undismiss_package": "planning_packages_restore",
-    "planning_refresh_suggestions": "planning_packages_record_suggestions",
-    "planning_get_depth_goal": "planning_packages_get_depth_goal",
-    "planning_set_depth_goal": "planning_packages_set_depth_goal",
-    "planning_create_mosaic": "planning_packages_create_mosaic",
-    "planning_get_visibility": "planning_sky_get_visibility",
-    "planning_get_tonight_advice": "planning_sky_get_tonight_advice",
-    "planning_get_constellation_lines": "planning_sky_get_constellation_lines",
-    "planning_calculate_panels": "planning_sky_get_panels",
-    "planning_query_catalogs": "planning_catalogs_query",
-    "planning_query_sources": "planning_catalogs_query_sources",
-    "planning_get_deep_catalog_status": "planning_catalogs_get_deep_status",
-    "planning_build_deep_star_catalog": "planning_catalogs_record_deep_catalog",
-    # Step 5c of #206: control and execution.
-    "observatory_equipment_status": "observatory_equipment_get_status",
-    "observatory_mount_status": "observatory_mount_get_status",
-    "observatory_mount_abort_motion": "observatory_mount_stop",
-    "observatory_mount_manual_move": "observatory_mount_move",
-    "observatory_imaging_status": "observatory_imaging_get_status",
-    "observatory_imaging_capture_image": "observatory_imaging_capture",
-    "observatory_imaging_stop_capture": "observatory_imaging_stop",
-    "observatory_imaging_focus_move": "observatory_imaging_move_focuser",
-    "observatory_imaging_record_focus_model": "observatory_imaging_create_focus_model",
-    "observatory_guiding_status": "observatory_guiding_get_status",
-    "observatory_guiding_run_loop": "observatory_guiding_start",
-    "observatory_guiding_expose": "observatory_guiding_capture",
-    "observatory_guiding_query_calibrations": "observatory_guiding_query_guider_calibrations",
-    "observatory_guiding_record_calibration": "observatory_guiding_create_guider_calibration",
-    "observatory_remote_list": "observatory_remote_query_folders",
-    "observatory_remote_frame_locations": "observatory_remote_get_frame_locations",
-    "observatory_safety_status": "observatory_safety_get_status",
-    "observatory_safety_apply_promotion_decision": "observatory_safety_update",
-    "observatory_safety_enter_controller_mode": "observatory_safety_set_mode",
-    "execution_advance_session": "execution_run",
-    "execution_abort_session": "execution_abort",
-    "execution_reconcile_session": "execution_reconcile",
-}
-"""Old tool name -> new tool name, for a tool whose public method was
-renamed. The decision recorded under the old name in ``DECISIONS`` applies
-to the new name. Empty when every row uses the current name."""
-
 
 def decision_for(name: str) -> ToolDecision | None:
-    """Find the decision about a tool, following ``TOOL_RENAMES``.
+    """Find the decision about a tool.
 
     Parameters
     ----------
@@ -633,13 +513,9 @@ def decision_for(name: str) -> ToolDecision | None:
     Returns
     -------
     decision : `ToolDecision` or `None`
-        The row under the name itself, else the row under the old name a
-        rename maps to it, else `None`.
+        The row under the name, or `None`.
     """
-    if name in DECISIONS:
-        return DECISIONS[name]
-    old_name = next((old for old, new in TOOL_RENAMES.items() if new == name), None)
-    return DECISIONS.get(old_name) if old_name is not None else None
+    return DECISIONS.get(name)
 
 
 CATEGORY_RULES = (
@@ -719,24 +595,16 @@ def find_problems(served_names: set[str], valid_classes: set[str]) -> list[str]:
     problems : `list` [`str`]
         One message per problem: a served tool with no decision, a decision
         or interim block for a tool no server serves, an unknown
-        disposition or class, or a tool that is not offered with no note. A
-        decision under an old name of a served tool (``TOOL_RENAMES``) is
-        not a problem; a rename to a tool no server serves, or a rename
-        whose new name has its own row, is.
+        disposition or class, or a tool that is not offered with no note.
     """
     problems = [f"{name!r} has no decision" for name in sorted(served_names) if decision_for(name) is None]
-    for old_name, new_name in TOOL_RENAMES.items():
-        if new_name not in served_names:
-            problems.append(f"rename {old_name!r} -> {new_name!r}, which no server serves")
-        if old_name in DECISIONS and new_name in DECISIONS:
-            problems.append(f"rename {old_name!r} -> {new_name!r}, but both names have a decision")
     problems += [
         f"interim block for {name!r}, which no server serves"
         for name in INTERIM_BLOCKS
         if name not in served_names
     ]
     for name, decision in DECISIONS.items():
-        if name not in served_names and TOOL_RENAMES.get(name) not in served_names:
+        if name not in served_names:
             problems.append(f"decision for {name!r}, which no server serves")
         if decision.disposition not in DISPOSITIONS or decision.disposition == "undecided":
             problems.append(f"{name}: unknown disposition {decision.disposition!r}")

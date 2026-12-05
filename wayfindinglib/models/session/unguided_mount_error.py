@@ -11,7 +11,7 @@ phase in radians. These are the numbers a mount simulator needs to behave like
 the real mount. The models are plain results and are never stored.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 _MODEL_CONFIG = ConfigDict(populate_by_name=True, alias_generator=to_camel)
@@ -61,22 +61,16 @@ class PeriodicErrorFit(BaseModel):
 
     model_config = _MODEL_CONFIG
 
-    period_s: float = Field(validation_alias=AliasChoices("period_s", "period_seconds"))
-    period_uncertainty_s: float = Field(
-        validation_alias=AliasChoices("period_uncertainty_s", "period_uncertainty_seconds")
-    )
+    period_s: float
+    period_uncertainty_s: float
     amplitude_arcsec: float
     amplitude_uncertainty_arcsec: float
     phase_radians: float | None = None
     phase_uncertainty_radians: float | None = None
-    reference_epoch_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("reference_epoch_s", "reference_epoch_seconds")
-    )
+    reference_epoch_s: float | None = Field(default=None)
     significance: float
     runs_used: int = 1
-    period_scatter_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("period_scatter_s", "period_scatter_seconds")
-    )
+    period_scatter_s: float | None = Field(default=None)
     amplitude_scatter_arcsec: float | None = None
 
 
@@ -108,14 +102,8 @@ class AxisErrorTerms(BaseModel):
     model_config = _MODEL_CONFIG
 
     samples: int
-    drift_arcsec_per_min: float = Field(
-        validation_alias=AliasChoices("drift_arcsec_per_min", "drift_arcsec_per_minute")
-    )
-    drift_uncertainty_arcsec_per_min: float = Field(
-        validation_alias=AliasChoices(
-            "drift_uncertainty_arcsec_per_min", "drift_uncertainty_arcsec_per_minute"
-        )
-    )
+    drift_arcsec_per_min: float
+    drift_uncertainty_arcsec_per_min: float
     random_rms_arcsec: float
     random_step_rms_arcsec: float
 
@@ -155,12 +143,8 @@ class PooledAxisTerms(BaseModel):
 
     runs_used: int
     samples: int
-    drift_median_arcsec_per_min: float = Field(
-        validation_alias=AliasChoices("drift_median_arcsec_per_min", "drift_median_arcsec_per_minute")
-    )
-    drift_spread_arcsec_per_min: float = Field(
-        validation_alias=AliasChoices("drift_spread_arcsec_per_min", "drift_spread_arcsec_per_minute")
-    )
+    drift_median_arcsec_per_min: float
+    drift_spread_arcsec_per_min: float
     random_median_arcsec: float
     random_step_median_arcsec: float
 
@@ -200,7 +184,7 @@ class UnguidedRunError(BaseModel):
     run_id: str
     session_id: str
     started_at: float
-    duration_s: float = Field(validation_alias=AliasChoices("duration_s", "duration_seconds"))
+    duration_s: float
     samples_used: int
     periodic_error: PeriodicErrorFit | None = None
     significant_periodic_error: bool = False

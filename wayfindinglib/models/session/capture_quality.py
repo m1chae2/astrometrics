@@ -22,7 +22,7 @@ and so every limit, changed.
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.reports import MeasurementReference
 from wayfindinglib.models.quality.statements import TargetStatement
@@ -132,13 +132,7 @@ class CaptureInputQuality(BaseModel):
         default=None, alias="capturesWithoutFrameOfUnknownKind"
     )
     frames_without_capture: int | None = Field(default=None, alias="framesWithoutCapture")
-    match_window_s: float | None = Field(
-        default=None,
-        alias="matchWindowS",
-        validation_alias=AliasChoices(
-            "matchWindowS", "match_window_s", "matchWindowSeconds", "match_window_seconds"
-        ),
-    )
+    match_window_s: float | None = Field(default=None, alias="matchWindowS")
     aborted_captures: int | None = Field(default=None, alias="abortedCaptures")
     abort_fraction: float | None = Field(default=None, alias="abortFraction")
     abort_fraction_limit: float | None = Field(default=None, alias="abortFractionLimit")
@@ -187,10 +181,7 @@ class ExposureClipping(BaseModel):
 
     target_id: str = Field(alias="targetId")
     is_spectral: bool = Field(alias="isSpectral")
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     frames: int
     clipped_frames: int = Field(alias="clippedFrames")
     clipped_fraction: float = Field(alias="clippedFraction")
@@ -228,13 +219,7 @@ class StarQuality(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     frames: int = 0
-    minimum_exposure_s: float | None = Field(
-        default=None,
-        alias="minimumExposureS",
-        validation_alias=AliasChoices(
-            "minimumExposureS", "minimum_exposure_s", "minimumExposureSeconds", "minimum_exposure_seconds"
-        ),
-    )
+    minimum_exposure_s: float | None = Field(default=None, alias="minimumExposureS")
     median_star_width_arcsec: float | None = Field(default=None, alias="medianStarWidthArcsec")
     star_width_limit_arcsec: float | None = Field(default=None, alias="starWidthLimitArcsec")
     median_roundness: float | None = Field(default=None, alias="medianRoundness")
@@ -260,18 +245,8 @@ class CaptureEfficiency(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    light_exposure_s: float = Field(
-        default=0.0,
-        alias="lightExposureS",
-        validation_alias=AliasChoices(
-            "lightExposureS", "light_exposure_s", "lightExposureSeconds", "light_exposure_seconds"
-        ),
-    )
-    span_s: float = Field(
-        default=0.0,
-        alias="spanS",
-        validation_alias=AliasChoices("spanS", "span_s", "spanSeconds", "span_seconds"),
-    )
+    light_exposure_s: float = Field(default=0.0, alias="lightExposureS")
+    span_s: float = Field(default=0.0, alias="spanS")
     duty_cycle: float | None = Field(default=None, alias="dutyCycle")
 
 

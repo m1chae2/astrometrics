@@ -8,7 +8,7 @@ the caller: one value per metric for each frame, and the median of each
 metric over the frames.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = ["FolderFrameMeasurement", "FolderMeasurementReport"]
 
@@ -46,11 +46,7 @@ class FolderFrameMeasurement(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     file_name: str = Field(alias="fileName")
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
     timestamp: float | None = None
     values: dict[str, float] = Field(default_factory=dict)
     uncertainties: dict[str, float] = Field(default_factory=dict)

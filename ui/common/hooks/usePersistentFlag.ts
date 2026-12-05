@@ -9,31 +9,14 @@
  */
 import { useCallback, useState } from 'react';
 
-/** Extra choices for a saved value. */
-export interface PersistentValueOptions {
-  /**
-   * An older key the same choice was saved under. When the key has nothing saved, the value is
-   * read from this key once, saved under the key, and the old key is removed.
-   */
-  legacyKey?: string;
-}
-
 /**
- * Reads the saved text of a key, moving it from `legacyKey` first when only the old key has it.
+ * Reads the saved text of a key.
  * @param {string} key - The `localStorage` key.
- * @param {string | undefined} legacyKey - An older key for the same choice, if any.
  * @returns {string | null} The saved text, or `null` when nothing is saved or storage fails.
  */
-function readSaved(key: string, legacyKey: string | undefined): string | null {
+function readSaved(key: string): string | null {
   try {
-    const saved = localStorage.getItem(key);
-    if (saved !== null || !legacyKey) return saved;
-    const old = localStorage.getItem(legacyKey);
-    if (old !== null) {
-      localStorage.setItem(key, old);
-      localStorage.removeItem(legacyKey);
-    }
-    return old;
+    return localStorage.getItem(key);
   } catch {
     // Storage is unavailable; the caller uses its default.
     return null;
@@ -57,11 +40,10 @@ function writeSaved(key: string, text: string): void {
  * Reads a saved flag.
  * @param {string} key - The `localStorage` key.
  * @param {boolean} defaultValue - The value to use when nothing usable is saved.
- * @param {string | undefined} legacyKey - An older key for the same choice, if any.
  * @returns {boolean} The saved value, or `defaultValue`.
  */
-function readFlag(key: string, defaultValue: boolean, legacyKey?: string): boolean {
-  const saved = readSaved(key, legacyKey);
+function readFlag(key: string, defaultValue: boolean): boolean {
+  const saved = readSaved(key);
   if (saved === 'true') return true;
   if (saved === 'false') return false;
   return defaultValue;
@@ -71,15 +53,10 @@ function readFlag(key: string, defaultValue: boolean, legacyKey?: string): boole
  * A boolean state that is saved to `localStorage` each time it changes.
  * @param {string} key - The `localStorage` key.
  * @param {boolean} defaultValue - The starting value when nothing is saved.
- * @param {PersistentValueOptions} [options] - An older key to move the saved value from.
  * @returns {[boolean, (value: boolean) => void]} The value and a setter that also saves it.
  */
-export function usePersistentFlag(
-  key: string,
-  defaultValue: boolean,
-  options: PersistentValueOptions = {},
-): [boolean, (value: boolean) => void] {
-  const [value, setValue] = useState<boolean>(() => readFlag(key, defaultValue, options.legacyKey));
+export function usePersistentFlag(key: string, defaultValue: boolean): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState<boolean>(() => readFlag(key, defaultValue));
   const update = useCallback((next: boolean) => {
     setValue(next);
     writeSaved(key, String(next));
@@ -88,7 +65,7 @@ export function usePersistentFlag(
 }
 
 /** The choices for a saved number. */
-export interface PersistentNumberOptions extends PersistentValueOptions {
+export interface PersistentNumberOptions {
   /** The smallest allowed value. A smaller saved or set value is raised to it. */
   min?: number;
   /** The largest allowed value. A larger saved or set value is lowered to it. */
@@ -112,11 +89,11 @@ function clampNumber(value: number, options: PersistentNumberOptions): number {
  * Reads a saved number.
  * @param {string} key - The `localStorage` key.
  * @param {number} defaultValue - The value to use when nothing usable is saved.
- * @param {PersistentNumberOptions} options - The range and an older key, if any.
+ * @param {PersistentNumberOptions} options - The range.
  * @returns {number} The saved value kept inside the range, or `defaultValue`.
  */
 function readNumber(key: string, defaultValue: number, options: PersistentNumberOptions): number {
-  const saved = readSaved(key, options.legacyKey);
+  const saved = readSaved(key);
   if (saved === null || saved.trim() === '') return defaultValue;
   const parsed = Number(saved);
   return Number.isFinite(parsed) ? clampNumber(parsed, options) : defaultValue;
@@ -127,7 +104,7 @@ function readNumber(key: string, defaultValue: number, options: PersistentNumber
  * range is kept inside it before it is stored.
  * @param {string} key - The `localStorage` key.
  * @param {number} defaultValue - The starting value when nothing usable is saved.
- * @param {PersistentNumberOptions} [options] - The allowed range and an older key, if any.
+ * @param {PersistentNumberOptions} [options] - The allowed range.
  * @returns {[number, (value: number) => void]} The value and a setter that also saves it.
  */
 export function usePersistentNumber(
@@ -150,15 +127,13 @@ export function usePersistentNumber(
  * `null` removes the saved text.
  * @param {string} key - The `localStorage` key.
  * @param {string | null} defaultValue - The starting value when nothing is saved.
- * @param {PersistentValueOptions} [options] - An older key to move the saved value from.
  * @returns {[string | null, (value: string | null) => void]} The value and a setter that also saves it.
  */
 export function usePersistentText(
   key: string,
   defaultValue: string | null,
-  options: PersistentValueOptions = {},
 ): [string | null, (value: string | null) => void] {
-  const [value, setValue] = useState<string | null>(() => readSaved(key, options.legacyKey) ?? defaultValue);
+  const [value, setValue] = useState<string | null>(() => readSaved(key) ?? defaultValue);
   const update = useCallback((next: string | null) => {
     setValue(next);
     if (next !== null) {

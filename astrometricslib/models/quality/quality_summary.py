@@ -10,7 +10,7 @@ processed), and specific classes for each pipeline's unique metrics
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpRunSummary
@@ -39,10 +39,7 @@ class ExposureGroupSummary(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     frames_submitted: int = Field(alias="framesSubmitted")
     frames_stacked: int = Field(alias="framesStacked")
     # False when no dark frames of this exposure length exist: the group was
@@ -327,16 +324,7 @@ class StackingPipelineQualityMetrics(BaseModel):
     zero_pixel_fraction: float | None = Field(default=None, alias="zeroPixelFraction")
     # Siril warns when calibration leaves a large share of a frame below zero;
     # this is the worst percentage it reported, or `None` if it did not warn.
-    negative_pixel_max_pct: int | None = Field(
-        default=None,
-        alias="negativePixelMaxPct",
-        validation_alias=AliasChoices(
-            "negativePixelMaxPct",
-            "negative_pixel_max_pct",
-            "negativePixelMaxPercent",
-            "negative_pixel_max_percent",
-        ),
-    )
+    negative_pixel_max_pct: int | None = Field(default=None, alias="negativePixelMaxPct")
 
     # Standard-imaging-only.
     stacked_fwhm_px: float | None = Field(default=None, alias="stackedFwhmPx")
@@ -358,13 +346,7 @@ class StackingPipelineQualityMetrics(BaseModel):
 
     # Technical details about the stacking run itself, such as how long it
     # took or if color-conversion (debayering) was applied.
-    stacking_duration_s: float | None = Field(
-        default=None,
-        alias="stackingDurationS",
-        validation_alias=AliasChoices(
-            "stackingDurationS", "stacking_duration_s", "stackingDurationSeconds", "stacking_duration_seconds"
-        ),
-    )
+    stacking_duration_s: float | None = Field(default=None, alias="stackingDurationS")
     debayer_applied: bool | None = Field(default=None, alias="debayerApplied")
     # The program that did the pixel work (calibration, registration and
     # combination) and its version, so a stack can be traced to the tool that
@@ -389,46 +371,6 @@ class StackQualitySummary(PipelineQualitySummaryBase):
     pipeline_name: str = Field(default="stacking", alias="pipelineName")
     pipeline_version: str = Field(default=STACKING_PIPELINE_VERSION, alias="pipelineVersion")
     stacking_metrics: StackingPipelineQualityMetrics = Field(alias="stackingMetrics")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _read_counts_from_the_older_input_quality(cls, data: object) -> object:
-        """Lift the frame counts of an older summary's `inputQuality` block.
-
-        Summaries saved before `inputQuality` was removed kept these counts
-        there. They now live in `stackingMetrics`, so a stored summary keeps
-        its numbers. The block's flag fields, and the `outputQuality` block,
-        are ignored.
-
-        Parameters
-        ----------
-        data : `object`
-            The raw value being validated.
-
-        Returns
-        -------
-        data : `object`
-            The same value, with the counts copied into ``stackingMetrics``
-            where it does not already hold them.
-        """
-        if not isinstance(data, dict) or not isinstance(data.get("inputQuality"), dict):
-            return data
-        metrics = data.get("stackingMetrics")
-        if not isinstance(metrics, dict):
-            return data
-        older = data["inputQuality"]
-        lifted = dict(metrics)
-        for key in (
-            "framesAccepted",
-            "framesExcludedForGain",
-            "framesExcludedForBackground",
-            "framesSetAside",
-            "darkUniqueFrameCount",
-            "biasUniqueFrameCount",
-        ):
-            if key in older and key not in lifted:
-                lifted[key] = older[key]
-        return {**data, "stackingMetrics": lifted}
 
 
 # ---------------------------------------------------------------------------
@@ -457,40 +399,6 @@ class AstrometryPipelineQualityMetrics(StarIdentificationMetrics):
     solve_attempted: bool = Field(alias="solveAttempted")
     plate_solve_succeeded: bool = Field(alias="plateSolveSucceeded")
 
-    @model_validator(mode="before")
-    @classmethod
-    def _read_the_older_separation_name(cls, data: object) -> object:
-        """Read a saved catalog match separation stored under its older name.
-
-        The separation was once stored as ``astrometricResidualRmsArcsec``,
-        a name that read as the plate-solve fit residual (and was labelled
-        that way in `scripts/report_gate_limits.py`). It is now only
-        ``catalogMatchSeparationRmsArcsec``. A summary whose new key is
-        missing or empty keeps the older key's value under the new name.
-
-        Parameters
-        ----------
-        data : `object`
-            The raw input to the model.
-
-        Returns
-        -------
-        data : `object`
-            The same input, with the older key moved to the new name.
-        """
-        if not isinstance(data, dict):
-            return data
-        older_keys = ("astrometricResidualRmsArcsec", "astrometric_residual_rms_arcsec")
-        if not any(key in data for key in older_keys):
-            return data
-        older_value = next((data[key] for key in older_keys if key in data), None)
-        data = {name: value for name, value in data.items() if name not in older_keys}
-        new_keys = ("catalogMatchSeparationRmsArcsec", "catalog_match_separation_rms_arcsec")
-        if all(data.get(key) is None for key in new_keys):
-            data = {name: value for name, value in data.items() if name not in new_keys}
-            data["catalogMatchSeparationRmsArcsec"] = older_value
-        return data
-
     # SIMBAD and Gaia are online databases of stars and their real
     # positions, used to double-check what's in the picture.
     simbad_matched_count: int = Field(alias="simbadMatchedCount")
@@ -499,9 +407,7 @@ class AstrometryPipelineQualityMetrics(StarIdentificationMetrics):
     # radius. This is not the plate-solve fit residual: it ignores any star
     # farther than the radius and includes wrong matches. The residual gate
     # uses it only when the plate solver gave no fit residual of its own.
-    # `None` when no star was matched to a catalog. Summaries saved before
-    # 2026-10-10 hold it as ``astrometricResidualRmsArcsec`` (see
-    # `_read_the_older_separation_name`).
+    # `None` when no star was matched to a catalog.
     catalog_match_separation_rms_arcsec: float | None = Field(
         default=None, alias="catalogMatchSeparationRmsArcsec"
     )

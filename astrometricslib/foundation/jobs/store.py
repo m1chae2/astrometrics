@@ -454,19 +454,6 @@ class JobStore:
                 )
             """)
 
-            # Migration: ensure input_metrics and output_metrics columns
-            # exist on existing databases
-            cursor.execute("PRAGMA table_info(processing_jobs)")
-            cols = {row[1] for row in cursor.fetchall()}
-            if "input_metrics" not in cols:
-                cursor.execute("ALTER TABLE processing_jobs ADD COLUMN input_metrics TEXT")
-            if "output_metrics" not in cols:
-                cursor.execute("ALTER TABLE processing_jobs ADD COLUMN output_metrics TEXT")
-            if "owner_pid" not in cols:
-                cursor.execute("ALTER TABLE processing_jobs ADD COLUMN owner_pid INTEGER")
-            if "owner_started_at" not in cols:
-                cursor.execute("ALTER TABLE processing_jobs ADD COLUMN owner_started_at TEXT")
-
             # Per-component / per-job log recording
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS log_entries (
@@ -827,8 +814,8 @@ class JobStore:
             completed_at=row["completed_at"],
             input_metrics=input_metrics,
             output_metrics=output_metrics,
-            owner_pid=row["owner_pid"] if "owner_pid" in row.keys() else None,
-            owner_started_at=row["owner_started_at"] if "owner_started_at" in row.keys() else None,
+            owner_pid=row["owner_pid"],
+            owner_started_at=row["owner_started_at"],
         )
 
     def interrupt_orphaned_jobs(

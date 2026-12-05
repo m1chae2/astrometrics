@@ -425,13 +425,13 @@ def test_orphan_sweep_deletes_only_old_unused_files(database: str, stacks: str) 
 
 
 def test_old_layout_is_refused(database: str) -> None:
-    """A database in the old layout is refused with the migration command."""
+    """A database in the old layout is refused."""
     os.makedirs(os.path.dirname(database), exist_ok=True)
     with sqlite3.connect(database) as connection:
         connection.execute(
             "CREATE TABLE targets (id TEXT PRIMARY KEY, name TEXT, ra TEXT, dec TEXT, data_json TEXT)"
         )
-    with pytest.raises(LibrarySchemaError, match="migrate_library_2026_12"):
+    with pytest.raises(LibrarySchemaError, match="layout version 1"):
         TargetStore(database).save([_target()])
     with pytest.raises(LibrarySchemaError):
         StarStore(database, None).get_by_ids(["x"])

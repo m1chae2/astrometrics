@@ -289,7 +289,7 @@ class HandoffService:
 
         return snapshot
 
-    def navigate(self, mode: str, target: str | None = None) -> None:
+    def navigate(self, mode: str, target: str | None = None, fov_deg: float | None = None) -> None:
         """Ask every open app window to switch to another screen.
 
         Parameters
@@ -297,10 +297,26 @@ class HandoffService:
         mode : `str`
             The screen to show, such as ``"Planetarium"``.
         target : `str`, optional
-            A target to select on that screen.
+            A target to select on that screen. The Planetarium also centers
+            its sky map on it.
+        fov_deg : `float`, optional
+            For the Planetarium with a target: how wide the sky map shows,
+            in degrees. Left out, the map keeps its zoom.
+
+        Raises
+        ------
+        InvalidArgumentError
+            When ``fov_deg`` is not a number above 0 and at most 180.
         """
+        payload: dict[str, Any] = {"mode": mode, "target": target}
+        if fov_deg is not None:
+            if isinstance(fov_deg, bool) or not isinstance(fov_deg, int | float) or not 0 < fov_deg <= 180:
+                raise InvalidArgumentError(
+                    f"fov_deg must be a number above 0 and at most 180, not {fov_deg!r}."
+                )
+            payload["fov_deg"] = float(fov_deg)
         if self._socket_manager:
-            self._socket_manager.broadcast_ui_event_sync("navigate-mode", {"mode": mode, "target": target})
+            self._socket_manager.broadcast_ui_event_sync("navigate-mode", payload)
 
     def inspect_variable(self, variable_name: str) -> None:
         """Ask every open app window to show a terminal variable.

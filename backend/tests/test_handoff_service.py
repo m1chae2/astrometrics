@@ -382,3 +382,32 @@ def test_capture_window_docs_folder_is_the_guides_assets() -> None:
     folder = _capture_folder("docs")
     assert folder.parts[-4:] == ("documentation", "user_interface", "user_guides", "assets")
     assert folder.is_dir()
+
+
+def test_navigate_sends_the_target_and_field_of_view() -> None:
+    """`navigate` sends the target and the optional zoom to the windows."""
+    mock_socket_mgr = MagicMock()
+    service = HandoffService(socket_manager=mock_socket_mgr)
+
+    service.navigate("Planetarium", target="M 13", fov_deg=15)
+    service.navigate("Image Viewer")
+
+    assert mock_socket_mgr.broadcast_ui_event_sync.call_args_list[0].args == (
+        "navigate-mode",
+        {"mode": "Planetarium", "target": "M 13", "fov_deg": 15.0},
+    )
+    assert mock_socket_mgr.broadcast_ui_event_sync.call_args_list[1].args == (
+        "navigate-mode",
+        {"mode": "Image Viewer", "target": None},
+    )
+
+
+@pytest.mark.parametrize("fov_deg", [0, -5, 181, True, "15"])
+def test_navigate_refuses_a_bad_field_of_view(fov_deg: Any) -> None:
+    """A zoom outside (0, 180] or not a number is refused; nothing is sent."""
+    mock_socket_mgr = MagicMock()
+    service = HandoffService(socket_manager=mock_socket_mgr)
+
+    with pytest.raises(InvalidArgumentError):
+        service.navigate("Planetarium", target="M 13", fov_deg=fov_deg)
+    mock_socket_mgr.broadcast_ui_event_sync.assert_not_called()

@@ -469,7 +469,7 @@ export interface ActionRegistry {
     "docs:get_topic": { payload: { topic_id: string }; response: { id: string; title: string; content: string } };
     "ui:editor_get": { payload: Record<string, never>; response: { code: string } };
     "ui:editor_set": { payload: { code_content: string }; response: { status: string; length: number } };
-    "ui:navigate": { payload: { mode: string; target?: string | null }; response: void };
+    "ui:navigate": { payload: { mode: string; target?: string | null; fov_deg?: number }; response: void };
     "ui:inspect_variable": { payload: { variable_name: string }; response: void };
     /** Saves a picture of the desktop app's main window as `<name>.png`, in the user guides' picture folder (`docs`) or the scratch folder. */
     "ui:capture_window": { payload: { name: string; folder?: 'docs' | 'scratch' }; response: { path: string; width: number; height: number } };

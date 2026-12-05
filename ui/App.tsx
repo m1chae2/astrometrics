@@ -343,6 +343,13 @@ const AppContent: React.FC = () => {
             setMode(payload.mode);
             window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
           }
+          // A target sent with the Planetarium is shown on the sky: the map
+          // centers on it and selects it, as a pick from its list does, and
+          // zooms to `fov_deg` when that is given.
+          if (payload.mode === 'Planetarium' && typeof payload.target === 'string' && payload.target) {
+            const fovDeg = typeof payload.fov_deg === 'number' ? payload.fov_deg : undefined;
+            postHandoff('Planetarium', 'showOnSky', { targetId: payload.target, fovDeg });
+          }
         } else if (action === 'handoff') {
           // The shared target and planning time are adopted by HandoffProvider,
           // TargetProvider and PlanningTimeProvider from this same event. Nothing

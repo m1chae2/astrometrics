@@ -116,7 +116,10 @@ describe('Image Viewer Astrometry switch', () => {
   });
 
   it('shows a stack with no plate solution as a status chip and draws nothing', async () => {
-    callBackendMock.mockResolvedValue({ ...NAMED, identification: null, error: 'This stack has no plate solution' });
+    callBackendMock.mockResolvedValue({
+      ...NAMED,
+      identification: { stars: [], namedCount: 0, photometryCount: 0, notes: [], noPlateSolution: true },
+    });
     renderManager();
     fireEvent.click(screen.getByRole('button', { name: 'Astrometry' }));
     await screen.findByText('No plate solution');

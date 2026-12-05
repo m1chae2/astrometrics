@@ -80,7 +80,10 @@ describe('useStackAstrometryOverlay', () => {
   });
 
   it('reports a stack with no plate solution as a status and draws nothing', async () => {
-    callBackendMock.mockResolvedValue({ ...NONE, error: 'This stack has no plate solution' });
+    callBackendMock.mockResolvedValue({
+      ...NONE,
+      identification: { stars: [], namedCount: 0, photometryCount: 0, notes: [], noPlateSolution: true },
+    });
     const { result } = renderHook(() => useStackAstrometryOverlay('M 81', '/stack.fits', true), { wrapper });
     await waitFor(() => expect(result.current.noPlateSolution).toBe(true));
     expect(result.current.stars).toEqual([]);

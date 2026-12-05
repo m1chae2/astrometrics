@@ -2,8 +2,9 @@
 
 Astrometry is the core layer: spectroscopy reads a plate solution and never
 starts an astrometry run. The solution is, in order, the one of the
-target's solved imaging stack of the same camera and optic (shifted onto
-the spectral stack), else the spectral stack's own when an astrometry run
+target's solved imaging stack of the same camera and optic (turned back
+when stacking turned that stack north-up, then shifted or rotated onto the
+spectral stack), else the spectral stack's own when an astrometry run
 has solved it (see `resolve_spectral_stack_solution`). The stage runner
 skips spectroscopy when there is neither (`tasks.missing_astrometry_reason`).
 
@@ -716,9 +717,15 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
 
             # Prefer the plate solution of the target's solved standard
             # stack: it places every catalog star, saturated ones included,
-            # by sky position. The fallback, for a target with no solved stack
-            # or whose star fields do not agree on one shift, matches stored
-            # pixel positions by geometry and fits a sky map from those stars.
+            # by sky position. Stacking may have turned that stack so north
+            # is near the top; `resolve_solved_stack_wcs` turns the solution
+            # back, because the spectral stack is never turned. The solution
+            # is then shifted onto the spectral stack by the shift most star
+            # pairs vote for. When the vote has no clear winner, or the
+            # grating turned the field a little, a rotation fit is used
+            # instead. The last fallback, for a target with no solved stack or
+            # whose stars fit neither, matches stored pixel positions by
+            # geometry and fits a sky map from those stars.
             reference_wcs = resolve_solved_stack_wcs(target, request.path)
             matched_from_solution = (
                 identify_spectral_stars_via_solution(seeds, reference_stellar_objects, reference_wcs)
@@ -730,7 +737,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                     seeds, reference_stellar_objects, reference_wcs
                 )
                 # No single shift fits when the grating also turned a little
-                # from the direct image's angle.
+                # from the direct image's angle, or when the shift vote has no
+                # clear winner.
                 if spectral_image_wcs is None:
                     spectral_image_wcs = solution_rotated_onto_spectral_image(
                         seeds, reference_stellar_objects, reference_wcs

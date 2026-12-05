@@ -217,7 +217,8 @@ class SpectroscopyCalibrationTuner:
         image_path : `str`
             Where the picture of the star is saved.
         camera_name : `str`, optional
-            Which camera we are tuning. If None, uses the default camera.
+            Which camera we are tuning. If None, the image's header names it,
+            else the default configuration's camera is used.
         star_pos : `Tuple[float, float]`, optional
             The `(x, y)` location of the star. If None, it will try to find it.
 
@@ -230,7 +231,13 @@ class SpectroscopyCalibrationTuner:
         image = AstrometricsImage(image_path)
 
         if camera_name is None:
-            camera_name = self.config.get_primary_camera_name() or "Unknown"
+            # The image's own camera; the default configuration's camera only
+            # when the image names none.
+            from astrometricslib.pipelines.shared.analysis_configuration import analyzed_camera_name
+
+            camera_name = (
+                analyzed_camera_name(image_path) or self.config.get_primary_camera_name() or "Unknown"
+            )
 
         # Load the custom spectroscopy configuration for the target camera
         from astrometricslib.utilities import ConfigLoader

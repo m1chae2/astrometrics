@@ -351,6 +351,7 @@ def _process_single_spectroscopy_frame_worker_v2(
     session_stars: list[StellarObject],
     session_wcs_header: dict | None,
     follow_only: bool = False,
+    camera_name: str | None = None,
 ) -> dict:
     """Extract spectra for one image, in a parameter context of its own.
 
@@ -368,7 +369,9 @@ def _process_single_spectroscopy_frame_worker_v2(
         What `_extract_frame_spectra` returns, plus ``parameter_defaults``.
     """
     with worker_item_parameter_context() as item_context:
-        result = _extract_frame_spectra(path, target_id, session_stars, session_wcs_header, follow_only)
+        result = _extract_frame_spectra(
+            path, target_id, session_stars, session_wcs_header, follow_only, camera_name
+        )
         result["parameter_defaults"] = [] if item_context is None else list(item_context.notices)
     return result
 
@@ -379,6 +382,7 @@ def _extract_frame_spectra(
     session_stars: list[StellarObject],
     session_wcs_header: dict | None,
     follow_only: bool = False,
+    camera_name: str | None = None,
 ) -> dict:
     """Extract spectra for one image, using the session's known stars.
 
@@ -391,6 +395,9 @@ def _extract_frame_spectra(
     this specific image. If this image has its own coordinate mapping (WCS),
     it uses that. Otherwise, it uses the session's mapping. If all else
     fails, it uses the fallback independent analysis.
+
+    The spectroscopy settings are those of ``camera_name``, the camera of
+    the run's frames. Left out, the frame's own header names the camera.
 
     Returns
     -------
@@ -436,11 +443,17 @@ def _extract_frame_spectra(
         if not projected_stars:
             return _fallback_or_skip(catalog_access, target_id, path, result, follow_only)
 
+        from astrometricslib.pipelines.shared.analysis_configuration import (
+            analyzed_camera_name,
+            configured_camera_name,
+        )
         from astrometricslib.pipelines.spectroscopy.pipeline import (
             SpectroscopyPipeline,
         )
 
-        spectroscopy = SpectroscopyPipeline()
+        spectroscopy = SpectroscopyPipeline(
+            camera_name=configured_camera_name(camera_name) or analyzed_camera_name(path)
+        )
         # The same star is followed in every frame, so no frame may drop out.
         spectroscopy.drops_faint_spectra = False
         extraction_results = spectroscopy.process_image(
@@ -628,10 +641,21 @@ def process_spectroscopy_frames_by_session(
 
     # The frames are dispersed, so the identifier lists bright zero orders
     # where the star finder would list stars.
+    # The frames' own camera gives the spectroscopy settings, never the
+    # default observatory configuration (used only when no frame names one).
+    from astrometricslib.pipelines.shared.analysis_configuration import (
+        analyzed_camera_name,
+        configured_camera_name,
+    )
+    from astrometricslib.pipelines.shared.applied_camera_profile import camera_name_for_paths
     from astrometricslib.utilities import ConfigLoader
 
+    frame_paths = [frame.path for frame in frame_records]
+    camera_name = configured_camera_name(camera_name_for_paths(frame_records, frame_paths), config) or (
+        analyzed_camera_name(frame_paths[0], config=config) if frame_paths else None
+    )
     star_identifier = SpectralStarIdentifier(
-        ConfigLoader.load_spectroscopy_config(app_config=config), drivers=drivers
+        ConfigLoader.load_spectroscopy_config(app_config=config, camera_name=camera_name), drivers=drivers
     )
     session_results = []
     session_summaries = []
@@ -699,7 +723,7 @@ def process_spectroscopy_frames_by_session(
             parallel_batch.run_parallel_batch(
                 session.frame_paths,
                 _process_single_spectroscopy_frame_worker_v2,
-                worker_arguments=(target.id, tracked_stars, session_wcs_header, follow_only),
+                worker_arguments=(target.id, tracked_stars, session_wcs_header, follow_only, camera_name),
                 max_workers=max_workers,
                 niceness=config.get_worker_niceness(),
                 on_item_complete=on_item_complete,

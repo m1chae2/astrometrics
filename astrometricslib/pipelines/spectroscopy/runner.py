@@ -643,7 +643,15 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         else:
             hint_ra, hint_dec = resolve_solved_stack_center_hint(target, request.path)
         astrometry = AstrometryPipeline(drivers=request.options.get("drivers"))
-        spectroscopy = SpectroscopyPipeline(drivers=request.options.get("drivers"))
+        # The stack's own camera decides the spectroscopy settings, never
+        # the default observatory configuration (that is only used when the
+        # stack names no camera).
+        from astrometricslib.pipelines.shared.analysis_configuration import analyzed_camera_name
+
+        spectroscopy = SpectroscopyPipeline(
+            drivers=request.options.get("drivers"),
+            camera_name=analyzed_camera_name(request.path, target),
+        )
         # No star finder runs on a spectral stack: a finder judges a dot by
         # its shape, and a zero order is often saturated and flat-topped.
         # The bright dots are only seeds, which measure the offset between

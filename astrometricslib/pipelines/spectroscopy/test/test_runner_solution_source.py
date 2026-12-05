@@ -101,7 +101,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     class _StandInSpectroscopy:
         """Stands in for the extraction."""
 
-        def __init__(self, drivers: Any = None) -> None:
+        def __init__(self, drivers: Any = None, camera_name: str | None = None) -> None:
             """Take no drivers, and have no camera settings."""
             self.config = None
 

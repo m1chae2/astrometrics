@@ -825,8 +825,22 @@ class TestFollowOnlyMode:
 
         monkeypatch.setattr(session_identification, "identify_session_stars", _fake_identify)
 
-        def _fake_run_parallel_batch(item_ids, worker_function, worker_arguments=(), **_kw):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument, missing-type-kwargs]
-            assert worker_arguments[-1] is True
+        def _fake_run_parallel_batch(
+            item_ids: list[str],
+            worker_function: object,
+            worker_arguments: tuple = (),
+            **_kw: object,
+        ) -> parallel_batch.BatchRunSummary:
+            """Check the workers run in follow-only mode, and pass every frame.
+
+            Returns
+            -------
+            summary : `BatchRunSummary`
+                Every frame succeeded.
+            """
+            # The arguments are the target, the stars, the sky map,
+            # follow_only and the camera.
+            assert worker_arguments[3] is True
             summary = parallel_batch.BatchRunSummary()
             for item_id in item_ids:
                 summary.succeeded.append(item_id)

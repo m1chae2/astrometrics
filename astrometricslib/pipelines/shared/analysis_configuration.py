@@ -112,6 +112,91 @@ def stack_configuration(stack_path: str | None, target: Target | None = None) ->
     return None
 
 
+def analyzed_camera_name(
+    image_path: str | None, target: Target | None = None, config: AppConfiguration | None = None
+) -> str | None:
+    """Name the camera of the stack or frame an analysis reads.
+
+    The image decides, never the default observatory configuration. The
+    target's stack entry for the path is read first: the camera of its
+    observatory configuration, else the camera it recorded. Then the
+    image's own header (``INSTRUME``). A spectral stack is found the same
+    way as an imaging one.
+
+    Parameters
+    ----------
+    image_path : `str` or `None`
+        The stack or frame.
+    target : `Target`, optional
+        The target, for the stack entry of the path.
+    config : `AppConfiguration`, optional
+        The settings, to read the entry's observatory configuration. Left
+        out, the loaded settings are used.
+
+    Returns
+    -------
+    camera_name : `str` or `None`
+        The camera, spelled as its settings section names it when a camera
+        profile knows the name (a header's ``ZWO CCD ASI533MM Pro`` becomes
+        ``ZWO ASI533MM Pro``). `None` when neither the entry nor the image
+        names a camera; only then may a caller fall back to the default
+        configuration.
+    """
+    from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
+
+    entry = (
+        stack_entry_for_path(target, image_path) if target is not None and hasattr(target, "stacks") else None
+    )
+    camera_name = ""
+    if entry is not None and entry.configuration_id:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+        from astrometricslib.foundation.config import get_configuration
+
+        configuration = ObservatoryConfigurationStore(config or get_configuration()).get(
+            entry.configuration_id
+        )
+        if configuration is not None:
+            camera_name = configuration.camera.name
+    if not camera_name and entry is not None:
+        camera_name = entry.camera
+    if not camera_name:
+        configuration_of_image = stack_configuration(image_path, target)
+        camera_name = configuration_of_image.camera if configuration_of_image is not None else ""
+    return configured_camera_name(camera_name, config)
+
+
+def configured_camera_name(camera_name: str | None, config: AppConfiguration | None = None) -> str | None:
+    """Spell a camera's name the way its settings section does.
+
+    A header or a frame record may spell the camera differently from its
+    ``[Observatory.Camera.<name>]`` section, through an alias such as
+    ``ZWO CCD ASI533MM Pro``. The settings lookup ignores only case and
+    spaces, so the name is changed to the camera profile's own name first.
+
+    Parameters
+    ----------
+    camera_name : `str` or `None`
+        The camera, in any spelling.
+    config : `AppConfiguration`, optional
+        The settings that hold the camera profiles. Left out, the loaded
+        settings are used.
+
+    Returns
+    -------
+    camera_name : `str` or `None`
+        The profile's name, the name unchanged when no profile knows it, or
+        `None` when no name was given.
+    """
+    if not camera_name:
+        return None
+    from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
+
+    profile = resolve_camera_profile(camera_name, config)
+    return camera_name if profile.is_generic_fallback else profile.camera_name
+
+
 def _matching_stack_configurations(
     target: Target,
     camera: str | None,

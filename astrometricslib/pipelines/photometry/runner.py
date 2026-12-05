@@ -1064,8 +1064,8 @@ def run_photometry_analysis(
     Parameters
     ----------
     target : `Target`
-        The target being tracked. Its `photometry_quality_summary` is set
-        by this call.
+        The target being tracked. The photometry summary is set on the
+        analyzed stack's ``quality.photometry``.
     frames : `list` [`FrameRecord`] or `None`
         The frames to use; `target.frames` if not given.
     filter_type : `str` or `None`
@@ -1081,7 +1081,7 @@ def run_photometry_analysis(
         The completed dict carrying every brightness-tracking metric,
         even when there was no usable data -- in that case every metric
         is zero/empty and the reason surfaces as a failed gate in
-        `target.quality.photometry.gates` rather than as
+        `stack.quality.photometry.gates` rather than as
         a differently-structured return value.
     """
     request = PipelineRequest(

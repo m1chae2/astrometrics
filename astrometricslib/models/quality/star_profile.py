@@ -7,7 +7,7 @@ is a plain Python float, int, bool, string or list, so it can be sent to the
 app as it is.
 """
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import BaseModel
 
 __all__ = ["ProfileFit", "RingHarmonic", "RingNeighbor", "StarProfileMeasurement"]
 
@@ -123,7 +123,7 @@ class RingHarmonic(BaseModel):
     amplitude_debiased: float
     significance: float
     significant: bool
-    direction_deg: float = Field(validation_alias=AliasChoices("direction_deg", "direction_degrees"))
+    direction_deg: float
 
 
 class StarProfileMeasurement(BaseModel):
@@ -320,7 +320,7 @@ class StarProfileMeasurement(BaseModel):
     clipped_reason: str
     moffat: ProfileFit
     gaussian: ProfileFit
-    cut_angle_deg: float = Field(validation_alias=AliasChoices("cut_angle_deg", "cut_angle_degrees"))
+    cut_angle_deg: float
     cut_half_length_px: float
     cut_distance_px: list[float]
     cut_values: list[float]
@@ -335,9 +335,7 @@ class StarProfileMeasurement(BaseModel):
     ring_inner_px: float
     ring_outer_px: float
     ring_sky: float
-    ring_bin_angle_deg: list[float] = Field(
-        validation_alias=AliasChoices("ring_bin_angle_deg", "ring_bin_angle_degrees")
-    )
+    ring_bin_angle_deg: list[float]
     ring_bin_values: list[float]
     ring_bin_counts: list[int]
     ring_harmonics: list[RingHarmonic]

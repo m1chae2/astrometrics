@@ -26,20 +26,41 @@ spelling the camera profiles know) and focal length (to the millimeter) that
 was in use on the frame's observing night. When several are, the one that
 started last wins. The id of the match is stored on the frame record
 (`FrameRecord.configuration_id`).
+
+The default configuration. The settings file names one stored configuration
+as the default (``[Observatory.Configuration] default_configuration_id``).
+It fills in missing information only: a frame whose header names no camera
+or focal length is matched to it, a header that names no camera is read as
+the default's camera, and a plate-solve scale hint falls back to its pixel
+scale. It also says which stack a screen opens on. It never chooses the
+stack of an analysis run. A settings file written before this key existed
+named a default camera (``[Observatory.Camera] default_primary_camera``);
+`get_default_configuration` turns it into the key once, when exactly one
+stored configuration has that camera.
 """
 
 import logging
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
-from astrometricslib._internal.drivers.camera_profile_store import camera_identity
+from astrometricslib._internal.drivers.default_configuration import (
+    CameraIdentity,
+    get_default_configuration,
+)
+from astrometricslib._internal.drivers.default_configuration import (
+    camera_identities as _camera_identities,
+)
+from astrometricslib._internal.drivers.default_configuration import (
+    memoized_identity as _memoized_identity,
+)
+from astrometricslib._internal.drivers.default_configuration import (
+    set_default_configuration as set_default_configuration,
+)
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
-from astrometricslib.foundation.camera_names import normalize_camera_name
 from astrometricslib.foundation.errors import (
-    ConfigurationError,
     ConflictError,
     InvalidArgumentError,
     NotFoundError,
@@ -59,12 +80,9 @@ from astrometricslib.utilities.observing_night import observing_night_id
 
 logger = logging.getLogger(__name__)
 
-EDITABLE_FIELDS = frozenset({"name", "notes", "valid_from", "valid_until"})
+EDITABLE_FIELDS = frozenset({"name", "notes", "filters", "valid_from", "valid_until"})
 """The fields `update_configuration` may change. Any other change is new
 equipment, which is a new configuration."""
-
-CameraIdentity = Callable[[str], str]
-"""Turns a camera name into text that is the same for every spelling."""
 
 
 def _night_of(frame: FrameRecord) -> date | None:
@@ -84,24 +102,6 @@ def _night_of(frame: FrameRecord) -> date | None:
     if frame.timestamp is None:
         return None
     return date.fromisoformat(observing_night_id(frame.timestamp))
-
-
-def _camera_identities(configuration: ObservatoryConfiguration, identity: CameraIdentity) -> set[str]:
-    """Give every identity of a configuration's main camera.
-
-    Parameters
-    ----------
-    configuration : `ObservatoryConfiguration`
-        The configuration.
-    identity : `CameraIdentity`
-        Reduces a camera name to its identity.
-
-    Returns
-    -------
-    identities : `set` [`str`]
-        The identity of the camera's name and of each alias.
-    """
-    return {identity(name) for name in (configuration.camera.name, *configuration.camera.aliases) if name}
 
 
 def _frame_group(frame: FrameRecord, identity: CameraIdentity) -> tuple[str, int] | None:
@@ -125,46 +125,6 @@ def _frame_group(frame: FrameRecord, identity: CameraIdentity) -> tuple[str, int
     if not focal_length or focal_length <= 0 or not camera or camera == "Unknown":
         return None
     return identity(camera), round(float(focal_length))
-
-
-def _memoized_identity(config: Any) -> CameraIdentity:
-    """Build a camera-identity function that remembers its answers.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The settings that hold the camera profiles.
-
-    Returns
-    -------
-    identity : `CameraIdentity`
-        `camera_identity` with a cache, for one pass over many frames.
-    """
-    known: dict[str, str] = {}
-
-    def identity(camera_name: str) -> str:
-        """Give the identity of one camera name.
-
-        Parameters
-        ----------
-        camera_name : `str`
-            The name.
-
-        Returns
-        -------
-        identity : `str`
-            Its identity, from the cache when it was asked before.
-        """
-        if camera_name not in known:
-            try:
-                known[camera_name] = camera_identity(camera_name, config)
-            except ConfigurationError:
-                # Settings without camera profiles still compare names,
-                # ignoring case, spaces and punctuation.
-                known[camera_name] = normalize_camera_name(camera_name)
-        return known[camera_name]
-
-    return identity
 
 
 class ConfigurationIndex:
@@ -211,6 +171,22 @@ class ConfigurationIndex:
         """
         return bool(self._by_group.get(group))
 
+    def candidates(self, group: tuple[str, int]) -> list[ObservatoryConfiguration]:
+        """List the configurations that have a camera and focal length.
+
+        Parameters
+        ----------
+        group : `tuple` [`str`, `int`]
+            The camera identity and whole focal length.
+
+        Returns
+        -------
+        candidates : `list` [`ObservatoryConfiguration`]
+            Each configuration once, whatever its dates.
+        """
+        unique = {configuration.id: configuration for configuration in self._by_group.get(group, [])}
+        return list(unique.values())
+
     def match(self, frame: FrameRecord) -> ObservatoryConfiguration | None:
         """Find the configuration a frame was taken with.
 
@@ -236,6 +212,59 @@ class ConfigurationIndex:
         if not candidates:
             return None
         return max(candidates, key=lambda candidate: (candidate.valid_from or date.min, candidate.id))
+
+
+def find_stack_configuration_id(
+    frames: Iterable[Any],
+    camera: str,
+    focal_length_mm: float | None,
+    configurations: Iterable[ObservatoryConfiguration],
+    config: Any = None,
+) -> tuple[str | None, str]:
+    """Find the observatory configuration a stack was made with.
+
+    The stack's frames decide when they all point at one configuration.
+    Otherwise the stack's camera (any spelling the camera profiles know)
+    and focal length, to the millimeter, are matched against the stored
+    configurations, and the match counts only when exactly one fits.
+
+    Parameters
+    ----------
+    frames : `Iterable` [`Any`]
+        The frames of the stack. Each may have a ``configuration_id``.
+    camera : `str`
+        The stack's camera name.
+    focal_length_mm : `float` or `None`
+        The stack's focal length.
+    configurations : `Iterable` [`ObservatoryConfiguration`]
+        The stored configurations.
+    config : `AppConfiguration`, optional
+        The settings that hold the camera profiles.
+
+    Returns
+    -------
+    configuration_id : `str` or `None`
+        The configuration's id, or `None` when none or several fit.
+    reason : `str`
+        A short sentence saying how the id was found, or why there is none.
+    """
+    frame_ids = {getattr(frame, "configuration_id", None) for frame in frames}
+    frame_ids.discard(None)
+    if len(frame_ids) == 1:
+        return next(iter(frame_ids)), "its frames all point at it"
+    if not camera or not focal_length_mm or focal_length_mm <= 0:
+        return None, "the stack has no camera or focal length to match"
+    identity = _memoized_identity(config)
+    group = (identity(camera.strip()), round(float(focal_length_mm)))
+    candidates = ConfigurationIndex(configurations, identity).candidates(group)
+    if len(candidates) == 1:
+        return candidates[0].id, "the only configuration with its camera and focal length"
+    if not candidates:
+        return None, "no stored configuration has its camera and focal length"
+    reason = "several configurations have its camera and focal length"
+    if frame_ids:
+        reason += " and its frames point at different ones"
+    return None, reason
 
 
 def frame_matches(frame: FrameRecord, configuration: ObservatoryConfiguration, config: Any = None) -> bool:
@@ -424,7 +453,7 @@ def create_configuration(
 def update_configuration(
     store: ObservatoryConfigurationStore, configuration: ObservatoryConfiguration, **changes: Any
 ) -> ObservatoryConfiguration:
-    """Change a stored configuration's name, notes or dates.
+    """Change a stored configuration's name, notes, filters or dates.
 
     The revision of `configuration` must be the stored one, so a change based
     on an old copy is refused.
@@ -436,8 +465,8 @@ def update_configuration(
     configuration : `ObservatoryConfiguration`
         The configuration as read.
     **changes
-        New values for any of ``name``, ``notes``, ``valid_from`` and
-        ``valid_until``.
+        New values for any of ``name``, ``notes``, ``filters``,
+        ``valid_from`` and ``valid_until``.
 
     Returns
     -------
@@ -664,6 +693,7 @@ def seed_configurations(
         if not index.covers(group):
             add(pairing)
 
+    default = get_default_configuration(store, config)
     target_list = list(targets)
     groups: dict[tuple[str, int], list[FrameRecord]] = {}
     for target in target_list:
@@ -696,6 +726,11 @@ def seed_configurations(
         for frame in target.frames:
             match = index.match(frame)
             match_id = match.id if match is not None else None
+            if match_id is None and default is not None and _frame_group(frame, identity) is None:
+                # The header names no camera or focal length, so nothing
+                # says which equipment took the frame: the default is the
+                # best guess.
+                match_id = default.id
             if frame.configuration_id != match_id:
                 frame.configuration_id = match_id
                 changed = True

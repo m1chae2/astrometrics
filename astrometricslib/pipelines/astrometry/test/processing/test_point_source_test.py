@@ -25,7 +25,6 @@ from scipy.ndimage import shift as subpixel_shift
 from scipy.signal import fftconvolve
 
 from astrometricslib import Astrometrics
-from astrometricslib.exceptions import MovedError
 from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
 from astrometricslib.pipelines.astrometry.processing import detections as detections_module
@@ -637,12 +636,6 @@ def test_an_array_search_also_carries_the_scores(stack: dict) -> None:
     assert found is not None
     assert found.star_width_px is None and found.aperture_radius_px is None
     assert all(star.point_source is not None for star in found.stars)
-
-
-def test_measure_detections_has_moved_to_measure_stars() -> None:
-    """The old call fails with a message that says where it went."""
-    with pytest.raises(MovedError, match="moved to"):
-        Astrometrics().quality.detections.measure_detections("x.fits")
 
 
 def test_a_star_width_is_not_measured_on_an_image_that_is_not_a_2d_array() -> None:

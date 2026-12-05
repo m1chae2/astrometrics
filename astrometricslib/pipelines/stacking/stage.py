@@ -9,14 +9,15 @@ import os
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib._internal.drivers.camera_profile_store import camera_identity
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Target
+from astrometricslib.pipelines.shared.filter_selection import frame_filter_name
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking.calibration_health import measure_calibration_health
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.fwhm_sampling import measure_fwhm_degradation, stored_frame_widths
@@ -198,8 +199,8 @@ def _stack_frames_guarded(
     -----
     A `ConflictError` is raised, by the steps, when the target has no frames
     to stack, mixes spectral and standard imaging frames, or has frames from
-    more than one camera or optic. A `ProcessingError` is raised, by the frame
-    screening, when no usable frames are left after filtering out
+    more than one camera, optic or filter. A `ProcessingError` is raised, by
+    the frame screening, when no usable frames are left after filtering out
     mismatched or bad frames.
     """
     run = StackRun(
@@ -268,7 +269,7 @@ def _stack_frames_guarded(
 
 
 def _choose_frames(run: StackRun) -> None:
-    """Pick the frames to stack and check they come from one camera and optic.
+    """Pick the frames to stack and check they share camera, optic and filter.
 
     Sets ``run.target_frames``. The target's stacked, starless and star-mask
     pictures are never stacked.
@@ -281,8 +282,8 @@ def _choose_frames(run: StackRun) -> None:
     Raises
     ------
     ConflictError
-        If there are no frames, or they come from more than one camera or
-        more than one optic (focal length).
+        If there are no frames, or they come from more than one camera,
+        more than one optic (focal length) or more than one filter.
     """
     if run.frames_to_stack is not None:
         run.target_frames = run.frames_to_stack
@@ -321,8 +322,10 @@ def _check_frame_types(run: StackRun) -> None:
     Raises
     ------
     ConflictError
-        If spectral and standard frames are mixed.
+        If spectral and standard frames are mixed, or the frames come from
+        more than one filter.
     """
+    from astrometricslib.pipelines.shared.filter_selection import ensure_single_filter
     from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 
     has_spectral = any(frame_is_spectral(f) for f in run.target_frames)
@@ -332,6 +335,7 @@ def _check_frame_types(run: StackRun) -> None:
             "Target contains a mixed set of spectral ('SPEC') and standard imaging frames. "
             "Stacking mixed frame types is not permitted."
         )
+    ensure_single_filter(run.target_frames)
     run.has_spectral = has_spectral
 
 
@@ -608,9 +612,9 @@ def _judge_calibration_frames(run: StackRun) -> None:
 
 
 def _summarize_stack(run: StackRun) -> StackQualitySummary:
-    """Build the quality summary and store it on the target.
+    """Build the quality summary of the stack just made.
 
-    The summary goes on the target's spectral or standard stacking record.
+    The summary is stored on the stack's entry by `_point_target_at_stack`.
 
     Parameters
     ----------
@@ -636,10 +640,6 @@ def _summarize_stack(run: StackRun) -> StackQualitySummary:
         stack_weight=run.stack_weight,
         configuration=None if run.quality_recording is None else run.quality_recording.configuration,
     )
-    if run.has_spectral:
-        run.target.spectral_stacking.quality_summary = summary
-    else:
-        run.target.stacking.quality_summary = summary
     return summary
 
 
@@ -661,7 +661,7 @@ def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySu
     # A cancelled job stops between steps. The inputs record is saved last,
     # so a stack cut short here is stacked again by the next run.
     raise_if_abandoned()
-    _point_target_at_stack(run, stacked_path)
+    _point_target_at_stack(run, stacked_path, summary)
     _record_provenance(run, stacked_path, summary)
     _save_registration_record(run, stacked_path, summary)
     begin_stage(
@@ -772,11 +772,12 @@ def ensure_stack_plate_solution(stacked_path: str, drivers: Any = None) -> tuple
         solved_now = True
         logger.info("Saved the stack's plate solution in its header (%s).", source)
 
-    _save_solution_in_viewer_copy(stacked_path, wcs, replace=False)
+    # A solution made now replaces the copy's older one; a reused one does not.
+    save_solution_in_viewer_copy(stacked_path, wcs, replace=solved_now)
     return wcs, "", solved_now
 
 
-def _save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) -> None:
+def save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) -> None:
     """Give the stack's viewer copy the stack's plate solution.
 
     The copy has the stack's pixel grid, or a crop of it whose place on the
@@ -930,8 +931,8 @@ def _record_stack_turn_notice(run: StackRun, stacked_path: str, degrees: int, re
         logger.exception("The turn notice of the stack %s was not stored", stacked_path)
 
 
-def _point_target_at_stack(run: StackRun, stacked_path: str) -> None:
-    """Make the target's stacked image the new stack, where that is right.
+def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
+    """Record the stack that was made in the target's ``stacks``.
 
     Parameters
     ----------
@@ -939,11 +940,13 @@ def _point_target_at_stack(run: StackRun, stacked_path: str) -> None:
         The run, with a stack made.
     stacked_path : `str`
         The stack that was made.
+    summary : `StackQualitySummary`
+        The stack's quality summary, kept on its entry.
     """
-    if run.has_spectral:
-        run.target.spectral_stacking.stacked_image = stacked_path
-    elif _record_configuration_stack(run.target, run.target_frames, stacked_path):
-        run.target.stacking.stacked_image = stacked_path
+    _record_configuration_stack(run.target, run.target_frames, stacked_path, spectral=run.has_spectral)
+    entry = stack_entry_for_path(run.target, stacked_path)
+    if entry is not None:
+        entry.quality.stacking = summary
 
 
 def _record_provenance(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
@@ -1088,7 +1091,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     """Make a picture of the stack for people to look at.
 
     It never changes the stack and a failure to make it is logged, not
-    raised. The image viewer shows it through the target's processed image.
+    raised. The image viewer finds it beside the stack.
     A monochrome stack of a target that also has a color stack gets a second,
     color picture (see `color_from_other_stack`). Sets ``run.preview_path``.
 
@@ -1112,7 +1115,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     )
     from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
     from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
-        record_preview_as_processed_image,
         write_stack_preview,
     )
 
@@ -1150,8 +1152,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
             run.measured_at,
             None if run.quality_recording is None else run.quality_recording.configuration,
         )
-    if run.preview_path:
-        record_preview_as_processed_image(run.target, run.has_spectral, stacked_path, run.preview_path)
 
 
 def _remake_preview_if_out_of_date(run: StackRun, forced_reason: str | None = None) -> None:
@@ -1316,10 +1316,7 @@ def _record_unchanged_stack(
     is_spectral : `bool`
         `True` for the target's spectral stack.
     """
-    if is_spectral:
-        target.spectral_stacking.stacked_image = stacked_path
-    elif _record_configuration_stack(target, target_frames, stacked_path):
-        target.stacking.stacked_image = stacked_path
+    _record_configuration_stack(target, target_frames, stacked_path, spectral=is_spectral)
 
 
 def _expected_stack_path(target_id: str, output_file: str) -> str:
@@ -1461,13 +1458,13 @@ def _disambiguating_configuration_tag(target: Target, target_frames: list[Any]) 
     )
 
 
-def _record_configuration_stack(target: Target, target_frames: list[Any], stacked_path: str) -> bool:
-    """Record a stack for one setup and say if it's the preferred one.
+def _record_configuration_stack(
+    target: Target, target_frames: list[Any], stacked_path: str, *, spectral: bool = False
+) -> None:
+    """Record a stack for one setup and filter in the target's ``stacks``.
 
-    This works alongside the older `stacked_image` property so that other
-    parts of the program (like the UI) still work normally. This allows a
-    target photographed through different telescopes to safely keep all of
-    its separate, stacked images at the same time.
+    This allows a target photographed through different telescopes to safely
+    keep all of its separate, stacked images at the same time.
 
     Parameters
     ----------
@@ -1477,100 +1474,161 @@ def _record_configuration_stack(target: Target, target_frames: list[Any], stacke
         The images used to create this stack.
     stacked_path : `str`
         Where the new stacked image is saved.
-
-    Returns
-    -------
-    should_become_stacked_image : `bool`
-        True if this new image should become the main, default image for the
-        target.
+    spectral : `bool`, optional
+        `True` for a spectral stack. It is recorded like the others, with its
+        grating as its filter.
     """
     from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
 
     keys = {frame_configuration_key(frame) for frame in target_frames}
     keys.discard(None)
-    if len(keys) != 1:
-        # Either no frame carried a focal length, or -- the case this
-        # whole mechanism exists to prevent -- the stack blended several
-        # optics. Recording it under a single key would assert something
-        # untrue, but the stack itself is still the only one there is.
+    camera = (target_frames[0].camera or "") if target_frames else ""
+    focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
+    if len(keys) == 1:
+        configuration_key = str(next(iter(keys)))
+        configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
+    else:
+        # Either no frame carried a focal length, or the stack blended
+        # several optics. Naming one setup would assert something untrue, so
+        # the stack is recorded with no setup key and no configuration.
         logger.debug(
-            "Not recording a per-configuration stack for '%s': %d configurations present.",
+            "Recording the stack of '%s' with no configuration: %d configurations present.",
             getattr(target, "id", "?"),
             len(keys),
         )
-        return True
+        configuration_key = ""
+        configuration_id = None
 
-    configuration_key = next(iter(keys))
-    camera = (target_frames[0].camera or "") if target_frames else ""
-    focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
-
-    primary_camera = None
-    primary_focal_length = None
-    try:
-        from astrometricslib.foundation.config import get_configuration
-
-        configuration = get_configuration()
-        primary_camera = configuration.get_primary_camera_name()
-        primary_focal_length = configuration.get_primary_focal_length_mm()
-    except (AstrometricsError, OSError, ValueError) as configuration_error:
-        logger.debug("Could not read the primary camera or optic: %s", configuration_error)
-
-    # Both must match. Focal length alone would mark two cameras sharing
-    # one focal length as equally preferred, and camera alone would do
-    # the same for one camera used through two optics -- and this
-    # library has both cases.
-    optic_matches = bool(
-        focal_length and primary_focal_length and round(focal_length) == round(primary_focal_length)
-    )
-    camera_matches = bool(primary_camera and camera and _camera_names_match(camera, primary_camera))
-    is_preferred = optic_matches and camera_matches
-
-    # The stack points at the observatory configuration its frames share.
-    configuration_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
-    configuration_id = next(iter(configuration_ids)) if len(configuration_ids) == 1 else None
-    target.stacking.stacks_by_configuration[configuration_key] = StackConfigurationResult(
+    filter_name = _stack_filter_name(target_frames)
+    _check_stack_filter(target.id, configuration_id, filter_name)
+    new_stack = StackConfigurationResult(
         configuration_key=configuration_key,
         configuration_id=configuration_id,
         camera=camera,
         focal_length_mm=focal_length,
         frames_stacked=len(target_frames),
+        filter=filter_name,
         stacked_image=stacked_path,
-        is_preferred=is_preferred,
     )
+    # A new stack of a setup and filter replaces its earlier entry in place.
+    stacks = target.stacks
+    for index, earlier in enumerate(stacks):
+        if earlier.configuration_key == configuration_key and earlier.filter == filter_name:
+            if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
+                # The same file kept as it was: keep the summaries of the
+                # runs made on it.
+                new_stack.quality = earlier.quality
+            stacks[index] = new_stack
+            break
+    else:
+        stacks.append(new_stack)
 
-    if is_preferred:
-        return True
 
-    # Nothing preferred exists, so this stack is the best answer
-    # available -- a target whose only optic is not the observatory's
-    # primary must still have a stacked_image.
-    return not any(
-        recorded.is_preferred
-        for key, recorded in target.stacking.stacks_by_configuration.items()
-        if key != configuration_key
-    )
+def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length: float | None) -> str | None:
+    """Find the observatory configuration a new stack points at.
 
-
-def _camera_names_match(first: str, second: str) -> bool:
-    """Check whether two camera names mean the same camera.
-
-    Camera names in settings and image files are spelled differently (like
-    "ZWO ASI533MM Pro" vs. "ZWO ASI 533MM Pro", or "Nikon D5300" vs. the
-    header's "Nikon DSLR DSC D5300"). Case, spaces and punctuation are ignored,
-    and the aliases listed in a camera's profile count as the same camera.
+    The frames' shared configuration id is used. When they do not give one,
+    the stored configuration with the stack's camera and focal length is
+    looked up, if exactly one fits.
 
     Parameters
     ----------
-    first, second : `str`
-        Camera names to compare.
+    target_frames : `list`
+        The frames of the stack.
+    camera : `str`
+        The stack's camera name.
+    focal_length : `float` or `None`
+        The stack's focal length, in millimeters.
 
     Returns
     -------
-    matches : `bool`
-        True if the names mean the same camera.
+    configuration_id : `str` or `None`
+        The id, or `None` when no single configuration fits.
     """
-    return camera_identity(first) == camera_identity(second)
+    from astrometricslib.pipelines.shared.equipment import find_stack_configuration_id
+
+    frame_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
+    frame_ids.discard(None)
+    if len(frame_ids) == 1:
+        return next(iter(frame_ids))
+    try:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+        from astrometricslib.foundation.config import get_configuration
+
+        config = get_configuration()
+        configurations = ObservatoryConfigurationStore(config).all()
+        return find_stack_configuration_id(target_frames, camera, focal_length, configurations, config)[0]
+    except (AstrometricsError, OSError, ValueError, AttributeError) as lookup_error:
+        logger.debug("Could not look up the stack's configuration: %s", lookup_error)
+        return None
+
+
+def _stack_filter_name(target_frames: list[Any]) -> str:
+    """Give the filter a stack's frames were shot through.
+
+    Parameters
+    ----------
+    target_frames : `list`
+        The frames of the stack.
+
+    Returns
+    -------
+    filter_name : `str`
+        The one filter name the frames' headers record (``Luminance``,
+        ``Star Analyzer 200``, ``None``), or an empty string when the frames
+        have none or more than one.
+    """
+    names = {frame_filter_name(frame) for frame in target_frames}
+    names.discard("")
+    return next(iter(names)) if len(names) == 1 else ""
+
+
+def _check_stack_filter(target_id: str, configuration_id: str | None, filter_name: str) -> None:
+    """Check that a new stack's filter is one its configuration lists.
+
+    A configuration that lists no filters yet accepts any, with a note in the
+    log. A filter the configuration does not list is logged as a warning; the
+    stack is kept, since it is already made.
+
+    Parameters
+    ----------
+    target_id : `str`
+        The target, for the log.
+    configuration_id : `str` or `None`
+        The stack's observatory configuration, or `None` when it has none.
+    filter_name : `str`
+        The stack's filter name.
+    """
+    if not configuration_id or not filter_name:
+        return
+    try:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+
+        configuration = ObservatoryConfigurationStore(get_configuration()).get(configuration_id)
+    except (AstrometricsError, OSError, ValueError, AttributeError) as lookup_error:
+        logger.debug("Could not look up the stack's configuration: %s", lookup_error)
+        return
+    if configuration is None:
+        return
+    if not configuration.filters:
+        logger.info(
+            "[%s] Configuration '%s' lists no filters yet, so the filter '%s' is accepted.",
+            target_id,
+            configuration.name or configuration_id,
+            filter_name,
+        )
+    elif filter_name not in {known.name for known in configuration.filters}:
+        logger.warning(
+            "[%s] The filter '%s' is not one of the filters of configuration '%s'.",
+            target_id,
+            filter_name,
+            configuration.name or configuration_id,
+        )
 
 
 def _frames_in_combined_groups(target_frames: list[Any], diagnostics: dict) -> list[Any]:

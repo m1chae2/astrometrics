@@ -8,8 +8,7 @@ zero-order image of many stars is badly placed, the run's wavelengths
 disagree from star to star.
 
 This module reads those numbers back out of each spectrum's pre-processing
-checkpoint, so it works the same for the single-image runner and for the batch
-workers, which pass checkpoints between processes as plain dictionaries. It
+checkpoint, either as checkpoint objects or as plain dictionaries. It
 builds a `WavelengthScaleSummary` and the run-level gate `wavelength_scale`.
 
 Only offsets that the pipeline was sure enough to apply count. An offset that

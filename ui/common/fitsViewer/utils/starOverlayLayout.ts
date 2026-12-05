@@ -8,17 +8,15 @@
 import { AstrometryOverlayStar } from '../../services/astronomyService';
 import { formatStarListLabel } from '../../utils/starDisplayFormat';
 
-/** How many stars get a text label at the fitted view. The cap grows as you zoom in. */
-export const STAR_LABEL_BUDGET = 12;
+/**
+ * The viewer area, in square screen pixels, that gets one text label. The label count follows the
+ * area on screen, not the zoom, so a zoomed view is as calm as the fitted one. A typical viewer of
+ * 800 by 1000 pixels (800000 square pixels) gives 20 labels, the density the user liked at the fitted view.
+ */
+export const LABEL_AREA_PX2 = 40000;
 
-/** Screen pixels per image pixel at which the label cap starts to grow (about a fitted large image). */
-const LABEL_CAP_REFERENCE_SCALE = 0.25;
-
-/** Screen pixels per image pixel from which the label cap is lifted; only overlap limits the labels. */
-const LABEL_CAP_LIFTED_SCALE = 4;
-
-/** Below this many screen pixels per image pixel, unlabeled named stars get no marker. */
-export const MARKER_ALL_STARS_SCALE = 0.5;
+/** Smallest empty gap, in screen pixels, kept between two labels (and between a label and a reticle). */
+export const LABEL_GAP_PX = 6;
 
 /** Terms of a star name that mark a Bayer or Flamsteed designation (Greek letters, as the catalogs write them). */
 const BAYER_PATTERN = /^(?:alf|bet|gam|del|eps|zet|eta|tet|iot|kap|lam|mu\.?|nu\.?|ksi|omi|pi\.?|rho|sig|tau|ups|phi|chi|psi|ome|alpha|beta|gamma|delta|epsilon|zeta|theta|iota|kappa|lambda|xi|omicron|sigma|upsilon|omega)\b/i;
@@ -29,8 +27,14 @@ const FLAMSTEED_PATTERN = /^\d{1,3}\s+[A-Z][a-z]{2}\b/;
 /** Pointer distance, in screen pixels, within which a star circle counts as hovered. */
 export const STAR_HIT_RADIUS_PX = 8;
 
-/** Rough label height in screen pixels, used to keep labels from overlapping. */
-const LABEL_HEIGHT_PX = 24;
+/** Badge height in screen pixels, as StarLabelLayer draws it. */
+export const BADGE_HEIGHT_PX = 24;
+
+/** Distance from the star to the near edge of its badge, in screen pixels. */
+const BADGE_OFFSET_PX = 20;
+
+/** Largest reticle reach from the star center, in screen pixels (ring radius 15 plus the 6 pixel ticks). */
+const RETICLE_REACH_PX = 21;
 
 /** How a star's image position maps to the screen. */
 export interface StarScreenTransform {
@@ -110,18 +114,39 @@ export function starNameRank(name: string): number {
 }
 
 /**
- * Gives the most labels allowed at a zoom.
+ * Gives the most labels a view can carry.
  *
- * Few at the fitted view, more as you zoom in, and no cap once the stars are
- * far apart on screen (overlap alone limits the labels then).
+ * It is the viewer's area divided by `LABEL_AREA_PX2`, so the labels on screen keep the same density
+ * at every zoom.
  *
- * @param screenScale Screen pixels per image pixel.
- * @returns The label cap.
+ * @param transform The current image-to-screen mapping (for the viewer size).
+ * @returns The label cap, at least 1.
  */
-export function labelCapForScale(screenScale: number): number {
-  if (screenScale >= LABEL_CAP_LIFTED_SCALE) return Number.POSITIVE_INFINITY;
-  const zoomedIn = Math.max(1, screenScale / LABEL_CAP_REFERENCE_SCALE);
-  return Math.round(STAR_LABEL_BUDGET * zoomedIn ** 1.5);
+export function labelBudgetForView(transform: StarScreenTransform): number {
+  return Math.max(1, Math.round((transform.viewWidth * transform.viewHeight) / LABEL_AREA_PX2));
+}
+
+/** A rectangle on screen. */
+interface ScreenBox { left: number; right: number; top: number; bottom: number }
+
+/**
+ * Gives the screen area a star's reticle and badge cover, with the minimum gap around it.
+ *
+ * @param position The star's screen position.
+ * @param badgeWidth The badge width.
+ * @param viewWidth The viewer width (a badge flips to the left near the right edge).
+ * @returns The box that holds the reticle and the badge.
+ */
+function labelFootprint(position: { x: number; y: number }, badgeWidth: number, viewWidth: number): ScreenBox {
+  const badgeLeft = position.x + computeBadgePlacement(position.x, badgeWidth, viewWidth);
+  const half = BADGE_HEIGHT_PX / 2;
+  const gap = LABEL_GAP_PX / 2;
+  return {
+    left: Math.min(badgeLeft, position.x - RETICLE_REACH_PX) - gap,
+    right: Math.max(badgeLeft + badgeWidth, position.x + RETICLE_REACH_PX) + gap,
+    top: Math.min(position.y - half, position.y - RETICLE_REACH_PX) - gap,
+    bottom: Math.max(position.y + half, position.y + RETICLE_REACH_PX) + gap
+  };
 }
 
 /**
@@ -130,14 +155,14 @@ export function labelCapForScale(screenScale: number): number {
  * Only stars inside the viewport are considered. They are ranked by the
  * importance of their names (proper names, Bayer and Flamsteed, HD and HIP,
  * TYC, then the rest), then by catalog brightness (`gMag`, brighter first),
- * then in the order given. The cap grows with the zoom. A star whose label
- * would cover an already chosen label is skipped. The selected star, when in
- * view, is always labeled first.
+ * then in the order given. The count is capped by the viewer's area. A star whose
+ * badge or reticle would touch an already chosen badge or reticle (with a minimum gap) is
+ * skipped. The selected star, when in view, is always labeled first.
  *
  * @param stars All overlay stars, most trustworthy first.
  * @param transform The current image-to-screen mapping.
- * @param estimateLabelWidth Gives a star's label width in screen pixels.
- * @param budget The most labels to choose; the zoom's cap when omitted.
+ * @param estimateLabelWidth Gives a star's badge width in screen pixels.
+ * @param budget The most labels to choose; the view's cap when omitted.
  * @param isSelected Tells whether a star is the selected one.
  * @returns The ids of the stars to label.
  */
@@ -145,11 +170,11 @@ export function chooseLabeledStarIds(
   stars: readonly AstrometryOverlayStar[],
   transform: StarScreenTransform,
   estimateLabelWidth: (star: AstrometryOverlayStar) => number,
-  budget: number = labelCapForScale(Math.min(transform.scaleX, transform.scaleY)),
+  budget: number = labelBudgetForView(transform),
   isSelected: (star: AstrometryOverlayStar) => boolean = () => false
 ): Set<string> {
   const chosen = new Set<string>();
-  const boxes: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+  const boxes: ScreenBox[] = [];
   const candidates: Array<{ star: AstrometryOverlayStar; rank: number; magnitude: number; index: number; selected: boolean }> = [];
   stars.forEach((star, index) => {
     if (!isInView(starScreenPosition(star, transform), transform)) return;
@@ -162,13 +187,7 @@ export function chooseLabeledStarIds(
     || a.rank - b.rank || a.magnitude - b.magnitude || a.index - b.index);
   for (const { star } of candidates) {
     if (chosen.size >= budget) break;
-    const position = starScreenPosition(star, transform);
-    const box = {
-      left: position.x,
-      right: position.x + 20 + estimateLabelWidth(star),
-      top: position.y - LABEL_HEIGHT_PX / 2,
-      bottom: position.y + LABEL_HEIGHT_PX / 2
-    };
+    const box = labelFootprint(starScreenPosition(star, transform), estimateLabelWidth(star), transform.viewWidth);
     const overlaps = boxes.some(
       (other) => box.left < other.right && box.right > other.left
         && box.top < other.bottom && box.bottom > other.top
@@ -284,8 +303,48 @@ export function isStarSelected(star: AstrometryOverlayStar, selectedId?: string 
  * @returns Offset in pixels from star center to badge origin.
  */
 export function computeBadgePlacement(screenX: number, badgeWidth: number, containerW: number): number {
-  const placeLeft = (screenX + 20 + badgeWidth) > containerW;
-  return placeLeft ? -badgeWidth - 20 : 20;
+  const fitsRight = screenX + 20 + badgeWidth <= containerW;
+  if (fitsRight) return 20;
+  const fitsLeft = screenX - 20 - badgeWidth >= 0;
+  if (fitsLeft || containerW <= 0) return -badgeWidth - 20;
+  // Neither side has room: keep the badge inside the viewer, even if it covers the star.
+  const left = Math.min(Math.max(0, screenX + 20), Math.max(0, containerW - badgeWidth));
+  return left - screenX;
+}
+
+/**
+ * Places a hover tooltip beside the pointer and keeps it inside the viewer.
+ *
+ * The tooltip sits below and to the right of the pointer. Near the right edge it flips to the left
+ * of the pointer, and near the bottom edge it flips above it. If it still does not fit, it is
+ * pulled back inside the viewer.
+ *
+ * @param point The pointer, in viewer pixels.
+ * @param width The tooltip's width in screen pixels.
+ * @param height The tooltip's height in screen pixels.
+ * @param containerW The viewer's width.
+ * @param containerH The viewer's height.
+ * @returns The tooltip's left and top, in viewer pixels.
+ */
+export function computeTooltipPlacement(
+  point: { x: number; y: number }, width: number, height: number, containerW: number, containerH: number
+): { left: number; top: number } {
+  const gap = 12;
+  let left = point.x + gap + width <= containerW ? point.x + gap : point.x - gap - width;
+  let top = point.y + gap + height <= containerH ? point.y + gap : point.y - gap - height;
+  left = Math.max(0, Math.min(left, containerW - width));
+  top = Math.max(0, Math.min(top, containerH - height));
+  return { left, top };
+}
+
+/**
+ * Estimates the width of a hover tooltip from its text.
+ *
+ * @param text The tooltip text.
+ * @returns The width in screen pixels, with the padding and border.
+ */
+export function estimateTooltipWidth(text: string): number {
+  return Math.ceil(text.length * 7 + 18);
 }
 
 /**

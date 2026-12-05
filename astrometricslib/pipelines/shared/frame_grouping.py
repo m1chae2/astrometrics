@@ -13,6 +13,7 @@ import math
 import os
 from typing import Any
 
+from astrometricslib.models.observatory_configuration import configuration_key_for
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
@@ -62,10 +63,8 @@ def frame_configuration_key(frame: Any) -> str | None:
     focal_length = getattr(frame, "focal_length_mm", None)
     if not focal_length or focal_length <= 0:
         return None
-    camera = (getattr(frame, "camera", None) or "Unknown").strip()
-    # Rounded to whole millimetres so 405.0 and 405 key identically; no
-    # real optic is distinguished by a fraction of a millimetre.
-    return f"{camera}@{round(float(focal_length))}mm"
+    camera = getattr(frame, "camera", None) or "Unknown"
+    return configuration_key_for(camera, focal_length)
 
 
 def group_frames_by_configuration(target: Any, camera_name: str | None = None) -> dict[str, list]:

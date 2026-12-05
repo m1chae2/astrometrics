@@ -51,6 +51,11 @@ from astrometricslib.pipelines.asteroid_detection.frame_wcs_composer import (
     estimate_frame_wcs_from_mount_pointing,
 )
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
+from astrometricslib.pipelines.shared.frame_orientation import (
+    FrameTransform,
+    StackOrientation,
+    read_stack_orientation,
+)
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
@@ -461,7 +466,9 @@ def _pixels_to_sky_positions(
 def _detect_sources_in_one_frame(
     frame_path: str,
     frame_timestamp: float,
-    stack_wcs: WCS,
+    registration_wcs: WCS,
+    frame_transform: FrameTransform | None,
+    reference_pier_side: str | None,
     fwhm: float,
     threshold_sigma: float,
     reference_tree: cKDTree | None,
@@ -477,6 +484,12 @@ def _detect_sources_in_one_frame(
 
     Parameters
     ----------
+    registration_wcs, frame_transform, reference_pier_side
+        The stack's sky map on the registration grid, this frame's move onto
+        it (Siril's transform and its exposure group's alignment, or `None`)
+        and the reference frame's side of
+        the pier, which together turn the frame's sky map the way the frame
+        faces (see `estimate_frame_wcs_from_mount_pointing`).
     reference_tree, reference_ra_deg, reference_dec_deg,
     reference_cos_declination
         The stack's reference-star index from `_build_reference_star_tree`,
@@ -508,7 +521,9 @@ def _detect_sources_in_one_frame(
     if frame_data is None:
         return "read_failed", []
 
-    frame_wcs = estimate_frame_wcs_from_mount_pointing(stack_wcs, frame_header)
+    frame_wcs = estimate_frame_wcs_from_mount_pointing(
+        registration_wcs, frame_header, frame_transform, reference_pier_side
+    )
     if frame_wcs is None:
         return "no_wcs", []
 
@@ -649,8 +664,14 @@ class AsteroidDetectionPipeline:
                 f"Target '{target_id}' has no stacked_image; run analyze_target(type='astrometry') first."
             )
 
-        stack_wcs = celestial_wcs(read_header(stacked_image_path, first_hdu_only=True))
-        if stack_wcs is None:
+        stack_header = read_header(stacked_image_path, first_hdu_only=True)
+        # The saved stack may have been turned so north is near the top, and
+        # its sky map fits the turned picture. That map finds the stack's own
+        # stars. The raw frames use the map on the registration grid instead,
+        # turned per frame (see `frame_wcs_composer`).
+        stack_wcs = celestial_wcs(stack_header)
+        orientation = read_stack_orientation(stacked_image_path, stack_header)
+        if stack_wcs is None or orientation is None:
             raise ConflictError(
                 f"Target '{target_id}' has a stacked image with no sky map; "
                 "run analyze_target(type='astrometry') first."
@@ -664,7 +685,7 @@ class AsteroidDetectionPipeline:
         reference_star_index = self._build_reference_stars(stacked_image_path, stack_wcs)
 
         frame_detections, frames_with_wcs_estimate, frames_excluded_missing_pointing_metadata = (
-            self._detect_frame_sources(frames, stack_wcs, reference_star_index)
+            self._detect_frame_sources(frames, orientation, reference_star_index)
         )
 
         logger.info(
@@ -757,7 +778,7 @@ class AsteroidDetectionPipeline:
     def _detect_frame_sources(
         self,
         frames: list[tuple[str, float]],
-        stack_wcs: WCS,
+        orientation: StackOrientation,
         reference_star_index: tuple[cKDTree | None, np.ndarray, np.ndarray, float],
     ) -> tuple[list[FrameDetection], int, int]:
         """Find all the dots in all the photos.
@@ -765,6 +786,16 @@ class AsteroidDetectionPipeline:
         We have a lot of photos to check, so we divide the work. This splits
         the photos across all the available CPU cores so they can be processed
         at the same time, making it much faster.
+
+        Parameters
+        ----------
+        frames : `list` [`tuple` [`str`, `float`]]
+            Each frame's path and capture timestamp.
+        orientation : `StackOrientation`
+            The stack's registration-grid sky map and registration facts,
+            which say which way each frame faces.
+        reference_star_index : `tuple`
+            The stack's reference stars, from `_build_reference_stars`.
 
         Returns
         -------
@@ -793,7 +824,9 @@ class AsteroidDetectionPipeline:
                     _detect_sources_in_one_frame,
                     frame_path,
                     frame_timestamp,
-                    stack_wcs,
+                    orientation.registration_wcs,
+                    orientation.transform_for(frame_path),
+                    orientation.reference_pier_side,
                     self.config.detection_fwhm_px,
                     self.config.detection_threshold_sigma,
                     reference_tree,

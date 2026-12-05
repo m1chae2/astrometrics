@@ -15,7 +15,6 @@ never creates or changes a table.
 from collections.abc import Iterable
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.job_queries import JobLog, JobSummary, JobWarnings, LineageRun
 from astrometricslib.models.page import Page
@@ -24,7 +23,7 @@ from astrometricslib.models.target import Target
 __all__ = ["Jobs"]
 
 
-class Jobs(MovedNames):
+class Jobs:
     """Read-only view of the job history and the data lineage.
 
     Nothing is opened when this is built; each call opens the logs database

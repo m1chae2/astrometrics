@@ -34,6 +34,7 @@ from astrometricslib.pipelines.photometry.processing.periodicity_search import (
     box_search,
     lomb_scargle_search,
 )
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import nearest_reference_type
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import detect_named_features
 
@@ -183,7 +184,7 @@ def validate_standards(astrometrics: Astrometrics) -> None:
     print(f"Standard stars from their master spectral stacks (camera {camera_name}):")
     for target_id, truth in (("Vega", "A0V"), ("Alcor", "A5V or A2V"), ("Alnath", "B7III")):
         target = astrometrics.targets.get(target_id)
-        path = getattr(getattr(target, "spectral_stacking", None), "stacked_image", None) if target else None
+        path = newest_stack_path(target, spectral=True) if target else None
         if not path:
             print(f"  {target_id}: no master spectral stack")
             continue

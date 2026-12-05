@@ -16,6 +16,7 @@ import pytest
 
 from astrometricslib import AppConfiguration, FrameRecord, ProcessingPipelines, Target
 from astrometricslib.exceptions import NotFoundError, ProcessingError
+from astrometricslib.models.target import StackConfigurationResult
 from backend.services.processing.image_processing_service import (
     ImageProcessingService,
     start_siril_processing_task,
@@ -82,7 +83,7 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
     target_service.astrometrics.processing._targets._save.assert_called_once()
     assert notification_service.notify.call_args.kwargs["status"] == "success"
     # The stack's picture is made after the stack, by the enhancement pipeline.
-    target_service.astrometrics.processing.enhancement.run.assert_called_once_with(target, None, stacked_path)
+    target_service.astrometrics.processing.enhancement.run.assert_called_once_with(target, stacked_path, None)
 
 
 def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_failed() -> None:
@@ -109,7 +110,7 @@ def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_faile
     assert result == stacked_path
     assert stage.call_args.kwargs["force"] is True
     target_service.astrometrics.processing.enhancement.run.assert_called_once_with(
-        target, EnhancementSettings(denoise=False, star_toning=True), stacked_path
+        target, stacked_path, EnhancementSettings(denoise=False, star_toning=True)
     )
     assert notification_service.notify.call_args.kwargs["status"] == "success"
 
@@ -212,8 +213,7 @@ def _run_worker_with_saved_record(tmp_path: Path, saved_stack: str) -> str:
     paths = ["/lights/M_42/lum_001.fits"]
     target = _target_with_frames("M 42", paths)
     saved = _target_with_frames("M 42", paths)
-    saved.stacking.stacked_image = saved_stack
-    saved.stacking.processed_image = "/stacks/M 42/M_42_L_Stacked_processed.fits"
+    saved.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=saved_stack))
     target_service = _target_service(target)
     target_service.read_saved_target.return_value = saved
     log_file = tmp_path / "job.log"
@@ -234,7 +234,6 @@ def test_worker_logs_that_the_saved_record_names_the_new_stack(tmp_path: Path) -
     text = _run_worker_with_saved_record(tmp_path, "/stacks/M 42/M_42_L_Stacked.fits")
 
     assert "The saved record for M 42 names the stack." in text
-    assert "M_42_L_Stacked_processed.fits" in text
     assert "ERROR" not in text
 
 
@@ -275,7 +274,7 @@ def test_open_siril_opens_the_stacked_image_through_the_stacking_driver(
     stack = tmp_path / "stack.fits"
     stack.write_bytes(b"")
     target = Target(id="M 42")
-    target.stacking.stacked_image = str(stack)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack)))
 
     assert _service(MagicMock(), target).open_siril("M 42") is True
     engine.open_in_viewer.assert_called_once_with(str(stack))

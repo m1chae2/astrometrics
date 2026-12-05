@@ -19,7 +19,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
-from astrometricslib.models.stack_identification import IdentifiedStar, StackIdentification
+from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.visualization import image_display
 
@@ -88,15 +88,15 @@ def _identification(path: Path) -> StackIdentification:
         Three named stars: a Gaia-only one, a SIMBAD-named one, an unnamed one.
     """
     stars = [
-        IdentifiedStar(
+        NamedDetection(
             id="detection-0", name="Gaia DR3 111", kind="matched", x=20.0, y=30.0, ra_deg=1.0, dec_deg=1.0,
             gaia_source_id="111", library_id="Gaia DR3 111",
         ),
-        IdentifiedStar(
+        NamedDetection(
             id="detection-1", name="HD 222", kind="matched", x=60.0, y=15.0, ra_deg=1.0, dec_deg=1.0,
             gaia_source_id="222", library_id="HD 222",
         ),
-        IdentifiedStar(
+        NamedDetection(
             id="detection-2", name="Unnamed star", kind="unmatched", x=45.0, y=70.0, ra_deg=1.0, dec_deg=1.0,
         ),
     ]  # fmt: skip

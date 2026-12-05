@@ -17,16 +17,16 @@ import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.catalog_store import GAIA_TILE_LEVEL, record_tile_fetch
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib._internal.drivers.sky_tiles import healpix_pixels_of_points, pixel_source_id_range
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.foundation.storage.local_database import safe_json_dumps
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     is_empty_value,
     merge_duplicate_into_survivor,
 )
-from astrometricslib.scripts.reconcile_position_only_star_catalog import run_cleanup
+from astrometricslib.scripts.reconcile_position_only_star_catalog import run_cleanup, run_reconciliation
 
 _DECLINATION = 34.7
 _ARCSEC = 1.0 / 3600.0
@@ -173,17 +173,10 @@ def catalog(tmp_path: Path) -> tuple[AppConfiguration, Path, dict[str, int]]:
     ]
     CatalogAccess(config).put(stars, "stellar_catalog", {})
     database_path = Path(config.get_library_path()) / "astrometrics.db"
-    # One row in the old full form, with a field today's model no longer
-    # reads, to check the rewrite keeps it.
-    with sqlite3.connect(database_path) as connection:
-        old_star = _star("Gaia DR3 777", 10.0)
-        record = old_star.serialize()
-        record["spectraHistory"] = [{"timestamp": "2026-01-17"}]
-        connection.execute(
-            "INSERT INTO stellar_objects (id, target_id, name, ra, dec, magnitude, data_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (old_star.id, "NGC 7331", old_star.name, 10.0, _DECLINATION, None, safe_json_dumps(record)),
-        )
+    # A row named by a Gaia number with no stored Gaia number and no
+    # measurements. The catalog saves only measured stars, so the star
+    # store saves it directly.
+    StarStore(str(database_path), str(config.get_stacks_path())).save([_star("Gaia DR3 777", 10.0)])
     return config, database_path, gaia
 
 
@@ -207,7 +200,7 @@ def _run(config: AppConfiguration, database_path: Path, apply: bool):  # ruff: i
     report : `CleanupReport`
         What the run found or did.
     """
-    connection = sqlite3.connect(database_path)
+    connection = open_library_database(str(database_path), read_only=not apply)
     try:
         return run_cleanup(connection, config, apply=apply)
     finally:
@@ -252,8 +245,8 @@ def test_the_cleanup_moves_stars_to_gaia_ids_and_folds_position_only_rows(catalo
     assert report.position_only_duplicate_groups == 1
 
 
-def test_every_row_ends_in_the_short_form_and_old_fields_are_kept(catalog: tuple) -> None:
-    """Check no row keeps worked-out values; an old field with data stays."""
+def test_every_row_ends_in_the_short_form(catalog: tuple) -> None:
+    """Check no row keeps worked-out values or the fields its columns hold."""
     config, database_path, _ = catalog
 
     _run(config, database_path, apply=True)
@@ -261,7 +254,6 @@ def test_every_row_ends_in_the_short_form_and_old_fields_are_kept(catalog: tuple
     with sqlite3.connect(database_path) as connection:
         records = dict(connection.execute("SELECT id, data_json FROM stellar_objects").fetchall())
     assert all('"plotData"' not in record and '"hasSpectra"' not in record for record in records.values())
-    assert '"spectraHistory"' in records["Gaia DR3 777"]
     assert '"id"' not in records["Gaia DR3 777"]
 
 
@@ -274,7 +266,7 @@ def test_a_second_run_changes_nothing(catalog: tuple) -> None:
     report = _run(config, database_path, apply=True)
 
     assert _dump(database_path) == rows_after_first_run
-    assert (report.ids_rewritten, report.rows_merged, report.rows_compacted) == (0, 0, 0)
+    assert (report.ids_rewritten, report.rows_merged, report.gaia_numbers_corrected) == (0, 0, 0)
 
 
 def test_a_dry_run_writes_nothing(catalog: tuple) -> None:
@@ -286,7 +278,6 @@ def test_a_dry_run_writes_nothing(catalog: tuple) -> None:
 
     assert _dump(database_path) == rows_before
     assert report.rows_merged == 4
-    assert report.rows_compacted > 0
 
 
 def test_is_empty_value_covers_every_shape_of_empty() -> None:
@@ -350,7 +341,7 @@ def test_a_gaia_row_keeps_its_own_number_over_a_copied_one(catalog: tuple) -> No
 
     (kept,) = access.get_by_ids("stellar_catalog", ["Gaia DR3 555"])
     assert kept.gaia_dr3_source_id == 555
-    assert report.gaia_numbers_corrected == 2  # this row, and the old-form row that had none
+    assert report.gaia_numbers_corrected == 2  # this row, and "Gaia DR3 777", saved with none
     assert access.get_by_ids("stellar_catalog", [f"Gaia DR3 {gaia['B']}"])[0].name == "TYC 1-1-1"
 
 
@@ -382,3 +373,15 @@ def test_a_neighbor_measured_in_the_same_frames_is_not_merged(catalog: tuple) ->
     assert CatalogAccess(config).get_by_ids("stellar_catalog", [neighbor.id])
     (star_a,) = CatalogAccess(config).get_by_ids("stellar_catalog", [f"Gaia DR3 {gaia['A']}"])
     assert star_a.photometry.fluxes == [5.0, 6.0]
+
+
+def test_applying_to_a_copy_needs_its_stacks_folder(catalog: tuple) -> None:
+    """Check --apply on a --database copy without --stacks writes nothing."""
+    _, database_path, _ = catalog
+    rows_before = _dump(database_path)
+
+    exit_code = run_reconciliation(["--database", str(database_path), "--apply"])
+
+    assert exit_code == 1
+    assert _dump(database_path) == rows_before
+    assert not list(database_path.parent.glob("*.bak"))

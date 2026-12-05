@@ -266,7 +266,7 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
 
         notice_rows.append(
             needs_astrometry_measurement(
-                "needs astrometry: its result is missing; run processing.astrometry.run(target) first",
+                "needs astrometry: its result is missing; run processing.astrometry.run(target, stack) first",
                 context,
                 context.run_subject(),
             )

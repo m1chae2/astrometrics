@@ -88,30 +88,6 @@ def _spec_fingerprint(spec: DatasetSpec) -> str:
     return hashlib.blake2b(text.encode("utf-8"), digest_size=8).hexdigest()
 
 
-def _remove_dotted_path(payload: Any, path: str) -> None:
-    """Remove one value from a parsed record, as SQLite's ``json_remove`` does.
-
-    Nothing happens when a key on the path is missing or a step along the
-    way is not an object.
-
-    Parameters
-    ----------
-    payload : `Any`
-        The parsed record; changed in place.
-    path : `str`
-        Dotted keys of the value to remove, such as
-        ``"photometry.timestamps"``.
-    """
-    *parents, last = path.split(".")
-    node = payload
-    for key in parents:
-        if not isinstance(node, dict):
-            return
-        node = node.get(key)
-    if isinstance(node, dict):
-        node.pop(last, None)
-
-
 def _is_schema_error(error: sqlite3.Error) -> bool:
     """Say whether an error means the table or a column is not there.
 
@@ -854,101 +830,6 @@ class Butler(AbstractButler):
                 query = f"SELECT {columns_sql} FROM {spec.table_name} WHERE id IN ({placeholders})"
                 cursor.execute(query, id_chunk)
                 records.extend(self._row_to_obj(spec, row) for row in cursor.fetchall())
-            return records
-        finally:
-            conn.close()
-
-    @_recheck_schema_once
-    def get_by_ids_leaving_out(
-        self,
-        dataset_type: str,
-        ids: list[str],
-        leave_out: tuple[str, ...],
-        count: tuple[str, ...] | None = None,
-    ) -> list[tuple[Any, dict[str, int]]]:
-        """Load some rows with a few large lists taken out of their records.
-
-        The database removes the lists from each row's ``data_json`` before
-        it is parsed, so a record whose bulk is in those lists (a star's
-        light curve) reads quickly. The length each counted list had is
-        returned beside the record.
-
-        A record that holds a ``NaN`` value is the exception. SQLite reads
-        ``NaN`` but writes it back as ``null``, which a model's ``float``
-        field rejects. So the database returns such a record whole, and
-        Python parses it (keeping ``NaN``) and removes the lists itself.
-        ``Infinity`` needs no such care: SQLite writes it back as
-        ``9e999``, which Python reads as infinity again.
-
-        Parameters
-        ----------
-        dataset_type : `str`
-            Registered dataset type to query.
-        ids : `list` [`str`]
-            The rows to read.
-        leave_out : `tuple` [`str`, ...]
-            Dotted paths of the lists to take out, such as
-            ``"photometry.timestamps"``: keys of letters, digits and
-            underscores only.
-        count : `tuple` [`str`, ...] or `None`, optional
-            Dotted paths of the lists whose stored length to return, by the
-            same rules. `None` counts every path in ``leave_out``. Counting
-            fewer lists reads faster.
-
-        Returns
-        -------
-        records : `list` [`tuple` [`Any`, `dict` [`str`, `int`]]]
-            Each record found, in no particular order, with the stored
-            length of each counted list (0 when the record has none).
-
-        Raises
-        ------
-        InvalidArgumentError
-            If a path holds any other character.
-        """
-        counted = leave_out if count is None else count
-        for path in (*leave_out, *counted):
-            if not re.fullmatch(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*", path):
-                raise InvalidArgumentError(f"get_by_ids_leaving_out: unsafe record path {path!r}")
-        if not ids:
-            return []
-        spec = self._spec(dataset_type)
-        db_path = self._db_path()
-        if not os.path.exists(db_path):
-            return []
-        json_paths = [f"$.{path}" for path in leave_out]
-        counted_paths = [f"$.{path}" for path in counted]
-        # SQLite would turn NaN into null, so a record holding the text NaN
-        # comes back whole and Python takes the lists out (see the docstring).
-        holds_nan = "instr(data_json, 'NaN') > 0"
-        removed = (
-            f"CASE WHEN {holds_nan} THEN data_json "
-            f"ELSE json_remove(data_json{', ?' * len(json_paths)}) END AS data_json, "
-            f"{holds_nan} AS returned_whole"
-        )
-        lengths = [
-            f"COALESCE(json_array_length(data_json, ?), 0) AS length_{i}" for i in range(len(counted_paths))
-        ]
-        columns_sql = ", ".join((removed, *spec.read_columns, *lengths))
-        conn = connect_db(db_path)
-        try:
-            cursor = conn.cursor()
-            self._ensure_table(cursor, spec)
-            records: list[tuple[Any, dict[str, int]]] = []
-            for start in range(0, len(ids), _IDS_PER_QUERY):
-                id_chunk = list(ids[start : start + _IDS_PER_QUERY])
-                placeholders = ",".join("?" for _ in id_chunk)
-                cursor.execute(
-                    f"SELECT {columns_sql} FROM {spec.table_name} WHERE id IN ({placeholders})",
-                    [*json_paths, *counted_paths, *id_chunk],
-                )
-                for row in cursor.fetchall():
-                    list_lengths = {path: int(row[f"length_{i}"]) for i, path in enumerate(counted)}
-                    payload = json.loads(row["data_json"])
-                    if row["returned_whole"]:
-                        for path in leave_out:
-                            _remove_dotted_path(payload, path)
-                    records.append((self._payload_to_obj(spec, payload, row), list_lengths))
             return records
         finally:
             conn.close()

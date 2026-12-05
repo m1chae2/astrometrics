@@ -37,8 +37,8 @@ def test_the_saturated_pixel_metric_lists_the_saturation_limits() -> None:
 def test_results_give_the_provenance_ids_their_summaries_carry() -> None:
     """A stack or analysis result reads its run ids from its summaries."""
     from astrometricslib.models.processing_results import ProcessTargetResult, StackResult
-    from astrometricslib.models.quality.quality_summary import AstrometryQualitySummary, StackQualitySummary
-    from astrometricslib.models.target import TargetQualitySummaries
+    from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary, StackQualitySummary
+    from astrometricslib.models.target import StackQualitySummaries
 
     stack = StackResult(
         target_id="M13",
@@ -57,9 +57,9 @@ def test_results_give_the_provenance_ids_their_summaries_carry() -> None:
     )
     analysis = ProcessTargetResult(
         target_id="M13",
-        quality=TargetQualitySummaries(
-            astrometry=AstrometryQualitySummary.model_construct(provenance_activity_id="job-2")
+        quality=StackQualitySummaries(
+            photometry=PhotometryQualitySummary.model_construct(provenance_activity_id="job-2")
         ),
     )
-    assert analysis.provenance_activity_ids == {"astrometry": "job-2"}
+    assert analysis.provenance_activity_ids == {"photometry": "job-2"}
     assert ProcessTargetResult(target_id="M13").provenance_activity_ids == {}

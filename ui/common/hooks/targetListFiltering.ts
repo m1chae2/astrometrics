@@ -22,13 +22,22 @@ export const SORT_NEWEST = 'Newest';
 
 export type SortChoice = typeof SORT_ALPHABETICAL | typeof SORT_NEWEST;
 
+/** The slice of one stack of a target that the list rules read. */
+export interface StackListEntry {
+    /** The stacked FITS file. */
+    stackedImage?: string;
+    /** What each run measured on this stack; the stacking summary says when the stack was made. */
+    quality?: { stacking?: { createdAt?: string } | null };
+}
+
 /** The slice of a target the list rules read. */
 export interface TargetListEntry {
     id?: string;
     name?: string;
     /** The kind of sky object, read from the name by the library (`Target.object_type`). */
     objectType?: TargetObjectType | `${TargetObjectType}`;
-    stacking?: { processedImage?: string; stackedImage?: string };
+    /** Every stack of the target (images and spectra); each names its stacked file. */
+    stacks?: ReadonlyArray<StackListEntry>;
 }
 
 /**
@@ -66,14 +75,37 @@ export const isTargetInList = (targets: readonly (TargetListEntry | string)[], t
 };
 
 /**
- * Tells whether a target has a processed or stacked image.
+ * Tells whether a target has a stack.
  *
  * @param {TargetListEntry} target - The target.
- * @return {boolean} True when an image path is recorded.
+ * @return {boolean} True when at least one of its stacks names a stacked file.
  */
-export const hasProcessedImage = (target: TargetListEntry): boolean => {
-    const imagePath = target.stacking?.processedImage || target.stacking?.stackedImage || '';
-    return typeof imagePath === 'string' && imagePath.trim() !== '';
+export const hasProcessedImage = (target: TargetListEntry): boolean =>
+    (target.stacks ?? []).some(
+        (stack) => typeof stack.stackedImage === 'string' && stack.stackedImage.trim() !== '',
+    );
+
+/**
+ * Finds the newest stack: the one whose stacking summary has the latest time. A stack with no
+ * stacking summary is the oldest, and of two equally old stacks the one listed first wins. The
+ * target list's quality badge and any other "the target's stack" read use this stack.
+ *
+ * @param {ReadonlyArray<T>} stacks - The stacks of a target.
+ * @return {T | null} The newest stack that names a stacked file, or null when there is none.
+ */
+export const newestStack = <T extends StackListEntry>(stacks: ReadonlyArray<T> | undefined): T | null => {
+    let newest: T | null = null;
+    let newestTime = Number.NEGATIVE_INFINITY;
+    for (const stack of stacks ?? []) {
+        if (!stack.stackedImage || stack.stackedImage.trim() === '') continue;
+        const parsed = Date.parse(stack.quality?.stacking?.createdAt ?? '');
+        const time = Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+        if (newest === null || time > newestTime) {
+            newest = stack;
+            newestTime = time;
+        }
+    }
+    return newest;
 };
 
 /** The library's object kinds each name-based catalog choice shows. */

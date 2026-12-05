@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.arguments import check_include
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
@@ -62,7 +61,7 @@ def _check_target(target: Target) -> Target:
     return target
 
 
-class QualityFrames(MovedNames):
+class QualityFrames:
     """Measure and record raw frames, and follow positions between images.
 
     Parameters
@@ -374,7 +373,7 @@ class QualityFrames(MovedNames):
         return map_positions(from_path, to_path, points, roots, self._record_cache)
 
 
-class QualityStacks(MovedNames):
+class QualityStacks:
     """Measure stacks and record the noise of stacks of parts of a stack.
 
     Parameters

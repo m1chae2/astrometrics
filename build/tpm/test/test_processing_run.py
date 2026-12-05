@@ -159,7 +159,9 @@ def test_plan_counts_frames_missing_files_and_hashes_the_input(tmp_path: Path) -
         {"path": str(present), "camera": "C", "exposureS": 30.0, "date": "2026-10-01 21:00:00"},
         {"path": str(tmp_path / "gone.fits"), "camera": "C", "exposureS": 30, "date": "2026-10-02 21:00:00"},
     ]
-    plan = processing_run.describe_plan("M 31", "C", files, {"files": files, "stackedImage": "/s.fits"})
+    plan = processing_run.describe_plan(
+        "M 31", "C", files, {"files": files, "stacks": [{"stackedImage": "/s.fits"}]}
+    )
     assert plan["frame_count"] == 2
     assert plan["missing_files"] == 1
     assert plan["total_exposure_seconds"] == pytest.approx(60.0)

@@ -21,11 +21,11 @@ fields instead of guessing at the keys of a dictionary.
 
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.quality_summary import StackQualitySummary
-from astrometricslib.models.target import PreviewBrightObject, TargetQualitySummaries
+from astrometricslib.models.target import PreviewBrightObject, StackQualitySummaries
 
 __all__ = [
     "BrightObjectChoice",
@@ -195,8 +195,6 @@ class PreviewRemakeResult(BaseModel):
     processed_fits_path: str | None = None
     # The preview steps that ran, in order (GraXpert, stretch, denoise, ...).
     steps_run: list[str] = Field(default_factory=list)
-    # Whether the app's viewer now shows the new picture for this stack.
-    shown_in_viewer: bool = False
     # Copies of the old pictures, kept so the two can be compared.
     previous_pictures: list[str] = Field(default_factory=list)
     # True when the stack file itself was not touched, as it never should be.
@@ -234,35 +232,35 @@ class ProcessTargetResult(BaseModel):
     # The stages that did not run because the astrometry result they read
     # was missing or out of date, or a prerequisite could not run, with the
     # reason (such as "needs astrometry: its result is missing; run
-    # processing.astrometry.run(target) first"). Each also has a "skipped"
-    # entry in `results`, and the job lists the astrometry skips as warnings.
+    # processing.astrometry.run(target, stack) first"). Each also has a
+    # "skipped" entry in `results`, and the job lists the astrometry skips as
+    # warnings.
     stages_skipped: dict[str, str] = Field(default_factory=dict)
     results: dict[str, Any] = Field(default_factory=dict)
-    # The target's astrometry, photometry and spectroscopy quality
-    # summaries after the stages ran.
-    quality: TargetQualitySummaries | None = None
+    # The quality summaries of the image stack photometry ran on, after the
+    # stages ran (``stack.quality`` of that stack). `None` when photometry
+    # did not run on one of the target's stacks.
+    quality: StackQualitySummaries | None = None
 
     @property
     def provenance_activity_ids(self) -> dict[str, str]:
         """The provenance record ids of the analysis runs, by stage.
 
-        They are read from the quality summaries, where each run stamped its
-        id, so nothing extra is stored. Pass an id to `Jobs.query` with
-        ``detail="lineage"`` and the target to see the chain of runs.
+        They are read from the photometry summary of the stack photometry
+        ran on (`quality`), where the run stamped its id, so nothing extra
+        is stored. Pass an id to `Jobs.query` with ``detail="lineage"`` and
+        the target to see the chain of runs. The astrometry and spectroscopy
+        runs keep their ids on their own stack's ``stack.quality``.
 
         Returns
         -------
         activity_ids : `dict` [`str`, `str`]
             The id of each stage that has one, keyed by stage name
-            (``"astrometry"``, ``"photometry"`` or ``"spectroscopy"``).
+            (``"photometry"``).
         """
         if self.quality is None:
             return {}
-        summaries = {
-            "astrometry": self.quality.astrometry,
-            "photometry": self.quality.photometry,
-            "spectroscopy": self.quality.spectroscopy,
-        }
+        summaries = {"photometry": self.quality.photometry}
         return {
             stage: summary.provenance_activity_id
             for stage, summary in summaries.items()
@@ -335,7 +333,7 @@ class PredictedCalibration(BaseModel):
 class PredictedGroup(BaseModel):
     """One exposure group of a stack and the calibration it would get."""
 
-    exposure_s: float = Field(validation_alias=AliasChoices("exposure_s", "exposure_seconds"))
+    exposure_s: float
     # The observing night, for a spectral group split by night; else None.
     night: str | None = None
     frames_kept: int

@@ -3,7 +3,6 @@
 Ensures that scripts are continually tested against API changes.
 """
 
-import json
 import os
 import subprocess
 import sys
@@ -135,14 +134,18 @@ def test_script_reindex_all_targets(tmp_path: Path) -> None:
 
     conn = sqlite3.connect(library_path / "astrometrics.db")
     try:
-        data_json = conn.execute(
-            "SELECT data_json FROM targets WHERE id = ?", ("ReindexScriptTestTarget",)
+        target_row = conn.execute(
+            "SELECT target_key FROM targets WHERE id = ?", ("ReindexScriptTestTarget",)
         ).fetchone()
+        frame_paths = (
+            [row[0] for row in conn.execute("SELECT path FROM frames WHERE target_key = ?", target_row)]
+            if target_row is not None
+            else []
+        )
     finally:
         conn.close()
-    assert data_json is not None, "Reindexing should not have removed the target itself."
-    # The path as JSON writes it: a Windows path's backslashes are doubled.
-    assert json.dumps(str(frame_path))[1:-1] in data_json[0], (
+    assert target_row is not None, "Reindexing should not have removed the target itself."
+    assert str(frame_path) in frame_paths, (
         "prune_missing=True should not have removed a frame whose file still exists on disk."
     )
 

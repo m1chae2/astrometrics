@@ -6,8 +6,9 @@ These classes only hold data; the actual work (stacking, analysis)
 happens elsewhere to keep the code organized and avoid import errors.
 """
 
+import os
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import (
     AliasChoices,
@@ -16,7 +17,6 @@ from pydantic import (
     Field,
     computed_field,
     field_validator,
-    model_validator,
 )
 
 from astrometricslib.foundation.enums import FilterType
@@ -28,6 +28,9 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
+
+if TYPE_CHECKING:
+    from astrometricslib.utilities.stack_labels import FieldStar
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -43,8 +46,6 @@ __all__ = [
     "StretchParameters",
     "Target",
     "TargetObjectType",
-    "TargetQualitySummaries",
-    "TargetStackingResult",
 ]
 
 
@@ -121,15 +122,13 @@ class FrameRecord(BaseModel):
     filter: FilterType = Field(default=FilterType.NONE, alias="filter")
     role: str = Field(default="LIGHT", alias="role")  # LIGHT, DARK, FLAT, BIAS
     # The camera's gain setting, or the ISO of a DSLR (a plain number, not
-    # electrons per ADU), or None when it is not known. Records saved before
-    # the rename hold it as text under ``iso``.
-    gain: int | None = Field(default=800, alias="gain", validation_alias=AliasChoices("gain", "iso"))
+    # electrons per ADU), or None when it is not known.
+    gain: int | None = Field(default=800, alias="gain")
     # The constant the camera adds to every pixel.
     offset: int = Field(default=0, alias="offset")
-    # The exposure time of the frame, in seconds. Records saved before the
-    # rename hold it as text under ``exposure``.
+    # The exposure time of the frame, in seconds.
     exposure_s: float = Field(
-        default=1.0, alias="exposureS", validation_alias=AliasChoices("exposureS", "exposure_s", "exposure")
+        default=1.0, alias="exposureS", validation_alias=AliasChoices("exposureS", "exposure_s")
     )
     timestamp: float | None = Field(default=None, alias="timestamp")
     camera: str = Field(default="Unknown", alias="camera")
@@ -149,14 +148,10 @@ class FrameRecord(BaseModel):
     # horizon, where more air blurs and dims the picture.
     airmass: float | None = Field(default=None, alias="airmass")
     altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
+        default=None, alias="altitudeDeg", validation_alias=AliasChoices("altitudeDeg", "altitude_deg")
     )
     azimuth_deg: float | None = Field(
-        default=None,
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
+        default=None, alias="azimuthDeg", validation_alias=AliasChoices("azimuthDeg", "azimuth_deg")
     )
     # How much sky each pixel covers, in arcseconds. A smaller number
     # means a more zoomed-in picture.
@@ -210,93 +205,6 @@ class FrameRecord(BaseModel):
     # above, which are recorded straight from the camera at capture time.
     measurements: FrameMeasurements = Field(default_factory=FrameMeasurements, alias="measurements")
 
-    @model_validator(mode="before")
-    @classmethod
-    def migrate_flat_measurement_fields(cls, data: Any) -> Any:
-        """Reshape an old, flat-measurement-fields record into `measurements`.
-
-        Frames stored before `FrameMeasurements` existed have
-        ``backgroundLevel``, ``registrationFwhmXPx``, etc. as siblings
-        of ``path``/``camera``/etc. instead of nested under
-        ``measurements``. This moves them there before validation, so
-        an old row loads into the new shape with no database rewrite.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it is not an old-shaped mapping,
-            otherwise a copy with the measurement fields nested.
-        """
-        if not isinstance(data, dict) or "measurements" in data:
-            return data
-        measurement_keys = set(FrameMeasurements.model_fields) | {
-            field.alias for field in FrameMeasurements.model_fields.values() if field.alias
-        }
-        found = {key: data[key] for key in measurement_keys if key in data}
-        if not found:
-            return data
-        migrated = {key: value for key, value in data.items() if key not in found}
-        migrated["measurements"] = found
-        return migrated
-
-    @field_validator("gain", mode="before")
-    @classmethod
-    def read_gain_number(cls, value: Any) -> Any:
-        """Read a gain stored as text, such as ``"800"``, as a number.
-
-        Records saved before this field was a number hold it as text under
-        ``iso``. Text that holds no number, such as ``"Auto"``, means the
-        gain is not known.
-
-        Returns
-        -------
-        gain : `int` or `None`
-            The gain as a whole number, or `None` when it is not known.
-        """
-        from astrometricslib.utilities.iso_text import setting_number
-
-        return setting_number(value)
-
-    @field_validator("offset", mode="before")
-    @classmethod
-    def read_offset_number(cls, value: Any) -> Any:
-        """Read an offset stored as text, such as ``"10"``, as a number.
-
-        Records saved before this field was a number hold it as text. A
-        missing offset, or text that holds no number, counts as 0, the way
-        the calibration library files a frame with no ``OFFSET`` card.
-
-        Returns
-        -------
-        offset : `int`
-            The offset as a whole number.
-        """
-        from astrometricslib.utilities.iso_text import setting_number
-
-        number = setting_number(value)
-        return 0 if number is None else number
-
-    @field_validator("exposure_s", mode="before")
-    @classmethod
-    def read_exposure_number(cls, value: Any) -> Any:
-        """Read an exposure stored as text, such as ``"30.0"``, as a number.
-
-        Records saved before this field was a number hold it as text. Text
-        that holds no number gives the 1 second stand-in a header with no
-        ``EXPTIME`` gets.
-
-        Returns
-        -------
-        exposure_s : `Any`
-            The exposure in seconds.
-        """
-        if isinstance(value, str):
-            try:
-                return float(value.strip())
-            except ValueError:
-                return 1.0
-        return 1.0 if value is None else value
-
     @property
     def is_spectral(self) -> bool:
         """Whether this is a spectroscopy frame.
@@ -346,6 +254,20 @@ class FrameRecord(BaseModel):
         return v
 
 
+class StackQualitySummaries(BaseModel):
+    """The quality summaries of the runs made on one stack.
+
+    Each is `None` until a run of that kind has been made on the stack.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    stacking: StackQualitySummary | None = Field(default=None, alias="stacking")
+    astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
+    spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
+    photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
+
+
 class StackConfigurationResult(BaseModel):
     """The final stacked image for a specific telescope/camera setup.
 
@@ -364,52 +286,81 @@ class StackConfigurationResult(BaseModel):
     camera: str = Field(default="", alias="camera")
     focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
     frames_stacked: int = Field(default=0, alias="framesStacked")
+    # The filter the stacked frames were shot through, as their FITS headers
+    # record it ("Luminance", "Star Analyzer 200", "None"). Empty on a stack
+    # recorded before stacks kept it. The setup's `filters` say whether it
+    # is a grating, which makes the stack a spectrum.
+    filter: str = Field(default="", alias="filter")
     stacked_image: str = Field(default="", alias="stackedImage")
-    is_preferred: bool = Field(default=False, alias="isPreferred")
-
-
-class TargetStackingResult(BaseModel):
-    """One stacking pass's output and quality assessment, nested together.
-
-    `Target` has two of these -- `stacking` for the ordinary imaging
-    stack, `spectral_stacking` for the spectroscopy stack -- rather than
-    the previous six loosely related flat fields (three of them
-    ambiguously named around which stack they belonged to).
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    stacked_image: str = Field(default="", alias="stackedImage")
-    processed_image: str = Field(default="", alias="processedImage")
-    # The color picture of a monochrome stack, with its color taken from a
-    # color stack of another setup (see `color_from_other_stack`). Empty when
-    # there is none. It sits beside the stack's own picture and never
-    # replaces it.
-    color_preview_image: str = Field(default="", alias="colorPreviewImage")
-    # A dictionary tracking the finished pictures from every telescope
-    # setup used on this target. The key is a label like "CameraName@300mm".
-    stacks_by_configuration: dict[str, StackConfigurationResult] = Field(
-        default_factory=dict, alias="stacksByConfiguration"
-    )
-    quality_summary: StackQualitySummary | None = Field(default=None, alias="qualitySummary")
+    # The summaries of the runs made on this stack. Empty on a record saved
+    # before they were kept.
+    quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
 
     @property
-    def preview_path(self) -> str | None:
-        """Where the stack's preview picture (JPEG) is, or would be.
+    def pictures(self) -> list[str]:
+        """List the stretched FITS pictures that exist beside this stack.
 
-        The name comes from the stack's file name, so this is worked out
-        every time and is not saved. The file may not exist.
+        A stack has up to two: its black and white (or a color camera's own
+        color) picture, ``<stack>_processed.fits``, and, for a monochrome
+        stack, the color picture made from another setup,
+        ``<stack>_color_preview.fits``. The names come from the stack's file
+        name and each file is checked on disk, so this is worked out every
+        time and is not saved (it is a plain property, not a field).
 
         Returns
         -------
-        preview_path : `str` or `None`
-            The preview picture's path, or `None` when there is no stack.
+        pictures : `list` [`str`]
+            The paths of the pictures that exist, the processed one first,
+            then the color one. Empty when the stack is not set or has none.
         """
         if not self.stacked_image:
-            return None
-        from astrometricslib.utilities.stack_preview_path import preview_path_for
+            return []
+        from astrometricslib.utilities.stack_preview_path import (
+            color_preview_fits_path_for,
+            processed_fits_path_for,
+        )
 
-        return preview_path_for(self.stacked_image)
+        candidates = (
+            processed_fits_path_for(self.stacked_image),
+            color_preview_fits_path_for(self.stacked_image),
+        )
+        return [path for path in candidates if os.path.isfile(path)]
+
+    @property
+    def wcs(self) -> Any | None:
+        """Read the stack's plate solution from its FITS header.
+
+        The header is read on every use and nothing is kept, so a run that
+        changes the stack is seen at once. This is a plain property, not a
+        field: it is not saved or serialized.
+
+        Returns
+        -------
+        wcs : `astropy.wcs.WCS` or `None`
+            The celestial part of the header's sky map, or `None` when the
+            stack is missing or has no plate solution.
+        """
+        from astrometricslib.utilities.stack_labels import read_stack_wcs
+
+        return read_stack_wcs(self.stacked_image)
+
+    @property
+    def field_stars(self) -> list[FieldStar]:
+        """Read the stars astrometry matched to a catalog on this stack.
+
+        The stars come from the stack's labels file on every use, and only
+        while the file's stamp matches the stack. This is a plain property,
+        not a field: it is not saved or serialized.
+
+        Returns
+        -------
+        field_stars : `list` [`FieldStar`]
+            Each star has ``name``, ``x``, ``y`` and ``star_id``. Empty when
+            no run has named the stack, or the stack changed since.
+        """
+        from astrometricslib.utilities.stack_labels import read_field_stars
+
+        return read_field_stars(self.stacked_image) if self.stacked_image else []
 
 
 class AsteroidDetectionResult(BaseModel):
@@ -419,29 +370,6 @@ class AsteroidDetectionResult(BaseModel):
 
     candidates: list[AsteroidDetectionCandidate] = Field(default_factory=list, alias="candidates")
     quality_summary: AsteroidDetectionQualitySummary | None = Field(default=None, alias="qualitySummary")
-
-
-class TargetQualitySummaries(BaseModel):
-    """The per-pipeline quality summaries `Target` keeps by itself.
-
-    Astrometry, photometry, and spectroscopy each write their per-star
-    findings onto `StellarObject`, not `Target` -- they don't own a
-    result the way stacking and asteroid detection do -- so `Target`
-    only needs to keep each pipeline's run-level summary, grouped here
-    instead of as three flat sibling fields.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
-    photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
-    spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
-    # The summary of the spectral variation stage, which follows the stars
-    # across the raw spectral frames. It is kept apart from `spectroscopy`,
-    # which describes the master stack, so neither replaces the other.
-    spectroscopy_variation: SpectroscopyQualitySummary | None = Field(
-        default=None, alias="spectroscopyVariation"
-    )
 
 
 class TargetObjectType(StrEnum):
@@ -535,120 +463,16 @@ class Target(BaseModel):
     field_of_view: str = Field(default="0′", alias="fieldOfView")
     main_camera: str = Field(default="", alias="mainCamera")
     main_scope: str = Field(default="", alias="mainScope")
-    # The ordinary imaging stack -- its finished picture(s) and quality
-    # summary, nested together (see `TargetStackingResult`).
-    stacking: TargetStackingResult = Field(default_factory=TargetStackingResult, alias="stacking")
-    # The spectroscopy stack -- same shape as `stacking`, kept separate
-    # since a target can be both imaged and spectroscoped independently.
-    spectral_stacking: TargetStackingResult = Field(
-        default_factory=TargetStackingResult, alias="spectralStacking"
-    )
+    # Every stack of the target, images and spectra, in the order they were
+    # recorded. Each entry names its setup (``configuration_id``) and the
+    # filter it was shot through.
+    stacks: list[StackConfigurationResult] = Field(default_factory=list, alias="stacks")
     asteroid_detection: AsteroidDetectionResult = Field(
         default_factory=AsteroidDetectionResult, alias="asteroidDetection"
     )
-    # The astrometry/photometry/spectroscopy run-level quality summaries,
-    # grouped together (see `TargetQualitySummaries`).
-    quality: TargetQualitySummaries = Field(default_factory=TargetQualitySummaries, alias="quality")
-    # The total exposure time of all the frames, in seconds. Records saved
-    # before the rename hold it under ``exposureTime``.
-    exposure_s: float = Field(
-        default=0,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureTime", "exposure_sec"),
-    )
-    number_of_stars: int = Field(default=0, alias="numberOfStars")
+    # The total exposure time of all the frames, in seconds.
+    exposure_s: float = Field(default=0, alias="exposureS")
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
-
-    @model_validator(mode="before")
-    @classmethod
-    def migrate_flat_result_fields(cls, data: Any) -> Any:
-        """Reshape an old, flat-field target record into the tiered shape.
-
-        A `Target` stored before this reorganization has its stacking,
-        spectral-stacking, asteroid-detection, and per-pipeline quality
-        fields as top-level siblings of `id`/`ra`/`dec` instead of
-        nested under `stacking`/`spectral_stacking`/`asteroid_detection`/
-        `quality`. This reshapes an old-shaped dict into the new one
-        before pydantic validates it, so a target stored under the old
-        field layout loads correctly with no database rewrite -- it is
-        written back out in the new shape the next time it is saved.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it is not an old-shaped mapping,
-            otherwise a copy reshaped into the tiered structure.
-        """
-        if not isinstance(data, dict):
-            return data
-        if any(key in data for key in ("stacking", "spectral_stacking", "asteroid_detection", "quality")):
-            return data
-
-        migrated = dict(data)
-
-        def pop_any(*names: str) -> Any:
-            for name in names:
-                if name in migrated:
-                    return migrated.pop(name)
-            return None
-
-        stacking = {
-            key: value
-            for key, value in (
-                ("stackedImage", pop_any("stackedImage", "stacked_image")),
-                ("processedImage", pop_any("processedImage", "processed_image")),
-                ("stacksByConfiguration", pop_any("stacksByConfiguration", "stacks_by_configuration")),
-                ("qualitySummary", pop_any("stackQualitySummary", "stack_quality_summary")),
-            )
-            if value is not None
-        }
-        if stacking:
-            migrated["stacking"] = stacking
-
-        spectral_stacking = {
-            key: value
-            for key, value in (
-                ("stackedImage", pop_any("stackedSpectralTarget", "stacked_spectral_target")),
-                (
-                    "qualitySummary",
-                    pop_any("spectralStackQualitySummary", "spectral_stack_quality_summary"),
-                ),
-            )
-            if value is not None
-        }
-        if spectral_stacking:
-            migrated["spectral_stacking"] = spectral_stacking
-
-        asteroid_detection = {
-            key: value
-            for key, value in (
-                ("candidates", pop_any("asteroidCandidates", "asteroid_candidates")),
-                (
-                    "qualitySummary",
-                    pop_any("asteroidDetectionQualitySummary", "asteroid_detection_quality_summary"),
-                ),
-            )
-            if value is not None
-        }
-        if asteroid_detection:
-            migrated["asteroid_detection"] = asteroid_detection
-
-        quality = {
-            key: value
-            for key, value in (
-                ("astrometry", pop_any("astrometryQualitySummary", "astrometry_quality_summary")),
-                ("photometry", pop_any("photometryQualitySummary", "photometry_quality_summary")),
-                (
-                    "spectroscopy",
-                    pop_any("spectroscopyQualitySummary", "spectroscopy_quality_summary"),
-                ),
-            )
-            if value is not None
-        }
-        if quality:
-            migrated["quality"] = quality
-
-        return migrated
 
     @computed_field(alias="objectType")
     @property

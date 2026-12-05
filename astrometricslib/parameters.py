@@ -23,10 +23,7 @@ with their provenance in the config. `wayfindinglib` adds its tuners with
 where its code lives today.
 """
 
-from typing import NoReturn
-
 from astrometricslib._internal.drivers.calibration_library import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C
-from astrometricslib._internal.renames import moved_module_name
 from astrometricslib.foundation.parameter_context import (
     ParameterContext,
     SetupEquipmentValues,
@@ -114,19 +111,3 @@ __all__ = [
     "run_basis_value",
     "tune",
 ]
-
-
-def __getattr__(name: str) -> NoReturn:
-    """Refuse a name this module no longer offers, saying where it went.
-
-    Parameters
-    ----------
-    name : `str`
-        The name that was read.
-
-    Notes
-    -----
-    Always raises: an `ImportError` that says where the name went for a
-    name in the rename table, and an `AttributeError` for any other name.
-    """
-    moved_module_name(__name__, name)

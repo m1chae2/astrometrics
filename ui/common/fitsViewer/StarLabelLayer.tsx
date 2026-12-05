@@ -38,6 +38,20 @@ interface Props {
 }
 
 /**
+ * Writes the tooltip of a star's label.
+ *
+ * @param star The overlay star.
+ * @param clickable True when a click handler is set.
+ * @returns The text: what a click opens, or just the name.
+ */
+function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
+  if (!clickable || !canOpenInAstronomyManager(star)) return star.name;
+  return star.hasPhotometry
+    ? `Open ${star.name} and its light curve in the Astronomy Manager`
+    : `Open ${star.name} in the Astronomy Manager`;
+}
+
+/**
  * Draws the labeled stars' reticles and name badges as one SVG layer.
  *
  * @param props See `Props`.
@@ -91,7 +105,7 @@ export const StarLabelLayer: React.FC<Props> = ({
         return (
           <g
             key={star.id}
-            className={`fits-renderer__star-group ${isHovered ? 'fits-renderer__star-group--hovered' : ''} ${isSelected ? 'fits-renderer__star-group--selected' : ''}`}
+            className={`fits-renderer__star-group ${isHovered ? 'fits-renderer__star-group--hovered' : ''} ${isSelected ? 'fits-renderer__star-group--selected' : ''} ${star.hasPhotometry ? 'fits-renderer__star-group--photometry' : ''}`}
             transform={`translate(${screenX}, ${screenY})`}
             onPointerEnter={() => onHoverChange(star.id)}
             onPointerLeave={() => onHoverChange(null)}
@@ -106,7 +120,7 @@ export const StarLabelLayer: React.FC<Props> = ({
             role="button"
             tabIndex={0}
           >
-            <title>{onStarClick && canOpenInAstronomyManager(star) ? `Open ${star.name} in the Astronomy Manager` : star.name}</title>
+            <title>{starTooltip(star, Boolean(onStarClick))}</title>
 
             {/* Precision Reticle: Ring */}
             <circle

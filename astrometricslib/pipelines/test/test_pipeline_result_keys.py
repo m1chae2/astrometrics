@@ -19,25 +19,14 @@ so there is only ever one copy to update on a deliberate change.
 import pytest
 
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
 
 # The exact keys each analysis mode returns. A deliberate change here
 # should be a deliberate edit to this table, reviewed on its own.
 EXPECTED_RESULT_KEYS: dict[str, set[str]] = {
-    "astrometry": {"context", "stellar_objects", "wcs", "image_stats"},
+    "astrometry": {"context", "stellar_objects", "wcs", "image_stats", "identification"},
     "spectroscopy": {"context", "stellar_objects"},
-    "spectral_variation": {
-        "status",
-        "reason",
-        "frames_followed",
-        "frames_failed",
-        "stars_processed",
-        "skipped_frames",
-        "followed_stars",
-        "stars_named",
-        "stars_unnamed",
-    },
     "photometry": {
         "status",
         "targetId",
@@ -88,11 +77,15 @@ def test_photometry_with_no_frames_for_the_filter_returns_completed_with_zero_co
     `process_input` produces an empty, `has_work=False` `Result` before
     any real work starts, but that `Result` still flows through
     `validate_output`/`to_result_dict` exactly like a real run's would --
-    so the target still gets a real (empty) quality summary, flagged
-    with the reason, and the caller gets the same set of result keys as
-    any other completed photometry run, just with every count at zero.
+    so the target's newest image stack still gets a real (empty) quality
+    summary, flagged with the reason, and the caller gets the same set of
+    result keys as any other completed photometry run, just with every
+    count at zero.
     """
-    target = Target(id="NoMatchingFramesTarget")
+    target = Target(
+        id="NoMatchingFramesTarget",
+        stacks=[StackConfigurationResult(configuration_key="Cam@400mm", stacked_image="/library/stack.fits")],
+    )
 
     result = tasks.analyze_target(target, pipeline_type="photometry", filter_type="LUMINANCE")
 
@@ -103,7 +96,7 @@ def test_photometry_with_no_frames_for_the_filter_returns_completed_with_zero_co
     assert result["starsFound"] == 0
     assert result["totalImages"] == 0
 
-    summary = target.quality.photometry
+    summary = target.stacks[0].quality.photometry
     assert summary is not None
     assert any(
         "No frames found for filter" in gate.detail for gate in summary.gates if gate.status.value == "failed"

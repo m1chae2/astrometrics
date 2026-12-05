@@ -14,7 +14,7 @@ chart.
 what it suggests. Nothing here is stored.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "VERDICT_STATES",
@@ -81,11 +81,7 @@ class FrameStarShape(BaseModel):
     path: str
     timestamp: float | None = None
     elongation: float | None = None
-    angle_deg: float | None = Field(
-        default=None,
-        alias="angleDeg",
-        validation_alias=AliasChoices("angleDeg", "angle_deg", "angleDegrees", "angle_degrees"),
-    )
+    angle_deg: float | None = Field(default=None, alias="angleDeg")
     direction_coherence: float | None = Field(default=None, alias="directionCoherence")
     center_width_px: float | None = Field(default=None, alias="centerWidthPx")
     corner_widths_px: dict[str, float] = Field(default_factory=dict, alias="cornerWidthsPx")

@@ -322,7 +322,7 @@ def test_the_photometry_stage_uses_the_injected_solver_and_simbad(
     # Photometry alone, as if astrometry had just solved the stack.
     monkeypatch.setattr("astrometricslib.pipelines.tasks.missing_astrometry_reason", lambda *_a, **_k: None)
 
-    result = astrometrics.processing.photometry.run(target, frames=frames)
+    result = astrometrics.processing.photometry.run(target, frames=frames, stack=frame_paths[0])
 
     assert "photometry" in result.results
     # The reference frame is solved to name the stars, and every frame is

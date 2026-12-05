@@ -383,12 +383,6 @@ CLASSIFICATION_RULES = (
         "Reads targets or stars in short, capped records.",
     ),
     _rule(
-        r"^processing_stacking_get_summary$",
-        "observe",
-        "high",
-        "Reads the summary saved with a target's stack. Measures and saves nothing.",
-    ),
-    _rule(
         r"^visualization_render(_newest)?$",
         "observe",
         "high",
@@ -622,9 +616,8 @@ def apply_decisions(record: ToolRecord) -> None:
     ----------
     record : `ToolRecord`
         The record to update in place. It already has a drafted class. A
-        tool with no row in ``DECISIONS`` (under its name, or under an old
-        name that ``TOOL_RENAMES`` maps to it) stays ``undecided``, so no
-        client gets it.
+        tool with no row in ``DECISIONS`` stays ``undecided``, so no client
+        gets it.
     """
     record.interim_block = INTERIM_BLOCKS.get(record.name, "")
     decision = decision_for(record.name)

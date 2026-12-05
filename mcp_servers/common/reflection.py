@@ -33,6 +33,12 @@ from typing import Any, Literal, Union
 
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.jobs import run_as_background_job
+from mcp_servers.common.field_selection import (
+    FieldSelection,
+    pop_selection_arguments,
+    select_fields,
+    selection_schema_properties,
+)
 from mcp_servers.common.frame_choice_form import build_frame_choice, frame_filter_schema, is_frame_choice
 from mcp_servers.common.input_models import (
     ModelParameter,
@@ -70,12 +76,18 @@ class ClientLimits:
         For an argument the client leaves out, the value the tool sends the
         library instead of the library's own default, such as a page size
         for a query that would otherwise return every match.
+    field_selection : `FieldSelection` or `None`
+        When set, the tool also takes ``fields``, ``list_limit`` and
+        ``list_offset`` (see `mcp_servers.common.field_selection`): the
+        client picks the dotted paths each returned record holds. The
+        library method never sees these three arguments.
     """
 
     hidden_parameters: tuple[str, ...] = ()
     withheld_choices: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     maximums: Mapping[str, int] = field(default_factory=dict)
     defaults: Mapping[str, Any] = field(default_factory=dict)
+    field_selection: FieldSelection | None = None
 
 
 @dataclass(frozen=True)
@@ -414,6 +426,8 @@ def _apply_client_limits(schema: dict[str, Any], method: Callable[..., Any], lim
         if name not in schema["properties"]:
             continue
         schema["properties"][name]["description"] += f" This tool uses {default!r} when it is left out."
+    if limits.field_selection is not None:
+        schema["properties"].update(selection_schema_properties(limits.field_selection))
 
 
 def _check_client_limits(tool_name: str, arguments: Mapping[str, Any], limits: ClientLimits) -> None:
@@ -579,7 +593,30 @@ def _make_executor(
         -------
         result : `Any`
             The method's result, or for a slow method still running, the
-            job id to poll.
+            job id to poll. When the tool selects fields, the result holds
+            only the selected paths (`select_fields`).
+        """
+        selection = limits.field_selection if limits is not None else None
+        if selection is None:
+            return await run_method(kwargs)
+        paths, window = pop_selection_arguments(tool_name, kwargs)
+        result = await run_method(kwargs)
+        if paths is None:
+            return result
+        return await asyncio.to_thread(select_fields, result, paths, selection, window)
+
+    async def run_method(kwargs: dict[str, Any]) -> Any:
+        """Call the library method with the arguments left after selection.
+
+        Parameters
+        ----------
+        kwargs : `dict` [`str`, `Any`]
+            The client's arguments, without the field selection ones.
+
+        Returns
+        -------
+        result : `Any`
+            The method's result, or the job id of a slow method.
         """
         if limits is not None:
             _check_client_limits(tool_name, kwargs, limits)

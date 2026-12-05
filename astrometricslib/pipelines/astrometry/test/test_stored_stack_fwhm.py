@@ -28,7 +28,8 @@ def make_target(stacked_image: str, stored_fwhm: float | None) -> SimpleNamespac
     """
     metrics = SimpleNamespace(stacked_fwhm_px=stored_fwhm)
     summary = SimpleNamespace(stacking_metrics=metrics)
-    return SimpleNamespace(stacking=SimpleNamespace(stacked_image=stacked_image, quality_summary=summary))
+    entry = SimpleNamespace(stacked_image=stacked_image, quality=SimpleNamespace(stacking=summary))
+    return SimpleNamespace(stacks=[entry])
 
 
 def test_the_stored_width_is_reused_for_the_stacked_image(tmp_path: Path) -> None:

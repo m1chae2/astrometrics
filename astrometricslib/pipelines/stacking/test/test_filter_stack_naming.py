@@ -2,9 +2,8 @@
 
 Description: Verifies that stacking sub-filters produces distinct output
 filenames like M_13_L_Stacked.fits and M_13_SPEC_Stacked.fits, populating
-target.stacking.stacked_image for standard filters and
-target.spectral_stacking.stacked_image
-for SPEC filters.
+an entry of target.stacks for each stack, with the grating as the filter of the
+spectral one.
 """
 
 from unittest.mock import MagicMock, patch
@@ -23,9 +22,9 @@ def test_filter_stack_naming_and_target_properties() -> None:
 
     Confirms that:
     - Standard filters (L, NONE) generate output names like
-      <Target>_<Filter>_Stacked.fits and update target.stacking.stacked_image.
+      <Target>_<Filter>_Stacked.fits and record a stack entry.
     - Spectral filters (SPEC) generate <Target>_SPEC_Stacked.fits and
-      update target.spectral_stacking.stacked_image.
+      record a spectral stack entry.
     """
     target = Target(
         id="M 13",
@@ -67,7 +66,9 @@ def test_filter_stack_naming_and_target_properties() -> None:
         stacked_l = stacking_tasks.stack_frames(target, frames_to_stack=l_frames)
 
         assert stacked_l == "/library/lights/M_13/M_13_L_Stacked.fits"
-        assert target.stacking.stacked_image == "/library/lights/M_13/M_13_L_Stacked.fits"
+        assert [stack.stacked_image for stack in target.stacks] == [
+            "/library/lights/M_13/M_13_L_Stacked.fits"
+        ]
         assert mock_driver.process_target.call_args.args[0].output_file == "M_13_L_Stacked.fits"
 
         # 2. Stack SPEC frames
@@ -75,5 +76,8 @@ def test_filter_stack_naming_and_target_properties() -> None:
         stacked_spec = stacking_tasks.stack_frames(target, frames_to_stack=spec_frames)
 
         assert stacked_spec == "/library/lights/M_13/M_13_SPEC_Stacked.fits"
-        assert target.spectral_stacking.stacked_image == "/library/lights/M_13/M_13_SPEC_Stacked.fits"
+        assert [stack.stacked_image for stack in target.stacks][
+            -1
+        ] == "/library/lights/M_13/M_13_SPEC_Stacked.fits"
+        assert len(target.stacks) == 2
         assert mock_driver.process_target.call_args.args[0].output_file == "M_13_SPEC_Stacked.fits"

@@ -65,6 +65,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "Camera",
     "CaptureSetting",
     "EnhancementSettings",
+    "Filter",
     "FilterType",
     "FilterWheel",
     "Focuser",
@@ -111,7 +112,6 @@ EXPECTED_MODULE_NAMES = {
         "StorageNotMountedError",
         "error_from_info",
         "to_error_info",
-        "MovedError",
         "wrap_outside_error",
     }),
     "astrometricslib.arguments": frozenset({
@@ -295,7 +295,15 @@ def test_every_public_name_actually_resolves() -> None:
 
 SUB_API_MEMBERS = {
     "observatories": {"configurations"},
-    "observatories.configurations": {"create", "get", "query", "scan", "update"},
+    "observatories.configurations": {
+        "create",
+        "get",
+        "get_default",
+        "query",
+        "scan",
+        "set_default",
+        "update",
+    },
     "targets": {
         "add",
         "count_by_camera",
@@ -346,11 +354,11 @@ SUB_API_MEMBERS = {
         "spectroscopy",
         "stacking",
     },
-    "processing.stacking": {"get_stack", "get_summary", "predict", "predict_weights", "run"},
+    "processing.stacking": {"predict", "predict_weights", "run"},
     "processing.enhancement": {"get_bright_objects", "run"},
-    "processing.astrometry": {"get_identification", "get_named_stars", "identify", "run", "solve"},
+    "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
-    "processing.spectroscopy": {"record_variation", "run"},
+    "processing.spectroscopy": {"run"},
     "processing.asteroids": {"run"},
     "calibration": {
         "assess",
@@ -427,6 +435,55 @@ def _public_members(instance: object) -> set[str]:
         Every name without a leading underscore.
     """
     return {name for name in dir(instance) if not name.startswith("_")}
+
+
+# The public fields of `Target`: what is stored, dumped and sent to the user
+# interface. `number_of_stars` is not among them (issue 227): the star counts
+# come from each stack's `field_stars` and `stars.query(target=...)`.
+TARGET_FIELDS = {
+    "id",
+    "common_name",
+    "image_type",
+    "ra",
+    "dec",
+    "position_unverified",
+    "simbad_object_type",
+    "major_axis_arcmin",
+    "preview_bright_object",
+    "field_of_view",
+    "main_camera",
+    "main_scope",
+    "stacks",
+    "asteroid_detection",
+    "exposure_s",
+    "frames",
+}
+
+
+def test_target_pins_its_public_fields_and_has_no_results() -> None:
+    """`Target`'s fields are pinned; it has no `results`."""
+    from astrometricslib.models.target import Target
+
+    assert set(Target.model_fields) == TARGET_FIELDS
+    assert "number_of_stars" not in Target.model_fields
+    assert not hasattr(Target, "results")
+    assert "results" not in Target(id="Test").model_dump()
+
+
+def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
+    """`StackConfigurationResult` reads these from files; none is stored."""
+    from astrometricslib.models.target import StackConfigurationResult
+
+    result = StackConfigurationResult(configuration_key="Cam@300mm")
+    for name in ("wcs", "field_stars", "pictures"):
+        assert name not in StackConfigurationResult.model_fields
+        assert isinstance(StackConfigurationResult.__dict__[name], property)
+        assert name not in result.model_dump()
+        assert name not in result.model_dump(by_alias=True)
+        assert name not in result.__dict__
+    assert result.wcs is None
+    assert result.field_stars == []
+    assert result.pictures == []
 
 
 def test_the_root_object_only_holds_its_sub_apis() -> None:
@@ -648,3 +705,81 @@ def test_the_baseline_comparison_reports_new_and_stale_entries(tmp_path: Path) -
     problems = baseline_problems({"a.b.c: verb", "a.b.e: verb"}, baseline)
     assert len(problems) == 2
     assert "a.b.e: verb" in problems[0] and "a.b.d: owner" in problems[1]
+
+
+def test_a_target_has_no_main_stack() -> None:
+    """A target's stacks are `target.stacks` only; no stack is marked main.
+
+    Each stack keeps the summaries of the runs made on it, photometry
+    included. The target keeps no quality summaries of its own, and a
+    summary lists no stacks it used.
+    """
+    from astrometricslib.models import target as target_module
+    from astrometricslib.models.quality import quality_summary
+    from astrometricslib.models.target import (
+        StackConfigurationResult,
+        StackQualitySummaries,
+        Target,
+    )
+
+    assert not hasattr(target_module, "TargetStackingResult")
+    assert not hasattr(target_module, "TargetQualitySummaries")
+    assert not hasattr(quality_summary, "StackUsed")
+    assert not hasattr(Target(id="Test"), "stacking")
+    assert not hasattr(Target(id="Test"), "spectral_stacking")
+    assert "quality" not in Target.model_fields
+    assert "is_preferred" not in StackConfigurationResult.model_fields
+    assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy", "photometry"}
+    assert StackQualitySummaries.model_fields["photometry"].alias == "photometry"
+    assert "stacks_used" not in quality_summary.PhotometryQualitySummary.model_fields
+    assert "stacks_used" not in quality_summary.SpectroscopyQualitySummary.model_fields
+
+
+def test_there_is_no_spectral_variation_stage() -> None:
+    """The spectral variation stage is gone from the API and the target.
+
+    `processing.spectroscopy` offers only `run`, and a target keeps no
+    spectroscopy variation summary.
+    """
+    from astrometricslib.api._processing_analysis import SpectroscopyPipeline
+    from astrometricslib.models.target import Target
+
+    assert not hasattr(SpectroscopyPipeline, "record_variation")
+    assert not hasattr(Target(id="Test"), "quality")
+
+
+def test_enhancement_run_needs_a_stack() -> None:
+    """`processing.enhancement.run(target, stack, settings=None, *, ...)`."""
+    import inspect
+
+    from astrometricslib.api._processing_preview import EnhancementPipeline
+
+    parameters = inspect.signature(EnhancementPipeline.run).parameters
+    assert list(parameters) == ["self", "target", "stack", "settings", "keep_previous", "force"]
+    assert parameters["stack"].default is inspect.Parameter.empty
+    assert parameters["settings"].default is None
+    assert parameters["keep_previous"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_target_stacks_hold_every_stack_with_its_filter() -> None:
+    """`Target.stacks` lists images and spectra; each stack has a `filter`."""
+    from astrometricslib.models.observatory_configuration import Filter
+    from astrometricslib.models.target import StackConfigurationResult, Target
+
+    assert Target.model_fields["stacks"].alias == "stacks"
+    assert StackConfigurationResult.model_fields["filter"].alias == "filter"
+    assert StackConfigurationResult.model_fields["filter"].default == ""
+    assert "kind" not in StackConfigurationResult.model_fields
+    assert set(Filter.model_fields) == {"name", "grating"}
+    assert Filter(name="Luminance").grating is False
+
+
+def test_observatory_configuration_lists_its_filters() -> None:
+    """A configuration lists its `Filter`s; the wheel keeps `filter_names`."""
+    from astrometricslib.models.observatory_configuration import FilterWheel, ObservatoryConfiguration
+
+    assert ObservatoryConfiguration.model_fields["filters"].alias is None
+    assert ObservatoryConfiguration.model_fields["filters"].default == ()
+    assert set(FilterWheel.model_fields) == {"name", "filter_names"}
+    assert "filters" in ObservatoryConfiguration.model_fields

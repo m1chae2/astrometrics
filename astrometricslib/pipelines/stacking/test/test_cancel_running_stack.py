@@ -235,8 +235,14 @@ def test_cancel_during_a_preview_remake_puts_the_old_pictures_back(
     target = SimpleNamespace(
         id="T 1",
         object_category=None,
-        stacking=SimpleNamespace(stacked_image=stack_path),
-        spectral_stacking=SimpleNamespace(stacked_image=None),
+        stacks=[
+            SimpleNamespace(
+                stacked_image=stack_path,
+                filter="Luminance",
+                configuration_id=None,
+                quality=SimpleNamespace(stacking=None),
+            )
+        ],
     )
 
     with pytest.raises(RunAbandonedError):

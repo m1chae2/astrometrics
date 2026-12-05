@@ -94,13 +94,12 @@ def _service_with_counting_overlay(library_path: Path) -> tuple[StellarService, 
     versions = data_version_calls(service.config)
     service.astrometrics = SimpleNamespace(
         targets=SimpleNamespace(
-            get=lambda target_id: SimpleNamespace(
-                stacking=SimpleNamespace(stacked_image=None, processed_image=None)
-            ),
+            get=lambda target_id: SimpleNamespace(stacks=[], stacking=SimpleNamespace(stacked_image=None)),
             get_data_version=versions.targets.get_data_version,
         ),
         quality=SimpleNamespace(records=versions.records),
         stars=versions.stars,
+        observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
     )
     calls: list[str] = []
 

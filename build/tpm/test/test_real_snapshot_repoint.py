@@ -4,7 +4,8 @@ Description: A database copy can hold a path to a folder that no longer
 exists (an old stacks folder). The rewrite to the overlay misses it, and the
 guard refuses the run. ``real_snapshot.repoint_outside_paths`` moves such a
 path to ``<sandbox>/outside/...``. These tests use a small temporary SQLite
-database and never touch the real library.
+database with the library's ``targets``, ``frames`` and ``stacks`` tables
+(only the columns the check needs) and never touch the real library.
 
 Run with ``.venv/bin/pytest build/tpm/test -q``.
 """
@@ -41,10 +42,19 @@ def _make_sandbox(tmp_path: Path) -> Path:
     sandbox = tmp_path / "sandbox"
     (sandbox / "library").mkdir(parents=True)
     (sandbox / "wayfinding").mkdir()
-    record = {"stackedImage": STALE, "kept": f"{OVERLAY}/lights/M1/a.fits", "list": [STALE]}
     connection = sqlite3.connect(sandbox / "library" / "astrometrics.db")
-    connection.execute("CREATE TABLE targets (id TEXT PRIMARY KEY, data_json TEXT)")
-    connection.execute("INSERT INTO targets VALUES ('m1', ?)", (json.dumps(record),))
+    connection.execute("CREATE TABLE targets (target_key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)")
+    connection.execute("CREATE TABLE frames (frame_key INTEGER PRIMARY KEY, target_key INTEGER, path TEXT)")
+    connection.execute(
+        "CREATE TABLE stacks (stack_key INTEGER PRIMARY KEY, target_key INTEGER, stacked_image TEXT)"
+    )
+    connection.execute("INSERT INTO targets (target_key, id) VALUES (1, 'm1')")
+    connection.execute(
+        "INSERT INTO frames (target_key, path) VALUES (1, ?)", (f"{OVERLAY}/lights/M1/a.fits",)
+    )
+    connection.executemany(
+        "INSERT INTO stacks (target_key, stacked_image) VALUES (1, ?)", [(STALE,), (STALE,)]
+    )
     connection.commit()
     connection.close()
     (sandbox / "astrometrics.config.toml").write_text(
@@ -61,14 +71,14 @@ def test_stale_path_is_repointed_and_guard_passes(tmp_path: Path) -> None:
     assert real_snapshot.guard(sandbox) == 1
     assert real_snapshot.repoint_outside_paths(sandbox) == 2
     assert real_snapshot.guard(sandbox) == 0
-    stored = json.loads(
-        sqlite3
-        .connect(sandbox / "library" / "astrometrics.db")
-        .execute("SELECT data_json FROM targets")
-        .fetchone()[0]
-    )
-    assert stored["stackedImage"] == str(sandbox / "outside" / STALE.lstrip("/"))
-    assert stored["kept"] == f"{OVERLAY}/lights/M1/a.fits"
+    connection = sqlite3.connect(sandbox / "library" / "astrometrics.db")
+    try:
+        stacked_images = [row[0] for row in connection.execute("SELECT stacked_image FROM stacks")]
+        frame_paths = [row[0] for row in connection.execute("SELECT path FROM frames")]
+    finally:
+        connection.close()
+    assert stacked_images == [str(sandbox / "outside" / STALE.lstrip("/"))] * 2
+    assert frame_paths == [f"{OVERLAY}/lights/M1/a.fits"]
 
 
 def test_toml_string_keeps_a_hostile_path_inside_its_string() -> None:

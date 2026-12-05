@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.library_tables import open_library_database
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.known_variability import KnownVariability, combine_known_variability
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import area_under_curve
@@ -57,10 +58,16 @@ DEFAULT_MINIMUM_STARS = 100
 # says little about variability.
 DEFAULT_MINIMUM_POINTS = 8
 
+# The light-curve points live in their own table; the star's row counts them.
+# Bit 4 of ``light_curve_lists`` says the normalized fluxes are stored, and
+# ``_lightCurveListLengths`` holds each list's length only when the lists of
+# one star differ in length (see ``library_tables.LIGHT_CURVE_FIELDS``).
 _QUERY = """
     SELECT id, target_id,
            json_extract(data_json, '$.photometry.coefficientOfVariation'),
-           json_array_length(data_json, '$.photometry.fluxesNormalized'),
+           CASE WHEN light_curve_lists & 4 THEN COALESCE(
+               json_extract(data_json, '$._lightCurveListLengths.fluxesNormalized'), light_curve_points
+           ) END,
            json_extract(data_json, '$.photometry.meanFlux'),
            json_extract(data_json, '$.simbadObjectTypes'),
            json_extract(data_json, '$.gaiaVariableFlag'),
@@ -454,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
     if not os.path.exists(database):
         print(f"No catalog database at {database}.")
         return 1
-    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    connection = open_library_database(database, read_only=True)
     try:
         stars = load_stars(connection)
     finally:

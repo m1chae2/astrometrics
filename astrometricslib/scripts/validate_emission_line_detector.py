@@ -22,7 +22,6 @@ It reads the catalog database and writes nothing.
     python -m astrometricslib.scripts.validate_emission_line_detector
 """
 
-import json
 import os
 import sqlite3
 import sys
@@ -33,6 +32,7 @@ import numpy as np
 from scipy.special import erf
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     FALLBACK_RESOLUTION_ELEMENT_ANGSTROM,
@@ -57,16 +57,9 @@ STRENGTHS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 _EMITTING_TYPES = ("Em*", "Be*", "HII", "PN", "Ae*", "TT*", "Or*", "WR*", "No*", "CV*", "Sy*", "Mi*")
 
 _QUERY = """
-    SELECT id,
-           json_extract(data_json, '$.spectroscopy.wavelengthsAngstrom'),
-           json_extract(data_json, '$.spectroscopy.responseCorrectedIntensities'),
-           json_extract(data_json, '$.spectroscopy.intensities'),
-           json_extract(data_json, '$.spectroscopy.resolutionElementAngstrom'),
-           json_extract(data_json, '$.spectroscopy.rectangle'),
-           json_extract(data_json, '$.simbadObjectTypes'),
-           json_extract(data_json, '$.stellarSpectralType')
-    FROM stellar_objects
+    SELECT id FROM stellar_objects
     WHERE has_spectra = 1 AND id NOT LIKE '%::spectroscopy'
+    ORDER BY star_key
 """
 
 # The stellar type the pipeline gives a glowing-gas target.
@@ -99,13 +92,17 @@ class StoredSpectrum:
     half_width: float
 
 
-def load_spectra(connection: sqlite3.Connection) -> list[StoredSpectrum]:
+def load_spectra(connection: sqlite3.Connection, stacks_path: str | None = None) -> list[StoredSpectrum]:
     """Read the stored spectra that may serve as ordinary-star nulls.
 
     Parameters
     ----------
     connection : `sqlite3.Connection`
-        An open connection to the catalog database.
+        An open connection to the catalog database, from
+        `open_library_database`.
+    stacks_path : `str`, optional
+        The stacks folder, where the spectrum files live. Without it every
+        spectrum reads as empty and none is used.
 
     Returns
     -------
@@ -113,23 +110,35 @@ def load_spectra(connection: sqlite3.Connection) -> list[StoredSpectrum]:
         Spectra of stars that are not glowing-gas targets or types that
         usually emit.
     """
+    star_ids = [star_id for (star_id,) in connection.execute(_QUERY)]
+    database_path = connection.execute("PRAGMA database_list").fetchone()[2]
+    stars = {
+        star.id: star
+        for star in StarStore(database_path, stacks_path).read_with(connection, star_ids, light_curves=False)
+    }
     spectra = []
-    for row in connection.execute(_QUERY):
-        star_id, wavelengths, corrected, raw, resolution, rectangle, object_types, stellar_type = row
-        if not wavelengths or stellar_type == _EXTENDED_TARGET_TYPE or star_id.endswith("_Cluster"):
+    for star_id in star_ids:
+        star = stars.get(star_id)
+        spectroscopy = star.spectroscopy if star is not None else None
+        if spectroscopy is None or not spectroscopy.wavelengths_angstrom:
             continue
-        if any(code in (object_types or "").split("|") for code in _EMITTING_TYPES):
+        if star.stellar_spectral_type == _EXTENDED_TARGET_TYPE or star_id.endswith("_Cluster"):
             continue
-        wavelength_values = np.array(json.loads(wavelengths), dtype=float)
+        if any(code in (star.simbad_object_types or "").split("|") for code in _EMITTING_TYPES):
+            continue
+        wavelength_values = np.array(spectroscopy.wavelengths_angstrom, dtype=float)
+        corrected = spectroscopy.response_corrected_intensities
         intensity_values = np.array(
-            json.loads(corrected) if corrected else json.loads(raw or "[]"), dtype=float
+            corrected if corrected is not None else spectroscopy.intensities, dtype=float
         )
         if intensity_values.size != wavelength_values.size:
             continue
+        resolution = spectroscopy.resolution_element_angstrom
         resolution_element = (
             float(resolution) if resolution else resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value
         )
-        box_width = float(json.loads(rectangle)[3]) if rectangle else None
+        rectangle = spectroscopy.rectangle
+        box_width = float(rectangle[3]) if rectangle else None
         half_width = (
             line_half_width_angstrom(wavelength_values, box_width)
             if box_width is not None
@@ -317,13 +326,14 @@ def main() -> int:
     exit_code : `int`
         ``0`` on success, ``1`` if the catalog database cannot be found.
     """
-    database = os.path.join(str(Astrometrics().config.get_library_path()), "astrometrics.db")
+    configuration = Astrometrics().config
+    database = os.path.join(str(configuration.get_library_path()), "astrometrics.db")
     if not os.path.exists(database):
         print(f"No catalog database at {database}.")
         return 1
-    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    connection = open_library_database(database, read_only=True)
     try:
-        spectra = load_spectra(connection)
+        spectra = load_spectra(connection, str(configuration.get_stacks_path()))
     finally:
         connection.close()
     print(format_report(false_line_summary(spectra), recovery_table(spectra)))

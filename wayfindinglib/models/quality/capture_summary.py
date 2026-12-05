@@ -7,7 +7,7 @@ one such setting and its loss account. It is computed when read and never
 stored.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import CaptureSetting
 from wayfindinglib.models.quality.efficiency import LossAccount, ScienceGoal
@@ -49,29 +49,8 @@ class CaptureSettingSummary(BaseModel):
     frames_taken: int = Field(ge=0, alias="framesTaken")
     nights: int = Field(ge=0)
     frames_set_aside: int = Field(ge=0, alias="framesSetAside")
-    captured_s: float = Field(
-        ge=0.0,
-        alias="capturedS",
-        validation_alias=AliasChoices("capturedS", "captured_s", "capturedSeconds", "captured_seconds"),
-    )
-    weight_effective_s: float | None = Field(
-        default=None,
-        ge=0.0,
-        alias="weightEffectiveS",
-        validation_alias=AliasChoices(
-            "weightEffectiveS", "weight_effective_s", "weightEffectiveSeconds", "weight_effective_seconds"
-        ),
-    )
-    efficiency_effective_s: float | None = Field(
-        default=None,
-        ge=0.0,
-        alias="efficiencyEffectiveS",
-        validation_alias=AliasChoices(
-            "efficiencyEffectiveS",
-            "efficiency_effective_s",
-            "efficiencyEffectiveSeconds",
-            "efficiency_effective_seconds",
-        ),
-    )
+    captured_s: float = Field(ge=0.0, alias="capturedS")
+    weight_effective_s: float | None = Field(default=None, ge=0.0, alias="weightEffectiveS")
+    efficiency_effective_s: float | None = Field(default=None, ge=0.0, alias="efficiencyEffectiveS")
     loss_account: LossAccount | None = Field(default=None, alias="lossAccount")
     science_goal: ScienceGoal | None = Field(default=None, alias="scienceGoal")

@@ -45,6 +45,7 @@ The shell is the *main process*: the one Node.js program that owns the app. Its 
 | `ipc_handlers.js` | Answers those calls in the main process |
 | `figure_target.js` | Decides what a plot window may open |
 | `figure_windows.js` | Keeps one window for each figure |
+| `window_capture.js` | Saves a picture of the main window for the user guides (`ui:capture_window`), only as a `.png` file in the user guides' `assets` folder or the backend's scratch folder |
 | `python_terminal_manager.js` | Runs the Python terminal, and pauses it when the screen locks |
 | `tray_menu.js`, `window_state.js` | The tray icon menu, and saved window size and position |
 | `platforms/` | The differences between Linux, macOS and Windows |
@@ -162,8 +163,6 @@ Four rules keep the display simple.
 - **No technical text.** A statement shows its plain message only. Confidence uses the register's words: Measured, Partly measured and Tentative.
 
 Sessions are set up by hand here and in Ekos for now. The sequencer (`sequencer:` methods and `backend/services/observatory/target_imaging_executor.py`) stays, because the app is meant to run sessions without Ekos later. Target-level quality is for the library and the AI companion. No display shows it.
-
-The mode names Observation Planner and Observation Execution still map to the Observation Manager (`ui/common/utils/normalizeAppMode.ts`), so links from older settings and agents still open a display.
 
 ### Observatory Manager
 

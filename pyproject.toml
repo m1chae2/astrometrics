@@ -47,6 +47,10 @@ dependencies = [
     "customtkinter",
     "datamodel-code-generator",
     "fastapi",
+    # FastAPI 0.165 calls opentelemetry._logs.get_logger with the library
+    # version and provider as positional arguments; opentelemetry-api 1.46
+    # made those keyword-only, which breaks every request.
+    "opentelemetry-api<1.46",
     "import-linter",
     "matplotlib",
     "numpy",
@@ -92,7 +96,8 @@ mcp = [
 ]
 dev = [
     "flake8>=7.0.0",
-    "ruff>=0.17.0",
+    # Same version as the lint workflow (.github/workflows/lint.yml), so local checks match CI.
+    "ruff==0.17.0",
     "safety>=3.0.0",
     "pyinstaller",
     # Type checker configured by pyrefly.toml. Previously that config was
@@ -104,6 +109,14 @@ dev = [
     # Prose linter run by build/documentation/lint_docs.sh and the
     # documentation-lint pre-commit hook. Same pin as .github/workflows/docs.yml.
     "vale==3.29.0.0",
+]
+# Running the example notebooks (build/linux/execute_notebooks.sh) and using
+# the library from Jupyter, with interactive Matplotlib figures.
+notebooks = [
+    "ipykernel>=7.0.0",
+    "ipympl>=0.10.0",
+    "jupyter_client>=8.6.0",
+    "nbconvert>=7.16.0",
 ]
 docs = [
     "sphinx>=7.0.0",
@@ -331,6 +344,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # string value that escapes the query.
 "astrometricslib/foundation/storage/butler.py" = ["hardcoded-sql-expression"]
 "astrometricslib/_internal/drivers/local_database.py" = ["hardcoded-sql-expression"]
+"astrometricslib/_internal/drivers/library_tables.py" = ["hardcoded-sql-expression"]
 "astrometricslib/foundation/jobs/store.py" = ["hardcoded-sql-expression"]
 "wayfindinglib/drivers/control_record_store.py" = ["hardcoded-sql-expression"]
 "wayfindinglib/drivers/catalog/gaia_catalog_driver.py" = ["hardcoded-sql-expression"]

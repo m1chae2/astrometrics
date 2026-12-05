@@ -31,6 +31,12 @@ astrometricslib/_internal/drivers/gaia_xp_driver.py,ANGSTROM_PER_NANOMETRE,unit 
 astrometricslib/_internal/drivers/gaia_xp_driver.py,DOWNLOAD_TIMEOUT_SECONDS,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
+astrometricslib/_internal/drivers/library_tables.py,LIBRARY_SCHEMA_VERSION,Storage format version of the library database
+astrometricslib/_internal/drivers/library_tables.py,ORPHAN_SPECTRUM_FILE_AGE_SECONDS,"Plumbing: timeout, cache size, retention or query size"
+astrometricslib/_internal/drivers/library_tables.py,SPECTRUM_FILE_SCHEMA,Storage format version written into each spectrum file
+astrometricslib/_internal/drivers/library_tables.py,StarStore.save.chunk_size,"Plumbing: stars per transaction, bounds how long the write lock is held"
+astrometricslib/_internal/drivers/library_tables.py,_IDS_PER_QUERY,"Plumbing: query size, retry, report interval"
+astrometricslib/_internal/drivers/library_tables.py,_TIMES_ARE_AWARE_BIT,Bit flag of a stored bit mask; a storage format code
 astrometricslib/_internal/drivers/outside_services/gateway.py,_note.seconds,"Plumbing: a duration to record, zero when none"
 astrometricslib/_internal/drivers/outside_services/services.py,ASTROMETRY_NET_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,BACKOFF_BASE_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
@@ -122,6 +128,9 @@ astrometricslib/foundation/jobs/store.py,JobStore.get_recent_log_entries_for_job
 astrometricslib/foundation/jobs/store.py,JobStore.interrupt_orphaned_jobs.stale_after_minutes,Housekeeping for old jobs that have no owner
 astrometricslib/foundation/jobs/store.py,JobStore.query_jobs.limit,Row or item cap that callers pass; plumbing
 astrometricslib/foundation/jobs/store.py,JobStore.query_jobs.offset,Pagination start; 0 means from the first row
+astrometricslib/foundation/jobs/store.py,_DEFAULT_LOG_RETENTION_DAYS,Data retention policy chosen by the user (default of [Logs] retention_days); not tuning
+astrometricslib/foundation/jobs/store.py,_DEFAULT_WARNING_LOG_RETENTION_DAYS,Data retention policy chosen by the user (default of [Logs] warning_retention_days); not tuning
+astrometricslib/foundation/jobs/store.py,_LOG_PRUNE_BATCH_SIZE,Plumbing: lines deleted per transaction
 astrometricslib/foundation/logging.py,_LOG_FILES_KEPT,software plumbing
 astrometricslib/foundation/logging.py,_MAX_LOG_BYTES,software plumbing
 astrometricslib/foundation/parameter_context.py,DEFAULT_CONTEXT_REUSE_SECONDS,"Cache lifetime of the default parameter context, matching the config recheck interval; plumbing"
@@ -255,6 +264,7 @@ astrometricslib/pipelines/shared/binned_sky_plane.py,block_medians.minimum_valid
 astrometricslib/pipelines/shared/catalog_star_identity.py,_ALIAS_NAME_RANK_LIMIT,Which SIMBAD names are kept as aliases for display; no measurement uses them
 astrometricslib/pipelines/shared/catalog_star_identity.py,_MAXIMUM_ALIASES,Cap on the aliases kept for display; record size only
 astrometricslib/pipelines/shared/equipment.py,query_configurations.offset,Pagination start; 0 means from the first row
+astrometricslib/pipelines/shared/frame_orientation.py,_FIT_POINTS_PER_SIDE,"Fitting grid density for a smooth exact mapping; the fit residual is far below 0.01 pixel (MOV-09), so it does not change results"
 astrometricslib/pipelines/shared/frame_scanning.py,HEADER_FIELDS_VERSION,Record format version: which header fields a frame record holds; not a measurement
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_LIFETIME_DAYS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_TILE_LEVEL,"Sampling, numerics, plumbing or math constant."
@@ -320,9 +330,6 @@ astrometricslib/pipelines/shared/target_sessions.py,SESSION_NIGHT_BOUNDARY_HOUR,
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_QUERY_TIMEOUT_SECONDS,Network deadline for one VizieR request; does not change any result
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_RADIUS_DEGREES,Request size only; stars are matched the same way whatever the grouping
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_ROW_LIMIT,Safety limit; an answer that reaches it is refused rather than used
-astrometricslib/pipelines/spectroscopy/batch.py,MAXIMUM_TRACKED_STARS_PER_FRAME,Decided not tuning in the #175 review (SPE-D28): workload cap
-astrometricslib/pipelines/spectroscopy/batch.py,MINIMUM_FRAMES_PER_SESSION_FOR_VARIATION,Fewest frames a change over time can be compared across; a logical minimum of two points
-astrometricslib/pipelines/spectroscopy/batch.py,_BRIGHTEST_CATALOG_MAGNITUDE,"Brightest real catalog magnitude; instrument-reading sentinel, duplicated in backend"
 astrometricslib/pipelines/spectroscopy/metrics.py,GAIA_XP_BAND_EDGES_ANGSTROM,Band definitions of the comparison; method choice
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_MAXIMUM_REFIT_COUNT,Iteration cap; result settled before cap on tested stars
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_REFIT_TOLERANCE,"Convergence tolerance, below measured scatter"
@@ -559,6 +566,7 @@ astrometricslib/utilities/robust_statistics.py,MAD_TO_SIGMA,Mathematical constan
 astrometricslib/utilities/robust_statistics.py,_QUANTIZED_MINIMUM_SHARING,Numerics: how often values must repeat before the data count as lying on a grid
 astrometricslib/utilities/robust_statistics.py,_SAME_VALUE_FRACTION,Numerics: relative tolerance for treating two floating-point values as equal
 astrometricslib/utilities/spectroscopy_models.py,ConfigLoader.load_spectroscopy_config.get_f.default,Fallback of a config reader helper; the caller passes the real default
+astrometricslib/utilities/stack_labels.py,LABELS_FILE_VERSION,Version number of the saved labels-file layout; plumbing
 astrometricslib/utilities/stack_preview_path.py,PREVIEW_JPEG_QUALITY,Output file quality setting
 astrometricslib/visualization/helpers.py,plot_astrometry.limit,Row or item cap that callers pass; plumbing
 astrometricslib/visualization/helpers.py,plot_fits_star_field.active_index,Index of the highlighted star; 0 means the first

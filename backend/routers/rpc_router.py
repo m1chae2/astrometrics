@@ -78,6 +78,8 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # What is picked in Image Processing, read by the console's `selection`.
     "ui:set_selection": ("app_selection_service", "set_selection"),
     "ui:inspect_variable": ("handoff_service", "inspect_variable"),
+    # Waits (up to 10 s) until the desktop app has saved the window picture.
+    "ui:capture_window": ("handoff_service", "capture_window"),
     # Hand-off of the workspace to a paired phone
     "handoff:get_state": ("handoff_service", "get_state"),
     "handoff:update_state": ("handoff_service", "update_state"),
@@ -130,6 +132,8 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Equipment set-up and control mode
     "observatory:list_cameras": ("equipment_service", "list_camera_profiles"),
     "observatory:get_equipment_configuration": ("equipment_service", "get_equipment_configuration"),
+    "observatory:list_configurations": ("equipment_service", "list_configurations"),
+    "observatory:set_default_configuration": ("equipment_service", "set_default_configuration"),
     "observatory:set_active_camera": ("equipment_service", "set_active_camera"),
     "observatory:get_active_telescope": ("equipment_service", "get_active_telescope"),
     "observatory:set_active_telescope": ("equipment_service", "set_active_telescope"),
@@ -256,6 +260,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "imaging:capture": ("imaging_service", "capture_sequence"),
     "imaging:stop_capture": ("imaging_service", "stop_capture"),
     # Images and FITS files
+    "images:list_pictures": ("image_service", "list_pictures"),
     "images:get_target_frame": ("image_service", "get_target_frame_by_id"),
     "images:get_light_frame_data": ("image_service", "get_light_frame_data_by_id"),
     "images:convert_fits": ("image_service", "convert_fits"),

@@ -71,7 +71,7 @@ function renderPanel(kind: 'imaging' | 'spectral' = 'imaging') {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
         <QueryClientProvider client={client}>
-            <StackSummaryPanel targetId="M 81" kind={kind} />
+            <StackSummaryPanel targetId="M 81" stackPath={kind === 'spectral' ? '/stacks/M81_SPEC.fits' : '/stacks/M81.fits'} kind={kind} />
         </QueryClientProvider>
     );
 }
@@ -90,7 +90,7 @@ describe('StackSummaryPanel', () => {
         expect(screen.queryByText(/% of pixels/)).toBeNull();
         expect(screen.queryByText(/Star width/)).toBeNull();
         expect(callBackendMock).toHaveBeenCalledWith(
-            'processing:stack_summary', { target: 'M 81', kind: 'imaging' }, { silent: true });
+            'processing:stack_summary', { target: 'M 81', stack_path: '/stacks/M81.fits' }, { silent: true });
     });
 
     it('hides the set-aside and left-out rows when their counts are 0', async () => {

@@ -19,7 +19,6 @@ method is a thin wrapper of one owner function under
 """
 
 from astrometricslib import AppConfiguration, Astrometrics
-from wayfindinglib._internal.renames import MovedNames
 from wayfindinglib.api.planning.catalogs import PlanningCatalogs
 from wayfindinglib.api.planning.packages import PlanningPackages
 from wayfindinglib.api.planning.sessions import PlanningSessions
@@ -31,7 +30,7 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 __all__ = ["ObservationPlanning"]
 
 
-class ObservationPlanning(MovedNames):
+class ObservationPlanning:
     """Decide what to observe: night plans, packages, the sky and catalogs.
 
     Parameters

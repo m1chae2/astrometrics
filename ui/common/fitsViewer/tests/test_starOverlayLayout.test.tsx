@@ -7,7 +7,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, fireEvent, createEvent } from '@testing-library/react';
-import { STAR_LABEL_BUDGET, labelCapForScale, StarScreenTransform, chooseLabeledStarIds, findStarNearPointer, estimateBadgeWidth, overlayPicturePoint, starScreenPosition } from '../utils/starOverlayLayout';
+import { computeBadgePlacement, computeTooltipPlacement, labelBudgetForView, StarScreenTransform, chooseLabeledStarIds, findStarNearPointer, estimateBadgeWidth, overlayPicturePoint, starScreenPosition } from '../utils/starOverlayLayout';
 
 // A fixed decoded picture, so the renderer treats the full image as ready.
 const FAKE_BITMAP = { width: 800, height: 1000 } as unknown as ImageBitmap;
@@ -63,7 +63,7 @@ describe('chooseLabeledStarIds', () => {
    */
   it('labels no more than the budget at fit', () => {
     const labeled = chooseLabeledStarIds(makeGridStars(), fitTransform, estimateBadgeWidth);
-    expect(labeled.size).toBeLessThanOrEqual(STAR_LABEL_BUDGET);
+    expect(labeled.size).toBeLessThanOrEqual(labelBudgetForView(fitTransform));
     expect(labeled.size).toBeGreaterThan(0);
   });
 
@@ -77,7 +77,7 @@ describe('chooseLabeledStarIds', () => {
     };
     const labeled = chooseLabeledStarIds(stars, zoomed, estimateBadgeWidth);
     expect(labeled.size).toBeGreaterThan(0);
-    expect(labeled.size).toBeLessThanOrEqual(labelCapForScale(2));
+    expect(labeled.size).toBeLessThanOrEqual(labelBudgetForView(zoomed));
     for (const star of stars.filter((item) => labeled.has(item.id))) {
       const screenX = -6000 + star.x * 2;
       const screenY = -8000 + star.y * 2;
@@ -86,19 +86,36 @@ describe('chooseLabeledStarIds', () => {
   });
 
   /**
-   * Zooming in shows more labels per image area than fit does.
+   * The count on screen stays within the density budget as zoom grows, and no two badges overlap.
    */
-  it('shows more labels per area when zoomed in', () => {
-    const stars = makeGridStars();
-    const zoomed: StarScreenTransform = {
-      scaleX: 2, scaleY: 2, panX: 0, panY: 0, viewWidth: 400, viewHeight: 400
-    };
-    const inZoomedArea = stars.filter((star) => star.x * 2 <= 400 && star.y * 2 <= 400);
-    const labeled = chooseLabeledStarIds(stars, zoomed, estimateBadgeWidth);
-    // 4 x 4 stars are in view at 2x, and all can be labeled; at fit that area holds almost none.
-    const fitLabeled = chooseLabeledStarIds(stars, fitTransform, estimateBadgeWidth);
-    const fitInArea = inZoomedArea.filter((star) => fitLabeled.has(star.id)).length;
-    expect(labeled.size).toBeGreaterThan(fitInArea);
+  it('keeps the label density and never overlaps badges at a high zoom', () => {
+    const stars: ReturnType<typeof makeGridStars> = [];
+    // A dense list: a star every 6 image pixels over a 600 by 600 patch.
+    for (let row = 0; row < 100; row++) {
+      for (let column = 0; column < 100; column++) {
+        stars.push({
+          id: `D${row}_${column}`, name: `Pul -3 ${row * 100 + column}`, x: column * 6 + 1, y: row * 6 + 1,
+          spectralType: 'G2V', isCatalogIdentified: true, referenceWidth: 600, referenceHeight: 600, libraryId: null
+        });
+      }
+    }
+    for (const scale of [0.5, 1, 3, 6]) {
+      const view: StarScreenTransform = { scaleX: scale, scaleY: scale, panX: 0, panY: 0, viewWidth: 800, viewHeight: 1000 };
+      const labeled = chooseLabeledStarIds(stars, view, estimateBadgeWidth);
+      expect(labeled.size).toBeLessThanOrEqual(labelBudgetForView(view));
+      const boxes = stars.filter((star) => labeled.has(star.id)).map((star) => {
+        const position = starScreenPosition(star, view);
+        const left = position.x + computeBadgePlacement(position.x, estimateBadgeWidth(star), 800);
+        return { left, right: left + estimateBadgeWidth(star), top: position.y - 12, bottom: position.y + 12 };
+      });
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const apart = boxes[i].right <= boxes[j].left || boxes[j].right <= boxes[i].left
+            || boxes[i].bottom <= boxes[j].top || boxes[j].bottom <= boxes[i].top;
+          expect(apart).toBe(true);
+        }
+      }
+    }
   });
 });
 
@@ -161,7 +178,7 @@ describe('FitsRenderer star overlay', () => {
   it('draws a circle for every star and labels only the budget', async () => {
     const stars = makeGridStars();
     const { container, strokeCounts } = await renderOverlay(stars);
-    expect(container.querySelectorAll('.fits-renderer__star-group').length).toBeLessThanOrEqual(STAR_LABEL_BUDGET);
+    expect(container.querySelectorAll('.fits-renderer__star-group').length).toBeLessThanOrEqual(labelBudgetForView(fitTransform));
     expect(container.querySelectorAll('.fits-renderer__star-group').length).toBeGreaterThan(0);
     expect(strokeCounts.arcs).toBeGreaterThan(0);
   });
@@ -302,5 +319,119 @@ describe('FitsRenderer star overlay', () => {
     expect(badge.querySelector('title')?.textContent).toBe(badge.querySelector('title')?.textContent?.replace(/^Open | in the Astronomy Manager$/g, ''));
     fireEvent.keyDown(badge, { key: 'Enter' });
     expect(onStarClick).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The tooltip goes when the pointer leaves the viewer.
+   */
+  it('hides the hover tooltip when the pointer leaves', async () => {
+    const { container } = await renderOverlay(makeGridStars(), () => {});
+    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
+    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
+    expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
+    fireEvent.pointerMove(viewer, { clientX: 400.5, clientY: 440.5 });
+    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
+    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
+    fireEvent.pointerLeave(viewer);
+    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
+  });
+
+  /**
+   * Turning the overlay off, or moving the stars out from under a still pointer, ends the hover.
+   */
+  it('hides the tooltip when the overlay turns off or the star moves away from the pointer', async () => {
+    const { FitsRenderer } = await import('../FitsRenderer');
+    const stars = makeGridStars();
+    const { container, rerender } = await renderOverlay(stars, () => {});
+    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
+    const props = {
+      imageUrl: 'fake.fits', imageBlob: null, frameInfo: null, loading: false, error: null,
+      selectedTarget: 'M 31', autoPanTrigger: 0, onStarClick: () => {},
+    };
+    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
+    expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
+    // The same stars, shifted far from the pointer: no pointer move has happened.
+    const shifted = stars.map((star) => ({ ...star, x: star.x - 300 }));
+    rerender(<FitsRenderer {...props} overlayStars={shifted} showOverlay />);
+    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
+    // Back in place, the pointer is not over the star any more either: the hover was forgotten.
+    rerender(<FitsRenderer {...props} overlayStars={stars} showOverlay />);
+    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
+    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
+    expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
+    rerender(<FitsRenderer {...props} overlayStars={stars} showOverlay={false} />);
+    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
+  });
+
+  /**
+   * A tooltip near the right edge flips to the left of the pointer and stays inside the viewer.
+   */
+  it('keeps the tooltip inside the viewer near the right edge', async () => {
+    const { container } = await renderOverlay(makeGridStars(), () => {});
+    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
+    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
+    const tooltip = container.querySelector('.fits-renderer__star-tooltip') as HTMLElement;
+    const left = parseFloat(tooltip.style.left);
+    expect(left).toBeLessThan(770);
+    expect(left + (tooltip.textContent ?? '').length * 7).toBeLessThanOrEqual(800);
+  });
+});
+
+describe('overlay edge placement', () => {
+  /**
+   * A selected star outside the view gets no label.
+   */
+  it('gives a selected star no label when it is out of view', () => {
+    const stars = makeGridStars();
+    const far = { ...stars[0], id: 'FAR', name: 'Far star', x: 90000, y: 90000 };
+    const ids = chooseLabeledStarIds([...stars, far], fitTransform, estimateBadgeWidth, undefined, (star) => star.id === 'FAR');
+    expect(ids.has('FAR')).toBe(false);
+  });
+
+  /**
+   * A tooltip flips left and up near the right and bottom edges.
+   */
+  it('flips a tooltip at the edges and keeps it inside', () => {
+    expect(computeTooltipPlacement({ x: 100, y: 100 }, 200, 24, 800, 600)).toEqual({ left: 112, top: 112 });
+    const flipped = computeTooltipPlacement({ x: 780, y: 590 }, 200, 24, 800, 600);
+    expect(flipped).toEqual({ left: 568, top: 554 });
+    const cramped = computeTooltipPlacement({ x: 100, y: 100 }, 900, 24, 800, 600);
+    expect(cramped.left).toBe(0);
+  });
+
+  /**
+   * A badge with no room on either side is pulled inside the viewer.
+   */
+  it('keeps a badge inside a narrow viewer', () => {
+    const offset = computeBadgePlacement(50, 80, 120);
+    expect(50 + offset).toBeGreaterThanOrEqual(0);
+    expect(50 + offset + 80).toBeLessThanOrEqual(120);
+    expect(computeBadgePlacement(10, 80, 1000)).toBe(20);
+  });
+});
+
+describe('FitsRenderer markers', () => {
+  /**
+   * A named star with no label gets no circle; only labeled stars are drawn.
+   */
+  it('draws a circle only for labeled stars', async () => {
+    const { FitsRenderer } = await import('../FitsRenderer');
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1000);
+    let arcs = 0;
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      setTransform: vi.fn(), clearRect: vi.fn(() => { arcs = 0; }), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), setLineDash: vi.fn(), stroke: vi.fn(),
+      arc: vi.fn(() => { arcs += 1; })
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const { container } = render(
+      <FitsRenderer
+        imageUrl="fake.fits" imageBlob={null} frameInfo={null} loading={false} error={null}
+        selectedTarget="M 31" autoPanTrigger={0} overlayStars={makeGridStars()} showOverlay
+      />
+    );
+    const labeled = container.querySelectorAll('.fits-renderer__star-group').length;
+    expect(labeled).toBeGreaterThan(0);
+    expect(labeled).toBeLessThan(2000);
+    expect(arcs).toBe(labeled);
   });
 });

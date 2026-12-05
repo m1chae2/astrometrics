@@ -22,7 +22,6 @@ from typing import Literal
 
 import numpy as np
 
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.quality.image_measurements import (
     ApertureFluxes,
@@ -39,7 +38,7 @@ from astrometricslib.pipelines.stacking.building_blocks import FINDERS, ImageInp
 __all__ = ["FINDERS", "ImageInput", "QualityBlocks"]
 
 
-class QualityBlocks(MovedNames):
+class QualityBlocks:
     """The library's small measurements, for a script to combine.
 
     Reached as ``astrometrics.quality.blocks``. Each method takes a FITS

@@ -171,8 +171,6 @@ REPLACEMENT_DEPTH_FACTOR = TunedParameter(
 UNSPECIFIED_SETUP = "unspecified"
 
 # The text before the reference exposure length at the end of a setup key.
-# Keys written before the exposure was added end without it, and are never
-# matched (see `is_legacy_setup_key`).
 EXPOSURE_KEY_MARKER = "|exp="
 
 
@@ -541,24 +539,6 @@ def setup_key(*headers: fits.Header, reference_exposure_seconds: float | None = 
     return f"{_equipment_key(*headers)}{EXPOSURE_KEY_MARKER}{exposure_text}"
 
 
-def is_legacy_setup_key(setup_key: str) -> bool:
-    """Say whether a stored key was written before the exposure was part of it.
-
-    Parameters
-    ----------
-    setup_key : `str`
-        A key from the aperture file.
-
-    Returns
-    -------
-    legacy : `bool`
-        `True` when the key has no reference exposure part. Such a set was
-        chosen on a frame of an unknown exposure length, so no stack is
-        measured in it; the next library stack chooses a new set, once.
-    """
-    return EXPOSURE_KEY_MARKER not in setup_key
-
-
 def equipment_of_key(setup_key: str) -> str:
     """Give the camera and optic part of a setup key.
 
@@ -604,7 +584,6 @@ __all__ = [
     "StackDepth",
     "aperture_identity_from_number",
     "aperture_identity_to_number",
-    "is_legacy_setup_key",
     "is_much_deeper",
     "is_plate_solve_wcs_source",
     "setup_key",

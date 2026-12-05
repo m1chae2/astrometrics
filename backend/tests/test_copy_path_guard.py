@@ -2,18 +2,22 @@
 
 Description: ``build/agent_tools/copy_path_guard.py`` refuses a real-data run
 when a copy database stores absolute paths outside the copy. These tests
-build a small copy database with a ``targets`` table shaped like the real
-one and check that a clean copy passes, a real stacks path is refused, the
-frames path is allowed, a wayfinding database is scanned, and repointing
-fixes the copy.
+build a small copy database through the library's target store (so its
+``targets``, ``frames`` and ``stacks`` tables are the real ones) and check
+that a clean copy passes, a real stacks path is refused, the frames path is
+allowed, a wayfinding database is scanned, and repointing fixes the copy.
 """
 
 import importlib.util
 import json
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+
+from astrometricslib._internal.drivers.library_tables import TargetStore
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent.parent / "build" / "agent_tools" / "copy_path_guard.py"
 spec = importlib.util.spec_from_file_location("copy_path_guard", SCRIPT_PATH)
@@ -24,15 +28,22 @@ REAL_STACKS = "/real/stacks"
 REAL_FRAMES = "/real/frames"
 
 
-def _make_copy(tmp_path: Path, record: dict, frames_in_config: bool = True) -> Path:
-    """Build a copy library with one target record.
+def _make_copy(
+    tmp_path: Path,
+    stacked_images: Sequence[str] = (),
+    frame_paths: Sequence[str] = (),
+    frames_in_config: bool = True,
+) -> Path:
+    """Build a copy library with one target, its frames and its stacks.
 
     Parameters
     ----------
     tmp_path : `pathlib.Path`
         The scratch folder.
-    record : `dict`
-        The target's JSON record.
+    stacked_images : `Sequence` [`str`], optional
+        The stack file of each of the target's stacks.
+    frame_paths : `Sequence` [`str`], optional
+        The file of each of the target's frames.
     frames_in_config : `bool`, optional
         Whether the config names the real frames folder.
 
@@ -43,13 +54,17 @@ def _make_copy(tmp_path: Path, record: dict, frames_in_config: bool = True) -> P
     """
     library = tmp_path / "library"
     library.mkdir()
-    connection = sqlite3.connect(library / "astrometrics.db")
-    connection.execute(
-        "CREATE TABLE targets (id TEXT PRIMARY KEY, name TEXT, ra TEXT, dec TEXT, data_json TEXT)"
-    )
-    connection.execute("INSERT INTO targets VALUES ('m13', 'M 13', '1', '2', ?)", (json.dumps(record),))
-    connection.commit()
-    connection.close()
+    TargetStore(str(library / "astrometrics.db")).save([
+        Target(
+            id="m13",
+            common_name="M 13",
+            frames=[FrameRecord(path=path) for path in frame_paths],
+            stacks=[
+                StackConfigurationResult(configuration_key=f"camera{index}", filter="L", stacked_image=path)
+                for index, path in enumerate(stacked_images)
+            ],
+        )
+    ])
     config_file = tmp_path / "copy.config"
     lines = ["[Image Library]", f'path = "{library}"', f'stacks_path = "{tmp_path / "stacks"}"']
     lines += ["[Wayfinding Library]", f'path = "{tmp_path / "wayfinding"}"', "[Image Library]"]
@@ -59,48 +74,69 @@ def _make_copy(tmp_path: Path, record: dict, frames_in_config: bool = True) -> P
     return config_file
 
 
+def _stored(tmp_path: Path, table: str, column: str) -> str:
+    """Read one column of the first row of a table of the copy database.
+
+    Parameters
+    ----------
+    tmp_path : `pathlib.Path`
+        The scratch folder.
+    table : `str`
+        ``frames`` or ``stacks``.
+    column : `str`
+        ``path`` or ``stacked_image``.
+
+    Returns
+    -------
+    value : `str`
+        The stored value.
+    """
+    connection = sqlite3.connect(tmp_path / "library" / "astrometrics.db")
+    try:
+        return connection.execute(f"SELECT {column} FROM {table}").fetchone()[0]  # ruff: ignore[hardcoded-sql-expression]
+    finally:
+        connection.close()
+
+
 def test_clean_copy_passes(tmp_path: Path) -> None:
     """A copy whose stored paths are all inside the copy has no offenders."""
-    record = {
-        "stacking": {"stacked_image": str(tmp_path / "stacks/lights/M13/M13_Stacked.fits"), "note": "/"}
-    }
-    assert guard.check(_make_copy(tmp_path, record), tmp_path) == []
+    config_file = _make_copy(tmp_path, stacked_images=[str(tmp_path / "stacks/lights/M13/M13_Stacked.fits")])
+    assert guard.check(config_file, tmp_path) == []
 
 
 def test_real_stacks_path_is_refused(tmp_path: Path) -> None:
-    """A real stacks path is listed with its target and key."""
-    record = {"stacking": {"stacked_image": f"{REAL_STACKS}/lights/M13/M13_Stacked.fits"}}
-    offenders = guard.check(_make_copy(tmp_path, record), tmp_path)
+    """A real stacks path is listed with its table and column."""
+    config_file = _make_copy(tmp_path, stacked_images=[f"{REAL_STACKS}/lights/M13/M13_Stacked.fits"])
+    offenders = guard.check(config_file, tmp_path)
     assert len(offenders) == 1
-    assert offenders[0][2] == "m13"
-    assert offenders[0][3].endswith("stacking.stacked_image")
+    assert offenders[0][1] == "stacks"
+    assert offenders[0][3] == "stacked_image:"
 
 
 def test_frames_path_is_allowed(tmp_path: Path) -> None:
     """Paths under the config's frames folder may stay at their real place."""
-    record = {"inputs": [f"{REAL_FRAMES}/lights/M13/frame1.fits"]}
-    assert guard.check(_make_copy(tmp_path, record), tmp_path) == []
+    config_file = _make_copy(tmp_path, frame_paths=[f"{REAL_FRAMES}/lights/M13/frame1.fits"])
+    assert guard.check(config_file, tmp_path) == []
 
 
 def test_repoint_fixes_the_copy(tmp_path: Path) -> None:
     """Repointing moves stacks paths into the copy, not frames paths."""
-    record = {"a": f"{REAL_STACKS}/lights/M13/inputs.json", "b": f"{REAL_FRAMES}/lights/M13/f.fits"}
-    config_file = _make_copy(tmp_path, record)
+    config_file = _make_copy(
+        tmp_path,
+        stacked_images=[f"{REAL_STACKS}/lights/M13/M13_Stacked.fits"],
+        frame_paths=[f"{REAL_FRAMES}/lights/M13/f.fits"],
+    )
     assert guard.repoint(config_file, tmp_path, real_data_folder="/real/data") == 1
     assert guard.check(config_file, tmp_path) == []
-    stored = json.loads(
-        sqlite3
-        .connect(tmp_path / "library" / "astrometrics.db")
-        .execute("SELECT data_json FROM targets")
-        .fetchone()[0]
+    assert _stored(tmp_path, "stacks", "stacked_image") == str(
+        tmp_path / "stacks" / "lights" / "M13" / "M13_Stacked.fits"
     )
-    assert stored["a"] == str(tmp_path / "stacks" / "lights" / "M13" / "inputs.json")
-    assert stored["b"] == f"{REAL_FRAMES}/lights/M13/f.fits"
+    assert _stored(tmp_path, "frames", "path") == f"{REAL_FRAMES}/lights/M13/f.fits"
 
 
 def test_repoint_refuses_database_outside_scratch(tmp_path: Path) -> None:
     """Repointing refuses a database outside the scratch folder."""
-    config_file = _make_copy(tmp_path, {"a": "/real/stacks/lights/x"})
+    config_file = _make_copy(tmp_path, stacked_images=["/real/stacks/lights/x"])
     other = tmp_path / "elsewhere"
     other.mkdir()
     with pytest.raises(ValueError):
@@ -109,7 +145,7 @@ def test_repoint_refuses_database_outside_scratch(tmp_path: Path) -> None:
 
 def test_wayfinding_database_outside_path_is_refused(tmp_path: Path) -> None:
     """A wayfinding.db that stores a real path is found in its own folder."""
-    config_file = _make_copy(tmp_path, {})
+    config_file = _make_copy(tmp_path)
     wayfinding = tmp_path / "wayfinding"
     wayfinding.mkdir()
     connection = sqlite3.connect(wayfinding / "wayfinding.db")
@@ -128,17 +164,13 @@ def test_wayfinding_database_outside_path_is_refused(tmp_path: Path) -> None:
 def test_mirror_outside_moves_unmapped_paths_into_the_copy(tmp_path: Path) -> None:
     """With ``mirror_outside`` a stale path moves to ``<scratch>/outside``."""
     stale = "/old/place/lights/M1/M1_Stacked.fits"
-    config_file = _make_copy(tmp_path, {"a": stale, "b": f"{REAL_FRAMES}/lights/M13/f.fits"})
+    config_file = _make_copy(
+        tmp_path, stacked_images=[stale], frame_paths=[f"{REAL_FRAMES}/lights/M13/f.fits"]
+    )
     assert guard.repoint(config_file, tmp_path, mirror_outside=True) == 1
     assert guard.check(config_file, tmp_path) == []
-    stored = json.loads(
-        sqlite3
-        .connect(tmp_path / "library" / "astrometrics.db")
-        .execute("SELECT data_json FROM targets")
-        .fetchone()[0]
-    )
-    assert stored["a"] == str(tmp_path / "outside" / stale.lstrip("/"))
-    assert stored["b"] == f"{REAL_FRAMES}/lights/M13/f.fits"
+    assert _stored(tmp_path, "stacks", "stacked_image") == str(tmp_path / "outside" / stale.lstrip("/"))
+    assert _stored(tmp_path, "frames", "path") == f"{REAL_FRAMES}/lights/M13/f.fits"
 
 
 def test_quoted_section_name_is_read(tmp_path: Path) -> None:

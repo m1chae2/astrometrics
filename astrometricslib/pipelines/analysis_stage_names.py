@@ -7,7 +7,7 @@ module holds only names, so the public API can show the lists without loading
 the pipelines.
 """
 
-ANALYSIS_STAGES = ("astrometry", "photometry", "spectroscopy", "spectral_variation", "asteroids")
+ANALYSIS_STAGES = ("astrometry", "photometry", "spectroscopy", "asteroids")
 """The analysis stages `run_target_stages` can run, in the order run."""
 
 SELECTABLE_ANALYSIS_STAGES = tuple(stage for stage in ANALYSIS_STAGES if stage != "asteroids")

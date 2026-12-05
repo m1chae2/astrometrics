@@ -7,10 +7,12 @@ not, and untouched stars must almost never be flagged.
 """
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.scripts import validate_photometry_injection as injection
 
@@ -142,3 +144,26 @@ def test_the_report_has_a_table_for_each_shape_and_the_untouched_rate() -> None:
     assert "sinusoid:" in text and "transit:" in text
     assert "0.160" in text and "0.005" in text
     assert "untouched stars flagged" in text
+
+
+def test_a_field_is_read_from_the_library_tables(tmp_path: Path) -> None:
+    """Read a target's stars with variability numbers and enough points."""
+    stars = make_field(star_count=4)
+    for star in stars:
+        star.target_ids = ["M 13"]
+        star.photometry.false_discovery_q_value = 0.5
+    stars[1].photometry.fluxes_normalized = stars[1].photometry.fluxes_normalized[:5]
+    stars[2].photometry.false_discovery_q_value = None
+    stars[3].target_ids = ["M 92"]
+    database = str(tmp_path / "astrometrics.db")
+    StarStore(database, str(tmp_path)).save(stars)
+
+    connection = open_library_database(database, read_only=True)
+    try:
+        field, known = injection.read_field(connection, str(tmp_path), "M 13", minimum_points=25)
+    finally:
+        connection.close()
+
+    assert [star.id for star in field] == ["S0"]
+    assert len(field[0].photometry.fluxes_normalized) == POINTS
+    assert known == set()

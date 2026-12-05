@@ -12,7 +12,7 @@ measurements instead of a rule of thumb: the answer is the shortest exposure
 whose position noise is small enough and whose star does not saturate.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GuideExposureResult(BaseModel):
@@ -57,18 +57,11 @@ class GuideExposureResult(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     frames_measured: int = Field(default=0, alias="framesMeasured")
     peak_adu: float | None = Field(default=None, alias="peakAdu")
     flux_adu: float | None = Field(default=None, alias="fluxAdu")
-    flux_per_s: float | None = Field(
-        default=None,
-        alias="fluxPerS",
-        validation_alias=AliasChoices("fluxPerS", "flux_per_s", "fluxPerSecond", "flux_per_second"),
-    )
+    flux_per_s: float | None = Field(default=None, alias="fluxPerS")
     background_adu: float | None = Field(default=None, alias="backgroundAdu")
     noise_adu: float | None = Field(default=None, alias="noiseAdu")
     jitter_arcsec: float | None = Field(default=None, alias="jitterArcsec")
@@ -104,16 +97,7 @@ class GuideExposureLadder(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     results: list[GuideExposureResult] = Field(default_factory=list)
-    recommended_exposure_s: float | None = Field(
-        default=None,
-        alias="recommendedExposureS",
-        validation_alias=AliasChoices(
-            "recommendedExposureS",
-            "recommended_exposure_s",
-            "recommendedExposureSeconds",
-            "recommended_exposure_seconds",
-        ),
-    )
+    recommended_exposure_s: float | None = Field(default=None, alias="recommendedExposureS")
     guiding_rms_limit_arcsec: float | None = Field(default=None, alias="guidingRmsLimitArcsec")
     jitter_limit_arcsec: float | None = Field(default=None, alias="jitterLimitArcsec")
     plate_scale_arcsec_per_px: float = Field(alias="plateScaleArcsecPerPx")

@@ -28,7 +28,7 @@ vi.mock('../utils/socketClient', () => ({ socketClient: { on: vi.fn(), off: vi.f
 
 /** Builds a library target; `image` false leaves it without a stacked image. */
 const makeTarget = (id: string, image: boolean) => ({
-    id, name: id, objectType: 'Messier', stacking: image ? { stackedImage: `/stacks/${id}.fits` } : {},
+    id, name: id, objectType: 'Messier', stacks: image ? [{ stackedImage: `/stacks/${id}.fits` }] : [],
 });
 
 /** One display: runs the shared list logic like a view does and shows its selection. */

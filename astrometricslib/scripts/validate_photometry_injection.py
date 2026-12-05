@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from astrometricslib import Astrometrics
-from astrometricslib._internal.drivers.catalog_access import STAR_RECORD_COLUMNS, stellar_object_from_row
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.processing.variability_indices import (
@@ -77,9 +77,10 @@ DEFAULT_REALIZATIONS = 80
 DEFAULT_MINIMUM_POINTS = 25
 
 _QUERY = """
-    SELECT data_json, id, name, ra, dec, magnitude, target_id FROM stellar_objects
+    SELECT id FROM stellar_objects
     WHERE target_id = ?
       AND json_extract(data_json, '$.photometry.falseDiscoveryQValue') IS NOT NULL
+    ORDER BY star_key
 """
 
 
@@ -398,19 +399,49 @@ def load_field(target: str, minimum_points: int) -> tuple[list[StellarObject], s
     """
     import os
 
+    configuration = Astrometrics().config
+    database = os.path.join(str(configuration.get_library_path()), "astrometrics.db")
+    connection = open_library_database(database, read_only=True)
+    try:
+        return read_field(connection, str(configuration.get_stacks_path()), target, minimum_points)
+    finally:
+        connection.close()
+
+
+def read_field(
+    connection: sqlite3.Connection, stacks_path: str | None, target: str, minimum_points: int
+) -> tuple[list[StellarObject], set[str]]:
+    """Read a target's stars with light curves on an open connection.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection to the catalog database, from
+        `open_library_database`.
+    stacks_path : `str` or `None`
+        The stacks folder, where the stars' spectrum files live.
+    target : `str`
+        The target's id.
+    minimum_points : `int`
+        Stars with fewer normalized points are left out.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        The stars, in the order they were first saved.
+    known_variable_ids : `set` [`str`]
+        The ids of stars the catalogs list as variable.
+    """
     from astrometricslib.models.known_variability import KnownVariability
 
-    database = os.path.join(str(Astrometrics().config.get_library_path()), "astrometrics.db")
-    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    star_ids = [star_id for (star_id,) in connection.execute(_QUERY, (target,))]
+    database_path = connection.execute("PRAGMA database_list").fetchone()[2]
+    by_id = {star.id: star for star in StarStore(database_path, stacks_path).read_with(connection, star_ids)}
     stars = []
     known = set()
-    for data_json, *column_values in connection.execute(_QUERY, (target,)):
-        # A saved star's record leaves out what its columns hold, so the
-        # columns are read too and put back in.
-        star = stellar_object_from_row(
-            json.loads(data_json), dict(zip(STAR_RECORD_COLUMNS, column_values, strict=True))
-        )
-        if star.photometry is None or len(star.photometry.fluxes_normalized) < minimum_points:
+    for star_id in star_ids:
+        star = by_id.get(star_id)
+        if star is None or star.photometry is None or len(star.photometry.fluxes_normalized) < minimum_points:
             continue
         stars.append(star)
         if star.known_variability == KnownVariability.KNOWN_VARIABLE:

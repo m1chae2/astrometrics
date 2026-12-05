@@ -355,7 +355,7 @@ export const PlanetariumDisplay: React.FC = () => {
   // lists have loaded, then centers and selects the target like a pick from the
   // list. The sky already follows the shared planning time, so the target is
   // shown at that time.
-  const showOnSkyRequest = usePendingHandoff<{ targetId?: string }>('Planetarium', 'showOnSky');
+  const showOnSkyRequest = usePendingHandoff<{ targetId?: string; fovDeg?: number }>('Planetarium', 'showOnSky');
   const targetListsLoaded = libraryTargets.length > 0 || targetList.targets.length > 0;
   useEffect(() => {
     if (!showOnSkyRequest || !targetListsLoaded) return;
@@ -363,6 +363,8 @@ export const PlanetariumDisplay: React.FC = () => {
     const requestedTargetId = showOnSkyRequest.payload?.targetId;
     if (typeof requestedTargetId !== 'string' || requestedTargetId === '') return;
     handleSelectObject(requestedTargetId);
+    const requestedFovDeg = showOnSkyRequest.payload?.fovDeg;
+    if (typeof requestedFovDeg === 'number' && requestedFovDeg > 0) setCurrentFOV(requestedFovDeg);
     setScopedTarget(requestedTargetId);
     // Like a pick from the list: the column shows the target's stars.
     setModeDrilledIn('target', true);

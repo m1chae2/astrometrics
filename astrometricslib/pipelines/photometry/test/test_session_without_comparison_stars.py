@@ -301,3 +301,39 @@ def test_a_run_without_notices_stores_no_notice_rows(tmp_path: Path, monkeypatch
     metrics = {row.metric for row in store.query(job_id="job-11", latest_only=False)}
     assert PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS not in metrics
     assert PHOTOMETRY_NOTICE_LOGGED_WARNINGS not in metrics
+
+
+def test_the_summary_is_kept_on_the_stack_the_run_analyzed() -> None:
+    """The photometry summary goes onto the analyzed stack, else the newest."""
+    from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary
+    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.pipelines.pipeline_base import _record_summary_on_stack
+
+    target = Target(id="M 27")
+    target.stacks = [
+        StackConfigurationResult(
+            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/a.fits"
+        ),
+        StackConfigurationResult(
+            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/b.fits"
+        ),
+    ]
+    named = PhotometryQualitySummary.model_construct(target_id="M 27")
+    _record_summary_on_stack(
+        "photometry",
+        PipelineRequest(target=target, catalog_access=None, options={"analyzed_stack": "/a.fits"}),
+        named,
+    )
+    assert target.stacks[0].quality.photometry is named
+    assert target.stacks[1].quality.photometry is None
+
+    newest = PhotometryQualitySummary.model_construct(target_id="M 27")
+    _record_summary_on_stack("photometry", PipelineRequest(target=target, catalog_access=None), newest)
+    assert target.stacks[1].quality.photometry is newest
+
+    _record_summary_on_stack(
+        "photometry",
+        PipelineRequest(target=target, catalog_access=None, options={"analyzed_stack": "/elsewhere.fits"}),
+        PhotometryQualitySummary.model_construct(target_id="M 27"),
+    )
+    assert [stack.quality.photometry for stack in target.stacks] == [named, newest]

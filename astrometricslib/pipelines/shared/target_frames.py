@@ -267,10 +267,9 @@ def add_frame_files(
     to_index: list[str] = []
     to_move: list[str] = []
     for path in map(os.fspath, paths):
-        if target_records.is_processed_image(path):
+        if target_records.is_finished_picture(path):
             raise InvalidArgumentError(
-                f"{path} is a picture, not a frame. "
-                "Set it with targets.update(target, processed_image=path).",
+                f"{path} is a picture, not a frame. A target shows the pictures made from its stacks.",
                 details={"path": path},
             )
         if not os.path.exists(path):

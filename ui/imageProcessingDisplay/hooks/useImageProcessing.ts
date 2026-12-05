@@ -28,7 +28,9 @@ export interface UseImageProcessingResult {
     /** Why the last stacking or analysis job failed (the job's own message), or `null`. */
     jobError: string | null;
     analysisResults: any;
-    startAnalysis: (imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[]) => Promise<void>;
+    startAnalysis: (
+        imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[], stackPath?: string
+    ) => Promise<void>;
     jobHistory: ProcessingJob[];
     loadingHistory: boolean;
     activeJobId: string | null;

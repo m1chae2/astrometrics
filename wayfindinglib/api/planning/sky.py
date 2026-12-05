@@ -12,7 +12,6 @@ Nothing is stored. Each method is a thin wrapper of one owner function in
 
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput
-from wayfindinglib._internal.renames import MovedNames
 from wayfindinglib.models.planning.mosaic import MosaicPanel
 from wayfindinglib.models.planning.sky_catalogs import ConstellationLineSegment
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
@@ -22,7 +21,7 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 __all__ = ["PlanningSky"]
 
 
-class PlanningSky(MovedNames):
+class PlanningSky:
     """Answers about the sky: visibility, tonight's ranking and mosaics.
 
     Parameters

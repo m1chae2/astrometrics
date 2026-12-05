@@ -289,7 +289,7 @@ def describe_plan(target: str, camera: str, files: list[dict], listing: dict) ->
         "first_date": dates[0] if dates else None,
         "last_date": dates[-1] if dates else None,
         "cameras_in_target": cameras,
-        "current_stack": listing.get("stackedImage"),
+        "current_stack": next((stack.get("stackedImage") for stack in listing.get("stacks") or []), None),
         "paths_sha": digest,
     }
 
@@ -473,7 +473,8 @@ def analysis_request(step: str, target: str, stack_path: str | None) -> tuple[st
     target : `str`
         The target.
     stack_path : `str` or `None`
-        The target's new stack (the picture "Analyze Target" sends).
+        The target's newest stack (the stack "Analyze Target" sends, and the
+        stack the comparison measures).
 
     Returns
     -------
@@ -496,7 +497,7 @@ def analysis_request(step: str, target: str, stack_path: str | None) -> tuple[st
     if step == "frame_measurements":
         return "quality:record_frame_measurements", {"target_id": target}
     if step == "stack_comparison":
-        return "quality:measure_stack", {"target_id": target, "kind": "imaging"}
+        return "quality:measure_stack", {"target_id": target, "stack_path": stack_path}
     raise ValueError(f"unknown analysis step '{step}'")
 
 
@@ -696,9 +697,8 @@ def main() -> int:
     print(f"  stack job {stack.get('job_id')}: {stack['status']} in {stack['seconds']:.1f} s")
     analysis = []
     if stack["status"] == "completed":
-        stack_path = (call_rpc(port, "target:get_files", {"target_id": arguments.target}) or {}).get(
-            "stackedImage"
-        )
+        files_answer = call_rpc(port, "target:get_files", {"target_id": arguments.target}) or {}
+        stack_path = next((stack.get("stackedImage") for stack in files_answer.get("stacks") or []), None)
         for step in [item for item in arguments.analysis_steps.split(",") if item]:
             print(f"Analysis step {step} ...")
             record = run_analysis_step(

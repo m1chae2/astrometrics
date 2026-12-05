@@ -14,7 +14,7 @@ caller chose; rise, set and transit at the start moment are UTC times of
 day (``HH:MM:SS``), or ``"Circumpolar"`` / ``"Never Rises"``.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class TimeSpan(BaseModel):
@@ -40,7 +40,6 @@ class MeridianStatus(BaseModel):
     )
     time_to_flip_s: float = Field(
         description="Seconds until the object crosses the meridian. Negative once it has crossed.",
-        validation_alias=AliasChoices("time_to_flip_s", "time_to_flip_seconds"),
     )
 
 
@@ -169,9 +168,7 @@ class NightConditions(BaseModel):
 
     start: str = Field(description="First moment of the table, as ISO 8601 text.")
     end: str = Field(description="Last moment of the table, as ISO 8601 text.")
-    step_min: float = Field(
-        description="Time between rows.", validation_alias=AliasChoices("step_min", "step_minutes")
-    )
+    step_min: float = Field(description="Time between rows.")
     sun_events: list[SunEvent] = Field(default_factory=list, description="Sunset, twilight and sunrise.")
     astronomical_night: list[TimeSpan] = Field(
         default_factory=list, description="When the Sun is below -18 degrees."

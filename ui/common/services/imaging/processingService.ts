@@ -4,7 +4,7 @@
 
 import { callBackend, CancelAnalysisResult, CancelProcessingResult } from '../backendApi';
 import { ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
-import { formatJobLogLine, toProcessingJob } from './jobRecords';
+import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
 
 /**
  * Initiates image processing (stacking) for a target.
@@ -39,7 +39,7 @@ const DEFAULT_JOBS_LIMIT = 50;
  * "started" or "running" by a program that stopped is not listed: the
  * history marks it as stale after an hour without an update.
  */
-export async function fetchAllProcesses(): Promise<ProcessingJob[]> {
+export async function fetchAllProcesses(): Promise<(ProcessingJob & JobKind)[]> {
     try {
         const answer = await callBackend('jobs:query', { active_only: true, limit: ACTIVE_JOBS_LIMIT });
         return (answer?.jobs ?? []).filter((job) => job.is_active).map(toProcessingJob);
@@ -93,7 +93,7 @@ export async function cancelAnalysis(
 }
 
 /** The analysis stages a caller can ask the backend to run by name. */
-export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy' | 'spectral_variation';
+export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy';
 
 /**
  * Initiates scientific image analysis (astrometry, photometry, or spectroscopy) for a target.
@@ -102,9 +102,11 @@ export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy' | '
  * @param imageFiles The files chosen in the UI. The backend uses a target's stack when it has one.
  * @param filterType The filter name to tell the backend, if known.
  * @param type The analysis type, used when no stages are named.
- * @param stages The stages to run, a non-empty subset of astrometry, photometry, spectroscopy and spectral variation.
+ * @param stages The stages to run, a non-empty subset of astrometry, photometry and spectroscopy.
  *   Leave it out to let the backend choose from the file type. Photometry and spectroscopy never
  *   run astrometry: without a solved stack the backend skips them and says why.
+ * @param stackPath The stacked file the run is for (the stack on screen). Left out, the backend takes the
+ *   newest stack of each stage's kind.
  * @returns The started job, or null if the request failed.
  */
 export async function analyzeImage(
@@ -112,7 +114,8 @@ export async function analyzeImage(
     imageFiles?: string[],
     filterType?: string,
     type: string = 'photometry',
-    stages?: AnalysisStageName[]
+    stages?: AnalysisStageName[],
+    stackPath?: string
 ): Promise<AnalysisResult | null> {
     try {
         const result = await callBackend('analysis:analyze_image', {
@@ -120,7 +123,8 @@ export async function analyzeImage(
             image_files: imageFiles,
             filter_name: filterType,
             type: type,
-            ...(stages && stages.length > 0 ? { stages } : {})
+            ...(stages && stages.length > 0 ? { stages } : {}),
+            ...(stackPath ? { stack_path: stackPath } : {})
         });
         return result || null;
     } catch {
@@ -132,8 +136,9 @@ export const analyzeTarget = (
     objectId: string,
     imageFiles?: string[],
     filterType?: string,
-    stages?: AnalysisStageName[]
-) => analyzeImage(objectId, imageFiles, filterType, 'photometry', stages);
+    stages?: AnalysisStageName[],
+    stackPath?: string
+) => analyzeImage(objectId, imageFiles, filterType, 'photometry', stages, stackPath);
 
 
 /**

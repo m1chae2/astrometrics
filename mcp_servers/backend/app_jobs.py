@@ -86,7 +86,7 @@ def _with_hint(reply: Any, hint: str) -> Any:
         "camera and a focal length, or give the exact frames. A choice that matches no frame, or frames "
         "from two cameras or optics, is refused before a job starts. It sets bad frames aside (never "
         "deletes them), keeps one previous stack, saves the target, then makes the stack's picture. Read "
-        "the result with processing_stacking_get_summary. Needs the app's backend to be running."
+        "the result with jobs_get. Needs the app's backend to be running."
     ),
     {
         "type": "object",
@@ -185,65 +185,7 @@ async def tool_processing_stacking_run(
         "star_toning": star_toning,
     })
     reply = await execute_rpc("processing:stack", parameters)
-    return _with_hint(reply, FOLLOW_A_JOB + " The result is in processing_stacking_get_summary once it ends.")
-
-
-@tool(
-    "processing_astrometry_identify",
-    (
-        "Name every star the stack's star finder detected, in the app, as its Astrometry button does. The "
-        "app runs it as an analysis job: it shows in the job list with its progress and log, and the "
-        "person can cancel it there. The stack is plate-solved first if it has no solution. Read the "
-        "names with processing_astrometry_get_identification when it ends. Needs the app's backend to be "
-        "running."
-    ),
-    {
-        "type": "object",
-        "properties": {
-            "target": {"type": "string", "description": 'The target id, such as "M 13".'},
-            "stack_path": {
-                "type": "string",
-                "description": "The stack to name. Defaults to the target's current imaging stack.",
-            },
-        },
-        "required": ["target"],
-    },
-    specs=JOB_TOOL_SPECS,
-)
-async def tool_processing_astrometry_identify(target: str, stack_path: str | None = None) -> Any:
-    """Start the job that names a stack's stars.
-
-    Parameters
-    ----------
-    target : `str`
-        The target id.
-    stack_path : `str`, optional
-        The stack. The target's current imaging stack when omitted.
-
-    Returns
-    -------
-    reply : `Any`
-        The backend's ``analysis:identify_stack`` answer: ``status``
-        (``started`` or ``already_running``) and ``jobId``, with how to
-        follow it.
-
-    Raises
-    ------
-    NotFoundError
-        If no stack is given and the target has no imaging stack.
-    """
-    if not stack_path:
-        record = await execute_rpc("target:get", {"target_id": target, "detail": "summary"})
-        stacking = record.get("stacking") if isinstance(record, dict) else None
-        stack_path = (stacking or {}).get("stackedImage") or (stacking or {}).get("stacked_image")
-        if not stack_path:
-            raise NotFoundError(
-                f"Target {target!r} has no imaging stack to name the stars of. Stack it first, or pass "
-                "stack_path.",
-                details={"target": target},
-            )
-    reply = await execute_rpc("analysis:identify_stack", {"target_id": target, "stack_path": stack_path})
-    return _with_hint(reply, FOLLOW_A_JOB + " The names are in processing_astrometry_get_identification.")
+    return _with_hint(reply, FOLLOW_A_JOB + " The result is in the job once it ends.")
 
 
 def _first_text(*values: Any) -> str | None:
@@ -265,7 +207,8 @@ def _first_text(*values: Any) -> str | None:
 ANALYSIS_TOOLS = {
     "processing_astrometry_run": (
         "astrometry",
-        "Plate solve a target's stack and record the stars it names",
+        "Plate solve a target's stack, record its stars and name them (the run names the stars last; a stack "
+        "nothing has changed on is skipped unless force is true)",
     ),
     "processing_photometry_run": (
         "photometry",
@@ -277,33 +220,41 @@ ANALYSIS_TOOLS = {
         "Extract and classify the spectra of a target's spectral stack (reads astrometry's plate solution; "
         "skipped with the reason when there is none, so run processing_astrometry_run first)",
     ),
-    "processing_spectroscopy_record_variation": (
-        "spectral_variation",
-        "Follow each star's spectrum across a target's raw spectral frames, night by night (spectroscopy "
-        "runs first when needed)",
-    ),
 }
 """Tool name -> (the ``analysis:analyze_image`` stage it runs, what it does).
 One tool per library pipeline method: ``processing.astrometry.run``,
-``processing.photometry.run``, ``processing.spectroscopy.run`` and
-``processing.spectroscopy.record_variation``."""
+``processing.photometry.run`` and ``processing.spectroscopy.run``."""
 
 _ANALYSIS_SCHEMA = {
     "type": "object",
     "properties": {
         "target": {"type": "string", "description": 'The target id, such as "M 13".'},
-        "camera_id": {
+        "stack_path": {
             "type": "string",
-            "description": "Analyze the stack of this camera (or part of its name). Default: main stack.",
-        },
-        "focal_length_mm": {
-            "type": "number",
-            "description": "Analyze the stack taken at this focal length. Default: the main stack.",
+            "description": (
+                "Required. The stack to analyze: the file of one of the target's stacks "
+                "(see target_query with fields "
+                '["stacks.*.stacked_image"]). A missing or unknown path is refused with the target\'s stacks.'
+            ),
         },
     },
     "required": ["target"],
 }
-"""The arguments of each analysis tool."""
+"""The arguments of each analysis tool. ``stack_path`` is required; the tool
+checks it itself so that a missing one is answered with the target's stacks,
+which the schema check cannot do."""
+
+_ASTROMETRY_SCHEMA = {
+    **_ANALYSIS_SCHEMA,
+    "properties": {
+        **_ANALYSIS_SCHEMA["properties"],
+        "force": {
+            "type": "boolean",
+            "description": "Run even when the stack's star names are current. Default: false (skipped).",
+        },
+    },
+}
+"""The arguments of the astrometry tool: the analysis ones and ``force``."""
 
 
 def _analysis_description(summary: str) -> str:
@@ -321,18 +272,50 @@ def _analysis_description(summary: str) -> str:
     """
     return (
         f"{summary}, in the app, as its Analyze Target menu does. The app runs it as an analysis job: it "
-        "shows in the target's job list with its progress and log, and the person can cancel it there. A "
-        "target stacked with several cameras or optics has one stack for each: give camera_id and "
-        "focal_length_mm to analyze that configuration's stack and frames instead of the main stack (an "
-        "unknown one is refused with the target's list). Spectral stacks are kept only for the main "
-        "configuration. Stack the target first: a pipeline with nothing to work on is refused. If an "
-        "analysis of the target is already running, no second one starts. Read the results with "
-        "star_query and processing_astrometry_get_identification. Needs the app's backend to be running."
+        "shows in the target's job list with its progress and log, and the person can cancel it there. "
+        "stack_path is required and names the one stack to analyze; a missing or unknown one is refused with "
+        "the target's list of stacks. Stack the target first: a pipeline with nothing to work on is refused. "
+        "If an analysis of the target is already running, no second one starts. Read the results with "
+        'star_query and target_query (fields=["stacks.*.field_stars"]). '
+        "Needs the app's backend to be running."
     )
 
 
+async def _target_stacks(target: str) -> str:
+    """List a target's stacks as text, for the message that asks for one.
+
+    Parameters
+    ----------
+    target : `str`
+        The target id.
+
+    Returns
+    -------
+    listing : `str`
+        One line per stack (its setup, filter and file), or a sentence that
+        says the target has none or is not in the library.
+    """
+    record = await execute_rpc("target:get", {"target_id": target, "detail": "summary"})
+    if not isinstance(record, dict):
+        return f"{target!r} is not in the library."
+    lines = []
+    for stack in record.get("stacks") or []:
+        if not isinstance(stack, dict):
+            continue
+        path = _first_text(stack.get("stacked_image"), stack.get("stackedImage"))
+        if path:
+            setup = (
+                _first_text(stack.get("configuration_key"), stack.get("configurationKey")) or "unknown setup"
+            )
+            lines.append(f"{setup}, filter {stack.get('filter', 'unknown')}: {path}")
+    return "; ".join(lines) or f"{target!r} has no stacks. Stack it first."
+
+
 async def _start_analysis(
-    stage: str, target: str, camera_id: str | None = None, focal_length_mm: float | None = None
+    stage: str,
+    target: str,
+    stack_path: str | None = None,
+    force: bool = False,
 ) -> Any:
     """Start the Analyze Target job for one pipeline.
 
@@ -342,43 +325,77 @@ async def _start_analysis(
         The pipeline's stage name for ``analysis:analyze_image``.
     target : `str`
         The target id.
-    camera_id : `str`, optional
-        Analyze the target's stack of this camera (the full name or part of
-        it). The main stack by default.
-    focal_length_mm : `float`, optional
-        Analyze the target's stack taken at this focal length.
+    stack_path : `str`, optional
+        The stack to analyze.
+    force : `bool`, optional
+        Run astrometry even when the stack's star names are current.
 
     Returns
     -------
     reply : `Any`
         The backend's ``analysis:analyze_image`` answer (``status``
         ``started`` or ``already_running``, ``jobId``, ``logFile``,
-        ``stages`` and, for a chosen camera and optic, ``configuration``),
-        with how to follow it.
+        ``stages`` and, for a chosen stack, ``configuration``), with how to
+        follow it.
     """
     reply = await execute_rpc(
         "analysis:analyze_image",
         _without_empty({
             "target_id": target,
             "stages": [stage],
-            "camera_id": camera_id,
-            "focal_length_mm": focal_length_mm,
+            "stack_path": stack_path,
+            "force": force or None,
         }),
     )
     return _with_hint(
         reply,
-        FOLLOW_A_JOB + " Read the results with star_query and processing_astrometry_get_identification.",
+        FOLLOW_A_JOB
+        + " Read the results with star_query and target_query"
+        + ' (fields=["stacks.*.field_stars"]).',
     )
+
+
+async def _start_stack_analysis(stage: str, target: str, stack_path: str | None, force: bool = False) -> Any:
+    """Start the analysis job of a pipeline that works on one named stack.
+
+    Parameters
+    ----------
+    stage : `str`
+        The pipeline's stage name for ``analysis:analyze_image``.
+    target : `str`
+        The target id.
+    stack_path : `str` or `None`
+        The stack to analyze. When it is missing, no job starts.
+    force : `bool`, optional
+        Run astrometry even when the stack's star names are current.
+
+    Returns
+    -------
+    reply : `Any`
+        The backend's ``analysis:analyze_image`` answer.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If no stack is named. The message lists the target's stacks.
+    """
+    if not stack_path:
+        raise InvalidArgumentError(
+            f"Name the stack to analyze with stack_path. The stacks of {target!r}: "
+            f"{await _target_stacks(target)}",
+            details={"target": target},
+        )
+    return await _start_analysis(stage, target, stack_path, force=force)
 
 
 @tool(
     "processing_astrometry_run",
     _analysis_description(ANALYSIS_TOOLS["processing_astrometry_run"][1]),
-    _ANALYSIS_SCHEMA,
+    _ASTROMETRY_SCHEMA,
     specs=JOB_TOOL_SPECS,
 )
 async def tool_processing_astrometry_run(
-    target: str, camera_id: str | None = None, focal_length_mm: float | None = None
+    target: str, stack_path: str | None = None, force: bool = False
 ) -> Any:
     """Start the astrometry pipeline as the app's analysis job.
 
@@ -386,17 +403,17 @@ async def tool_processing_astrometry_run(
     ----------
     target : `str`
         The target id.
-    camera_id : `str`, optional
-        Analyze the target's stack of this camera.
-    focal_length_mm : `float`, optional
-        Analyze the target's stack taken at this focal length.
+    stack_path : `str`
+        The stack to analyze (required; a missing one is refused).
+    force : `bool`, optional
+        Run even when the stack's star names are current.
 
     Returns
     -------
     reply : `Any`
         The backend's ``analysis:analyze_image`` answer.
     """
-    return await _start_analysis("astrometry", target, camera_id, focal_length_mm)
+    return await _start_stack_analysis("astrometry", target, stack_path, force)
 
 
 @tool(
@@ -405,26 +422,22 @@ async def tool_processing_astrometry_run(
     _ANALYSIS_SCHEMA,
     specs=JOB_TOOL_SPECS,
 )
-async def tool_processing_photometry_run(
-    target: str, camera_id: str | None = None, focal_length_mm: float | None = None
-) -> Any:
+async def tool_processing_photometry_run(target: str, stack_path: str | None = None) -> Any:
     """Start the photometry pipeline as the app's analysis job.
 
     Parameters
     ----------
     target : `str`
         The target id.
-    camera_id : `str`, optional
-        Analyze the target's stack of this camera.
-    focal_length_mm : `float`, optional
-        Analyze the target's stack taken at this focal length.
+    stack_path : `str`
+        The image stack to analyze (required; a missing one is refused).
 
     Returns
     -------
     reply : `Any`
         The backend's ``analysis:analyze_image`` answer.
     """
-    return await _start_analysis("photometry", target, camera_id, focal_length_mm)
+    return await _start_stack_analysis("photometry", target, stack_path)
 
 
 @tool(
@@ -433,54 +446,22 @@ async def tool_processing_photometry_run(
     _ANALYSIS_SCHEMA,
     specs=JOB_TOOL_SPECS,
 )
-async def tool_processing_spectroscopy_run(
-    target: str, camera_id: str | None = None, focal_length_mm: float | None = None
-) -> Any:
+async def tool_processing_spectroscopy_run(target: str, stack_path: str | None = None) -> Any:
     """Start the spectroscopy pipeline as the app's analysis job.
 
     Parameters
     ----------
     target : `str`
         The target id.
-    camera_id : `str`, optional
-        The camera of the stack; only the main configuration has spectra.
-    focal_length_mm : `float`, optional
-        The optic of the stack.
+    stack_path : `str`
+        The spectral stack to analyze (required; a missing one is refused).
 
     Returns
     -------
     reply : `Any`
         The backend's ``analysis:analyze_image`` answer.
     """
-    return await _start_analysis("spectroscopy", target, camera_id, focal_length_mm)
-
-
-@tool(
-    "processing_spectroscopy_record_variation",
-    _analysis_description(ANALYSIS_TOOLS["processing_spectroscopy_record_variation"][1]),
-    _ANALYSIS_SCHEMA,
-    specs=JOB_TOOL_SPECS,
-)
-async def tool_processing_spectroscopy_record_variation(
-    target: str, camera_id: str | None = None, focal_length_mm: float | None = None
-) -> Any:
-    """Start the spectral variation pipeline as the app's analysis job.
-
-    Parameters
-    ----------
-    target : `str`
-        The target id.
-    camera_id : `str`, optional
-        The camera of the stack; only the main configuration has spectra.
-    focal_length_mm : `float`, optional
-        The optic of the stack.
-
-    Returns
-    -------
-    reply : `Any`
-        The backend's ``analysis:analyze_image`` answer.
-    """
-    return await _start_analysis("spectral_variation", target, camera_id, focal_length_mm)
+    return await _start_stack_analysis("spectroscopy", target, stack_path)
 
 
 @tool(
@@ -787,7 +768,7 @@ async def tool_processing_enhancement_run(
         Strengths for this run.
     camera_id : `str`, optional
         Remake the target's stack of this camera (``processing_stacking_run``'s
-        meaning: the full name or part of it). The main stack by default.
+        meaning: the full name or part of it).
     focal_length_mm : `float`, optional
         Remake the target's stack taken at this focal length.
 

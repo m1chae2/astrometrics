@@ -29,7 +29,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Self
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from astrometricslib import CaptureSetting
 from astrometricslib.reports import MeasurementReference, QualityLimit
@@ -128,16 +128,9 @@ class ProposedAction(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    exposure_s: float | None = Field(
-        default=None,
-        gt=0.0,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, gt=0.0, alias="exposureS")
     frame_count: int | None = Field(default=None, ge=1, alias="frameCount")
-    gain: int | None = Field(
-        default=None, alias="gain", validation_alias=AliasChoices("gain", "gainSetting", "gain_setting")
-    )
+    gain: int | None = Field(default=None, alias="gain")
     offset: int | None = None
     binning: int | None = Field(default=None, ge=1)
     filter_name: str | None = Field(default=None, alias="filterName")
@@ -195,22 +188,8 @@ class ExpectedEffect(BaseModel):
 
     noise_change_fraction: float | None = Field(default=None, alias="noiseChangeFraction")
     efficiency_change: float | None = Field(default=None, alias="efficiencyChange")
-    effective_time_added_s: float | None = Field(
-        default=None,
-        alias="effectiveTimeAddedS",
-        validation_alias=AliasChoices(
-            "effectiveTimeAddedS",
-            "effective_time_added_s",
-            "effectiveTimeAddedSeconds",
-            "effective_time_added_seconds",
-        ),
-    )
-    wall_clock_s: float | None = Field(
-        default=None,
-        ge=0.0,
-        alias="wallClockS",
-        validation_alias=AliasChoices("wallClockS", "wall_clock_s", "wallClockSeconds", "wall_clock_seconds"),
-    )
+    effective_time_added_s: float | None = Field(default=None, alias="effectiveTimeAddedS")
+    wall_clock_s: float | None = Field(default=None, ge=0.0, alias="wallClockS")
     description: str
 
 

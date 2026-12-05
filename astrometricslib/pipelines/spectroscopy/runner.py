@@ -2,8 +2,9 @@
 
 Astrometry is the core layer: spectroscopy reads a plate solution and never
 starts an astrometry run. The solution is, in order, the one of the
-target's solved imaging stack of the same camera and optic (shifted onto
-the spectral stack), else the spectral stack's own when an astrometry run
+target's solved imaging stack of the same camera and optic (turned back
+when stacking turned that stack north-up, then shifted or rotated onto the
+spectral stack), else the spectral stack's own when an astrometry run
 has solved it (see `resolve_spectral_stack_solution`). The stage runner
 skips spectroscopy when there is neither (`tasks.missing_astrometry_reason`).
 
@@ -46,6 +47,11 @@ from astrometricslib.pipelines.pipeline_base import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.solved_star_list import read_solved_stars
+from astrometricslib.pipelines.shared.stack_entries import (
+    imaging_stacks_of,
+    newest_stack_path,
+    stack_entry_for_path,
+)
 from astrometricslib.pipelines.shared.target_center_hint import (
     SpectralStackSolution,
     resolve_known_target,
@@ -408,13 +414,9 @@ def _solved_stack_stars(target: Target, extra_stack_paths: tuple[str, ...] = ())
     stars : `list` [`StellarObject`]
         The named stars of every stack that has the file, each id once.
     """
-    stacking = getattr(target, "stacking", None)
-    if stacking is None:
-        return []
     stack_paths = [
         *extra_stack_paths,
-        stacking.stacked_image,
-        *(configuration.stacked_image for configuration in stacking.stacks_by_configuration.values()),
+        *(configuration.stacked_image for configuration in imaging_stacks_of(target)),
     ]
     stars: dict[str, Any] = {}
     for stack_path in dict.fromkeys(path for path in stack_paths if isinstance(path, str) and path):
@@ -642,7 +644,15 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         else:
             hint_ra, hint_dec = resolve_solved_stack_center_hint(target, request.path)
         astrometry = AstrometryPipeline(drivers=request.options.get("drivers"))
-        spectroscopy = SpectroscopyPipeline(drivers=request.options.get("drivers"))
+        # The stack's own camera decides the spectroscopy settings, never
+        # the default observatory configuration (that is only used when the
+        # stack names no camera).
+        from astrometricslib.pipelines.shared.analysis_configuration import analyzed_camera_name
+
+        spectroscopy = SpectroscopyPipeline(
+            drivers=request.options.get("drivers"),
+            camera_name=analyzed_camera_name(request.path, target),
+        )
         # No star finder runs on a spectral stack: a finder judges a dot by
         # its shape, and a zero order is often saturated and flat-topped.
         # The bright dots are only seeds, which measure the offset between
@@ -707,9 +717,15 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
 
             # Prefer the plate solution of the target's solved standard
             # stack: it places every catalog star, saturated ones included,
-            # by sky position. The fallback, for a target with no solved stack
-            # or whose star fields do not agree on one shift, matches stored
-            # pixel positions by geometry and fits a sky map from those stars.
+            # by sky position. Stacking may have turned that stack so north
+            # is near the top; `resolve_solved_stack_wcs` turns the solution
+            # back, because the spectral stack is never turned. The solution
+            # is then shifted onto the spectral stack by the shift most star
+            # pairs vote for. When the vote has no clear winner, or the
+            # grating turned the field a little, a rotation fit is used
+            # instead. The last fallback, for a target with no solved stack or
+            # whose stars fit neither, matches stored pixel positions by
+            # geometry and fits a sky map from those stars.
             reference_wcs = resolve_solved_stack_wcs(target, request.path)
             matched_from_solution = (
                 identify_spectral_stars_via_solution(seeds, reference_stellar_objects, reference_wcs)
@@ -721,7 +737,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                     seeds, reference_stellar_objects, reference_wcs
                 )
                 # No single shift fits when the grating also turned a little
-                # from the direct image's angle.
+                # from the direct image's angle, or when the shift vote has no
+                # clear winner.
                 if spectral_image_wcs is None:
                     spectral_image_wcs = solution_rotated_onto_spectral_image(
                         seeds, reference_stellar_objects, reference_wcs
@@ -939,7 +956,13 @@ def run_spectroscopy_analysis(
     """
     from astrometricslib.pipelines.shared.provenance_recording import note_stacked_image_upstream
 
-    note_stacked_image_upstream(kwargs, target.id, target.spectral_stacking.stacked_image, "input_image")
+    solved_stack = stack_entry_for_path(target, path)
+    note_stacked_image_upstream(
+        kwargs,
+        target.id,
+        solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=True),
+        "input_image",
+    )
 
     request = PipelineRequest(
         target=target,

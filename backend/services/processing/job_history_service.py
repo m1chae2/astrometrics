@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from astrometricslib.arguments import check_limit
 from astrometricslib.exceptions import InvalidArgumentError
+from backend.services.processing.job_kinds import is_identification_job
 
 __all__ = ["JobHistoryService", "JobQueryResult"]
 
@@ -52,6 +53,9 @@ UNTRUSTED_TEXT_NOTE = (
 )
 """Reminder attached to every answer that contains log or message text."""
 
+STACK_NAMING_KIND = "stack_naming"
+"""The ``kind`` of a job that names the stars of a stack. The app reads it to
+tell that job from an Analyze Target run, which has the same job type."""
 PARAMETER_DEFAULTS_KEY = "parameter_defaults"
 """Where a job's stored result lists the parameters that used their
 defaults."""
@@ -162,10 +166,12 @@ def _job_reply(job: Any, full: bool) -> dict[str, Any]:
     Returns
     -------
     job : `dict` [`str`, `Any`]
-        The job's fields. A short one has a cut message and no stored
-        numbers or log file path.
+        The job's fields, and ``kind``: ``"stack_naming"`` for a job that
+        names the stars of a stack, else `None`. A short one has a cut
+        message and no stored numbers or log file path.
     """
     reply = job.model_dump()
+    reply["kind"] = STACK_NAMING_KIND if is_identification_job(job) else None
     if not full:
         reply["message"] = _shorten(reply["message"])
         reply.update(input_metrics=None, output_metrics=None, log_file_path=None)
@@ -270,7 +276,7 @@ class JobHistoryService:
             status=status,
             active=active_only,
             until=before,
-            include=["metrics"] if full else None,
+            include=["metrics"],  # The log file name tells ``kind``; a short reply drops it again.
             limit=limit,
             offset=offset,
         )

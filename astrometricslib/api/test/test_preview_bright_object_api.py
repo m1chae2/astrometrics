@@ -19,7 +19,7 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.processing_results import BrightObjectChoices
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.stacking.post_processing import bright_object_choices
 
 
@@ -52,7 +52,7 @@ def target_with_plain_stack(tmp_path: Path) -> Target:
     stack = tmp_path / "stack.fits"
     fits.PrimaryHDU(np.zeros((20, 20), dtype=np.float32)).writeto(stack)
     target = Target(id="M 52")
-    target.stacking.stacked_image = str(stack)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack)))
     return target
 
 

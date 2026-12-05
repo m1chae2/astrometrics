@@ -23,13 +23,14 @@ import { ProfileMarkerLayer } from './ProfileMarkerLayer';
 import { StarProfilePanel, SET_DISPLAY_TO_LINEAR_MESSAGE } from './StarProfilePanel';
 import type { SavedViewport } from '../utils/imageViewStore';
 import { describeTurn, turnedSize } from './displayTurn';
+import './starOverlay.css';
 import type { QuarterTurn } from './displayTurn';
 import { Badge } from '../components/Badge';
 import { canOpenInAstronomyManager } from './utils/starNames';
 import { AstrometryOverlayStar } from '../services/astronomyService';
 import { Skeleton, UpdatingBar } from '../components/Skeleton';
 import { StretchParameters } from '../types/backendTypes';
-import { findStarNearPointer } from './utils/starOverlayLayout';
+import { computeTooltipPlacement, estimateTooltipWidth, findStarNearPointer } from './utils/starOverlayLayout';
 
 /** Most the pointer may move, in screen pixels, between press and release for the gesture to count as a click and not a pan. */
 export const STAR_CLICK_MOVE_THRESHOLD_PX = 4;
@@ -316,15 +317,16 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
           </svg>
         )}
         {profileMarker && <ProfileMarkerLayer marker={profileMarker} />}
-        {hoveredStar && hoverPoint && !labeledIds.has(hoveredStar.id) && (
-          <div
-            className="fits-renderer__star-tooltip"
-            role="tooltip"
-            style={{ left: hoverPoint.x + 12, top: hoverPoint.y + 12 }}
-          >
-            {onStarClick && canOpenInAstronomyManager(hoveredStar) ? `Open ${hoveredStar.name} in the Astronomy Manager` : hoveredStar.name}
-          </div>
-        )}
+        {hoveredStar && hoverPoint && !labeledIds.has(hoveredStar.id) && (() => {
+          const text = onStarClick && canOpenInAstronomyManager(hoveredStar)
+            ? `Open ${hoveredStar.name} in the Astronomy Manager` : hoveredStar.name;
+          const place = computeTooltipPlacement(hoverPoint, estimateTooltipWidth(text), 24, containerW, containerH);
+          return (
+            <div className="fits-renderer__star-tooltip" role="tooltip" style={{ left: place.left, top: place.top }}>
+              {text}
+            </div>
+          );
+        })()}
       </div>
 
       {detectionsNote && (

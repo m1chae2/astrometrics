@@ -20,7 +20,7 @@ soon as the equipment, and so every limit, changed.
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from wayfindinglib.models.quality.statements import TargetStatement
 
@@ -98,22 +98,14 @@ class GuidingInputQuality(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     runs: int = 0
-    guided_s: float = Field(
-        default=0.0,
-        alias="guidedS",
-        validation_alias=AliasChoices("guidedS", "guided_s", "guidedSeconds", "guided_seconds"),
-    )
+    guided_s: float = Field(default=0.0, alias="guidedS")
     frames_total: int = Field(default=0, alias="framesTotal")
     frames_lost: int = Field(default=0, alias="framesLost")
     lost_fraction: float | None = Field(default=None, alias="lostFraction")
     lost_fraction_limit: float | None = Field(default=None, alias="lostFractionLimit")
     has_high_loss: bool | None = Field(default=None, alias="hasHighLoss")
     samples_analyzed: int = Field(default=0, alias="samplesAnalyzed")
-    cadence_s: float | None = Field(
-        default=None,
-        alias="cadenceS",
-        validation_alias=AliasChoices("cadenceS", "cadence_s", "cadenceSeconds", "cadence_seconds"),
-    )
+    cadence_s: float | None = Field(default=None, alias="cadenceS")
     excursion_count: int | None = Field(default=None, alias="excursionCount")
     excursion_fraction: float | None = Field(default=None, alias="excursionFraction")
     excursion_fraction_limit: float | None = Field(default=None, alias="excursionFractionLimit")
@@ -125,13 +117,7 @@ class GuidingInputQuality(BaseModel):
     star_mass_limit: float | None = Field(default=None, alias="starMassLimit")
     typical_star_mass: float | None = Field(default=None, alias="typicalStarMass")
     has_dim_star: bool | None = Field(default=None, alias="hasDimStar")
-    typical_cadence_s: float | None = Field(
-        default=None,
-        alias="typicalCadenceS",
-        validation_alias=AliasChoices(
-            "typicalCadenceS", "typical_cadence_s", "typicalCadenceSeconds", "typical_cadence_seconds"
-        ),
-    )
+    typical_cadence_s: float | None = Field(default=None, alias="typicalCadenceS")
     calibration_problems: list[str] = Field(default_factory=list, alias="calibrationProblems")
     guide_scale_matches_configuration: bool | None = Field(
         default=None, alias="guideScaleMatchesConfiguration"
@@ -173,41 +159,17 @@ class GuidingRunPerformance(BaseModel):
 
     run_id: str = Field(alias="runId")
     started_at: float = Field(alias="startedAt")
-    duration_s: float | None = Field(
-        default=None,
-        alias="durationS",
-        validation_alias=AliasChoices("durationS", "duration_s", "durationSeconds", "duration_seconds"),
-    )
+    duration_s: float | None = Field(default=None, alias="durationS")
     samples: int = 0
     rms_per_axis_arcsec: float | None = Field(default=None, alias="rmsPerAxisArcsec")
     lost_fraction: float | None = Field(default=None, alias="lostFraction")
     net_dec_correction_arcsec_per_min: float | None = Field(
         default=None,
         alias="netDecCorrectionArcsecPerMin",
-        validation_alias=AliasChoices(
-            "netDecCorrectionArcsecPerMin",
-            "net_dec_correction_arcsec_per_min",
-            "netDecCorrectionArcsecPerMinute",
-            "net_dec_correction_arcsec_per_minute",
-        ),
     )
-    altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
-    )
-    azimuth_deg: float | None = Field(
-        default=None,
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
-    )
-    declination_deg: float | None = Field(
-        default=None,
-        alias="declinationDeg",
-        validation_alias=AliasChoices(
-            "declinationDeg", "declination_deg", "declinationDegrees", "declination_degrees"
-        ),
-    )
+    altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
+    azimuth_deg: float | None = Field(default=None, alias="azimuthDeg")
+    declination_deg: float | None = Field(default=None, alias="declinationDeg")
     pier_side: str | None = Field(default=None, alias="pierSide")
 
 
@@ -243,10 +205,7 @@ class ExposureFeasibility(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     windows: int = 0
     clean_fraction: float | None = Field(default=None, alias="cleanFraction")
     lost_fraction: float | None = Field(default=None, alias="lostFraction")
@@ -303,25 +262,10 @@ class GuidingPerformance(BaseModel):
     net_dec_correction_arcsec_per_min: float | None = Field(
         default=None,
         alias="netDecCorrectionArcsecPerMin",
-        validation_alias=AliasChoices(
-            "netDecCorrectionArcsecPerMin",
-            "net_dec_correction_arcsec_per_min",
-            "netDecCorrectionArcsecPerMinute",
-            "net_dec_correction_arcsec_per_minute",
-        ),
     )
     runs: list[GuidingRunPerformance] = Field(default_factory=list)
     exposure_feasibility: list[ExposureFeasibility] = Field(default_factory=list, alias="exposureFeasibility")
-    longest_reliable_exposure_s: float | None = Field(
-        default=None,
-        alias="longestReliableExposureS",
-        validation_alias=AliasChoices(
-            "longestReliableExposureS",
-            "longest_reliable_exposure_s",
-            "longestReliableExposureSeconds",
-            "longest_reliable_exposure_seconds",
-        ),
-    )
+    longest_reliable_exposure_s: float | None = Field(default=None, alias="longestReliableExposureS")
 
 
 class GuidingSessionAnalysis(BaseModel):

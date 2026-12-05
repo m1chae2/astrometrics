@@ -14,7 +14,7 @@ tolerate.
 
 from datetime import UTC, datetime
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from wayfindinglib.models.policy.device_state import DeviceSummaryState
 
@@ -25,9 +25,7 @@ class RecoveryPolicy(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     max_attempts: int = Field(default=3, gt=0)
-    initial_interval_s: int = Field(
-        default=30, gt=0, validation_alias=AliasChoices("initial_interval_s", "initial_interval_sec")
-    )
+    initial_interval_s: int = Field(default=30, gt=0)
     backoff_multiplier: float = Field(default=2.0, ge=1.0)
 
     def interval_for_attempt(self, attempt_number: int) -> float:

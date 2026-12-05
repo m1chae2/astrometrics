@@ -36,6 +36,7 @@ from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, _frame_airmass
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     MAXIMUM_VALID_AIRMASS,
@@ -186,9 +187,7 @@ def run_derivation(argv: list[str] | None = None) -> int:
 
     astrometrics = Astrometrics()
     target = astrometrics.targets.get(arguments.target)
-    stacked_path = (
-        getattr(getattr(target, "spectral_stacking", None), "stacked_image", None) if target else None
-    )
+    stacked_path = newest_stack_path(target, spectral=True) if target else None
     if not stacked_path:
         print(f"Target {arguments.target!r} has no master stacked spectral image.")
         return 1

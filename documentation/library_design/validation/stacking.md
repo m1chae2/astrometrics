@@ -484,9 +484,7 @@ Every Python example assumes the library is installed and configured with your o
   for group in result.quality_summary.stacking_metrics.exposure_groups:
       print(group.exposure_s, group.frames_submitted, group.frames_stacked)
   alcor = astro.targets.get("Alcor", required=True)
-  report = astro.quality.stacks.measure(
-      alcor, stack=alcor.spectral_stacking.stacked_image, include=["registration"]
-  )
+  report = astro.quality.stacks.measure(alcor, stack=alcor.stacks[-1].stacked_image, include=["registration"])
   print(len(report.registration or []))
   ```
 
@@ -747,12 +745,12 @@ Every Python example assumes the library is installed and configured with your o
   from astrometricslib import Astrometrics
 
   astro = Astrometrics()
-  summary = astro.processing.stacking.get_summary(astro.targets.get("M 51"))
-  for group in summary.exposure_groups:
-      print(group.get("exposureS"), group.get("gainMidRange"), group.get("leftOutReason"))
+  stack = astro.targets.get("M 51").stacks[0]
+  for group in stack.quality.stacking.stacking_metrics.exposure_groups:
+      print(group.exposure_s, group.gain_mid_range, group.left_out_reason)
   ```
 
-  `processing.stacking.get_summary` <!-- impl: astrometricslib.pipelines.stacking.post_processing.stack_quality_report.summarize_stack --> reads what the stage saved. The sky ratio itself is on the internal `GroupGainMeasurement.sky_ratio` <!-- impl: astrometricslib.pipelines.stacking.processing.group_gains.GroupGainMeasurement --> (not part of the public API; may change) and is quoted in the left-out reason.
+  `stack.quality.stacking` <!-- impl: astrometricslib.models.target.StackQualitySummaries --> holds what the stage saved for that stack. The sky ratio itself is on the internal `GroupGainMeasurement.sky_ratio` <!-- impl: astrometricslib.pipelines.stacking.processing.group_gains.GroupGainMeasurement --> (not part of the public API; may change) and is quoted in the left-out reason.
 - **Acceptance criterion:** Not recorded (set after the result).
 - **What to look at:** The sky ratio (group sky per second over the reference's; no units) and the scale factor of each group.
 - **Our result:** Good Nikon groups: sky ratio 0.5 to 2.0. Groups with a flooded or foreign sky: 3.9 and 7.6. On Albireo, two short groups clipped at zero measured scale factors of 1.4e-18 and 6e-31. Dates not recorded. The 3.9 and 7.6 are raw sky ratios of groups shot at 4 times the reference ISO (M 51 300 s at ISO 800 against 180 s at ISO 200, IC 1805 300 s against 360 s), so that evidence was confounded with the ISO. The sky ratio is now divided by the ISO ratio; the ISO-normalized values are not yet re-measured. A group clipped at zero used to have its sky read over its trusted pixels, which are mostly signal, so on Vega's real group stacks (read only, 2026-11-28) the 1 s and 0.5 s groups read gains of 0.237 and 0.165 and were wrongly left out; with the sky over the usable pixels they read about 1.03 and 0.84 (raw ratios 0.88 and 0.73). Albireo and Alnath were hit the same way and are not rechecked. Vega's groups of 0.25 s and shorter at offset 0 still fall outside the scale range, as they should, and the left-out reason now calls the number a ratio and says the group may be nonlinear or clipped. Partly measured: the fix is checked by unit tests only, with no real restack.
@@ -1005,7 +1003,8 @@ Every Python example assumes the library is installed and configured with your o
   from astrometricslib import Astrometrics
 
   astro = Astrometrics()
-  result = astro.processing.enhancement.run(astro.targets.get("M 51"), force=True)
+  target = astro.targets.get("M 51")
+  result = astro.processing.enhancement.run(target, target.stacks[0], force=True)
   print(result.preview_path, result.steps_run, result.previous_pictures)
   ```
 
@@ -1112,7 +1111,8 @@ Every Python example assumes the library is installed and configured with your o
   astro = Astrometrics()
   for stretch in (300.0, 1000.0, 3000.0):
       settings = EnhancementSettings(starnet=True, star_stretch=stretch, star_strength=0.8)
-      result = astro.processing.enhancement.run(astro.targets.get("M 51"), settings)
+      target = astro.targets.get("M 51")
+      result = astro.processing.enhancement.run(target, target.stacks[0], settings)
       print(stretch, result.preview_path, result.steps_run)
   ```
 

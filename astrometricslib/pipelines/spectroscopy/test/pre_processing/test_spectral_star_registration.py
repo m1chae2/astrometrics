@@ -574,3 +574,70 @@ def test_a_solved_stack_map_is_moved_onto_the_spectral_image() -> None:
 
     assert moved is not None
     assert (moved.wcs.crpix - wcs.wcs.crpix) == pytest.approx(np.array([120.0, -60.0]), abs=1.0)
+
+
+def _crowded_field_and_turned_solution() -> tuple[WCS, WCS, list[StellarObject], list[StellarObject]]:
+    """Build a crowded cluster field, its solution, and the solution turned.
+
+    The field is 3000 px square: 200 stars spread over it and 80 in a core
+    60 px across the centre, like a globular cluster. The spectral
+    detections sit 5 px right and 3 px down of where the unturned solution
+    puts each star.
+
+    Returns
+    -------
+    unturned : `astropy.wcs.WCS`
+        The solution on the spectral stack's grid (apart from the shift).
+    turned : `astropy.wcs.WCS`
+        The same solution turned 180 degrees, as stacking saves a stack
+        turned north-up.
+    reference_stars : `list` [`StellarObject`]
+        The catalog stars, with their sky positions.
+    spectral_stars : `list` [`StellarObject`]
+        One unnamed detection per catalog star.
+    """
+    size = 3000
+    cd = np.array([[-5e-4, 0.0], [0.0, 5e-4]])
+    unturned = tan_sky_map(310.0, 45.0, (1500.5, 1500.5), cd=cd)
+    # A 180 degree turn moves the 0-based pixel (x, y) to
+    # (size - 1 - x, size - 1 - y).
+    turned = tan_sky_map(310.0, 45.0, (size + 1.0 - 1500.5, size + 1.0 - 1500.5), cd=-cd)
+    rng = np.random.default_rng(7)
+    pixels = np.vstack([
+        rng.uniform(50.0, size - 50.0, (200, 2)),
+        1499.5 + rng.uniform(-30.0, 30.0, (80, 2)),
+    ])
+    reference_stars = []
+    spectral_stars = []
+    for index, (x, y) in enumerate(pixels):
+        right_ascension, declination = (float(v) for v in unturned.wcs_pix2world(x, y, 0))
+        star = _reference_star(f"HD{index}", x, y)
+        star.right_ascension = right_ascension
+        star.declination = declination
+        reference_stars.append(star)
+        spectral_stars.append(_spectral_star(f"Star_{index}", x + 5.0, y - 3.0))
+    return unturned, turned, reference_stars, spectral_stars
+
+
+def test_a_crowded_field_against_a_turned_solution_gives_no_shift() -> None:
+    """A solution turned 180 degrees has no true shift, so none is used.
+
+    On a crowded field chance pairs fill many vote bins with several votes
+    each. The tallest of them is not a real shift, and it does not clearly
+    beat the runner-up, so the vote gives no shift.
+    """
+    _, turned, reference_stars, spectral_stars = _crowded_field_and_turned_solution()
+
+    assert estimate_registration_offset(spectral_stars, reference_stars, turned, 1000.0) is None
+    assert solution_shifted_onto_spectral_image(spectral_stars, reference_stars, turned) is None
+
+
+def test_a_crowded_field_against_the_unturned_solution_still_gives_its_shift() -> None:
+    """The true shift of the same crowded field clearly wins the vote."""
+    unturned, _, reference_stars, spectral_stars = _crowded_field_and_turned_solution()
+
+    offset = estimate_registration_offset(spectral_stars, reference_stars, unturned, 1000.0)
+    moved = solution_shifted_onto_spectral_image(spectral_stars, reference_stars, unturned)
+
+    assert offset == pytest.approx((5.0, -3.0), abs=0.5)
+    assert moved is not None

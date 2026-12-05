@@ -160,6 +160,7 @@
   --accent-sky: #4fc1ff;          /* light blue for sky-map overlays, links and selections */
   --sky-target-marker: rgba(79, 193, 255, 0.45);  /* Planetarium library target, faint (--accent-sky at part opacity) */
   --sky-target-marker-selected: #8fd8ff;          /* Planetarium selected target, bright (a lighter --accent-sky) */
+  --star-marker-photometry-color: #ffd54a;   /* circle and badge edge of a named star that has photometry (a light curve) */
   --detection-marker-color: #ffd54a;         /* circle on a star the star finder detected */
   --detection-merged-color: #ff6ec7;         /* diamond on a star reported twice and merged */
   --danger-red: #e01b24;

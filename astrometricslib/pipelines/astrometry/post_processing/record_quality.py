@@ -371,9 +371,9 @@ _MISSING_REASON_BY_FIELD: dict[str, str] = {
     "star_fwhm_px": "No star in the image could be measured.",
 }
 
-# The metric that stands for each gate, and how its limit was obtained. The
-# history fill (`scripts/backfill_quality_measurements.py`) reads this table
-# too, so a limit is described in one place.
+# The metric that stands for each gate, and how its limit was obtained. Each
+# gate this step records takes its limit from this table, so a limit is
+# described in one place.
 #
 # The plate solve and the one-star minimum follow from geometry: sky
 # coordinates need a solution and a solution needs a star. The other three

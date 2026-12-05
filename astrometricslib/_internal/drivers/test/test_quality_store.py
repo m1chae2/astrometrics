@@ -2,8 +2,8 @@
 
 Covers a full round trip of every field, re-run safety (including a missing
 channel), the latest view, every query filter, capture-setting get-or-create,
-`StorageError` on a failing write, an idempotent migration that leaves
-other tables alone, and the version 4 merge of capture settings.
+`StorageError` on a failing write, a schema created once that leaves other
+tables alone, and the refusal of a database of another version.
 """
 
 import sqlite3
@@ -281,7 +281,28 @@ def test_newer_schema_is_refused(tmp_path: Path) -> None:
         QualityStore(str(path)).get_capture_setting(1)
 
 
-def test_migration_is_idempotent_and_leaves_other_tables_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("drop_version_table", [False, True])
+def test_older_schema_is_refused(tmp_path: Path, drop_version_table: bool) -> None:
+    """A database from an older version raises `StorageError`, unchanged.
+
+    Quality tables with no version table count as version 1.
+    """
+    path = tmp_path / "astrometrics.db"
+    QualityStore(str(path)).write_measurements([make_measurement()])
+    with sqlite3.connect(path) as connection:
+        if drop_version_table:
+            connection.execute("DROP TABLE quality_schema_version")
+        else:
+            connection.execute("UPDATE quality_schema_version SET version = ?", (SCHEMA_VERSION - 1,))
+    with pytest.raises(StorageError, match="older version"):
+        QualityStore(str(path)).write_measurements([make_measurement(run_id="second")])
+    with pytest.raises(StorageError, match="older version"):
+        QualityStore(str(path)).query()
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM quality_measurements").fetchone()[0] == 1
+
+
+def test_the_schema_is_made_once_and_leaves_other_tables_alone(tmp_path: Path) -> None:
     """Opening twice keeps the data; a foreign table is unchanged."""
     path = tmp_path / "astrometrics.db"
     with sqlite3.connect(path) as connection:
@@ -312,25 +333,6 @@ def test_foreign_user_version_is_ignored_and_kept(tmp_path: Path) -> None:
     assert len(store.query()) == 1
     with sqlite3.connect(path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
-
-
-def test_first_release_database_gets_version_table(tmp_path: Path) -> None:
-    """Tables with no version table read as version 1, then upgrade."""
-    path = tmp_path / "astrometrics.db"
-    QualityStore(str(path)).write_measurements([make_measurement()])
-    with sqlite3.connect(path) as connection:
-        connection.execute("DROP TABLE quality_schema_version")
-        connection.execute("PRAGMA user_version = 1")
-    store = QualityStore(str(path))
-    assert len(store.query()) == 1
-    store.write_measurements([make_measurement(run_id="second")])
-    with sqlite3.connect(path) as connection:
-        assert connection.execute("SELECT version FROM quality_schema_version").fetchall() == [
-            (SCHEMA_VERSION,)
-        ]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
-        count = connection.execute("SELECT COUNT(*) FROM quality_measurements").fetchone()[0]
-    assert count == 2
 
 
 def test_from_configuration_uses_library_path(tmp_path: Path) -> None:
@@ -469,100 +471,6 @@ def test_undecodable_row_raises_storage_error_naming_the_row(store: QualityStore
     assert caught.value.details["row_id"] == 1
 
 
-# The version-1 schema, copied from the store as it was before the ``variant``
-# column: the table, and the view that was made with ``SELECT *``.
-_VERSION_1_TABLE_SQL = """
-    CREATE TABLE quality_measurements (
-        row_id INTEGER PRIMARY KEY,
-        metric TEXT NOT NULL,
-        definition_version INTEGER NOT NULL,
-        subject_level TEXT NOT NULL,
-        subject_id TEXT NOT NULL,
-        target_id TEXT,
-        observing_night_id TEXT,
-        capture_setting_id INTEGER,
-        channel TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL,
-        value REAL,
-        uncertainty REAL,
-        sample_count INTEGER,
-        reason TEXT NOT NULL DEFAULT '',
-        check_outcome TEXT,
-        check_limit_value REAL,
-        check_limit_unit TEXT,
-        check_limit_tier TEXT,
-        check_limit_derivation TEXT,
-        check_limit_sample_count INTEGER,
-        check_limit_register_entry TEXT,
-        action_taken TEXT,
-        origin TEXT NOT NULL,
-        pipeline_version TEXT,
-        run_id TEXT NOT NULL,
-        job_id TEXT,
-        measured_at TEXT NOT NULL,
-        UNIQUE (run_id, metric, subject_level, subject_id, channel)
-    )
-"""
-_VERSION_1_VIEW_SQL = """
-    CREATE VIEW quality_measurements_latest AS
-    SELECT * FROM (
-        SELECT *, ROW_NUMBER() OVER (
-            PARTITION BY subject_level, subject_id, metric, channel
-            ORDER BY measured_at DESC, row_id DESC
-        ) AS recency_rank
-        FROM quality_measurements
-    )
-    WHERE recency_rank = 1
-"""
-
-
-def _make_version_1_database(path: Path) -> None:
-    """Write a version-1 database with one library row and one subset row.
-
-    Parameters
-    ----------
-    path : `pathlib.Path`
-        Where to write the database.
-    """
-    with sqlite3.connect(path) as connection:
-        connection.execute(
-            "CREATE TABLE quality_capture_setting (capture_setting_id INTEGER PRIMARY KEY, camera TEXT, "
-            "telescope TEXT, focal_length_mm REAL, pixel_scale_arcsec REAL, filter_name TEXT, "
-            "exposure_seconds REAL, gain_setting INTEGER, offset INTEGER, binning INTEGER)"
-        )
-        connection.execute(_VERSION_1_TABLE_SQL)
-        connection.execute(_VERSION_1_VIEW_SQL)
-        connection.execute("CREATE TABLE quality_schema_version (version INTEGER NOT NULL)")
-        connection.execute("INSERT INTO quality_schema_version (version) VALUES (1)")
-        for subject_id in ("M 57/M_57_L_Stacked.fits", "M 57/_subsets/M_57.nights-1/M_57.nights-1.fits"):
-            connection.execute(
-                "INSERT INTO quality_measurements (metric, definition_version, subject_level, subject_id, "
-                "target_id, status, value, origin, run_id, measured_at) VALUES "
-                "('stacking.frames_stacked', 1, 'stack', ?, 'M 57', 'measured', 5.0, 'measured', 'run-0', "
-                "'2026-10-01T00:00:00.000000+00:00')",
-                (subject_id,),
-            )
-
-
-def test_a_version_1_database_gains_the_variant_column_and_fills_it_for_subset_rows(tmp_path: Path) -> None:
-    """A first write to a version-1 file adds the column and labels."""
-    path = tmp_path / "astrometrics.db"
-    _make_version_1_database(path)
-    store = QualityStore(str(path))
-    # A read never migrates: the old rows read as library rows.
-    assert {row.subject.variant for row in store.query()} == {None}
-    store.write_measurements([make_measurement(run_id="run-1")])
-    with sqlite3.connect(path) as connection:
-        assert connection.execute("SELECT version FROM quality_schema_version").fetchall() == [
-            (SCHEMA_VERSION,)
-        ]
-    labels = {row.subject.subject_id: row.subject.variant for row in store.query()}
-    assert labels["M 57/M_57_L_Stacked.fits"] is None
-    assert labels["M 57/_subsets/M_57.nights-1/M_57.nights-1.fits"] == "M_57.nights-1"
-    # The "latest" view was made again, so it carries the new column too.
-    assert [row.subject.variant for row in store.query(variant="M_57.nights-1")] == ["M_57.nights-1"]
-
-
 def test_the_variant_filters_pick_subset_rows_or_library_rows(store: QualityStore) -> None:
     """A subset row carries its label; the filters select by that field."""
     library = QualitySubject(level=SubjectLevel.STACK, subject_id="M31/stack.fits", target_id="M31")
@@ -581,113 +489,6 @@ def test_the_variant_filters_pick_subset_rows_or_library_rows(store: QualityStor
         store.query(variant="half", library_only=True)
 
 
-def _make_version_3_database_with_split_settings(path: Path) -> None:
-    """Write a version-3 database with settings split by header precision.
-
-    Settings 1 and 2 are the same setting with the pixel scale written two
-    ways. Setting 3 has another focal length, 4 another exposure, 5 has no
-    pixel scale (NULL), and 7 is a lone unrounded row.
-    One measurement points at each of settings 1 to 7.
-
-    Parameters
-    ----------
-    path : `pathlib.Path`
-        Where to write the database.
-    """
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="seed")])
-    settings = [
-        (1, 1.915279, 300.0, 10.0),
-        (2, 1.9152790075, 300.0, 10.0),
-        (3, 1.915279, 405.0, 10.0),
-        (4, 1.915279, 300.0, 20.0),
-        (5, None, 300.0, 10.0),
-        (7, 3.1234567, 300.0, 10.0),
-    ]
-    with sqlite3.connect(path) as connection:
-        connection.execute("DELETE FROM quality_measurements")
-        connection.execute("DELETE FROM quality_capture_setting")
-        for setting_id, scale, focal_length, exposure in settings:
-            connection.execute(
-                "INSERT INTO quality_capture_setting (capture_setting_id, camera, focal_length_mm, "
-                "pixel_scale_arcsec, exposure_seconds) VALUES (?, 'ASI533MM', ?, ?, ?)",
-                (setting_id, focal_length, scale, exposure),
-            )
-        for setting_id in (1, 2, 3, 4, 5, 7):
-            connection.execute(
-                "INSERT INTO quality_measurements (metric, definition_version, subject_level, subject_id, "
-                "capture_setting_id, status, value, origin, run_id, measured_at) VALUES "
-                "('stacking.frames_stacked', 1, 'stack', ?, ?, 'measured', 5.0, 'measured', 'run-0', "
-                "'2026-10-01T00:00:00.000000+00:00')",
-                (f"stack-{setting_id}", setting_id),
-            )
-        connection.execute("UPDATE quality_schema_version SET version = 3")
-
-
-def test_version_4_merges_settings_that_differ_only_by_pixel_scale_precision(tmp_path: Path) -> None:
-    """Two rows that round to one merge; others stay; measurements follow."""
-    path = tmp_path / "astrometrics.db"
-    _make_version_3_database_with_split_settings(path)
-    store = QualityStore(str(path))
-    store.write_measurements([make_measurement(run_id="after")])
-    with sqlite3.connect(path) as connection:
-        settings = connection.execute(
-            "SELECT capture_setting_id, focal_length_mm, pixel_scale_arcsec, exposure_seconds "
-            "FROM quality_capture_setting ORDER BY capture_setting_id"
-        ).fetchall()
-        pointers = dict(
-            connection.execute(
-                "SELECT subject_id, capture_setting_id FROM quality_measurements WHERE run_id = 'run-0'"
-            ).fetchall()
-        )
-        version = connection.execute("SELECT version FROM quality_schema_version").fetchall()
-    assert version == [(SCHEMA_VERSION,)]
-    assert settings == [
-        (1, 300.0, 1.915, 10.0),
-        (3, 405.0, 1.915, 10.0),
-        (4, 300.0, 1.915, 20.0),
-        (5, 300.0, None, 10.0),
-        (7, 300.0, 3.123, 10.0),
-    ]
-    assert pointers["stack-1"] == pointers["stack-2"] == 1
-    assert [pointers[f"stack-{number}"] for number in (3, 4, 5, 7)] == [3, 4, 5, 7]
-    assert set(store.get_capture_settings()) == {1, 3, 4, 5, 7}
-
-
-def test_version_4_merge_keeps_the_smallest_id_and_matches_the_model(tmp_path: Path) -> None:
-    """After the merge, one id answers for the setting and equals the model."""
-    path = tmp_path / "astrometrics.db"
-    _make_version_3_database_with_split_settings(path)
-    store = QualityStore(str(path))
-    store.write_measurements([make_measurement(run_id="after")])
-    same_setting = CaptureSetting(
-        camera="ASI533MM", focal_length_mm=300.0, pixel_scale_arcsec=1.9152790075, exposure_s=10.0
-    )
-    assert store.get_or_create_capture_setting(same_setting) == 1
-    assert store.get_capture_settings([1, 2]) == {1: same_setting}
-
-
-def test_version_4_is_idempotent(tmp_path: Path) -> None:
-    """A second open changes neither the settings nor the measurements."""
-    path = tmp_path / "astrometrics.db"
-    _make_version_3_database_with_split_settings(path)
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="after")])
-
-    def snapshot() -> tuple[list, list]:
-        with sqlite3.connect(path) as connection:
-            return (
-                connection.execute("SELECT * FROM quality_capture_setting ORDER BY 1").fetchall(),
-                connection.execute(
-                    "SELECT row_id, capture_setting_id FROM quality_measurements ORDER BY 1"
-                ).fetchall(),
-            )
-
-    first = snapshot()
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="again")])
-    second = snapshot()
-    assert second[0] == first[0]
-    assert second[1][: len(first[1])] == first[1]
-
-
 def test_a_new_database_is_at_the_current_version_and_has_no_settings(tmp_path: Path) -> None:
     """A new file gets the current version and nothing to merge."""
     path = tmp_path / "astrometrics.db"
@@ -698,82 +499,6 @@ def test_a_new_database_is_at_the_current_version_and_has_no_settings(tmp_path: 
         ]
         assert connection.execute("SELECT COUNT(*) FROM quality_capture_setting").fetchone()[0] == 0
     assert SCHEMA_VERSION == 7
-
-
-#: The start of the metric names the odd-even difference had before version 5.
-_OLD_ODD_EVEN_PREFIX = "stacking.half" + "_difference_"
-
-
-def _make_version_4_database_with_old_metric_names(path: Path) -> None:
-    """Write a version-4 database whose rows use the old metric names.
-
-    Two rows use the old half difference names, one uses an unrelated
-    name, and one has a similar name that does not start with the old prefix.
-
-    Parameters
-    ----------
-    path : `pathlib.Path`
-        Where to write the database.
-    """
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="seed")])
-    names = [
-        _OLD_ODD_EVEN_PREFIX + "noise_stack_unit",
-        _OLD_ODD_EVEN_PREFIX + "variance_factor",
-        "stacking.frames_stacked",
-        "stacking.other_" + _OLD_ODD_EVEN_PREFIX,
-    ]
-    with sqlite3.connect(path) as connection:
-        connection.execute("DELETE FROM quality_measurements")
-        for number, name in enumerate(names, start=1):
-            connection.execute(
-                "INSERT INTO quality_measurements (row_id, metric, definition_version, subject_level, "
-                "subject_id, status, value, origin, run_id, measured_at) VALUES "
-                "(?, ?, 1, 'stack', 'stack-1', 'measured', ?, 'measured', 'run-0', "
-                "'2026-10-01T00:00:00.000000+00:00')",
-                (number * 10, name, float(number)),
-            )
-        connection.execute("UPDATE quality_schema_version SET version = 4")
-
-
-def test_version_5_renames_the_odd_even_difference_metric_names(tmp_path: Path) -> None:
-    """Old names become new names; ids, values and other names stay."""
-    path = tmp_path / "astrometrics.db"
-    _make_version_4_database_with_old_metric_names(path)
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="after")])
-    with sqlite3.connect(path) as connection:
-        rows = connection.execute(
-            "SELECT row_id, metric, value, measured_at FROM quality_measurements WHERE run_id = 'run-0' "
-            "ORDER BY row_id"
-        ).fetchall()
-        version = connection.execute("SELECT version FROM quality_schema_version").fetchall()
-        latest = connection.execute(
-            "SELECT metric FROM quality_measurements_latest WHERE metric LIKE '%odd_even%'"
-        ).fetchall()
-    stamp = "2026-10-01T00:00:00.000000+00:00"
-    assert rows == [
-        (10, "stacking.odd_even_difference_noise_stack_unit", 1.0, stamp),
-        (20, "stacking.odd_even_difference_variance_factor", 2.0, stamp),
-        (30, "stacking.frames_stacked", 3.0, stamp),
-        (40, "stacking.other_" + _OLD_ODD_EVEN_PREFIX, 4.0, stamp),
-    ]
-    assert version == [(SCHEMA_VERSION,)]
-    assert len(latest) == 2
-
-
-def test_version_5_is_idempotent(tmp_path: Path) -> None:
-    """A second open changes no metric name, id or value."""
-    path = tmp_path / "astrometrics.db"
-    _make_version_4_database_with_old_metric_names(path)
-
-    def snapshot() -> list:
-        with sqlite3.connect(path) as connection:
-            return connection.execute("SELECT * FROM quality_measurements ORDER BY row_id").fetchall()
-
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="after")])
-    first = snapshot()
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="again")])
-    second = snapshot()
-    assert second[: len(first)] == first
 
 
 def _index_names(path: Path) -> set[str]:
@@ -798,72 +523,3 @@ def test_a_new_database_has_the_job_id_index(tmp_path: Path) -> None:
     path = tmp_path / "astrometrics.db"
     QualityStore(str(path)).write_measurements([make_measurement()])
     assert "quality_measurements_job_id" in _index_names(path)
-
-
-def test_version_7_adds_the_job_id_index_to_an_old_database_and_keeps_the_rows(tmp_path: Path) -> None:
-    """An old file gets the index on its first write; rows and ids stay."""
-    path = tmp_path / "astrometrics.db"
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="before")])
-    with sqlite3.connect(path) as connection:
-        connection.execute("DROP INDEX quality_measurements_job_id")
-        connection.execute("UPDATE quality_schema_version SET version = 6")
-    assert "quality_measurements_job_id" not in _index_names(path)
-    # A read never migrates.
-    QualityStore(str(path)).query()
-    assert "quality_measurements_job_id" not in _index_names(path)
-    with sqlite3.connect(path) as connection:
-        before = connection.execute("SELECT row_id, run_id, job_id FROM quality_measurements").fetchall()
-
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="after")])
-
-    assert "quality_measurements_job_id" in _index_names(path)
-    with sqlite3.connect(path) as connection:
-        assert connection.execute("SELECT version FROM quality_schema_version").fetchall() == [
-            (SCHEMA_VERSION,)
-        ]
-        kept = connection.execute(
-            "SELECT row_id, run_id, job_id FROM quality_measurements WHERE run_id = 'before'"
-        ).fetchall()
-        plan = connection.execute(
-            "EXPLAIN QUERY PLAN SELECT * FROM quality_measurements WHERE job_id = 'job-1'"
-        ).fetchall()
-    assert kept == before
-    assert any("quality_measurements_job_id" in str(step) for step in plan)
-    # Running the move again changes nothing.
-    QualityStore(str(path)).write_measurements([make_measurement(run_id="again")])
-    assert "quality_measurements_job_id" in _index_names(path)
-
-
-def test_a_migration_that_rewrites_rows_is_counted(tmp_path: Path) -> None:
-    """Migrating an old file adds one to the quality counter.
-
-    The migration merges and rewrites rows in place. A result built from the
-    old rows must be rebuilt, so the migration counts like any other write.
-    A file that is already current counts only the write.
-    """
-
-    def counter(path: Path) -> int:
-        """Read the quality counter.
-
-        Returns
-        -------
-        count : `int`
-            The counter, 0 when there is none.
-        """
-        with sqlite3.connect(path) as connection:
-            row = connection.execute("SELECT version FROM data_versions WHERE kind = 'quality'").fetchone()
-        return 0 if row is None else row[0]
-
-    old_path = tmp_path / "old" / "astrometrics.db"
-    old_path.parent.mkdir()
-    _make_version_3_database_with_split_settings(old_path)
-    old_before = counter(old_path)
-    QualityStore(str(old_path)).write_measurements([make_measurement(run_id="after")])
-    current_path = tmp_path / "current" / "astrometrics.db"
-    current_path.parent.mkdir()
-    QualityStore(str(current_path)).write_measurements([make_measurement()])
-    current_before = counter(current_path)
-    QualityStore(str(current_path)).write_measurements([make_measurement(run_id="again")])
-
-    assert counter(old_path) - old_before == 2
-    assert counter(current_path) - current_before == 1

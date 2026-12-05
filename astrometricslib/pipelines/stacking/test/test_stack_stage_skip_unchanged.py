@@ -153,7 +153,7 @@ def test_a_second_run_with_the_same_inputs_does_nothing(setup: tuple[Path, list[
     assert engine.calls == 1
     assert second == first
     assert Path(first).read_text() == kept
-    assert target.stacking.stacked_image == first
+    assert [stack.stacked_image for stack in target.stacks] == [first]
     assert not (folder / "_previous").exists()
 
 

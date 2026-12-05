@@ -20,34 +20,16 @@ The camera and equipment settings are kept once each in
 The schema version is kept in its own table, ``quality_schema_version``
 (one row). This store never reads or writes ``PRAGMA user_version``, because
 that number is one value for the whole file and other code has used it. A
-database written by the first version of this code has the quality tables
-but no version table; it is recognized as version 1 and gets the table.
-Version 2 adds the column ``variant`` (the label of a subset stack, empty for
-a library stack); the move from version 1 adds the column, fills it for the
-subset rows that already exist, and rebuilds the "latest" view. Version 3 adds
-the side table ``quality_calibration_identity`` (the calibration, optic,
-camera and software each library stack used; see
-`QualityStore.write_calibration_identities`). The move from version 2 only
-creates that table, so it is additive and safe to repeat. Version 4 rounds the
-pixel scale in ``quality_capture_setting`` (as `CaptureSetting` now does),
-merges the rows that become equal into the one with the smallest id, points
-their measurements at it and deletes the others; see
-`QualityStore._migrate_from_version_3`. Version 5 renames the stored metric
-names that began ``stacking.half`` plus ``_difference_`` to
-``stacking.odd_even_difference_*`` (the measurement is now called the
-odd-even difference); see
-`QualityStore._migrate_from_version_4`. Version 6 adds the flat-bias column of
-``quality_calibration_identity``. Version 7 adds the index
-``quality_measurements_job_id`` on ``quality_measurements (job_id)``, so
-reading the warnings of one job does not scan the whole table; the move only
-creates the index, so it is additive and safe to repeat. Take a backup first
-with ``scripts/backup_library_databases.py``. A migration only touches the
-quality tables, view and version table and never any other table.
+write to a file with no quality tables creates them at the current version. A
+file written at an older version is refused with `StorageError`; this code
+does not upgrade it. A file whose quality tables have no version table counts
+as version 1. The store only touches the quality tables, view and version
+table and never any other table.
 
 Reading and writing are separate paths. A read opens the file read-only
 (``mode=ro``), takes no write lock, never changes the journal mode and never
-migrates. A file that does not exist, or has no quality tables yet, reads as
-empty. Only a write creates the file and brings the schema up to date.
+creates anything. A file that does not exist, or has no quality tables yet,
+reads as empty. Only a write creates the file and the quality tables.
 
 Times are stored as UTC with the offset ``+00:00``, so text order is time
 order. A naive time is refused.
@@ -86,7 +68,7 @@ from astrometricslib.models.quality.calibration_identities import (
     CalibrationFileIdentity,
     CalibrationIdentities,
 )
-from astrometricslib.models.quality.capture_setting import CaptureSetting, round_pixel_scale
+from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
@@ -132,8 +114,6 @@ _MEASUREMENT_COLUMNS = (
     "measured_at",
 )
 
-# The view is made again by the migration to version 2, because SQLite fixes
-# the columns a view named with ``*`` when the view is created.
 _CREATE_LATEST_VIEW_STATEMENT = """
     CREATE VIEW IF NOT EXISTS quality_measurements_latest AS
     SELECT * FROM (
@@ -145,10 +125,6 @@ _CREATE_LATEST_VIEW_STATEMENT = """
     )
     WHERE recency_rank = 1
 """
-
-# The folder name that marks a subset stack in a subject id written before
-# the ``variant`` column existed (``<target>/_subsets/<label>/<file>``).
-_LEGACY_SUBSET_MARKER = "/_subsets/"
 
 _CREATE_SCHEMA_STATEMENTS = (
     """
@@ -239,12 +215,12 @@ _CREATE_JOB_ID_INDEX_STATEMENT = """
     ON quality_measurements (job_id)
 """
 
-# Version 3 adds this table. One row per (run, stack subject). Each master
-# column holds a JSON list of ``[path, size_bytes, modified_ns]`` file
-# identities, because a stack can use several masters and the list is only
-# ever compared as a whole, never filtered on. Version 6 adds the nullable
-# column ``flat_bias_masters`` by ALTER TABLE: NULL means "not recorded" (a row
-# from before version 6), which is different from ``[]`` ("no flat bias used").
+# One row per (run, stack subject). Each master column holds a JSON list of
+# ``[path, size_bytes, modified_ns]`` file identities, because a stack can use
+# several masters and the list is only ever compared as a whole, never
+# filtered on. ``flat_bias_masters`` may be NULL, which means "not recorded" (a
+# row written before the column existed), which is different from ``[]`` ("no
+# flat bias used").
 _CREATE_CALIBRATION_IDENTITY_STATEMENTS = (
     """
     CREATE TABLE IF NOT EXISTS quality_calibration_identity (
@@ -260,6 +236,7 @@ _CREATE_CALIBRATION_IDENTITY_STATEMENTS = (
         siril_version TEXT,
         stacking_algorithm_version INTEGER,
         recorded_at TEXT NOT NULL,
+        flat_bias_masters TEXT,
         PRIMARY KEY (run_id, subject_id)
     )
     """,
@@ -553,8 +530,8 @@ class _LatestRead:
     Attributes
     ----------
     schema_version : `int`
-        The schema version the rows were read under. A migration can change
-        rows in place, so a different version drops the read.
+        The schema version the rows were read under. A different version
+        drops the read.
     mark : `int`
         The highest row number in the table when the rows were read.
     rows_up_to_mark : `int`
@@ -599,7 +576,7 @@ class QualityStore:
     Creating a store touches nothing on disk. A write (`write_measurements`
     or `get_or_create_capture_setting`) creates the file and the quality
     tables if they are missing. A read (`query` and `get_capture_setting`)
-    opens the file read-only and never creates or migrates anything.
+    opens the file read-only and never creates anything.
 
     Parameters
     ----------
@@ -644,9 +621,9 @@ class QualityStore:
         """Open a connection, bring the schema up to date and run the body.
 
         The body runs in the same transaction as the schema check, so two
-        writers never both migrate. The transaction commits when the body
-        finishes and rolls back if it raises. Any `sqlite3.Error` or
-        `OSError` becomes a `StorageError`.
+        writers never both create the tables. The transaction commits when
+        the body finishes and rolls back if it raises. Any `sqlite3.Error`
+        or `OSError` becomes a `StorageError`.
 
         Yields
         ------
@@ -656,8 +633,8 @@ class QualityStore:
         Raises
         ------
         StorageError
-            If the database cannot be opened, migrated or written, or was
-            written by a newer version of this code.
+            If the database cannot be opened or written, or was written by a
+            newer or an older version of this code.
         """
         try:
             connection = connect_db(self.db_path)
@@ -668,7 +645,7 @@ class QualityStore:
             ) from error
         try:
             connection.execute("BEGIN IMMEDIATE")
-            self._migrate(connection)
+            self._create_schema(connection)
             changes_before = connection.total_changes
             yield connection
             if connection.total_changes != changes_before:
@@ -695,10 +672,9 @@ class QualityStore:
         """Open the database read-only, or give `None` if nothing is there.
 
         The connection uses ``mode=ro``. It takes no write lock, does not
-        change the journal mode and does not migrate. A missing file, a
-        file with no quality tables and a file whose schema version is older
-        than the code's all give `None`: the writer migrates, so there is
-        nothing to read yet.
+        change the journal mode and creates nothing. A missing file and a
+        file with no quality tables give `None`: there is nothing to read
+        yet.
 
         Yields
         ------
@@ -708,8 +684,8 @@ class QualityStore:
         Raises
         ------
         StorageError
-            If the file cannot be read, or was written by a newer version of
-            this code.
+            If the file cannot be read, or was written by a newer or an older
+            version of this code.
         """
         if not os.path.isfile(self.db_path):
             yield None
@@ -725,12 +701,7 @@ class QualityStore:
             ) from error
         try:
             version = self._read_schema_version(connection)
-            if version > SCHEMA_VERSION:
-                raise StorageError(
-                    "The quality database is newer than this software understands.",
-                    details={"found": version, "supported": SCHEMA_VERSION},
-                    retryable=False,
-                )
+            self._check_schema_version(version)
             yield connection if version >= 1 else None
         except (sqlite3.Error, OSError) as error:
             raise StorageError(
@@ -769,187 +740,64 @@ class QualityStore:
         return 1 if "quality_measurements" in names else 0
 
     @staticmethod
-    def _migrate(connection: sqlite3.Connection) -> None:
-        """Bring the quality schema to `SCHEMA_VERSION`.
-
-        Call this inside a write transaction. Version 0 means the quality
-        tables do not exist yet. Running this again on an up-to-date
-        database changes nothing. Other tables in the file are never touched.
+    def _check_schema_version(version: int) -> None:
+        """Refuse a quality schema this code cannot use.
 
         Parameters
         ----------
-        connection : `sqlite3.Connection`
-            A connection with a write transaction begun.
+        version : `int`
+            The version `_read_schema_version` found. 0 (no quality tables
+            yet) and `SCHEMA_VERSION` pass.
 
         Raises
         ------
         StorageError
-            If the database was written by a newer version of this code.
+            If the database was written by a newer or an older version of
+            this code.
         """
-        version = QualityStore._read_schema_version(connection)
         if version > SCHEMA_VERSION:
             raise StorageError(
                 "The quality database is newer than this software understands.",
                 details={"found": version, "supported": SCHEMA_VERSION},
                 retryable=False,
             )
-        if version < 1:
-            for statement in _CREATE_SCHEMA_STATEMENTS:
-                connection.execute(statement)
-        elif version < 2:
-            QualityStore._migrate_from_version_1(connection)
-        if version < 3:
-            # Version 3 only adds a table. For a new file (version 0) the
-            # statements above did not include it, so it is created here too.
-            for statement in _CREATE_CALIBRATION_IDENTITY_STATEMENTS:
-                connection.execute(statement)
-        if version < 7:
-            # Version 7 only adds an index. A new file (version 0) has the
-            # table by now, because the statements above created it.
-            connection.execute(_CREATE_JOB_ID_INDEX_STATEMENT)
-        if version < 6:
-            # Version 6 adds the flat-bias column. Old rows keep NULL, which
-            # means "not recorded", so they are never read as "no flat bias".
-            columns = {
-                row[1] for row in connection.execute("PRAGMA table_info(quality_calibration_identity)")
-            }
-            if "flat_bias_masters" not in columns:
-                connection.execute(
-                    "ALTER TABLE quality_calibration_identity ADD COLUMN flat_bias_masters TEXT"
-                )
-        if 1 <= version < 4:
-            # A new file (version 0) has no rows to merge.
-            QualityStore._migrate_from_version_3(connection)
-        if 1 <= version < 5:
-            # A new file (version 0) has no rows to rename.
-            QualityStore._migrate_from_version_4(connection)
         if 1 <= version < SCHEMA_VERSION:
-            # A migration rewrote rows in place (merged settings, renamed
-            # metrics). Count it in the same transaction, so a kept result
-            # built from the old rows is rebuilt.
-            bump_data_version(connection, QUALITY_KIND)
-        has_version_table = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quality_schema_version'"
-        ).fetchone()
-        if has_version_table is None:
-            connection.execute("CREATE TABLE quality_schema_version (version INTEGER NOT NULL)")
-        connection.execute("DELETE FROM quality_schema_version")
-        connection.execute("INSERT INTO quality_schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
-
-    @staticmethod
-    def _migrate_from_version_1(connection: sqlite3.Connection) -> None:
-        """Add the ``variant`` column to a version-1 database.
-
-        Rows written before the column existed keep their subject ids. A row
-        whose subject id holds ``/_subsets/<label>/`` is a subset stack, and
-        gets that label as its variant, so a reader can filter on the column
-        for old rows too.
-
-        Parameters
-        ----------
-        connection : `sqlite3.Connection`
-            A connection with a write transaction begun.
-        """
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(quality_measurements)")}
-        if "variant" not in columns:
-            connection.execute("ALTER TABLE quality_measurements ADD COLUMN variant TEXT")
-        subject_ids = [
-            row[0]
-            for row in connection.execute(
-                "SELECT DISTINCT subject_id FROM quality_measurements WHERE variant IS NULL "
-                "AND instr(subject_id, ?) > 0",
-                (_LEGACY_SUBSET_MARKER,),
+            raise StorageError(
+                "The quality database was written by an older version of this software and cannot be used.",
+                details={"found": version, "supported": SCHEMA_VERSION},
+                retryable=False,
             )
-        ]
-        for subject_id in subject_ids:
-            label = subject_id.split(_LEGACY_SUBSET_MARKER, 1)[1].split("/", 1)[0]
-            if label:
-                connection.execute(
-                    "UPDATE quality_measurements SET variant = ? WHERE subject_id = ?", (label, subject_id)
-                )
-        connection.execute("DROP VIEW IF EXISTS quality_measurements_latest")
-        connection.execute(_CREATE_LATEST_VIEW_STATEMENT)
 
     @staticmethod
-    def _migrate_from_version_3(connection: sqlite3.Connection) -> None:
-        """Merge capture settings that differ only by pixel-scale precision.
+    def _create_schema(connection: sqlite3.Connection) -> None:
+        """Create the quality schema if the database does not have it yet.
 
-        Frame headers write one pixel scale with different precision, and
-        each distinct value used to be its own setting row. This rounds every
-        stored scale with `round_pixel_scale` (the rounding `CaptureSetting`
-        uses) and merges the rows that then match on every field (NULL
-        matches NULL). The row with the smallest id is kept.
-
-        The steps run in this order, so the unique index
-        ``quality_capture_setting_unique`` is never broken:
-
-        1. Group the rows by their fields with the scale rounded.
-        2. In each group, point the measurements of the other rows at the
-           kept row, then delete the other rows.
-        3. Write the rounded scale into the kept row. Every row that could
-           have matched it is gone by now.
-
-        A second run finds nothing to change. Settings that differ in any
-        other field are left alone. Only ``quality_measurements`` refers to a
-        setting id; ``quality_calibration_identity`` stores camera and optic
-        as text.
+        Call this inside a write transaction. Running this again on an
+        up-to-date database changes nothing. Other tables in the file are
+        never touched.
 
         Parameters
         ----------
         connection : `sqlite3.Connection`
             A connection with a write transaction begun.
+
+        Notes
+        -----
+        Raises `StorageError` if the database was written by a newer or an
+        older version of this code.
         """
-        rows = connection.execute(
-            f"SELECT capture_setting_id, {', '.join(_CAPTURE_SETTING_FIELDS)} "  # ruff: ignore[hardcoded-sql-expression]
-            "FROM quality_capture_setting ORDER BY capture_setting_id"
-        ).fetchall()
-        scale_position = 1 + _CAPTURE_SETTING_FIELDS.index("pixel_scale_arcsec")
-        groups: dict[tuple, list[tuple[int, float | None]]] = {}
-        for row in rows:
-            rounded_scale = round_pixel_scale(row[scale_position])
-            key = (*row[1:scale_position], rounded_scale, *row[scale_position + 1 :])
-            groups.setdefault(key, []).append((row[0], row[scale_position]))
-        for members in groups.values():
-            kept_id, kept_scale = members[0]
-            for duplicate_id, _ in members[1:]:
-                connection.execute(
-                    "UPDATE quality_measurements SET capture_setting_id = ? WHERE capture_setting_id = ?",
-                    (kept_id, duplicate_id),
-                )
-                connection.execute(
-                    "DELETE FROM quality_capture_setting WHERE capture_setting_id = ?", (duplicate_id,)
-                )
-            rounded_scale = round_pixel_scale(kept_scale)
-            if rounded_scale != kept_scale:
-                connection.execute(
-                    "UPDATE quality_capture_setting SET pixel_scale_arcsec = ? WHERE capture_setting_id = ?",
-                    (rounded_scale, kept_id),
-                )
-
-    @staticmethod
-    def _migrate_from_version_4(connection: sqlite3.Connection) -> None:
-        """Rename the stored odd-even difference metric names.
-
-        The measurement was first called the half difference, so its rows
-        carry metric names that start with ``stacking.half`` followed by
-        ``_difference_``. This replaces that start with
-        ``stacking.odd_even_difference_`` and keeps the rest of each name.
-        Only the ``metric`` column of ``quality_measurements`` stores a
-        metric name; the view ``quality_measurements_latest`` reads from it.
-        Row ids, values, times and every other column stay as they are. A
-        second run finds no row with the old start and changes nothing.
-
-        Parameters
-        ----------
-        connection : `sqlite3.Connection`
-            A connection with a write transaction begun.
-        """
-        old_prefix = "stacking.half" + "_difference_"
-        new_prefix = "stacking.odd_even_difference_"
-        connection.execute(
-            "UPDATE quality_measurements SET metric = ? || substr(metric, ?) WHERE substr(metric, 1, ?) = ?",
-            (new_prefix, len(old_prefix) + 1, len(old_prefix), old_prefix),
-        )
+        version = QualityStore._read_schema_version(connection)
+        QualityStore._check_schema_version(version)
+        if version == SCHEMA_VERSION:
+            return
+        for statement in (
+            *_CREATE_SCHEMA_STATEMENTS,
+            *_CREATE_CALIBRATION_IDENTITY_STATEMENTS,
+            _CREATE_JOB_ID_INDEX_STATEMENT,
+        ):
+            connection.execute(statement)
+        connection.execute("CREATE TABLE quality_schema_version (version INTEGER NOT NULL)")
+        connection.execute("INSERT INTO quality_schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
 
     def get_or_create_capture_setting(self, setting: CaptureSetting) -> int:
         """Return the id of a capture setting, adding it if it is new.
@@ -1059,9 +907,7 @@ class QualityStore:
 
         Notes
         -----
-        This creates the file and tables if they are missing, and migrates an
-        older file (run ``scripts/backup_library_databases.py`` first when the
-        file is a real library).
+        This creates the file and tables if they are missing.
         """
 
         def encode(masters: Sequence[CalibrationFileIdentity]) -> str:

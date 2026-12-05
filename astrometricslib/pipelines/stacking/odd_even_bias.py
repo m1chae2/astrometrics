@@ -96,6 +96,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
+from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
 from astrometricslib.pipelines.stacking.odd_even_difference_run import (
     ODD_EVEN_DIFFERENCE_MINIMUM_FRAMES_PER_HALF,
     HalfStacks,
@@ -576,7 +577,7 @@ def measure_odd_even_bias(
             raise NotFoundError(
                 "the library stack's per-aperture noise sums were not saved; stack the target again"
             )
-        summary = getattr(target.stacking, "quality_summary", None)
+        summary = stacking_summary_for_path(target, library_stack_path)
         reference_path = getattr(
             getattr(summary, "stacking_metrics", None), "registration_reference_frame", None
         )

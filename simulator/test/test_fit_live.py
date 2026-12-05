@@ -72,12 +72,12 @@ CAMERA_KEYS = {
     "sensor_width_px": f'"{SENSOR_PX}"',
     "sensor_height_px": f'"{SENSOR_PX}"',
     "sensor_noise": (
-        '[{ gain_setting = "0", offset = "10", binning = "1x1", '
+        '[{ gain = "0", offset = "10", binning = "1x1", '
         "gain_e_per_adu = { value = 0.783, kind = 'assumed', source = 'test' }, "
         "read_noise_e = { value = 3.8, kind = 'assumed', source = 'test' } }]"
     ),
     "bias_levels": (
-        '[{ gain_setting = "0", offset = "10", binning = "1x1", '
+        '[{ gain = "0", offset = "10", binning = "1x1", '
         "bias_level_adu = { value = 394.85, kind = 'assumed', source = 'test' } }]"
     ),
 }

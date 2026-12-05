@@ -218,16 +218,6 @@ def test_the_residual_gate_falls_back_to_the_catalog_separation_and_says_so() ->
     assert "reported no fit residual" in failed.detail
 
 
-def test_the_residual_gate_reads_the_older_field_when_the_new_proxy_is_absent() -> None:
-    """A summary saved before the rename still gives the gate its proxy."""
-    gate = gates_for(catalog_match_separation_rms_arcsec=None, astrometric_residual_rms_arcsec=5.0)[
-        rg.RESIDUAL_GATE_NAME
-    ]
-
-    assert gate.status is GateStatus.FAILED
-    assert "catalog match separation" in gate.detail
-
-
 def test_the_residual_gate_is_not_checked_with_neither_a_fit_nor_a_catalog_separation() -> None:
     """No fit residual and no catalog match leave nothing to judge."""
     gate = gates_for(

@@ -4,7 +4,7 @@
  * Aligns with the Google TypeScript Style Guide.
  */
 
-import { callBackend, BulkDelegationOutcome } from './backendApi';
+import { callBackend, BulkDelegationOutcome, ObservatoryConfigurationChoices } from './backendApi';
 
 /**
  * Moves every hardware-facing capability toward DELEGATED ("monitoring
@@ -163,4 +163,22 @@ export async function waitForBackendRestart(isRestarting: boolean): Promise<bool
         }
     }
     return false;
+}
+
+/**
+ * Lists the stored observatory configurations and says which one is the default.
+ * @param options Optional abort signal.
+ * @return The configurations and the default's id.
+ */
+export async function listObservatoryConfigurations(options?: { signal?: AbortSignal }): Promise<ObservatoryConfigurationChoices> {
+    return callBackend('observatory:list_configurations', {}, options);
+}
+
+/**
+ * Makes a stored configuration the default one. It becomes the equipment on the telescope too, when the settings list it.
+ * @param configurationId The configuration's id.
+ * @return True when the default was saved.
+ */
+export async function setDefaultObservatoryConfiguration(configurationId: string): Promise<boolean> {
+    return callBackend('observatory:set_default_configuration', { configuration_id: configurationId });
 }

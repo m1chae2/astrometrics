@@ -177,7 +177,7 @@ frames = astrometrics.targets.frames.query(target, since="2026-11-01", filter_na
 prediction = astrometrics.processing.stacking.predict(target, frames=frames)
 ```
 
-**Observatory configurations.** An *observatory configuration* is one set of equipment: telescope, primary camera, guide scope, guide camera, focuser, filter wheel and mount, with the dates it was in use. Any change of equipment is a new configuration. `astrometricslib` keeps every past configuration (`get`, `query`, `create`, `update`); `wayfindinglib` has one active at a time (`control.equipment.get_active()` and `set_active(configuration)`). Each frame points to its configuration, and stacks are kept by configuration. A pipeline `run` takes no camera or focal length: the frames choose the equipment, and a mixed set is refused with an error that names each group and its frame count.
+**Observatory configurations.** An *observatory configuration* is one set of equipment: telescope, primary camera, guide scope, guide camera, focuser, filter wheel and mount, with the dates it was in use. Any change of equipment is a new configuration. `astrometricslib` keeps every past configuration (`get`, `query`, `create`, `update`) and one default (`get_default()` and `set_default(configuration)`); `wayfindinglib` has one active at a time (`control.equipment.get_active()` and `set_active(configuration)`), which is the same stored choice as the default. Each frame points to its configuration, and stacks are kept by configuration. A pipeline `run` takes no camera or focal length: the frames choose the equipment, and a mixed set is refused with an error that names each group and its frame count.
 
 ```python
 configuration = astrometrics.observatories.configurations.query(text="refractor")[0]

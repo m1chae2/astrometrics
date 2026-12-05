@@ -10,6 +10,7 @@ Checked against a real
 """
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -123,17 +124,17 @@ def _configuration(camera_name: str, optic_name: str, focal_length_mm: float) ->
 
 def test_a_configuration_makes_its_setup_active(app_config: AppConfiguration) -> None:
     """The setup pairing its camera and optic becomes the active setup."""
-    set_active_configuration(app_config, _configuration("Color Camera", "Refractor", 400.0))
+    set_active_configuration(app_config, _configuration("Color Camera", "Refractor", 400.0), MagicMock())
     assert app_config.get_observatory_setups().active_setup_name == "Color on Refractor"
     assert app_config.get_value("Observatory.Camera", "default_primary_camera") == "Color Camera"
-    set_active_configuration(app_config, _configuration("Color Camera", "Camera Lens", 300.0))
+    set_active_configuration(app_config, _configuration("Color Camera", "Camera Lens", 300.0), MagicMock())
     assert app_config.get_observatory_setups().active_setup_name == "Color on Lens"
 
 
 def test_a_pairing_no_setup_lists_is_refused(app_config: AppConfiguration) -> None:
     """The mono camera is never used on the lens, so that is refused."""
     with pytest.raises(InvalidArgumentError, match="No setup"):
-        set_active_configuration(app_config, _configuration("Mono Camera", "Camera Lens", 300.0))
+        set_active_configuration(app_config, _configuration("Mono Camera", "Camera Lens", 300.0), MagicMock())
     assert app_config.get_observatory_setups().active_setup_name == "Mono on Refractor"
 
 

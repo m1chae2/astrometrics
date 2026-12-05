@@ -1,16 +1,15 @@
 """Purpose: Build the stack reports that the processing API returns.
 
-Description: Three reads about a finished stack live here, so the API
+Description: Two reads about a finished stack live here, so the API
 methods only check their arguments:
 
-* `stack_path_of` finds the file of a target's imaging or spectral stack.
+* `stack_path_of` finds the file of a target's newest imaging or spectral
+  stack.
 * `stack_quality_report` measures one stack file: the star width (FWHM), the
   share of pixels rejected (from the rejection map Siril wrote beside the
   stack), and the frame registration (from the ``_Registration.seq`` file
   beside it). It can also compare the stack with the previous stack the
   last restack kept, or with any other stack file.
-* `summarize_stack` reads the quality summary the stacking stage saved with
-  a target's stack, so nothing is measured again.
 
 Nothing here writes a file.
 """
@@ -22,11 +21,12 @@ from typing import Literal
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.errors import NotFoundError
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
-from astrometricslib.models.quality.quality_reports import RegistrationRow, StackQualityReport, StackSummary
+from astrometricslib.models.quality.quality_reports import RegistrationRow, StackQualityReport
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.quality.star_width_labels import SIRIL_REGISTRATION_WIDTH_ESTIMATOR
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 
-__all__ = ["STACK_QUALITY_SECTIONS", "stack_path_of", "stack_quality_report", "summarize_stack"]
+__all__ = ["STACK_QUALITY_SECTIONS", "stack_path_of", "stack_quality_report"]
 
 STACK_QUALITY_SECTIONS = ("fwhm", "rejected_fraction", "registration")
 """The sections `stack_quality_report` can measure."""
@@ -35,7 +35,7 @@ StackKind = Literal["imaging", "spectral"]
 
 
 def stack_path_of(target: Target, kind: StackKind) -> str:
-    """Find the file of a target's current stack.
+    """Find the file of a target's newest stack of one kind.
 
     Parameters
     ----------
@@ -54,8 +54,7 @@ def stack_path_of(target: Target, kind: StackKind) -> str:
     NotFoundError
         If the target has no stack of that kind.
     """
-    stacking = target.spectral_stacking if kind == "spectral" else target.stacking
-    path = getattr(stacking, "stacked_image", None)
+    path = newest_stack_path(target, spectral=kind == "spectral")
     if not path:
         raise NotFoundError(
             f"Target '{target.id}' has no {'spectral ' if kind == 'spectral' else ''}stack.",
@@ -150,86 +149,3 @@ def stack_quality_report(
         report.comparison = compare_stacks(compare_to, stack_path, is_spectral=is_spectral, drivers=drivers)
     report.notes = notes
     return report
-
-
-def summarize_stack(target: Target, kind: StackKind) -> StackSummary:
-    """Describe a target's current stack from its saved quality summary.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    kind : {"imaging", "spectral"}
-        Which stack.
-
-    Returns
-    -------
-    summary : `StackSummary`
-        Frames stacked and set aside, the rejected share, the star width
-        against what the inputs predict, the flags and each exposure group.
-
-    Raises
-    ------
-    NotFoundError
-        If the target has no saved summary for that stack.
-    """
-    stacking = target.spectral_stacking if kind == "spectral" else target.stacking
-    quality = getattr(stacking, "quality_summary", None)
-    metrics = getattr(quality, "stacking_metrics", None)
-    if quality is None or metrics is None:
-        label = "spectral stack" if kind == "spectral" else "stack"
-        raise NotFoundError(
-            f"Target '{target.id}' has no saved summary for its {label}.",
-            details={"target": target.id, "kind": kind},
-        )
-    excluded = metrics.excluded_frames
-    return StackSummary(
-        target_id=target.id,
-        kind=kind,
-        stack_path=getattr(stacking, "stacked_image", None),
-        job_id=quality.provenance_activity_id,
-        made_at=quality.created_at.isoformat(),
-        frames_submitted=metrics.frames_submitted,
-        frames_stacked=metrics.frames_stacked,
-        frames_skipped=len(excluded),
-        skipped_reasons=[
-            {"file": frame.path.rsplit("/", 1)[-1], "reason": frame.reason} for frame in excluded[:10]
-        ],
-        frames_set_aside_before_stacking=metrics.frames_set_aside,
-        sessions=[
-            {
-                "session": session.session_id,
-                "frames": session.frames_contributed,
-                "clipped": session.frames_clipped,
-            }
-            for session in quality.target_session_breakdown
-        ],
-        rejected_pixel_fraction=metrics.rejected_pixel_fraction,
-        star_width_px={
-            "stack": metrics.stacked_fwhm_px,
-            "expected_from_inputs": metrics.expected_stack_fwhm_px,
-            "median_of_inputs": metrics.median_input_fwhm_px,
-        },
-        saturated_pixel_fraction=metrics.saturated_pixel_fraction,
-        zero_pixel_fraction=metrics.zero_pixel_fraction,
-        exposure_groups=[
-            {
-                "exposure_s": group.exposure_s,
-                "frames_submitted": group.frames_submitted,
-                "frames_stacked": group.frames_stacked,
-                "saturated": group.saturated,
-                "clipped_at_zero": group.clipped_at_zero,
-                "alignment_shift_pixels": group.alignment_shift_pixels,
-                "gain_mid_range": group.gain_mid_range,
-                "gain_bright_end_ratio": group.gain_bright_end_ratio,
-                "gain_disagreement": group.gain_disagreement,
-                "gain_applied": group.gain_applied,
-                "gain_nonlinear": group.gain_nonlinear,
-                "gain_not_judged_reason": group.gain_not_judged_reason,
-                "alignment_zero_order_reason": group.alignment_zero_order_reason,
-                "left_out_reason": group.left_out_reason,
-            }
-            for group in metrics.exposure_groups
-        ],
-        calibration_mismatches=len(metrics.calibration_mismatch_flags),
-    )

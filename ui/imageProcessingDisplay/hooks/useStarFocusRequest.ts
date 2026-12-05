@@ -1,7 +1,7 @@
 /**
  * @file useStarFocusRequest.ts
  * @description Shows one star that another screen asked for (the Astronomy Manager's "Back to image" button):
- * waits for the target and its files, shows the target's main stack, waits for the stack's star names, then
+ * waits for the target and its files, shows an image stack of the target, waits for the stack's star names, then
  * selects the star and asks the viewer to center and zoom on it. When the stack does not name the star, the
  * stack stays on screen and a short note says so.
  */
@@ -33,14 +33,14 @@ export interface StarFocusInputs {
   selectedTarget: string;
   /** True while the target's files are read. */
   isLoadingFiles: boolean;
-  /** The target's main stack, or null when it has none. */
-  mainStackPath: string | null;
+  /** The image stack the star is shown on, or null when the target has none. */
+  stackPath: string | null;
   /** True when a stack is on screen. */
   isStackShown: boolean;
-  /** True once the screen has chosen a file for the target, so the main stack is not replaced by that choice. */
+  /** True once the screen has chosen a file for the target, so the stack is not replaced by that choice. */
   hasChosenFile: boolean;
-  /** Puts the main stack on screen (and the stack picker and filters back to it). */
-  showMainStack: () => void;
+  /** Puts the stack on screen (and the stack chooser and filters on it). */
+  showStack: () => void;
   /** The stack's star names and the job that makes them. */
   identification: {
     isLoaded: boolean;
@@ -87,7 +87,7 @@ export function starFocusView(star: AstrometryOverlayStar, key: string): Restore
 }
 
 /**
- * Runs a request to show one star on its target's main stack.
+ * Runs a request to show one star on an image stack of its target.
  *
  * @param inputs See `StarFocusInputs`.
  * @returns `request` starts a new request; `note` is the short note to show, or null.
@@ -113,7 +113,7 @@ export function useStarFocusRequest(inputs: StarFocusInputs): {
     setPending({ ...next, stage: 'stack' });
   }, []);
 
-  const { selectedTarget, isLoadingFiles, mainStackPath, isStackShown, hasChosenFile, identification } = inputs;
+  const { selectedTarget, isLoadingFiles, stackPath, isStackShown, hasChosenFile, identification } = inputs;
   const { isLoaded, running, hasResult, stars } = identification;
 
   useEffect(() => {
@@ -123,12 +123,12 @@ export function useStarFocusRequest(inputs: StarFocusInputs): {
       setNote(text ? { text, target: pending.targetId } : null);
     };
     if (pending.stage === 'stack') {
-      if (!mainStackPath) {
+      if (!stackPath) {
         finish(`${pending.targetId} has no stack, so ${pending.starName || 'the star'} cannot be shown on it.`);
         return;
       }
       if (!hasChosenFile) return;
-      latestRef.current.showMainStack();
+      latestRef.current.showStack();
       setPending({ ...pending, stage: 'names' });
       return;
     }
@@ -152,7 +152,7 @@ export function useStarFocusRequest(inputs: StarFocusInputs): {
     countRef.current += 1;
     latestRef.current.onFound(star, starFocusView(star, `star-focus-${countRef.current}`));
     finish(null);
-  }, [pending, selectedTarget, isLoadingFiles, mainStackPath, isStackShown, hasChosenFile, isLoaded, running, hasResult, stars]);
+  }, [pending, selectedTarget, isLoadingFiles, stackPath, isStackShown, hasChosenFile, isLoaded, running, hasResult, stars]);
 
   // The note belongs to the target it was written for.
   useEffect(() => {

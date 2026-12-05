@@ -32,7 +32,6 @@ common name resolve to different places is not compared either.
 """
 
 import argparse
-import json
 import sqlite3
 import sys
 from collections.abc import Sequence
@@ -136,19 +135,15 @@ def load_stored_targets(database_path: str | Path) -> list[StoredTarget]:
     """
     connection = _open_read_only(database_path)
     try:
-        rows = connection.execute("SELECT id, name, ra, dec, data_json FROM targets ORDER BY id").fetchall()
+        rows = connection.execute(
+            "SELECT id, name, ra, dec, position_unverified FROM targets ORDER BY id"
+        ).fetchall()
     finally:
         connection.close()
-    stored = []
-    for target_id, name, ra, dec, data_json in rows:
-        try:
-            unverified = bool(json.loads(data_json or "{}").get("positionUnverified", False))
-        except json.JSONDecodeError:
-            unverified = False
-        stored.append(
-            StoredTarget(str(target_id), str(name or ""), str(ra or ""), str(dec or ""), unverified)
-        )
-    return stored
+    return [
+        StoredTarget(str(target_id), str(name or ""), str(ra or ""), str(dec or ""), bool(unverified))
+        for target_id, name, ra, dec, unverified in rows
+    ]
 
 
 def audit_positions(

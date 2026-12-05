@@ -24,7 +24,7 @@ guiding runs and the equipment's current limits.
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from wayfindinglib.models.quality.statements import TargetStatement
 
@@ -58,16 +58,8 @@ class SkySample(BaseModel):
     night: str
     metric: str
     value: float
-    altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
-    )
-    azimuth_deg: float | None = Field(
-        default=None,
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
-    )
+    altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
+    azimuth_deg: float | None = Field(default=None, alias="azimuthDeg")
     pier_side: str | None = Field(default=None, alias="pierSide")
 
 
@@ -135,26 +127,11 @@ class SkyInputQuality(BaseModel):
     samples_by_metric: dict[str, int] = Field(default_factory=dict, alias="samplesByMetric")
     samples_without_position: int = Field(default=0, alias="samplesWithoutPosition")
     guiding_nights_excluded: int = Field(default=0, alias="guidingNightsExcluded")
-    altitude_range_deg: list[float] = Field(
-        default_factory=list,
-        alias="altitudeRangeDeg",
-        validation_alias=AliasChoices(
-            "altitudeRangeDeg", "altitude_range_deg", "altitudeRangeDegrees", "altitude_range_degrees"
-        ),
-    )
+    altitude_range_deg: list[float] = Field(default_factory=list, alias="altitudeRangeDeg")
     coverage: list[SkyCoverageBin] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
     minimum_nights_per_bin: int = Field(default=0, alias="minimumNightsPerBin")
-    configured_minimum_altitude_deg: float | None = Field(
-        default=None,
-        alias="configuredMinimumAltitudeDeg",
-        validation_alias=AliasChoices(
-            "configuredMinimumAltitudeDeg",
-            "configured_minimum_altitude_deg",
-            "configuredMinimumAltitudeDegrees",
-            "configured_minimum_altitude_degrees",
-        ),
-    )
+    configured_minimum_altitude_deg: float | None = Field(default=None, alias="configuredMinimumAltitudeDeg")
     has_enough_data: bool = Field(default=False, alias="hasEnoughData")
 
 
@@ -247,16 +224,7 @@ class SkyPerformance(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     metrics: list[SkyMetricResult] = Field(default_factory=list)
-    suggested_minimum_altitude_deg: float | None = Field(
-        default=None,
-        alias="suggestedMinimumAltitudeDeg",
-        validation_alias=AliasChoices(
-            "suggestedMinimumAltitudeDeg",
-            "suggested_minimum_altitude_deg",
-            "suggestedMinimumAltitudeDegrees",
-            "suggested_minimum_altitude_degrees",
-        ),
-    )
+    suggested_minimum_altitude_deg: float | None = Field(default=None, alias="suggestedMinimumAltitudeDeg")
 
 
 class SkyAnalysis(BaseModel):

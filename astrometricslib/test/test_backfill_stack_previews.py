@@ -27,8 +27,16 @@ def _target(name: str, cameras: list[str], stacked: str = "", spectral: str = ""
     return SimpleNamespace(
         id=name,
         frames=[SimpleNamespace(camera=camera) for camera in cameras],
-        stacking=SimpleNamespace(stacked_image=stacked),
-        spectral_stacking=SimpleNamespace(stacked_image=spectral),
+        stacks=[
+            SimpleNamespace(
+                stacked_image=path,
+                filter=filter_name,
+                configuration_id=None,
+                quality=SimpleNamespace(stacking=None),
+            )
+            for path, filter_name in ((stacked, "Luminance"), (spectral, "Star Analyzer 200"))
+            if path
+        ],
     )
 
 

@@ -12,7 +12,7 @@ pair to pair, the frames they came from, and a sentence ready to store in
 the camera profile as the value's source.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.utilities.iso_text import SettingNumber
@@ -94,17 +94,11 @@ class SensorNoiseMeasurement(BaseModel):
     status: MeasurementStatus
     reason: str | None = None
     camera_id: str = Field(alias="cameraId")
-    gain: SettingNumber = Field(
-        alias="gain", validation_alias=AliasChoices("gain", "gainSetting", "gain_setting")
-    )
+    gain: SettingNumber = Field(alias="gain")
     offset: SettingNumber
     binning: str
     temperature_c: float | None = Field(default=None, alias="temperatureC")
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
     gain_e_per_adu: float | None = Field(default=None, alias="gainEPerAdu")
     gain_spread_e_per_adu: float | None = Field(default=None, alias="gainSpreadEPerAdu")
     read_noise_adu: float | None = Field(default=None, alias="readNoiseAdu")

@@ -126,7 +126,7 @@ def test_the_pipeline_carries_exposure_time_and_an_assumed_error_onto_the_track(
         fits.setval(frame.path, "EXPTIME", value=30.0)
 
     pipeline = AsteroidDetectionPipeline(MovingObjectConfig())
-    candidates = pipeline.process(target.id, target.stacking.stacked_image, _light_frames(target))
+    candidates = pipeline.process(target.id, target.stacks[0].stacked_image, _light_frames(target))
 
     assert len(candidates) == 1
     assert candidates[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED

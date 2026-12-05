@@ -12,8 +12,8 @@ Because the counters live in the file and not in memory, they also change
 when another program (a maintenance script, a second copy of the app) writes
 to the library, and they survive a restart.
 
-The kinds are `TARGETS_KIND` (the target documents, which hold the frame
-records and the stack records), `QUALITY_KIND` (the quality measurements,
+The kinds are `TARGETS_KIND` (the targets with their frame records and
+stack records), `QUALITY_KIND` (the quality measurements,
 including the rows that record set-aside frames) and `STARS_KIND` (the star
 catalog).
 
@@ -24,11 +24,10 @@ the app is stopped.
 Known blind spots. The counts, newest row numbers and newest times miss an
 in-place UPDATE made by another process that does not bump the counter or
 change those values. The camera version also does not see a later edit to a
-frame record that lives in another target's document (it sees that target's
-quality rows, not its document).
+frame record of another target (it sees that target's quality rows, not its
+frames).
 """
 
-import hashlib
 import logging
 import os
 import sqlite3
@@ -42,7 +41,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 TARGETS_KIND = "targets"
-"""Counter for the target documents (they hold frames and stacks)."""
+"""Counter for the targets, their frames and their stacks."""
 
 QUALITY_KIND = "quality"
 """Counter for the quality measurements, including set-aside frame rows."""
@@ -164,9 +163,10 @@ class TargetDataVersion(NamedTuple):
     Attributes
     ----------
     document_size : `int`
-        The length of the stored target document, in characters.
+        The target's revision: it goes up by one with every save of the
+        target, its frames or its stacks. 0 when the target is not stored.
     document_hash : `str`
-        A short hash of the stored document. Empty when there is none.
+        The revision as text. Empty when the target is not stored.
     measurement_count : `int`
         How many quality rows the target has.
     newest_row_id : `int`
@@ -199,8 +199,9 @@ def get_target_data_version(config: AppConfiguration, target_id: str) -> TargetD
 
     The library counters (`get_library_data_version`) change when any target
     is written, so a new frame of one target changes them for every target.
-    This version looks at one target only: its stored document (the frame
-    records and the stack records), its quality measurements and its
+    This version looks at one target only: its revision (which changes with
+    every save of the target, its frames and its stacks), its quality
+    measurements and its
     calibration identities. Two calls give equal values only if none of
     those changed in between. Data of other targets that a result may also
     read (for example the frames of the same camera) are not seen.
@@ -216,7 +217,8 @@ def get_target_data_version(config: AppConfiguration, target_id: str) -> TargetD
     Returns
     -------
     version : `TargetDataVersion` or `None`
-        The stored document's size and hash, then the count, newest row
+        The target's revision (as a number and as text), then the count,
+        newest row
         number and newest time of the target's measurements, then the count
         and newest time of its calibration identities, then the sum of the
         measurements' row numbers. It is a tuple with named parts. `None`
@@ -235,10 +237,9 @@ def get_target_data_version(config: AppConfiguration, target_id: str) -> TargetD
     try:
         connection = sqlite3.connect(f"file:{quote(database_path)}?mode=ro", uri=True, timeout=5.0)
         document = _read_or_default(
-            connection, "SELECT data_json FROM targets WHERE id = ?", (target_id,), (None,)
+            connection, "SELECT revision FROM targets WHERE id = ?", (target_id,), (None,)
         )
-        text = document[0] or ""
-        digest = hashlib.blake2b(text.encode("utf-8"), digest_size=16).hexdigest() if text else ""
+        revision = int(document[0]) if document[0] is not None else 0
         measurements = _read_or_default(
             connection,
             "SELECT COUNT(*), COALESCE(MAX(row_id), 0), COALESCE(MAX(measured_at), ''), "
@@ -255,7 +256,13 @@ def get_target_data_version(config: AppConfiguration, target_id: str) -> TargetD
         )
         count, newest_row_id, newest_measured_at, row_id_sum = measurements
         return TargetDataVersion(
-            len(text), digest, count, newest_row_id, newest_measured_at, *identities, row_id_sum
+            revision,
+            str(revision) if document[0] is not None else "",
+            count,
+            newest_row_id,
+            newest_measured_at,
+            *identities,
+            row_id_sum,
         )
     except sqlite3.Error, OSError:
         logger.warning("Could not read the target data version from %s.", database_path, exc_info=True)
@@ -575,13 +582,12 @@ def get_frame_metric_data_versions(
 
 
 def get_target_document_signs(config: AppConfiguration) -> dict[str, tuple[int, str]] | None:
-    """Give a value for each target that changes whenever its document does.
+    """Give a value for each target that changes whenever the target does.
 
     A result built from every target's frame records can keep the part about
-    a target as long as the target's stored document is the same. This reads
-    each document once, in one query, and gives its size and a short hash.
-    It reads the whole table but decodes nothing, which takes a few
-    milliseconds for a library of 56 targets.
+    a target as long as the target's revision is the same. Every save of a
+    target, its frames or its stacks adds one to its revision. One small
+    query reads them all.
 
     Parameters
     ----------
@@ -591,9 +597,10 @@ def get_target_document_signs(config: AppConfiguration) -> dict[str, tuple[int, 
     Returns
     -------
     signs : `dict` [`str`, `tuple` [`int`, `str`]] or `None`
-        For each target id, the size and the hash of its stored document.
-        Empty when there is no database or no targets table. `None` when the
-        database could not be read; the caller must not keep an answer then.
+        For each target id, ``(revision, str(revision))``, in the order a
+        full read gives the targets. Empty when there is no database or no
+        targets table. `None` when the database could not be read; the
+        caller must not keep an answer then.
     """
     path = _library_database_path(config)
     if path is None:
@@ -604,21 +611,15 @@ def get_target_document_signs(config: AppConfiguration) -> dict[str, tuple[int, 
     try:
         connection = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=5.0)
         try:
-            rows = connection.execute("SELECT id, data_json FROM targets").fetchall()
+            rows = connection.execute("SELECT id, revision FROM targets ORDER BY target_key").fetchall()
         except sqlite3.OperationalError as error:
             if "no such table" not in str(error):
-                logger.warning("Could not read the target document signs from %s.", path, exc_info=True)
+                logger.warning("Could not read the target revisions from %s.", path, exc_info=True)
                 return None
             rows = []
-        return {
-            str(target_id): (
-                len(text or ""),
-                hashlib.blake2b((text or "").encode("utf-8"), digest_size=16).hexdigest(),
-            )
-            for target_id, text in rows
-        }
+        return {str(target_id): (int(revision), str(revision)) for target_id, revision in rows}
     except sqlite3.Error, OSError:
-        logger.warning("Could not read the target document signs from %s.", path, exc_info=True)
+        logger.warning("Could not read the target revisions from %s.", path, exc_info=True)
         return None
     finally:
         if connection is not None:

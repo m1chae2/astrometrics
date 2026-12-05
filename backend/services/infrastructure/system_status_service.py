@@ -67,8 +67,21 @@ class SystemPulse(BaseModel):
 class SystemStatusService:
     """Service responsible for aggregating system-wide status."""
 
-    def __init__(self, astrometrics_service: AstrometricsService) -> None:
+    def __init__(self, astrometrics_service: AstrometricsService, astrometrics: Any | None = None) -> None:
+        """Keep the services the status is read from.
+
+        Parameters
+        ----------
+        astrometrics_service : `AstrometricsService`
+            The live telescope and processing state.
+        astrometrics : `Astrometrics`, optional
+            The image library, for the spectrum file check. Without it that
+            check is left out.
+        """
         self._astrometrics_service = astrometrics_service
+        self._astrometrics = astrometrics
+        self._spectrum_files: dict[str, Any] | None = None
+        self._spectrum_files_checked_at = 0.0
         self._last_vram_check = 0.0
         self._cached_vram = "Unknown (Non-NVIDIA or driver missing)"
         self._nvidia_available = True
@@ -125,9 +138,10 @@ class SystemStatusService:
         Returns
         -------
         resources : `dict`
-            Dict with ``"system_ram_usage_percent"`` (`float`) and
-            ``"vram_status"``, the cached or freshly polled VRAM
-            status string.
+            Dict with ``"system_ram_usage_percent"`` (`float`),
+            ``"vram_status"`` (the cached or freshly polled VRAM status
+            string) and, when the library is known, ``"spectrum_files"``
+            (see `get_spectrum_file_status`).
         """
         import os
         import time
@@ -171,7 +185,56 @@ class SystemStatusService:
                     self._cached_vram = "Not Available (Non-NVIDIA or driver missing)"
                     resources["vram_status"] = self._cached_vram
 
+        spectrum_files = self.get_spectrum_file_status()
+        if spectrum_files is not None:
+            resources["spectrum_files"] = spectrum_files
         return resources
+
+    SPECTRUM_FILE_CHECK_SECONDS = 900.0
+    """How long a spectrum file check is reused. Each check reads every
+    star spectrum once (about a second for 400 spectra), and a file goes
+    missing only when someone deletes it, so a check every 15 minutes is
+    plenty."""
+
+    MISSING_SPECTRA_LISTED = 20
+    """Most star ids the spectrum file status lists by name."""
+
+    def get_spectrum_file_status(self) -> dict[str, Any] | None:
+        """Say how many stars have a spectrum whose file is not on disk.
+
+        A star's spectrum arrays live in a file beside the target's stacks.
+        A star whose file is missing still has its spectrum results, but its
+        arrays read as empty. This is a status to show, not an error.
+
+        Returns
+        -------
+        status : `dict` or `None`
+            ``{"missing": <count>, "stars": [<star ids>]}`` (at most
+            `MISSING_SPECTRA_LISTED` ids), or `None` when the library is not
+            known or could not be read.
+        """
+        import logging
+        import time
+
+        if self._astrometrics is None:
+            return None
+        now = time.monotonic()
+        if (
+            self._spectrum_files is not None
+            and now - self._spectrum_files_checked_at < self.SPECTRUM_FILE_CHECK_SECONDS
+        ):
+            return self._spectrum_files
+        try:
+            page = self._astrometrics.stars.query(has_spectra=True)
+        except Exception:  # a status read must not fail the health answer
+            logging.getLogger(__name__).warning("Could not check the spectrum files.", exc_info=True)
+            return None
+        # The library marks the star as having a spectrum, but its arrays
+        # came back empty: the file is missing.
+        missing = sorted(star.id for star in page.items if not star.has_spectra)
+        self._spectrum_files = {"missing": len(missing), "stars": missing[: self.MISSING_SPECTRA_LISTED]}
+        self._spectrum_files_checked_at = now
+        return self._spectrum_files
 
 
 class IndiStatus(BaseModel):

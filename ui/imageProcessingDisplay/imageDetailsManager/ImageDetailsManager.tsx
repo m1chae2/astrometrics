@@ -11,7 +11,7 @@ import {
 import { usePostProcessTarget } from '../hooks/usePostProcessTarget';
 import { useCheckFrames } from '../hooks/useCheckFrames';
 import { StackCheckReport } from '../components/StackCheckReport';
-import type { StackKind } from '../../common/services/imaging/stackReviewService';
+import type { PostProcessItem } from '../hooks/usePostProcessTarget';
 
 /** The id of the one entry in the Stack Frames menu. */
 const POST_PROCESS_ID = 'post-process';
@@ -24,11 +24,6 @@ const ANALYSIS_STAGE_MENU: { id: AnalysisStage; label: string; detail: string }[
   { id: 'astrometry', label: 'Astrometry', detail: 'Solve the stack to find where the stars are' },
   { id: 'photometry', label: 'Photometry', detail: 'Needs a solved stack: run Astrometry first' },
   { id: 'spectroscopy', label: 'Spectroscopy', detail: 'Needs a solved stack: run Astrometry first' },
-  {
-    id: 'spectral_variation',
-    label: 'Spectral Variation',
-    detail: "Follow how each star's spectrum changes across the raw frames. Runs spectroscopy first when needed",
-  },
 ];
 
 /**
@@ -89,8 +84,6 @@ export interface ImageDetailsManagerProps {
   onOpenSiril?: () => void;
   /** Callback to reindex target. */
   onReindex?: () => void;
-  /** Callback to set a stacked property to a specific file. */
-  onSetStackedProperty?: (property: 'stackedImage' | 'stackedSpectralTarget', filePath: string) => void;
   /** Called with a stack's path when its remade picture is on display, so the viewer can open it. */
   onShowPicture?: (stackPath: string) => void;
 }
@@ -125,7 +118,6 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
   hasMultipleFilters,
   onOpenSiril,
   onReindex,
-  onSetStackedProperty,
   onShowPicture,
 }) => {
   const postProcess = usePostProcessTarget(selectedTarget, onShowPicture);
@@ -140,10 +132,14 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
         ? 'There are no frames to check.'
         : undefined;
 
-  // Post Process Target remakes the picture of each stack the target has, imaging first.
-  const stacksToRemake: StackKind[] = [];
-  if (analysisSelectionInput?.stackedImage) stacksToRemake.push('imaging');
-  if (analysisSelectionInput?.stackedSpectralTarget) stacksToRemake.push('spectral');
+  // Post Process Target remakes the picture of the stack chosen on screen.
+  const stacksToRemake: PostProcessItem[] = [];
+  if (analysisSelectionInput?.stackPath) {
+    stacksToRemake.push({
+      kind: analysisSelectionInput.stackIsSpectrum ? 'spectral' : 'imaging',
+      stackPath: analysisSelectionInput.stackPath,
+    });
+  }
   const stackOptions: SplitButtonOption[] = [
     {
       id: POST_PROCESS_ID,

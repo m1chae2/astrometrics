@@ -304,12 +304,6 @@ def test_explicit_default_guide_camera_key_selects_the_guide_camera(app_config: 
     assert get_equipment_catalog(app_config).active_guide_camera().id == "Guide"
 
 
-def test_legacy_secondary_camera_key_is_the_guide_camera_fallback(app_config: AppConfiguration) -> None:
-    """Verify a config that only has `default_secondary_camera` still works."""
-    _configure_two_cameras(app_config, default_secondary_camera="Guide")
-    assert get_equipment_catalog(app_config).active_guide_camera().id == "Guide"
-
-
 def test_an_unknown_guide_camera_name_resolves_to_none_not_an_error(app_config: AppConfiguration) -> None:
     """Verify a stale guide-camera name never breaks catalog loading."""
     _configure_two_cameras(app_config, default_guide_camera="Removed Camera")

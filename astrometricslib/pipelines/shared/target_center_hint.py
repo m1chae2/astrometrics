@@ -12,6 +12,10 @@ pass no hint and let plate solving fall back to a blind solve, rather than
 fail outright, or silently center on RA=0/Dec=0. This keeps that fallback in
 one place instead of four.
 
+Photometry borrows the same solved stack's plate solution for a raw frame
+that has none, put on the frame through its registration transform
+(`resolve_solved_stack_frame_wcs`).
+
 It also finds the plate solution a spectral stack is read with
 (`resolve_spectral_stack_solution`). Astrometry is the core layer, so
 spectroscopy never solves a field itself: it borrows the solution of the
@@ -21,6 +25,7 @@ spectral stack's own solution when astrometry has solved that stack.
 
 import logging
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,7 +34,13 @@ from astropy.wcs import WCS
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved, read_header
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.pipelines.shared.analysis_context import KnownTarget
+from astrometricslib.pipelines.shared.frame_orientation import (
+    orient_stack_wcs_to_frame,
+    read_stack_orientation,
+)
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
+from astrometricslib.pipelines.shared.quarter_turn_wcs import registration_grid_header
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
 from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
 
 logger = logging.getLogger(__name__)
@@ -150,8 +161,8 @@ def _find_matching_solved_stack(target: Any, spectral_stack_path: str) -> tuple[
     if not spectral_camera or spectral_focal_length is None:
         return None
 
-    candidate_paths = [target.stacking.stacked_image] + [
-        configuration.stacked_image for configuration in target.stacking.stacks_by_configuration.values()
+    candidate_paths = [newest_stack_path(target, spectral=False)] + [
+        configuration.stacked_image for configuration in imaging_stacks_of(target)
     ]
     for candidate_path in dict.fromkeys(path for path in candidate_paths if path):
         if not os.path.exists(candidate_path):
@@ -179,9 +190,13 @@ def resolve_solved_stack_wcs(target: Any, spectral_stack_path: str) -> WCS | Non
 
     A spectral stack has no plate solution of its own, but the target's
     solved standard stack, taken with the same camera and telescope, does.
-    The two stacks show the same stars a few pixels apart, so this solution
-    (shifted by that offset) says where any sky position falls in the
-    spectral stack.
+    The stacking step turns a solved imaging stack by a quarter turn so that
+    north is near the top (header card ``QTURN``), and never turns a
+    spectral stack. The solution is therefore moved back to the unturned
+    grid first (`registration_grid_header`). The two stacks then show the
+    same stars a few pixels apart, so this solution (shifted by that offset)
+    says where any sky position falls in the spectral stack, or in a raw
+    frame of the same setup.
 
     Parameters
     ----------
@@ -193,14 +208,56 @@ def resolve_solved_stack_wcs(target: Any, spectral_stack_path: str) -> WCS | Non
     Returns
     -------
     wcs : `astropy.wcs.WCS` or `None`
-        The solved stack's celestial WCS, or `None` when there is no
-        matching solved stack.
+        The solved stack's celestial WCS on the unturned grid, or `None`
+        when there is no matching solved stack.
     """
     match = _find_matching_solved_stack(target, spectral_stack_path)
     if match is None:
         return None
     _candidate_path, header = match
-    return celestial_wcs(header)
+    return celestial_wcs(registration_grid_header(header))
+
+
+def resolve_solved_stack_frame_wcs(
+    target: Any, frame_path: str, frame_header: Mapping[str, Any] | None
+) -> WCS | None:
+    """Borrow the solved stack's plate solution for one raw frame.
+
+    The solution comes from the target's solved stack of the frame's camera
+    and focal length, moved back to the unturned registration grid (as in
+    `resolve_solved_stack_wcs`). The registration grid faces the way the
+    stack's reference frame did, and a raw frame from the other side of a
+    meridian flip is upside down from it. So the solution is then put on the
+    frame (`frame_orientation.orient_stack_wcs_to_frame`): composed from the
+    frame's transform in the stack's registration record and, for a stack of
+    exposure groups, its group's alignment onto the combined stack; else
+    turned half a turn when the frame's ``PIERSIDE`` differs from the
+    reference frame's.
+
+    Parameters
+    ----------
+    target : `astrometricslib.models.target.Target`
+        The target whose standard stacks are searched.
+    frame_path : `str`
+        The raw frame that needs the solution. Its ``INSTRUME`` and
+        ``FOCALLEN`` header entries choose the stack.
+    frame_header : `astropy.io.fits.Header` or `Mapping` or `None`
+        The frame's header, which gives its size and side of the pier.
+
+    Returns
+    -------
+    wcs : `astropy.wcs.WCS` or `None`
+        The solution put on the frame, or `None` when there is no matching
+        solved stack.
+    """
+    match = _find_matching_solved_stack(target, frame_path)
+    if match is None:
+        return None
+    stack_path, header = match
+    orientation = read_stack_orientation(stack_path, header)
+    if orientation is None:
+        return None
+    return orient_stack_wcs_to_frame(orientation, frame_path, frame_header)
 
 
 @dataclass(frozen=True)
@@ -215,8 +272,9 @@ class SpectralStackSolution:
         The stack whose header holds the solution.
     borrowed : `bool`
         `True` when the solution belongs to the target's solved imaging stack
-        of the same camera and optic, so it must still be shifted onto the
-        spectral stack (see `spectral_star_registration`). `False` when it is
+        of the same camera and optic. Its quarter turn is already undone,
+        but it must still be shifted onto the spectral stack (see
+        `spectral_star_registration`). `False` when it is
         the spectral stack's own solution, written by an astrometry run on
         that stack, so it fits the spectral stack's pixels as it is.
     """
@@ -232,9 +290,10 @@ def resolve_spectral_stack_solution(target: Any, spectral_stack_path: str) -> Sp
     The sources, in order:
 
     1. The solution of the target's solved imaging stack taken with the same
-       camera and telescope (`resolve_solved_stack_wcs`). This is the path
-       spectroscopy has always used. The stack must hold a real plate
-       solution (`header_is_plate_solved`), not only the mount's sky map.
+       camera and telescope (`resolve_solved_stack_wcs`), moved back to the
+       unturned grid when stacking turned that stack north-up. The stack
+       must hold a real plate solution (`header_is_plate_solved`), not only
+       the mount's sky map.
     2. The spectral stack's own solution, when an astrometry run has solved
        that stack. Astrometry writes its solution into the stack's header
        with a "plate solved" card (see `header_is_plate_solved`); a sky map
@@ -257,7 +316,9 @@ def resolve_spectral_stack_solution(target: Any, spectral_stack_path: str) -> Sp
     match = _find_matching_solved_stack(target, spectral_stack_path)
     if match is not None:
         borrowed_path, borrowed_header = match
-        borrowed_wcs = celestial_wcs(borrowed_header)
+        # The imaging stack may have been turned so that north is near the
+        # top; the spectral stack never is. Move the solution back first.
+        borrowed_wcs = celestial_wcs(registration_grid_header(borrowed_header))
         if borrowed_wcs is not None:
             return SpectralStackSolution(wcs=borrowed_wcs, stack_path=borrowed_path, borrowed=True)
     try:

@@ -146,7 +146,8 @@ def stamp_generated_by_job_id(pipeline_name: str, stellar_objects: list[Any], jo
 
     Stamps in place rather than threading `job_id` through each
     pipeline's internal construction/merge logic (`variability_analyzer.py`,
-    `batch.py`, `star_recording.py`, `pipeline.py`, `star_identifier.py`) --
+    photometry's `batch.py`, `star_recording.py`, `pipeline.py`,
+    `star_identifier.py`) --
     `stellar_objects` already is "every star this run saved," so this is
     the one place that needs to know about job ids at all.
 
@@ -179,8 +180,8 @@ def stacked_image_entity_id(target_id: str, stacked_image_path: str) -> str:
 
     Keyed by the target and the stacked image's own path, not by the
     stacking run's job id, so any later pipeline (astrometry,
-    spectroscopy, asteroid detection) can recompute the same id from
-    `target.stacking.stacked_image` alone, without needing to have remembered
+    spectroscopy, asteroid detection) can recompute the same id from the
+    stack's ``stacked_image`` alone, without needing to have remembered
     which job produced it.
 
     Parameters

@@ -8,7 +8,7 @@
  * would take gigabytes of memory.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { fetchProcessedImage } from '../../common/services/imaging/imageService';
+import { fetchNewestPicturePath, fetchPicture } from '../../common/services/imaging/imageService';
 import { prefetchDecode } from '../../common/fitsViewer/hooks/useFitsLoader';
 import {
   cacheTargetImage,
@@ -37,17 +37,19 @@ const IDLE_FALLBACK_DELAY_MS = 300;
 const PREFETCH_IDLE_WAIT = { timeoutMs: IDLE_TIMEOUT_MS, fallbackDelayMs: IDLE_FALLBACK_DELAY_MS } as const;
 
 /**
- * Fetches one target's picture into the picture cache and has the viewer decode it.
+ * Fetches one target's newest picture into the picture cache and has the viewer decode it.
  *
  * @param targetId The target to prepare.
  * @param signal Aborted when the user moves on.
  */
 async function prefetchTargetPicture(targetId: string, signal: AbortSignal): Promise<void> {
-  let blob = getCachedTargetImage(targetId)?.blob ?? null;
+  const picturePath = await fetchNewestPicturePath(targetId, signal);
+  if (!picturePath || signal.aborted) return;
+  let blob = getCachedTargetImage(picturePath)?.blob ?? null;
   if (!blob) {
-    blob = await fetchProcessedImage(targetId, signal, (preview) => cacheTargetPreview(targetId, preview));
+    blob = await fetchPicture(picturePath, signal, (preview) => cacheTargetPreview(picturePath, preview));
     if (!blob || blob.size === 0 || signal.aborted) return;
-    cacheTargetImage(targetId, blob);
+    cacheTargetImage(picturePath, blob);
   }
   if (signal.aborted) return;
   await prefetchDecode(blob, signal);

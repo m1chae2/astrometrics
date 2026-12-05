@@ -11,6 +11,7 @@ needs a plate solution: a frame with none gets no names here.
 
 import logging
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -138,8 +139,102 @@ def _is_unresolved_match(star_coord: SkyCoord, simbad_coords: SkyCoord) -> bool:
     return int(np.count_nonzero(separations <= resolve(UNRESOLVED_COMPANION_RADIUS_ARCSEC).value)) >= 2
 
 
+def naming_circle(wcs: WCS, width: int, height: int) -> tuple[float, float, float]:
+    """Give the sky circle the naming of a stack asks SIMBAD about.
+
+    The circle is centered on the image and reaches its corners, plus 2%.
+
+    Parameters
+    ----------
+    wcs : `astropy.wcs.WCS`
+        The image's plate solution.
+    width, height : `int`
+        The image size in pixels.
+
+    Returns
+    -------
+    ra_deg, dec_deg, radius_deg : `float`
+        The center and radius, in degrees.
+    """
+    center = wcs.pixel_to_world(width / 2.0, height / 2.0)
+    corner = wcs.pixel_to_world(0.0, 0.0)
+    return float(center.ra.deg), float(center.dec.deg), float(center.separation(corner).deg) * 1.02
+
+
+@dataclass(frozen=True)
+class SimbadRegionAnswer:
+    """The stars SIMBAD gave for one circle of sky, and the circle asked.
+
+    Attributes
+    ----------
+    ra_deg, dec_deg : `float`
+        The center of the circle, in degrees.
+    radius_deg : `float`
+        The radius of the circle, in degrees.
+    table : `astropy.table.Table`
+        The single-star rows SIMBAD gave.
+    coords : `astropy.coordinates.SkyCoord`
+        The positions of `table`, in the same order.
+    """
+
+    ra_deg: float
+    dec_deg: float
+    radius_deg: float
+    table: Any
+    coords: SkyCoord
+
+
 class SimbadMatching(GaiaFieldMatching):
     """The SIMBAD matching layer of `StarIdentifier`."""
+
+    # The last SIMBAD answer, so the naming of the same image can reuse it
+    # (see `_simbad_region_for`). `None` before the first answer.
+    simbad_region_answer: SimbadRegionAnswer | None = None
+    # Whether the image is a stack, which is named after the run (set by
+    # `use_image_header`).
+    image_is_stack: bool = False
+
+    def _simbad_region_for(
+        self, ra_center: float, dec_center: float, radius_deg: float, wcs: WCS | None, width: int, height: int
+    ) -> tuple[Any, SkyCoord] | tuple[None, None]:
+        """Give the SIMBAD stars of a circle, asking SIMBAD only when needed.
+
+        The kept answer is used when its circle holds the wanted circle. Its
+        rows are then cut to the wanted circle, so the answer is the one a
+        new query would give. Otherwise SIMBAD is asked once for the wanted
+        circle, and that answer is kept.
+
+        Parameters
+        ----------
+        ra_center, dec_center : `float`
+            The center of the wanted circle, in degrees.
+        radius_deg : `float`
+            The radius of the wanted circle, in degrees.
+        wcs : `astropy.wcs.WCS` or `None`
+            The image's plate solution.
+        width, height : `int`
+            The image size in pixels.
+
+        Returns
+        -------
+        result_table, simbad_coords : `astropy.table.Table`, `SkyCoord`
+            The stars and their positions, or `None` for both when SIMBAD
+            had none or could not be asked.
+        """
+        kept = self.simbad_region_answer
+        if kept is not None:
+            wanted = SkyCoord(ra_center * u.deg, dec_center * u.deg)
+            kept_center = SkyCoord(kept.ra_deg * u.deg, kept.dec_deg * u.deg)
+            if float(kept_center.separation(wanted).deg) + radius_deg <= kept.radius_deg:
+                inside = np.asarray(kept.coords.separation(wanted).deg <= radius_deg)
+                if not inside.any():
+                    return None, None
+                if inside.all():
+                    return kept.table, kept.coords
+                return kept.table[inside], kept.coords[inside]
+        return self._query_simbad_region(
+            ra_center, dec_center, wcs, width, height, radius_deg_override=radius_deg
+        )
 
     def _query_simbad_region(
         self,
@@ -239,6 +334,9 @@ class SimbadMatching(GaiaFieldMatching):
             logger.exception("SkyCoord creation failed")
             return None, None
 
+        self.simbad_region_answer = SimbadRegionAnswer(
+            float(ra_center), float(dec_center), float(radius_deg), result_table, simbad_coords
+        )
         return result_table, simbad_coords
 
     def identify_stars_with_wcs(
@@ -332,6 +430,22 @@ class SimbadMatching(GaiaFieldMatching):
         unmatched_after_simbad : `list` [`StellarObject`]
             The stars SIMBAD could not identify.
         """
+        if self.image_is_stack and query_radius_deg is not None and wcs is not None and width and height:
+            # A stack is named after this run from this answer, so ask for a
+            # circle that holds both the detections and the naming circle.
+            try:
+                name_ra, name_dec, name_radius = naming_circle(wcs, width, height)
+                offset = float(
+                    SkyCoord(name_ra * u.deg, name_dec * u.deg)
+                    .separation(SkyCoord(ra_center * u.deg, dec_center * u.deg))
+                    .deg
+                )
+                ra_center, dec_center = name_ra, name_dec
+                query_radius_deg = max(name_radius, offset + query_radius_deg)
+            except DATA_ERRORS as error:
+                logger.warning(
+                    "The naming circle could not be found, so SIMBAD gets the detections' circle: %s", error
+                )
         result_table, simbad_coords = self._query_simbad_region(
             ra_center, dec_center, wcs, width, height, radius_deg_override=query_radius_deg
         )

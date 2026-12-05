@@ -9,6 +9,7 @@ import { socketClient } from '../utils/socketClient';
 import { SystemPulse, SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob } from '../types/backendTypes';
 import { getSystemConfig } from '../services/systemService';
 import { fetchAllProcesses } from '../services/imaging/processingService';
+import type { JobKind } from '../services/imaging/jobRecords';
 
 /** Job statuses that still count as "in progress" (mirrors JobService.get_active_jobs on the backend). */
 const ACTIVE_JOB_STATUSES = new Set(['started', 'running']);
@@ -43,7 +44,7 @@ export interface AstrometricsContextValue {
      * live job progress without each running their own polling loop against
      * the same backend data.
      */
-    activeJobs: ProcessingJob[];
+    activeJobs: (ProcessingJob & JobKind)[];
     /** Diagnostic system health metrics */
     health: SystemHealth;
     /** Real-time WebSocket connection status */
@@ -86,7 +87,7 @@ interface AstrometricsProviderProps {
 export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ children }) => {
     const [telescope, setTelescope] = useState<TelescopePulse>(defaultTelescopeState);
     const [processing, setProcessing] = useState<ProcessingJobPulse[]>([]);
-    const [activeJobs, setActiveJobs] = useState<ProcessingJob[]>([]);
+    const [activeJobs, setActiveJobs] = useState<(ProcessingJob & JobKind)[]>([]);
     const [health, setHealth] = useState<SystemHealth>(defaultHealthState);
     const [connected, setConnected] = useState<boolean>(() => socketClient.isConnected());
     const [config, setConfig] = useState<Record<string, Record<string, any>>>({});

@@ -60,7 +60,7 @@ export const ImageViewer: React.FC<Props> = ({ imageUrl, imageBlob, loading, err
         />
       )}
       {!displayUrl && !error && !loading && (
-        <span>{selectedTarget ? 'No processed image available for this target.' : 'Select a target to view its image.'}</span>
+        <span>{selectedTarget ? 'No FITS picture for this target yet' : 'Select a target to view its image.'}</span>
       )}
     </div>
   );

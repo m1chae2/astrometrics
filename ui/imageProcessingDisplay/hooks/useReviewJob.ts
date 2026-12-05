@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOnValueChange } from './useOnValueChange';
-import { JOB_END_POLL_INTERVAL_MS, useJobEndWatcher, type JobLookup } from './useJobEndWatcher';
+import { JOB_END_POLL_INTERVAL_MS, useJobEndWatcher, type JobLookup } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 import { fetchJobs } from '../../common/services/imaging/processingService';
 import type { ProcessingJob, StackReviewStart } from '../../common/types/backendTypes';
 

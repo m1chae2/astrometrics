@@ -64,7 +64,7 @@ class _Logs:
                 "session_id": session_id,
             },
             {
-                "status": "synced",
+                "status": "aligned",
                 "mount_ra": 1.0,
                 "mount_dec": 20.0,
                 "timestamp": 20.0,
@@ -123,7 +123,7 @@ def test_the_nights_are_paged() -> None:
 
 
 def test_one_night_lists_its_attempts_in_time_order() -> None:
-    """A night's attempts come back in order; odd statuses read as aligned."""
+    """A night's attempts come back in time order."""
     records = alignment_history.query_alignment_records(_context(), night="2026-09-25")
 
     assert [attempt.ra for attempt in records.attempts] == [359.0, 1.0]

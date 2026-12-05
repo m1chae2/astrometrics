@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.target import Target, TargetStackingResult
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.visualization import sky_placement
 from astrometricslib.visualization.sky_placement import (
     GRID_POINTS_PER_SIDE,
@@ -127,15 +127,18 @@ def test_a_pointing_only_sky_map_gives_nothing(flag: object) -> None:
 
 def test_the_color_picture_wins_and_the_stretched_stack_is_named_after_the_stack(tmp_path: Path) -> None:
     """The color picture is used when there is one, else the preview."""
-    stacking = TargetStackingResult(stacked_image=str(tmp_path / "M_31_Stacked.fits"))
+    stack = str(tmp_path / "M_31_Stacked.fits")
 
-    processed, picture = sky_picture_files(stacking)
+    processed, picture = sky_picture_files(stack)
     assert processed == str(tmp_path / "M_31_Stacked_processed.fits")
     assert picture == str(tmp_path / "M_31_Stacked_preview.jpg")
 
-    stacking.color_preview_image = str(tmp_path / "M_31_Stacked_color_preview.jpg")
-    assert sky_picture_files(stacking)[1] == stacking.color_preview_image
-    assert sky_picture_files(TargetStackingResult()) == ("", "")
+    # A color JPEG alone is not used: the stack's color picture (FITS) decides.
+    (tmp_path / "M_31_Stacked_color_preview.jpg").write_bytes(b"jpeg")
+    assert sky_picture_files(stack)[1] == str(tmp_path / "M_31_Stacked_preview.jpg")
+    (tmp_path / "M_31_Stacked_color_preview.fits").write_bytes(b"fits")
+    assert sky_picture_files(stack)[1] == str(tmp_path / "M_31_Stacked_color_preview.jpg")
+    assert sky_picture_files(None) == ("", "")
 
 
 def test_a_solved_stretched_stack_places_its_picture(tmp_path: Path) -> None:
@@ -178,10 +181,11 @@ def _target_with_pictures(folder: Path, name: str) -> tuple[Target, Path, Path]:
     )
     picture = folder / f"{name}_Stacked_color_preview.jpg"
     picture.write_bytes(b"jpeg")
-    stacking = TargetStackingResult(
-        stacked_image=str(folder / f"{name}_Stacked.fits"), color_preview_image=str(picture)
+    (folder / f"{name}_Stacked_color_preview.fits").write_bytes(b"fits")
+    stack = StackConfigurationResult(
+        configuration_key="ZWO@405mm", stacked_image=str(folder / f"{name}_Stacked.fits")
     )
-    return Target(id=name, stacking=stacking), processed, picture
+    return Target(id=name, stacks=[stack]), processed, picture
 
 
 def test_a_target_without_files_or_solution_has_no_sky_picture(tmp_path: Path) -> None:
@@ -227,3 +231,21 @@ def test_the_sky_picture_is_kept_until_a_file_changes(
     os.utime(processed, (later, later))
     get_sky_picture(target)
     assert len(calls) == 2
+
+
+def test_the_sky_picture_is_the_newest_image_stacks(tmp_path: Path) -> None:
+    """The chart lays the newest image stack's picture."""
+    _, _, picture = _target_with_pictures(tmp_path, "M_45")
+    target = Target(id="M 45")
+    target.stacks = [
+        StackConfigurationResult(
+            configuration_key="ZWO@405mm",
+            filter="Luminance",
+            stacked_image=str(tmp_path / "M_45_Stacked.fits"),
+        )
+    ]
+
+    placement = get_sky_picture(target)
+
+    assert placement is not None
+    assert placement.picture_path == str(picture)

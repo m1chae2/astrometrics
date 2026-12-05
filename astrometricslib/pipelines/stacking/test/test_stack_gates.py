@@ -79,7 +79,7 @@ def make_frame(index: int, gain: Any, background: float | None = None) -> FrameR
 
 def test_gain_gate_is_not_checked_when_no_frame_records_its_gain() -> None:
     """Frames with no gain form one "unknown" group; that is no check."""
-    frames = [make_frame(index, "None") for index in range(10)]
+    frames = [make_frame(index, None) for index in range(10)]
     kept, excluded = find_dominant_gain_subset(frames)
 
     gate = gain_homogeneity_gate(frames, excluded)

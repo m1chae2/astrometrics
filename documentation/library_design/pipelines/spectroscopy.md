@@ -143,8 +143,6 @@ Symbols follow the architecture paper's [list of symbols](../Astrometrics_Librar
 - **Stage 3 (`validate_output`).** Builds the summary, records the eight `spectroscopy_run_gates`, then `gaia_xp_agreement` (9 run gates in all). It then stores the run totals, the per-stage medians and the gates as quality measurements (`record_spectroscopy_quality`).
 - **Stage 4 (`to_result_dict`).** Returns only `context` and `stellar_objects`.
 
-A session of raw frames runs through `batch.py` instead. It names the stars in one reference frame (its zero orders are listed by `SpectralStarIdentifier`, not by a star finder), follows them through the session's other frames in parallel workers, and builds the same gates from the same plain counts.
-
 ### 4.1 Quality gates
 
 A quality gate is an automatic test on a run. It passes, fails, or is "not checked" when the data it needs are missing. A failed gate is stored as a warning row, and the job's warnings list it so a person can look at it. The list below is read from the code when this guide is generated.
@@ -208,7 +206,7 @@ The labels are defined in the [validation register](../validation/index.md). Eac
 2. **Missing header data.** No `DATE-OBS`, site or WCS skips the refraction correction. No `AIRMASS` skips the extinction correction. Each skip is recorded on the spectrum.
 3. **Ambiguous or poor matches.** They are kept with a flag and counted in the summary. `spectral_classification` fails only on a class-level ambiguity or a poor match.
 4. **Reddened hot stars.** With no catalog $E(B-V)$, an O, B or A star tends to read about one step of the reference list cool. The list skips some subtypes, so one step can be more than one subtype: the A stars of [SPE-16](../validation/spectroscopy.md#spe-16) read two subtypes cool.
-5. **No plate solution.** The stage runner skips spectroscopy with the reason `needs astrometry: ...; run processing.astrometry.run(target) first`, one job warning (`spectroscopy.notice_needs_astrometry`) and one INFO log line; it never runs astrometry. When the standard stack's WCS and the spectral field do not share one shift, stars are named by matching the pattern of their pixel positions to catalog stars ("by geometry"), which can fail on sparse fields.
+5. **No plate solution.** The stage runner skips spectroscopy with the reason `needs astrometry: ...; run processing.astrometry.run(target, stack) first`, one job warning (`spectroscopy.notice_needs_astrometry`) and one INFO log line; it never runs astrometry. When the standard stack's WCS and the spectral field do not share one shift, stars are named by matching the pattern of their pixel positions to catalog stars ("by geometry"), which can fail on sparse fields.
 6. **No sky map for the spectral stack.** Only the bright zero orders (seeds) and the star at the center of the frame remain; no catalog star is placed, and an unnamed seed gets no sky position, so it is not stored (Section 4.2).
 
 ## 7. Quality summary data models

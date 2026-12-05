@@ -19,6 +19,7 @@ from astropy.io import fits
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage, FrameDetection
 from astrometricslib.models.stellar_source import SpectroscopyResult
+from astrometricslib.models.target import StackConfigurationResult
 from astrometricslib.visualization.helpers import (
     plot_stellar_analyses,
     plot_stellar_analysis,
@@ -123,7 +124,7 @@ def test_plot_target_dashboard_raises_on_missing_stacked_image() -> None:
     """
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacking.stacked_image = None
+    mock_target.stacks = []
     mock_astrometrics = MagicMock()
 
     with pytest.raises(InvalidArgumentError, match="has no stacked_image"):
@@ -137,7 +138,9 @@ def test_plot_target_dashboard_raises_on_no_catalog_stars() -> None:
     """
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacking.stacked_image = "/fake/path/stacked.fits"
+    mock_target.stacks = [
+        StackConfigurationResult(configuration_key="main", stacked_image="/fake/path/stacked.fits")
+    ]
 
     mock_star_synthetic = MagicMock()
     mock_star_synthetic.id = "Star_1"
@@ -158,7 +161,9 @@ def test_plot_target_dashboard_dynamic_layout_cases(monkeypatch: pytest.MonkeyPa
     """
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacking.stacked_image = "/fake/path/stacked.fits"
+    mock_target.stacks = [
+        StackConfigurationResult(configuration_key="main", stacked_image="/fake/path/stacked.fits")
+    ]
 
     # Mock AstrometricsImage so no disk read occurs
     mock_img_instance = MagicMock()
@@ -276,7 +281,13 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     """
     mock_target = MagicMock()
     mock_target.id = "Navi"
-    mock_target.spectral_stacking.stacked_image = "/fake/path/spectral_stack.fits"
+    mock_target.stacks = [
+        StackConfigurationResult(
+            configuration_key="spectral",
+            filter="Star Analyzer 200",
+            stacked_image="/fake/path/spectral_stack.fits",
+        )
+    ]
 
     mock_img_instance = MagicMock()
     mock_img_instance.data = [[1, 2], [3, 4]]
@@ -346,8 +357,11 @@ def test_plot_target_spectroscopy_needs_only_the_spectral_stack(tmp_path: Path) 
     fits.PrimaryHDU(np.random.default_rng(0).random((32, 32)).astype(np.float32)).writeto(spectral_path)
     target = SimpleNamespace(
         id="Alcor",
-        stacking=SimpleNamespace(stacked_image=None),
-        spectral_stacking=SimpleNamespace(stacked_image=str(spectral_path)),
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="spectral", filter="Star Analyzer 200", stacked_image=str(spectral_path)
+            )
+        ],
     )
     stars = MagicMock()
     stars.query.return_value = [_spectral_only_star()]
@@ -362,8 +376,7 @@ def test_plot_target_spectroscopy_without_any_stack_raises_a_clear_error() -> No
     """Verify a target with neither stack is refused with a clear message."""
     target = SimpleNamespace(
         id="Alcor",
-        stacking=SimpleNamespace(stacked_image=None),
-        spectral_stacking=SimpleNamespace(stacked_image=None),
+        stacks=[],
     )
     with pytest.raises(InvalidArgumentError, match="no stacked_spectral_target"):
         plot_target_spectroscopy(target, MagicMock())
@@ -411,7 +424,7 @@ def test_plot_target_dashboard_draws_asteroid_candidates_on_the_star_field(tmp_p
 
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacking.stacked_image = str(stack_path)
+    mock_target.stacks = [StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path))]
     mock_target.asteroid_detection.candidates = [candidate]
 
     star_catalog_bare = MagicMock()

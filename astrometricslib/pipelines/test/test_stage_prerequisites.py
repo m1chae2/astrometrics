@@ -3,8 +3,8 @@
 Description: Astrometry is the core layer. Photometry and spectroscopy only
 read its plate solution and never run astrometry; without a usable solution
 they are skipped, with the reason ``needs astrometry: ...``, one job warning
-(a notice row) and one INFO log line. Spectroscopy is still a prerequisite
-of spectral variation. These tests check the `STAGE_PREREQUISITES` table,
+(a notice row) and one INFO log line. These tests check the
+`STAGE_PREREQUISITES` table,
 the rule `stage_result_is_current` uses to tell whether a saved astrometry
 result still matches the imaging stack, the solution each reading stage
 needs (`missing_astrometry_reason`), and how `run_target_stages` (the stage
@@ -28,7 +28,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import InvalidArgumentError, ProcessingError
+from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError, RunAbandonment, bind_abandonment
 from astrometricslib.models.processing_results import ProcessTargetResult
 from astrometricslib.models.quality.gate_result import GateStatus
@@ -38,13 +38,14 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 
 _NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
-_RUN_ASTROMETRY = "run processing.astrometry.run(target) first"
+_RUN_ASTROMETRY = "run processing.astrometry.run(target, stack) first"
 
 
 def _astrometry_summary(
@@ -106,9 +107,10 @@ class _RecordingPipelineMatch:
         if pipeline_type in self.failures:
             raise self.failures[pipeline_type]
         if pipeline_type == "astrometry" and self.astrometry_solves is not None:
-            target.quality.astrometry = _astrometry_summary(
-                _NOW + timedelta(hours=2), solved=self.astrometry_solves
-            )
+            summary = _astrometry_summary(_NOW + timedelta(hours=2), solved=self.astrometry_solves)
+            entry = stack_entry_for_path(target, path) or _first_stack(target, spectral=False)
+            if entry is not None:
+                entry.quality.astrometry = summary
         return self.results.get(pipeline_type, {"status": "finished", "pipeline_type": pipeline_type})
 
     @property
@@ -261,6 +263,65 @@ def _fits_file(
     return str(path)
 
 
+def _add_stack(
+    target: Target,
+    path: str,
+    *,
+    spectral: bool = False,
+    made_at: datetime | None = None,
+    astrometry: AstrometryQualitySummary | None = None,
+    spectroscopy: SpectroscopyQualitySummary | None = None,
+) -> StackConfigurationResult:
+    """Add a stack entry to a target, with the summaries it holds.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    path : `str`
+        The stacked file.
+    spectral : `bool`, optional
+        Whether the stack is a spectrum (its filter is the grating).
+    made_at : `datetime`, optional
+        The ``created_at`` of the stack's stacking summary. `None` gives it
+        no stacking summary.
+    astrometry : `AstrometryQualitySummary`, optional
+        The stack's astrometry summary.
+    spectroscopy : `SpectroscopyQualitySummary`, optional
+        The stack's spectroscopy summary.
+
+    Returns
+    -------
+    entry : `StackConfigurationResult`
+        The entry, already in ``target.stacks``.
+    """
+    entry = StackConfigurationResult(
+        configuration_key="ZWO ASI533MM Pro@400mm",
+        filter="Star Analyzer 200" if spectral else "Luminance",
+        stacked_image=path,
+    )
+    if made_at is not None:
+        entry.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
+    entry.quality.astrometry = astrometry
+    entry.quality.spectroscopy = spectroscopy
+    target.stacks.append(entry)
+    return entry
+
+
+def _first_stack(target: Target, *, spectral: bool) -> StackConfigurationResult | None:
+    """Find the first stack entry of a kind.
+
+    Returns
+    -------
+    entry : `StackConfigurationResult` or `None`
+        The entry, or `None` when the target has none of that kind.
+    """
+    for entry in target.stacks:
+        if (entry.filter == "Star Analyzer 200") == spectral:
+            return entry
+    return None
+
+
 def _target_with_astrometry(
     stack_path: str,
     astrometry_at: datetime | None,
@@ -276,15 +337,13 @@ def _target_with_astrometry(
     target : `Target`
         The target.
     """
-    target = Target(
-        id="PrerequisiteTarget",
-        stacked_image=stack_path,
-        stacked_spectral_target="/fake/spec.fits" if spectral else "",
+    target = Target(id="PrerequisiteTarget")
+    if spectral:
+        _add_stack(target, "/fake/spec.fits", spectral=True)
+    summary = (
+        _astrometry_summary(astrometry_at, upstream_entity_id, solved) if astrometry_at is not None else None
     )
-    if stack_at is not None:
-        target.stacking.quality_summary = StackQualitySummary.model_construct(created_at=stack_at)
-    if astrometry_at is not None:
-        target.quality.astrometry = _astrometry_summary(astrometry_at, upstream_entity_id, solved)
+    _add_stack(target, stack_path, made_at=stack_at, astrometry=summary)
     return target
 
 
@@ -393,7 +452,7 @@ def test_a_caller_given_image_is_never_current(tmp_path: Path) -> None:
     """Verify a result is never taken as made on an image the caller names."""
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW + timedelta(hours=1))
 
-    assert not tasks.stage_result_is_current(target, "astrometry", image_path="/chosen/image.fits")
+    assert not tasks.stage_result_is_current(target, "astrometry", stack_path="/chosen/image.fits")
 
 
 def test_only_astrometry_and_spectroscopy_have_a_staleness_rule(tmp_path: Path) -> None:
@@ -475,8 +534,8 @@ def test_no_stack_and_no_image_skips_photometry(
     result = runner.run(target, ["photometry"])
 
     assert recorder.calls == []
-    assert (
-        result.stages_skipped["photometry"] == f"needs astrometry: its result is missing; {_RUN_ASTROMETRY}"
+    assert result.stages_skipped["photometry"] == (
+        f"needs astrometry: the target has no imaging stack to compare it with; {_RUN_ASTROMETRY}"
     )
 
 
@@ -576,7 +635,9 @@ def test_the_public_photometry_run_skips_without_running_astrometry(
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW - timedelta(hours=1))
 
     with caplog.at_level(logging.INFO, logger=tasks.logger.name):
-        result = ProcessingPipelines(AppConfiguration(), MagicMock()).photometry.run(target)
+        result = ProcessingPipelines(AppConfiguration(), MagicMock()).photometry.run(
+            target, stack=target.stacks[0]
+        )
 
     assert recorder.calls == []
     assert result.prerequisites_run == []
@@ -611,7 +672,7 @@ def _spectral_target(tmp_path: Path, *, imaging_solved: bool, spectral_solved: b
     imaging = _fits_file(tmp_path / "imaging_stack.fits", solved=imaging_solved)
     spectral = _fits_file(tmp_path / "spectral_stack.fits", solved=spectral_solved)
     target = _target_with_astrometry(imaging, _NOW + timedelta(hours=1), solved=imaging_solved)
-    target.spectral_stacking.stacked_image = spectral
+    _add_stack(target, spectral, spectral=True, made_at=_NOW)
     return target
 
 
@@ -619,22 +680,22 @@ def test_spectroscopy_borrows_the_solved_imaging_stacks_solution(tmp_path: Path)
     """Verify the imaging stack of the same setup is the first source."""
     target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=True)
 
-    solution = resolve_spectral_stack_solution(target, target.spectral_stacking.stacked_image)
+    solution = resolve_spectral_stack_solution(target, _first_stack(target, spectral=True).stacked_image)
 
     assert solution is not None
     assert solution.borrowed
-    assert solution.stack_path == target.stacking.stacked_image
+    assert solution.stack_path == _first_stack(target, spectral=False).stacked_image
 
 
 def test_spectroscopy_uses_the_spectral_stacks_own_solution_next(tmp_path: Path) -> None:
     """Verify a solved spectral stack is used when nothing is borrowed."""
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=True)
 
-    solution = resolve_spectral_stack_solution(target, target.spectral_stacking.stacked_image)
+    solution = resolve_spectral_stack_solution(target, _first_stack(target, spectral=True).stacked_image)
 
     assert solution is not None
     assert not solution.borrowed
-    assert solution.stack_path == target.spectral_stacking.stacked_image
+    assert solution.stack_path == _first_stack(target, spectral=True).stacked_image
     assert solution.wcs.has_celestial
 
 
@@ -643,7 +704,7 @@ def test_a_solved_stack_of_another_camera_is_not_borrowed(tmp_path: Path) -> Non
     imaging = _fits_file(tmp_path / "nikon_stack.fits", solved=True, camera="Nikon D5300")
     spectral = _fits_file(tmp_path / "spectral_stack.fits")
     target = _target_with_astrometry(imaging, _NOW + timedelta(hours=1))
-    target.spectral_stacking.stacked_image = spectral
+    _add_stack(target, spectral, spectral=True, made_at=_NOW)
 
     assert resolve_spectral_stack_solution(target, spectral) is None
 
@@ -693,7 +754,14 @@ def test_a_spectral_only_target_is_told_to_solve_its_spectral_stack(
 ) -> None:
     """Verify the sentence names the spectral stack when it is all there is."""
     spectral = _fits_file(tmp_path / "spectral_stack.fits")
-    target = Target(id="SpectralOnly", stacked_spectral_target=spectral)
+    target = Target(
+        id="SpectralOnly",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
 
     result = runner.run(target, ["spectroscopy"])
 
@@ -739,7 +807,14 @@ def _bright_star_spectral_target(tmp_path: Path, name: str) -> Target:
     header["CD1_1"] = -0.0005
     header["CD2_2"] = 0.0005
     fits.PrimaryHDU(data=np.zeros((16, 16), dtype=np.float32), header=header).writeto(path)
-    return Target(id=name, stacked_spectral_target=str(path))
+    return Target(
+        id=name,
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=str(path)
+            )
+        ],
+    )
 
 
 @pytest.mark.parametrize("name", ["Sirius", "Arcturus"])
@@ -773,7 +848,7 @@ def test_a_bright_star_with_only_the_mounts_position_is_skipped_not_named(
     monkeypatch.setattr(AstrometryPipeline, "process", _must_not_run)
     monkeypatch.setattr(AstrometryPipeline, "solve_wcs", _must_not_run)
     target = _bright_star_spectral_target(tmp_path, name)
-    spectral = target.spectral_stacking.stacked_image
+    spectral = _first_stack(target, spectral=True).stacked_image
     assert resolve_spectral_stack_solution(target, spectral) is None
 
     with caplog.at_level(logging.INFO, logger=tasks.logger.name):
@@ -812,127 +887,44 @@ def test_the_public_spectroscopy_run_skips_without_running_astrometry(
     monkeypatch.setattr(pipeline_runs, "acquire_resource_slot", lambda *_args, **_kwargs: nullcontext())
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=False)
 
-    result = ProcessingPipelines(AppConfiguration(), MagicMock()).spectroscopy.run(target)
+    result = ProcessingPipelines(AppConfiguration(), MagicMock()).spectroscopy.run(target, target.stacks[-1])
 
     assert recorder.calls == []
     assert result.stages_skipped["spectroscopy"].startswith("needs astrometry: ")
 
 
-# -- Spectral variation still adds spectroscopy ----------------------------
+# -- When a saved spectroscopy result is current -----------------------------
 
 
-def _spectral_variation_target(
-    tmp_path: Path, spectroscopy_at: datetime | None, with_raw_frames: bool = True, solved: bool = True
-) -> Target:
-    """Build a target with a solved stack, a spectral stack and raw frames.
+def _target_with_spectroscopy_result(tmp_path: Path, spectroscopy_at: datetime) -> Target:
+    """Build a target with a solved stack and a spectral stack with a result.
 
     Returns
     -------
     target : `Target`
         The target. The spectral stack's recorded time is `_NOW`, and its
-        saved spectroscopy summary (if asked for) is made at
-        `spectroscopy_at`.
+        saved spectroscopy summary is made at `spectroscopy_at`.
     """
-    target = _spectral_target(tmp_path, imaging_solved=solved, spectral_solved=False)
-    target.spectral_stacking.quality_summary = StackQualitySummary.model_construct(created_at=_NOW)
-    if with_raw_frames:
-        target.frames = [
-            FrameRecord(path=f"/lib/raw_{index}.fits", role="LIGHT", filter="SPEC", timestamp=1000.0 + index)
-            for index in range(3)
-        ]
-    if spectroscopy_at is not None:
-        target.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
-            created_at=spectroscopy_at, upstream_quality_summary_reference="stacking"
-        )
-    return target
-
-
-def test_spectral_variation_needs_spectroscopy() -> None:
-    """Verify spectroscopy is the prerequisite of spectral variation."""
-    assert tasks.STAGE_PREREQUISITES["spectral_variation"] == ("spectroscopy",)
-    assert (
-        tasks.ANALYSIS_STAGES.index("spectral_variation") == tasks.ANALYSIS_STAGES.index("spectroscopy") + 1
+    target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
+    spectral_entry = _first_stack(target, spectral=True)
+    spectral_entry.quality.stacking = StackQualitySummary.model_construct(created_at=_NOW)
+    spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
+        created_at=spectroscopy_at, upstream_quality_summary_reference="stacking"
     )
-
-
-def test_a_current_spectroscopy_result_is_not_rerun(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify spectral variation alone runs when spectroscopy is current."""
-    target = _spectral_variation_target(tmp_path, _NOW + timedelta(hours=1))
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert recorder.stages == ["spectral_variation"]
-    assert result.prerequisites_run == []
-
-
-@pytest.mark.parametrize("spectroscopy_at", [None, _NOW - timedelta(hours=1)])
-def test_a_missing_or_old_spectroscopy_result_adds_spectroscopy_only(
-    runner: _StageRunner,
-    recorder: _RecordingPipelineMatch,
-    tmp_path: Path,
-    spectroscopy_at: datetime | None,
-) -> None:
-    """Verify spectroscopy, not astrometry, runs before spectral variation."""
-    target = _spectral_variation_target(tmp_path, spectroscopy_at)
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert recorder.stages == ["spectroscopy", "spectral_variation"]
-    assert result.prerequisites_run == ["spectroscopy"]
-
-
-def test_an_added_spectroscopy_without_a_solution_skips_spectral_variation(
-    runner: _StageRunner,
-    recorder: _RecordingPipelineMatch,
-    quality_store: QualityStore,
-    tmp_path: Path,
-) -> None:
-    """Verify the chain stops with one warning and no astrometry run."""
-    target = _spectral_variation_target(tmp_path, None, solved=False)
-
-    result = runner.run(target, ["spectral_variation"], measured_at=_NOW)
-
-    assert recorder.calls == []
-    assert result.stages_skipped["spectral_variation"].startswith("needs spectroscopy: needs astrometry: ")
-    assert len(_notice_rows(quality_store, "spectroscopy")) == 1
+    return target
 
 
 def test_a_spectroscopy_summary_from_raw_frames_is_not_current(tmp_path: Path) -> None:
     """Verify a per-frame summary does not count as the stack's result."""
-    target = _spectral_variation_target(tmp_path, _NOW + timedelta(hours=1))
-    target.quality.spectroscopy.upstream_quality_summary_reference = "raw_frames"
+    target = _target_with_spectroscopy_result(tmp_path, _NOW + timedelta(hours=1))
+    _first_stack(target, spectral=True).quality.spectroscopy.upstream_quality_summary_reference = "raw_frames"
+    assert tasks.stage_staleness_reason(
+        target, "spectroscopy", _first_stack(target, spectral=True).stacked_image
+    ) == ("its result came from raw frames, not from the spectral stack")
 
     assert tasks.stage_staleness_reason(target, "spectroscopy") == (
         "its result came from raw frames, not from the spectral stack"
     )
-
-
-def test_spectral_variation_with_no_raw_frames_is_skipped_and_adds_nothing(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify a target with no raw frames skips the stage with a reason."""
-    target = _spectral_variation_target(tmp_path, None, with_raw_frames=False)
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert recorder.stages == []
-    assert result.results["spectral_variation"]["status"] == "skipped"
-    assert result.results["spectral_variation"]["reason"] == "target has no raw spectral frames"
-
-
-def test_a_failed_spectroscopy_prerequisite_skips_spectral_variation(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify spectral variation is skipped when spectroscopy fails."""
-    target = _spectral_variation_target(tmp_path, None)
-    recorder.failures["spectroscopy"] = ProcessingError("no spectra")
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert "spectral_variation" not in recorder.stages
-    assert result.stages_skipped["spectral_variation"].startswith("needs spectroscopy:")
 
 
 def test_a_cancelled_run_stops_before_the_next_stage(
@@ -975,8 +967,8 @@ def test_naming_the_targets_own_spectral_stack_does_not_make_spectroscopy_stale(
     The app always sends the spectral stack's path with the spectroscopy
     options, so a current result must stay current.
     """
-    target = _spectral_variation_target(tmp_path, _NOW + timedelta(hours=1))
-    stack_path = target.spectral_stacking.stacked_image
+    target = _target_with_spectroscopy_result(tmp_path, _NOW + timedelta(hours=1))
+    stack_path = _first_stack(target, spectral=True).stacked_image
 
     assert tasks.stage_staleness_reason(target, "spectroscopy", stack_path) is None
     assert tasks.stage_staleness_reason(target, "spectroscopy", str(tmp_path / "other.fits")) == (
@@ -997,7 +989,9 @@ def test_the_batch_photometry_stage_skips_without_a_solution(
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW + timedelta(hours=1), solved=False)
 
     with caplog.at_level(logging.INFO, logger=tasks.logger.name):
-        result = tasks._run_photometry_stage(target, MagicMock(), MagicMock(), [], None, 1, _NOW)
+        result = tasks._run_photometry_stage(
+            target, MagicMock(), MagicMock(), [], None, 1, target.stacks[0].stacked_image, _NOW
+        )
 
     assert recorder.calls == []
     assert result["status"] == "skipped"
@@ -1013,7 +1007,9 @@ def test_the_batch_spectroscopy_stage_skips_without_a_solution(
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=False)
     frames = [FrameRecord(path="/lib/raw_0.fits", role="LIGHT", filter="SPEC", timestamp=1000.0)]
 
-    tasks._run_spectroscopy_stage(target, MagicMock(), MagicMock(), frames, 1, _NOW)
+    tasks._run_spectroscopy_stage(
+        target, MagicMock(), MagicMock(), frames, 1, _first_stack(target, spectral=True).stacked_image, _NOW
+    )
 
     assert recorder.calls == []
     assert len(_notice_rows(quality_store, "spectroscopy")) == 1

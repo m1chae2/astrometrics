@@ -23,7 +23,6 @@ from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     APERTURE_FILE_VERSION,
     ApertureSet,
     equipment_of_key,
-    is_legacy_setup_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,8 +80,7 @@ def load_apertures(path: str, setup_key: str | None = None) -> ApertureSet | Non
     setup_key : `str`, optional
         The camera, optic and reference exposure wanted. Left out, the set
         the library stack recorded (see `record_library_set_key`), or in an
-        older file the deepest stored set (see `_deepest_key`). A set stored
-        under a key with no exposure (`is_legacy_setup_key`) is never returned.
+        older file the deepest stored set (see `_deepest_key`).
 
     Returns
     -------
@@ -93,8 +91,6 @@ def load_apertures(path: str, setup_key: str | None = None) -> ApertureSet | Non
     sets = _read_aperture_file(path)
     if setup_key is None:
         data = sets.get(_default_key(sets, _read_library_keys(path)) or "")
-    elif is_legacy_setup_key(setup_key):
-        data = None
     else:
         data = sets.get(setup_key)
     if data is None:
@@ -129,12 +125,12 @@ def _deepest_key(sets: dict[str, dict], equipment: str | None = None) -> str | N
     setup_key : `str` or `None`
         The key of the set with the largest effective frame count (an unknown
         count counts as 0; the first stored wins a tie), or `None` when there
-        is no usable key. Keys without an exposure are skipped.
+        is no usable key.
     """
     best_key = None
     best_depth = -1.0
     for key, data in sets.items():
-        if is_legacy_setup_key(key) or (equipment is not None and equipment_of_key(key) != equipment):
+        if equipment is not None and equipment_of_key(key) != equipment:
             continue
         try:
             depth = float(data.get("defining_effective_frame_count") or 0.0)
@@ -190,7 +186,7 @@ def find_library_set_key(path: str, setup_key: str) -> str | None:
     sets = _read_aperture_file(path)
     equipment = equipment_of_key(setup_key)
     recorded = _read_library_keys(path).get(equipment)
-    if recorded is not None and recorded in sets and not is_legacy_setup_key(recorded):
+    if recorded is not None and recorded in sets:
         return recorded
     return _deepest_key(sets, equipment)
 
@@ -243,7 +239,7 @@ def record_library_set_key(path: str, setup_key: str) -> None:
     """
     with file_lock(_aperture_lock_path(path), blocking=True):
         sets = _read_aperture_file(path)
-        if setup_key not in sets or is_legacy_setup_key(setup_key):
+        if setup_key not in sets:
             return
         library_keys = _read_library_keys(path)
         equipment = equipment_of_key(setup_key)
@@ -400,11 +396,6 @@ def store_apertures_once(
                     return stored
             except ValueError, KeyError, TypeError:
                 logger.warning("A stored set of noise apertures at %s was unreadable and is replaced.", path)
-        # A set stored under a key with no exposure (an older file) is never
-        # used again, so the new set for the same equipment takes its place.
-        equipment = equipment_of_key(aperture_set.setup_key)
-        for key in [key for key in sets if is_legacy_setup_key(key) and equipment_of_key(key) == equipment]:
-            del sets[key]
         sets[aperture_set.setup_key] = aperture_set.to_json()
         _write_aperture_file(path, sets)
     return aperture_set

@@ -288,10 +288,10 @@ def test_an_unreadable_library_raises_a_storage_error(config: AppConfiguration) 
         "get_library_data_version",
     ],
 )
-def test_the_old_storage_helpers_say_where_they_moved(name: str) -> None:
-    """Reading a removed name of the drivers module names the public call."""
+def test_the_old_storage_helpers_are_gone(name: str) -> None:
+    """Reading a removed name of the drivers module raises `AttributeError`."""
     import astrometricslib.drivers
 
     assert name not in astrometricslib.drivers.__all__
-    with pytest.raises(ImportError, match="moved to astrometrics"):
+    with pytest.raises(AttributeError):
         getattr(astrometricslib.drivers, name)

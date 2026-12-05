@@ -41,6 +41,22 @@ EXTENDED_OBJECT_TYPES = frozenset({"messier", "ngc", "ic"})
 """The `TargetObjectType` values that count as extended objects."""
 
 
+def _has_photometry(target: Target) -> bool:
+    """Say whether photometry has been run on any of a target's stacks.
+
+    Parameters
+    ----------
+    target : `Target`
+        The library target.
+
+    Returns
+    -------
+    has_photometry : `bool`
+        `True` when a stack of the target holds a photometry summary.
+    """
+    return any(stack.quality.photometry is not None for stack in target.stacks)
+
+
 def science_goal_for_target(target: Target) -> ScienceGoal:
     """Read the science goal from a target.
 
@@ -57,7 +73,7 @@ def science_goal_for_target(target: Target) -> ScienceGoal:
     lights = [frame for frame in target.frames if str(frame.role).upper().endswith("LIGHT")]
     if lights and sum(frame.is_spectral for frame in lights) > len(lights) / 2:
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-    if target.quality.photometry is not None:
+    if _has_photometry(target):
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
     if target.object_type.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
@@ -157,7 +173,7 @@ def science_goal_for_setting(
     """
     if setting_is_spectral(setting, frames):
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-    if target.quality.photometry is not None:
+    if _has_photometry(target):
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
     if target.object_type.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT

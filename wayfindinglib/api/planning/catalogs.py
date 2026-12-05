@@ -13,7 +13,6 @@ of one owner function in `wayfindinglib.tasks.planning_tasks.catalog_answers`.
 
 from astrometricslib.arguments import Page
 from astrometricslib.jobs import background_job
-from wayfindinglib._internal.renames import MovedNames
 from wayfindinglib.models.planning.deep_catalog import (
     DeepCatalogBuildReport,
     DeepCatalogEstimate,
@@ -26,7 +25,7 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 __all__ = ["PlanningCatalogs"]
 
 
-class PlanningCatalogs(MovedNames):
+class PlanningCatalogs:
     """The online catalogs, sources near a point and the deep-star catalog.
 
     Parameters

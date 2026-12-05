@@ -16,7 +16,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines.stacking.post_processing.display_turn import (
     display_turn_degrees,
     frame_north_angle_degrees,
@@ -119,7 +119,7 @@ def test_the_rotation_owner_reads_the_frame_and_the_stack(tmp_path: Path) -> Non
     target = Target(
         id="NGC 7331", frames=[FrameRecord(path=str(frame)), FrameRecord(path=str(tmp_path / "gone.fits"))]
     )
-    target.stacking.stacked_image = str(stack)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack)))
 
     assert frame_rotation(target, str(frame)) == 180
     assert frame_rotation(target, target.frames[0]) == 180

@@ -32,6 +32,7 @@ import threading
 import time
 
 from backend.container import container
+from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.infrastructure.background_logging import background_log_context
 
 logger = logging.getLogger(__name__)
@@ -244,7 +245,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     with_picture = {
         str(target.id)
         for target in container.target_service.get_targets(detail="summary")
-        if target.stacking.processed_image or target.stacking.stacked_image
+        if newest_stack_path(target, spectral=False)
     }
     newest_first = sorted(
         (target_id for target_id in imaged_at if target_id in with_picture),

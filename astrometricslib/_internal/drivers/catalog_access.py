@@ -5,7 +5,6 @@ following a standard pattern so different parts of the code don't have to
 worry about where the data actually lives.
 """
 
-import functools
 import json
 import logging
 import math
@@ -18,6 +17,15 @@ from typing import Any
 import numpy as np
 from pydantic import BaseModel, Field
 
+from astrometricslib._internal.drivers.library_tables import (
+    LIGHT_CURVE_FIELDS,
+    STAR_RECORD_COLUMNS,
+    StarStore,
+    TargetStore,
+    stellar_storage_payload,
+)
+from astrometricslib._internal.drivers.library_tables import coerce_float as _coerce_float
+from astrometricslib._internal.drivers.library_tables import split_target_ids as _split_target_ids
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.storage.butler import Butler as _GenericButler
@@ -33,7 +41,6 @@ from astrometricslib.foundation.storage.data_versions import (
 # documents every imported name too, which is what produced the
 # "stub file not found" warnings for re-exports and typing helpers.
 __all__ = [
-    "LIGHT_CURVE_RECORD_KEYS",
     "POSITION_ONLY_STAR_ID_PREFIX",
     "STAR_RECORD_COLUMNS",
     "UNRESOLVED_DETECTION_ID",
@@ -44,8 +51,6 @@ __all__ = [
     "StarPosition",
     "StarSummary",
     "holds_measurements",
-    "stellar_object_from_row",
-    "stellar_row_values",
     "stellar_storage_payload",
 ]
 
@@ -259,23 +264,6 @@ def _angular_separation_degrees(
         half_dec_difference**2 + math.cos(dec_radians) * np.cos(other_dec_radians) * half_ra_difference**2
     )
     return np.degrees(2.0 * np.arcsin(np.sqrt(np.clip(haversine, 0.0, 1.0))))
-
-
-def _split_target_ids(joined_target_ids: Any) -> list[str]:
-    """Split the stored, comma-joined target ids back into a list.
-
-    A star can belong to more than one target, so its targets are kept
-    as one comma-joined string. Target ids themselves often contain a
-    space ("M 13"), so only the ends of each piece are trimmed.
-
-    Returns
-    -------
-    target_ids : `list` [`str`]
-        One id per target, empty if the star belongs to none.
-    """
-    if not joined_target_ids:
-        return []
-    return [piece.strip() for piece in str(joined_target_ids).split(",") if piece.strip()]
 
 
 #: SQL condition for "this star belongs to the target". The stored
@@ -582,7 +570,7 @@ class AbstractCatalogAccess(ABC):
         -------
         stars : `list` [`StellarObject`]
             The stars found, in no particular order. Each has the lists
-            named in `LIGHT_CURVE_RECORD_KEYS` emptied and remembers their
+            named in `LIGHT_CURVE_FIELDS` emptied and remembers their
             stored lengths, so `StellarObject.has_photometry` still answers
             for the stored star (`StellarObject.light_curves_included` is
             `False`).
@@ -684,104 +672,20 @@ class AbstractCatalogAccess(ABC):
         ]
 
 
-def _target_extra_columns(target: Any) -> dict[str, Any]:
-    """Pull specific columns from a target so it can be searched quickly.
-
-    Returns
-    -------
-    columns : `dict`
-        A dictionary containing the target's name and coordinates.
-    """
-    return {
-        "name": target.common_name,
-        "ra": target.ra,
-        "dec": target.dec,
-        "simbad_object_type": target.simbad_object_type,
-    }
-
-
-def _coerce_float(value: Any) -> float | None:
-    """Try to convert a value into a floating-point number.
-
-    Returns
-    -------
-    coerced : `float` or `None`
-        The number, or None if it couldn't be converted.
-    """
-    if value in ("", None):
-        return None
-    try:
-        return float(value)
-    except ValueError, TypeError:
-        return None
-
-
-def _stellar_extra_columns(stellar_object: Any) -> dict[str, Any]:
-    """Pull out specific information from a star so it can be searched quickly.
-
-    This helps us quickly find if a star has specific data without
-    having to load the entire star object.
-
-    Returns
-    -------
-    columns : `dict`
-        A dictionary containing basic information about the star.
-    """
-    target_ids = getattr(stellar_object, "target_ids", None)
-    return {
-        "target_id": ",".join(target_ids) if target_ids else None,
-        "name": stellar_object.name,
-        "ra": _coerce_float(stellar_object.right_ascension),
-        "dec": _coerce_float(stellar_object.declination),
-        "magnitude": _coerce_float(getattr(stellar_object, "magnitude", None)),
-        "has_spectra": int(stellar_object.has_spectra),
-        "has_photometry": int(stellar_object.has_photometry),
-        "spectral_type": stellar_object.spectral_type or "",
-    }
-
-
-# The star's own columns that also stand for a field of its stored record,
-# as (record key, column name). The record leaves out a field its column
-# can give back exactly, and reading the row puts it back from the column.
-_STAR_FIELDS_HELD_IN_COLUMNS = (("name", "name"), ("ra", "ra"), ("dec", "dec"), ("magnitude", "magnitude"))
-
-LIGHT_CURVE_RECORD_KEYS = (
-    "timestamps",
-    "fluxes",
-    "fluxesNormalized",
-    "fluxesDetrended",
-    "airmasses",
-    "magnitudes",
-    "isSaturated",
-    "fluxErrors",
-    "fluxesNormalizedErrors",
-    "fluxesDetrendedErrors",
-    "timeBjdTdb",
-)
-"""The keys of a star's stored ``photometry`` that hold one value per
-light-curve point. `get_stars_without_light_curves` leaves them out."""
-
 _LIGHT_CURVE_KEY_FIELDS = (("timestamps", "timestamps"), ("magnitudes", "magnitudes"), ("fluxes", "fluxes"))
 """The light-curve keys whose stored lengths a star keeps when its points
 are left out, with the `PhotometryResult` field of each."""
 
 
-@functools.cache
 def _light_curve_field_names() -> tuple[str, ...]:
-    """Name the `PhotometryResult` fields of `LIGHT_CURVE_RECORD_KEYS`.
+    """Name the `PhotometryResult` fields that hold one value per point.
 
     Returns
     -------
     field_names : `tuple` [`str`, ...]
-        The field names, worked out once.
+        The field names, from `LIGHT_CURVE_FIELDS`.
     """
-    from astrometricslib.models.stellar_source import PhotometryResult
-
-    return tuple(
-        field_name
-        for field_name, field_info in PhotometryResult.model_fields.items()
-        if field_info.alias in LIGHT_CURVE_RECORD_KEYS
-    )
+    return tuple(spec.field_name for spec in LIGHT_CURVE_FIELDS)
 
 
 def _left_out_light_curve(star: Any, lengths: dict[str, int]) -> Any:
@@ -802,119 +706,10 @@ def _left_out_light_curve(star: Any, lengths: dict[str, int]) -> Any:
     """
     photometry = star.photometry
     field_names = _light_curve_field_names()
-    # A record read with its lists already taken out (see
-    # `CatalogAccess.get_stars_without_light_curves`) needs no copy.
     if photometry is not None and any(getattr(photometry, name) for name in field_names):
         star.photometry = photometry.model_copy(update={name: [] for name in field_names})
     star._left_out_light_curve_lengths = dict(lengths)
     return star
-
-
-STAR_RECORD_COLUMNS = ("id", "name", "ra", "dec", "magnitude", "target_id")
-"""The columns of the star table that `stellar_object_from_row` reads
-together with the stored record."""
-
-
-def _column_gives_back(value: Any, column_value: Any) -> bool:
-    """Tell whether a column holds a field's value exactly.
-
-    Parameters
-    ----------
-    value : `Any`
-        The field's value on the star.
-    column_value : `Any`
-        What the star's row keeps in the matching column.
-
-    Returns
-    -------
-    gives_back : `bool`
-        `True` when reading the column gives `value` back unchanged: the
-        same text, or the same finite number of the same type. A number
-        stored as text, or a value that is not a number (the database keeps
-        it as empty), stays in the record.
-    """
-    if isinstance(value, str):
-        return value == column_value
-    if type(value) is float and math.isfinite(value):
-        return column_value == value
-    return False
-
-
-def stellar_storage_payload(stellar_object: Any) -> dict[str, Any]:
-    """Build the record saved in a star's ``data_json``.
-
-    The record keeps only what reading the row back needs. A field still at
-    its default value is left out, because reading fills it in again. The
-    values worked out from other fields (``hasSpectra``, ``plotData`` and
-    the rest) are left out, because they are worked out again on reading.
-    The id, name, position, brightness and targets are left out when the
-    row's own columns give them back exactly (`stellar_object_from_row`
-    puts them back).
-
-    This is the stored form only. `StellarObject.serialize` still gives
-    the full form, with the worked-out values, for the app.
-
-    Parameters
-    ----------
-    stellar_object : `StellarObject`
-        The star to save.
-
-    Returns
-    -------
-    payload : `dict`
-        The record, keyed by the field aliases.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If the star was read without its light curve
-        (`StellarObject.light_curves_included` is `False`): saving it would
-        erase the stored points.
-    """
-    if not getattr(stellar_object, "light_curves_included", True):
-        raise InvalidArgumentError(
-            f"Star {stellar_object.id!r} was read without its light curve, so saving it would erase the "
-            "light curve. Read it with include=['light_curves'] first.",
-            details={"star_id": stellar_object.id},
-        )
-    payload = stellar_object.model_dump(
-        mode="python", by_alias=True, exclude_defaults=True, exclude_computed_fields=True
-    )
-    payload.pop("id", None)
-    columns = _stellar_extra_columns(stellar_object)
-    for key, column in _STAR_FIELDS_HELD_IN_COLUMNS:
-        if key in payload and _column_gives_back(payload[key], columns[column]):
-            del payload[key]
-    target_ids = payload.get("targetIds")
-    if target_ids is not None and _split_target_ids(columns["target_id"]) == target_ids:
-        del payload["targetIds"]
-    return payload
-
-
-def stellar_row_values(stellar_object: Any) -> dict[str, Any]:
-    """Give every column of a star's row, as the catalog saves it.
-
-    For a script that writes the star table with SQL of its own, so its rows
-    are the same as the ones the catalog writes.
-
-    Parameters
-    ----------
-    stellar_object : `StellarObject`
-        The star to save.
-
-    Returns
-    -------
-    values : `dict`
-        ``id``, ``data_json`` (the record as JSON text, see
-        `stellar_storage_payload`) and the extra columns, by column name.
-    """
-    from astrometricslib.foundation.storage.local_database import safe_json_dumps
-
-    return {
-        "id": stellar_object.id,
-        "data_json": safe_json_dumps(stellar_storage_payload(stellar_object)),
-        **_stellar_extra_columns(stellar_object),
-    }
 
 
 def holds_measurements(stellar_object: Any) -> bool:
@@ -979,52 +774,6 @@ def _keep_measured_stars(
         return merged if holds_measurements(merged) else None
 
     return guarded
-
-
-_NUMBER_KEYS_SAVED_BLANK_WHEN_UNKNOWN = ("ra", "dec", "flux", "magnitude", "bMinusV")
-"""Record keys of the star's number fields that older versions saved as
-blank text (``""``) when the value was not known. `stellar_object_from_row`
-reads such a blank as `None`."""
-
-
-def stellar_object_from_row(payload: dict[str, Any], columns: dict[str, Any]) -> Any:
-    """Build a star from its stored record and its row's columns.
-
-    Works for both stored forms: a full record (saved before records left
-    out what the columns hold) is read as it is, and a short record gets the
-    missing fields from the columns. A number field saved as blank text
-    (see `_NUMBER_KEYS_SAVED_BLANK_WHEN_UNKNOWN`) is read as `None`; any
-    other text, such as a position saved as ``"12.5"``, is kept.
-
-    Parameters
-    ----------
-    payload : `dict`
-        The parsed ``data_json``. It is changed in place.
-    columns : `dict`
-        The row's values for `STAR_RECORD_COLUMNS`.
-
-    Returns
-    -------
-    stellar_object : `StellarObject`
-        The star, equal to the one that was saved.
-    """
-    from astrometricslib.models.stellar_source import StellarObject
-
-    # Older versions saved blank text for an unknown number (1452 stars of
-    # the real library hold ``"magnitude": ""``). Code that needs a number,
-    # such as the Planetarium's sky sources, rejects text, so a blank value
-    # is read as `None` ("not known"), the value the column holds for it.
-    for key in _NUMBER_KEYS_SAVED_BLANK_WHEN_UNKNOWN:
-        value = payload.get(key)
-        if isinstance(value, str) and not value.strip():
-            payload[key] = None
-    payload.setdefault("id", columns["id"])
-    for key, column in _STAR_FIELDS_HELD_IN_COLUMNS:
-        if key not in payload and columns.get(column) is not None:
-            payload[key] = columns[column]
-    if "targetIds" not in payload:
-        payload["targetIds"] = _split_target_ids(columns.get("target_id"))
-    return StellarObject.model_validate(payload)
 
 
 class CatalogAccess(AbstractCatalogAccess):
@@ -1105,7 +854,7 @@ class CatalogAccess(AbstractCatalogAccess):
         Returns
         -------
         signs : `dict` [`str`, `tuple` [`int`, `str`]] or `None`
-            For each record id, the size and the hash of its stored text, in
+            For each record id, ``(revision, str(revision))``, in
             the order a full read of the table gives the records. `None` when
             the kind has no such values or the database could not be read;
             the caller must then read every record.
@@ -1116,30 +865,28 @@ class CatalogAccess(AbstractCatalogAccess):
 
     @staticmethod
     def _build_generic_butler(config: Any) -> _GenericButler:
+        """Build the query helper for the star table's columns.
+
+        The star rows are written only by `StarStore`. The generic butler
+        answers the queries that read the star table's own columns (listing,
+        counting, searching), which never parse a record.
+
+        Parameters
+        ----------
+        config : `AppConfiguration`
+            The application settings.
+
+        Returns
+        -------
+        butler : `Butler`
+            The query helper.
+        """
         from astrometricslib.models.stellar_source import StellarObject
-        from astrometricslib.models.target import Target
 
         return _GenericButler(
             config,
             db_name="astrometrics.db",
             specs={
-                "target_catalog": DatasetSpec(
-                    table_name="targets",
-                    data_version_kind=TARGETS_KIND,
-                    model_class=Target,
-                    extra_column_types={
-                        "name": "TEXT",
-                        "ra": "TEXT",
-                        "dec": "TEXT",
-                        "simbad_object_type": "TEXT",
-                    },
-                    extra_columns=_target_extra_columns,
-                    # Targets saved before this column existed keep the value
-                    # (if any) inside their stored JSON; the database copies
-                    # it out once, when the column is first added. Old rows
-                    # without it read as None.
-                    column_backfills={"simbad_object_type": "json_extract(data_json, '$.simbadObjectType')"},
-                ),
                 "stellar_catalog": DatasetSpec(
                     table_name="stellar_objects",
                     data_version_kind=STARS_KIND,
@@ -1154,57 +901,69 @@ class CatalogAccess(AbstractCatalogAccess):
                         "has_photometry": "INTEGER",
                         "spectral_type": "TEXT",
                     },
-                    extra_columns=_stellar_extra_columns,
-                    serializer=stellar_storage_payload,
-                    read_columns=STAR_RECORD_COLUMNS,
-                    deserializer=stellar_object_from_row,
-                    # Rows saved before this column existed still hold the
-                    # value inside their stored JSON. The database copies it
-                    # out once, when the column is first added.
-                    column_backfills={
-                        "spectral_type": "COALESCE(json_extract(data_json, '$.spectralType'), '')"
-                    },
-                    # The first entry speeds up an exact single-target
-                    # match (the common case: most stars belong to only
-                    # one target). The
-                    # two places this column is actually filtered today
-                    # -- list_star_summaries and list_position_only_stars
-                    # -- use `like` (a star can belong to more than one
-                    # target, comma-joined, so a substring match is the
-                    # only safe SQL prefilter) rather than exact
-                    # equality; a leading-wildcard LIKE cannot seek this
-                    # B-tree index and falls back to a full scan
-                    # regardless. Kept anyway since it costs little at
-                    # this table's size and does serve an exact match, if
-                    # a future caller adds one.
-                    #
-                    # The second entry is one index over every column that
-                    # `list_stars_in_region` reads, starting with "dec". A
-                    # sky map only wants the stars near one spot. Sorting
-                    # by declination lets the database skip the stars that
-                    # are too far north or south, and holding every column
-                    # the map reads means it never opens the large stored
-                    # rows. Measured on a real 270,000-star library, a
-                    # region read took about 136 ms with a plain "dec"
-                    # index and about 8 ms with this one, at a cost of
-                    # about 30 MB of disk.
-                    indexed_columns=(
-                        "target_id",
-                        (
-                            "dec",
-                            "ra",
-                            "magnitude",
-                            "has_spectra",
-                            "has_photometry",
-                            "spectral_type",
-                            "name",
-                            "target_id",
-                            "id",
-                        ),
-                    ),
                 ),
             },
         )
+
+    def _database_path(self) -> str:
+        """Give the library database file.
+
+        Returns
+        -------
+        path : `str`
+            ``astrometrics.db`` in the library folder.
+        """
+        return os.path.join(str(self.config.get_library_path()), "astrometrics.db")
+
+    def _stacks_path(self) -> str | None:
+        """Give the stacks folder, where spectrum files live.
+
+        Returns
+        -------
+        path : `str` or `None`
+            The folder, or `None` when the settings name none.
+        """
+        getter = getattr(self.config, "get_stacks_path", None)
+        if getter is None:
+            return None
+        try:
+            return str(getter())
+        except OSError, ValueError, TypeError, AttributeError:
+            return None
+
+    def _targets(self) -> TargetStore:
+        """Give the store of targets, frames and stacks.
+
+        Returns
+        -------
+        store : `TargetStore`
+            The store for this library's database.
+        """
+        return TargetStore(self._database_path())
+
+    def _stars(self) -> StarStore:
+        """Give the store of stars, light curves and spectra.
+
+        Returns
+        -------
+        store : `StarStore`
+            The store for this library's database and stacks folder.
+        """
+        return StarStore(self._database_path(), self._stacks_path())
+
+    def _star_rows(self) -> _GenericButler:
+        """Give the star-column query helper, after checking the layout.
+
+        Returns
+        -------
+        butler : `Butler`
+            The query helper. The database is checked to be in the version 2
+            layout first (a new library gets its tables), so the helper never
+            creates a table of its own.
+        """
+        if os.path.exists(self._database_path()):
+            self._stars().ensure_ready()
+        return self._generic
 
     def get(self, dataset_type: str, selector: dict[str, Any]) -> Any:
         """Load data from the database or hard drive.
@@ -1228,13 +987,7 @@ class CatalogAccess(AbstractCatalogAccess):
             If a data type it doesn't recognize is requested.
         """
         if dataset_type == "target_catalog":
-            # Goes through local_database.load_targets, which owns the
-            # targets table's read path (id/name/ra/dec/data_json
-            # schema) directly; writes still go through the shared
-            # generic Butler below.
-            from astrometricslib._internal.drivers import local_database
-
-            return local_database.load_targets(self.config)
+            return self._targets().load()
         elif dataset_type == "stellar_catalog":
             # Reads every star from the database into new objects each time,
             # and keeps none of them. It used to keep the list in a cache
@@ -1246,7 +999,7 @@ class CatalogAccess(AbstractCatalogAccess):
             # catalog. Ask for only what is needed: `list_star_summaries`,
             # `list_stars_in_region`, `get_by_ids`, `list_star_ids` and
             # `existing_star_ids`.
-            return self._generic.get_all("stellar_catalog")
+            return self._stars().get_all()
 
         elif dataset_type == "raw_frame" or dataset_type == "stacked_image":
             path = self.get_local_path(dataset_type, selector)
@@ -1274,11 +1027,13 @@ class CatalogAccess(AbstractCatalogAccess):
             If an unsupported data type is being saved.
         """
         if dataset_type == "target_catalog":
-            self._generic.put_all("target_catalog", obj)
+            self._targets().replace_all(obj)
         elif dataset_type == "target_record":
-            self._generic.put(obj, "target_catalog")
+            # Only what changed since the target was read is written, so a
+            # stale copy does not undo another program's changes.
+            self._targets().save([obj])
         elif dataset_type == "stellar_catalog":
-            self._generic.put_all("stellar_catalog", obj)
+            self._stars().replace_all(obj)
         else:
             raise InvalidArgumentError(f"Write operation not supported on dataset type: {dataset_type}")
 
@@ -1318,9 +1073,12 @@ class CatalogAccess(AbstractCatalogAccess):
         if dataset_type not in ("stellar_catalog", "target_catalog"):
             raise InvalidArgumentError(f"merge_and_record is not supported for dataset type: {dataset_type}")
 
+        if not objects:
+            return
         if dataset_type == "stellar_catalog":
-            merge_function = _keep_measured_stars(merge_function)
-        self._generic.merge_and_record(dataset_type, objects, merge_function)
+            self._stars().save(objects, _keep_measured_stars(merge_function))
+        else:
+            self._targets().save(objects, merge_function)
 
     def delete_by_ids(self, dataset_type: str, ids: list[str]) -> None:
         """Delete specific records from the database using their IDs.
@@ -1340,14 +1098,16 @@ class CatalogAccess(AbstractCatalogAccess):
         if dataset_type not in ("stellar_catalog", "target_catalog"):
             raise InvalidArgumentError(f"delete_by_ids is not supported for dataset type: {dataset_type}")
 
-        self._generic.delete_by_ids(dataset_type, ids)
+        if dataset_type == "stellar_catalog":
+            self._stars().delete(list(ids))
+        else:
+            self._targets().delete(list(ids))
 
     def get_stars_without_light_curves(self, ids: list[str]) -> list[Any]:
         """Load some stars without the points of their light curves.
 
-        The database takes the light-curve lists out of each stored record
-        before it is parsed, so a star whose record is mostly its light
-        curve reads quickly.
+        The light-curve points live in their own table, which is not read,
+        so a star with a long light curve reads quickly.
 
         Parameters
         ----------
@@ -1360,16 +1120,7 @@ class CatalogAccess(AbstractCatalogAccess):
             The stars found, in no particular order, as the base class
             describes.
         """
-        paths = tuple(f"photometry.{key}" for key in LIGHT_CURVE_RECORD_KEYS)
-        counted = {f"photometry.{key}": key for key, _ in _LIGHT_CURVE_KEY_FIELDS}
-        stars = []
-        for star, lengths in self._generic.get_by_ids_leaving_out(
-            "stellar_catalog", ids, paths, tuple(counted)
-        ):
-            stars.append(
-                _left_out_light_curve(star, {counted[path]: length for path, length in lengths.items()})
-            )
-        return stars
+        return self._stars().get_by_ids(ids, light_curves=False)
 
     def get_by_ids(self, dataset_type: str, ids: list[str]) -> list[Any]:
         """Load only specific records from the database instead of everything.
@@ -1385,8 +1136,17 @@ class CatalogAccess(AbstractCatalogAccess):
         -------
         rows : `list`
             The records that were found.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the dataset type has no records.
         """
-        return self._generic.get_by_ids(dataset_type, ids)
+        if dataset_type == "target_catalog":
+            return self._targets().load(ids) if ids else []
+        if dataset_type == "stellar_catalog":
+            return self._stars().get_by_ids(ids)
+        raise InvalidArgumentError(f"get_by_ids is not supported for dataset type: {dataset_type}")
 
     def list_star_ids(self) -> list[str]:
         """List the id of every star, reading nothing but the id column.
@@ -1396,7 +1156,7 @@ class CatalogAccess(AbstractCatalogAccess):
         star_ids : `list` [`str`]
             One id per star.
         """
-        return [row["id"] for row in self._generic.list_projected("stellar_catalog", ["id"])]
+        return [row["id"] for row in self._star_rows().list_projected("stellar_catalog", ["id"])]
 
     def read_star_radii(self, ids: list[str]) -> dict[str, float | None]:
         """Read the saved star radius (``radius_px``) of some stars.
@@ -1414,7 +1174,7 @@ class CatalogAccess(AbstractCatalogAccess):
         radii : `dict` [`str`, `float` or `None`]
             The radius in pixels of each star found, `None` when it has none.
         """
-        values = self._generic.read_record_field("stellar_catalog", ids, "radiusPx")
+        values = self._star_rows().read_record_field("stellar_catalog", ids, "radiusPx")
         return {star_id: (float(value) if value is not None else None) for star_id, value in values.items()}
 
     def read_star_known_variability(self, ids: list[str]) -> dict[str, Any]:
@@ -1436,9 +1196,9 @@ class CatalogAccess(AbstractCatalogAccess):
         """
         from astrometricslib.models.known_variability import combine_known_variability
 
-        simbad = self._generic.read_record_field("stellar_catalog", ids, "simbadObjectTypes")
-        gaia = self._generic.read_record_field("stellar_catalog", ids, "gaiaVariableFlag")
-        vsx = self._generic.read_record_field("stellar_catalog", ids, "vsxVariabilityType")
+        simbad = self._star_rows().read_record_field("stellar_catalog", ids, "simbadObjectTypes")
+        gaia = self._star_rows().read_record_field("stellar_catalog", ids, "gaiaVariableFlag")
+        vsx = self._star_rows().read_record_field("stellar_catalog", ids, "vsxVariabilityType")
         return {
             star_id: combine_known_variability(
                 simbad.get(star_id) or "", gaia.get(star_id) or "", vsx.get(star_id) or ""
@@ -1459,7 +1219,7 @@ class CatalogAccess(AbstractCatalogAccess):
         found_ids : `set` [`str`]
             The subset of `ids` that has a star record.
         """
-        return self._generic.existing_ids("stellar_catalog", ids)
+        return self._star_rows().existing_ids("stellar_catalog", ids)
 
     def find_star_ids_by_name(self, name: str) -> list[str]:
         """Find the ids of stars whose id or name equals `name`, ignoring case.
@@ -1481,7 +1241,9 @@ class CatalogAccess(AbstractCatalogAccess):
         if not name:
             return []
         wanted_name = name.lower()
-        candidate_rows = self._generic.list_projected("stellar_catalog", ["id", "name"], like={"name": name})
+        candidate_rows = self._star_rows().list_projected(
+            "stellar_catalog", ["id", "name"], like={"name": name}
+        )
         matching_ids = [
             row["id"] for row in candidate_rows if row["name"] and row["name"].lower() == wanted_name
         ]
@@ -1514,7 +1276,7 @@ class CatalogAccess(AbstractCatalogAccess):
             case.
         """
         wanted_name = name.lower()
-        candidate_rows = self._generic.list_projected(
+        candidate_rows = self._star_rows().list_projected(
             "stellar_catalog", ["id", "data_json"], like={"data_json": name}
         )
         matching_ids = []
@@ -1544,7 +1306,7 @@ class CatalogAccess(AbstractCatalogAccess):
         groups : `list` [`StarGroupCount`]
             One entry per distinct combination, with how many stars have it.
         """
-        grouped_rows = self._generic.count_grouped(
+        grouped_rows = self._star_rows().count_grouped(
             "stellar_catalog",
             ["target_id", "spectral_type", "has_spectra", "has_photometry"],
             skip_id_pattern=None if include_unresolved else UNRESOLVED_DETECTION_ID,
@@ -1585,7 +1347,7 @@ class CatalogAccess(AbstractCatalogAccess):
         summaries : `list` [`StarSummary`]
             One summary per matching star.
         """
-        rows = self._generic.list_projected(
+        rows = self._star_rows().list_projected(
             "stellar_catalog",
             [
                 "id",
@@ -1714,7 +1476,7 @@ class CatalogAccess(AbstractCatalogAccess):
         else:
             order_by_sql = "id"
 
-        rows = self._generic.select_where(
+        rows = self._star_rows().select_where(
             "stellar_catalog",
             [
                 "id",
@@ -1739,7 +1501,7 @@ class CatalogAccess(AbstractCatalogAccess):
             # table only to count them would repeat the same work.
             total = len(rows)
         else:
-            total = self._generic.count_where("stellar_catalog", where_sql, values)
+            total = self._star_rows().count_where("stellar_catalog", where_sql, values)
         return total, [_summary_from_row(row) for row in rows]
 
     def list_stars_in_region(
@@ -1800,7 +1562,7 @@ class CatalogAccess(AbstractCatalogAccess):
                 between["ra"] = ra_range
             if magnitude_range is not None:
                 between["magnitude"] = magnitude_range
-            rows.extend(self._generic.list_projected("stellar_catalog", columns, between=between))
+            rows.extend(self._star_rows().list_projected("stellar_catalog", columns, between=between))
         if not rows:
             return []
 
@@ -1847,7 +1609,7 @@ class CatalogAccess(AbstractCatalogAccess):
             One entry per position-only star that has usable
             coordinates.
         """
-        rows = self._generic.list_projected(
+        rows = self._star_rows().list_projected(
             "stellar_catalog",
             ["id", "ra", "dec", "target_id"],
             like={"target_id": target_id} if target_id else None,

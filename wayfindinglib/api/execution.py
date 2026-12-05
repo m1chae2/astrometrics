@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any
 
 from astrometricslib import AppConfiguration, Astrometrics
 from astrometricslib.exceptions import ConfigurationError
-from wayfindinglib._internal.renames import MovedNames
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.policy.device_state import DeviceSummaryState
 from wayfindinglib.models.policy.recovery import FaultRecord, RecoveryPolicy
@@ -42,7 +41,7 @@ __all__ = [
 ]
 
 
-class ObservationExecution(MovedNames):
+class ObservationExecution:
     """Run and recover an observing session.
 
     Parameters

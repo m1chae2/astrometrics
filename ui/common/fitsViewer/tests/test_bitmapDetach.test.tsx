@@ -145,7 +145,7 @@ describe('PanelErrorBoundary', () => {
     throw new Error('The image source is detached');
   };
 
-  it('shows a restart state for the broken display and keeps the others mounted', () => {
+  it('shows a message for the broken display and keeps the others mounted', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     render(
       <div>
@@ -153,27 +153,10 @@ describe('PanelErrorBoundary', () => {
         <PanelErrorBoundary panelName="Sky"><p>Sky is fine</p></PanelErrorBoundary>
       </div>
     );
-    expect(screen.getByText('This display stopped working. The rest of the app still works.')).toBeTruthy();
+    expect(screen.getByText('This display stopped working. The rest of the app still works. Press Ctrl+R to reload.')).toBeTruthy();
     expect(screen.getByText('Sky is fine')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Restart display' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Restart display' })).toBeNull();
     error.mockRestore();
   });
 
-  it('builds the display again when Restart display is pressed', () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    let shouldThrow = true;
-    const Flaky: React.FC = () => {
-      if (shouldThrow) throw new Error('boom');
-      return <p>Recovered</p>;
-    };
-    render(<div data-testid="display-root"><PanelErrorBoundary><Flaky /></PanelErrorBoundary></div>);
-    // Exactly one alert: the message box; the wrapper adds none.
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
-    shouldThrow = false;
-    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Restart display' })); });
-    expect(screen.getByText('Recovered')).toBeTruthy();
-    // Focus moves to the display root, so it is not lost with the button.
-    expect(document.activeElement).toBe(screen.getByTestId('display-root'));
-    error.mockRestore();
-  });
 });

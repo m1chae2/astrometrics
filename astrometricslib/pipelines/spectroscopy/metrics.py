@@ -23,10 +23,7 @@ There are three kinds, all about one run (subject level ``run``):
   ``spectroscopy.gate_<gate name>``. They stay self-checks: they flag the run
   for a look and say nothing about the sky.
 
-These values are run-level and not stack-level, unlike astrometry's, for two
-reasons found in the code. The session batch (`batch.py`) extracts spectra
-from every frame of every session of the target and rolls them up into one
-summary, so no single stack is the source of its numbers. The single-image
+These values are run-level and not stack-level, unlike astrometry's. The
 runner (`runner.py`) may read a stack, but it does not tell the record step
 which one, and its numbers are medians over the many stars of that image, not
 a property of the image file. If the pipeline later records which stack a run
@@ -119,16 +116,11 @@ _NO_UNCERTAINTY = "No uncertainty is reported."
 _EXACT_COUNT = "No uncertainty is reported. The value is an exact count."
 _BAND = "Not applicable: a spectrum is not taken through a filter."
 _RUNNER_CLASS = "pipelines.spectroscopy.runner.SpectroscopyPipelineAdapter"
-_BATCH_SUMMARY_FUNCTION = "pipelines.spectroscopy.batch._attach_spectroscopy_quality_summary"
 _RECORD_QUALITY = "pipelines.spectroscopy.post_processing.record_quality"
 _STAGE_ROLLUP_FUNCTION = f"{_RECORD_QUALITY}.summarize_stage_quality"
 _GATE_BUILDER = f"{_RECORD_QUALITY}.spectroscopy_run_gates"
 _WAVELENGTH_SCALE_MODULE = "pipelines.spectroscopy.post_processing.wavelength_scale"
 _GAIA_XP_MODULE = "pipelines.spectroscopy.post_processing.compare_to_gaia_xp"
-_BOTH_PATHS = (
-    " The single-image runner and the session batch (`batch.py`) both build it, "
-    "from the same per-star results."
-)
 _GATE_PURPOSE_REASON = (
     "The run flags itself for a manual look when this check fails, so a run whose spectra "
     "cannot be trusted is told apart from one whose spectra can."
@@ -855,7 +847,7 @@ def _stage_metrics() -> tuple[MetricSpec, ...]:
                 "Median over the run's spectra of the per-spectrum value at the "
                 f"{stage_label}, which `{source_file}` makes. One spectrum's value: {per_spectrum} "
                 "A spectrum with no value is left out of the median, and the run has no value "
-                "when no spectrum has one." + _BOTH_PATHS,
+                "when no spectrum has one.",
                 f"The spectra of the run that have a value for this metric at the {stage} checkpoint.",
                 "It shows what a typical spectrum measured at this checkpoint, so a reader can see where "
                 "in the pipeline quality was lost.",
@@ -1049,7 +1041,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "fraction",
         "The worst zero-order saturation among the run's stars.",
         "Maximum over the processed stars of the share of the zero-order image's pixels at the camera's "
-        "saturation level." + _BOTH_PATHS,
+        "saturation level.",
         "Every processed star that has a zero-order measurement.",
         "A saturated zero order may bend the wavelength zero point, so the worst star sets the run's flag.",
         better=Direction.LOWER,
@@ -1059,10 +1051,8 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "deg",
         "The tilt of the spectrum streak in the picture, taken from the first star that has one.",
         "The dispersion angle of the first star in the result list that has one. It is not an average. "
-        "In the single-image runner the list is the image's stars, which share one angle fitted once "
-        "for the image, so the first star stands for the image. In the session batch the list joins "
-        "the frames in the order their results were stored, which follows the order the workers "
-        "finished, so the star that is first can change from run to run." + _BOTH_PATHS,
+        "The list is the image's stars, which share one angle fitted once for the image, so the first "
+        "star stands for the image.",
         "The first star with a measured dispersion angle.",
         "A streak tilted differently from run to run points at a change in the camera or grating setup.",
     ),
@@ -1071,7 +1061,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "px",
         "The typical width of the stars' trails across the dispersion.",
         "Median of every fitted trail width of every star, at every position along the trail. A width of "
-        "0.0, which marks a fixed-box fallback, is left out." + _BOTH_PATHS,
+        "0.0, which marks a fixed-box fallback, is left out.",
         "All fitted trail widths of the run's stars.",
         "The trail width sets the extraction box and the resolution element, so it is the first number to "
         "check when a focus change is suspected.",
@@ -1082,7 +1072,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many stars were matched to a known catalog name.",
         "Count of the run's stars whose identification found a catalog name.",
-        "Every star of the single-image run. The session batch does not count this and gives no value.",
+        "Every star of the single-image run.",
         "It shows how much of the run can be compared with catalog spectral types.",
         better=Direction.HIGHER,
         uncertainty_method=_EXACT_COUNT,
@@ -1092,7 +1082,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many stars were seen but have only a sky position.",
         "Count of the run's stars with a position but no catalog name.",
-        "Every star of the single-image run. The session batch does not count this and gives no value.",
+        "Every star of the single-image run.",
         "A star without a name cannot be compared with a catalog spectral type.",
         uncertainty_method=_EXACT_COUNT,
     ),
@@ -1101,7 +1091,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many stars could not be identified at all.",
         "Count of the run's stars that identification could place neither by name nor by position.",
-        "Every star of the single-image run. The session batch does not count this and gives no value.",
+        "Every star of the single-image run.",
         "It shows how much of the run could not be identified.",
         better=Direction.LOWER,
         uncertainty_method=_EXACT_COUNT,
@@ -1113,8 +1103,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "Count of the detected stars whose trail, laid out from the star along the dispersion direction, "
         "has no sample on the image. Such a star cannot give a spectrum, so it is left out before "
         "extraction.",
-        "Every detected star of the single-image run. The session batch does not leave stars out this way "
-        "and gives no value.",
+        "Every detected star of the single-image run.",
         "It shows how many detections were set aside for a trail that is off the frame.",
         uncertainty_method=_EXACT_COUNT,
         register_entry="SPE-31",
@@ -1126,8 +1115,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "Count of the detected stars that still carry a placeholder name. They would be dropped when the "
         "run is saved, so they are left out before analysis. Those brighter than the last analyzed star are "
         "still read, as neighbors only.",
-        "Every detected star of the single-image run whose trail is on the image. The session batch does not "
-        "leave stars out this way and gives no value.",
+        "Every detected star of the single-image run whose trail is on the image.",
         "It shows how much of the field could not be named, and that no spectrum was made for it.",
         uncertainty_method=_EXACT_COUNT,
         register_entry="SPE-31",
@@ -1137,7 +1125,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many classified stars have a poor best match.",
         "Count of the flagged classifications whose reason names a poor match: the best reference is "
-        "farther than the no-good-match limit in relative RMS." + _BOTH_PATHS,
+        "farther than the no-good-match limit in relative RMS.",
         "The classified stars of the run.",
         "It says how many spectral types in the run should be double-checked.",
         better=Direction.LOWER,
@@ -1150,7 +1138,7 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many classified stars are ambiguous between spectral classes.",
         "Count of the flagged classifications whose reason names class ambiguity: the best reference of "
-        "another letter class is within the ambiguity gap in relative RMS." + _BOTH_PATHS,
+        "another letter class is within the ambiguity gap in relative RMS.",
         "The classified stars of the run.",
         "It says how many spectral types in the run could be of another letter class.",
         better=Direction.LOWER,

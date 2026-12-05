@@ -1,7 +1,7 @@
 /**
  * @file test_useStarFocusRequest.test.tsx
- * @description Checks the request that shows one star on its target's main stack: it waits for the target the
- * star belongs to (also when that is another target than the one on screen), shows the main stack, selects the
+ * @description Checks the request that shows one star on an image stack of its target: it waits for the target the
+ * star belongs to (also when that is another target than the one on screen), shows that stack, selects the
  * star and centers and zooms on it, and leaves a short note when the stack does not name the star.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -21,10 +21,10 @@ function inputs(overrides: Partial<StarFocusInputs> = {}): StarFocusInputs {
   return {
     selectedTarget: 'M 31',
     isLoadingFiles: false,
-    mainStackPath: '/stacks/M31.fits',
+    stackPath: '/stacks/M31.fits',
     isStackShown: false,
     hasChosenFile: true,
-    showMainStack: vi.fn(),
+    showStack: vi.fn(),
     identification: { isLoaded: false, running: false, hasResult: false, stars: [], start: vi.fn() },
     onFound: vi.fn(),
     ...overrides,
@@ -48,21 +48,21 @@ describe('star focus helpers', () => {
 });
 
 describe('useStarFocusRequest', () => {
-  it('waits for the switched target, shows its main stack, then selects and centers the star', () => {
-    const showMainStack = vi.fn();
+  it('waits for the switched target, shows its stack, then selects and centers the star', () => {
+    const showStack = vi.fn();
     const onFound = vi.fn();
     const { result, rerender } = renderHook((props: StarFocusInputs) => useStarFocusRequest(props), {
-      initialProps: inputs({ showMainStack, onFound }),
+      initialProps: inputs({ showStack, onFound }),
     });
     act(() => result.current.request({ targetId: 'NGC 7023', recordId: 'Gaia DR3 123', starName: 'HD 200775' }));
     // Still on M 31: nothing happens yet.
-    expect(showMainStack).not.toHaveBeenCalled();
-    rerender(inputs({ selectedTarget: 'NGC 7023', isLoadingFiles: true, mainStackPath: null, showMainStack, onFound }));
-    expect(showMainStack).not.toHaveBeenCalled();
-    rerender(inputs({ selectedTarget: 'NGC 7023', mainStackPath: '/stacks/NGC7023.fits', showMainStack, onFound }));
-    expect(showMainStack).toHaveBeenCalledTimes(1);
+    expect(showStack).not.toHaveBeenCalled();
+    rerender(inputs({ selectedTarget: 'NGC 7023', isLoadingFiles: true, stackPath: null, showStack, onFound }));
+    expect(showStack).not.toHaveBeenCalled();
+    rerender(inputs({ selectedTarget: 'NGC 7023', stackPath: '/stacks/NGC7023.fits', showStack, onFound }));
+    expect(showStack).toHaveBeenCalledTimes(1);
     rerender(inputs({
-      selectedTarget: 'NGC 7023', mainStackPath: '/stacks/NGC7023.fits', isStackShown: true, showMainStack, onFound,
+      selectedTarget: 'NGC 7023', stackPath: '/stacks/NGC7023.fits', isStackShown: true, showStack, onFound,
       identification: { isLoaded: true, running: false, hasResult: true, stars: [STAR], start: vi.fn() },
     }));
     expect(onFound).toHaveBeenCalledTimes(1);
@@ -86,7 +86,7 @@ describe('useStarFocusRequest', () => {
   });
 
   it('says so when the target has no stack', () => {
-    const { result } = renderHook(() => useStarFocusRequest(inputs({ mainStackPath: null })));
+    const { result } = renderHook(() => useStarFocusRequest(inputs({ stackPath: null })));
     act(() => result.current.request({ targetId: 'M 31', recordId: 'Vega', starName: 'Vega' }));
     expect(result.current.note).toBe('M 31 has no stack, so Vega cannot be shown on it.');
   });

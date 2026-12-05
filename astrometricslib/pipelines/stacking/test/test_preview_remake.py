@@ -2,7 +2,7 @@
 
 The preview step itself is faked. These tests check that the stack file is
 left alone, the old pictures are kept and put back on a failure, the
-overrides reach the step, the target's processed image is updated, and that
+overrides reach the step, and that
 `processing.enhancement.run` keeps a picture that is up to date unless forced.
 """
 
@@ -70,12 +70,16 @@ def make_target(stack: Path, spectral: bool = False) -> Target:
     Returns
     -------
     target : `Target`
-        With the stack set and an old processed picture recorded.
+        With the stack set.
     """
     target = Target(id="NGC 7331")
-    stacking = target.spectral_stacking if spectral else target.stacking
-    stacking.stacked_image = str(stack)
-    stacking.processed_image = processed_fits_path_for(str(stack))
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="Cam@400mm",
+            filter="Star Analyzer 200" if spectral else "Luminance",
+            stacked_image=str(stack),
+        )
+    )
     return target
 
 
@@ -140,7 +144,6 @@ def test_a_remake_replaces_the_pictures_and_leaves_the_stack_alone(
     assert stacked.read_bytes() == b"stack"
     assert result.stack_file_unchanged is True
     assert result.steps_run == ["GraXpert done", "Star toning done"]
-    assert result.shown_in_viewer is True
     kept = {Path(path).name: Path(path).read_bytes() for path in result.previous_pictures}
     assert kept == {
         "NGC_7331_L_Stacked_preview.jpg": b"old jpeg",
@@ -197,7 +200,9 @@ def test_a_target_without_a_stack_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(NotFoundError, match="has no stack"):
         remake_stack_preview(Target(id="T"), False, PreviewSettings())
     target = Target(id="T")
-    target.stacking.stacked_image = str(tmp_path / "gone.fits")
+    target.stacks.append(
+        StackConfigurationResult(configuration_key="main", stacked_image=str(tmp_path / "gone.fits"))
+    )
     with pytest.raises(NotFoundError, match="is missing"):
         remake_stack_preview(target, False, PreviewSettings())
     with pytest.raises(NotFoundError, match="has no spectral stack"):
@@ -210,7 +215,7 @@ def add_configuration_stack(target: Target, folder: Path) -> Path:
     Parameters
     ----------
     target : `Target`
-        The target; its main stack stays the shown one.
+        The target, with one stack.
     folder : `pathlib.Path`
         Where the stack goes.
 
@@ -222,52 +227,47 @@ def add_configuration_stack(target: Target, folder: Path) -> Path:
     other = folder / "NGC_7331_Nikon_DSLR_DSC_D5300_300mm.fits"
     other.write_bytes(b"other stack")
     Path(preview_path_for(str(other))).write_bytes(b"other old jpeg")
-    main = target.stacking.stacked_image
-    target.stacking.stacks_by_configuration = {
-        "ASI533@405mm": StackConfigurationResult(
+    main = target.stacks[0].stacked_image
+    target.stacks = [
+        StackConfigurationResult(
             configuration_key="ASI533@405mm",
             camera="ZWO ASI533MM Pro",
             focal_length_mm=405.0,
+            filter="Luminance",
             stacked_image=main,
-            is_preferred=True,
         ),
-        "Nikon@300mm": StackConfigurationResult(
+        StackConfigurationResult(
             configuration_key="Nikon@300mm",
             camera="Nikon DSLR DSC D5300",
             focal_length_mm=300.0,
+            filter="Luminance",
             stacked_image=str(other),
         ),
-    }
+    ]
     return other
 
 
 def test_a_remake_of_another_configuration_writes_only_its_own_pictures(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The named stack gets new pictures; the main stack and pointers stay."""
+    """The named stack gets new pictures; the other stack's pictures stay."""
     fake_preview(monkeypatch)
     target = make_target(stacked)
     other = add_configuration_stack(target, stacked.parent)
-    pointer = target.stacking.processed_image
-    target.stacking.color_preview_image = ""
 
     result = remake_stack_preview(target, False, PreviewSettings(), stack_path=str(other))
 
     assert result.stack_path == str(other)
     assert result.preview_path == preview_path_for(str(other))
     assert Path(result.preview_path).read_bytes() == b"new jpeg"
-    assert result.shown_in_viewer is False
     assert other.read_bytes() == b"other stack"
     assert Path(preview_path_for(str(stacked))).read_bytes() == b"old jpeg"
     assert Path(processed_fits_path_for(str(stacked))).read_bytes() == b"old fits"
-    assert target.stacking.stacked_image == str(stacked)
-    assert target.stacking.processed_image == pointer
-    assert target.stacking.color_preview_image == ""
-    assert target.stacking.stacks_by_configuration["ASI533@405mm"].is_preferred is True
+    assert [stack.stacked_image for stack in target.stacks] == [str(stacked), str(other)]
 
 
 def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Only the main stack or a recorded configuration's stack is remade."""
+    """Only a stack the target records is remade."""
     seen = fake_preview(monkeypatch)
     target = make_target(stacked)
     other = add_configuration_stack(target, stacked.parent)
@@ -281,20 +281,19 @@ def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: 
     assert seen == []
 
 
-def test_the_method_passes_the_stack_and_does_not_save_an_unshown_picture(
+def test_the_method_passes_the_stack_and_saves_nothing(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``enhancement.run`` hands the stack on; an unshown one saves nothing."""
+    """``enhancement.run`` hands the stack on and saves nothing."""
     saved: list[int] = []
     pipelines = make_pipelines(saved, monkeypatch)
     fake_preview(monkeypatch)
     target = make_target(stacked)
     other = add_configuration_stack(target, stacked.parent)
 
-    result = pipelines.enhancement.run(target, stack=str(other), force=True)
+    result = pipelines.enhancement.run(target, str(other), force=True)
 
     assert result.stack_path == str(other)
-    assert result.shown_in_viewer is False
     assert saved == []
 
 
@@ -325,25 +324,24 @@ def make_pipelines(saved: list[int], monkeypatch: pytest.MonkeyPatch) -> Process
 def test_the_method_checks_its_inputs_and_saves_the_target(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Bad inputs are refused, and a shown picture is saved to the catalog."""
+    """Bad inputs are refused, and the target is not saved."""
     saved: list[int] = []
     pipelines = make_pipelines(saved, monkeypatch)
     target = make_target(stacked)
     with pytest.raises(InvalidArgumentError, match="between 0 and 1"):
-        pipelines.enhancement.run(target, EnhancementSettings(denoise_strength=1.5))
+        pipelines.enhancement.run(target, str(stacked), EnhancementSettings(denoise_strength=1.5))
     with pytest.raises(InvalidArgumentError, match="between 1 and 100000"):
-        pipelines.enhancement.run(target, EnhancementSettings(starnet=True, star_stretch=0.5))
+        pipelines.enhancement.run(target, str(stacked), EnhancementSettings(starnet=True, star_stretch=0.5))
     assert saved == []
 
     seen = fake_preview(monkeypatch)
     result = pipelines.enhancement.run(
-        target, EnhancementSettings(denoise=False, denoise_strength=0.4, star_toning=True)
+        target, str(stacked), EnhancementSettings(denoise=False, denoise_strength=0.4, star_toning=True)
     )
 
     assert seen == [PreviewSettings(denoise=False, denoise_strength=0.4, star_toning=True)]
-    assert result.shown_in_viewer is True
     assert result.kept_unchanged is False
-    assert saved == [1]
+    assert saved == []
 
 
 def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -356,13 +354,13 @@ def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch:
     os.utime(stacked, (1_000_000, 1_000_000))
     os.utime(picture, (2_000_000, 2_000_000))
 
-    kept = pipelines.enhancement.run(target)
+    kept = pipelines.enhancement.run(target, str(stacked))
 
     assert kept.kept_unchanged is True
     assert kept.preview_path == str(picture)
     assert seen == []
 
-    remade = pipelines.enhancement.run(target, force=True)
+    remade = pipelines.enhancement.run(target, str(stacked), force=True)
 
     assert remade.kept_unchanged is False
     assert seen == [PreviewSettings()]
@@ -376,7 +374,22 @@ def test_a_picture_older_than_its_stack_is_made_again(stacked: Path, monkeypatch
     os.utime(Path(preview_path_for(str(stacked))), (1_000_000, 1_000_000))
     os.utime(stacked, (2_000_000, 2_000_000))
 
-    result = pipelines.enhancement.run(make_target(stacked))
+    result = pipelines.enhancement.run(make_target(stacked), str(stacked))
 
     assert result.kept_unchanged is False
     assert seen == [PreviewSettings()]
+
+
+def test_a_run_without_a_stack_is_refused(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``enhancement.run`` needs a stack of the target and refuses others."""
+    pipelines = make_pipelines([], monkeypatch)
+    seen = fake_preview(monkeypatch)
+    target = make_target(stacked)
+
+    with pytest.raises(TypeError, match="stack"):
+        pipelines.enhancement.run(target)  # type: ignore[call-arg]
+    with pytest.raises(InvalidArgumentError, match="needs a stack"):
+        pipelines.enhancement.run(target, "")
+    with pytest.raises(InvalidArgumentError, match="is not a stack"):
+        pipelines.enhancement.run(target, "/elsewhere/X.fits", force=True)
+    assert seen == []

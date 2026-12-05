@@ -26,6 +26,7 @@ from astrometricslib.pipelines.astrometry.processing import stack_identification
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import FieldGaiaStars
 from astrometricslib.pipelines.shared.catalog_star_identity import SimbadStarNames
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
+from astrometricslib.utilities.stack_labels import read_field_stars
 
 SIZE = 200
 
@@ -276,7 +277,7 @@ class _FakeSimbadIdentifier:
         """
         self.rows = rows
 
-    def _query_simbad_region(self, *_args: Any, **_kwargs: Any) -> tuple[Table, SkyCoord]:
+    def _simbad_region_for(self, *_args: Any, **_kwargs: Any) -> tuple[Table, SkyCoord]:
         """Give the table and the positions of the rows.
 
         Returns
@@ -379,14 +380,14 @@ class _FakeCatalogAccess:
 def test_simbad_names_are_added_to_saved_records_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Missing aliases are added to a saved record and nothing else."""
     from astrometricslib._internal.drivers import catalog_access as catalog_module
-    from astrometricslib.models.stack_identification import IdentifiedStar
+    from astrometricslib.models.stack_identification import NamedDetection
     from astrometricslib.models.stellar_source import StellarObject
 
     saved = StellarObject(id="Gaia DR3 11", name="Gaia DR3 11", aliases=["HIP 5"], magnitude=7.5)
     fake = _FakeCatalogAccess([saved])
     monkeypatch.setattr(catalog_module, "CatalogAccess", lambda _config: fake)
 
-    def star(gaia: str, name: str, aliases: list[str]) -> IdentifiedStar:
+    def star(gaia: str, name: str, aliases: list[str]) -> NamedDetection:
         """Make a matched star.
 
         Parameters
@@ -398,10 +399,10 @@ def test_simbad_names_are_added_to_saved_records_only(monkeypatch: pytest.Monkey
 
         Returns
         -------
-        star : `IdentifiedStar`
+        star : `NamedDetection`
             The star.
         """
-        return IdentifiedStar(
+        return NamedDetection(
             id=f"detection-{gaia}", name=name, kind="matched", x=0.0, y=0.0, ra_deg=0.0, dec_deg=0.0,
             gaia_source_id=gaia, name_source="simbad", aliases=aliases,
         )  # fmt: skip
@@ -439,3 +440,168 @@ def test_a_file_saved_before_library_ids_gets_them_when_read(
     read = module.read_stack_identification(path)
 
     assert [star.library_id for star in read.stars] == ["Gaia DR3 11", "Gaia DR3 22", "HD 5", "Gaia DR3 33"]
+
+
+def test_a_given_solution_is_used_as_it_is_and_the_run_facts_are_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A given sky map is used as it is, and the run facts are saved."""
+    from datetime import UTC, datetime
+
+    from astrometricslib.utilities.stack_labels import read_field_stars
+
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+
+    def fail(*_args: Any, **_keywords: Any) -> None:
+        """Fail if the saved or a new solution is looked for.
+
+        Raises
+        ------
+        AssertionError
+            Always.
+        """
+        raise AssertionError("the stack's solution was looked for")
+
+    monkeypatch.setattr(module, "_read_solution", fail)
+    queried_at = datetime(2026, 12, 4, 6, 30, tzinfo=UTC)
+
+    result = module.identify_stack_stars(
+        path,
+        config=None,
+        wcs=_wcs(),
+        wcs_solved_this_run=True,
+        job_id="job-7",
+        queried_at=queried_at,
+    )
+
+    assert result.wcs_source == "solved in this run"
+    assert not result.solution_reused
+    assert result.job_id == "job-7"
+    assert result.gaia_release == "DR3"
+    assert result.match_radius_arcsec == pytest.approx(10.0, rel=0.5)
+    assert result.chance_match_share is not None
+    assert 0.0 < result.chance_match_share <= 1.0
+    # SIMBAD was offline here: no query time, and the run is incomplete.
+    assert result.simbad_queried_at is None
+    assert not module.labels_are_current(path)
+    assert [star.name for star in read_field_stars(path)] == ["Gaia DR3 11", "Gaia DR3 22"]
+
+
+def _detections_near_one_gaia_star(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace the detections with two near Gaia star 11 and one at star 22.
+
+    The farther of the two near star 11 (4 px, 8 arcsec off) comes first in
+    the list and the closer (1 px, 2 arcsec) second, so the rule cannot be
+    met by taking the earlier detection.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Replaces the detection step.
+    """
+    pixels = [54.0, 51.0, 100.0]
+    rows = (50, 50, 100)
+    detections = [StarDetection(x=x + 1.0, y=y + 1.0, flux=100.0) for x, y in zip(pixels, rows, strict=True)]
+    monkeypatch.setattr(
+        module,
+        "measure_detections_in_file",
+        lambda _path: FoundStars(
+            finder="astrometry",
+            sky_level=None,
+            noise=1.0,
+            threshold_sigma=5.0,
+            stars=detections,
+            star_count=3,
+            kernel_fwhm_px=3.0,
+        ),
+    )
+
+
+def test_a_catalog_star_names_only_its_closest_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of two detections near one Gaia star, only the closer is named."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    _detections_near_one_gaia_star(monkeypatch)
+
+    result = module.identify_stack_stars(path, config=None)
+
+    far, near, other = result.stars[:3]
+    assert (far.kind, far.name, far.library_id, far.gaia_source_id) == (
+        "unmatched",
+        module.UNNAMED_STAR,
+        None,
+        None,
+    )
+    assert (near.kind, near.name, near.library_id) == ("matched", "Gaia DR3 11", "Gaia DR3 11")
+    assert other.name == "Gaia DR3 22"
+    assert (result.matched_count, result.unmatched_count) == (2, 1)
+    # Star 11 is named by the closer detection; only star 33 is catalog-only.
+    assert [star.gaia_source_id for star in result.stars if star.kind == "catalog_only"] == ["33"]
+    assert len({star.library_id for star in result.stars if star.library_id}) == 3
+
+
+def test_a_catalog_star_names_only_its_closest_detection_when_simbad_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rule holds for a SIMBAD-named star too."""
+    path = _stack(tmp_path)
+    ra, dec = _sky(50, 50)
+    _setup(
+        monkeypatch,
+        path,
+        (SkyCoord([ra] * u.deg, [dec] * u.deg), [SimbadStarNames("Gaia DR3 11", "Vega", 11, [])], ""),
+    )
+    _detections_near_one_gaia_star(monkeypatch)
+
+    result = module.identify_stack_stars(path, config=None)
+
+    assert [star.name for star in result.stars[:2]] == [module.UNNAMED_STAR, "Vega"]
+
+
+def test_the_labels_file_never_holds_one_star_id_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A saved identification with duplicate matches gives unique labels."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    _detections_near_one_gaia_star(monkeypatch)
+    result = module.identify_stack_stars(path, config=None)
+    # Rebuild the duplicates an older file could hold: both detections matched.
+    ra, dec = _sky(50, 50)
+    for star, pixel in zip(result.stars[:2], (54.0, 51.0), strict=True):
+        star.kind, star.name, star.library_id, star.gaia_source_id = (
+            "matched",
+            "Gaia DR3 11",
+            "Gaia DR3 11",
+            "11",
+        )
+        star.x, star.ra_deg, star.dec_deg = pixel + 1.0, ra, dec
+
+    module._save_labels(path, result)
+
+    labels = read_field_stars(path)
+    ids = [star.star_id for star in labels]
+    assert ids.count("Gaia DR3 11") == 1 and len(ids) == len(set(ids))
+    assert [star.x for star in labels if star.star_id == "Gaia DR3 11"] == [52.0]
+
+
+@pytest.mark.parametrize("solved_this_run", [True, False])
+def test_a_solution_made_this_run_replaces_the_viewer_copys_older_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, solved_this_run: bool
+) -> None:
+    """A new solution replaces the viewer copy's; a reused one does not."""
+    from astrometricslib.pipelines.stacking import stage
+
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    seen: list[bool] = []
+    monkeypatch.setattr(
+        stage, "save_solution_in_viewer_copy", lambda _path, _wcs, *, replace: seen.append(replace)
+    )
+
+    module.identify_stack_stars(path, config=None, wcs=_wcs(), wcs_solved_this_run=solved_this_run)
+
+    assert seen == [solved_this_run]

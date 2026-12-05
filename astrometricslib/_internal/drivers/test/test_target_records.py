@@ -23,7 +23,7 @@ from astrometricslib import Astrometrics, Target
 from astrometricslib._internal.drivers import local_database
 from astrometricslib._internal.testing import read_saved_target
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult
 
 
 def _make_isolated_config(tmp_path: Path) -> AppConfiguration:
@@ -290,31 +290,30 @@ def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -
     freshly read objects into the catalog, so the stage went on editing an
     object the catalog no longer held. The save at the end wrote the new
     objects, which knew nothing about the stack: the library kept the old
-    stack's path and had no processed image.
+    stack's path.
     """
     config = _make_isolated_config(tmp_path)
     old_stack = "/stacks/lights/Stacked Target/Stacked_Target_Stacked.fits"
     new_stack = "/stacks/lights/Stacked Target/Stacked_Target_L_Stacked.fits"
-    new_picture = "/stacks/lights/Stacked Target/Stacked_Target_L_Stacked_processed.fits"
     target = Target(id="Stacked Target")
-    target.stacking.stacked_image = old_stack
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=old_stack))
     local_database.save_target(app_config=config, target=target)
 
     astrometrics = Astrometrics(config=config)
     # What the service hands the stacking stage.
     stage_target = astrometrics.targets.get("Stacked Target")
-    stage_target.stacking.stacked_image = new_stack
+    stage_target.stacks.append(
+        StackConfigurationResult(configuration_key="main", filter="L", stacked_image=new_stack)
+    )
 
     # The viewer asks for the target list while the stack is still running.
     astrometrics.targets.query(include_empty=True)
 
-    # The stage finishes: it records the picture, then the service saves.
-    stage_target.stacking.processed_image = new_picture
+    # The stage finishes, then the service saves.
     astrometrics.targets._save()
 
     saved = Astrometrics(config=config).targets.get("Stacked Target")
-    assert saved.stacking.stacked_image == new_stack
-    assert saved.stacking.processed_image == new_picture
+    assert [stack.stacked_image for stack in saved.stacks] == [old_stack, new_stack]
 
 
 def test_a_listing_does_not_make_a_later_save_overwrite_other_targets(tmp_path: Path) -> None:
@@ -360,10 +359,14 @@ def test_a_target_fetched_before_a_listing_is_still_the_one_the_catalog_holds(tm
     listed = astrometrics.targets.query(include_empty=True).items
 
     assert listed[0] is stage_target
-    stage_target.stacking.stacked_image = "/stacks/Stacked_Target_L_Stacked.fits"
+    stage_target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="main", stacked_image="/stacks/Stacked_Target_L_Stacked.fits"
+        )
+    )
     astrometrics.targets._save()
     saved = Astrometrics(config=config).targets.get("Stacked Target")
-    assert saved.stacking.stacked_image == "/stacks/Stacked_Target_L_Stacked.fits"
+    assert [stack.stacked_image for stack in saved.stacks] == ["/stacks/Stacked_Target_L_Stacked.fits"]
 
 
 def test_a_listing_refreshes_an_unedited_target_with_what_another_process_saved(tmp_path: Path) -> None:
@@ -481,11 +484,12 @@ def test_read_saved_returns_what_is_stored_not_what_is_in_memory(tmp_path: Path)
     local_database.save_target(app_config=config, target=Target(id="Target Alpha"))
     astrometrics = Astrometrics(config=config)
     target = astrometrics.targets.get("Target Alpha")
-    target.stacking.stacked_image = "/stacks/Alpha_L_Stacked.fits"
-
-    assert read_saved_target(astrometrics, "Target Alpha").stacking.stacked_image == ""
-    astrometrics.targets._save()
-    assert read_saved_target(astrometrics, "Target Alpha").stacking.stacked_image == (
-        "/stacks/Alpha_L_Stacked.fits"
+    target.stacks.append(
+        StackConfigurationResult(configuration_key="main", stacked_image="/stacks/Alpha_L_Stacked.fits")
     )
+
+    assert read_saved_target(astrometrics, "Target Alpha").stacks == []
+    astrometrics.targets._save()
+    saved_stacks = read_saved_target(astrometrics, "Target Alpha").stacks
+    assert [stack.stacked_image for stack in saved_stacks] == ["/stacks/Alpha_L_Stacked.fits"]
     assert read_saved_target(astrometrics, "No Such Target") is None

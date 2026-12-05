@@ -3,7 +3,7 @@
 Description: Checks every public method of `Astrometrics.stars` against a
 real temporary database: reading stars with and without their light curves,
 the query filters and paging, the counts, creating, updating and deleting
-stars, the period searches, and the old names that now raise "moved to".
+stars, the period searches, and the old names that are gone.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -14,7 +14,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from astrometricslib.api.stars import StellarCatalog
-from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, MovedError, NotFoundError
+from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
 from astrometricslib.models.target import Target
 
@@ -378,9 +378,9 @@ class TestPeriodicity:
 
 
 @pytest.mark.parametrize("old_name", ["dataset_version", "find_or_create_by_position", "analyze_periodicity"])
-def test_removed_names_say_where_they_moved(tmp_path: Path, old_name: str) -> None:
-    """Reading a removed method raises MovedError naming the new call."""
+def test_removed_names_are_absent(tmp_path: Path, old_name: str) -> None:
+    """Reading a removed method raises a plain `AttributeError`."""
     catalog = _make_real_catalog(tmp_path, [])
 
-    with pytest.raises(MovedError, match="moved to"):
+    with pytest.raises(AttributeError):
         getattr(catalog, old_name)

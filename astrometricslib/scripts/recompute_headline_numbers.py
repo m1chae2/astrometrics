@@ -41,6 +41,7 @@ from astropy.timeseries import LombScargle
 from scipy.ndimage import maximum_filter
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_image_fwhm
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
@@ -279,21 +280,27 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
     fwhm_check = Comparison("stack: star width, independent method (px)")
     ratios: list[tuple[str, float, float]] = []
     combined_skipped = 0
-    for target_id, data_json in connection.execute("SELECT id, data_json FROM targets"):
-        document = json.loads(data_json)
-        stacking = document.get("stacking") or {}
-        metrics = (stacking.get("qualitySummary") or {}).get("stackingMetrics") or {}
-        path = stacking.get("stackedImage") or ""
-        if not metrics or not path or not os.path.exists(path):
+    stacks_by_target: dict[str, list[tuple[str, str]]] = {}
+    for target_id, path, quality_json in connection.execute(
+        "SELECT targets.id, stacks.stacked_image, stacks.quality_json FROM stacks "
+        "JOIN targets ON targets.target_key = stacks.target_key "
+        "ORDER BY targets.target_key, stacks.position, stacks.stack_key"
+    ):
+        stacks_by_target.setdefault(target_id, []).append((path or "", quality_json))
+    for target_id, stacks in stacks_by_target.items():
+        for path, quality_json in stacks:
+            summary = (json.loads(quality_json or "{}") or {}).get("stacking") or {}
+            metrics = summary.get("stackingMetrics") or {}
+            if metrics and path and os.path.exists(path):
+                break
+        else:
             continue
         try:
             with fits.open(path, memmap=False) as hdul:
                 data = np.asarray(hdul[0].data)
         except OSError:
             continue
-        level = ((stacking.get("qualitySummary") or {}).get("cameraProfile") or {}).get(
-            "saturationThresholdAdu"
-        )
+        level = (summary.get("cameraProfile") or {}).get("saturationThresholdAdu")
         zero, saturated = pixel_fractions(data, level)
         if metrics.get("zeroPixelFraction") is not None:
             stored = float(metrics["zeroPixelFraction"])
@@ -344,13 +351,18 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
     return [zero_check, saturation_check, reproduction_check, fwhm_check]
 
 
-def check_light_curves(connection: sqlite3.Connection) -> list[Comparison]:
+def check_light_curves(connection: sqlite3.Connection, stacks_path: str | None = None) -> list[Comparison]:
     """Recompute each star's CV, mean brightness and best period.
 
     Parameters
     ----------
     connection : `sqlite3.Connection`
-        An open connection to the catalog database.
+        An open connection to the catalog database, from
+        `open_library_database`.
+    stacks_path : `str`, optional
+        The stacks folder, where the stars' spectrum files live. Without it
+        a star that also has a spectrum is read with empty spectrum arrays
+        (and a logged warning); its light curve is unaffected.
 
     Returns
     -------
@@ -360,11 +372,16 @@ def check_light_curves(connection: sqlite3.Connection) -> list[Comparison]:
     cv_check = Comparison("light curve: coefficient of variation")
     mean_check = Comparison("light curve: mean brightness")
     period_check = Comparison("light curve: best period of a detected or possible cycle")
-    query = (
-        """SELECT id, json_extract(data_json, '$.photometry') FROM stellar_objects WHERE has_photometry = 1"""
-    )
-    for star_id, photometry_json in connection.execute(query):
-        photometry = json.loads(photometry_json) if photometry_json else {}
+    star_ids = [
+        star_id
+        for (star_id,) in connection.execute(
+            "SELECT id FROM stellar_objects WHERE has_photometry = 1 ORDER BY star_key"
+        )
+    ]
+    database_path = connection.execute("PRAGMA database_list").fetchone()[2]
+    for star in StarStore(database_path, stacks_path).read_with(connection, star_ids):
+        star_id = star.id
+        photometry = star.photometry.model_dump(by_alias=True, mode="json") if star.photometry else {}
         fluxes = photometry.get("fluxesDetrended") or photometry.get("fluxesNormalized") or []
         recomputed = recompute_cv(fluxes)
         stored_cv = photometry.get("coefficientOfVariation")
@@ -444,13 +461,15 @@ def main() -> int:
     exit_code : `int`
         ``0`` on success, ``1`` if the catalog database cannot be found.
     """
-    database = os.path.join(str(Astrometrics().config.get_library_path()), "astrometrics.db")
+    configuration = Astrometrics().config
+    database = os.path.join(str(configuration.get_library_path()), "astrometrics.db")
     if not os.path.exists(database):
         print(f"No catalog database at {database}.")
         return 1
-    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    connection = open_library_database(database, read_only=True)
     try:
-        comparisons = [*check_stacks(connection), *check_light_curves(connection)]
+        stacks_path = str(configuration.get_stacks_path())
+        comparisons = [*check_stacks(connection), *check_light_curves(connection, stacks_path)]
     finally:
         connection.close()
     print(format_report(comparisons))

@@ -33,7 +33,6 @@ export interface PlanetariumSource {
   aboveHorizon?: boolean;
   /** Online catalog driver that produced this source. Undefined for local library sources. */
   catalogSource?: 'deep_stars' | 'hipparcos';
-  stackedImage?: string;
   fieldOfView?: string;
   /** Associated alignment attempt metadata when type === 'alignment'. */
   alignmentAttempt?: import('./backendTypes').AlignmentAttempt;
@@ -100,7 +99,6 @@ export interface PlanetariumTarget {
   commonName?: string;
   ra: number;
   dec: number;
-  stackedImage?: string;
   fieldOfView?: string;
   /** The object's catalog size (SIMBAD's major axis) in arcminutes; null or absent when unknown. */
   majorAxisArcmin?: number | null;

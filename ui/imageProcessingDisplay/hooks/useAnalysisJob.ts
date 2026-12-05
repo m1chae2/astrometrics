@@ -9,14 +9,17 @@ import { emitToast } from '../../common/utils/emitToast';
 import { AnalysisResult } from '../../common/types/backendTypes';
 import { useOnValueChange } from './useOnValueChange';
 import { useAstrometrics } from '../../common/context/AstrometricsContext';
-import { useJobEndWatcher } from './useJobEndWatcher';
+import { isStackNamingJob } from '../../common/services/imaging/jobRecords';
+import { useJobEndWatcher } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 
 export interface AnalysisJobResult {
     isAnalyzing: boolean;
     /** Why the last analysis job failed (its own message), or `null`. */
     analysisError: string | null;
     analysisResults: AnalysisResult | null;
-    startAnalysis: (imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[]) => Promise<void>;
+    startAnalysis: (
+        imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[], stackPath?: string
+    ) => Promise<void>;
     /** Stops the running analysis job. The busy state ends when the job reaches cancelled. */
     cancelAnalysisJob: () => Promise<void>;
 }
@@ -29,6 +32,12 @@ export function useAnalysisJob(
     onClearLogs?: () => void
 ): AnalysisJobResult {
     const { activeJobs } = useAstrometrics();
+    // A naming job and an analysis run work on the same stack, so the backend allows only one at a time.
+    // A naming job counts as busy (the button shows Cancel, which stops it) but is not an analysis run:
+    // the end-of-job handling below ignores it, so its end fetches no result and logs no failure.
+    const isNamingStars = Boolean(selectedTarget) && activeJobs.some(
+        (j) => j.targetId === selectedTarget && j.jobType === 'analysis' && isStackNamingJob(j)
+    );
     const [analyzingTargetId, setAnalyzingTargetId] = useState<string | null>(null);
     const [analysisResults, setAnalysisResults] = useState<AnalysisResult | null>(null);
     const [activeAnalysisJobId, setActiveAnalysisJobId] = useState<string | null>(null);
@@ -107,7 +116,7 @@ export function useAnalysisJob(
     useEffect(() => {
         if (!selectedTarget || !shouldFetch) return;
 
-        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'analysis');
+        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'analysis' && !isStackNamingJob(j));
 
         if (activeJob) {
             if (analyzingTargetIdRef.current !== selectedTarget) {
@@ -173,7 +182,9 @@ export function useAnalysisJob(
 
     // The job log panel follows the job's log itself (see useJobLog), whatever kind of job it is.
 
-    const startAnalysis = async (imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[]) => {
+    const startAnalysis = async (
+        imageFiles?: string[], filterType?: string, stages?: AnalysisStageName[], stackPath?: string
+    ) => {
         if (!selectedTarget) return;
         const targetToAnalyze = selectedTarget;
         setAnalyzingTargetId(targetToAnalyze);
@@ -184,7 +195,7 @@ export function useAnalysisJob(
         onLogRef.current?.(`[${new Date().toLocaleTimeString()}] Analysis started for ${targetToAnalyze}...`);
 
         try {
-            const result = await analyzeTarget(targetToAnalyze, imageFiles, filterType, stages);
+            const result = await analyzeTarget(targetToAnalyze, imageFiles, filterType, stages, stackPath);
             const jobId: string | undefined = result ? (result as any).jobId : undefined;
             if (jobId) {
                 setActiveAnalysisJobId(jobId);
@@ -215,7 +226,7 @@ export function useAnalysisJob(
     };
 
     return {
-        isAnalyzing: analyzingTargetId === selectedTarget,
+        isAnalyzing: analyzingTargetId === selectedTarget || isNamingStars,
         analysisError,
         analysisResults,
         startAnalysis,

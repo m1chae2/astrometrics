@@ -1,12 +1,13 @@
 /**
- * @fileoverview Tests for the Data tab's stack blocks: each stack shows its own total exposure
- * (and plate rows only from its own plate solution), in the order Final Stack, Spectral Stack,
- * Integration Goal.
+ * @fileoverview Tests for the Data tab's stack block: the stack in use shows its own total exposure
+ * (and plate rows only from its own plate solution), as a Final Stack for an image or a Spectral
+ * Stack for a spectrum, followed by the Integration Goal.
  */
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { StackedImagePanel } from '../components/StackedImagePanel';
+import type { ListedStack } from '../../common/types/backendTypes';
 
 const headerMock = vi.fn();
 vi.mock('../../common/services/targetService', () => ({
@@ -38,17 +39,24 @@ const answerHeaders = (byPath: Record<string, unknown>) => {
     headerMock.mockImplementation((_target: string, path: string) => Promise.resolve(byPath[path] ?? null));
 };
 
-/** Renders the panel for target M 31. */
-const renderPanel = (path: string, spectralPath: string) =>
-    render(<StackedImagePanel path={path} spectralPath={spectralPath}
+/** One stack of M 31 for the panel. */
+const stackOf = (stackedImage: string, isSpectrum: boolean): ListedStack => ({
+    configurationKey: 'ZWO@405mm', stackedImage, isSpectrum, filter: isSpectrum ? 'Star Analyzer 200' : 'Luminance',
+});
+
+/** Renders the panel for target M 31, with the stack in use: the spectrum when `useSpectrum`, else the image. */
+const renderPanel = (useSpectrum: boolean) => {
+    const stacks = [stackOf(FINAL, false), stackOf(SPECTRAL, true)];
+    return render(<StackedImagePanel stack={useSpectrum ? stacks[1] : stacks[0]} stacks={stacks}
         targetId="M 31" onView={() => {}} />);
+};
 
 describe('StackedImagePanel blocks', () => {
     beforeEach(() => { headerMock.mockReset(); });
 
-    it('shows the luminance block only when there is no spectral stack', async () => {
+    it('shows the image block, with its summary, for an image stack', async () => {
         answerHeaders({ [FINAL]: entries(3600, true) });
-        renderPanel(FINAL, '');
+        renderPanel(false);
         expect(await screen.findByTestId('final-exposure')).toHaveTextContent('1.0h');
         expect(await screen.findByTestId('final-plate-scale')).toBeInTheDocument();
         expect(screen.queryByTestId('spectral-exposure')).toBeNull();
@@ -57,9 +65,9 @@ describe('StackedImagePanel blocks', () => {
         expect(screen.queryByTestId('summary-spectral')).toBeNull();
     });
 
-    it('shows no luminance values for a spectral-only target', async () => {
+    it('shows no image values for a spectrum stack', async () => {
         answerHeaders({ [SPECTRAL]: entries(1200, false) });
-        renderPanel('', SPECTRAL);
+        renderPanel(true);
         expect(await screen.findByTestId('spectral-exposure')).toHaveTextContent('20m');
         expect(screen.queryByTestId('final-exposure')).toBeNull();
         expect(screen.queryByTestId('final-plate-scale')).toBeNull();
@@ -69,24 +77,20 @@ describe('StackedImagePanel blocks', () => {
 
     it('keeps each value under its own stack and ends with the depth goal', async () => {
         answerHeaders({ [FINAL]: entries(7200, true), [SPECTRAL]: entries(600, false) });
-        const { container } = renderPanel(FINAL, SPECTRAL);
-        await waitFor(() => expect(screen.getByTestId('spectral-exposure')).toHaveTextContent('10m'));
-        expect(screen.getByTestId('final-exposure')).toHaveTextContent('2.0h');
+        const { container } = renderPanel(false);
+        await waitFor(() => expect(screen.getByTestId('final-exposure')).toHaveTextContent('2.0h'));
         expect(screen.getByTestId('final-plate-scale')).toBeInTheDocument();
         expect(screen.getByTestId('final-plate-rotation')).toBeInTheDocument();
-        expect(screen.queryByTestId('spectral-plate-scale')).toBeNull();
-        expect(screen.queryByTestId('spectral-plate-rotation')).toBeNull();
+        expect(screen.queryByTestId('spectral-exposure')).toBeNull();
         const order = Array.from(container.querySelectorAll('[data-testid], .stacked-image-panel__row'))
             .map(node => node.getAttribute('data-testid') ?? within(node as HTMLElement).getByText(/Stack:/).textContent);
         expect(order.indexOf('final-exposure')).toBeLessThan(order.indexOf('summary-imaging'));
-        expect(order.indexOf('summary-imaging')).toBeLessThan(order.indexOf('Spectral Stack:'));
-        expect(order.indexOf('spectral-exposure')).toBeLessThan(order.indexOf('summary-spectral'));
-        expect(order.indexOf('summary-spectral')).toBeLessThan(order.indexOf('depth-goal'));
+        expect(order.indexOf('summary-imaging')).toBeLessThan(order.indexOf('depth-goal'));
     });
 
-    it('shows plate rows for a solved spectral stack and omits lines for a missing header', async () => {
+    it('shows plate rows for a solved spectrum stack and omits lines for a missing header', async () => {
         answerHeaders({ [SPECTRAL]: entries(300, true) });
-        renderPanel(FINAL, SPECTRAL);
+        renderPanel(true);
         expect(await screen.findByTestId('spectral-plate-scale')).toBeInTheDocument();
         expect(screen.queryByTestId('final-exposure')).toBeNull();
         expect(screen.queryByTestId('final-plate-scale')).toBeNull();

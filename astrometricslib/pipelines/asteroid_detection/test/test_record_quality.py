@@ -146,7 +146,7 @@ def run_pipeline(tmp_path: Path, mocker: MockerFixture, **cone_search: object) -
     mocker.patch("astroquery.imcce.Skybot.cone_search", **cone_search)
     target = _build_moving_target(tmp_path)
     pipeline = AsteroidDetectionPipeline(MovingObjectConfig())
-    candidates = pipeline.process(target.id, target.stacking.stacked_image, _light_frames(target))
+    candidates = pipeline.process(target.id, target.stacks[0].stacked_image, _light_frames(target))
     return target, pipeline, candidates
 
 

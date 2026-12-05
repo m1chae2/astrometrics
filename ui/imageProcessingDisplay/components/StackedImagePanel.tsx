@@ -1,8 +1,8 @@
 /**
  * @file StackedImagePanel.tsx
- * @description Component displaying final and spectral stacked output files for a target,
- * with options to view FITS headers and preview stacks in the viewer. A target with stacks from
- * more than one camera or lens gets a picker to look at any of them; the main stack stays main.
+ * @description Component displaying the stack in use for a target (an image stack or a spectrum),
+ * with options to view FITS headers and preview the stack in the viewer. A target with more than
+ * one stack gets a chooser listing every stack, each keyed by the path of its file.
  */
 import React, { useEffect, useState } from 'react';
 import { fetchTargetFrameHeader } from '../../common/services/targetService';
@@ -11,32 +11,30 @@ import { StackSummaryPanel } from './StackSummaryPanel';
 import { BrightObjectRow } from './BrightObjectRow';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
-import type { StackChoice } from '../../common/types/backendTypes';
-import { stackChoiceOptions } from '../utils/stackChoices';
+import type { ListedStack } from '../../common/types/backendTypes';
+import { isNewestOfKind, stackChoiceOptions } from '../utils/stackChoices';
 import {
     formatPlateScale, formatRotation, headerEntriesToCards, measurePlateGeometry,
 } from '../../common/fitsViewer/plateGeometry';
 import type { PlateGeometry } from '../../common/fitsViewer/plateGeometry';
 
 interface StackedImagePanelProps {
-    path: string;
-    spectralPath?: string;
+    /** The stack in use, or null when the target has none. */
+    stack: ListedStack | null;
     targetId: string | null;
     selectedFile?: string | null;
     onView: (path: string | null) => void;
     onShowHeader?: (path: string) => void;
     /** Changes when a stack finishes, so the depth goal row reads again. */
     depthGoalRefreshKey?: string | number;
-    /** Every stack of the target by camera and optic, the main one first. The picker shows when there are two or more. */
-    stackChoices?: readonly StackChoice[];
-    /** The configuration key of the stack in `path`, or null when it is not known. */
-    viewedStackKey?: string | null;
-    /** Called with the configuration key the person picked. */
-    onChooseStack?: (configurationKey: string) => void;
+    /** Every stack of the target, newest first. The chooser shows when there are two or more. */
+    stacks?: readonly ListedStack[];
+    /** Called with the file of the stack the person chose. */
+    onChooseStack?: (stackPath: string) => void;
 }
 
-/** The note shown while a stack other than the main one is being looked at. */
-export const OTHER_STACK_NOTE = 'You are looking at another stack. Analyze Target, Post Process Target and the stack summary still use the main stack.';
+/** The note shown while a stack that is not the newest of its kind is in use. */
+export const OTHER_STACK_NOTE = 'This is not the newest stack of its kind. The Enhance row is for the newest one.';
 
 /** What one stack's own FITS header tells: its exposure time and its plate solution. */
 interface StackHeaderInfo {
@@ -86,25 +84,24 @@ const useStackHeaderInfo = (stackPath: string | undefined, targetId: string | nu
 };
 
 /**
- * Component to display information about the stacked images of a target, one block per stack.
- * The Final Stack block shows that stack's total exposure, plate scale, rotation and summary.
- * The Spectral Stack block shows its own total exposure and summary, and the plate scale and
- * rotation only when its own header holds a plate solution. The integration goal comes last
- * because it is about the whole target. Values come from each stack's own FITS header, so one
- * stack's numbers never appear under the other.
+ * Component to display information about the stack in use. An image stack gets the Final Stack
+ * block with its total exposure, plate scale, rotation and summary. A spectrum gets the Spectral
+ * Stack block with its own total exposure and summary, and the plate scale and rotation only when
+ * its own header holds a plate solution. The integration goal comes last because it is about the
+ * whole target. Values come from the stack's own FITS header.
  */
 export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
-    path,
-    spectralPath,
+    stack,
     targetId,
     selectedFile,
     onView,
     onShowHeader,
     depthGoalRefreshKey,
-    stackChoices = [],
-    viewedStackKey = null,
+    stacks = [],
     onChooseStack,
 }) => {
+    const path = stack && !stack.isSpectrum ? stack.stackedImage : '';
+    const spectralPath = stack?.isSpectrum ? stack.stackedImage : '';
     const finalHeader = useStackHeaderInfo(path, targetId);
     const spectralHeader = useStackHeaderInfo(spectralPath, targetId);
 
@@ -211,10 +208,9 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     };
 
     // The picker is shown only when there is more than one stack to choose from.
-    const showPicker = stackChoices.length > 1 && Boolean(onChooseStack);
-    const viewedChoice = stackChoices.find((choice) => choice.configurationKey === viewedStackKey);
-    // The summary and the Enhance row belong to the main stack, so they show only while it is shown.
-    const isMainShown = !viewedChoice || Boolean(viewedChoice.isMain);
+    const showPicker = stacks.length > 1 && Boolean(onChooseStack);
+    // The Enhance row is for the newest stack of each kind, so it shows only while that stack is in use. The summary is for the stack in use.
+    const isNewestShown = !stack || isNewestOfKind(stacks, stack);
 
     // One tree for every case. The slots keep their positions, so the depth
     // goal row is not unmounted and mounted again when a stack path arrives.
@@ -223,11 +219,11 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             {showPicker ? (
                 <div className="stacked-image-panel__row" data-testid="stack-choice-row">
                     <div className="stacked-image-panel__info">
-                        <span className="stacked-image-panel__label">Camera and lens:</span>
+                        <span className="stacked-image-panel__label">Stack:</span>
                         <PopoverSelect
                             label="Stack to show"
-                            options={stackChoiceOptions(stackChoices)}
-                            selectedId={viewedStackKey}
+                            options={stackChoiceOptions(stacks)}
+                            selectedId={stack?.stackedImage ?? null}
                             onSelect={(id) => { if (id && onChooseStack) onChooseStack(id); }}
                             size="compact"
                         />
@@ -237,15 +233,15 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             {renderItem(path, "Final Stack")}
             {path ? renderExposure(finalHeader.exposure, 'final-exposure') : null}
             {path ? renderPlateRows(finalHeader.geometry, 'final') : null}
-            {path && !isMainShown ? (
+            {stack && !isNewestShown ? (
                 <div className="stacked-image-panel__total" data-testid="other-stack-note">{OTHER_STACK_NOTE}</div>
             ) : null}
-            {path && isMainShown ? <StackSummaryPanel targetId={targetId} kind="imaging" refreshKey={depthGoalRefreshKey} /> : null}
-            {path && isMainShown ? <BrightObjectRow targetId={targetId} stackPath={path} /> : null}
+            {path ? <StackSummaryPanel targetId={targetId} stackPath={path} kind="imaging" refreshKey={depthGoalRefreshKey} /> : null}
+            {path && isNewestShown ? <BrightObjectRow targetId={targetId} stackPath={path} /> : null}
             {renderItem(spectralPath || "", "Spectral Stack")}
             {spectralPath ? renderExposure(spectralHeader.exposure, 'spectral-exposure') : null}
             {spectralPath ? renderPlateRows(spectralHeader.geometry, 'spectral') : null}
-            {spectralPath ? <StackSummaryPanel targetId={targetId} kind="spectral" refreshKey={depthGoalRefreshKey} /> : null}
+            {spectralPath ? <StackSummaryPanel targetId={targetId} stackPath={spectralPath} kind="spectral" refreshKey={depthGoalRefreshKey} /> : null}
             <DepthGoalRow targetId={targetId} refreshKey={depthGoalRefreshKey} />
         </div>
     );

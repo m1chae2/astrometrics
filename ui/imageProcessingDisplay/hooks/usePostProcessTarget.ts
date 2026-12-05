@@ -1,9 +1,9 @@
 /**
  * @file usePostProcessTarget.ts
- * @description Makes a target's stack pictures again without stacking, for the "Post Process Target"
- * entry of the Stack Frames split button. It remakes the imaging stack's picture, then the spectral
- * stack's picture, one job after the other, using the user's current settings. After each picture is
- * made, it tells the Image Viewer to read it again.
+ * @description Makes a stack's pictures again without stacking, for the "Post Process Target"
+ * entry of the Stack Frames split button. It remakes the picture of each stack it is given (the
+ * stack chosen on screen), one job after the other, using the user's current settings. After each
+ * picture is made, it tells the Image Viewer to read it again.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emit as emitEvent } from '../../common/utils/eventBus';
@@ -24,13 +24,13 @@ import { useReviewJob, type ReviewJobState } from './useReviewJob';
  * @param targetId The target.
  * @param kind The imaging or spectral stack.
  * @param onShowPicture Called with the stack's path when the new picture is on display.
- * @return The job state and a function that starts the remake with the user's settings.
+ * @return The job state and a function that starts the remake, for one stack file, with the user's settings.
  */
 export function usePreviewRemake(
     targetId: string,
     kind: StackKind,
     onShowPicture?: (stackPath: string) => void,
-): { state: ReviewJobState<PreviewRemakeResult>; start: () => void } {
+): { state: ReviewJobState<PreviewRemakeResult>; start: (stackPath?: string) => void } {
     const { state, run } = useReviewJob<PreviewRemakeResult>({
         targetId,
         jobType: 'preview',
@@ -43,18 +43,24 @@ export function usePreviewRemake(
         const result = state.result;
         if (!result || announcedRef.current === result) return;
         announcedRef.current = result;
-        if (result.shown_in_viewer) {
-            emitEvent('targetsUpdated', { id: targetId });
-            emitEvent(STACK_PICTURE_REMADE_EVENT, { targetId, stackPath: result.stack_path });
-            onShowPicture?.(result.stack_path);
-        }
+        emitEvent('targetsUpdated', { id: targetId });
+        emitEvent(STACK_PICTURE_REMADE_EVENT, { targetId, stackPath: result.stack_path });
+        onShowPicture?.(result.stack_path);
     }, [state.result, targetId, onShowPicture]);
 
-    const start = useCallback(() => {
-        void run(() => startPreviewRemake(targetId, kind));
+    const start = useCallback((stackPath?: string) => {
+        void run(() => startPreviewRemake(targetId, kind, { stackPath }));
     }, [run, targetId, kind]);
 
     return { state, start };
+}
+
+/** One picture to make again: the kind of stack and the file of the stack. */
+export interface PostProcessItem {
+    /** Whether the stack is an image or a spectrum. */
+    kind: StackKind;
+    /** The stacked file whose picture is made again. */
+    stackPath: string;
 }
 
 /** What the hook reports to the screen. */
@@ -64,7 +70,7 @@ export interface PostProcessTarget {
     /** Why the last run stopped early, or `null`. */
     errorMessage: string | null;
     /** Remakes the pictures of the given stacks, in order. */
-    start: (kinds: StackKind[]) => void;
+    start: (items: PostProcessItem[]) => void;
     /** Cancels the running remake and drops the ones still waiting. */
     cancel: () => void;
 }
@@ -83,8 +89,8 @@ export function usePostProcessTarget(
     const id = targetId ?? '';
     const imaging = usePreviewRemake(id, 'imaging', onShowPicture);
     const spectral = usePreviewRemake(id, 'spectral', onShowPicture);
-    // The kinds still to run. The first one is running now.
-    const [queue, setQueue] = useState<StackKind[]>([]);
+    // The remakes still to run. The first one is running now.
+    const [queue, setQueue] = useState<PostProcessItem[]>([]);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const runners = { imaging, spectral };
 
@@ -94,8 +100,8 @@ export function usePostProcessTarget(
     });
 
     // When the running remake ends, start the next one, or stop if it failed.
-    const headPhase = queue.length > 0 ? runners[queue[0]].state.phase : 'idle';
-    const headMessage = queue.length > 0 ? runners[queue[0]].state.message : null;
+    const headPhase = queue.length > 0 ? runners[queue[0].kind].state.phase : 'idle';
+    const headMessage = queue.length > 0 ? runners[queue[0].kind].state.message : null;
     useEffect(() => {
         if (queue.length === 0) return;
         if (headPhase === 'cancelled') {
@@ -107,23 +113,23 @@ export function usePostProcessTarget(
         } else if (headPhase === 'done') {
             const rest = queue.slice(1);
             setQueue(rest);
-            if (rest.length > 0) runners[rest[0]].start();
+            if (rest.length > 0) runners[rest[0].kind].start(rest[0].stackPath);
         }
         // The queue and the running phase decide when this runs.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [queue, headPhase]);
 
-    const start = useCallback((kinds: StackKind[]) => {
-        if (kinds.length === 0) return;
+    const start = useCallback((items: PostProcessItem[]) => {
+        if (items.length === 0) return;
         setErrorMessage(null);
-        setQueue(kinds);
-        (kinds[0] === 'imaging' ? imaging : spectral).start();
+        setQueue(items);
+        (items[0].kind === 'imaging' ? imaging : spectral).start(items[0].stackPath);
         // The two starters are stable for one target.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [imaging.start, spectral.start]);
 
     const cancel = useCallback(() => {
-        // Drop the waiting kinds at once, so a cancelled remake does not start the next one.
+        // Drop the waiting remakes at once, so a cancelled remake does not start the next one.
         setQueue((current) => current.slice(0, 1));
         void cancelProcessing(id);
     }, [id]);

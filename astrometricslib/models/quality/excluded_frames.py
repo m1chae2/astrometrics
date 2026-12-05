@@ -14,7 +14,7 @@ frames back:
 
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SetAsideFrame(BaseModel):
@@ -100,11 +100,7 @@ class SetAsideFrameRecord(BaseModel):
     action_taken: str | None = Field(default=None, alias="actionTaken")
     # Exposure of one frame in seconds: from the stored capture setting, else
     # from the file header. `None` if neither could be read.
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
     # The capture setting row of the frame's stored rows, when there is one.
     capture_setting_id: int | None = Field(default=None, alias="captureSettingId")
     # When the frame was moved (UTC, ISO 8601), from the manifest; else the

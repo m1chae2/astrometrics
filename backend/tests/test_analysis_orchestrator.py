@@ -2,11 +2,9 @@
 
 Description: Verifies how run_analysis routes frames by type and how each
 chosen stage reaches its own library pipeline call
-(``processing.astrometry.run``, ``photometry.run``, ``spectroscopy.run`` and
-``spectroscopy.record_variation``). Raw spectral frames now go through the
-spectroscopy stage; the per-frame work (the spectral variation
-stage) lives in the library, and its tests are in
-astrometricslib/pipelines/spectroscopy/test/test_spectral_variation.py.
+(``processing.astrometry.run``, ``photometry.run`` and
+``spectroscopy.run``). Raw spectral frames go through the spectroscopy
+stage.
 """
 
 from pathlib import Path
@@ -18,6 +16,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import JobStore
+from astrometricslib.models.target import StackConfigurationResult
 from backend.services.analysis import analysis_orchestrator
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.processing.job_service import JobService
@@ -219,22 +218,24 @@ class TestChosenStages:
             The orchestrator, with a job service that records updates.
         pipelines : `SimpleNamespace`
             The recorded pipeline calls (``astrometry.run``,
-            ``photometry.run``, ``spectroscopy.run``,
-            ``spectroscopy.record_variation``), each answering ``outcome``.
+            ``photometry.run``, ``spectroscopy.run``), each answering
+            ``outcome``.
         """
         pipelines = SimpleNamespace(
             astrometry=SimpleNamespace(run=MagicMock(return_value=outcome)),
             photometry=SimpleNamespace(run=MagicMock(return_value=outcome)),
-            spectroscopy=SimpleNamespace(
-                run=MagicMock(return_value=outcome), record_variation=MagicMock(return_value=outcome)
-            ),
+            spectroscopy=SimpleNamespace(run=MagicMock(return_value=outcome)),
         )
         frames = SimpleNamespace(
             query=lambda subject, filter_name=None: [
                 frame for frame in subject.frames if not frame.is_spectral
             ]
         )
-        astrometrics = SimpleNamespace(processing=pipelines, targets=SimpleNamespace(frames=frames))
+        astrometrics = SimpleNamespace(
+            processing=pipelines,
+            targets=SimpleNamespace(frames=frames),
+            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+        )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = MagicMock()
         # The worker writes to the job's log file, so give it no path to write.
@@ -270,13 +271,13 @@ class TestChosenStages:
     def test_stages_are_kept_once_in_running_order(self) -> None:
         """Verify the checked list is deduplicated and ordered."""
         checked = AnalysisOrchestrator._checked_stages([
-            "spectral_variation",
             "spectroscopy",
+            "photometry",
             "astrometry",
             "spectroscopy",
         ])
 
-        assert checked == ["astrometry", "spectroscopy", "spectral_variation"]
+        assert checked == ["astrometry", "photometry", "spectroscopy"]
         assert AnalysisOrchestrator._checked_stages(None) is None
 
     @staticmethod
@@ -313,11 +314,50 @@ class TestChosenStages:
         target = Target(id="M 57")
         if imaging:
             (tmp_path / "M_57_L.fits").write_bytes(b"")
-            target.stacking.stacked_image = str(tmp_path / "M_57_L.fits")
+            target.stacks.append(
+                StackConfigurationResult(
+                    configuration_key="main", stacked_image=str(tmp_path / "M_57_L.fits")
+                )
+            )
         if spectral:
             (tmp_path / "M_57_SPEC.fits").write_bytes(b"")
-            target.spectral_stacking.stacked_image = str(tmp_path / "M_57_SPEC.fits")
+            target.stacks.append(
+                StackConfigurationResult(
+                    configuration_key="spectral",
+                    filter="Star Analyzer 200",
+                    stacked_image=str(tmp_path / "M_57_SPEC.fits"),
+                )
+            )
         return target
+
+    @staticmethod
+    def _stand_in_with_stacks(tmp_path: Path, spectral_too: bool = True) -> SimpleNamespace:
+        """Build a target stand-in with an image stack and a spectral stack.
+
+        Returns
+        -------
+        target : `SimpleNamespace`
+            The stand-in, with ``stacks`` in the order image, spectrum. The
+            files exist in ``tmp_path``.
+        """
+        stacks = []
+        for name, filter_name in (("M_57_L.fits", "Luminance"), ("M_57_SPEC.fits", "Star Analyzer 200")):
+            if filter_name == "Star Analyzer 200" and not spectral_too:
+                continue
+            (tmp_path / name).write_bytes(b"")
+            stacks.append(
+                SimpleNamespace(
+                    configuration_key="ZWO@405mm",
+                    configuration_id=None,
+                    filter=filter_name,
+                    stacked_image=str(tmp_path / name),
+                    quality=SimpleNamespace(stacking=None),
+                )
+            )
+        return SimpleNamespace(
+            id="M 57",
+            stacks=stacks,
+        )
 
     def test_chosen_stages_reach_the_worker(self) -> None:
         """Verify `stages` reaches the job; sent files alone choose by kind."""
@@ -366,8 +406,6 @@ class TestChosenStages:
 
         with pytest.raises(NotFoundError, match="spectroscopy"):
             orchestrator.run_analysis("M 57", [], stages=["spectroscopy"])
-        with pytest.raises(NotFoundError, match="spectral_variation"):
-            orchestrator.run_analysis("M 57", [], stages=["spectral_variation"])
 
         orchestrator._submit_job.assert_not_called()
 
@@ -415,10 +453,65 @@ class TestChosenStages:
             ),
         )
 
-        with pytest.raises(InvalidArgumentError, match="only for the main configuration"):
+        with pytest.raises(InvalidArgumentError, match="image stack"):
             orchestrator.run_analysis("M 57", [], stages=["spectroscopy"], camera_id="Nikon")
 
         orchestrator._submit_job.assert_not_called()
+
+    def test_a_named_stack_reaches_the_worker(self, tmp_path: Path) -> None:
+        """Verify ``stack_path`` pins that stack and its kind for the job."""
+        target = self._stand_in_with_stacks(tmp_path)
+        orchestrator = self._submitting_orchestrator(target)
+        imaging, spectral = (stack.stacked_image for stack in target.stacks)
+
+        reply = orchestrator.run_analysis("M 57", [], stack_path=imaging)
+        orchestrator.run_analysis("M 57", [], stack_path=spectral)
+
+        calls = orchestrator._submit_job.call_args_list
+        assert calls[0].args[-1] == {"stack_path": imaging}
+        assert calls[0].args[-2] == ["photometry"]
+        assert reply["configuration"] == "ZWO@405mm"
+        assert calls[1].args[-1] == {"stack_path": spectral, "spectral": True}
+        assert calls[1].args[-2] == ["spectroscopy"]
+
+    def test_a_path_that_is_no_stack_is_refused_with_the_stacks(self, tmp_path: Path) -> None:
+        """Verify an unknown ``stack_path`` is refused with the stacks."""
+        orchestrator = self._submitting_orchestrator(self._stand_in_with_stacks(tmp_path, spectral_too=False))
+
+        with pytest.raises(InvalidArgumentError, match=r"not a stack of 'M 57'.*ZWO@405mm Luminance"):
+            orchestrator.run_analysis("M 57", [], stack_path=str(tmp_path / "other.fits"))
+
+        orchestrator._submit_job.assert_not_called()
+
+    def test_a_stage_of_the_wrong_kind_for_the_named_stack_is_refused(self, tmp_path: Path) -> None:
+        """Verify a stage of the wrong kind for the named stack is refused."""
+        target = self._stand_in_with_stacks(tmp_path)
+        orchestrator = self._submitting_orchestrator(target)
+        imaging, spectral = (stack.stacked_image for stack in target.stacks)
+
+        with pytest.raises(InvalidArgumentError, match="photometry needs an image stack"):
+            orchestrator.run_analysis("M 57", [], stages=["photometry"], stack_path=spectral)
+        with pytest.raises(InvalidArgumentError, match="spectroscopy needs a spectral stack"):
+            orchestrator.run_analysis("M 57", [], stages=["spectroscopy"], stack_path=imaging)
+
+        orchestrator._submit_job.assert_not_called()
+
+    def test_a_named_spectral_stack_reaches_the_library(self) -> None:
+        """Verify the library is given the named spectral stack."""
+        target = Target(id="M 27", frames=[])
+        orchestrator, pipelines = self._make_setup(target, self._outcome())
+
+        orchestrator._run_chosen_stages(
+            "job1",
+            "M 27",
+            [],
+            None,
+            ["astrometry", "spectroscopy"],
+            {"stack_path": "/lib/spec_stack.fits", "spectral": True},
+        )
+
+        pipelines.astrometry.run.assert_called_once_with(target, "/lib/spec_stack.fits", force=False)
+        assert pipelines.spectroscopy.run.call_args.args[:2] == (target, "/lib/spec_stack.fits")
 
     def test_another_configurations_stack_reaches_the_library(self) -> None:
         """Verify the pipelines are given that camera and optic's stack."""
@@ -435,8 +528,8 @@ class TestChosenStages:
             {"stack_path": "/lib/nikon_stack.fits"},
         )
 
-        pipelines.astrometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits")
-        pipelines.photometry.run.assert_called_once_with(target, None, "/lib/nikon_stack.fits")
+        pipelines.astrometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits", force=False)
+        pipelines.photometry.run.assert_called_once_with(target, "/lib/nikon_stack.fits", None)
 
     def test_a_target_with_stacks_uses_them_and_ignores_the_sent_files(self, tmp_path: Path) -> None:
         """Verify stacks win over sent files; spectroscopy keeps its limit."""
@@ -446,8 +539,12 @@ class TestChosenStages:
         spectral_stack.write_bytes(b"")
         target = Target(
             id="HasStacksTarget",
-            stacked_image=str(imaging_stack),
-            stacked_spectral_target=str(spectral_stack),
+            stacks=[
+                StackConfigurationResult(configuration_key="main", stacked_image=str(imaging_stack)),
+                StackConfigurationResult(
+                    configuration_key="main", filter="Star Analyzer 200", stacked_image=str(spectral_stack)
+                ),
+            ],
             frames=[FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")],
         )
         orchestrator, pipelines = self._make_setup(
@@ -483,7 +580,7 @@ class TestChosenStages:
             ["astrometry", "spectroscopy"],
         )
 
-        pipelines.astrometry.run.assert_called_once_with(target, "/lib/light.fits")
+        pipelines.astrometry.run.assert_called_once_with(target, "/lib/light.fits", force=False)
         pipelines.spectroscopy.run.assert_called_once_with(target, "/lib/spec.fits", max_stars=None)
 
     def test_skipped_stages_are_reported_with_their_reasons(self) -> None:
@@ -492,7 +589,7 @@ class TestChosenStages:
         Photometry asked for alone never runs astrometry; the library's skip
         sentence reaches the result in full and the message in short.
         """
-        reason = "needs astrometry: its result is missing; run processing.astrometry.run(target) first"
+        reason = "needs astrometry: its result is missing; run processing.astrometry.run(target, stack) first"
         target = Target(id="SkippedTarget")
         orchestrator, _pipelines = self._make_setup(
             target,
@@ -507,41 +604,6 @@ class TestChosenStages:
         assert result["stagesSkipped"] == {"photometry": reason}
         assert result["message"] == "Photometry (skipped: needs astrometry)"
         assert result["results"] == {"photometry": "skipped"}
-
-    def test_spectral_variation_follows_the_sent_raw_spectral_frames(self) -> None:
-        """Verify the sent raw spectral frames become the stage's frames."""
-        spec_a = FrameRecord(path="/lib/a.fits", role="LIGHT", filter="SPEC")
-        spec_b = FrameRecord(path="/lib/b.fits", role="LIGHT", filter="SPEC")
-        target = Target(id="VariationTarget", frames=[spec_a, spec_b])
-        orchestrator, pipelines = self._make_setup(target, self._outcome(stages_run=["spectral_variation"]))
-
-        orchestrator._run_chosen_stages(
-            "job1", "VariationTarget", ["/lib/b.fits"], "SPEC", ["spectral_variation"]
-        )
-
-        pipelines.spectroscopy.record_variation.assert_called_once_with(target, [spec_b])
-
-    def test_a_skipped_spectral_variation_reason_is_in_the_message(self) -> None:
-        """Verify a stage skipped for too few frames says why."""
-        target = Target(id="FewFramesTarget")
-        orchestrator, _pipelines = self._make_setup(
-            target,
-            self._outcome(
-                stages_run=["spectral_variation"],
-                results={
-                    "spectral_variation": {
-                        "status": "skipped",
-                        "reason": "no session has 2 or more raw spectral frames",
-                    }
-                },
-            ),
-        )
-
-        result = orchestrator._run_chosen_stages(
-            "job1", "FewFramesTarget", [], "SPEC", ["spectral_variation"]
-        )
-
-        assert result["message"] == "Spectral Variation (skipped)"
 
     def test_the_worker_routes_chosen_stages_to_the_library_call(self) -> None:
         """Verify `_start_analysis_task` takes the `stages` path when given."""
@@ -564,7 +626,7 @@ class TestRecordedSteps:
         job = job_service.create_job(target_id="M 31", job_type="analysis", log_file=None)
         seen_while_running: list[dict] = []
 
-        def run(target: object, *arguments: object) -> SimpleNamespace:
+        def run(target: object, *arguments: object, **options: object) -> SimpleNamespace:
             """Stand in for the library, noting the record before it answers.
 
             Returns
@@ -580,7 +642,10 @@ class TestRecordedSteps:
                 results={},
             )
 
-        astrometrics = SimpleNamespace(processing=SimpleNamespace(photometry=SimpleNamespace(run=run)))
+        astrometrics = SimpleNamespace(
+            processing=SimpleNamespace(photometry=SimpleNamespace(run=run)),
+            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+        )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service
         orchestrator._target_service.get_targets.return_value = Target(id="M 31")
@@ -606,7 +671,8 @@ class TestRecordedSteps:
             results={"photometry": {"status": "skipped", "reason": "needs astrometry: no stack"}},
         )
         astrometrics = SimpleNamespace(
-            processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome)))
+            processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome))),
+            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service

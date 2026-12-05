@@ -118,4 +118,16 @@ describe('useStackingJob cancel', () => {
         await act(async () => { await result.current.cancelProcessingJob(); });
         expect(emitToast).toHaveBeenCalledWith(reason, 'warning', 'cancelProcessingJob');
     });
+
+    /** A stacking job started elsewhere (another screen, a script, a tool) makes the button Cancel, and Cancel stops it. */
+    it('is busy for a stacking job it did not start, and cancel targets the target', async () => {
+        activeJobsRef.current = [{ id: 'external', targetId: 'M 81', jobType: 'stacking', status: 'running' }];
+        vi.mocked(cancelProcessing).mockClear();
+        vi.mocked(cancelProcessing).mockResolvedValueOnce({ status: 'cancelled', message: null });
+        const { result } = renderHook(() => useStackingJob('M 81'), { wrapper: createQueryClientTestWrapper().wrapper });
+        await waitFor(() => expect(result.current.isProcessing).toBe(true));
+        await act(async () => { await result.current.cancelProcessingJob(); });
+        // The backend cancels the target's running stacking job (processing:cancel).
+        expect(cancelProcessing).toHaveBeenCalledWith('M 81');
+    });
 });

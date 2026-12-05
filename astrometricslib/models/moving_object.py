@@ -7,7 +7,7 @@ tracked across a specific sequence of pictures.
 
 from enum import StrEnum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class FrameDetection(BaseModel):
@@ -55,11 +55,7 @@ class FrameDetection(BaseModel):
     # `EXPTIME` header). `timestamp` is the moment the exposure started, so
     # the middle of the exposure is `timestamp + exposure_s / 2`.
     # `None` if the header had no usable value.
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
 
 
 class MovingObjectTrack(BaseModel):

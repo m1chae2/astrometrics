@@ -61,6 +61,7 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice, BrightObjectChoices
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.simbad_object_types import quote_adql, without_name_prefix
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.stacking.post_processing.stack_image import pixel_scale_arcsec
 from astrometricslib.utilities.table_cells import optional_float
 from astrometricslib.utilities.target_object_category import (
@@ -590,6 +591,6 @@ def list_target_bright_objects(
         The objects, or no objects and the reason, with ``current``.
     """
     choices = list_bright_object_choices(
-        target.id, target.stacking.stacked_image, simbad, use_cache=not force
+        target.id, newest_stack_path(target, spectral=False), simbad, use_cache=not force
     )
     return choices.model_copy(update={"current": target.preview_bright_object})

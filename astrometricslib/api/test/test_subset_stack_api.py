@@ -33,7 +33,7 @@ from astrometricslib.models.quality.subset_stacks import (
     OddEvenDifferenceNoiseResult,
     SubsetStackResult,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines.stacking import odd_even_difference_run, subset_noise_run
 
 LIBRARY_STACK = "/stacks/lights/M 99/M99_L_Stacked.fits"
@@ -95,7 +95,7 @@ def _target() -> Target:
         The target.
     """
     target = Target(id="SubsetTarget", frames=[FrameRecord(path="/frames/a.fits", camera="Cam")])
-    target.stacking.stacked_image = LIBRARY_STACK
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=LIBRARY_STACK))
     return target
 
 

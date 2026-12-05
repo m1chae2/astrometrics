@@ -25,8 +25,6 @@ from wayfindinglib.data_access.equipment_catalog_reader import (
 )
 from wayfindinglib.data_access.equipment_catalog_writer import build_telescope_limits_update
 from wayfindinglib.tasks.control_tasks.equipment_activation import (
-    ACTIVE_CONFIGURATION_KEY,
-    CONFIGURATION_SECTION,
     get_active_configuration,
     get_equipment_configuration,
     list_camera_noise,
@@ -104,11 +102,13 @@ def test_set_active_configuration_saves_its_equipment(app_config: AppConfigurati
     guide = Camera(
         id="Guide Cam", name="Guide Cam", pixel_size_um=2.9, sensor_width_px=10, sensor_height_px=10
     )
-    set_active_configuration(app_config, _configuration(guide_camera=guide))
+    astrometrics = MagicMock()
+    set_active_configuration(app_config, _configuration(guide_camera=guide), astrometrics)
     assert get_active_telescope_id(app_config) == "Rig B"
     assert get_active_camera_id(app_config) == "ASI2600MM"
     assert get_equipment_catalog(app_config).active_guide_camera().name == "Guide Cam"
-    assert app_config.get_value(CONFIGURATION_SECTION, ACTIVE_CONFIGURATION_KEY) == "rig-1"
+    astrometrics.observatories.configurations.set_default.assert_called_once()
+    assert astrometrics.observatories.configurations.set_default.call_args.args[0].id == "rig-1"
     live = live_configuration(app_config)
     assert live is not None and live.telescope.id == "Rig B" and live.guide_camera.name == "Guide Cam"
 
@@ -126,38 +126,59 @@ def test_set_active_configuration_refuses_what_the_settings_lack(
 ) -> None:
     """Unlisted equipment, or an unstored configuration, saves nothing."""
     app_config.update_config(RIG_SETTINGS)
+    astrometrics = MagicMock()
     with pytest.raises(InvalidArgumentError):
-        set_active_configuration(app_config, configuration)
+        set_active_configuration(app_config, configuration, astrometrics)
+    assert get_active_telescope_id(app_config) is None
+    astrometrics.observatories.configurations.set_default.assert_not_called()
+
+
+def test_set_active_configuration_saves_nothing_when_the_default_is_refused(
+    app_config: AppConfiguration,
+) -> None:
+    """A configuration the library does not store changes no setting."""
+    app_config.update_config(RIG_SETTINGS)
+    astrometrics = MagicMock()
+    astrometrics.observatories.configurations.set_default.side_effect = InvalidArgumentError("not stored")
+    with pytest.raises(InvalidArgumentError):
+        set_active_configuration(app_config, _configuration(), astrometrics)
     assert get_active_telescope_id(app_config) is None
 
 
-def test_get_active_configuration_returns_or_creates_the_stored_one(app_config: AppConfiguration) -> None:
-    """The stored one with the live equipment is returned, or created once."""
+def test_get_active_configuration_is_the_default_configuration(app_config: AppConfiguration) -> None:
+    """The default configuration is the active one."""
     app_config.update_config(RIG_SETTINGS)
-    stored: list[ObservatoryConfiguration] = []
+    astrometrics = MagicMock()
+    default = _configuration(telescope="Rig B")
+    astrometrics.observatories.configurations.get_default.return_value = default
+    assert get_active_configuration(app_config, astrometrics) == default
+    astrometrics.observatories.configurations.create.assert_not_called()
+
+
+def test_get_active_configuration_creates_and_records_one_when_there_is_no_default(
+    app_config: AppConfiguration,
+) -> None:
+    """With no default, the equipment in use is stored and made the default."""
+    app_config.update_config(RIG_SETTINGS)
+    app_config.update_config({
+        "Observatory.Telescope": {"active_telescope": "Rig A"},
+        "Observatory.Camera": {"default_primary_camera": "ASI2600MM"},
+    })
     configurations = MagicMock()
-    configurations.get.return_value = None
-    configurations.query.side_effect = lambda **arguments: list(stored)
-
-    def _create(configuration: ObservatoryConfiguration) -> ObservatoryConfiguration:
-        """Store a configuration in the stand-in list.
-
-        Returns
-        -------
-        created : `ObservatoryConfiguration`
-            The configuration with an id and revision 1.
-        """
-        created = configuration.model_copy(update={"id": "new-1", "revision": 1})
-        stored.append(created)
-        return created
-
-    configurations.create.side_effect = _create
+    configurations.get_default.return_value = None
+    configurations.query.return_value = []
+    configurations.create.side_effect = lambda configuration: configuration.model_copy(
+        update={"id": "new-1", "revision": 1}
+    )
     astrometrics = MagicMock()
     astrometrics.observatories.configurations = configurations
-    first = get_active_configuration(app_config, astrometrics)
-    assert first is not None and first.id == "new-1" and first.telescope.id == "Rig A"
-    assert get_active_configuration(app_config, astrometrics) == first
-    assert configurations.create.call_count == 1
+    created = get_active_configuration(app_config, astrometrics)
+    assert created is not None and created.id == "new-1" and created.telescope.id == "Rig A"
+    configurations.set_default.assert_called_once_with(created)
+    configurations.query.return_value = [created]
+    configurations.create.reset_mock()
+    assert get_active_configuration(app_config, astrometrics) == created
+    configurations.create.assert_not_called()
 
 
 def test_list_camera_profiles_returns_configured_cameras_as_dicts(app_config: AppConfiguration) -> None:

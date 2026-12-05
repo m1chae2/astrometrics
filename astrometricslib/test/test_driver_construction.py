@@ -47,14 +47,7 @@ KNOWN_DRIVER_CONSTRUCTION_SITES = frozenset({
 # `AstrometryPipeline` without `drivers=`, as "path ClassName". Each falls
 # back to the built-in drivers, so a caller's replacements do not reach it.
 # The list may only shrink.
-KNOWN_BARE_CONSTRUCTION_SITES = frozenset({
-    # The per-frame worker runs in a spawned worker process
-    # (`utilities/parallel_batch.py`). Its arguments are pickled, and a
-    # caller's driver (a fake, or a client holding a connection) need not
-    # survive that, so the worker cannot be handed `Drivers`. The session's
-    # star identification, which runs in the calling process, does get them.
-    "spectroscopy/batch.py SpectroscopyPipeline",
-})
+KNOWN_BARE_CONSTRUCTION_SITES: frozenset[str] = frozenset()
 
 
 def _is_test_module(path: pathlib.Path) -> bool:

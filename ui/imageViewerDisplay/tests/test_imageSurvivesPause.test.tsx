@@ -9,18 +9,20 @@ import React, { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 
-const fetchProcessedImageMock = vi.fn();
+const fetchPictureMock = vi.fn();
 vi.mock('../../common/services/imaging/imageService', () => ({
-  fetchProcessedImage: (...args: unknown[]) => fetchProcessedImageMock(...args),
+  fetchPicture: (...args: unknown[]) => fetchPictureMock(...args),
 }));
 
 import { useTargetImage } from '../hooks/useTargetImage';
 import { clearTargetImageCache } from '../hooks/targetImageCache';
 import { emit as emitEvent } from '../../common/utils/eventBus';
 
+const PICTURE = '/stacks/M 13/M_13_L_processed.fits';
+
 /** Shows the picture URL the hook returns. */
 const Viewer: React.FC = () => {
-  const { imageUrl } = useTargetImage('M 13');
+  const { imageUrl } = useTargetImage('M 13', PICTURE, true);
   return <div data-testid="url">{imageUrl ?? 'none'}</div>;
 };
 
@@ -31,8 +33,8 @@ describe('Image Viewer picture across a pause', () => {
   beforeEach(() => {
     revoked = [];
     created = 0;
-    fetchProcessedImageMock.mockReset();
-    fetchProcessedImageMock.mockImplementation(async () => new Blob(['x'], { type: 'image/jpeg' }));
+    fetchPictureMock.mockReset();
+    fetchPictureMock.mockImplementation(async () => new Blob(['x'], { type: 'image/jpeg' }));
     URL.createObjectURL = vi.fn(() => `blob:picture-${(created += 1)}`);
     URL.revokeObjectURL = vi.fn((url: string) => {
       revoked.push(url);
@@ -67,7 +69,7 @@ describe('Image Viewer picture across a pause', () => {
     );
     await waitFor(() => expect(screen.getByTestId('url').textContent).toBe('blob:picture-1'));
     expect(revoked).toEqual([]);
-    expect(fetchProcessedImageMock).toHaveBeenCalledTimes(1);
+    expect(fetchPictureMock).toHaveBeenCalledTimes(1);
   });
 
   /** A library change while the display is paused makes it read a fresh picture when shown. */
@@ -91,6 +93,6 @@ describe('Image Viewer picture across a pause', () => {
       </Activity>
     );
     await waitFor(() => expect(screen.getByTestId('url').textContent).toBe('blob:picture-2'));
-    expect(fetchProcessedImageMock).toHaveBeenCalledTimes(2);
+    expect(fetchPictureMock).toHaveBeenCalledTimes(2);
   });
 });

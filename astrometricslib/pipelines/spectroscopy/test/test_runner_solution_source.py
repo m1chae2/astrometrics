@@ -2,7 +2,8 @@
 
 Description: Spectroscopy never starts an astrometry run. It names a
 spectral stack's stars with the solution of the target's solved imaging
-stack of the same camera and optic, shifted onto the spectral stack, else
+stack of the same camera and optic, turned back when stacking turned that
+stack north-up and then shifted onto the spectral stack, else
 with the spectral stack's own solution when astrometry solved that stack.
 These tests run `SpectroscopyPipelineAdapter.run` with the zero-order
 search, the placement, the reference stars and the extraction replaced by
@@ -20,7 +21,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.pre_processing import (
@@ -101,7 +102,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     class _StandInSpectroscopy:
         """Stands in for the extraction."""
 
-        def __init__(self, drivers: Any = None) -> None:
+        def __init__(self, drivers: Any = None, camera_name: str | None = None) -> None:
             """Take no drivers, and have no camera settings."""
             self.config = None
 
@@ -199,7 +200,15 @@ def test_the_solved_imaging_stack_names_the_stars_first(tmp_path: Path, calls: _
     """Verify the borrowed solution wins, even over the stack's own."""
     imaging = _write_stack(tmp_path / "imaging.fits", IMAGING_CENTER)
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
-    target = Target(id="Vega", stacked_image=imaging, stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
 
     _run(target, spectral)
 
@@ -214,7 +223,15 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
     """Verify a solved spectral stack is read as it is, with no shift."""
     imaging = _write_stack(tmp_path / "imaging.fits", None)
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
-    target = Target(id="Vega", stacked_image=imaging, stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
 
     _run(target, spectral)
 
@@ -229,7 +246,14 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
 def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Calls) -> None:
     """Verify a sky map without the plate-solved card does not count."""
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER, plate_solved_card=False)
-    target = Target(id="Vega", stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
 
     _run(target, spectral)
 
@@ -240,9 +264,76 @@ def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Cal
 def test_with_no_solution_a_direct_call_keeps_the_geometry_match(tmp_path: Path, calls: _Calls) -> None:
     """Verify the geometry match stays for a direct call with no solution."""
     spectral = _write_stack(tmp_path / "spectral.fits", None)
-    target = Target(id="Vega", stacked_spectral_target=spectral)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
 
     _run(target, spectral)
 
     assert calls.solution_calls == []
     assert calls.sky_map_calls == 1
+
+
+def test_a_borrowed_solution_has_the_north_up_turn_taken_back(tmp_path: Path) -> None:
+    """Verify a turned stack's solution fits the unturned spectral stack.
+
+    Stacking turns a solved imaging stack so north is near the top and
+    writes ``QTURN``; the spectral stack is never turned. The stars of the
+    spectral stack (the seeds) sit where the unturned solution puts them, so
+    both resolvers must give back that solution, not the turned one.
+    """
+    from astropy.wcs import WCS
+
+    from astrometricslib.pipelines.shared.target_center_hint import (
+        resolve_solved_stack_wcs,
+        resolve_spectral_stack_solution,
+    )
+
+    size = 100
+    unturned = WCS(naxis=2)
+    unturned.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    unturned.wcs.crpix = [40.0, 55.0]
+    unturned.wcs.crval = list(IMAGING_CENTER)
+    unturned.wcs.cd = np.array([[-5e-4, 1e-4], [1e-4, 5e-4]])
+    unturned.wcs.set()
+
+    # A 180 degree turn moves the 0-based pixel (x, y) to
+    # (size - 1 - x, size - 1 - y): the 1-based reference pixel becomes
+    # size + 1 - CRPIX and the matrix changes sign.
+    header = fits.Header()
+    header["INSTRUME"] = CAMERA
+    header["FOCALLEN"] = 405.0
+    header["CTYPE1"], header["CTYPE2"] = "RA---TAN", "DEC--TAN"
+    header["CRPIX1"], header["CRPIX2"] = size + 1.0 - 40.0, size + 1.0 - 55.0
+    header["CRVAL1"], header["CRVAL2"] = IMAGING_CENTER
+    header["CD1_1"], header["CD1_2"], header["CD2_1"], header["CD2_2"] = 5e-4, -1e-4, -1e-4, -5e-4
+    header["PLTSOLVD"] = True
+    header["QTURN"] = 180
+    imaging = tmp_path / "imaging.fits"
+    fits.PrimaryHDU(np.zeros((size, size), dtype=np.float32), header=header).writeto(imaging)
+    spectral = _write_stack(tmp_path / "spectral.fits", None)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=str(imaging)),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
+    seeds = np.array([[10.0, 12.0], [85.0, 20.0], [30.0, 90.0], [70.0, 75.0]])
+    sky = unturned.pixel_to_world_values(seeds[:, 0], seeds[:, 1])
+
+    solution = resolve_spectral_stack_solution(target, spectral)
+    solved_stack_wcs = resolve_solved_stack_wcs(target, spectral)
+
+    assert solution is not None and solution.borrowed
+    assert solved_stack_wcs is not None
+    for wcs in (solution.wcs, solved_stack_wcs):
+        placed = np.column_stack(wcs.world_to_pixel_values(*sky))
+        np.testing.assert_allclose(placed, seeds, atol=1.0)

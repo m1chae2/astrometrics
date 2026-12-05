@@ -15,7 +15,7 @@ biases and flats the stacker would use for them.
 import logging
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.stellar_source import CalibrationGroupMatch
 from astrometricslib.utilities.iso_text import SettingNumber
@@ -30,7 +30,7 @@ class CalibrationEntry(BaseModel):
     camera: str = Field(..., alias="camera")
     # The gain setting (or ISO), or None when the library files the frames
     # under a gain that is not a number.
-    gain: SettingNumber = Field(..., alias="gain", validation_alias=AliasChoices("gain", "iso"))
+    gain: SettingNumber = Field(..., alias="gain")
     # The camera's offset setting (a constant added to every pixel). Frames
     # taken at different offsets are never mixed, so each offset is its own
     # row. `None` when the frame's header does not record it.
@@ -45,9 +45,7 @@ class CalibrationEntry(BaseModel):
     # filed by temperature, so this is `None` for biases and flats and for
     # darks whose header records no temperature.
     temperature_c: float | None = Field(default=None, alias="temperatureC")
-    exposure_s: float | None = Field(
-        default=None, alias="exposureS", validation_alias=AliasChoices("exposureS", "exposure_s", "exposure")
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
     filter: str | None = Field(default=None, alias="filter")
     count: int = Field(..., alias="count")
 

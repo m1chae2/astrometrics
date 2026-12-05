@@ -31,6 +31,7 @@ from astrometricslib.pipelines.pipeline_base import (
     run_pipeline,
 )
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
 
 
 def moving_object_config_from_options(values: Any) -> MovingObjectConfig | None:
@@ -79,6 +80,24 @@ def moving_object_config_from_options(values: Any) -> MovingObjectConfig | None:
         return MovingObjectConfig(**values)
     except ValidationError as error:
         raise InvalidArgumentError(f"Invalid moving_object_config: {error}") from error
+
+
+def _searched_stack(request: PipelineRequest) -> str:
+    """Give the stack a run searches: the one it names, else the newest.
+
+    Parameters
+    ----------
+    request : `PipelineRequest`
+        The run.
+
+    Returns
+    -------
+    path : `str`
+        ``request.path`` when it is set, else the target's newest imaging
+        stack, else an empty string (the search then reports that the target
+        has no stack).
+    """
+    return str(request.path or newest_stack_path(request.target, spectral=False) or "")
 
 
 class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
@@ -133,7 +152,7 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
             for frame in (request.frames if request.frames is not None else target.frames)
             if frame.role == "LIGHT" and frame.timestamp is not None
         ]
-        all_candidates = pipeline.process(target.id, target.stacking.stacked_image, light_frames)
+        all_candidates = pipeline.process(target.id, _searched_stack(request), light_frames)
         metrics = pipeline.last_run_metrics
         # Record only candidates that survived the discrimination
         # cascade (or were matched to a known body) -- `process()`
@@ -253,7 +272,7 @@ def run_asteroid_detection_analysis(
     frames: Any,  # the frames of the stack's camera and optic; `None` means every frame of the target
     filter_type: Any,  # unused; asteroid detection has no filter concept
     catalog_access: Any,  # unused; candidates record on the target record, not via the catalog_access
-    path: Any,  # unused; asteroid detection reads target.frames itself
+    path: Any,  # the stack to search; the newest imaging stack when left out
     **kwargs,  # ruff: ignore[missing-type-kwargs]
 ) -> dict[str, Any]:
     """Search a target's light frames for moving objects.
@@ -275,8 +294,8 @@ def run_asteroid_detection_analysis(
         Unused. Present so every pipeline runner shares one call signature.
     catalog_access : `Any`
         Unused. Present so every pipeline runner shares one call signature.
-    path : `Any`
-        Unused. Present so every pipeline runner shares one call signature.
+    path : `str` or `None`
+        The stack to search. Left out, the target's newest imaging stack.
 
     Returns
     -------
@@ -288,10 +307,11 @@ def run_asteroid_detection_analysis(
     """
     from astrometricslib.pipelines.shared.provenance_recording import note_stacked_image_upstream
 
-    note_stacked_image_upstream(kwargs, target.id, target.stacking.stacked_image, "input_image")
-    astrometry_activity_id = (
-        target.quality.astrometry.provenance_activity_id if target.quality.astrometry else None
-    )
+    stack_path = path or newest_stack_path(target, spectral=False)
+    note_stacked_image_upstream(kwargs, target.id, stack_path, "input_image")
+    stack_entry = stack_entry_for_path(target, stack_path)
+    astrometry_summary = stack_entry.quality.astrometry if stack_entry is not None else None
+    astrometry_activity_id = astrometry_summary.provenance_activity_id if astrometry_summary else None
     if astrometry_activity_id is not None:
         kwargs.setdefault("informant_activity_ids", []).append(astrometry_activity_id)
 
@@ -300,7 +320,7 @@ def run_asteroid_detection_analysis(
         catalog_access=catalog_access,
         frames=frames,
         filter_type=filter_type,
-        path=path,
+        path=stack_path,
         options=kwargs,
     )
     return run_pipeline(AsteroidDetectionPipelineAdapter(), request)

@@ -17,15 +17,15 @@ Center column: `TargetViewerManager` — displays the processed image. The
   processed image as a stretched FITS file (`<stack>_processed.fits`), which the
   viewer shows as it is, without stretching it again. The file's values run
   from 0 (black) to 1 (white), and the viewer draws them on that fixed scale,
-  so the sky stays as dark as the pipeline made it. A JPEG or PNG processed
-  image is shown the same way. The viewer parts live in `ui/common/fitsViewer/`
+  so the sky stays as dark as the pipeline made it. The viewer shows only FITS
+  files. A target with no such file shows "No FITS picture for this target yet". The viewer parts live in `ui/common/fitsViewer/`
   because the Image Processing view uses them too. `FitsViewerManager` picks
   `FitsRenderer` for FITS data and `imageViewer/ImageViewer` for a plain picture.
   `FitsRenderer` puts the viewer together from hooks in `fitsViewer/hooks/`:
   `useViewPlacement` places the view on each picture (a focus star, a saved view),
   `useStarOverlay` and `StarLabelLayer` draw the star overlay, `useStarMeasurement`
   and `ProfileMarkerLayer` run click-to-measure, and `useDetectionsOverlay` runs
-  the Detections overlay.
+  the Detections overlay (Image Processing only).
 
 Pixel readout: the line with the pixel position, value and sky position floats over the
   bottom-left corner of the picture on a translucent dark background (`--surface-overlay`),
@@ -41,8 +41,7 @@ Star profile: click-to-measure is always on. A click on the picture (not a drag,
   into a file pixel with the same steps as the pixel readout (`pointerToFileCell` in
   `ui/common/fitsViewer/utils/pixelQuery.ts`), and the FITS worker names the pixel, so the
   click and the readout always agree. The viewer then calls `images:measure_star_profile`
-  with that pixel, a search radius of 6 screen pixels (in image pixels at the current zoom, from 3 to 50) so the center snaps to a star near the click, and the path of the file on screen (`resolveProcessedImagePath` in
-  `common/services/imaging/measurementPath.ts`). The answer fills `StarProfilePanel`, a
+  with that pixel, a search radius of 6 screen pixels (in image pixels at the current zoom, from 3 to 50) so the center snaps to a star near the click, and the path of the picture's FITS file on screen. The answer fills `StarProfilePanel`, a
   drawer on the right of the picture with no scrollbar: one line with the star width (FWHM from
   the Moffat fit in pixels and arcseconds, or the Gaussian fit when Moffat failed), a Clipped
   chip when the star is clipped, one bell-curve plot, and an angle slider. The plot shows the
@@ -94,8 +93,12 @@ Star profile: click-to-measure is always on. A click on the picture (not a drag,
   `_processed.fits` file, so the panel notes that its brightness is not in camera counts;
   the widths are still good.
 
-Detections: the Detections button in the viewer header (here and in the Image Processing FITS
-  Viewer) marks every star the astrometry run's star
+Astrometry: the Astrometry button in this viewer's header (it replaces Detections here) labels the named
+  stars of the target's imaging stack, using `useStackAstrometryOverlay`, the same hook Image Processing
+  uses. Stars with photometry are gold, and a click opens the star in the Astronomy Manager.
+
+Detections: the Detections button in the Image Processing FITS
+  Viewer marks every star the astrometry run's star
   finder detects on the image shown. The viewer calls `images:measure_detections` with the file
   path (`useDetections`), so the stars are found now from the pixels, with the same function the
   run uses (`find_unique_stars`), on any image. For a stack's stretched `_processed` picture the
@@ -166,9 +169,9 @@ While a picture loads, the viewer shows the spinner and keeps its canvas hidden.
 spinner stays until the drawer reports the first real draw. Only `error` replaces
 the spinner.
 
-A stacked target's main picture is a large stretched FITS file
+A stacked target's picture is a large stretched FITS file
 (`<stack>_processed.fits`). Next to it the stacking pipeline saves a small JPEG
-preview (`<stack>_preview.jpg`). `fetchProcessedImage` starts the preview fetch
+preview (`<stack>_preview.jpg`). `fetchPicture` starts the preview fetch
 together with the FITS fetch and hands the preview over through `onPreview`;
 `useTargetImage` returns it as `previewBlob`. `FitsRenderer` draws the preview as
 soon as it is decoded, then draws the FITS image over it when that is ready. The
@@ -177,27 +180,29 @@ so the picture does not jump. A target with no preview file shows the spinner un
 the FITS image is drawn. Star overlays use FITS pixel positions, so they wait for
 the full image and are never drawn on the preview.
 
-Black and white or color
+Choosing a picture
 
-A black-and-white stack can also have a color picture, made from the colors of
-another stack of the same target (`<stack>_color_preview.jpg`). The target record
-names it in `stacking.colorPreviewImage`. `hooks/useColorPreview.ts` reads that
-name with `target:get`. Only when the name is set does the viewer header show a
-"Black and white" / "Color" switch (`Tabs`). The app never asks for the file
-without the name, so a target without a color picture makes no failed request.
-The picture is read from the backend's `/static` folders, like the stack preview,
-and only while Color is picked. It is kept in `targetImageCache` by path, so a
-pause does not free it. The switch starts on "Color", so a target with a color
-picture opens in color; "Black and white" is one click away. The choice is kept
-while the app runs. A target without a color picture shows the black-and-white
-picture whatever the choice is. A frame opened from the Evidence list hides the
-switch.
+A target can have several stacks for each camera and telescope setup, and each
+stack can have a black-and-white picture (`<stack>_processed.fits`) and a color
+picture (`<stack>_color_preview.fits`). `images:list_pictures` lists every one
+that exists, newest first; `hooks/useTargetPictures.ts` reads the list. The viewer
+opens on the newest picture. With two or more, the viewer header shows a picture
+chooser (`PopoverSelect`) that lists each as "camera focal length mm · Black and
+white" or "... · Color". The choice is kept for the target while the app runs.
+While the new picture loads, the old one stays on screen, so the zoom is kept when
+the two have the same size (a stack's two pictures share a pixel grid). Pictures
+are kept in `targetImageCache` by file path, so a pause does not free them. The
+Astrometry labels use the chosen picture's stack, the star profile measures the
+chosen FITS file, and Send to Phone sends the JPEG beside it
+(`<stack>_preview.jpg` or `<stack>_color_preview.jpg`). A frame opened from the
+Evidence list hides the chooser. A target with no picture shows "No FITS picture
+for this target yet".
 
 `hooks/useNeighborPrefetch.ts` prepares the two targets directly above and below
 the selected one in the list (as filtered and sorted). It starts only when the
 selected picture has loaded, the browser is idle (`requestIdleCallback`, or a short
 timer where it is missing) and the window is visible. For each neighbor it fetches
-the picture into `targetImageCache` and asks the viewer to decode it with
+the newest picture into `targetImageCache` and asks the viewer to decode it with
 `prefetchDecode`, so the viewer's decoded-image cache (5 entries) already holds it
 when the user selects it. Moving the selection, or hiding the window, cancels the
 work under way. No other target is ever prefetched: loading every stack would need

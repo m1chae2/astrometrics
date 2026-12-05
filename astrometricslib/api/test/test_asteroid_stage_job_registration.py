@@ -1,6 +1,6 @@
 """Purpose: Unit tests for job registration in the asteroid stage.
 
-Description: `processing.asteroids.run(target)` runs the asteroid search
+Description: `processing.asteroids.run(target, stack)` runs the asteroid search
 through the same stage runner as the other pipelines. The run must show up in
 the job list, closed out correctly on both success and failure, so a search
 started from a script appears in the app. A script that wants other search
@@ -101,7 +101,7 @@ def test_a_successful_run_records_a_completed_job(
     logs_database_path, config = isolated_job_logging
     monkeypatch.setattr(AsteroidDetectionPipeline, "process", _fake_process_with_zero_candidates)
 
-    result = _pipelines(config).asteroids.run(Target(id="AsteroidJobTarget"))
+    result = _pipelines(config).asteroids.run(Target(id="AsteroidJobTarget"), "/fake/stack.fits")
 
     assert result.stages_run == ["asteroids"]
     jobs = _read_jobs(logs_database_path, "AsteroidJobTarget")
@@ -131,7 +131,7 @@ def test_a_failing_run_records_a_failed_job_and_still_raises(
     monkeypatch.setattr(AsteroidDetectionPipeline, "process", _explode)
 
     with pytest.raises(RuntimeError, match="pipeline blew up"):
-        _pipelines(config).asteroids.run(Target(id="AsteroidJobFailureTarget"))
+        _pipelines(config).asteroids.run(Target(id="AsteroidJobFailureTarget"), "/fake/stack.fits")
 
     jobs = _read_jobs(logs_database_path, "AsteroidJobFailureTarget")
     assert len(jobs) == 1
@@ -158,7 +158,7 @@ def test_the_api_supplies_the_time_so_the_analysis_run_stores_quality_rows(
     monkeypatch.setattr(quality_store, "get_configuration", lambda: config)
     monkeypatch.setattr(AsteroidDetectionPipeline, "process", _fake_process_with_zero_candidates)
 
-    _pipelines(config).asteroids.run(Target(id="AsteroidQualityTarget"))
+    _pipelines(config).asteroids.run(Target(id="AsteroidQualityTarget"), "/fake/stack.fits")
 
     store = QualityStore(str(library_path / "astrometrics.db"))
     rows = store.query(target_id="AsteroidQualityTarget", latest_only=False)

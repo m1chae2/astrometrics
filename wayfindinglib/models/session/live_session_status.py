@@ -10,7 +10,7 @@ Times are seconds since the Unix epoch. Errors are arcseconds on the sky.
 
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DitherEvent(BaseModel):
@@ -38,10 +38,8 @@ class DitherEvent(BaseModel):
     timestamp: float
     amplitude_px: float
     succeeded: bool | None = None
-    settle_s: float | None = Field(default=None, validation_alias=AliasChoices("settle_s", "settle_seconds"))
-    duration_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("duration_s", "duration_seconds")
-    )
+    settle_s: float | None = Field(default=None)
+    duration_s: float | None = Field(default=None)
 
 
 class GuidingWindowSummary(BaseModel):
@@ -60,7 +58,7 @@ class GuidingWindowSummary(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    window_s: float = Field(validation_alias=AliasChoices("window_s", "window_seconds"))
+    window_s: float
     sample_count: int
     ra_rms_arcsec: float | None = None
     dec_rms_arcsec: float | None = None
@@ -100,9 +98,7 @@ class GuidingExcursion(BaseModel):
     peak_error_arcsec: float
     axis: str
     kind: str = "drift"
-    drift_rate_arcsec_per_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("drift_rate_arcsec_per_s", "drift_rate_arcsec_per_second")
-    )
+    drift_rate_arcsec_per_s: float | None = Field(default=None)
     matches_stopped_ra_axis: bool | None = None
     reacquire_count: int = 0
 
@@ -142,7 +138,7 @@ class ExposureSummary(BaseModel):
 
     frame_name: str
     completed_at: float
-    exposure_s: float = Field(validation_alias=AliasChoices("exposure_s", "exposure_seconds"))
+    exposure_s: float
     star_count: int
     half_flux_radius_px: float | None = None
     eccentricity: float | None = None
@@ -238,14 +234,10 @@ class LiveSessionStatus(BaseModel):
     analyze_file: str
     kstars_log_file: str | None = None
     as_of: float
-    time_since_last_record_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("time_since_last_record_s", "seconds_since_last_record")
-    )
+    time_since_last_record_s: float | None = Field(default=None)
     guider_state: str | None = None
     guider_state_since: float | None = None
-    declination_deg: float | None = Field(
-        default=None, validation_alias=AliasChoices("declination_deg", "declination_degrees")
-    )
+    declination_deg: float | None = Field(default=None)
     temperature_c: float | None = None
     pier_side: str | None = None
     captures_completed: int = 0

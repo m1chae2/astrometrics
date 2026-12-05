@@ -146,8 +146,6 @@ from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.pipelines.shared.registration_record import read_registration_record
 from astrometricslib.pipelines.shared.stack_preview_path import (
     background_sky_map_path_for,
-    is_preview_path,
-    is_processed_fits_path,
     preview_path_for,
     preview_settings_path_for,
     processed_fits_path_for,
@@ -854,58 +852,3 @@ def write_stack_preview(
         if scratch is not None:
             shutil.rmtree(scratch, ignore_errors=True)
     return preview_path
-
-
-def record_preview_as_processed_image(
-    target: object,
-    is_spectral: bool,
-    stacked_path: str,
-    preview_path: str,
-    keep_attached: bool = False,
-) -> bool:
-    """Show a stack's preview picture as its target's processed image.
-
-    The image viewer shows a target's processed image first, so recording the
-    preview there makes the picture appear. The stack's stretched FITS is
-    recorded when it exists, and the JPEG otherwise. A processed image that a
-    person attached is replaced too: only the target's pointer changes, and
-    the attached file stays where it is. One case is left alone, because the
-    picture there is not a preview of this stack:
-
-    - The stack is not the one the target shows. A target with stacks from
-      several telescope setups shows only one of them.
-
-    `keep_attached` keeps an attached picture instead.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target that owns the stack. The caller saves it afterwards.
-    is_spectral : `bool`
-        Whether the stack is the target's spectroscopy stack.
-    stacked_path : `str`
-        Path of the stacked FITS file.
-    preview_path : `str`
-        Path of the preview picture made from it.
-    keep_attached : `bool`, optional
-        If `True`, a picture a person attached is kept. The default replaces
-        it with the new picture.
-
-    Returns
-    -------
-    recorded : `bool`
-        `True` if the target's processed image now names the stack's
-        stretched FITS or `preview_path`.
-    """
-    stacking = target.spectral_stacking if is_spectral else target.stacking
-    if stacking.stacked_image != stacked_path:
-        return False
-    current = stacking.processed_image
-    is_automatic = is_preview_path(current or "") or is_processed_fits_path(current or "")
-    if current and current != preview_path and keep_attached and not is_automatic:
-        return False
-    # The stretched FITS is shown when there is one, because the viewer can
-    # zoom into it. The JPEG is the fallback.
-    processed_path = processed_fits_path_for(stacked_path)
-    stacking.processed_image = processed_path if os.path.isfile(processed_path) else preview_path
-    return True

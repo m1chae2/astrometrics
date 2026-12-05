@@ -12,8 +12,9 @@ Only a real plate solution counts (`header_is_plate_solved`). A header that
 holds just the place the mount was told to point can sit about 80 pixels off,
 so a stack with only that map is not placed.
 
-The picture is the color picture when the target has one
-(``stacking.color_preview_image``), else the stack's ``_preview.jpg``. Both
+The picture is the color picture's JPEG when the target has a color picture
+(the stack's ``_color_preview.fits`` picture exists; the chart uses the
+JPEG beside it), else the stack's ``_preview.jpg``. Both
 are written on the same pixel grid as the stretched stack, with the file's
 first row at the top of the picture (Siril's ``savejpg`` output is flipped
 back to the FITS row order; see ``_JPEG_ORIENTATION_COMMAND`` in
@@ -42,9 +43,15 @@ from astrometricslib._internal.drivers.fits_access import (
     read_header,
 )
 from astrometricslib.foundation.paths import resolve_mounted_path
-from astrometricslib.models.target import Target, TargetStackingResult
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.utilities.stack_preview_path import is_processed_fits_path, processed_fits_path_for
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
+from astrometricslib.utilities.stack_preview_path import (
+    color_preview_fits_path_for,
+    color_preview_path_for,
+    preview_path_for,
+    processed_fits_path_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,26 +96,27 @@ class SkyPicturePlacement(BaseModel):
     grid: list[list[float]]
 
 
-def sky_picture_files(stacking: TargetStackingResult) -> tuple[str, str]:
+def sky_picture_files(stack_path: str | None) -> tuple[str, str]:
     """Name the stretched stack and the picture to lay on the sky.
 
     Parameters
     ----------
-    stacking : `TargetStackingResult`
-        A target's imaging stacking result.
+    stack_path : `str` or `None`
+        A stack's file, or `None` when there is none.
 
     Returns
     -------
     processed, picture : `tuple` [`str`, `str`]
-        The stretched stack's path (the recorded processed image when it is
-        one, else the name `processed_fits_path_for` gives the stack) and the
-        picture's path (the color picture, else the preview). Each is an
-        empty string when the target has none.
+        The stretched stack's path (the name `processed_fits_path_for`
+        gives the stack) and the picture's path (the color picture's JPEG,
+        else the preview). Each is an empty string when there is no stack.
     """
-    processed = stacking.processed_image or ""
-    if not is_processed_fits_path(processed):
-        processed = processed_fits_path_for(stacking.stacked_image) if stacking.stacked_image else ""
-    picture = stacking.color_preview_image or stacking.preview_path or ""
+    processed = processed_fits_path_for(stack_path) if stack_path else ""
+    picture = ""
+    if stack_path and os.path.isfile(color_preview_fits_path_for(stack_path)):
+        # The chart draws a JPEG; the color FITS has one beside it.
+        picture = color_preview_path_for(stack_path)
+    picture = picture or (preview_path_for(stack_path) if stack_path else "")
     return processed, picture
 
 
@@ -217,7 +225,9 @@ def get_sky_picture(target: Target) -> SkyPicturePlacement | None:
         has no stretched stack, no picture or no plate solution. That is a
         status, not an error.
     """
-    processed, picture = sky_picture_files(target.stacking)
+    # The chart lays the newest image stack's picture on the sky.
+    stack_path = newest_stack_path(target, spectral=False)
+    processed, picture = sky_picture_files(stack_path)
     processed = resolve_mounted_path(processed) if processed else ""
     picture = resolve_mounted_path(picture) if picture else ""
     if not processed or not picture or not os.path.isfile(processed) or not os.path.isfile(picture):

@@ -26,7 +26,9 @@ from astropy.table import Table
 from astropy.wcs import WCS
 
 from astrometricslib.pipelines.shared.stack_preview_path import (
+    color_preview_fits_path_for,
     color_preview_path_for,
+    color_preview_record_path_for,
     processed_fits_path_for,
 )
 from astrometricslib.pipelines.stacking.post_processing import color_from_other_stack
@@ -506,11 +508,15 @@ def test_no_color_stack_is_a_skip_with_a_reason(tmp_path: Path) -> None:
     mono = tmp_path / "M_27_L.fits"
     fits.PrimaryHDU(np.zeros((10, 10), dtype=np.float32)).writeto(mono)
     stacking = SimpleNamespace(
-        stacks_by_configuration={
-            "ZWO@405mm": SimpleNamespace(
-                stacked_image=str(mono), focal_length_mm=405.0, camera="ZWO", frames_stacked=10
+        stacks=[
+            SimpleNamespace(
+                configuration_key="ZWO@405mm",
+                stacked_image=str(mono),
+                focal_length_mm=405.0,
+                camera="ZWO",
+                frames_stacked=10,
             )
-        }
+        ]
     )
     choice, reason = choose_color_stack(stacking, str(mono))
     assert choice is None
@@ -521,19 +527,29 @@ def test_nearest_focal_length_is_chosen(tmp_path: Path) -> None:
     """The color stack at the monochrome focal length is chosen."""
     mono = tmp_path / "mono.fits"
     fits.PrimaryHDU(np.zeros((10, 10), dtype=np.float32)).writeto(mono)
-    entries = {
-        "ZWO@405mm": SimpleNamespace(
-            stacked_image=str(mono), focal_length_mm=405.0, camera="ZWO", frames_stacked=9
+    entries = [
+        SimpleNamespace(
+            configuration_key="ZWO@405mm",
+            stacked_image=str(mono),
+            focal_length_mm=405.0,
+            camera="ZWO",
+            frames_stacked=9,
         )
-    }
+    ]
     for focal_length in (300, 405):
         path = tmp_path / f"nikon_{focal_length}.fits"
         fits.PrimaryHDU(np.zeros((3, 10, 10), dtype=np.float32)).writeto(path)
         fits.PrimaryHDU(np.zeros((3, 10, 10), dtype=np.float32)).writeto(processed_fits_path_for(str(path)))
-        entries[f"Nikon@{focal_length}mm"] = SimpleNamespace(
-            stacked_image=str(path), focal_length_mm=float(focal_length), camera="Nikon", frames_stacked=5
+        entries.append(
+            SimpleNamespace(
+                configuration_key=f"Nikon@{focal_length}mm",
+                stacked_image=str(path),
+                focal_length_mm=float(focal_length),
+                camera="Nikon",
+                frames_stacked=5,
+            )
         )
-    choice, reason = choose_color_stack(SimpleNamespace(stacks_by_configuration=entries), str(mono))
+    choice, reason = choose_color_stack(SimpleNamespace(stacks=entries), str(mono))
     assert reason == ""
     assert choice is not None and choice.configuration_key == "Nikon@405mm"
 
@@ -622,17 +638,36 @@ def test_switch_off_removes_an_old_picture_and_skips(tmp_path: Path, monkeypatch
     assert not old.exists()
 
 
-def test_the_target_points_at_a_new_picture_and_drops_a_removed_one(tmp_path: Path) -> None:
-    """The shown stack's color picture is recorded; a removed one, cleared."""
+def test_the_color_fits_holds_the_picture_on_the_mono_grid_with_its_header(tmp_path: Path) -> None:
+    """The FITS has red, green, blue planes and the mono picture's header."""
     mono = str(tmp_path / "mono.fits")
-    picture = color_preview_path_for(mono)
-    Path(picture).write_bytes(b"jpeg")
-    stacking = SimpleNamespace(stacked_image=mono, color_preview_image="")
-    target = SimpleNamespace(stacking=stacking)
-    made = color_from_other_stack.ColorPreviewOutcome(True, path=picture)
-    color_from_other_stack._record_on_target(target, mono, made)
-    assert stacking.color_preview_image == picture
-    Path(picture).unlink()
-    skipped = color_from_other_stack.ColorPreviewOutcome(False, "no color stack")
-    color_from_other_stack._record_on_target(target, mono, skipped)
-    assert stacking.color_preview_image == ""
+    header = make_wcs((6, 8), 1.5, 0.0).to_header()
+    header["OBJECT"] = "M 13"
+    header["CROPX0"] = 12
+    fits.PrimaryHDU(np.zeros((6, 8), dtype=np.float32), header=header).writeto(processed_fits_path_for(mono))
+    picture = np.random.default_rng(1).random((6, 8, 3)).astype(np.float32)
+
+    color_from_other_stack._write_color_fits(
+        processed_fits_path_for(mono), picture, color_preview_fits_path_for(mono)
+    )
+
+    with fits.open(color_preview_fits_path_for(mono), memmap=False) as opened:
+        data, saved = opened[0].data, opened[0].header
+    assert data.shape == (3, 6, 8) and data.dtype.itemsize == 4 and data.dtype.kind == "f"
+    np.testing.assert_allclose(data[1], picture[..., 1])
+    assert saved["OBJECT"] == "M 13" and saved["CROPX0"] == 12 and "CRVAL1" in saved
+    assert any("color picture" in str(line) for line in saved["HISTORY"])
+
+
+def test_removing_an_old_color_picture_removes_the_fits_too(tmp_path: Path) -> None:
+    """The stale color JPEG, FITS and record all go."""
+    mono = str(tmp_path / "mono.fits")
+    old = [
+        color_preview_path_for(mono),
+        color_preview_fits_path_for(mono),
+        color_preview_record_path_for(mono),
+    ]
+    for path in old:
+        Path(path).write_bytes(b"old")
+    color_from_other_stack._remove_old_color_preview(mono)
+    assert not any(Path(path).exists() for path in old)

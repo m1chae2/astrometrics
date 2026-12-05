@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Purpose: Execute every tutorial notebook fresh, in place, against real
-# local data, and save the resulting outputs. Run this locally -- wherever
-# the FITS sample library actually lives -- before committing any change
-# that touches a notebook or the library code it exercises. CI cannot do
-# this itself (see build/documentation/check_notebook_outputs.py): the
-# sample data is too large to ship to a hosted runner, so CI only verifies
-# that whatever you committed here looks like a real, clean, top-to-bottom
-# run -- it can't re-run it.
+# Purpose: Execute the tutorial notebooks fresh, in place, and save their
+# outputs. Run this locally -- where the FITS sample data lives -- before
+# committing any change that touches a notebook or the library code it
+# exercises. CI cannot run them (see build/documentation/check_notebook_outputs.py);
+# it only checks that the committed outputs look like a clean run.
 #
-# Usage: ./build/linux/execute_notebooks.sh [path/to/one_notebook.ipynb]
+# The notebooks never touch the real library: each run first rebuilds a
+# throwaway copy in library/notebook_run/ (build/documentation/notebook_library_copy.py)
+# and points the notebooks at its settings file with ASTROMETRICS_CONFIG_PATH.
+# Set NOTEBOOK_RUN_WITHOUT_DEFAULT_CONFIGURATION=1 to give the copy no default
+# observatory configuration.
+#
+# Usage: ./build/linux/execute_notebooks.sh [notebook.ipynb ...]
 #   With no argument, executes every notebook under documentation/notebooks/.
-#   With a path, executes just that one notebook (faster iteration).
+#   With paths, executes just those notebooks, in order, on one copy.
 # ==============================================================================
 
 set -euo pipefail
@@ -31,7 +34,7 @@ else
 fi
 
 if [ $# -ge 1 ]; then
-    mapfile -t NOTEBOOKS < <(printf '%s\n' "$1")
+    NOTEBOOKS=("$@")
 else
     mapfile -t NOTEBOOKS < <(find "${NOTEBOOKS_DIR}" -name "*.ipynb" -not -path "*/.ipynb_checkpoints/*" | sort)
 fi
@@ -40,6 +43,18 @@ if [ "${#NOTEBOOKS[@]}" -eq 0 ]; then
     echo "No notebooks found under ${NOTEBOOKS_DIR}."
     exit 1
 fi
+
+COPY_ARGUMENTS=()
+if [ "${NOTEBOOK_RUN_WITHOUT_DEFAULT_CONFIGURATION:-0}" = "1" ]; then
+    COPY_ARGUMENTS+=(--without-default-configuration)
+fi
+echo "Building the throwaway library in library/notebook_run/..."
+ASTROMETRICS_CONFIG_PATH="$("${REPO_ROOT}/.venv/bin/python" \
+    "${REPO_ROOT}/build/documentation/notebook_library_copy.py" \
+    --project-root "${REPO_ROOT}" "${COPY_ARGUMENTS[@]}")"
+export ASTROMETRICS_CONFIG_PATH
+unset ASTROMETRICS_CONFIG
+echo "Settings file: ${ASTROMETRICS_CONFIG_PATH}"
 
 echo "Executing ${#NOTEBOOKS[@]} notebook(s)..."
 failed=()

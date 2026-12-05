@@ -93,3 +93,18 @@ def test_ring_fields_are_sent_as_plain_data(tmp_path: Path) -> None:
     assert len(result["ring_bin_angle_deg"]) == len(result["ring_bin_values"])
     assert type(result["ring_masked_fraction"]) is float
     assert isinstance(result["ring_neighbors"], list)
+
+
+def test_a_three_plane_color_picture_is_measured_on_the_mean_of_its_planes(tmp_path: Path) -> None:
+    """A color FITS (red, green, blue planes) is measured like one plane."""
+    library = tmp_path / "library"
+    library.mkdir()
+    rows, columns = np.mgrid[0:61, 0:61]
+    plane = 0.05 + 0.8 * np.exp(-((columns - 30) ** 2 + (rows - 30) ** 2) / (2 * 1.8**2))
+    color = np.stack([plane, 0.9 * plane, 0.8 * plane]).astype(np.float32)
+    path = library / "color_preview.fits"
+    fits.PrimaryHDU(color).writeto(path)
+    result = _service(library, Astrometrics()).measure_star_profile(str(path), 31.0, 31.0, radius_px=10.0)
+    assert result["star_found"]
+    assert result["center_x"] == pytest.approx(31.0, abs=0.2)
+    assert result["gaussian"]["fwhm_px"] == pytest.approx(2.3548 * 1.8, rel=0.05)

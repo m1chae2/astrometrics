@@ -75,7 +75,7 @@ def test_the_stages_that_read_astrometry_declare_the_needs_astrometry_notice(pip
 def test_the_needs_astrometry_notice_carries_the_skip_sentence() -> None:
     """The row is a warning of its job, with the skip sentence and action."""
     context = _context("spectroscopy")
-    reason = "needs astrometry: its result is missing; run processing.astrometry.run(target) first"
+    reason = "needs astrometry: its result is missing; run processing.astrometry.run(target, stack) first"
     row = needs_astrometry_measurement(reason, context, context.run_subject())
     assert row.metric == "spectroscopy.notice_needs_astrometry"
     assert row.check_outcome == GateStatus.FAILED

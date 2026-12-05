@@ -34,6 +34,13 @@
   max-width: var(--collapsed-strip-width);
 }
 
+/* In a right grid column (a flex column) the flex-basis above would set the strip's HEIGHT to the
+   strip's width. Let the strip take the column's whole height instead; its width stays fixed. */
+.layout__panel--right > .collapsible-column--collapsed-right {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .layout:has(.layout__panel--right .collapsible-column--collapsed-right) {
   --layout-right-col-width: var(--collapsed-strip-width);
 }

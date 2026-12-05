@@ -127,7 +127,7 @@ describe('the count in the Stack Summary block', () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(
             <QueryClientProvider client={client}>
-                <StackSummaryPanel targetId="M 81" kind="imaging" />
+                <StackSummaryPanel targetId="M 81" stackPath="/s.fits" kind="imaging" />
             </QueryClientProvider>
         );
         const summary = await screen.findByText('Why they were set aside');

@@ -20,7 +20,6 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.jobs.runner import background_job
 from astrometricslib.foundation.versioned_cache import VersionedCache
@@ -42,7 +41,7 @@ __all__ = ["CalibrationCatalog", "CalibrationFrames"]
 _CalibrationKind = Literal["dark", "bias", "flat"]
 
 
-class CalibrationFrames(MovedNames):
+class CalibrationFrames:
     """The files of the calibration library: add, rescan and measure them.
 
     Parameters
@@ -165,7 +164,7 @@ class CalibrationFrames(MovedNames):
         )
 
 
-class CalibrationCatalog(MovedNames):
+class CalibrationCatalog:
     """The library of calibration frames: darks, biases and flats.
 
     Cameras add noise to every picture. Calibration frames are pictures

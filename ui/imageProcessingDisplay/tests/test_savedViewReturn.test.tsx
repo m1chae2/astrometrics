@@ -67,7 +67,10 @@ function answerFiles(stackedImage: string | null, gate?: Promise<void>) {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_files') {
             if (gate) await gate;
-            return { files: RAW_FILES, stackedImage, stackedSpectralTarget: null, totalExposure: 70 };
+            return {
+                files: RAW_FILES, totalExposure: 70,
+                stacks: stackedImage ? [{ configurationKey: 'ZWO@405mm', stackedImage, isSpectrum: false }] : [],
+            };
         }
         if (method === 'target:get_frames_grouped') return [];
         if (method === 'images:convert_fits' || method === 'images:get_fits_file') {
@@ -85,10 +88,9 @@ function answerStackNames(stars: Record<string, unknown>[]) {
         if (method === 'analysis:get_stack_identification') {
             return {
                 running: false, jobId: null, progress: null, message: null, error: null,
-                identification: { stars, matchedCount: stars.length, unmatchedCount: 0, catalogOnlyCount: 0, solutionReused: true, notes: [] },
+                identification: { stars, namedCount: stars.length, photometryCount: 0, notes: [] },
             };
         }
-        if (method === 'astronomy:list') return [];
         return files(method);
     });
 }

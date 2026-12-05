@@ -1,7 +1,7 @@
 /**
  * @file StackSummaryPanel.tsx
  * @description The "Stack Summary" block of the Image Processing Display's Data tab.
- * It answers in plain words how a target's current stack was made. The closed line shows
+ * It answers in plain words how the chosen stack of a target was made. The closed line shows
  * how many frames were stacked. Inside are the stack date, the frames set aside or left out
  * (each shown only when there are some, with the reasons), the warnings, and, when the
  * stack has more than one exposure length, a closed list of the exposure groups with
@@ -33,7 +33,9 @@ export type StackSummaryKind = 'imaging' | 'spectral';
 interface StackSummaryPanelProps {
     /** The selected target's id. With none, the panel shows nothing. */
     targetId: string | null;
-    /** The imaging stack (default) or the spectral stack. */
+    /** The file of the stack to describe. With none, the panel shows nothing. */
+    stackPath?: string | null;
+    /** Whether the stack is an image (default) or a spectrum. It only words the labels. */
     kind?: StackSummaryKind;
     /** Changes when a stack finishes or the library reloads, so the panel reads again. */
     refreshKey?: string | number;
@@ -82,15 +84,15 @@ export const describeGroupNotes = (group: ExposureGroupView): string => {
  * `not_found` answer becomes a muted note and not an error.
  */
 export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
-    targetId, kind = 'imaging', refreshKey,
+    targetId, stackPath = null, kind = 'imaging', refreshKey,
 }) => {
     const label = kind === 'spectral' ? 'Spectral stack' : 'Imaging stack';
     // The set-aside list is read only after a person opens it.
     const [showSetAside, setShowSetAside] = React.useState(false);
     const { data: summary, isLoading, isError } = useQuery<StackSummary | null>({
-        queryKey: ['stackSummary', { target_id: targetId, kind }, refreshKey ?? ''],
-        queryFn: () => fetchStackSummary(targetId as string, kind),
-        enabled: Boolean(targetId),
+        queryKey: ['stackSummary', { target_id: targetId, stack_path: stackPath }, refreshKey ?? ''],
+        queryFn: () => fetchStackSummary(targetId as string, stackPath as string),
+        enabled: Boolean(targetId) && Boolean(stackPath),
         // A finished stack changes `refreshKey`, so 30 s is safe.
         staleTime: 30_000,
     });
@@ -98,7 +100,7 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
     // The warnings come from the stacking job that made the stack. Without a job id, or when the
     // job has none on record, the stored failed checks of this stack are read instead.
     const { data: warnings, isError: warningsFailed } = useQuery<StackWarning[]>({
-        queryKey: ['stackWarnings', { target_id: targetId, kind }, summary?.job_id ?? '', summary?.made_at ?? '',
+        queryKey: ['stackWarnings', { target_id: targetId, stack_path: stackPath }, summary?.job_id ?? '', summary?.made_at ?? '',
             refreshKey ?? ''],
         queryFn: async () => {
             const fromJob = summary?.job_id ? await fetchStackJobWarnings(summary.job_id) : [];
@@ -254,7 +256,7 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
                 </details>
             )}
 
-            <StackComparisonControl targetId={targetId} kind={kind} />
+            <StackComparisonControl targetId={targetId} stackPath={stackPath as string} />
         </details>
     );
 };

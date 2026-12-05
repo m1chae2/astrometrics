@@ -526,42 +526,26 @@ def get_configuration() -> AppConfiguration:
     return _instance
 
 
-def find_config_file(package_dir: Path) -> Path:
+def find_config_file() -> Path:
     """Find the settings file, ``astrometrics.config.toml``.
 
-    The places are tried in this order:
-
-    1. The path in ``ASTROMETRICS_CONFIG_PATH`` (or ``ASTROMETRICS_CONFIG``),
-       whether or not the file exists yet.
-    2. The user's settings folder, ``~/.config/astrometrics``.
-    3. The project folder, where older installs kept it: the
-       ``astrometricslib`` folder, then ``backend``.
-
-    Parameters
-    ----------
-    package_dir : `Path`
-        The ``astrometricslib`` package folder.
+    It is the path in ``ASTROMETRICS_CONFIG_PATH`` (or
+    ``ASTROMETRICS_CONFIG``) when one is set, whether or not the file exists
+    yet, and otherwise the file in the user's settings folder,
+    ``~/.config/astrometrics``. When that file does not exist yet, the first
+    save creates it there.
 
     Returns
     -------
     config_path : `Path`
-        The first file found. When none exists, the path in the settings
-        folder, so the first save creates the file there.
+        The settings file, existing or not.
     """
     env_path = os.getenv("ASTROMETRICS_CONFIG_PATH") or os.getenv("ASTROMETRICS_CONFIG")
     if env_path:
         # Used even if it does not exist yet, so a save creates it there.
         return Path(env_path)
 
-    candidates = [
-        Path(config_directory()) / CONFIG_FILE_NAME,
-        package_dir / CONFIG_FILE_NAME,
-        package_dir.parent / "backend" / CONFIG_FILE_NAME,
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return candidates[0]
+    return Path(config_directory()) / CONFIG_FILE_NAME
 
 
 class AppConfiguration:
@@ -585,7 +569,7 @@ class AppConfiguration:
         config_path : `Path`
             The resolved configuration file path, existing or not.
         """
-        return find_config_file(self.base_dir.parent)
+        return find_config_file()
 
     def watch_for_changes(self) -> None:
         """Pick up edits to the config file without a restart.
@@ -679,7 +663,7 @@ class AppConfiguration:
                 "focal_ratio": "0.0",
                 "remote_pictures_path": "/home/stellarmate/Pictures",
             },
-            "Observatory.Camera": {"default_primary_camera": "Unknown", "models": "Unknown"},
+            "Observatory.Camera": {"models": "Unknown"},
             "Observatory.Constraints": {"min_altitude": "0.0", "max_altitude": "90.0"},
             "Processing.Siril": {
                 # The -cli entry point, matching the config template.
@@ -726,6 +710,10 @@ class AppConfiguration:
                 "simbad_preferred_server": DEFAULT_SIMBAD_SERVER,
                 "vizier_preferred_server": DEFAULT_VIZIER_SERVER,
             },
+            # Days to keep log lines in the logs database; 0 keeps them
+            # forever. Warnings and errors are kept longer, since they are
+            # the lines a later look back at a night needs.
+            "Logs": {"retention_days": "30", "warning_retention_days": "180"},
             "Processing": {
                 # Off: the user wants nothing to download until they allow it.
                 "prefetch_frames": "false",
@@ -1490,8 +1478,8 @@ class AppConfiguration:
         Parameters
         ----------
         camera_name : `str`, optional
-            The camera to look up. If `None` (default), the configured
-            default primary camera is used instead.
+            The camera to look up. If `None` (default), the camera of the
+            default observatory configuration is used instead.
 
         Returns
         -------
@@ -1503,8 +1491,8 @@ class AppConfiguration:
             matches.
         """
         if not camera_name:
-            # Fallback to default primary camera
-            camera_name = self.app_config.get("Observatory.Camera", "default_primary_camera", fallback=None)
+            # Fall back to the default configuration's camera.
+            camera_name = self.get_primary_camera_name()
             if not camera_name:
                 return {}
 
@@ -1558,17 +1546,12 @@ class AppConfiguration:
         -------
         filters : `list` [`FilterType`]
             Configured filters, in the order listed under
-            ``[Observatory.Filters] available``. Older configuration
-            files name the same list ``owned``; it is used when
-            ``available`` is missing. Each name may be a
+            ``[Observatory.Filters] available``. Each name may be a
             `FilterType` member name (``L``, ``Ha``, ``SPEC``) or value
             (``Luminance``), in any case. A name that matches no filter is
             left out and logged.
         """
-        filters_str = self.app_config.get("Observatory.Filters", "available", fallback=None)
-        if filters_str is None:
-            # Older configuration files called this list "owned".
-            filters_str = self.app_config.get("Observatory.Filters", "owned", fallback="")
+        filters_str = self.app_config.get("Observatory.Filters", "available", fallback="")
         filters: list[FilterType] = []
         for raw_name in filters_str.split(","):
             wanted = raw_name.strip().lower()
@@ -1663,23 +1646,23 @@ class AppConfiguration:
         return focal_length if focal_length and focal_length > 0 else None
 
     def get_primary_camera_name(self) -> str | None:
-        """Return the observer's primary camera name, if one is configured.
+        """Return the camera of the default observatory configuration.
 
-        Used with `get_primary_focal_length_mm` to decide which of a
-        target's stacks its `stacked_image` points at. Camera alone is
-        not enough -- one camera used through two optics produces two
-        stacks that must not be conflated -- and focal length alone is
-        not either, since two cameras can share a focal length.
+        Used where a frame's header names no camera. The default
+        configuration is stored as ``[Observatory.Configuration]
+        default_configuration_id`` (see
+        `astrometricslib._internal.drivers.default_configuration`).
 
         Returns
         -------
         camera_name : `str` or `None`
-            The configured ``default_primary_camera``, or `None` when
-            unset.
+            The default configuration's camera, or `None` when there is no
+            default configuration.
         """
-        camera_name = self.app_config.get("Observatory.Camera", "default_primary_camera", fallback="")
-        camera_name = (camera_name or "").strip()
-        return camera_name or None
+        # Imported here: that module imports this one.
+        from astrometricslib._internal.drivers.default_configuration import default_camera_name
+
+        return default_camera_name(self)
 
     def get_observatory_setups(self) -> ObservatorySetups:
         """Return the optics and the camera-and-optic pairings in the config.

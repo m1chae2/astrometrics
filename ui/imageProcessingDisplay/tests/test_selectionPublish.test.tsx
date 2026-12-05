@@ -70,21 +70,23 @@ const RAW_FILES = [
 ];
 
 /** One named star of the stack, with photometry under the library id "HD 1". */
-const STACK_STAR = { id: 'det-1', name: 'HD 1', libraryId: 'HD 1', x: 250, y: 100, raDeg: 148.9, decDeg: 69.1, referenceWidth: 1000, referenceHeight: 500 };
+const STACK_STAR = { id: 'det-1', name: 'HD 1', libraryId: 'HD 1', hasPhotometry: true, x: 250, y: 100, raDeg: 148.9, decDeg: 69.1, referenceWidth: 1000, referenceHeight: 500 };
 
-/** Sets what the backend returns: the target's files, the stack's star names and the stars with photometry. */
+/** Sets what the backend returns: the target's files, the stack's star names (each marked when it has photometry). */
 function answerBackend() {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_files') {
-            return { files: RAW_FILES, stackedImage: '/stack/M81.fits', stackedSpectralTarget: null, totalExposure: 70 };
+            return {
+                files: RAW_FILES, totalExposure: 70,
+                stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/stack/M81.fits', isSpectrum: false }],
+            };
         }
         if (method === 'analysis:get_stack_identification') {
             return {
                 running: false, jobId: null, progress: null, message: null, error: null,
-                identification: { stars: [STACK_STAR], matchedCount: 1, unmatchedCount: 0, catalogOnlyCount: 0, solutionReused: true, notes: [] },
+                identification: { stars: [STACK_STAR], namedCount: 1, photometryCount: 1, notes: [] },
             };
         }
-        if (method === 'astronomy:list') return [{ id: 'HD 1' }];
         if (method === 'target:get_frames_grouped') return [];
         // The picture never arrives, so the screen does not fall back from the stack to a raw frame.
         if (method === 'images:convert_fits' || method === 'images:get_fits_file') return new Promise(() => undefined);

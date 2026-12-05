@@ -40,8 +40,9 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import 
 
 astrometrics = Astrometrics()
 target = astrometrics.targets.get("NGC 2403")
-answer = astrometrics.processing.astrometry.run(target)
-metrics = answer.quality.astrometry.astrometry_metrics
+stack = target.stacks[0]
+answer = astrometrics.processing.astrometry.run(target, stack)
+metrics = stack.quality.astrometry.astrometry_metrics
 print(
     "solver fit residual",
     metrics.plate_solve_fit_residual_rms_arcsec,
@@ -51,7 +52,7 @@ print(
 )
 
 wcs = answer.results["astrometry"]["wcs"]
-path = target.stacking.stacked_image
+path = stack.stacked_image
 with fits.open(path, memmap=False) as hdul:
     data = np.asarray(hdul[0].data, dtype=float)
     header = hdul[0].header
@@ -125,8 +126,10 @@ from astrometricslib import Astrometrics
 
 astrometrics = Astrometrics()
 for name in ["M 13", "NGC 2403", "Alnath"]:
-    answer = astrometrics.processing.astrometry.run(astrometrics.targets.get(name))
-    metrics = answer.quality.astrometry.astrometry_metrics
+    target = astrometrics.targets.get(name)
+    stack = target.stacks[0]
+    astrometrics.processing.astrometry.run(target, stack)
+    metrics = stack.quality.astrometry.astrometry_metrics
     print(name, metrics.astrometry_flags)
     print("  Gaia match RMS and stars:", metrics.gaia_match_rms_arcsec, metrics.gaia_match_star_count)
     print("  solver fit residual:", metrics.plate_solve_fit_residual_rms_arcsec)
@@ -187,22 +190,23 @@ from astrometricslib import Astrometrics
 
 astrometrics = Astrometrics()
 for target in astrometrics.targets.query(include_empty=True).items:
-    summary = target.quality.astrometry
-    if summary is None:
-        continue
-    m = summary.astrometry_metrics
-    if not m.plate_scale_arcsec_per_pixel or not m.star_fwhm_px:
-        continue
-    width_arcsec = m.plate_scale_arcsec_per_pixel * m.star_fwhm_px
-    for label, value in [
-        ("Gaia match RMS", m.gaia_match_rms_arcsec),
-        ("solver fit residual", m.plate_solve_fit_residual_rms_arcsec),
-        ("catalogue match separation", m.catalog_match_separation_rms_arcsec),
-    ]:
-        if value is not None:
-            print(target.id, label, round(value / width_arcsec, 3))
-    gate = summary.gate("astrometric_residual")
-    print("  gate:", gate.status if gate else None, gate.detail if gate else "")
+    for stack in target.stacks:
+        summary = stack.quality.astrometry
+        if summary is None:
+            continue
+        m = summary.astrometry_metrics
+        if not m.plate_scale_arcsec_per_pixel or not m.star_fwhm_px:
+            continue
+        width_arcsec = m.plate_scale_arcsec_per_pixel * m.star_fwhm_px
+        for label, value in [
+            ("Gaia match RMS", m.gaia_match_rms_arcsec),
+            ("solver fit residual", m.plate_solve_fit_residual_rms_arcsec),
+            ("catalogue match separation", m.catalog_match_separation_rms_arcsec),
+        ]:
+            if value is not None:
+                print(target.id, label, round(value / width_arcsec, 3))
+        gate = summary.gate("astrometric_residual")
+        print("  gate:", gate.status if gate else None, gate.detail if gate else "")
 ```
 
 - **Acceptance criterion:** Good solves sit well below the limit. A known bad solve sits above it.
@@ -235,13 +239,14 @@ from astrometricslib import Astrometrics
 astrometrics = Astrometrics()
 rows = []
 for target in astrometrics.targets.query(include_empty=True).items:
-    summary = target.quality.astrometry
-    if summary is None:
-        continue
-    m = summary.astrometry_metrics
-    residual = m.catalog_match_separation_rms_arcsec
-    if residual is not None:
-        rows.append((residual, m.catalog_matched_star_count, target.id))
+    for stack in target.stacks:
+        summary = stack.quality.astrometry
+        if summary is None:
+            continue
+        m = summary.astrometry_metrics
+        residual = m.catalog_match_separation_rms_arcsec
+        if residual is not None:
+            rows.append((residual, m.catalog_matched_star_count, target.id))
 for residual, matched, name in sorted(rows, reverse=True):
     print(f"{name:20s} {matched:6d} stars  {residual:.2f} arcsec")
 ```
@@ -557,8 +562,8 @@ from astrometricslib import Astrometrics
 astrometrics = Astrometrics()
 for name in ["NGC 1893", "M 45", "NGC 2403", "M 81"]:
     target = astrometrics.targets.get(name)
-    if target and target.stacking.stacked_image:
-        answer = astrometrics.processing.astrometry.run(target)
+    if target and target.stacks:
+        answer = astrometrics.processing.astrometry.run(target, target.stacks[-1])
         result = answer.results["astrometry"]
         print(name, result.get("wcs") is not None, len(result.get("stellar_objects", [])))
         astrometrics.targets.update(target)

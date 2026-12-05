@@ -183,12 +183,18 @@ def test_sorting_a_dark_uses_its_gain_in_the_folder_name(tmp_path: Path) -> None
     assert (expected / "dark.fits").exists()
 
 
-def test_a_frame_with_no_camera_in_its_header_goes_under_the_primary_camera(tmp_path: Path) -> None:
+def test_a_frame_with_no_camera_in_its_header_goes_under_the_default_cameras_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Check the replacement for the old hard-coded ZWO default."""
     incoming = tmp_path / "incoming"
     incoming.mkdir()
     write_frame(incoming / "light.fits", FRAME="Light", GAIN=0.0)
-    # The example config names the ASI533 as the default primary camera.
+    # The default observatory configuration has the ASI533.
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.default_configuration.default_camera_name",
+        lambda config: "ZWO ASI533MM Pro",
+    )
     config = make_config(frames_root=tmp_path / "library")
     assert config.get_primary_camera_name() == "ZWO ASI533MM Pro"
 

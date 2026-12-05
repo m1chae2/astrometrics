@@ -15,6 +15,7 @@ from unittest.mock import create_autospec
 import pytest
 
 from astrometricslib import Camera, ObservatoryConfiguration, Telescope
+from astrometricslib.api.observatories import ObservatoryConfigurations
 from astrometricslib.exceptions import InvalidArgumentError
 from backend.services.observatory.equipment_service import EquipmentService
 from wayfindinglib.api.control.equipment import EquipmentControl
@@ -69,7 +70,10 @@ def _service(active: ObservatoryConfiguration | None) -> tuple[EquipmentService,
     """
     equipment = create_autospec(EquipmentControl, instance=True)
     equipment.get_active.return_value = active
-    configurations = SimpleNamespace(query=lambda **arguments: [MONO_REFRACTOR, COLOR_REFRACTOR, COLOR_LENS])
+    everything = {item.id: item for item in (MONO_REFRACTOR, COLOR_REFRACTOR, COLOR_LENS)}
+    configurations = create_autospec(ObservatoryConfigurations, instance=True)
+    configurations.query.side_effect = lambda **arguments: list(everything.values())
+    configurations.get.side_effect = everything.get
     return EquipmentService(SimpleNamespace(equipment=equipment), configurations=configurations), equipment
 
 
@@ -102,3 +106,39 @@ def test_bad_limits_come_back_as_value_errors() -> None:
     equipment.set_pointing_limits.side_effect = InvalidArgumentError("minimum above maximum")
     with pytest.raises(ValueError, match="minimum above maximum"):
         service.set_active_telescope("Refractor", {"min_altitude_deg": 80.0, "max_altitude_deg": 10.0})
+
+
+def test_the_configurations_list_names_the_default() -> None:
+    """The list has every stored configuration and the id of the active one."""
+    service, _ = _service(COLOR_REFRACTOR)
+    choices = service.list_configurations()
+    assert choices["defaultId"] == "color-refractor"
+    assert [item["id"] for item in choices["configurations"]] == [
+        "mono-refractor",
+        "color-refractor",
+        "color-lens",
+    ]
+    assert choices["configurations"][2] == {
+        "id": "color-lens",
+        "name": "",
+        "camera": "Color Camera",
+        "telescope": "Lens",
+        "focalLengthMm": 400,
+    }
+    assert _service(None)[0].list_configurations()["defaultId"] is None
+
+
+def test_the_default_configuration_is_made_active() -> None:
+    """Choosing the default in Settings makes that configuration active."""
+    service, equipment = _service(MONO_REFRACTOR)
+    assert service.set_default_configuration("color-lens") is True
+    equipment.set_active.assert_called_once_with(COLOR_LENS)
+    assert service.set_default_configuration("no-such-id") is False
+
+
+def test_a_default_the_settings_cannot_equip_is_still_saved() -> None:
+    """Old equipment becomes the default without changing the telescope."""
+    service, equipment = _service(MONO_REFRACTOR)
+    equipment.set_active.side_effect = InvalidArgumentError("not listed")
+    assert service.set_default_configuration("color-lens") is True
+    service._configurations.set_default.assert_called_once_with(COLOR_LENS)

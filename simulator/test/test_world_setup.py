@@ -55,7 +55,7 @@ guide_rate = "0.5"
 ["Observatory.Camera"]
 models = "ZWO ASI 533MM Pro"
 default_primary_camera = "ZWO ASI 533MM Pro"
-default_secondary_camera = "ZWO ASI120MC-S"
+default_guide_camera = "ZWO ASI120MC-S"
 
 ["Observatory.Camera.ZWO ASI 533MM Pro"]
 name = "ZWO ASI 533MM Pro"
@@ -63,10 +63,10 @@ name_aliases = "ZWO CCD ASI533MM Pro"
 "pixel_size_μm" = "3.76"
 sensor_width_px = "3008"
 sensor_height_px = "3008"
-bias_levels = [{ gain_setting = "0", offset = "10", temperature_c = -10.0, binning = "1x1" }]
+bias_levels = [{ gain = "0", offset = "10", temperature_c = -10.0, binning = "1x1" }]
 
 ["Observatory.Filters"]
-owned = "L, SPEC"
+available = "L, SPEC"
 
 ["Image Library"]
 path = "/real/library"

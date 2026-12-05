@@ -1,6 +1,6 @@
 """Tests for the shared error family and its JSON form.
 
-Also covers each error's report and log level, `MovedError`, and the
+Also covers each error's report and log level, and the
 wrapping of outside errors.
 """
 
@@ -22,7 +22,6 @@ from astrometricslib.foundation.errors import (
     ExternalServiceError,
     HardwareError,
     InvalidArgumentError,
-    MovedError,
     NotFoundError,
     PermissionDeniedError,
     ProcessingError,
@@ -304,36 +303,6 @@ def test_to_error_info_wraps_an_os_error_without_its_text() -> None:
     assert "secret" not in info.message
     assert "r9" in info.message
     assert to_error_info(OSError("disk")).code == "storage"
-
-
-def test_moved_error_is_an_attribute_error_with_a_moved_to_message() -> None:
-    """`MovedError` says where a name went and counts as a missing name."""
-    error = MovedError("astrometricslib.TargetCatalog.old", "astrometrics.targets.new(target)")
-    assert isinstance(error, AttributeError)
-    assert isinstance(error, NotFoundError)
-    assert error.report == "error"
-    assert "moved to astrometrics.targets.new(target)" in error.message
-    assert error.details == {
-        "old_name": "astrometricslib.TargetCatalog.old",
-        "new_call": "astrometrics.targets.new(target)",
-    }
-
-
-def test_moved_error_lookup_follows_the_class_and_its_bases() -> None:
-    """A name moved on a base class is found from a subclass."""
-
-    class Base:
-        """A stand-in sub-API base class."""
-
-    class Child(Base):
-        """A stand-in sub-API class."""
-
-    renames = {f"{Base.__module__.split('.')[0]}.Base.old": "new()"}
-    found = MovedError.lookup(renames, Child, "old")
-    assert found is not None
-    assert found.new_call == "new()"
-    assert MovedError.lookup(renames, Child, "other") is None
-    assert MovedError.lookup({}, Child, "old") is None
 
 
 def test_every_error_class_of_both_libraries_is_a_category() -> None:

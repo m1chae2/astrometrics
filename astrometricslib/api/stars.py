@@ -17,7 +17,6 @@ from collections.abc import Iterable
 from typing import Any
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.catalog_queries import TargetStarCount
 from astrometricslib.models.page import Page
@@ -28,7 +27,7 @@ from astrometricslib.models.target import Target
 __all__ = ["StellarCatalog"]
 
 
-class StellarCatalog(MovedNames):
+class StellarCatalog:
     """The library's catalog of stars and what the analyses found about them.
 
     While the target catalog deals with whole pictures, this catalog tracks

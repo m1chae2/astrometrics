@@ -13,9 +13,7 @@ means (`calibration.query`, `assess` and `measure_sensor_noise`). The fields
 it leaves empty are not compared.
 
 The field names carry their units (``exposure_s``), and the JSON names
-follow them (``exposureS``, ``gain``). The names a record saved before the
-rename used (``exposureSeconds``, ``exposure_seconds``, ``gainSetting`` and
-``gain_setting``) are still read, so such a record loads unchanged.
+follow them (``exposureS``, ``gain``).
 
 `StoredCaptureSetting` pairs a stored setting with the id the quality store
 gave it.
@@ -123,16 +121,8 @@ class CaptureSetting(BaseModel):
     focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
     pixel_scale_arcsec: float | None = Field(default=None, alias="pixelScaleArcsec")
     filter_name: str | None = Field(default=None, alias="filterName")
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
-    gain: int | None = Field(
-        default=None,
-        alias="gain",
-        validation_alias=AliasChoices("gain", "gainSetting", "gain_setting"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
+    gain: int | None = Field(default=None, alias="gain")
     offset: int | None = None
     binning: int | None = None
     temperature_c: float | None = Field(

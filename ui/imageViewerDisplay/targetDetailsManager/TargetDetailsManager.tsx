@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { fetchTargetObject, sendTargetToPhone, fetchTargetFrameHeader, fetchTargetFiles } from '../../common/services/targetService';
 import { reportError } from '../../common/utils/reportError';
+import { newestStack } from '../../common/hooks/targetListFiltering';
 import { getTargetsUpdatedVersion } from '../../common/utils/targetsUpdatedVersion';
 import { FrameFilterGroup, TargetDetails } from './targetDetails/TargetDetails';
 import { SectionPanel } from '../../common/components/SectionPanel';
@@ -27,6 +28,8 @@ export interface TargetDetailsManagerProps {
   onSaveTarget?: () => void;
   /** Callback to trigger deleting the target from the library. */
   onDeleteTarget?: () => void;
+  /** FITS path of the picture the Image Viewer shows; Send to Phone sends the JPEG beside it. The target's newest picture when omitted. */
+  picturePath?: string | null;
   /** True when the whole right column is folded to a thin strip. */
   collapsed?: boolean;
   /** Called with the new fold state when the Information title or the strip is clicked. */
@@ -48,6 +51,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
   onCommonNameChange,
   onSaveTarget,
   onDeleteTarget,
+  picturePath = null,
   collapsed = false,
   onCollapsedChange,
 }) => {
@@ -128,7 +132,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
 
     setFilterGroups(parsedFilterGroups);
 
-    const processedPath = obj.stacking?.processedImage || obj.stacking?.stackedImage || obj.spectralStacking?.stackedImage;
+    const processedPath = newestStack(obj.stacks)?.stackedImage;
 
     let exptimeSec: number | null = null;
     const isFits = typeof processedPath === 'string' && (processedPath.toLowerCase().endsWith('.fits') || processedPath.toLowerCase().endsWith('.fit'));
@@ -216,11 +220,11 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     };
   }, [selectedTarget, updateTargetState]);
 
-  /** Sends this target's JPEG picture to the connected phone. */
+  /** Sends the JPEG of the picture on screen to the connected phone. */
   const handleSendToPhone = async (): Promise<void> => {
     if (!selectedTarget) return;
     try {
-      await sendTargetToPhone(selectedTarget);
+      await sendTargetToPhone(selectedTarget, picturePath);
     } catch (err) {
       // The backend call has already shown the error toast.
       reportError(err, 'TargetDetailsManager');

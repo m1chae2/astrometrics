@@ -18,7 +18,7 @@ from astrometricslib.foundation import config as config_loader
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.storage import process_locks
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 
 
@@ -67,7 +67,9 @@ def _target(target_id: str) -> Target:
         The target.
     """
     target = Target(id=target_id, frames=[FrameRecord(path="/frames/a.fits", role="LIGHT", camera="Cam")])
-    target.stacking.stacked_image = "/stacks/a_Stacked.fits"
+    target.stacks.append(
+        StackConfigurationResult(configuration_key="main", stacked_image="/stacks/a_Stacked.fits")
+    )
     return target
 
 
@@ -151,13 +153,15 @@ def test_a_preview_remake_is_listed_while_it_waits_for_a_slot(
         assert slot_is_free.wait(timeout=20.0)
         yield
 
-    remade = MagicMock(shown_in_viewer=False)
+    remade = MagicMock()
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
     pipelines = _pipelines()
     monkeypatch.setattr(process_locks, "acquire_resource_slot", lambda *_args, **_kwargs: busy_slot())
     target = _target("PreviewWaitTarget")
 
-    worker = threading.Thread(target=lambda: pipelines.enhancement.run(target, force=True), daemon=True)
+    worker = threading.Thread(
+        target=lambda: pipelines.enhancement.run(target, target.stacks[0], force=True), daemon=True
+    )
     worker.start()
     # The job is registered before the grace period ends, but its waiting
     # message is written by the worker thread, which a slow runner may not
@@ -184,10 +188,11 @@ def test_a_finished_preview_remake_has_a_final_message_and_a_completion_time(
     """A finished picture run has a final message and a completion time."""
     from astrometricslib.pipelines.stacking.post_processing import preview_remake
 
-    remade = MagicMock(shown_in_viewer=False)
+    remade = MagicMock()
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
 
-    _pipelines().enhancement.run(_target("PreviewDoneTarget"), force=True)
+    done_target = _target("PreviewDoneTarget")
+    _pipelines().enhancement.run(done_target, done_target.stacks[0], force=True)
 
     job = _read_jobs(isolated_job_logging, "PreviewDoneTarget")[0]
     assert job.status == "completed"

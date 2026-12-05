@@ -346,7 +346,7 @@ def parse_calibration_setting_key(key: str) -> CalibrationSetting:
     Parameters
     ----------
     key : `str`
-        A key made by `calibration_setting_key`, or an older gain-only key.
+        A key made by `calibration_setting_key`.
 
     Returns
     -------
@@ -374,7 +374,7 @@ def split_calibration_setting_key(key: str) -> tuple[str, float]:
     Parameters
     ----------
     key : `str`
-        A key made by `calibration_setting_key`, or an older gain-only key.
+        A key made by `calibration_setting_key`.
 
     Returns
     -------
@@ -813,52 +813,6 @@ def dark_temperature_flag(
     )
 
 
-def _drop_path(node: Any, path: str) -> None:
-    """Remove a file path from every list below a library node.
-
-    Lists and dictionaries that the removal leaves empty are dropped, so the
-    library does not keep a slot with no frames.
-
-    Parameters
-    ----------
-    node : `Any`
-        A list of paths, or a dictionary of such lists nested to any depth.
-    path : `str`
-        The file path to remove.
-    """
-    if isinstance(node, list):
-        node[:] = [item for item in node if item != path]
-    elif isinstance(node, dict):
-        for key in list(node):
-            _drop_path(node[key], path)
-            if not node[key]:
-                del node[key]
-
-
-def _move_out_of_other_slots(slots: dict[str, Any], keep_key: str, path: str) -> None:
-    """Remove a frame from every slot except the one it is being filed under.
-
-    A frame is filed under the key made from its header. A library saved by an
-    older version filed the same frame under a shorter key (without binning or
-    temperature). Without this, a rescan would list the frame twice, and the
-    old slot would pool it back in with the frames of every other temperature.
-
-    Parameters
-    ----------
-    slots : `dict` [`str`, `Any`]
-        The setting keys of one camera (or filter), with their frame lists.
-    keep_key : `str`
-        The key the frame is being filed under now. Its slot is left alone.
-    path : `str`
-        The frame's file path.
-    """
-    for key in list(slots):
-        if key != keep_key:
-            _drop_path(slots[key], path)
-            if not slots[key]:
-                del slots[key]
-
-
 class CalibrationLibrary(BaseModel):
     """Store dark, flat, and bias calibration frames."""
 
@@ -1093,9 +1047,7 @@ class CalibrationLibrary(BaseModel):
 
         The dark is filed under its camera, then its setting key (gain,
         offset, binning and temperature slot; see `calibration_setting_key`),
-        then its exposure. A dark that was already filed under another key,
-        such as an older key with no binning or temperature, is moved to the
-        new key, so a rescan of the library re-files it.
+        then its exposure.
 
         Parameters
         ----------
@@ -1125,7 +1077,6 @@ class CalibrationLibrary(BaseModel):
 
                 with self._lock:
                     camera_slots = self.dark_frames.setdefault(camera, {})
-                    _move_out_of_other_slots(camera_slots, iso_speed, image_file)
                     frames = camera_slots.setdefault(iso_speed, {}).setdefault(exposure_time, [])
                     if image_file not in frames:
                         frames.append(image_file)
@@ -1165,7 +1116,6 @@ class CalibrationLibrary(BaseModel):
 
                 with self._lock:
                     camera_slots = self.bias_frames.setdefault(camera, {})
-                    _move_out_of_other_slots(camera_slots, iso_speed, image_file)
                     frames = camera_slots.setdefault(iso_speed, [])
                     if image_file not in frames:
                         frames.append(image_file)
@@ -1216,7 +1166,6 @@ class CalibrationLibrary(BaseModel):
                         .setdefault(camera, {})
                         .setdefault(filter_val, {})
                     )
-                    _move_out_of_other_slots(filter_slots, iso_speed, image_file)
                     frames = filter_slots.setdefault(iso_speed, [])
                     if image_file not in frames:
                         frames.append(image_file)
@@ -1448,7 +1397,6 @@ class CalibrationLibrary(BaseModel):
         offset: Any | None = None,
         binning: Any | None = None,
         temperature_c: float | None = None,
-        **kwargs: Any,
     ) -> list[str]:
         """Retrieve dark frames for a camera, exposure and settings.
 
@@ -1479,8 +1427,6 @@ class CalibrationLibrary(BaseModel):
             The light frames' binning, such as ``"2x2"``.
         temperature_c : `float`, optional
             The light frames' sensor temperature in degrees C.
-        **kwargs : `Any`
-            Ignored; accepted so older call sites keep working.
 
         Returns
         -------
@@ -1589,8 +1535,6 @@ class CalibrationLibrary(BaseModel):
             The light frames' camera offset.
         binning : `Any`, optional
             The light frames' binning, such as ``"2x2"``.
-        **kwargs : `Any`
-            Ignored; accepted so older call sites keep working.
 
         Returns
         -------
@@ -1777,8 +1721,6 @@ class CalibrationLibrary(BaseModel):
             The light frames' camera offset.
         binning : `Any`, optional
             The light frames' binning, such as ``"2x2"``.
-        **kwargs : `Any`
-            Ignored; accepted so older call sites keep working.
 
         Returns
         -------

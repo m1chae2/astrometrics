@@ -1737,9 +1737,11 @@ The gate detail names the one used.
 - **Stage 1 (`process_input`).** A no-op that returns an empty `Result`. `analyze_target` has
   already checked that an image path exists.
 - **Stage 2 (`run`).** Runs `AstrometryPipeline.process` (detection, solve, Gaia match,
-  header-WCS fallback, naming). It writes the solved WCS into the FITS header, fills in the
-  target's RA/Dec when they were unset (from its SIMBAD position, with the solved image's center
-  only as a marked, unverified fallback), and saves the stars to the shared catalog.
+  header-WCS fallback; a header-only map is never written as a plate solution). It writes the
+  solved WCS into the FITS header, fills in the target's RA/Dec when they were unset (from its
+  SIMBAD position, with the solved image's center only as a marked, unverified fallback), and
+  saves the stars to the shared catalog. On a stack, its last step names the stack's stars and
+  saves the names for the viewers; an unchanged stack is skipped.
 - **Stage 3 (`validate_output`).** Builds the `AstrometryQualitySummary`. The runner records
   `plate_solve`, then `astrometry_run_gates` adds the rest (<<gate_count>> in all).
   The runner then stores the summary's numbers and the gates as quality measurements
@@ -2781,11 +2783,6 @@ together.
   (`record_spectroscopy_quality`).
 - **Stage 4 (`to_result_dict`).** Returns only `context` and `stellar_objects`.
 
-A session of raw frames runs through `batch.py` instead. It names the stars in one reference
-frame (its zero orders are listed by `SpectralStarIdentifier`, not by a star finder), follows them
-through the session's other frames in parallel workers, and builds the same gates from the same
-plain counts.
-
 ### 4.1 Quality gates
 
 <<gate_intro>>
@@ -2860,7 +2857,7 @@ companion can sit there (Albireo's, 17 px from its primary).
    step of the reference list cool. The list skips some subtypes, so one step can be more than
    one subtype: the A stars of <<SPE-16>> read two subtypes cool.
 5. **No plate solution.** The stage runner skips spectroscopy with the reason `needs astrometry:
-   ...; run processing.astrometry.run(target) first`, one job warning
+   ...; run processing.astrometry.run(target, stack) first`, one job warning
    (`spectroscopy.notice_needs_astrometry`) and one INFO log line; it never runs astrometry. When
    the standard stack's WCS and the spectral field do not share one shift, stars are named by
    matching the pattern of their pixel positions to catalog stars ("by geometry"), which can fail

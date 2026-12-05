@@ -18,6 +18,7 @@ from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.quality.aperture_record import OddEvenApertureRecord
 from astrometricslib.models.quality.quality_reports import StackQualityReport
 from astrometricslib.models.target import Target
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path, stack_is_spectrum
 from astrometricslib.pipelines.stacking.post_processing.stack_quality_report import (
     STACK_QUALITY_SECTIONS,
     stack_path_of,
@@ -28,19 +29,6 @@ __all__ = ["STACK_FILE_SUFFIXES", "measure_stack", "read_aperture_record"]
 
 STACK_FILE_SUFFIXES = (".fit", ".fits", ".fts")
 """The file name endings of a stack file."""
-
-
-def _same_file(first: str | None, second: str) -> bool:
-    """Say whether two paths name the same file.
-
-    Returns
-    -------
-    same : `bool`
-        `True` when ``first`` is given and names the file ``second`` names.
-    """
-    return bool(first) and os.path.normcase(os.path.realpath(str(first))) == os.path.normcase(
-        os.path.realpath(second)
-    )
 
 
 def measure_stack(
@@ -60,7 +48,7 @@ def measure_stack(
         ``.fits`` or ``.fts``).
     stack : `str`, optional
         For a target: the path of one of its stacks, such as its spectral
-        stack. The target's main imaging stack when left out.
+        stack. The target's newest image stack when left out.
     include : `Collection` [`str`], optional
         The sections to measure, from `STACK_QUALITY_SECTIONS`.
     compare_to : `str`, optional
@@ -88,7 +76,8 @@ def measure_stack(
             stack_path = stack_path_of(subject, "imaging")
         else:
             stack_path = os.fspath(stack)
-        is_spectral = _same_file(subject.spectral_stacking.stacked_image, stack_path)
+        entry = stack_entry_for_path(subject, stack_path)
+        is_spectral = entry is not None and stack_is_spectrum(entry)
     elif isinstance(subject, str | os.PathLike) and os.fspath(subject).lower().endswith(STACK_FILE_SUFFIXES):
         if stack is not None:
             raise InvalidArgumentError(

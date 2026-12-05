@@ -247,14 +247,14 @@ describe('ObservatoryManager layout', () => {
         renderDisplay();
         await screen.findByRole('tab', { name: /^Darks/ });
         act(() => {
-            postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gainSetting: 100, offset: 10, binning: 1 }, rule: 'r' });
+            postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gain: 100, offset: 10, binning: 1 }, rule: 'r' });
         });
         await waitFor(() => expect(document.querySelectorAll('[data-highlighted="true"]').length).toBe(1));
     });
 
     /** A request sent before the display opened is kept and shown once it opens. */
     it('shows a request that arrived before the display opened', async () => {
-        postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gainSetting: 100, offset: 10, binning: 1 }, rule: 'r' });
+        postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gain: 100, offset: 10, binning: 1 }, rule: 'r' });
         renderDisplay();
         await waitFor(() => expect(document.querySelectorAll('[data-highlighted="true"]').length).toBe(1));
     });

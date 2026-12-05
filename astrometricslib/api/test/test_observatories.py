@@ -17,6 +17,7 @@ import pytest
 
 from astrometricslib import Astrometrics, ObservatoryConfiguration
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.target import FrameRecord, Target
 
 SETTINGS = {
@@ -128,3 +129,56 @@ def test_every_method_names_its_owner(astrometrics: Astrometrics) -> None:
         assert "Owner: astrometricslib.pipelines.shared.equipment." in inspect.getdoc(
             getattr(configurations, name)
         )
+
+
+def test_the_default_is_unset_until_chosen_and_then_kept(astrometrics: Astrometrics) -> None:
+    """`set_default` saves the id in the settings; `get_default` reads it."""
+    configurations = astrometrics.observatories.configurations
+    color = next(item for item in configurations.query(text="color camera"))
+    configurations.set_default(color)
+    assert configurations.get_default() == color
+    assert astrometrics.config.get_value("Observatory.Configuration", "default_configuration_id") == color.id
+    assert Astrometrics(AppConfiguration()).observatories.configurations.get_default().id == color.id
+
+
+def test_an_unstored_configuration_cannot_be_the_default(astrometrics: Astrometrics) -> None:
+    """The choice is refused, and the settings keep the earlier one."""
+    configurations = astrometrics.observatories.configurations
+    mono = next(item for item in configurations.query(text="mono on"))
+    configurations.set_default(mono)
+    with pytest.raises(InvalidArgumentError):
+        configurations.set_default(mono.model_copy(update={"id": "no-such-id"}))
+    assert configurations.get_default() == mono
+
+
+def test_an_unknown_stored_id_gives_no_default(astrometrics: Astrometrics) -> None:
+    """A stored id that names no configuration reads as no default."""
+    astrometrics.config.update_config({"Observatory.Configuration": {"default_configuration_id": "gone"}})
+    assert astrometrics.observatories.configurations.get_default() is None
+
+
+def test_an_old_default_camera_with_two_configurations_is_not_migrated(astrometrics: Astrometrics) -> None:
+    """With two configurations of the camera, nothing is migrated."""
+    configurations = astrometrics.observatories.configurations
+    mono = next(item for item in configurations.query(text="mono on"))
+    configurations.create(mono.model_copy(update={"id": "", "name": "second"}))
+    # The first query already migrated; clear the result to migrate again.
+    astrometrics.config.update_config({"Observatory.Configuration": {"default_configuration_id": ""}})
+    assert configurations.get_default() is None
+
+
+def test_frames_with_no_camera_get_the_default_configuration(astrometrics: Astrometrics) -> None:
+    """A frame with no camera or focal length is given the default."""
+    configurations = astrometrics.observatories.configurations
+    mono = next(item for item in configurations.query(text="mono on"))
+    configurations.set_default(mono)
+    target = astrometrics.targets.get("M13")
+    unknown = FrameRecord(path="/no/such/unknown.fits", camera="Unknown", timestamp=1.0)
+    target.frames.append(unknown)
+    astrometrics.targets.add(target)
+    configurations.scan()
+    stored = Astrometrics(astrometrics.config).targets.get("M13")
+    assert {frame.path: frame.configuration_id for frame in stored.frames}["/no/such/unknown.fits"] == mono.id
+    # A frame whose camera is known keeps its own configuration.
+    known = {frame.camera: frame.configuration_id for frame in stored.frames if frame.camera != "Unknown"}
+    assert known["Color Camera"] != mono.id

@@ -377,17 +377,6 @@ def test_a_library_saved_before_temperatures_does_not_pool_them(tmp_path: Path) 
     assert selection.flags == []
 
 
-def test_a_rescan_moves_a_dark_filed_under_an_older_key(tmp_path: Path) -> None:
-    """A library saved before temperatures were tracked is re-filed."""
-    library = make_library(tmp_path)
-    dark = write_frame(tmp_path / "dark.fits", temperature_c=-10.0)
-    library.deserialize({"dark_frames": {CAMERA: {"100@offset=30": {"30.0": [dark]}}}})
-
-    library.add_dark_frame(dark)
-
-    assert library.dark_frames == {CAMERA: {"100@offset=30@temp=-9": {"30.0": [dark]}}}
-
-
 def _count_header_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Record every header the calibration library reads from a file.
 

@@ -187,7 +187,6 @@ DECISIONS = {
             "keep", "Needs a stack_path, and a missing one is refused with the target's stacks.", "process"
         ),
     ),
-    "processing_spectroscopy_record_variation": ToolDecision("keep", "", "process"),
     "processing_cancel": ToolDecision("keep", "", "process"),
     "processing_enhance": ToolDecision("keep", "", "process"),
     "processing_remake_preview": ToolDecision("keep", "", "process"),

@@ -225,7 +225,7 @@ RPC_METHODS: tuple[str, ...] = (
     "quality:resolve_rows",
     # The job history. `detail="warnings"` lists the warnings one job detected.
     "jobs:query",
-    # Astrometry, photometry, spectroscopy and spectral variation analysis.
+    # Astrometry, photometry and spectroscopy analysis.
     # `analyze_image` takes `target_id`, `image_files`, `filter_name`, `type`
     # and an optional `stages` (a list from the library's selectable stages;
     # omitted, the backend chooses as the Analyze Target button does). An

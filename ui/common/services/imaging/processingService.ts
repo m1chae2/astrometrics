@@ -93,7 +93,7 @@ export async function cancelAnalysis(
 }
 
 /** The analysis stages a caller can ask the backend to run by name. */
-export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy' | 'spectral_variation';
+export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy';
 
 /**
  * Initiates scientific image analysis (astrometry, photometry, or spectroscopy) for a target.
@@ -102,7 +102,7 @@ export type AnalysisStageName = 'astrometry' | 'photometry' | 'spectroscopy' | '
  * @param imageFiles The files chosen in the UI. The backend uses a target's stack when it has one.
  * @param filterType The filter name to tell the backend, if known.
  * @param type The analysis type, used when no stages are named.
- * @param stages The stages to run, a non-empty subset of astrometry, photometry, spectroscopy and spectral variation.
+ * @param stages The stages to run, a non-empty subset of astrometry, photometry and spectroscopy.
  *   Leave it out to let the backend choose from the file type. Photometry and spectroscopy never
  *   run astrometry: without a solved stack the backend skips them and says why.
  * @param stackPath The stacked file the run is for (the stack on screen). Left out, the backend takes the

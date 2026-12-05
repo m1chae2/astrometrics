@@ -1166,9 +1166,8 @@ class SpectroscopyPipeline:
         # The stars `process` was told are the stack's target; they are kept
         # even when their spectrum is below the feature-analysis limit.
         self.target_star_ids: frozenset[str] = frozenset()
-        # Whether a spectrum below the feature-analysis limit is dropped. The
-        # follow-a-star path (`batch.py`) turns it off: it tracks chosen stars
-        # frame by frame, and a dropped frame would be a hole in the series.
+        # Whether a spectrum below the feature-analysis limit is dropped. A
+        # caller that must keep every chosen star's spectrum turns it off.
         self.drops_faint_spectra = True
         # How many candidate stars the latest run left out before extraction,
         # how many spectra were dropped for a signal-to-noise below the

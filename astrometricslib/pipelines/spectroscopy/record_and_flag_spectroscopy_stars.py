@@ -1,11 +1,9 @@
 """Saves a batch of spectroscopy results and flags any shaky ones.
 
-Every place that finishes extracting spectra -- the single-image pipeline
-and the per-session batch worker -- needs the same two steps right
-before it hands its stars back: reconcile and save them into the shared
-catalog, then flag which ones shouldn't be trusted as-is. Keeping both
-steps here means neither caller can drift from doing one without the
-other, the way the batch worker used to skip reconciliation.
+The spectroscopy runner needs the same two steps right before it hands its
+stars back: reconcile and save them into the shared catalog, then flag which
+ones shouldn't be trusted as-is. Keeping both steps here means a caller
+cannot do one without the other.
 """
 
 from typing import Any

@@ -116,10 +116,9 @@ def test_target_results_default_to_empty_not_none() -> None:
     assert target.stacks == []
     assert target.asteroid_detection.candidates == []
     assert target.quality.photometry is None
-    assert target.quality.spectroscopy_variation is None
     assert not hasattr(target, "stacking")
     assert not hasattr(target, "spectral_stacking")
-    assert set(TargetQualitySummaries.model_fields) == {"photometry", "spectroscopy_variation"}
+    assert set(TargetQualitySummaries.model_fields) == {"photometry"}
 
 
 def test_target_nested_fields_round_trip_through_save_and_load() -> None:
@@ -218,6 +217,23 @@ def test_a_snake_case_record_with_removed_keys_loads() -> None:
         "stacks": [{"configuration_key": "k", "stacked_image": "/a.fits", "is_preferred": True}],
     })
     assert [stack.stacked_image for stack in target.stacks] == ["/a.fits"]
+
+
+def test_a_record_with_a_spectroscopy_variation_summary_loads_without_it() -> None:
+    """An old record's spectroscopy variation summary is dropped on load.
+
+    Both spellings, ``spectroscopyVariation`` and ``spectroscopy_variation``,
+    are left out, and the photometry entry beside them still loads.
+    """
+    for key in ("spectroscopyVariation", "spectroscopy_variation"):
+        target = Target.model_validate({
+            "id": "M13",
+            "quality": {key: {"pipelineName": "spectroscopy"}, "photometry": None},
+        })
+        assert not hasattr(target.quality, "spectroscopy_variation")
+        assert target.quality.photometry is None
+        saved = target.serialize()
+        assert not {"spectroscopyVariation", "spectroscopy_variation"} & saved["quality"].keys()
 
 
 def test_a_target_stored_with_old_flat_asteroid_fields_still_loads() -> None:

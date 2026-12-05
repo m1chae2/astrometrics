@@ -555,39 +555,43 @@ class AsteroidDetectionResult(BaseModel):
 class TargetQualitySummaries(BaseModel):
     """The quality summaries `Target` keeps by itself.
 
-    Photometry and the spectral variation stage combine frames over many
-    nights and setups, so their summaries belong to the target. The summaries
-    of the stacking, astrometry and spectroscopy runs belong to one stack
-    each (`StackQualitySummaries`).
+    Photometry combines frames over many nights and setups, so its summary
+    belongs to the target. The summaries of the stacking, astrometry and
+    spectroscopy runs belong to one stack each (`StackQualitySummaries`).
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
     photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
-    # The summary of the spectral variation stage, which follows the stars
-    # across the raw spectral frames.
-    spectroscopy_variation: SpectroscopyQualitySummary | None = Field(
-        default=None, alias="spectroscopyVariation"
-    )
 
     @model_validator(mode="before")
     @classmethod
     def _drop_old_summaries(cls, data: Any) -> Any:
-        """Drop the old target-level astrometry and spectroscopy summaries.
+        """Drop the old target-level summaries a record may still hold.
 
-        Those summaries moved onto the stacks they describe. Records saved
-        with them still load; the two keys are left out and are not written
-        again.
+        The astrometry and spectroscopy summaries moved onto the stacks they
+        describe, and the target keeps no spectroscopy variation summary.
+        Records saved with any of them still load; those keys are left out
+        and are not written again.
 
         Returns
         -------
         data : `Any`
-            `data` unchanged if it has neither key, otherwise a copy without
-            them.
+            `data` unchanged if it has none of the keys, otherwise a copy
+            without them.
         """
-        if not isinstance(data, dict) or not ({"astrometry", "spectroscopy"} & data.keys()):
+        if not isinstance(data, dict) or not (_OLD_TARGET_SUMMARY_KEYS & data.keys()):
             return data
-        return {key: value for key, value in data.items() if key not in ("astrometry", "spectroscopy")}
+        return {key: value for key, value in data.items() if key not in _OLD_TARGET_SUMMARY_KEYS}
+
+
+# The keys of target-level summaries that old records may still hold.
+_OLD_TARGET_SUMMARY_KEYS = frozenset({
+    "astrometry",
+    "spectroscopy",
+    "spectroscopyVariation",
+    "spectroscopy_variation",
+})
 
 
 class TargetObjectType(StrEnum):

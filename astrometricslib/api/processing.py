@@ -85,7 +85,7 @@ class ProcessingPipelines:
     photometry : `PhotometryPipeline`
         Measure star brightness across frames.
     spectroscopy : `SpectroscopyPipeline`
-        Extract spectra and follow them across frames.
+        Extract the spectra of spectral stacks.
     asteroids : `AsteroidPipeline`
         The experimental search for moving objects.
     """

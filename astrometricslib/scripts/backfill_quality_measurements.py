@@ -1136,7 +1136,7 @@ def _spectroscopy_extras(planner: SummaryPlanner) -> None:
         ("unresolvedStarCount", "spectroscopy.unresolved_star_count"),
     )
     counts = [as_number(metrics.get(field_name)) for field_name, _ in identification]
-    # The session batch does not count star identification, and its stored
+    # Some stored summaries did not count star identification, and their
     # zeros are defaults. All three zero cannot be told from that.
     if None not in counts and any(count != 0 for count in counts):
         for (_, metric), count in zip(identification, counts, strict=True):

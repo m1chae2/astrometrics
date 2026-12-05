@@ -34,16 +34,10 @@ describe('jobStepsSubtitle', () => {
         }))).toBe('Photometry + Spectroscopy');
     });
 
-    /** Single stages and the spectral variation chain. */
-    it('names single stages and spectroscopy before spectral variation', () => {
+    /** A single stage. */
+    it('names a single stage', () => {
         expect(jobStepsSubtitle(analysis({ requested: ['spectroscopy'], run: ['spectroscopy'], finished: true })))
             .toBe('Spectroscopy');
-        expect(jobStepsSubtitle(analysis({ requested: ['spectral_variation'], run: ['spectral_variation'], finished: true })))
-            .toBe('Spectral Variation');
-        expect(jobStepsSubtitle(analysis({
-            requested: ['spectral_variation'], prerequisites: ['spectroscopy'],
-            run: ['spectroscopy', 'spectral_variation'], finished: true,
-        }))).toBe('Spectroscopy → Spectral Variation');
     });
 
     /** While the job runs, the requested steps and any added prerequisite show. */

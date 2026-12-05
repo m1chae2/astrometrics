@@ -143,8 +143,6 @@ Symbols follow the architecture paper's [list of symbols](../Astrometrics_Librar
 - **Stage 3 (`validate_output`).** Builds the summary, records the eight `spectroscopy_run_gates`, then `gaia_xp_agreement` (9 run gates in all). It then stores the run totals, the per-stage medians and the gates as quality measurements (`record_spectroscopy_quality`).
 - **Stage 4 (`to_result_dict`).** Returns only `context` and `stellar_objects`.
 
-A session of raw frames runs through `batch.py` instead. It names the stars in one reference frame (its zero orders are listed by `SpectralStarIdentifier`, not by a star finder), follows them through the session's other frames in parallel workers, and builds the same gates from the same plain counts.
-
 ### 4.1 Quality gates
 
 A quality gate is an automatic test on a run. It passes, fails, or is "not checked" when the data it needs are missing. A failed gate is stored as a warning row, and the job's warnings list it so a person can look at it. The list below is read from the code when this guide is generated.

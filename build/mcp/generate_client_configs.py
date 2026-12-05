@@ -379,8 +379,8 @@ AGENT_PROMPT = (
     "spectroscopy tools; an unchanged stack is skipped unless `force` is true; read the names with "
     '`target_query` and `fields` set to `["stacks.*.field_stars"]`, '
     "paged with `list_limit` "
-    "and `list_offset`), `processing_photometry_run`, "
-    "`processing_spectroscopy_run` or `processing_spectroscopy_record_variation`. Photometry and "
+    "and `list_offset`), `processing_photometry_run` or "
+    "`processing_spectroscopy_run`. Photometry and "
     "spectroscopy need astrometry to have run first: they never run it, and without a plate solution they "
     "are skipped with the reason. Follow each job with `jobs_get`. "
     "To stop a running or waiting stacking, analysis or picture remake job, use `processing_cancel` "

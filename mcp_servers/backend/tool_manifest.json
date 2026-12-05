@@ -93,13 +93,6 @@
       "interim_block": "",
       "note": "Needs a stack_path, and a missing one is refused with the target's stacks."
     },
-    "processing_spectroscopy_record_variation": {
-      "tool_class": "process",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "processing_spectroscopy_run": {
       "tool_class": "process",
       "category": "image-processing",

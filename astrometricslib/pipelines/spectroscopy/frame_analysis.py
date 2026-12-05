@@ -1,12 +1,11 @@
 """Running the spectroscopy pipeline on one image frame at a time.
 
-Most spectroscopy processing works through a whole observing session at
-once, but some callers just want to point at a single FITS file and get
-its spectrum. This finds the bright zero orders of the frame (it names no
-star, because a star is named only with a plate solution, and runs no star
-finder, because a zero order is often saturated and flat-topped) and then
-runs the spectroscopy step, then saves whatever stars it found a spectrum
-for.
+Most spectroscopy processing reads a spectral stack, but some callers just
+want to point at a single FITS file and get its spectrum. This finds the
+bright zero orders of the frame (it names no star, because a star is named
+only with a plate solution, and runs no star finder, because a zero order is
+often saturated and flat-topped) and then runs the spectroscopy step, then
+saves whatever stars it found a spectrum for.
 """
 
 from typing import Any

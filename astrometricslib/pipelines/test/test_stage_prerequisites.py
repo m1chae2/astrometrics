@@ -3,8 +3,8 @@
 Description: Astrometry is the core layer. Photometry and spectroscopy only
 read its plate solution and never run astrometry; without a usable solution
 they are skipped, with the reason ``needs astrometry: ...``, one job warning
-(a notice row) and one INFO log line. Spectroscopy is still a prerequisite
-of spectral variation. These tests check the `STAGE_PREREQUISITES` table,
+(a notice row) and one INFO log line. These tests check the
+`STAGE_PREREQUISITES` table,
 the rule `stage_result_is_current` uses to tell whether a saved astrometry
 result still matches the imaging stack, the solution each reading stage
 needs (`missing_astrometry_reason`), and how `run_target_stages` (the stage
@@ -28,7 +28,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import InvalidArgumentError, ProcessingError
+from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError, RunAbandonment, bind_abandonment
 from astrometricslib.models.processing_results import ProcessTargetResult
 from astrometricslib.models.quality.gate_result import GateStatus
@@ -893,91 +893,30 @@ def test_the_public_spectroscopy_run_skips_without_running_astrometry(
     assert result.stages_skipped["spectroscopy"].startswith("needs astrometry: ")
 
 
-# -- Spectral variation still adds spectroscopy ----------------------------
+# -- When a saved spectroscopy result is current -----------------------------
 
 
-def _spectral_variation_target(
-    tmp_path: Path, spectroscopy_at: datetime | None, with_raw_frames: bool = True, solved: bool = True
-) -> Target:
-    """Build a target with a solved stack, a spectral stack and raw frames.
+def _target_with_spectroscopy_result(tmp_path: Path, spectroscopy_at: datetime) -> Target:
+    """Build a target with a solved stack and a spectral stack with a result.
 
     Returns
     -------
     target : `Target`
         The target. The spectral stack's recorded time is `_NOW`, and its
-        saved spectroscopy summary (if asked for) is made at
-        `spectroscopy_at`.
+        saved spectroscopy summary is made at `spectroscopy_at`.
     """
-    target = _spectral_target(tmp_path, imaging_solved=solved, spectral_solved=False)
+    target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
     spectral_entry = _first_stack(target, spectral=True)
     spectral_entry.quality.stacking = StackQualitySummary.model_construct(created_at=_NOW)
-    if with_raw_frames:
-        target.frames = [
-            FrameRecord(path=f"/lib/raw_{index}.fits", role="LIGHT", filter="SPEC", timestamp=1000.0 + index)
-            for index in range(3)
-        ]
-    if spectroscopy_at is not None:
-        spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
-            created_at=spectroscopy_at, upstream_quality_summary_reference="stacking"
-        )
-    return target
-
-
-def test_spectral_variation_needs_spectroscopy() -> None:
-    """Verify spectroscopy is the prerequisite of spectral variation."""
-    assert tasks.STAGE_PREREQUISITES["spectral_variation"] == ("spectroscopy",)
-    assert (
-        tasks.ANALYSIS_STAGES.index("spectral_variation") == tasks.ANALYSIS_STAGES.index("spectroscopy") + 1
+    spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
+        created_at=spectroscopy_at, upstream_quality_summary_reference="stacking"
     )
-
-
-def test_a_current_spectroscopy_result_is_not_rerun(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify spectral variation alone runs when spectroscopy is current."""
-    target = _spectral_variation_target(tmp_path, _NOW + timedelta(hours=1))
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert recorder.stages == ["spectral_variation"]
-    assert result.prerequisites_run == []
-
-
-@pytest.mark.parametrize("spectroscopy_at", [None, _NOW - timedelta(hours=1)])
-def test_a_missing_or_old_spectroscopy_result_adds_spectroscopy_only(
-    runner: _StageRunner,
-    recorder: _RecordingPipelineMatch,
-    tmp_path: Path,
-    spectroscopy_at: datetime | None,
-) -> None:
-    """Verify spectroscopy, not astrometry, runs before spectral variation."""
-    target = _spectral_variation_target(tmp_path, spectroscopy_at)
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert recorder.stages == ["spectroscopy", "spectral_variation"]
-    assert result.prerequisites_run == ["spectroscopy"]
-
-
-def test_an_added_spectroscopy_without_a_solution_skips_spectral_variation(
-    runner: _StageRunner,
-    recorder: _RecordingPipelineMatch,
-    quality_store: QualityStore,
-    tmp_path: Path,
-) -> None:
-    """Verify the chain stops with one warning and no astrometry run."""
-    target = _spectral_variation_target(tmp_path, None, solved=False)
-
-    result = runner.run(target, ["spectral_variation"], measured_at=_NOW)
-
-    assert recorder.calls == []
-    assert result.stages_skipped["spectral_variation"].startswith("needs spectroscopy: needs astrometry: ")
-    assert len(_notice_rows(quality_store, "spectroscopy")) == 1
+    return target
 
 
 def test_a_spectroscopy_summary_from_raw_frames_is_not_current(tmp_path: Path) -> None:
     """Verify a per-frame summary does not count as the stack's result."""
-    target = _spectral_variation_target(tmp_path, _NOW + timedelta(hours=1))
+    target = _target_with_spectroscopy_result(tmp_path, _NOW + timedelta(hours=1))
     _first_stack(target, spectral=True).quality.spectroscopy.upstream_quality_summary_reference = "raw_frames"
     assert tasks.stage_staleness_reason(
         target, "spectroscopy", _first_stack(target, spectral=True).stacked_image
@@ -986,32 +925,6 @@ def test_a_spectroscopy_summary_from_raw_frames_is_not_current(tmp_path: Path) -
     assert tasks.stage_staleness_reason(target, "spectroscopy") == (
         "its result came from raw frames, not from the spectral stack"
     )
-
-
-def test_spectral_variation_with_no_raw_frames_is_skipped_and_adds_nothing(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify a target with no raw frames skips the stage with a reason."""
-    target = _spectral_variation_target(tmp_path, None, with_raw_frames=False)
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert recorder.stages == []
-    assert result.results["spectral_variation"]["status"] == "skipped"
-    assert result.results["spectral_variation"]["reason"] == "target has no raw spectral frames"
-
-
-def test_a_failed_spectroscopy_prerequisite_skips_spectral_variation(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify spectral variation is skipped when spectroscopy fails."""
-    target = _spectral_variation_target(tmp_path, None)
-    recorder.failures["spectroscopy"] = ProcessingError("no spectra")
-
-    result = runner.run(target, ["spectral_variation"])
-
-    assert "spectral_variation" not in recorder.stages
-    assert result.stages_skipped["spectral_variation"].startswith("needs spectroscopy:")
 
 
 def test_a_cancelled_run_stops_before_the_next_stage(
@@ -1054,7 +967,7 @@ def test_naming_the_targets_own_spectral_stack_does_not_make_spectroscopy_stale(
     The app always sends the spectral stack's path with the spectroscopy
     options, so a current result must stay current.
     """
-    target = _spectral_variation_target(tmp_path, _NOW + timedelta(hours=1))
+    target = _target_with_spectroscopy_result(tmp_path, _NOW + timedelta(hours=1))
     stack_path = _first_stack(target, spectral=True).stacked_image
 
     assert tasks.stage_staleness_reason(target, "spectroscopy", stack_path) is None

@@ -277,14 +277,12 @@ export interface AsteroidDetectionResult {
 /**
  * The quality summaries `Target` keeps by itself.
  *
- * Photometry and the spectral variation stage combine frames over many
- * nights and setups, so their summaries belong to the target. The summaries
- * of the stacking, astrometry and spectroscopy runs belong to one stack
- * each (`StackQualitySummaries`).
+ * Photometry combines frames over many nights and setups, so its summary
+ * belongs to the target. The summaries of the stacking, astrometry and
+ * spectroscopy runs belong to one stack each (`StackQualitySummaries`).
  */
 export interface TargetQualitySummaries {
   photometry?: PhotometryQualitySummary | null;
-  spectroscopyVariation?: SpectroscopyQualitySummary | null;
 }
 
 /**

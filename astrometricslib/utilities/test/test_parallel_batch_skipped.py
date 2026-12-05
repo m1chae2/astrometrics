@@ -5,7 +5,6 @@ were counted as successes. This made it look like more work was done
 than actually was. Skips are now tracked separately.
 """
 
-from astrometricslib.utilities import parallel_batch
 from astrometricslib.utilities.parallel_batch import BatchRunSummary, run_parallel_batch
 
 
@@ -50,19 +49,3 @@ def test_skipped_items_still_appear_in_results() -> None:
 def test_summary_defaults_to_no_skips() -> None:
     """Workers that never skip leave the list empty rather than absent."""
     assert BatchRunSummary().skipped == []
-
-
-def test_merge_preserves_skipped_entries() -> None:
-    """Per-session summaries are concatenated without dropping skips."""
-    from astrometricslib.pipelines.spectroscopy.batch import (
-        _merge_batch_summaries,
-    )
-
-    first = parallel_batch.BatchRunSummary(succeeded=["a"], skipped=[("s1", "no frames")])
-    second = parallel_batch.BatchRunSummary(failed=[("b", "boom")], skipped=[("s2", "no frames")])
-
-    merged = _merge_batch_summaries([first, second])
-
-    assert merged.succeeded == ["a"]
-    assert merged.failed == [("b", "boom")]
-    assert merged.skipped == [("s1", "no frames"), ("s2", "no frames")]

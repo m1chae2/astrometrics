@@ -320,20 +320,6 @@ def test_photometry_leaves_out_frames_of_another_camera(tmp_path: Path) -> None:
     ]
 
 
-def test_spectral_variation_follows_only_spectral_frames_of_the_spectral_stack(tmp_path: Path) -> None:
-    """Imaging frames are not reported as left out of a spectral stage."""
-    target = make_target(tmp_path)
-    target.frames.append(make_frame("nikon_spec", NIKON, 300.0, FilterType.SPEC))
-
-    configuration, kept, left_out = analysis_frames_and_configuration(
-        target, "spectral_variation", None, None, None
-    )
-
-    assert configuration.camera == STACK_CAMERA
-    assert [frame.path for frame, _reason in left_out] == ["/frames/nikon_spec.fits"]
-    assert "/frames/s1.fits" in [frame.path for frame in kept]
-
-
 def test_a_frame_of_another_optic_is_named_as_such(tmp_path: Path) -> None:
     """The same camera at another focal length is named as another optic."""
     target = make_target(tmp_path)

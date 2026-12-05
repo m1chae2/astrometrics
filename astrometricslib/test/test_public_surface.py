@@ -358,7 +358,7 @@ SUB_API_MEMBERS = {
     "processing.enhancement": {"get_bright_objects", "run"},
     "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
-    "processing.spectroscopy": {"record_variation", "run"},
+    "processing.spectroscopy": {"run"},
     "processing.asteroids": {"run"},
     "calibration": {
         "assess",
@@ -722,8 +722,21 @@ def test_a_target_has_no_main_stack() -> None:
     assert not hasattr(Target(id="Test"), "stacking")
     assert not hasattr(Target(id="Test"), "spectral_stacking")
     assert "is_preferred" not in StackConfigurationResult.model_fields
-    assert set(TargetQualitySummaries.model_fields) == {"photometry", "spectroscopy_variation"}
+    assert set(TargetQualitySummaries.model_fields) == {"photometry"}
     assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy"}
+
+
+def test_there_is_no_spectral_variation_stage() -> None:
+    """The spectral variation stage is gone from the API and the target.
+
+    `processing.spectroscopy` offers only `run`, and a target keeps no
+    spectroscopy variation summary.
+    """
+    from astrometricslib.api._processing_analysis import SpectroscopyPipeline
+    from astrometricslib.models.target import Target
+
+    assert not hasattr(SpectroscopyPipeline, "record_variation")
+    assert not hasattr(Target(id="Test").quality, "spectroscopy_variation")
 
 
 def test_enhancement_run_needs_a_stack() -> None:

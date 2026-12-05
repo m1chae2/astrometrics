@@ -46,7 +46,7 @@ The stage runs these steps:
 3. `place_zero_orders` puts every catalog star through the map, centers it with the trail-subtracted centroid of the extractor (`CENTROID_BOX_HALF_WIDTH_PX`, SPE-D57), and keeps it if the net light in a small circle is at least `PLACEMENT_MINIMUM_SIGNAL_TO_NOISE` (5) times the noise of the sky ring and the centroid moved at most `PLACEMENT_MAXIMUM_SHIFT_PX` (1.3 star widths, 3 px on the reference setup). Both limits and the circle radius `PLACEMENT_APERTURE_RADIUS_PX` (1.5 star widths) are design estimates (see [SPE-D60](../../../../documentation/library_design/validation/spectroscopy.md#design-estimates)). A catalog star with no zero order is not extracted. A placed or seed star whose quick trail estimate (the light of coarse reading boxes along the expected trail over their noise) is below `PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE` (15) is not passed on either, because its spectrum would be too noisy to use (partly measured; see [SPE-D60](../../../../documentation/library_design/validation/spectroscopy.md#design-estimates)); the central target of a stack with no sky map and the stack's own target star are always kept. The runner measures the grating's tilt from the bright dots first, so the estimate follows a tilted trail.
 4. A seed that matched no catalog star stays as an unnamed star. With no sky map, the star at the center of the frame is added when no seed is there.
 
-Each star's `star_data` has `xcentroid`, `ycentroid`, `flux`, `peak`, `signal_to_noise`, `placement_shift_px` and `position_source` (`placed`, `seed` or `central`). It has no `sharpness`, so the trail filter of `SpectroscopyPipeline.process` (`_drop_spurious_trail_detections`, which drops a detection with a sharpness below 0.5 on an accepted star's trail) never drops a placed star. `spectral_star_identifier.py` gives a session's reference frame the same zero-order list in place of the star finder.
+Each star's `star_data` has `xcentroid`, `ycentroid`, `flux`, `peak`, `signal_to_noise`, `placement_shift_px` and `position_source` (`placed`, `seed` or `central`). It has no `sharpness`, so the trail filter of `SpectroscopyPipeline.process` (`_drop_spurious_trail_detections`, which drops a detection with a sharpness below 0.5 on an accepted star's trail) never drops a placed star.
 
 ## Extraction box and sky
 
@@ -306,6 +306,6 @@ No measurement says what value of the three error-based metrics is too low, and 
 - `assess_raw_frame_quality.py` and `assess_input_quality.py` build checkpoints 0 and 1.
 - `spectral_frame_check.py` measures raw spectral frames outside any run.
 - `standard_star_selection.py` picks the star nearest the frame center among the placed zero orders (used by `derive_instrument_response.py` and `spectral_focus_sweep.py`).
-- `zero_order_placement.py` and `spectral_star_identifier.py` place the zero orders (see [Zero-order placement](#zero-order-placement)).
+- `zero_order_placement.py` places the zero orders (see [Zero-order placement](#zero-order-placement)).
 
 For exact behavior, read the code.

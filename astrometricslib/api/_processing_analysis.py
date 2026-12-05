@@ -10,8 +10,7 @@ Description: Four objects, one per analysis pipeline, each reached from
 * `PhotometryPipeline` (``processing.photometry``): measure star brightness
   across a target's frames (`run`).
 * `SpectroscopyPipeline` (``processing.spectroscopy``): extract the spectra
-  of a spectral stack (`run`) and follow them across the raw frames
-  (`record_variation`).
+  of a spectral stack (`run`).
 * `AsteroidPipeline` (``processing.asteroids``): the experimental search
   for moving objects (`run`).
 
@@ -210,7 +209,7 @@ class PhotometryPipeline(_Pipeline):
 
 
 class SpectroscopyPipeline(_Pipeline):
-    """Extract spectra from spectral stacks and follow them across frames."""
+    """Extract spectra from spectral stacks."""
 
     def run(self, target: Target, stack: StackChoice, *, max_stars: int | None = None) -> ProcessTargetResult:
         """Extract and classify the spectra of a target's spectral stack.
@@ -254,47 +253,6 @@ class SpectroscopyPipeline(_Pipeline):
             _check_target(target),
             stack,
             max_stars=max_stars,
-            storage=pipelines._storage,
-            config=pipelines._config,
-            drivers=pipelines._drivers,
-            measured_at=datetime.now(UTC),
-        )
-
-    def record_variation(self, target: Target, frames: FrameChoice | None = None) -> ProcessTargetResult:
-        """Follow each star's spectrum across a target's raw spectral frames.
-
-        One observing night at a time; a night with fewer than two frames is
-        skipped, with the reason in the result. Spectroscopy runs first, on
-        the newest spectral stack, when that stack's result is missing or
-        older than the stack; when it has no plate solution to read, both
-        are skipped with the reason ``needs spectroscopy: needs astrometry:
-        ...``. The summary stays on the target, in
-        ``quality.spectroscopy_variation``, and lists the newest spectral
-        stack as the stack used. The stack's spectra stay as they are.
-
-        Owner:
-            astrometricslib.pipelines.pipeline_runs.record_spectral_variation
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        frames : `FrameChoice`, optional
-            The raw spectral frames to follow, such as
-            ``targets.frames.query(target, filter_name="SPEC")``. Left out,
-            the spectral frames of the analyzed camera.
-
-        Returns
-        -------
-        result : `ProcessTargetResult`
-            The result under ``results["spectral_variation"]``.
-        """
-        from astrometricslib.pipelines.pipeline_runs import record_spectral_variation
-
-        pipelines = self._pipelines
-        return record_spectral_variation(
-            _check_target(target),
-            frames,
             storage=pipelines._storage,
             config=pipelines._config,
             drivers=pipelines._drivers,

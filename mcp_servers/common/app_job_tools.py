@@ -26,7 +26,6 @@ APP_JOB_TOOLS: dict[str, str] = {
     "processing_astrometry_run": "analysis:analyze_image",
     "processing_photometry_run": "analysis:analyze_image",
     "processing_spectroscopy_run": "analysis:analyze_image",
-    "processing_spectroscopy_record_variation": "analysis:analyze_image",
     "processing_cancel": "processing:cancel",
     "processing_enhance": "processing:set_bright_object",
     "observatory_remote_sync_frames": "telescope:sync",

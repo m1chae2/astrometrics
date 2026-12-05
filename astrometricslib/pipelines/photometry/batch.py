@@ -74,8 +74,7 @@ CROSS_SESSION_MATCH_RADIUS_ARCSEC = TunedParameter(
 # star (measured on a 139-point light curve: 1.1 s for the smooth-cycle
 # search and 6.9 s for the repeating-dip search), and a target's field holds
 # up to about 40,000 stars, so searching them all would take days. Ten
-# brightest plus the main star is about 90 seconds and matches the ten stars
-# the spectral analysis follows (`MAXIMUM_TRACKED_STARS_PER_FRAME`). The
+# brightest plus the main star is about 90 seconds. The
 # brightest stars are chosen because their light curves are the least noisy.
 # Any other star can still be searched from the Astronomy Manager.
 MAXIMUM_BRIGHTEST_STARS_FOR_PERIOD_SEARCH = TunedParameter(

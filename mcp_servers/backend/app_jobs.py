@@ -220,33 +220,10 @@ ANALYSIS_TOOLS = {
         "Extract and classify the spectra of a target's spectral stack (reads astrometry's plate solution; "
         "skipped with the reason when there is none, so run processing_astrometry_run first)",
     ),
-    "processing_spectroscopy_record_variation": (
-        "spectral_variation",
-        "Follow each star's spectrum across a target's raw spectral frames, night by night (spectroscopy "
-        "runs first when needed)",
-    ),
 }
 """Tool name -> (the ``analysis:analyze_image`` stage it runs, what it does).
 One tool per library pipeline method: ``processing.astrometry.run``,
-``processing.photometry.run``, ``processing.spectroscopy.run`` and
-``processing.spectroscopy.record_variation``."""
-
-_VARIATION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "target": {"type": "string", "description": 'The target id, such as "M 13".'},
-        "camera_id": {
-            "type": "string",
-            "description": "Analyze the stack of this camera (or part of its name). Default: newest stack.",
-        },
-        "focal_length_mm": {
-            "type": "number",
-            "description": "Analyze the stack taken at this focal length. Default: the newest stack.",
-        },
-    },
-    "required": ["target"],
-}
-"""The arguments of the spectral variation tool."""
+``processing.photometry.run`` and ``processing.spectroscopy.run``."""
 
 _ANALYSIS_SCHEMA = {
     "type": "object",
@@ -338,8 +315,6 @@ async def _start_analysis(
     stage: str,
     target: str,
     stack_path: str | None = None,
-    camera_id: str | None = None,
-    focal_length_mm: float | None = None,
     force: bool = False,
 ) -> Any:
     """Start the Analyze Target job for one pipeline.
@@ -351,13 +326,7 @@ async def _start_analysis(
     target : `str`
         The target id.
     stack_path : `str`, optional
-        The stack to analyze. Required for the pipelines that work on a
-        stack; the spectral variation tool sends none.
-    camera_id : `str`, optional
-        Analyze the target's stack of this camera (the full name or part of
-        it). Only the spectral variation tool takes it.
-    focal_length_mm : `float`, optional
-        Analyze the target's stack taken at this focal length.
+        The stack to analyze.
     force : `bool`, optional
         Run astrometry even when the stack's star names are current.
 
@@ -375,8 +344,6 @@ async def _start_analysis(
             "target_id": target,
             "stages": [stage],
             "stack_path": stack_path,
-            "camera_id": camera_id,
-            "focal_length_mm": focal_length_mm,
             "force": force or None,
         }),
     )
@@ -495,42 +462,6 @@ async def tool_processing_spectroscopy_run(target: str, stack_path: str | None =
         The backend's ``analysis:analyze_image`` answer.
     """
     return await _start_stack_analysis("spectroscopy", target, stack_path)
-
-
-@tool(
-    "processing_spectroscopy_record_variation",
-    (
-        f"{ANALYSIS_TOOLS['processing_spectroscopy_record_variation'][1]}, in the app, as its Analyze Target "
-        "menu does. The app runs it as an analysis job: it shows in the target's job list with its progress "
-        "and log, and the person can cancel it there. It follows the target's raw spectral frames, so it "
-        "takes no stack. If an analysis of the target is already running, no second one starts. "
-        "Needs the app's backend to be running."
-    ),
-    _VARIATION_SCHEMA,
-    specs=JOB_TOOL_SPECS,
-)
-async def tool_processing_spectroscopy_record_variation(
-    target: str, camera_id: str | None = None, focal_length_mm: float | None = None
-) -> Any:
-    """Start the spectral variation pipeline as the app's analysis job.
-
-    Parameters
-    ----------
-    target : `str`
-        The target id.
-    camera_id : `str`, optional
-        The camera of the stack.
-    focal_length_mm : `float`, optional
-        The optic of the stack.
-
-    Returns
-    -------
-    reply : `Any`
-        The backend's ``analysis:analyze_image`` answer.
-    """
-    return await _start_analysis(
-        "spectral_variation", target, camera_id=camera_id, focal_length_mm=focal_length_mm
-    )
 
 
 @tool(

@@ -237,9 +237,9 @@ class ProcessTargetResult(BaseModel):
     # warnings.
     stages_skipped: dict[str, str] = Field(default_factory=dict)
     results: dict[str, Any] = Field(default_factory=dict)
-    # The target's own quality summaries (photometry and spectral variation)
-    # after the stages ran. The astrometry and spectroscopy summaries are
-    # kept on the stack each run named (``stack.quality``).
+    # The target's own quality summary (photometry) after the stages ran.
+    # The astrometry and spectroscopy summaries are kept on the stack each
+    # run named (``stack.quality``).
     quality: TargetQualitySummaries | None = None
 
     @property

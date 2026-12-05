@@ -47,17 +47,15 @@ NO_PLATE_SOLUTION = "no plate solution"
 # detections that are mostly noise.
 MASTER_STACK_STAR_LIMIT = 10
 
-SELECTABLE_STAGES = ("astrometry", "photometry", "spectroscopy", "spectral_variation")
+SELECTABLE_STAGES = ("astrometry", "photometry", "spectroscopy")
 """The stages a client may ask for with the `stages` argument of
 `analysis:analyze_image` (`run_analysis`), in the order they run. Each is one
-library pipeline call: ``processing.astrometry.run``, ``photometry.run``,
-``spectroscopy.run`` and ``spectroscopy.record_variation``. Photometry and
-spectroscopy need astrometry, which the library runs first when it is missing
-or old. Spectral variation needs spectroscopy, which the library also runs
-first when its result is missing or older than the spectral stack. The
-experimental asteroid search is left out: only a script asks for it."""
+library pipeline call: ``processing.astrometry.run``, ``photometry.run`` and
+``spectroscopy.run``. Photometry and spectroscopy read astrometry's plate
+solution. The experimental asteroid search is left out: only a script asks
+for it."""
 
-SPECTRAL_STAGES = ("spectroscopy", "spectral_variation")
+SPECTRAL_STAGES = ("spectroscopy",)
 """The stages that work on spectra. They need a spectral stack."""
 
 
@@ -324,7 +322,6 @@ STAGE_DISPLAY_NAMES = {
     "astrometry": "Astrometry",
     "photometry": "Photometry",
     "spectroscopy": "Spectroscopy",
-    "spectral_variation": "Spectral Variation",
     "asteroids": "Asteroids",
 }
 """The words shown for each stage, the same as in the app's job subtitle."""
@@ -339,12 +336,12 @@ def stage_display_name(stage: str) -> str:
     Parameters
     ----------
     stage : `str`
-        The stage name, such as ``spectral_variation``.
+        The stage name, such as ``spectroscopy``.
 
     Returns
     -------
     name : `str`
-        The name shown, such as ``Spectral Variation``.
+        The name shown, such as ``Spectroscopy``.
     """
     return STAGE_DISPLAY_NAMES.get(stage, stage)
 
@@ -709,8 +706,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         Only used when the client sent no files, so each stage must use the
         target's own data: astrometry and photometry an imaging stack (or
-        the chosen camera and optic's stack), spectroscopy the spectral
-        stack, and spectral variation the raw spectrum frames.
+        the chosen camera and optic's stack), and spectroscopy the spectral
+        stack.
 
         Parameters
         ----------
@@ -735,13 +732,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     target and _existing_file(newest_stack_path(target, spectral=False))
                 )
                 kind = "imaging"
-            elif stage == "spectroscopy":
+            else:
                 ready = pinned == "spectral" or bool(
                     target and _existing_file(newest_stack_path(target, spectral=True))
                 )
-                kind = "spectral"
-            else:
-                ready = bool(target and any(frame.filter == FilterType.SPEC for frame in target.frames))
                 kind = "spectral"
             if not ready:
                 raise NotFoundError(
@@ -1510,12 +1504,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         elif sent_spectral_paths:
             spectral_stack = sent_spectral_paths[0]
 
-        # A raw spectral frame the app sent is a frame to follow. Without
-        # one, the stage follows every spectral frame of the target.
-        variation_frames = [
-            frame for frame in target.frames if frame.path in set(sent_spectral_paths)
-        ] or None
-
         processing = self.astrometrics.processing
         calls = {
             "astrometry": lambda: processing.astrometry.run(
@@ -1525,7 +1513,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 target, imaging_stack, self._photometry_frames(target, filter_name, imaging_stack)
             ),
             "spectroscopy": lambda: processing.spectroscopy.run(target, spectral_stack, max_stars=max_stars),
-            "spectral_variation": lambda: processing.spectroscopy.record_variation(target, variation_frames),
         }
 
         self._update_job_progress(job_id, target_id, 1, 2, filter_name=filter_name)
@@ -1699,21 +1686,15 @@ class AnalysisOrchestrator(BaseBackgroundService):
         message : `str`
             The same short step text as the Recent Jobs subtitle, with no
             closing punctuation: the stages added first, an arrow, then the
-            stages that ran, for example ``Spectroscopy → Spectral Variation``.
+            stages that ran, for example ``Astrometry → Photometry``.
             A skipped stage is written ``Photometry (skipped: needs
             astrometry)``, and a run with no stage ``No stage run``.
         """
-        variation = outcome.results.get("spectral_variation")
-        variation_skipped = isinstance(variation, dict) and variation.get("status") == "skipped"
-        ran = [
-            stage for stage in outcome.stages_run if not (variation_skipped and stage == "spectral_variation")
-        ]
+        ran = list(outcome.stages_run)
         added = [stage for stage in outcome.prerequisites_run if stage in ran]
         chosen = [stage_display_name(stage) for stage in ran if stage not in added]
         for stage, reason in outcome.stages_skipped.items():
             chosen.append(skipped_stage_text(stage, reason))
-        if variation_skipped and "spectral_variation" not in outcome.stages_skipped:
-            chosen.append(skipped_stage_text("spectral_variation", str(variation.get("reason") or "")))
         chosen_text = " + ".join(chosen)
         added_text = " + ".join(stage_display_name(stage) for stage in added)
         if added_text and chosen_text:

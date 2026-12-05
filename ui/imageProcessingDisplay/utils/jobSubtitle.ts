@@ -12,7 +12,6 @@ const STAGE_LABELS: Record<string, string> = {
     astrometry: 'Astrometry',
     photometry: 'Photometry',
     spectroscopy: 'Spectroscopy',
-    spectral_variation: 'Spectral Variation',
     asteroids: 'Asteroids',
 };
 
@@ -37,8 +36,8 @@ interface RecordedSteps {
 /**
  * Gives a stage its display name.
  *
- * @param {string} stage - The stage name the backend uses, such as `spectral_variation`.
- * @returns {string} The name shown, such as `Spectral Variation`.
+ * @param {string} stage - The stage name the backend uses, such as `spectroscopy`.
+ * @returns {string} The name shown, such as `Spectroscopy`.
  */
 const stageLabel = (stage: string): string => STAGE_LABELS[stage] ?? stage;
 

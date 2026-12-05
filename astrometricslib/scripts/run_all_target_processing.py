@@ -1292,7 +1292,7 @@ def run_full_processing(argv: list[str] | None = None) -> None:
     Runs one pass per camera, in the order given by the config's setups
     (the primary camera first; see `camera_pass_order`). A later pass runs
     only across targets no earlier pass touched
-    -- the photometry and spectral variation summaries are single-valued,
+    -- the photometry summary is single-valued,
     not per-camera, so running a
     second camera's pass on a target an earlier pass already processed
     would silently overwrite that target's first-camera

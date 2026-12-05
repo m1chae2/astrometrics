@@ -2,8 +2,8 @@
 
 Description: These functions are the owners of the analysis pipelines'
 public ``run`` methods: `processing.astrometry.run`,
-`processing.photometry.run`, `processing.spectroscopy.run`,
-`processing.spectroscopy.record_variation` and `processing.asteroids.run`.
+`processing.photometry.run`, `processing.spectroscopy.run` and
+`processing.asteroids.run`.
 Each one runs its stage through `tasks.run_target_stages`, so the stage
 order, the prerequisite rule and the skip reasons are the same as for any
 other caller:
@@ -13,8 +13,6 @@ other caller:
   missing or out of date, the stage is skipped, with the reason
   ``needs astrometry: <why>; run processing.astrometry.run(target, stack)
   first``, one job warning and one INFO log line.
-* Spectral variation needs spectroscopy first. Spectroscopy runs first when
-  its saved result is missing or older than the spectral stack.
 
 Each run records one ``analysis`` job and holds one of the shared job slots
 while it works (stacking and analysis share the pool). A run inside a job
@@ -25,8 +23,7 @@ stack of ``target.stacks`` (a `StackConfigurationResult`) or the path of its
 stacked file; there is no default. The frames come from the camera and optic
 of the stack analyzed, unless the caller passes ``frames``; a frame list from
 more than one camera or optic is refused with the groups and their counts.
-Photometry and spectral variation keep one summary on the target, which lists
-the stack they used.
+Photometry keeps one summary on the target, which lists the stack it used.
 """
 
 import os
@@ -45,7 +42,6 @@ from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, st
 
 __all__ = [
     "StackChoice",
-    "record_spectral_variation",
     "run_asteroid_search",
     "run_astrometry",
     "run_photometry",
@@ -386,61 +382,6 @@ def run_spectroscopy(
         "spectroscopy",
         target,
         {"spectroscopy": spectroscopy},
-        storage=storage,
-        config=config,
-        drivers=drivers,
-        frame_selection=selection,
-        measured_at=measured_at,
-    )
-
-
-def record_spectral_variation(
-    target: Target,
-    frames: FrameChoice | None = None,
-    *,
-    storage: Any,
-    config: AppConfiguration,
-    drivers: Any = None,
-    measured_at: datetime | None = None,
-) -> ProcessTargetResult:
-    """Follow each star's spectrum across a target's raw spectral frames.
-
-    One observing night at a time; a night with fewer than two frames is
-    skipped, with the reason in the result. Spectroscopy runs first, on the
-    newest spectral stack, when that stack's result is missing or older than
-    the stack; it is skipped, and so is this stage, when it has no plate
-    solution to read. The summary stays on the target, in
-    ``quality.spectroscopy_variation``, and lists the newest spectral stack as
-    the stack used; the stack's spectra stay as they are.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    frames : `FrameChoice`, optional
-        The raw spectral frames to follow. Left out, the spectral frames of
-        the analyzed camera.
-    storage : `AbstractCatalogAccess`
-        The star catalog.
-    config : `AppConfiguration`
-        The settings.
-    drivers : `Drivers`, optional
-        The plate solver and SIMBAD driver.
-    measured_at : `datetime`, optional
-        The time stamped on the quality rows.
-
-    Returns
-    -------
-    result : `ProcessTargetResult`
-        The result under ``results["spectral_variation"]``.
-    """
-    chosen = _chosen_frames(frames, target)
-    options = {"spectral_variation": {"frames": chosen}} if chosen is not None else {}
-    selection = resolve_processing_frames(target, config)
-    return _run_stage(
-        "spectral_variation",
-        target,
-        options,
         storage=storage,
         config=config,
         drivers=drivers,

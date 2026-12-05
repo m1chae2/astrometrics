@@ -2,11 +2,9 @@
 
 Description: Verifies how run_analysis routes frames by type and how each
 chosen stage reaches its own library pipeline call
-(``processing.astrometry.run``, ``photometry.run``, ``spectroscopy.run`` and
-``spectroscopy.record_variation``). Raw spectral frames now go through the
-spectroscopy stage; the per-frame work (the spectral variation
-stage) lives in the library, and its tests are in
-astrometricslib/pipelines/spectroscopy/test/test_spectral_variation.py.
+(``processing.astrometry.run``, ``photometry.run`` and
+``spectroscopy.run``). Raw spectral frames go through the spectroscopy
+stage.
 """
 
 from pathlib import Path
@@ -220,15 +218,13 @@ class TestChosenStages:
             The orchestrator, with a job service that records updates.
         pipelines : `SimpleNamespace`
             The recorded pipeline calls (``astrometry.run``,
-            ``photometry.run``, ``spectroscopy.run``,
-            ``spectroscopy.record_variation``), each answering ``outcome``.
+            ``photometry.run``, ``spectroscopy.run``), each answering
+            ``outcome``.
         """
         pipelines = SimpleNamespace(
             astrometry=SimpleNamespace(run=MagicMock(return_value=outcome)),
             photometry=SimpleNamespace(run=MagicMock(return_value=outcome)),
-            spectroscopy=SimpleNamespace(
-                run=MagicMock(return_value=outcome), record_variation=MagicMock(return_value=outcome)
-            ),
+            spectroscopy=SimpleNamespace(run=MagicMock(return_value=outcome)),
         )
         frames = SimpleNamespace(
             query=lambda subject, filter_name=None: [
@@ -275,13 +271,13 @@ class TestChosenStages:
     def test_stages_are_kept_once_in_running_order(self) -> None:
         """Verify the checked list is deduplicated and ordered."""
         checked = AnalysisOrchestrator._checked_stages([
-            "spectral_variation",
             "spectroscopy",
+            "photometry",
             "astrometry",
             "spectroscopy",
         ])
 
-        assert checked == ["astrometry", "spectroscopy", "spectral_variation"]
+        assert checked == ["astrometry", "photometry", "spectroscopy"]
         assert AnalysisOrchestrator._checked_stages(None) is None
 
     @staticmethod
@@ -410,8 +406,6 @@ class TestChosenStages:
 
         with pytest.raises(NotFoundError, match="spectroscopy"):
             orchestrator.run_analysis("M 57", [], stages=["spectroscopy"])
-        with pytest.raises(NotFoundError, match="spectral_variation"):
-            orchestrator.run_analysis("M 57", [], stages=["spectral_variation"])
 
         orchestrator._submit_job.assert_not_called()
 
@@ -610,41 +604,6 @@ class TestChosenStages:
         assert result["stagesSkipped"] == {"photometry": reason}
         assert result["message"] == "Photometry (skipped: needs astrometry)"
         assert result["results"] == {"photometry": "skipped"}
-
-    def test_spectral_variation_follows_the_sent_raw_spectral_frames(self) -> None:
-        """Verify the sent raw spectral frames become the stage's frames."""
-        spec_a = FrameRecord(path="/lib/a.fits", role="LIGHT", filter="SPEC")
-        spec_b = FrameRecord(path="/lib/b.fits", role="LIGHT", filter="SPEC")
-        target = Target(id="VariationTarget", frames=[spec_a, spec_b])
-        orchestrator, pipelines = self._make_setup(target, self._outcome(stages_run=["spectral_variation"]))
-
-        orchestrator._run_chosen_stages(
-            "job1", "VariationTarget", ["/lib/b.fits"], "SPEC", ["spectral_variation"]
-        )
-
-        pipelines.spectroscopy.record_variation.assert_called_once_with(target, [spec_b])
-
-    def test_a_skipped_spectral_variation_reason_is_in_the_message(self) -> None:
-        """Verify a stage skipped for too few frames says why."""
-        target = Target(id="FewFramesTarget")
-        orchestrator, _pipelines = self._make_setup(
-            target,
-            self._outcome(
-                stages_run=["spectral_variation"],
-                results={
-                    "spectral_variation": {
-                        "status": "skipped",
-                        "reason": "no session has 2 or more raw spectral frames",
-                    }
-                },
-            ),
-        )
-
-        result = orchestrator._run_chosen_stages(
-            "job1", "FewFramesTarget", [], "SPEC", ["spectral_variation"]
-        )
-
-        assert result["message"] == "Spectral Variation (skipped)"
 
     def test_the_worker_routes_chosen_stages_to_the_library_call(self) -> None:
         """Verify `_start_analysis_task` takes the `stages` path when given."""

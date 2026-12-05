@@ -170,18 +170,6 @@ async def test_each_pipeline_tool_starts_the_analysis_job_with_its_one_stage(
     assert "jobs_get" in reply["follow"]
 
 
-@pytest.mark.anyio
-async def test_the_variation_tool_takes_no_stack(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Spectral variation follows raw frames and sends no stack."""
-    requests = fake_backend(
-        monkeypatch, {"analysis:analyze_image": {**STARTED, "stages": ["spectral_variation"]}}
-    )
-
-    await app_jobs.tool_processing_spectroscopy_record_variation("M 13")
-
-    assert requests[0]["params"] == {"target_id": "M 13", "stages": ["spectral_variation"]}
-
-
 @pytest.mark.parametrize(
     "tool",
     [

@@ -105,7 +105,6 @@ from astrometricslib.pipelines.shared.stack_entries import (
 )
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.pipelines.spectroscopy.runner import run_spectroscopy_analysis
-from astrometricslib.pipelines.spectroscopy.spectral_variation import run_spectral_variation_analysis
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 if TYPE_CHECKING:
@@ -435,7 +434,6 @@ def stack_frames_with_timeout(
 PIPELINE_RUNNERS = {
     "astrometry": run_astrometry_analysis,
     "spectroscopy": run_spectroscopy_analysis,
-    "spectral_variation": run_spectral_variation_analysis,
     "photometry": run_photometry_analysis,
     "asteroid_detection": run_asteroid_detection_analysis,
 }
@@ -573,7 +571,6 @@ STAGE_OPTIONS = {
     "astrometry": frozenset({"path", "skip_if_unchanged"}),
     "photometry": frozenset({"frames", "filter_name", "use_astrometry_seed", "max_workers"}),
     "spectroscopy": frozenset({"path", "limit"}),
-    "spectral_variation": frozenset({"frames", "max_workers"}),
     "asteroids": frozenset({"path", "moving_object_config"}),
 }
 """The options each stage accepts in its options dictionary."""
@@ -582,7 +579,6 @@ _PIPELINE_TYPES = {
     "astrometry": "astrometry",
     "photometry": "photometry",
     "spectroscopy": "spectroscopy",
-    "spectral_variation": "spectral_variation",
     "asteroids": "asteroid_detection",
 }
 
@@ -595,12 +591,6 @@ STAGE_PREREQUISITES: dict[str, tuple[str, ...]] = {
     # and `missing_astrometry_reason`), so they have no stage to add here.
     "photometry": (),
     "spectroscopy": (),
-    # The spectral variation stage follows each star's spectrum across the
-    # raw spectral frames. It reads the stars the master-stack spectroscopy
-    # found and must not overwrite that result, so it needs spectroscopy
-    # first. Spectroscopy in turn needs astrometry's solution, and is
-    # skipped without one.
-    "spectral_variation": ("spectroscopy",),
     # The asteroid search works on a stack and needs no solution.
     "asteroids": (),
 }
@@ -1143,31 +1133,6 @@ def _has_spectral_input(
     )
 
 
-def _has_raw_spectral_frames(
-    target: Target, options: dict[str, Any], frame_selection: ProcessingFrameSelection | None
-) -> bool:
-    """Say whether the spectral variation stage has raw spectral frames.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    options : `dict`
-        The spectral variation stage's options.
-    frame_selection : `ProcessingFrameSelection` or `None`
-        The chosen frames, or `None` to use every frame of the target.
-
-    Returns
-    -------
-    has_frames : `bool`
-        `True` when the frames the stage would follow hold a spectral frame.
-    """
-    candidates = options.get("frames")
-    if candidates is None:
-        candidates = frame_selection.spectral_frames if frame_selection is not None else target.frames or []
-    return any(frame_is_spectral(frame) for frame in candidates)
-
-
 def _stages_to_add(
     target: Target,
     requested: tuple[str, ...],
@@ -1378,11 +1343,10 @@ def run_target_stages(
 ) -> ProcessTargetResult:
     """Run the chosen analysis stages for one target, always in the same order.
 
-    The order is astrometry, photometry, spectroscopy, spectral variation,
-    asteroids, whatever order ``stages`` lists them in. Spectroscopy is
-    skipped, with a ``{"status": "skipped", ...}`` entry, when the target
-    has no spectral data, and spectral variation when it has no raw
-    spectral frames.
+    The order is astrometry, photometry, spectroscopy, asteroids, whatever
+    order ``stages`` lists them in. Spectroscopy is skipped, with a
+    ``{"status": "skipped", ...}`` entry, when the target has no spectral
+    data.
 
     A stage names its stack in its options (``path``; photometry reads it
     from the ``astrometry`` options). A stage that names none is run on each
@@ -1405,12 +1369,12 @@ def run_target_stages(
     `report_needs_astrometry`). Asked for together, astrometry runs first,
     since the order is fixed, and the later stages read its new result.
 
-    With ``run_prerequisites``, spectroscopy is added before spectral
-    variation when its result is missing or out of date (see
-    `STAGE_PREREQUISITES` and `stage_staleness_reason`). An added stage that
-    cannot run, is skipped for want of astrometry, or fails, blocks spectral
-    variation: it is skipped with the reason ``needs spectroscopy: <why>``,
-    and is not run on a guess.
+    With ``run_prerequisites``, a stage's prerequisites (see
+    `STAGE_PREREQUISITES`) are added before it when their result is missing
+    or out of date (see `stage_staleness_reason`). An added stage that cannot
+    run, is skipped for want of astrometry, or fails, blocks the stage that
+    needs it: that stage is skipped with the reason ``needs <stage>: <why>``,
+    and is not run on a guess. No stage has a prerequisite at present.
 
     Parameters
     ----------
@@ -1555,10 +1519,6 @@ def _run_stages(
         target, dict(stage_options.get("spectroscopy") or {}), frame_selection
     ):
         skipped_for_no_input.add("spectroscopy")
-    if "spectral_variation" in requested and not _has_raw_spectral_frames(
-        target, dict(stage_options.get("spectral_variation") or {}), frame_selection
-    ):
-        skipped_for_no_input.add("spectral_variation")
     added = (
         _stages_to_add(target, requested, skipped_for_no_input, stage_options) if run_prerequisites else ()
     )
@@ -1598,12 +1558,7 @@ def _run_stages(
         if "filter_name" in options:
             # The stage runner still names this argument ``filter_type``.
             options["filter_type"] = options.pop("filter_name")
-        if drivers is not None and stage in (
-            "astrometry",
-            "photometry",
-            "spectroscopy",
-            "spectral_variation",
-        ):
+        if drivers is not None and stage in ("astrometry", "photometry", "spectroscopy"):
             options["drivers"] = drivers
         if stage == "photometry" and frame_selection is not None:
             options.setdefault("frames", frame_selection.frames)
@@ -1615,12 +1570,6 @@ def _run_stages(
             )
             if analyzed:
                 options.setdefault("analyzed_stack", analyzed)
-        if stage == "spectral_variation" and frame_selection is not None:
-            options.setdefault("frames", frame_selection.spectral_frames)
-        if stage == "spectral_variation" and stage in skipped_for_no_input:
-            result.results[stage] = {"status": "skipped", "reason": "target has no raw spectral frames"}
-            result.stages_run.append(stage)
-            continue
         if stage == "spectroscopy" and stage in skipped_for_no_input:
             result.results[stage] = {"status": "skipped", "reason": "target has no spectral data"}
             result.stages_run.append(stage)

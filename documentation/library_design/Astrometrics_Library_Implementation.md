@@ -122,9 +122,9 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 
 *Code:* `astrometricslib/pipelines/spectroscopy/`
 
-- **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`, `batch.py`.
+- **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`.
 - **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`; the solution it reads, `resolve_spectral_stack_solution` in `shared/target_center_hint.py`. A stack with none is skipped ([AST-24](validation/astrometry.md#ast-24)).
-- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`), used by the runner, frame analysis, tuner; `spectral_star_identifier.py` by `batch.py`. <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_identifier.SpectralStarIdentifier -->
+- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`), used by the runner, frame analysis, tuner. <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds -->
 - **Extraction (§6.2).** `pre_processing/spectrum_extractor.py`, `_extractor_c.c`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py`.
 - **Wavelength calibration (§6.2).** `pre_processing/spectrum_calibrator.py`, `optics_physics.py`, `differential_refraction.py`, `wavelength_zero_point.py`.
 - **Faint drop (§6.2).** `SpectroscopyPipeline._is_below_feature_limit` ([SPE-31](validation/spectroscopy.md#spe-31)). <!-- impl: astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline._is_below_feature_limit -->

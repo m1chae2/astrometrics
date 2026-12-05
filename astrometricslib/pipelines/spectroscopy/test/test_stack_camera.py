@@ -2,8 +2,8 @@
 
 Description: The default observatory configuration only fills in missing
 information. It never decides how a named stack is processed. These tests
-clear the default and run the spectroscopy adapter and the frame-by-frame
-extraction on images whose header names a camera, and check that the
+clear the default and run the spectroscopy adapter on images whose header
+names a camera, and check that the
 camera's own spectroscopy settings (pixel size, grating distance) are the
 ones loaded.
 """
@@ -147,34 +147,4 @@ def test_the_stack_entry_names_the_camera_when_the_header_does_not(
     request = PipelineRequest(target=target, catalog_access=None, path=str(path), options={})
     runner.SpectroscopyPipelineAdapter().run(request, Result())
 
-    _assert_camera_settings_loaded(built_pipelines[0])
-
-
-def test_each_frame_of_a_session_uses_the_runs_camera(
-    tmp_path: Path, built_pipelines: list, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the frame-by-frame extraction loads the camera it is given."""
-    from astrometricslib.pipelines.spectroscopy import batch
-
-    frame = _write_spectral_stack(tmp_path / "frame.fits")
-    monkeypatch.setattr(batch, "_project_session_stars_to_frame_pixels", lambda *_args: [object()])
-    monkeypatch.setattr(
-        spectroscopy_pipeline.SpectroscopyPipeline, "process_image", lambda *_args, **_kwargs: []
-    )
-    header = {
-        "CTYPE1": "RA---TAN",
-        "CTYPE2": "DEC--TAN",
-        "CRPIX1": 50.0,
-        "CRPIX2": 50.0,
-        "CRVAL1": 279.0,
-        "CRVAL2": 38.0,
-        "CD1_1": -5e-4,
-        "CD1_2": 0.0,
-        "CD2_1": 0.0,
-        "CD2_2": 5e-4,
-    }
-
-    result = batch._extract_frame_spectra(frame, "Vega", [object()], header, True, CAMERA)
-
-    assert result["status"] == "success", result["error"]
     _assert_camera_settings_loaded(built_pipelines[0])

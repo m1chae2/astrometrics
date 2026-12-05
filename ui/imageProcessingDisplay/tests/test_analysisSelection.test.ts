@@ -11,7 +11,6 @@ import {
     NO_ASTROMETRY_SOURCE_REASON,
     NO_IMAGING_SOURCE_REASON,
     NO_SPECTRAL_SOURCE_REASON,
-    NO_RAW_SPECTRAL_FRAMES_REASON,
     SPECTRUM_STACK_CHOSEN_REASON,
     chooseAnalysisSelection,
     chooseStageSelection,
@@ -177,31 +176,5 @@ describe('chooseStageSelection', () => {
     it('returns null for a stage that is off', () => {
         expect(chooseStageSelection(imageChosen, 'spectroscopy')).toBeNull();
         expect(chooseStageSelection(noStacks, 'photometry')).toBeNull();
-    });
-});
-
-describe('the Spectral Variation stage', () => {
-    it('follows every raw frame in view when none is ticked, naming no stack', () => {
-        expect(chooseStageSelection(spectrumOnly, 'spectral_variation')).toEqual({
-            paths: ['/lights/Vega/raw_001.fits', '/lights/Vega/raw_002.fits'],
-            filterType: 'SPEC',
-        });
-    });
-
-    it('prefers the ticked frames', () => {
-        const selection = chooseStageSelection(
-            { ...spectrumOnly, checkedFiles: new Set(['/lights/Vega/raw_002.fits']) },
-            'spectral_variation'
-        );
-        expect(selection?.paths).toEqual(['/lights/Vega/raw_002.fits']);
-    });
-
-    it('is off, with a reason, for a non-spectral filter', () => {
-        const input = { ...spectrumOnly, filterType: 'L' };
-        expect(describeStageAvailability(input).spectral_variation).toEqual({
-            enabled: false,
-            reason: NO_RAW_SPECTRAL_FRAMES_REASON,
-        });
-        expect(chooseStageSelection(input, 'spectral_variation')).toBeNull();
     });
 });

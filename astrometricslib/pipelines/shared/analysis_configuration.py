@@ -1,7 +1,7 @@
 """Tie an analysis run to the one camera and optic of the image it analyzes.
 
 An analysis reads one stack (astrometry, spectroscopy) or a list of raw
-frames (photometry, spectral variation, asteroid search). A target can hold
+frames (photometry, asteroid search). A target can hold
 frames from several cameras and optics, and these are never compared or mixed
 in one analysis: frames from another camera have another pixel scale, noise
 and flux scale. This module answers two questions in one place:
@@ -37,10 +37,10 @@ logger = logging.getLogger(__name__)
 # The analysis stages that work on raw frames, not on one stack. The stage
 # reads the frames' camera and optic, and the frames of other cameras are left
 # out.
-FRAME_BASED_PIPELINES = frozenset({"photometry", "spectral_variation", "asteroid_detection"})
+FRAME_BASED_PIPELINES = frozenset({"photometry", "asteroid_detection"})
 
 # The stages whose images are spectra, so their grating section applies.
-SPECTRAL_PIPELINES = frozenset({"spectroscopy", "spectral_variation"})
+SPECTRAL_PIPELINES = frozenset({"spectroscopy"})
 
 
 @dataclass(frozen=True)
@@ -535,10 +535,9 @@ def analysis_frames_and_configuration(
     """Choose the camera and optic of one analysis, and its frames.
 
     A stack-based stage (astrometry, spectroscopy) takes the camera and
-    optic of the image it analyzes. A frame-based stage (photometry, spectral
-    variation, asteroid search) takes those of the stack it goes with (the
-    imaging stack, or the spectral stack for spectral variation), and keeps
-    only frames of that camera and optic. A target with stacks for several
+    optic of the image it analyzes. A frame-based stage (photometry, asteroid
+    search) takes those of the imaging stack it goes with, and keeps only
+    frames of that camera and optic. A target with stacks for several
     configurations is analyzed for the configuration of ``stack_path``, the
     stack the caller names (the newest stack of the kind when it names
     none); frames of the others are left out. With no stack, the camera and
@@ -579,15 +578,12 @@ def analysis_frames_and_configuration(
         return configuration, None, []
 
     candidates = list(frames if frames is not None else target.frames or [])
-    if pipeline_type == "spectral_variation":
-        stack_path = newest_stack_path(target, spectral=True)
-    elif not stack_path:
+    if not stack_path:
         stack_path = newest_stack_path(target, spectral=False)
     configuration = stack_configuration(stack_path, target)
     if configuration is None:
-        spectral = pipeline_type == "spectral_variation"
         configuration = frames_configuration(
-            [frame for frame in candidates if frame_is_spectral(frame) == spectral] or candidates
+            [frame for frame in candidates if not frame_is_spectral(frame)] or candidates
         )
     if configuration is None:
         return None, candidates, []
@@ -613,11 +609,9 @@ def _is_relevant(frame: Any, pipeline_type: str) -> bool:
     Returns
     -------
     relevant : `bool`
-        Spectral frames for spectral variation, light frames for the
-        asteroid search, and imaging frames for photometry.
+        Light frames for the asteroid search, and imaging frames for
+        photometry.
     """
-    if pipeline_type == "spectral_variation":
-        return frame_is_spectral(frame)
     if pipeline_type == "asteroid_detection":
         return getattr(frame, "role", "LIGHT") == "LIGHT"
     return not frame_is_spectral(frame)

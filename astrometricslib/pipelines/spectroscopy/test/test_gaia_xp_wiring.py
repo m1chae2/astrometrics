@@ -4,8 +4,8 @@ Description: `compare_to_gaia_xp` has its own unit tests. These confirm the
 pieces that carry its results: `_apply_result_to_stellar_object` runs the
 check with the driver it was given and stores the comparison and the
 checkpoint metrics, a star with no Gaia id is not checked and never touches
-the driver, and both the single-image runner and the batch merge put the
-run-level summary and the `gaia_xp_agreement` gate on the quality summary.
+the driver, and the single-image runner puts the run-level summary and the
+`gaia_xp_agreement` gate on the quality summary.
 """
 
 from types import SimpleNamespace
@@ -21,7 +21,7 @@ from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
-from astrometricslib.pipelines.spectroscopy import batch, runner
+from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
     GAIA_XP_GATE_NAME,
@@ -37,7 +37,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_co
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import _get_reference_templates
 from astrometricslib.test.synthetic.gaia_xp_spectra import FakeGaiaXpDriver, make_xp_spectrum
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
-from astrometricslib.utilities.parallel_batch import BatchRunSummary
 
 SOURCE_ID = 1328045433153485824
 
@@ -330,42 +329,3 @@ def test_the_runner_leaves_the_gate_unchecked_when_no_star_was_compared() -> Non
 
     assert summary.gate(GAIA_XP_GATE_NAME).status is GateStatus.NOT_CHECKED
     assert summary.spectroscopy_metrics.gaia_xp_summary is None
-
-
-def test_the_batch_merge_carries_every_frames_gaia_rows_into_the_summary() -> None:
-    """Rows from the workers become the run summary and the gate verdict."""
-    target = Target(id="GaiaXpBatchTarget")
-
-    def frame(star_ids: list[str], slope: float) -> dict[str, object]:
-        """Build one worker result with compared spectra for some stars.
-
-        Returns
-        -------
-        result : `dict`
-            The worker's result dictionary.
-        """
-        stars = [compared_star(star_id, slope) for star_id in star_ids]
-        return {
-            "status": "success",
-            "stars_processed": len(stars),
-            "dispersion_angles": [],
-            "trail_widths": [],
-            "zero_order_saturation_fractions": [0.0],
-            "gaia_xp": [
-                {"star_id": star.id, **star.spectroscopy.gaia_xp_comparison.model_dump()} for star in stars
-            ],
-        }
-
-    summary = BatchRunSummary(
-        succeeded=["a.fits", "b.fits"],
-        failed=[],
-        results={"a.fits": frame(["s1", "s2"], 4.0), "b.fits": frame(["s2", "s3"], 4.0)},
-    )
-    session = SimpleNamespace(id="Target:2026-01-01:800:0", frame_paths=["a.fits", "b.fits"])
-
-    batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
-
-    quality = target.quality.spectroscopy_variation
-    assert quality.spectroscopy_metrics.gaia_xp_summary.compared_star_count == 3
-    assert quality.gate(GAIA_XP_GATE_NAME).status is GateStatus.FAILED
-    assert np.isclose(quality.gate(GAIA_XP_GATE_NAME).measured_value, 4.0)

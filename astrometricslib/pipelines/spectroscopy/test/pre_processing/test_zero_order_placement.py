@@ -480,22 +480,3 @@ def test_a_context_for_a_single_frame_lists_its_stars_brightest_first() -> None:
     assert len(context.stellar_objects) == len(DIRECT_POSITIONS)
     fluxes = [star.flux for star in context.stellar_objects]
     assert fluxes == sorted(fluxes, reverse=True)
-
-
-def test_a_session_reference_frame_lists_zero_orders_as_finder_rows() -> None:
-    """Verify the batch identifier gives rows with the finder's keys."""
-    from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_identifier import (
-        SpectralStarIdentifier,
-    )
-
-    image = _frame(DIRECT_POSITIONS, FLUXES)
-
-    identifier = SpectralStarIdentifier(_configuration())
-    sources, unique_sources = identifier.detect_stars(image.data)
-
-    assert len(sources) == len(DIRECT_POSITIONS)
-    assert unique_sources == sources
-    assert {"xcentroid", "ycentroid", "flux", "peak"} <= set(sources[0])
-    assert sources[0]["flux"] == max(row["flux"] for row in sources)
-    stars = identifier._build_stellar_objects_from_sources(unique_sources)
-    assert [star.id for star in stars][:2] == ["Star_1", "Star_2"]

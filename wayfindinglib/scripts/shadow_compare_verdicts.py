@@ -274,11 +274,12 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
         if isinstance(node, dict):
             found[pipeline] = node
     # A record saved since the main stack was removed keeps the stacking,
-    # astrometry and spectroscopy summaries on each stack. The newest stack
-    # of each kind stands for the target, where the old record had one.
+    # astrometry, photometry and spectroscopy summaries on each stack. The
+    # newest stack of each kind stands for the target, where the old record
+    # had one.
     stacks = [stack for stack in document.get("stacks") or [] if isinstance(stack, dict)]
     for spectral, names in (
-        (False, ("stacking", "astrometry")),
+        (False, ("stacking", "astrometry", "photometry")),
         (True, ("spectral_stacking", "spectroscopy")),
     ):
         newest = _newest_stored_stack([
@@ -459,7 +460,7 @@ def old_states_from_target(
         "spectral_stacking": spectral_stack.quality.stacking if spectral_stack else None,
         "asteroid_detection": target.asteroid_detection.quality_summary,
         "astrometry": image_stack.quality.astrometry if image_stack else None,
-        "photometry": target.quality.photometry,
+        "photometry": image_stack.quality.photometry if image_stack else None,
         "spectroscopy": spectral_stack.quality.spectroscopy if spectral_stack else None,
     }
     states = {}

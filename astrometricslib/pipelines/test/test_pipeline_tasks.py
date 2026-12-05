@@ -756,6 +756,17 @@ def _solve_every_frame_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Drivers, "plate_solve_or_default", lambda self, api_key=None: SteadyPlateSolver())
 
 
+def _photometry_stack() -> StackConfigurationResult:
+    """Make the image stack a photometry run keeps its summary on.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult`
+        A stack entry with no camera, so no frame is left out for it.
+    """
+    return StackConfigurationResult(configuration_key="Test", stacked_image="/library/stack.fits")
+
+
 def test_target_analyze_target_photometry_runs_each_session_independently(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -844,7 +855,7 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     monkeypatch.setattr(session_identification, "identify_session_stars", _fake_identify_session_stars)
     _solve_every_frame_in_place(monkeypatch)
 
-    target = Target(id="PhotometrySessionSplitTestTarget", frames=frames)
+    target = Target(id="PhotometrySessionSplitTestTarget", frames=frames, stacks=[_photometry_stack()])
 
     result = tasks.analyze_target(
         target, pipeline_type="photometry", catalog_access=catalog_access, use_astrometry_seed=True
@@ -857,7 +868,7 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     assert result["starsProcessed"] == expected_independent_total
     assert result["starsFound"] == expected_independent_total
 
-    summary = target.quality.photometry
+    summary = target.stacks[0].quality.photometry
     assert summary is not None
     assert len(summary.target_session_ids) == 2
 
@@ -939,7 +950,7 @@ def test_target_analyze_target_photometry_with_astrometry_seed_uses_identified_s
     monkeypatch.setattr(session_identification, "identify_session_stars", _fake_identify_session_stars)
     _solve_every_frame_in_place(monkeypatch)
 
-    target = Target(id="PhotometryAstrometrySeedTestTarget", frames=frames)
+    target = Target(id="PhotometryAstrometrySeedTestTarget", frames=frames, stacks=[_photometry_stack()])
 
     result = tasks.analyze_target(
         target, pipeline_type="photometry", catalog_access=catalog_access, use_astrometry_seed=True
@@ -954,7 +965,7 @@ def test_target_analyze_target_photometry_with_astrometry_seed_uses_identified_s
     assert len(matching) == 1
     assert matching[0].name == "Vega"
 
-    summary = target.quality.photometry
+    summary = target.stacks[0].quality.photometry
     assert summary is not None
     assert summary.photometry_metrics.astrometry_identified_star_count == 1
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == summary.target_session_ids
@@ -990,7 +1001,7 @@ def test_target_analyze_target_photometry_without_astrometry_seed_persists_nothi
     _write_photometry_frame_fits(frame_path, positions, frame_datetime.isoformat())
     frames = [FrameRecord(path=str(frame_path), role="LIGHT", timestamp=frame_datetime.timestamp())]
 
-    target = Target(id="PhotometryNoSeedTestTarget", frames=frames)
+    target = Target(id="PhotometryNoSeedTestTarget", frames=frames, stacks=[_photometry_stack()])
 
     result = tasks.analyze_target(
         target, pipeline_type="photometry", catalog_access=catalog_access, use_astrometry_seed=False
@@ -1000,7 +1011,7 @@ def test_target_analyze_target_photometry_without_astrometry_seed_persists_nothi
     assert result["status"] == "completed"
     assert result["starsProcessed"] == 0
     assert result["starsFound"] == 0
-    summary = target.quality.photometry
+    summary = target.stacks[0].quality.photometry
     assert summary.photometry_metrics.astrometry_identified_star_count == 0
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == []
 

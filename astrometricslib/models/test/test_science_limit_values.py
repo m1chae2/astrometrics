@@ -38,7 +38,7 @@ def test_results_give_the_provenance_ids_their_summaries_carry() -> None:
     """A stack or analysis result reads its run ids from its summaries."""
     from astrometricslib.models.processing_results import ProcessTargetResult, StackResult
     from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary, StackQualitySummary
-    from astrometricslib.models.target import TargetQualitySummaries
+    from astrometricslib.models.target import StackQualitySummaries
 
     stack = StackResult(
         target_id="M13",
@@ -57,7 +57,7 @@ def test_results_give_the_provenance_ids_their_summaries_carry() -> None:
     )
     analysis = ProcessTargetResult(
         target_id="M13",
-        quality=TargetQualitySummaries(
+        quality=StackQualitySummaries(
             photometry=PhotometryQualitySummary.model_construct(provenance_activity_id="job-2")
         ),
     )

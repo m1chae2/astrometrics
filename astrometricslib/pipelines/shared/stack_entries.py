@@ -1,11 +1,11 @@
-"""Purpose: Find a target's stack entries and list the stacks a run used.
+"""Purpose: Find a target's stack entries.
 
 Description: A target keeps one entry per stack in ``target.stacks``, images
 and spectra together. A stack is a spectrum when its filter is a grating of
 its observatory configuration (``ObservatoryConfiguration.filters``). These
-plain functions tell the two apart, look an entry up by its file and build
-the ``stacks_used`` list a photometry or spectroscopy summary records, and
-pick the newest stack of a kind. They are kept here, not on the model, so
+plain functions tell the two apart, look an entry up by its file, find the
+stack a photometry run keeps its summary on, and pick the newest stack of a
+kind. They are kept here, not on the model, so
 the record holds data only.
 """
 
@@ -14,7 +14,6 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib.models.quality.quality_summary import StackUsed
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
 
@@ -229,32 +228,24 @@ def newest_stack_path(target: Any, *, spectral: bool) -> str | None:
     return str(entry.stacked_image) if entry is not None else None
 
 
-def stacks_used_of(target: Any, *, spectral: bool, stack_path: str | None = None) -> list[StackUsed]:
-    """List the stack a summary on the target names as used.
+def photometry_stack_of(target: Any, stack_path: str | None = None) -> Any | None:
+    """Find the stack entry a photometry run keeps its summary on.
 
     Parameters
     ----------
     target : `Target`
         The target.
-    spectral : `bool`
-        `True` for the spectral stacks, `False` for the image stacks.
     stack_path : `str`, optional
-        The stack the run was named for. Left out, the newest stack of the
-        kind (see `newest_stack_of`).
+        The stack the run was named for. Left out, the newest image stack
+        (see `newest_stack_of`).
 
     Returns
     -------
-    used : `list` [`StackUsed`]
-        The one stack the run used. A named file that is no entry of the
-        target is listed by its path alone. With no named stack and no entry,
-        the list is empty.
+    entry : `StackConfigurationResult` or `None`
+        The entry whose file is ``stack_path``, or the newest image stack
+        when no stack is named. `None` when a named file is no entry of the
+        target, or the target has no image stack.
     """
     if stack_path:
-        entry = stack_entry_for_path(target, stack_path)
-        if entry is None:
-            return [StackUsed(path=str(stack_path))]
-        return [StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)]
-    entry = newest_stack_of(target, spectral=spectral)
-    if entry is not None:
-        return [StackUsed(configuration_id=entry.configuration_id, path=entry.stacked_image)]
-    return []
+        return stack_entry_for_path(target, stack_path)
+    return newest_stack_of(target, spectral=False)

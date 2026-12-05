@@ -170,15 +170,6 @@ class StarIdentificationMetrics(BaseModel):
     unresolved_star_count: int = Field(default=0, alias="unresolvedStarCount")
 
 
-class StackUsed(BaseModel):
-    """One stack a run used: its observatory configuration and its file."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    configuration_id: str | None = Field(default=None, alias="configurationId")
-    path: str = Field(alias="path")
-
-
 class PipelineQualitySummaryBase(BaseModel):
     """Basic information recorded by every processing pipeline.
 
@@ -764,8 +755,6 @@ class PhotometryQualitySummary(PipelineQualitySummaryBase):
     pipeline_name: str = Field(default="photometry", alias="pipelineName")
     pipeline_version: str = Field(default=PHOTOMETRY_PIPELINE_VERSION, alias="pipelineVersion")
     photometry_metrics: PhotometryPipelineQualityMetrics = Field(alias="photometryMetrics")
-    # The stacks this run used. Empty in an older saved summary.
-    stacks_used: list[StackUsed] = Field(default_factory=list, alias="stacksUsed")
 
 
 # ---------------------------------------------------------------------------
@@ -857,8 +846,6 @@ class SpectroscopyQualitySummary(PipelineQualitySummaryBase):
         default="stacking", alias="upstreamQualitySummaryReference"
     )
     spectroscopy_metrics: SpectroscopyPipelineQualityMetrics = Field(alias="spectroscopyMetrics")
-    # The stacks this run used. Empty in an older saved summary.
-    stacks_used: list[StackUsed] = Field(default_factory=list, alias="stacksUsed")
 
 
 # ---------------------------------------------------------------------------

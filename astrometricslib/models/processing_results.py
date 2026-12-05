@@ -25,7 +25,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.quality_summary import StackQualitySummary
-from astrometricslib.models.target import PreviewBrightObject, TargetQualitySummaries
+from astrometricslib.models.target import PreviewBrightObject, StackQualitySummaries
 
 __all__ = [
     "BrightObjectChoice",
@@ -237,20 +237,20 @@ class ProcessTargetResult(BaseModel):
     # warnings.
     stages_skipped: dict[str, str] = Field(default_factory=dict)
     results: dict[str, Any] = Field(default_factory=dict)
-    # The target's own quality summary (photometry) after the stages ran.
-    # The astrometry and spectroscopy summaries are kept on the stack each
-    # run named (``stack.quality``).
-    quality: TargetQualitySummaries | None = None
+    # The quality summaries of the image stack photometry ran on, after the
+    # stages ran (``stack.quality`` of that stack). `None` when photometry
+    # did not run on one of the target's stacks.
+    quality: StackQualitySummaries | None = None
 
     @property
     def provenance_activity_ids(self) -> dict[str, str]:
         """The provenance record ids of the analysis runs, by stage.
 
-        They are read from the target's quality summaries, where each run
-        stamped its id, so nothing extra is stored. Pass an id to
-        `Jobs.query` with ``detail="lineage"`` and the target to see the chain
-        of runs. The astrometry and spectroscopy runs belong to a stack: read
-        their ids from ``stack.quality``.
+        They are read from the photometry summary of the stack photometry
+        ran on (`quality`), where the run stamped its id, so nothing extra
+        is stored. Pass an id to `Jobs.query` with ``detail="lineage"`` and
+        the target to see the chain of runs. The astrometry and spectroscopy
+        runs keep their ids on their own stack's ``stack.quality``.
 
         Returns
         -------

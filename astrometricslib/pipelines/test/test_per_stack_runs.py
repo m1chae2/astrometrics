@@ -5,8 +5,8 @@ entry keeps the astrometry and spectroscopy summaries of the runs made on it
 (``stack.quality``). These tests use two or three stacks on one target and
 check that the staleness rules read the stack's own summaries and its own
 stacking time, that a run on one stack never makes another stack look out of
-date, that photometry reads the astrometry of the stack it names and lists
-only that stack as used, and that a run with no stack named (``process
+date, that photometry reads the astrometry of the stack it names and keeps its
+summary on that stack, and that a run with no stack named (``process
 everything``) runs each stack in turn whose result is out of date. The stage
 runners are replaced by a recorder, so no image is solved.
 """
@@ -25,15 +25,14 @@ from astrometricslib.models.quality.quality_summary import (
     AstrometryQualitySummary,
     SpectroscopyQualitySummary,
     StackQualitySummary,
-    StackUsed,
 )
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_of,
     newest_stack_path,
+    photometry_stack_of,
     stack_entry_for_path,
-    stacks_used_of,
 )
 from astrometricslib.pipelines.test.test_astrometry_skip_unchanged import _write_labels
 
@@ -223,7 +222,7 @@ def test_a_stack_with_no_summary_of_its_own_is_missing_its_result(tmp_path: Path
     target = Target(id="OldSummary")
     path = _add_stack(target, tmp_path, "A")
 
-    assert not hasattr(target.quality, "astrometry")
+    assert not hasattr(target, "quality")
     assert tasks.stage_staleness_reason(target, "astrometry", path) == "its result is missing"
 
 
@@ -378,6 +377,48 @@ def test_the_batch_runs_astrometry_then_photometry_on_the_newest_image_stack(
     assert result.stages_skipped == {}
 
 
+def test_the_batch_judges_photometry_by_the_newest_stack_own_summary(
+    tmp_path: Path, recorder: _Recorder
+) -> None:
+    """Verify photometry is skipped when the newest stack's summary is current.
+
+    A summary newer than the stack and its astrometry is current; one older
+    than the stack's astrometry is out of date, and a summary on an older
+    stack does not count for the newest one.
+    """
+    from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary
+
+    def photometry(created_at: datetime) -> PhotometryQualitySummary:
+        """Build a photometry summary made at ``created_at``.
+
+        Returns
+        -------
+        summary : `PhotometryQualitySummary`
+            The summary.
+        """
+        return PhotometryQualitySummary.model_construct(created_at=created_at)
+
+    target = Target(id="PhotometryCurrent")
+    older = _add_stack(target, tmp_path, "A", astrometry_at=_STACKED + timedelta(hours=1))
+    _add_stack(
+        target,
+        tmp_path,
+        "B",
+        made_at=_STACKED + timedelta(hours=1),
+        astrometry_at=_STACKED + timedelta(hours=2),
+    )
+    stack_entry_for_path(target, older).quality.photometry = photometry(_STACKED + timedelta(hours=9))
+    assert _run(target, ("photometry",)).stages_skipped == {}
+
+    newest = target.stacks[1]
+    newest.quality.photometry = photometry(_STACKED + timedelta(hours=3))
+    skipped = _run(target, ("photometry",))
+    assert skipped.stages_skipped == {"photometry": "the photometry result covers the newest image stack"}
+
+    newest.quality.photometry = photometry(_STACKED + timedelta(hours=1, minutes=30))
+    assert _run(target, ("photometry",)).stages_skipped == {}
+
+
 # -- Photometry reads the astrometry of the stack it names --------------------
 
 
@@ -409,20 +450,21 @@ def test_a_photometry_stack_that_could_not_be_solved_is_skipped(tmp_path: Path, 
     assert "could not be plate solved" in result.stages_skipped["photometry"]
 
 
-# -- The stacks a summary on the target lists ---------------------------------
+# -- The stack a photometry summary is kept on --------------------------------
 
 
-def test_stacks_used_lists_exactly_the_stack_named(tmp_path: Path) -> None:
-    """Verify the list holds the one stack named, not every one of the kind."""
+def test_photometry_keeps_its_summary_on_exactly_the_stack_named(tmp_path: Path) -> None:
+    """Verify the stack found is the one named, else the newest image stack."""
     target = Target(id="Used")
     first = _add_stack(target, tmp_path, "A")
     second = _add_stack(target, tmp_path, "B", made_at=_STACKED + timedelta(hours=1))
 
-    assert [used.path for used in stacks_used_of(target, spectral=False, stack_path=first)] == [first]
-    assert [used.path for used in stacks_used_of(target, spectral=False, stack_path=second)] == [second]
+    assert photometry_stack_of(target, first).stacked_image == first
+    assert photometry_stack_of(target, second).stacked_image == second
     # With no stack named, the newest one.
-    assert [used.path for used in stacks_used_of(target, spectral=False)] == [second]
-    assert stacks_used_of(target, spectral=True) == []
+    assert photometry_stack_of(target).stacked_image == second
+    assert photometry_stack_of(target, str(tmp_path / "elsewhere.fits")) is None
+    assert photometry_stack_of(Target(id="Empty")) is None
 
 
 def test_a_public_photometry_run_hands_its_stack_to_the_stage(
@@ -430,7 +472,7 @@ def test_a_public_photometry_run_hands_its_stack_to_the_stage(
 ) -> None:
     """Verify the stack given to ``photometry.run`` reaches the stage.
 
-    The photometry stage builds its summary's ``stacks_used`` from it.
+    The photometry stage keeps its summary on that stack.
     """
     from contextlib import nullcontext
 
@@ -446,6 +488,3 @@ def test_a_public_photometry_run_hands_its_stack_to_the_stage(
     ProcessingPipelines(AppConfiguration(), MagicMock()).photometry.run(target, stack=second)
 
     assert recorder.calls[-1]["analyzed_stack"] == second
-    assert stacks_used_of(target, spectral=False, stack_path=second) == [
-        StackUsed(configuration_id=None, path=second)
-    ]

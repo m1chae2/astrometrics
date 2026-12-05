@@ -47,7 +47,6 @@ __all__ = [
     "StretchParameters",
     "Target",
     "TargetObjectType",
-    "TargetQualitySummaries",
 ]
 
 
@@ -364,6 +363,7 @@ class StackQualitySummaries(BaseModel):
     stacking: StackQualitySummary | None = Field(default=None, alias="stacking")
     astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
     spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
+    photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
 
 
 class StackConfigurationResult(BaseModel):
@@ -552,48 +552,6 @@ class AsteroidDetectionResult(BaseModel):
     quality_summary: AsteroidDetectionQualitySummary | None = Field(default=None, alias="qualitySummary")
 
 
-class TargetQualitySummaries(BaseModel):
-    """The quality summaries `Target` keeps by itself.
-
-    Photometry combines frames over many nights and setups, so its summary
-    belongs to the target. The summaries of the stacking, astrometry and
-    spectroscopy runs belong to one stack each (`StackQualitySummaries`).
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_old_summaries(cls, data: Any) -> Any:
-        """Drop the old target-level summaries a record may still hold.
-
-        The astrometry and spectroscopy summaries moved onto the stacks they
-        describe, and the target keeps no spectroscopy variation summary.
-        Records saved with any of them still load; those keys are left out
-        and are not written again.
-
-        Returns
-        -------
-        data : `Any`
-            `data` unchanged if it has none of the keys, otherwise a copy
-            without them.
-        """
-        if not isinstance(data, dict) or not (_OLD_TARGET_SUMMARY_KEYS & data.keys()):
-            return data
-        return {key: value for key, value in data.items() if key not in _OLD_TARGET_SUMMARY_KEYS}
-
-
-# The keys of target-level summaries that old records may still hold.
-_OLD_TARGET_SUMMARY_KEYS = frozenset({
-    "astrometry",
-    "spectroscopy",
-    "spectroscopyVariation",
-    "spectroscopy_variation",
-})
-
-
 class TargetObjectType(StrEnum):
     """The kind of sky object a target is, read from its name.
 
@@ -692,9 +650,6 @@ class Target(BaseModel):
     asteroid_detection: AsteroidDetectionResult = Field(
         default_factory=AsteroidDetectionResult, alias="asteroidDetection"
     )
-    # The astrometry/photometry/spectroscopy run-level quality summaries,
-    # grouped together (see `TargetQualitySummaries`).
-    quality: TargetQualitySummaries = Field(default_factory=TargetQualitySummaries, alias="quality")
     # The total exposure time of all the frames, in seconds. Records saved
     # before the rename hold it under ``exposureTime``.
     exposure_s: float = Field(
@@ -751,8 +706,8 @@ class Target(BaseModel):
         """Reshape an old, flat-field target record into the tiered shape.
 
         A `Target` stored before this reorganization has its asteroid-detection
-        and photometry fields as top-level siblings of `id`/`ra`/`dec`
-        instead of nested under `asteroid_detection`/`quality`. This reshapes
+        fields as top-level siblings of `id`/`ra`/`dec` instead of nested
+        under `asteroid_detection`. This reshapes
         an old-shaped dict into the new one before pydantic validates it, so
         a target stored under the old field layout loads correctly with no
         database rewrite -- it is written back out in the new shape the next
@@ -766,7 +721,7 @@ class Target(BaseModel):
         """
         if not isinstance(data, dict):
             return data
-        if any(key in data for key in ("asteroid_detection", "quality")):
+        if any(key in data for key in ("asteroid_detection", "asteroidDetection")):
             return data
 
         migrated = dict(data)
@@ -790,10 +745,6 @@ class Target(BaseModel):
         }
         if asteroid_detection:
             migrated["asteroid_detection"] = asteroid_detection
-
-        photometry = pop_any("photometryQualitySummary", "photometry_quality_summary")
-        if photometry is not None:
-            migrated["quality"] = {"photometry": photometry}
 
         return migrated
 

@@ -99,6 +99,7 @@ from astrometricslib.pipelines.shared.stack_entries import (
     imaging_stacks_of,
     newest_stack_of,
     newest_stack_path,
+    photometry_stack_of,
     spectral_stacks_of,
     stack_entry_for_path,
     stack_made_at,
@@ -840,22 +841,6 @@ def astrometry_unchanged_reason(target: Target, path: str | None = None) -> str 
     )
 
 
-def _is_same_file(first: str | None, second: str | None) -> bool:
-    """Say whether two paths name the same file.
-
-    Parameters
-    ----------
-    first, second : `str` or `None`
-        The paths.
-
-    Returns
-    -------
-    same : `bool`
-        `True` when both are given and name the same file.
-    """
-    return bool(first and second and os.path.realpath(first) == os.path.realpath(second))
-
-
 def _spectroscopy_staleness_reason(target: Target, stack_path: str | None) -> str | None:
     """Say why a stack's saved spectroscopy result cannot be used, or `None`.
 
@@ -1205,17 +1190,14 @@ def _named_stack_path(stage: str, stage_options: dict[str, dict[str, Any]]) -> s
     return (stage_options.get(_STACK_OPTION_STAGES[stage]) or {}).get("path") or None
 
 
-def _photometry_is_out_of_date(target: Target, stack: Any) -> bool:
-    """Say whether the target's photometry summary does not cover a stack.
+def _photometry_is_out_of_date(stack: Any) -> bool:
+    """Say whether a stack's photometry summary is missing or out of date.
 
-    Photometry keeps one summary on the target that lists the stacks it used
-    (``stacks_used``). It is out of date for a stack when it is missing, does
-    not list the stack, or is older than the stack or the stack's astrometry.
+    The summary is the stack's own ``quality.photometry``. It is out of date
+    when it is older than the stack or the stack's astrometry.
 
     Parameters
     ----------
-    target : `Target`
-        The target.
     stack : `StackConfigurationResult`
         The image stack.
 
@@ -1224,10 +1206,8 @@ def _photometry_is_out_of_date(target: Target, stack: Any) -> bool:
     out_of_date : `bool`
         `True` when photometry should be run on the stack.
     """
-    summary = target.quality.photometry
+    summary = stack.quality.photometry
     if summary is None:
-        return True
-    if not any(_is_same_file(used.path, stack.stacked_image) for used in summary.stacks_used):
         return True
     made_at = _as_utc(summary.created_at)
     if made_at < _stack_time(stack):
@@ -1317,7 +1297,7 @@ def _per_stack_runs(
             newest = newest_stack_of(target, spectral=False)
             if newest is None or not os.path.exists(newest.stacked_image):
                 paths = [None]
-            elif stage == "photometry" and not _photometry_is_out_of_date(target, newest):
+            elif stage == "photometry" and not _photometry_is_out_of_date(newest):
                 runs.append((stage, stage_options, "the photometry result covers the newest image stack"))
                 continue
             else:
@@ -1352,9 +1332,9 @@ def run_target_stages(
     from the ``astrometry`` options). A stage that names none is run on each
     stack of its kind whose result is out of date, one stack after another:
     astrometry on the image stacks, spectroscopy on the spectral stacks
-    (`stack_is_spectrum`). Photometry, which keeps one summary for the
-    target, runs once on the newest image stack when that summary is missing
-    or does not cover the stack (see `_photometry_is_out_of_date`), and the
+    (`stack_is_spectrum`). Photometry runs once on the newest image stack
+    when that stack's photometry summary is missing or out of date (see
+    `_photometry_is_out_of_date`), and the
     asteroid search runs once on the newest image stack. A target with no
     stack of the kind has the stage run unnamed, as before. When every stack
     is current the stage is skipped with the reason. For a stage run on
@@ -1461,7 +1441,8 @@ def run_target_stages(
         merged.prerequisites_run.extend(
             name for name in one.prerequisites_run if name not in merged.prerequisites_run
         )
-    merged.quality = target.quality.model_copy()
+        if one.quality is not None:
+            merged.quality = one.quality
     return merged
 
 
@@ -1526,6 +1507,8 @@ def _run_stages(
         on_stages_planned(requested, added)
     # The reason each prerequisite that cannot run gives, by stage.
     blocked: dict[str, str] = {}
+    # The stack photometry analyzes, which keeps its summary.
+    photometry_stack_path: str | None = None
     for stage in ANALYSIS_STAGES:
         if stage not in requested and stage not in added:
             continue
@@ -1564,12 +1547,13 @@ def _run_stages(
             options.setdefault("frames", frame_selection.frames)
         if stage == "photometry":
             # The stack photometry reads. Its camera and optic give the
-            # frames, and the summary lists it as the stack used.
+            # frames, and the summary is kept on it.
             analyzed = (frame_selection.stack_path if frame_selection is not None else None) or (
                 (stage_options.get("astrometry") or {}).get("path")
             )
             if analyzed:
                 options.setdefault("analyzed_stack", analyzed)
+            photometry_stack_path = options.get("analyzed_stack")
         if stage == "spectroscopy" and stage in skipped_for_no_input:
             result.results[stage] = {"status": "skipped", "reason": "target has no spectral data"}
             result.stages_run.append(stage)
@@ -1624,7 +1608,9 @@ def _run_stages(
             **options,
         )
         result.stages_run.append(stage)
-    result.quality = target.quality.model_copy()
+    if "photometry" in result.stages_run:
+        stack = photometry_stack_of(target, photometry_stack_path)
+        result.quality = stack.quality.model_copy() if stack is not None else None
     return result
 
 

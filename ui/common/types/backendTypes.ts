@@ -231,14 +231,6 @@ export interface ListedStack {
 }
 
 /**
- * One stack a run used: its observatory configuration and its file.
- */
-export interface StackUsed {
-  configurationId?: string | null;
-  path: string;
-}
-
-/**
  * The quality summaries of the runs made on one stack.
  *
  * Each is `None` until a run of that kind has been made on the stack.
@@ -247,6 +239,7 @@ export interface StackQualitySummaries {
   stacking?: StackQualitySummary | null;
   astrometry?: AstrometryQualitySummary | null;
   spectroscopy?: SpectroscopyQualitySummary | null;
+  photometry?: PhotometryQualitySummary | null;
 }
 
 /**
@@ -272,17 +265,6 @@ export interface StackConfigurationResult {
 export interface AsteroidDetectionResult {
   candidates?: AsteroidDetectionCandidate[];
   qualitySummary?: AsteroidDetectionQualitySummary | null;
-}
-
-/**
- * The quality summaries `Target` keeps by itself.
- *
- * Photometry combines frames over many nights and setups, so its summary
- * belongs to the target. The summaries of the stacking, astrometry and
- * spectroscopy runs belong to one stack each (`StackQualitySummaries`).
- */
-export interface TargetQualitySummaries {
-  photometry?: PhotometryQualitySummary | null;
 }
 
 /**
@@ -334,7 +316,6 @@ export interface TargetObject {
   mainScope?: string;
   stacks?: StackConfigurationResult[];
   asteroidDetection?: AsteroidDetectionResult;
-  quality?: TargetQualitySummaries;
   exposureS?: number;
   frames?: FrameRecord[];
   /** The kind of sky object this is, read from the target's id. */
@@ -2399,7 +2380,6 @@ export interface PhotometryQualitySummary {
   provenanceActivityId?: string | null;
   upstreamEntityId?: string | null;
   photometryMetrics: PhotometryPipelineQualityMetrics;
-  stacksUsed?: StackUsed[];
 }
 
 /**
@@ -2449,7 +2429,6 @@ export interface SpectroscopyQualitySummary {
   provenanceActivityId?: string | null;
   upstreamEntityId?: string | null;
   spectroscopyMetrics: SpectroscopyPipelineQualityMetrics;
-  stacksUsed?: StackUsed[];
 }
 
 /**

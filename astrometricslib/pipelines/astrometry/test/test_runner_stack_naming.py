@@ -396,4 +396,4 @@ def test_an_image_that_is_no_stack_of_the_target_keeps_no_summary() -> None:
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path="frame.fits"))
 
     assert target.stacks == []
-    assert not hasattr(target.quality, "astrometry")
+    assert not hasattr(target, "quality")

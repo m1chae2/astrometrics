@@ -129,3 +129,17 @@ def test_targets_are_read_from_the_database_and_bad_rows_are_skipped() -> None:
     connection.execute("INSERT INTO targets VALUES ('list', '[1, 2]')")
 
     assert len(report.load_targets(connection)) == 1
+
+
+def test_photometry_metrics_are_read_from_the_newest_stack_summary() -> None:
+    """The photometry readers take the newest stack photometry summary."""
+    older = {"createdAt": "2026-01-01T00:00:00Z", "photometryMetrics": {"lightCurveScatterRmsMag": 0.5}}
+    newer = {
+        "createdAt": "2026-02-01T00:00:00Z",
+        "photometryMetrics": {"lightCurveScatterRmsMag": 0.02, "rejectedFrames": [1], "framesProcessed": 4},
+    }
+    target = {"stacks": [{"quality": {"photometry": older}}, {"quality": {"photometry": newer}}, {}]}
+
+    assert metric_named("median light-curve scatter (mag)").read(target) == pytest.approx(0.02)
+    assert metric_named("frames rejected as outliers / frames").read(target) == pytest.approx(0.25)
+    assert metric_named("median light-curve scatter (mag)").read({"stacks": []}) is None

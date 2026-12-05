@@ -303,19 +303,37 @@ def test_a_run_without_notices_stores_no_notice_rows(tmp_path: Path, monkeypatch
     assert PHOTOMETRY_NOTICE_LOGGED_WARNINGS not in metrics
 
 
-def test_the_summary_records_the_stacks_it_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The photometry summary names the target's stacks."""
-    from astrometricslib.models.target import StackConfigurationResult
+def test_the_summary_is_kept_on_the_stack_the_run_analyzed() -> None:
+    """The photometry summary goes onto the analyzed stack, else the newest."""
+    from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary
+    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.pipelines.pipeline_base import _record_summary_on_stack
 
-    _, request = _store_and_request(tmp_path, monkeypatch)
-    request.target.stacks = [
+    target = Target(id="M 27")
+    target.stacks = [
         StackConfigurationResult(
-            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/s.fits"
-        )
+            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/a.fits"
+        ),
+        StackConfigurationResult(
+            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/b.fits"
+        ),
     ]
-
-    summary = runner.PhotometryPipelineAdapter().validate_output(
-        request, runner._empty_photometry_result("no frames for the requested filter")
+    named = PhotometryQualitySummary.model_construct(target_id="M 27")
+    _record_summary_on_stack(
+        "photometry",
+        PipelineRequest(target=target, catalog_access=None, options={"analyzed_stack": "/a.fits"}),
+        named,
     )
+    assert target.stacks[0].quality.photometry is named
+    assert target.stacks[1].quality.photometry is None
 
-    assert [(used.configuration_id, used.path) for used in summary.stacks_used] == [("c1", "/s.fits")]
+    newest = PhotometryQualitySummary.model_construct(target_id="M 27")
+    _record_summary_on_stack("photometry", PipelineRequest(target=target, catalog_access=None), newest)
+    assert target.stacks[1].quality.photometry is newest
+
+    _record_summary_on_stack(
+        "photometry",
+        PipelineRequest(target=target, catalog_access=None, options={"analyzed_stack": "/elsewhere.fits"}),
+        PhotometryQualitySummary.model_construct(target_id="M 27"),
+    )
+    assert [stack.quality.photometry for stack in target.stacks] == [named, newest]

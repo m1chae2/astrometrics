@@ -165,10 +165,8 @@ class PhotometryPipeline(_Pipeline):
         which the job also lists as a warning. (Until issue 182 this call
         ran astrometry itself first.) Only frames of one camera and one optic
         are measured: those of the analyzed stack. The result replaces the
-        target's saved photometry summary, which stays on the target (it
-        combines frames over many nights) and lists the stack the run named
-        in its ``stacks_used``. Save the target afterwards with
-        ``targets.update(target)``.
+        stack's saved photometry summary (``stack.quality.photometry``).
+        Save the target afterwards with ``targets.update(target)``.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_photometry
 

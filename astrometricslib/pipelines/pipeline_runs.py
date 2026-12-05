@@ -277,13 +277,13 @@ def run_photometry(
     reason ``needs astrometry: ...``. That stack's solution is read and the
     frames of its camera and optic are measured. A path that is not one of
     the target's stacks is the solved image read when the target has no
-    stack. The photometry summary stays on the target and lists the stack it
-    used (``stacks_used``).
+    stack. The photometry summary is kept on the stack
+    (``stack.quality.photometry``).
 
     Parameters
     ----------
     target : `Target`
-        The target. Its photometry summary is replaced.
+        The target. The stack's photometry summary is replaced.
     frames : `FrameChoice`, optional
         The frames to measure. Left out, the frames of the analyzed stack's
         camera and optic.

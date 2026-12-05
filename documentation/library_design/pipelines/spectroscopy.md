@@ -231,7 +231,6 @@ Every run saves a quality summary: a record of what the run measured and how eac
 | `provenance_activity_id` | `str \| None` | Identifier of this run in the provenance record (the IVOA-standard log of which run made which data). |
 | `upstream_entity_id` | `str \| None` | Identifier of the exact database record this run read as its input. |
 | `spectroscopy_metrics` | `astrometricslib.models.quality.quality_summary.SpectroscopyPipelineQualityMetrics` | The spectroscopy measurements (Section 7.2). |
-| `stacks_used` | `list[astrometricslib.models.quality.quality_summary.StackUsed]` | Quality metric attribute. |
 
 ### 7.2 Domain scientific metrics schema (`SpectroscopyPipelineQualityMetrics`)
 

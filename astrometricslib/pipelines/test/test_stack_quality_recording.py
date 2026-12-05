@@ -5,7 +5,7 @@ made, and the summaries of the runs made on it. These tests check the
 saved form (a record without the new fields still loads), that a stacking
 step sets the path and time, that `run_pipeline` keeps an astrometry
 summary on the entry of the stack it ran on (and only that one), and that
-a photometry summary names the stacks it used.
+a photometry summary is kept on the stack the run named.
 """
 
 from pathlib import Path
@@ -16,12 +16,11 @@ import pytest
 from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
-    StackUsed,
 )
 from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines.astrometry.runner import AstrometryPipelineAdapter
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result, run_pipeline
-from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path, stacks_used_of
+from astrometricslib.pipelines.shared.stack_entries import photometry_stack_of, stack_entry_for_path
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
 
@@ -188,7 +187,7 @@ def test_an_astrometry_run_fills_the_entry_it_named(tmp_path: Path) -> None:
     first = target.stacks[0]
     assert first.quality.astrometry is not None
     assert target.stacks[1].quality.astrometry is None
-    assert not hasattr(target.quality, "astrometry")
+    assert not hasattr(target, "quality")
 
 
 def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> None:
@@ -203,12 +202,12 @@ def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> Non
     assert target.stacks[0].quality.astrometry is None
 
 
-def test_a_photometry_summary_names_the_stacks_it_used(tmp_path: Path) -> None:
-    """`stacks_used` lists exactly the stack the run named."""
+def test_a_photometry_summary_is_kept_on_the_stack_it_named(tmp_path: Path) -> None:
+    """The photometry stack is exactly the stack the run named."""
     target = _two_stack_target(tmp_path)
 
-    used = stacks_used_of(target, spectral=False, stack_path=str(tmp_path / "first.fits"))
+    entry = photometry_stack_of(target, str(tmp_path / "first.fits"))
 
     assert stack_entry_for_path(target, str(tmp_path / "second.fits")) is target.stacks[1]
     assert stack_entry_for_path(target, "/none.fits") is None
-    assert used == [StackUsed(configuration_id="a", path=str(tmp_path / "first.fits"))]
+    assert entry is target.stacks[0]

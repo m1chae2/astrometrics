@@ -12,7 +12,6 @@ from astrometricslib.models.target import (
     FrameRecord,
     StackConfigurationResult,
     Target,
-    TargetQualitySummaries,
 )
 
 
@@ -108,17 +107,16 @@ def test_a_frame_with_no_old_measurement_fields_gets_an_empty_measurements() -> 
 def test_target_results_default_to_empty_not_none() -> None:
     """Check every nested result group is always present, never `None`.
 
-    A brand-new target has no stacks, and its quality summaries are `None`.
-    It has no ``stacking`` or ``spectral_stacking`` attribute: a target's
-    stacks are in ``target.stacks`` only.
+    A brand-new target has no stacks. It has no ``stacking``,
+    ``spectral_stacking`` or ``quality`` attribute: a target's stacks are in
+    ``target.stacks`` only, and each stack keeps its own quality summaries.
     """
     target = Target(id="Fresh")
     assert target.stacks == []
     assert target.asteroid_detection.candidates == []
-    assert target.quality.photometry is None
+    assert not hasattr(target, "quality")
     assert not hasattr(target, "stacking")
     assert not hasattr(target, "spectral_stacking")
-    assert set(TargetQualitySummaries.model_fields) == {"photometry"}
 
 
 def test_target_nested_fields_round_trip_through_save_and_load() -> None:
@@ -157,15 +155,14 @@ def test_a_target_stored_with_old_flat_stacking_fields_still_loads() -> None:
 
 
 def test_a_target_stored_with_old_flat_quality_summary_fields_still_loads() -> None:
-    """Check an old flat astrometry summary loads and is dropped."""
+    """Check old flat astrometry and photometry summaries load, then drop."""
     old_shaped = {
         "id": "M13",
         "astrometryQualitySummary": {"pipelineName": "astrometry", "targetId": "M13"},
         "photometryQualitySummary": None,
     }
-    target = Target.model_validate(old_shaped)
-    assert target.quality.photometry is None
-    assert "astrometry" not in target.serialize()["quality"]
+    saved = Target.model_validate(old_shaped).serialize()
+    assert not {"quality", "astrometryQualitySummary", "photometryQualitySummary"} & saved.keys()
 
 
 def test_a_record_with_every_removed_key_loads_and_drops_them() -> None:
@@ -203,7 +200,7 @@ def test_a_record_with_every_removed_key_loads_and_drops_them() -> None:
     assert [stack.stacked_image for stack in target.stacks] == ["/a.fits"]
     saved = target.serialize()
     assert not {"stacking", "spectralStacking"} & saved.keys()
-    assert not {"astrometry", "spectroscopy"} & saved["quality"].keys()
+    assert "quality" not in saved
     assert not {"isPreferred", "madeAt"} & saved["stacks"][0].keys()
     assert Target.model_validate(saved) == target
 
@@ -219,21 +216,18 @@ def test_a_snake_case_record_with_removed_keys_loads() -> None:
     assert [stack.stacked_image for stack in target.stacks] == ["/a.fits"]
 
 
-def test_a_record_with_a_spectroscopy_variation_summary_loads_without_it() -> None:
-    """An old record's spectroscopy variation summary is dropped on load.
+def test_a_record_with_a_target_level_quality_section_loads_without_it() -> None:
+    """An old record's target-level ``quality`` section is ignored on load.
 
-    Both spellings, ``spectroscopyVariation`` and ``spectroscopy_variation``,
-    are left out, and the photometry entry beside them still loads.
+    The target keeps no quality summaries of its own; the section is not
+    written again.
     """
-    for key in ("spectroscopyVariation", "spectroscopy_variation"):
-        target = Target.model_validate({
-            "id": "M13",
-            "quality": {key: {"pipelineName": "spectroscopy"}, "photometry": None},
-        })
-        assert not hasattr(target.quality, "spectroscopy_variation")
-        assert target.quality.photometry is None
-        saved = target.serialize()
-        assert not {"spectroscopyVariation", "spectroscopy_variation"} & saved["quality"].keys()
+    target = Target.model_validate({
+        "id": "M13",
+        "quality": {"spectroscopyVariation": {"pipelineName": "spectroscopy"}, "photometry": None},
+    })
+    assert not hasattr(target, "quality")
+    assert "quality" not in target.serialize()
 
 
 def test_a_target_stored_with_old_flat_asteroid_fields_still_loads() -> None:

@@ -119,6 +119,32 @@ def _quality(pipeline: str, metrics_key: str, key: str) -> Callable[[Document], 
     return lambda target: dig(target, "quality", pipeline, metrics_key, key)
 
 
+def _photometry(*path: str) -> Callable[[Document], Any]:
+    """Build a reader for the stored photometry summary of a target.
+
+    Photometry keeps its summary on the stack it ran on. The newest such
+    summary (latest ``createdAt``) stands for the target.
+
+    Returns
+    -------
+    reader : `Callable`
+        Reads the named value of the newest stack photometry summary.
+    """
+
+    def read(target: Document) -> Any:
+        stacks = dig(target, "stacks")
+        summaries = [
+            dig(stack, "quality", "photometry") for stack in (stacks if isinstance(stacks, list) else [])
+        ]
+        summaries = [summary for summary in summaries if isinstance(summary, dict)]
+        if not summaries:
+            return None
+        newest = max(summaries, key=lambda summary: str(summary.get("createdAt") or ""))
+        return dig(newest, *path)
+
+    return read
+
+
 def _first_quality(pipeline: str, metrics_key: str, *keys: str) -> Callable[[Document], float | None]:
     """Build a reader for a stored metric that has had more than one name.
 
@@ -225,14 +251,14 @@ METRICS: tuple[Metric, ...] = (
     Metric(
         "photometry",
         "median light-curve scatter (mag)",
-        _quality("photometry", "photometryMetrics", "lightCurveScatterRmsMag"),
+        _photometry("photometryMetrics", "lightCurveScatterRmsMag"),
     ),
     Metric(
         "photometry",
         "frames rejected as outliers / frames",
         lambda t: ratio(
-            len(dig(t, "quality", "photometry", "photometryMetrics", "rejectedFrames") or []),
-            dig(t, "quality", "photometry", "photometryMetrics", "framesProcessed"),
+            len(_photometry("photometryMetrics", "rejectedFrames")(t) or []),
+            _photometry("photometryMetrics", "framesProcessed")(t),
         ),
         0.25,
     ),

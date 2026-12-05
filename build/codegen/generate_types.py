@@ -94,7 +94,6 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackingPipelineQualityMetrics,
     StackQualitySummary,
-    StackUsed,
     TargetSessionContribution,
 )
 from astrometricslib.models.quality.row_frames import QualityRowFile, QualityRowResolution
@@ -148,7 +147,6 @@ from astrometricslib.models.target import (
     StretchParameters,
     Target,
     TargetObjectType,
-    TargetQualitySummaries,
 )
 from astrometricslib.models.wavelength_scale import (
     WavelengthScaleSummary,
@@ -574,11 +572,9 @@ def render_types() -> str:
         generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
         generate_interface(ListedStack, "ListedStack"),
-        generate_interface(StackUsed, "StackUsed"),
         generate_interface(StackQualitySummaries, "StackQualitySummaries"),
         generate_interface(StackConfigurationResult, "StackConfigurationResult"),
         generate_interface(AsteroidDetectionResult, "AsteroidDetectionResult"),
-        generate_interface(TargetQualitySummaries, "TargetQualitySummaries"),
         generate_interface(PreviewBrightObject, "PreviewBrightObject"),
         generate_interface(Target, "TargetObject"),
         generate_interface(FileItem, "FileItem"),

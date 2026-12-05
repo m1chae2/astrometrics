@@ -455,7 +455,6 @@ TARGET_FIELDS = {
     "main_scope",
     "stacks",
     "asteroid_detection",
-    "quality",
     "exposure_s",
     "frames",
 }
@@ -709,21 +708,31 @@ def test_the_baseline_comparison_reports_new_and_stale_entries(tmp_path: Path) -
 
 
 def test_a_target_has_no_main_stack() -> None:
-    """A target's stacks are `target.stacks` only; no stack is marked main."""
+    """A target's stacks are `target.stacks` only; no stack is marked main.
+
+    Each stack keeps the summaries of the runs made on it, photometry
+    included. The target keeps no quality summaries of its own, and a
+    summary lists no stacks it used.
+    """
     from astrometricslib.models import target as target_module
+    from astrometricslib.models.quality import quality_summary
     from astrometricslib.models.target import (
         StackConfigurationResult,
         StackQualitySummaries,
         Target,
-        TargetQualitySummaries,
     )
 
     assert not hasattr(target_module, "TargetStackingResult")
+    assert not hasattr(target_module, "TargetQualitySummaries")
+    assert not hasattr(quality_summary, "StackUsed")
     assert not hasattr(Target(id="Test"), "stacking")
     assert not hasattr(Target(id="Test"), "spectral_stacking")
+    assert "quality" not in Target.model_fields
     assert "is_preferred" not in StackConfigurationResult.model_fields
-    assert set(TargetQualitySummaries.model_fields) == {"photometry"}
-    assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy"}
+    assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy", "photometry"}
+    assert StackQualitySummaries.model_fields["photometry"].alias == "photometry"
+    assert "stacks_used" not in quality_summary.PhotometryQualitySummary.model_fields
+    assert "stacks_used" not in quality_summary.SpectroscopyQualitySummary.model_fields
 
 
 def test_there_is_no_spectral_variation_stage() -> None:
@@ -736,7 +745,7 @@ def test_there_is_no_spectral_variation_stage() -> None:
     from astrometricslib.models.target import Target
 
     assert not hasattr(SpectroscopyPipeline, "record_variation")
-    assert not hasattr(Target(id="Test").quality, "spectroscopy_variation")
+    assert not hasattr(Target(id="Test"), "quality")
 
 
 def test_enhancement_run_needs_a_stack() -> None:

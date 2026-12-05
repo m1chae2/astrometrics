@@ -186,19 +186,60 @@ export interface StackConfigurationRef {
 }
 
 /**
- * One stack of a target, made from the frames of one camera and optic.
+ * One stack of a target, as the file list gives it.
  *
- * A target imaged with two setups has one stack for each. The file list
- * names every one whose file is on disk, so a viewer can open any of them
- * without changing which stack is the target's main one.
+ * The file list names every stack whose file is on disk, images and
+ * spectra alike, so a screen can open any of them.
+ *
+ * Attributes
+ * ----------
+ * configuration_key : `str`
+ * The setup key of the stack, such as ``"ASI533MM@405mm"``.
+ * configuration_id : `str` or `None`
+ * The id of the observatory configuration the stack was made with.
+ * camera : `str`
+ * The stack's camera.
+ * focal_length_mm : `int` or `None`
+ * The stack's focal length in whole millimeters, or `None`.
+ * filter : `str`
+ * The filter of the stack's frames (``"None"`` for a camera with no
+ * filter wheel).
+ * frames_stacked : `int`
+ * How many frames went into the stack.
+ * stacked_image : `str`
+ * The stacked FITS file, which exists on disk.
+ * is_spectrum : `bool`
+ * `True` when the filter is a grating (the stack is a spectrum).
+ * created_at : `str` or `None`
+ * When the stack was made (its stacking summary's ``created_at``, as
+ * an ISO 8601 text), or `None` when it has no stacking summary.
+ * is_default_configuration : `bool`
+ * `True` when the stack was made with the default observatory
+ * configuration.
  */
-export interface StackChoice {
+export interface ListedStack {
   configurationKey: string;
+  configurationId?: string | null;
   camera?: string;
   focalLengthMm?: number | null;
+  filter?: string;
   framesStacked?: number;
   stackedImage: string;
-  isMain?: boolean;
+  isSpectrum?: boolean;
+  createdAt?: string | null;
+  isDefaultConfiguration?: boolean;
+}
+
+/**
+ * The quality summaries of the runs made on one stack.
+ *
+ * Each is `None` until a run of that kind has been made on the stack.
+ */
+export interface StackQualitySummaries {
+  stacking?: StackQualitySummary | null;
+  astrometry?: AstrometryQualitySummary | null;
+  spectroscopy?: SpectroscopyQualitySummary | null;
+  photometry?: PhotometryQualitySummary | null;
 }
 
 /**
@@ -213,24 +254,9 @@ export interface StackConfigurationResult {
   camera?: string;
   focalLengthMm?: number | null;
   framesStacked?: number;
+  filter?: string;
   stackedImage?: string;
-  isPreferred?: boolean;
-}
-
-/**
- * One stacking pass's output and quality assessment, nested together.
- *
- * `Target` has two of these -- `stacking` for the ordinary imaging
- * stack, `spectral_stacking` for the spectroscopy stack -- rather than
- * the previous six loosely related flat fields (three of them
- * ambiguously named around which stack they belonged to).
- */
-export interface TargetStackingResult {
-  stackedImage?: string;
-  processedImage?: string;
-  colorPreviewImage?: string;
-  stacksByConfiguration?: Record<string, StackConfigurationResult>;
-  qualitySummary?: StackQualitySummary | null;
+  quality?: StackQualitySummaries;
 }
 
 /**
@@ -239,22 +265,6 @@ export interface TargetStackingResult {
 export interface AsteroidDetectionResult {
   candidates?: AsteroidDetectionCandidate[];
   qualitySummary?: AsteroidDetectionQualitySummary | null;
-}
-
-/**
- * The per-pipeline quality summaries `Target` keeps by itself.
- *
- * Astrometry, photometry, and spectroscopy each write their per-star
- * findings onto `StellarObject`, not `Target` -- they don't own a
- * result the way stacking and asteroid detection do -- so `Target`
- * only needs to keep each pipeline's run-level summary, grouped here
- * instead of as three flat sibling fields.
- */
-export interface TargetQualitySummaries {
-  astrometry?: AstrometryQualitySummary | null;
-  photometry?: PhotometryQualitySummary | null;
-  spectroscopy?: SpectroscopyQualitySummary | null;
-  spectroscopyVariation?: SpectroscopyQualitySummary | null;
 }
 
 /**
@@ -304,12 +314,9 @@ export interface TargetObject {
   fieldOfView?: string;
   mainCamera?: string;
   mainScope?: string;
-  stacking?: TargetStackingResult;
-  spectralStacking?: TargetStackingResult;
+  stacks?: StackConfigurationResult[];
   asteroidDetection?: AsteroidDetectionResult;
-  quality?: TargetQualitySummaries;
   exposureS?: number;
-  numberOfStars?: number;
   frames?: FrameRecord[];
   /** The kind of sky object this is, read from the target's id. */
   objectType?: TargetObjectType;
@@ -332,16 +339,50 @@ export interface FileItem {
 }
 
 /**
- * All the files and summary statistics that belong to a single target.
+ * One frame of a target, as the file list gives it.
+ *
+ * Attributes
+ * ----------
+ * path : `str`
+ * The frame's file.
+ * name : `str`
+ * The file's name.
+ * camera : `str`
+ * The camera that took the frame.
+ * gain : `float` or `None`
+ * The gain (or ISO) setting, or `None` when not known.
+ * exposure_s : `float`
+ * The exposure in seconds.
+ * filter : `str`
+ * The filter name (``"None"`` for no filter).
+ * date : `str`
+ * When the frame was taken.
+ * focal_length_mm : `float` or `None`
+ * The focal length of the optic in millimeters, or `None` when the
+ * frame header has none.
  */
-export interface TargetFilesResponse {
-  files?: FileItem[];
-  stackedImage?: string | null;
-  stackedSpectralTarget?: string | null;
+export interface ListedFile {
+  path: string;
+  name: string;
+  camera?: string;
+  gain?: number | null;
+  exposureS?: number;
+  filter?: string;
+  date?: string;
+  focalLengthMm?: number | null;
+}
+
+/**
+ * All the files and summary statistics that belong to a single target.
+ *
+ * ``target:get_files`` returns this. ``stacks`` lists every stack of the
+ * target, newest first.
+ */
+export interface TargetFileList {
+  files?: ListedFile[];
   totalExposure?: number;
   exposureCounts?: Record<string, number>;
-  stackConfiguration?: StackConfigurationRef | null;
-  stacks?: StackChoice[];
+  stacks?: ListedStack[];
 }
 
 /**
@@ -463,8 +504,7 @@ export interface CatalogMatchQuality {
  * One star placed on a target's image, for drawing labels over it.
  *
  * The positions are pixels of the target's reference image (its stacked
- * image, or its processed image when there is no stack). The field names
- * turn into the camelCase keys the app reads.
+ * image). The field names turn into the camelCase keys the app reads.
  */
 export interface OverlayStar {
   id: string;
@@ -1707,6 +1747,48 @@ export interface RenderedImage {
   headers?: FitsHeaderEntry[];
   path?: string | null;
   stretchParameters?: StretchParameters | null;
+}
+
+/**
+ * One stretched FITS picture of a target, as the picture list gives it.
+ *
+ * ``images:list_pictures`` returns these.
+ *
+ * Attributes
+ * ----------
+ * path : `str`
+ * The stretched FITS file.
+ * kind : `str`
+ * ``"black and white"`` or ``"color"``.
+ * configuration_key : `str`
+ * The camera-and-telescope setup key of the stack, such as
+ * ``"ASI533MM@1000mm"``.
+ * camera : `str`
+ * The stack's camera.
+ * focal_length_mm : `float` or `None`
+ * The stack's focal length, or `None` when not known.
+ * stack_path : `str`
+ * The stacked FITS file the picture was made from.
+ * is_default_configuration : `bool`
+ * `True` when the stack was made with the default observatory
+ * configuration. The viewer opens on the newest such picture.
+ * modified_time : `float`
+ * The picture file's modification time, in seconds since the epoch.
+ * made_time : `float`
+ * When the picture was made: its FITS header ``DATE`` in seconds
+ * since the epoch, or the file's modification time when the header
+ * has no ``DATE``. The list is sorted by this.
+ */
+export interface TargetPicture {
+  path: string;
+  kind: string;
+  configurationKey: string;
+  camera?: string;
+  focalLengthMm?: number | null;
+  stackPath: string;
+  isDefaultConfiguration?: boolean;
+  modifiedTime: number;
+  madeTime: number;
 }
 
 /**
@@ -4723,7 +4805,6 @@ export interface PreviewRemakeResult {
   preview_path: string;
   processed_fits_path?: string | null;
   steps_run?: string[];
-  shown_in_viewer?: boolean;
   previous_pictures?: string[];
   stack_file_unchanged?: boolean;
   preview_settings?: PreviewSettingsRecord | null;
@@ -6781,6 +6862,7 @@ export const RPC_METHODS = [
   "ui:navigate",
   "ui:set_selection",
   "ui:inspect_variable",
+  "ui:capture_window",
   "handoff:get_state",
   "handoff:update_state",
   "handoff:beam",
@@ -6819,6 +6901,8 @@ export const RPC_METHODS = [
   "telescope:get_performance_envelope",
   "observatory:list_cameras",
   "observatory:get_equipment_configuration",
+  "observatory:list_configurations",
+  "observatory:set_default_configuration",
   "observatory:set_active_camera",
   "observatory:get_active_telescope",
   "observatory:set_active_telescope",
@@ -6897,6 +6981,7 @@ export const RPC_METHODS = [
   "planetarium:get_stack_pictures",
   "imaging:capture",
   "imaging:stop_capture",
+  "images:list_pictures",
   "images:get_target_frame",
   "images:get_light_frame_data",
   "images:convert_fits",
@@ -6972,6 +7057,8 @@ export const UI_EVENTS = {
   "navigate-mode": "navigate-mode",
   /** Another client asked the terminal to show a variable. */
   "inspect-variable": "inspect-variable",
+  /** Another client asked the desktop app to save a picture of its main window. The payload is {path}, the PNG file to write; Electron checks it before saving. */
+  "capture-window": "capture-window",
   /** A device needs attention; shown on a paired phone. */
   "device_alert": "device_alert",
   /** An AI agent ran code in the terminal. */

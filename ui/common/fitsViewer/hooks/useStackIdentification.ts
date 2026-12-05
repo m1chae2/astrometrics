@@ -1,0 +1,171 @@
+/**
+ * @file useStackIdentification.ts
+ * @description The star names of the stack on screen, for the Astrometry button of Image Processing and
+ * the Image Viewer. It reads the saved names (only the stars the detector found and a catalog named);
+ * when there are none, `start` asks the backend to run astrometry on the stack as a job of the analysis
+ * type (so the Analyze Target button shows it as running, and its Cancel button stops it). While the
+ * job runs, the state is read again every two seconds for its progress. `useJobEndWatcher` follows the
+ * job, and the names are read once more when it ends.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  fetchStackIdentification,
+  startStackIdentification,
+  type AstrometryOverlayStar,
+  type StackIdentificationResult,
+  type StackIdentificationState,
+} from '../../services/astronomyService';
+import { reportError } from '../../utils/reportError';
+import { useJobEndWatcher } from './useJobEndWatcher';
+
+/** How often the state is read while a job is naming the stars, in milliseconds. */
+const RUNNING_POLL_MS = 2000;
+
+/** What the Astrometry button shows for a stack. */
+export interface StackIdentificationView {
+  /** The stars to draw: every named star, each marked when it has photometry. */
+  stars: AstrometryOverlayStar[];
+  /** True while the names are being made. */
+  running: boolean;
+  /** One line for the viewer header: progress, the counts and notes, or why there are no names. */
+  statusText: string | null;
+  /** The count line, "N named stars, M with photometry", or null until the names are read. */
+  countText: string | null;
+  /** True when the stack has no plate solution, so nothing can be named. This is a status, not an error. */
+  noPlateSolution: boolean;
+  /** True when saved names exist for the stack as it is. */
+  hasResult: boolean;
+  /** True once the first read has answered. */
+  isLoaded: boolean;
+  /** Starts the job that makes the names. */
+  start: () => Promise<void>;
+}
+
+/** The words shown when the stack has no plate solution. */
+export const NO_PLATE_SOLUTION_TEXT = 'No plate solution for this picture, so its stars cannot be named';
+
+/**
+ * Says whether the backend's answer means the stack has no plate solution.
+ *
+ * The backend says so with `identification.noPlateSolution`.
+ *
+ * @param state The backend's answer.
+ * @returns True when the stack has no plate solution and no star is named.
+ */
+export function hasNoPlateSolution(state: StackIdentificationState | undefined): boolean {
+  if (!state || state.running) return false;
+  if (!state.identification) return false;
+  return state.identification.noPlateSolution === true && state.identification.stars.length === 0;
+}
+
+/**
+ * Writes the count line: "312 named stars, 48 with photometry".
+ *
+ * @param namedCount How many stars are named.
+ * @param photometryCount How many of them have photometry.
+ * @returns The line, with thousands separators.
+ */
+export function describeStarCounts(namedCount: number, photometryCount: number): string {
+  const named = `${namedCount.toLocaleString('en-US')} named ${namedCount === 1 ? 'star' : 'stars'}`;
+  return `${named}, ${photometryCount.toLocaleString('en-US')} with photometry`;
+}
+
+/**
+ * Writes the count line of a saved result, using the counts the backend sent or counting the stars.
+ *
+ * @param result The saved names.
+ * @returns The count line.
+ */
+function countLine(result: StackIdentificationResult): string {
+  return describeStarCounts(
+    result.namedCount ?? result.stars.length,
+    result.photometryCount ?? result.stars.filter((star) => star.hasPhotometry).length,
+  );
+}
+
+/**
+ * Writes the header line for a stack's star names.
+ *
+ * @param state The backend's answer.
+ * @returns The line, or null.
+ */
+export function describeStackIdentification(state: StackIdentificationState | undefined): string | null {
+  if (!state) return null;
+  if (state.running) {
+    const share = state.progress != null ? ` ${Math.round(state.progress * 100)}%` : '';
+    return `Naming the stack's stars${share}${state.message ? ` - ${state.message}` : ''}`;
+  }
+  if (hasNoPlateSolution(state)) return NO_PLATE_SOLUTION_TEXT;
+  if (state.identification && state.identification.stars.length > 0) {
+    const result = state.identification;
+    return [countLine(result), ...(result.notes ?? [])].join('. ');
+  }
+  if (state.error) return `Naming the stars failed: ${state.error}`;
+  return null;
+}
+
+/**
+ * Reads and makes the star names of the stack on screen.
+ *
+ * @param targetId The selected target.
+ * @param stackPath The stack shown, or null when a raw frame is shown.
+ * @param enabled True while the Astrometry overlay is on.
+ * @returns What the button and the viewer show.
+ */
+export function useStackIdentification(
+  targetId: string | null,
+  stackPath: string | null,
+  enabled: boolean,
+): StackIdentificationView {
+  const queryClient = useQueryClient();
+  // The job started by `start`, followed until it ends.
+  const [jobId, setJobId] = useState<string | null>(null);
+  const queryKey = ['stackIdentification', targetId, stackPath];
+  const query = useQuery({
+    queryKey,
+    queryFn: () => fetchStackIdentification(targetId as string, stackPath as string),
+    enabled: Boolean(targetId && stackPath) && enabled,
+    refetchInterval: (current) => (current.state.data?.running || jobId ? RUNNING_POLL_MS : false),
+    staleTime: 10_000,
+  });
+  const state = query.data;
+
+  // When the job ends, read the names once more and stop following it.
+  useJobEndWatcher(jobId, () => {
+    setJobId(null);
+    void queryClient.invalidateQueries({ queryKey: ['stackIdentification', targetId, stackPath] });
+  });
+  useEffect(() => {
+    setJobId(null);
+  }, [targetId, stackPath]);
+
+  const start = useCallback(async () => {
+    if (!targetId || !stackPath) return;
+    try {
+      const reply = await startStackIdentification(targetId, stackPath);
+      setJobId(reply.jobId);
+      await queryClient.invalidateQueries({ queryKey: ['stackIdentification', targetId, stackPath] });
+    } catch (failure) {
+      reportError(failure instanceof Error ? failure : new Error(String(failure)), 'backend');
+    }
+  }, [targetId, stackPath, queryClient]);
+
+  useEffect(() => {
+    if (query.error) {
+      reportError(query.error instanceof Error ? query.error : new Error(String(query.error)), 'backend');
+    }
+  }, [query.error]);
+
+  return {
+    stars: enabled && state?.identification ? state.identification.stars : [],
+    running: Boolean(state?.running) || jobId !== null,
+    statusText: enabled ? describeStackIdentification(state) : null,
+    countText: enabled && state?.identification && state.identification.stars.length > 0
+      ? countLine(state.identification) : null,
+    noPlateSolution: enabled && hasNoPlateSolution(state),
+    hasResult: Boolean(state?.identification && state.identification.stars.length > 0),
+    isLoaded: query.isSuccess,
+    start,
+  };
+}

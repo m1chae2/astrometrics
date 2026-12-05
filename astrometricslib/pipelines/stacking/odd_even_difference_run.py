@@ -69,6 +69,7 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     record_run_measurements,
 )
 from astrometricslib.pipelines.shared.registration_record import build_registration_record
+from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
 from astrometricslib.pipelines.shared.target_position import parse_target_position
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_METRICS,
@@ -1354,7 +1355,7 @@ def _prepare_halves(
             "the library stack's per-aperture noise sums were not saved, so the apertures it was measured "
             "in cannot be checked; stack the target again"
         )
-    summary = getattr(target.stacking, "quality_summary", None)
+    summary = stacking_summary_for_path(target, library_stack_path)
     reference_path = getattr(getattr(summary, "stacking_metrics", None), "registration_reference_frame", None)
     if not reference_path:
         return _PreparedHalves(

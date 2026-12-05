@@ -196,7 +196,7 @@ The Frame Analysis panel has two tabs, Analysis and Data.
 | Analysis tab, status box | Reads Idle, Processing Active, Processing Successful or Processing Complete. It streams the log of the running job. Cancel stops a running stack |
 | Analysis tab, Recent Jobs | Lists earlier jobs for the target with a type, a status and a date. Click a job to read its log. Console opens the Command Console. × dismisses the job after you confirm |
 | Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer, and the button then reads Viewing |
-| Data tab, Camera and lens | Shows only for a target with stacks from more than one camera or lens. Pick one to show that stack in the FITS Viewer. Picking a stack also sets the File Browser's camera and optic filters to that stack's camera and lens. You can change those filters again, and that does not change the stack you picked. The main stack stays the main stack, and Analyze Target, Post Process Target and the stack summary still use it |
+| Data tab, Camera and lens | Shows only for a target with stacks from more than one camera or lens. Pick one to show that stack in the FITS Viewer. Picking a stack also sets the File Browser's camera and optic filters to that stack's camera and lens. You can change those filters again, and that does not change the stack you picked. Analyze Target, Post Process Target and the stack summary use the stack you picked |
 | Data tab, Total Exposure | The exposure time of the stack |
 | Data tab, analysis results | Counts from the last analysis. A star analysis shows Total Images, Stars Found and Frames Processed. A spectrum analysis shows Total Images, Stars Processed and Spectra Extracted |
 | Data tab, Session Frames | One row for each filter and exposure length. Session is the number of light frames. Library Match is the number of matching dark frames in the library, or Missing. The camera box narrows the table |
@@ -205,7 +205,7 @@ The Image Controls panel has these buttons.
 
 | Control | What it does |
 | --- | --- |
-| Analyze Target | Starts a star analysis. The arrow opens a menu that runs one stage: Astrometry, Photometry, Spectroscopy or Spectral Variation (it follows how each star's spectrum changes across the raw spectral frames, and is on only while the spectral filter is in view). It uses the ticked frames. With none ticked, it uses the final stack, then the shown file, then every listed frame. Spectral frames get spectrum extraction. Other frames get plate solving and photometry |
+| Analyze Target | Starts a star analysis. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. It uses the ticked frames. With none ticked, it uses the final stack, then the shown file, then every listed frame. Spectral frames get spectrum extraction. Other frames get plate solving and photometry |
 | Cancel | Replaces Analyze Target while an analysis runs |
 | Stack Frames | Calibrates, aligns and combines the ticked frames. With none ticked, it uses every listed frame. Stack Frames is off when the frames come from more than one camera. The label then reads Stacking requires matching cameras. It is also off when the frames come from more than one optic, such as with All optics. The label then reads Pick one optic to stack, and the tooltip names the focal lengths. |
 | Open Siril | Opens Siril for the target. Siril is the outside program that does the stacking |
@@ -462,6 +462,8 @@ The Open settings button in the status header opens the System Configuration dia
 | Displays check boxes | One box for each view. Clear a box to hide that view from the mode menu |
 | Library Path | The folder of your image library. Captured frames live in a `frames` folder inside it |
 | Reindex Library | Scans all local folders of lights, darks, flats and biases, and brings the index files up to date |
+| Keep Log Lines (days) | How long the app keeps info and debug log lines (30 by default). 0 keeps them forever |
+| Keep Warnings and Errors (days) | How long the app keeps warning and error log lines (180 by default). 0 keeps them forever |
 
 ### Observatory tab
 

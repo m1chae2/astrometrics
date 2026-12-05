@@ -28,7 +28,7 @@ WORLD = {
     "Observatory.Telescope": {"focal_length_mm": "405", "focal_ratio": "5.4"},
     "Observatory.Camera": {
         "default_primary_camera": "ZWO ASI 533MM Pro",
-        "default_secondary_camera": "ZWO ASI120MC-S",
+        "default_guide_camera": "ZWO ASI120MC-S",
     },
     "Observatory.Camera.ZWO ASI 533MM Pro": {
         "pixel_size_μm": "3.76",
@@ -36,7 +36,7 @@ WORLD = {
         "sensor_height_px": "3008",
         "bias_levels": [
             {
-                "gain_setting": "0",
+                "gain": "0",
                 "offset": "10",
                 "binning": "1x1",
                 "bias_level_adu": {"value": 394.85, "kind": "measured", "source": "test"},
@@ -94,7 +94,7 @@ def test_a_missing_bias_level_falls_back_to_the_offset_with_a_warning(
 ) -> None:
     """With no bias level, the offset is sent and a warning logged."""
     profile = dict(WORLD["Observatory.Camera.ZWO ASI 533MM Pro"])
-    profile["bias_levels"] = [{"gain_setting": "0", "offset": "10", "binning": "1x1"}]
+    profile["bias_levels"] = [{"gain": "0", "offset": "10", "binning": "1x1"}]
     with caplog.at_level("WARNING"):
         specifications = _specifications({**WORLD, "Observatory.Camera.ZWO ASI 533MM Pro": profile})
     assert "CCD Simulator.CCD_OFFSET.OFFSET=10" in specifications
@@ -118,7 +118,7 @@ def test_a_dslr_iso_is_not_set_as_a_gain() -> None:
         **WORLD,
         "Observatory.Camera.ZWO ASI 533MM Pro": {
             **WORLD["Observatory.Camera.ZWO ASI 533MM Pro"],
-            "bias_levels": [{"gain_setting": "ISO 800", "offset": "0"}],
+            "bias_levels": [{"gain": "ISO 800", "offset": "0"}],
         },
     }
     assert not [text for text in _specifications(world) if "CCD_GAIN" in text]
@@ -128,7 +128,7 @@ def test_the_noise_measurement_gives_the_capture_setting_when_there_is_no_bias_l
     """The first noise entry is the second source of gain and offset."""
     profile = dict(WORLD["Observatory.Camera.ZWO ASI 533MM Pro"])
     del profile["bias_levels"]
-    profile["sensor_noise"] = [{"gain_setting": "100", "offset": "50"}]
+    profile["sensor_noise"] = [{"gain": "100", "offset": "50"}]
     specifications = _specifications({**WORLD, "Observatory.Camera.ZWO ASI 533MM Pro": profile})
     assert "CCD Simulator.CCD_GAIN.GAIN=100" in specifications
     assert "CCD Simulator.CCD_OFFSET.OFFSET=50" in specifications
@@ -211,9 +211,9 @@ def test_filter_names_come_from_the_settings_and_the_camera_is_linked_to_the_whe
     ]
 
 
-def test_the_older_owned_key_and_repeats_and_blanks_are_handled() -> None:
-    """``owned`` is read without ``available``; blanks and repeats go."""
-    world = {"Observatory.Filters": {"owned": "L, , SPEC, L"}}
+def test_repeats_and_blanks_in_the_filter_list_are_dropped() -> None:
+    """Blanks and repeats in ``available`` go."""
+    world = {"Observatory.Filters": {"available": "L, , SPEC, L"}}
     assert real_filter_names(world) == ["L", "SPEC"]
 
 
@@ -236,7 +236,7 @@ def test_no_filters_in_the_settings_leaves_the_wheel_alone() -> None:
 def test_the_cooler_setpoint_comes_from_the_profile_and_is_not_read_back() -> None:
     """The temperature is set last, and its moving value is not checked."""
     profile = dict(WORLD["Observatory.Camera.ZWO ASI 533MM Pro"])
-    profile["bias_levels"] = [{"gain_setting": "0", "offset": "10", "temperature_c": -10.0}]
+    profile["bias_levels"] = [{"gain": "0", "offset": "10", "temperature_c": -10.0}]
     settings = device_settings_from_world({**WORLD, "Observatory.Camera.ZWO ASI 533MM Pro": profile})
     assert settings[-1].specification() == "CCD Simulator.CCD_TEMPERATURE.CCD_TEMPERATURE_VALUE=-10"
     assert settings[-1].read_back_names() == []

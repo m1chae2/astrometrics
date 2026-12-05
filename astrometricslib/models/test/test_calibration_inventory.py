@@ -62,7 +62,7 @@ def test_a_stats_row_keeps_binning_and_temperature(tmp_path: Path) -> None:
 
 def test_an_entry_without_binning_or_temperature_still_loads() -> None:
     """Rows saved before the fields existed leave both as `None`."""
-    entry = CalibrationEntry.model_validate({"camera": "Cam", "iso": "100", "count": 3})
+    entry = CalibrationEntry.model_validate({"camera": "Cam", "gain": "100", "count": 3})
 
     assert entry.binning is None
     assert entry.temperature_c is None

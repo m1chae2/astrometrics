@@ -1,6 +1,7 @@
 import { ConfigData } from '../utils/configUtils';
 import { SettingsCollectionEditor, parseList, CollectionFieldSchema } from './SettingsCollectionEditor';
 import { parseCalibrationValue } from '../utils/parseCalibrationValue';
+import { DefaultConfigurationControl } from './DefaultConfigurationControl';
 
 interface EquipmentFormProps {
     configData: ConfigData;
@@ -61,17 +62,22 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
                 read-only — they come from running calibration, not hand-editing.
             </div>
 
-            <h4>Optics</h4>
-            <SettingsCollectionEditor
-                availableSection="Observatory.Optics"
-                availableKey="available"
-                itemSectionPrefix="Observatory.Optic."
-                fields={OPTIC_FIELDS}
-                configData={configData}
-                handleConfigChange={handleConfigChange}
-                loadingConfig={loadingConfig}
-                addPlaceholder="New optic name (e.g. Apertura 75Q)"
-            />
+            <h4>Default configuration</h4>
+            <DefaultConfigurationControl />
+
+            <div className="settings__divider">
+                <h4>Optics</h4>
+                <SettingsCollectionEditor
+                    availableSection="Observatory.Optics"
+                    availableKey="available"
+                    itemSectionPrefix="Observatory.Optic."
+                    fields={OPTIC_FIELDS}
+                    configData={configData}
+                    handleConfigChange={handleConfigChange}
+                    loadingConfig={loadingConfig}
+                    addPlaceholder="New optic name (e.g. Apertura 75Q)"
+                />
+            </div>
 
             <div className="settings__divider">
                 <h4>Setups</h4>

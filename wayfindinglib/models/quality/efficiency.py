@@ -19,7 +19,7 @@ Two different "effective times" exist and must not be mixed:
 from enum import StrEnum
 from typing import Self
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EfficiencyReferenceKind(StrEnum):
@@ -162,22 +162,8 @@ class EfficiencyResult(BaseModel):
     reference: EfficiencyReference
     eta: float | None = Field(default=None, gt=0.0, le=1.0)
     factors: list[EfficiencyFactor] = Field(default_factory=list)
-    captured_s: float = Field(
-        ge=0.0,
-        alias="capturedS",
-        validation_alias=AliasChoices("capturedS", "captured_s", "capturedSeconds", "captured_seconds"),
-    )
-    efficiency_effective_s: float | None = Field(
-        default=None,
-        ge=0.0,
-        alias="efficiencyEffectiveS",
-        validation_alias=AliasChoices(
-            "efficiencyEffectiveS",
-            "efficiency_effective_s",
-            "efficiencyEffectiveSeconds",
-            "efficiency_effective_seconds",
-        ),
-    )
+    captured_s: float = Field(ge=0.0, alias="capturedS")
+    efficiency_effective_s: float | None = Field(default=None, ge=0.0, alias="efficiencyEffectiveS")
 
     @model_validator(mode="after")
     def _check_effective_time_follows_eta(self) -> Self:
@@ -255,21 +241,10 @@ class LossAccount(BaseModel):
 
     goal: ScienceGoal
     reference_name: str = Field(alias="referenceName")
-    set_aside_s: float = Field(
-        ge=0.0,
-        alias="setAsideS",
-        validation_alias=AliasChoices("setAsideS", "set_aside_s", "setAsideSeconds", "set_aside_seconds"),
-    )
+    set_aside_s: float = Field(ge=0.0, alias="setAsideS")
     set_aside: list[LossShare] = Field(default_factory=list, alias="setAside")
     kept_frame_deficit: list[LossShare] = Field(default_factory=list, alias="keptFrameDeficit")
-    cause_unknown_s: float | None = Field(
-        default=None,
-        ge=0.0,
-        alias="causeUnknownS",
-        validation_alias=AliasChoices(
-            "causeUnknownS", "cause_unknown_s", "causeUnknownSeconds", "cause_unknown_seconds"
-        ),
-    )
+    cause_unknown_s: float | None = Field(default=None, ge=0.0, alias="causeUnknownS")
     cause_unknown_reason: str = Field(min_length=1, alias="causeUnknownReason")
     transparency_included: bool = Field(alias="transparencyIncluded")
     transparency_reason: str = Field(min_length=1, alias="transparencyReason")

@@ -111,6 +111,29 @@ _TRANSLATION_BIN_PX = TunedParameter(
     minimum_sample=5,  # a sample is a target with a plate-solved normal stack and stored spectra
 )
 
+# How many times the runner-up bin the winning bin of the offset vote must
+# hold before its shift is used. The runner-up is the tallest bin outside the
+# winner and its eight neighbors, because a true shift whose stars straddle a
+# bin edge spills votes into the next bins. On a crowded field every pair of
+# stars votes, so chance bins hold several votes each. On M 13 (273 zero
+# orders against 500 or 567 reference stars, 6 px bins, 1000 px window) the
+# true shift won 181 votes against a runner-up of 8 to 10 (18 to 23 times;
+# its neighbor bin held 21 to 23). The same solution turned 180 degrees has
+# no true shift and gave chance peaks of 9 against 9 and 22 against 10 (1.0
+# and 2.2 times). 3 is a third above the worst chance case and a sixth of
+# the true one. Only M 13 has been measured, so it is a design estimate. A
+# rejected vote returns no shift, and the caller tries a rotation fit instead.
+_MINIMUM_PEAK_TO_RUNNER_UP_RATIO = TunedParameter(
+    name="spectroscopy.minimum_peak_to_runner_up_ratio",
+    default=3.0,
+    unit="ratio",
+    description="How many times the runner-up bin the winning bin of the offset vote must hold.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="SPE-D50",
+)
+
 # Search window, in pixels, for the shift between a target's solved standard
 # stack and its spectral stack when the plate solution places the stars. The
 # two stacks are registered separately, so how far apart their pixel grids
@@ -315,7 +338,13 @@ def _estimate_translation_offset(
     """Figure out how far one image needs to be slid to match the other.
 
     This assumes the telescope didn't rotate, it just bumped slightly
-    left, right, up, or down.
+    left, right, up, or down. Every (source, target) pair votes for the
+    shift between them, and the shift most pairs agree on wins. The winner
+    is used only when it holds at least `_MIN_CONTROL_POINTS` votes and
+    `_MINIMUM_PEAK_TO_RUNNER_UP_RATIO` times the tallest bin outside it and
+    its eight neighbors. On a crowded field with no true shift (for example
+    two pictures turned against each other) chance pairs fill many bins,
+    and the tallest of them is not a real shift.
 
     Returns
     -------
@@ -334,6 +363,21 @@ def _estimate_translation_offset(
     peak_x_index, peak_y_index = np.unravel_index(np.argmax(histogram), histogram.shape)
     peak_votes = histogram[peak_x_index, peak_y_index]
     if peak_votes < resolve(_MIN_CONTROL_POINTS).value:
+        return None
+    # The runner-up is the tallest bin away from the winner. The winner's
+    # eight neighbors are left out: a true shift near a bin edge spills
+    # votes into them.
+    away_from_peak = histogram.copy()
+    away_from_peak[
+        max(peak_x_index - 1, 0) : peak_x_index + 2, max(peak_y_index - 1, 0) : peak_y_index + 2
+    ] = 0.0
+    runner_up_votes = float(away_from_peak.max())
+    if peak_votes < resolve(_MINIMUM_PEAK_TO_RUNNER_UP_RATIO).value * runner_up_votes:
+        logger.info(
+            "The offset vote has no clear winner (%d votes against %d away from it); no shift is used.",
+            int(peak_votes),
+            int(runner_up_votes),
+        )
         return None
 
     peak_x_center = (x_edges[peak_x_index] + x_edges[peak_x_index + 1]) / 2.0

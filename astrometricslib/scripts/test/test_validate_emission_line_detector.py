@@ -6,13 +6,13 @@ line far below the noise is not, spectra with gaps (NaN) are handled, and the
 spectra of stars that may truly emit are left out of the false-line count.
 """
 
-import json
-import sqlite3
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.scripts import validate_emission_line_detector as validation
 
 
@@ -96,12 +96,20 @@ def test_gaps_in_a_stored_spectrum_do_not_break_the_injection() -> None:
 
 def test_spectra_of_stars_that_may_emit_are_left_out_of_the_null(tmp_path: Path) -> None:
     """A Be star and a gas target are excluded; an ordinary star stays."""
-    connection = sqlite3.connect(tmp_path / "catalog.db")
-    connection.execute("CREATE TABLE stellar_objects (id TEXT, data_json TEXT, has_spectra INTEGER)")
+    database = str(tmp_path / "catalog.db")
+    stacks = str(tmp_path / "stacks")
 
-    def add(star_id: str, object_types: str = "", stellar_type: str = "") -> None:
+    def star(star_id: str, object_types: str = "", stellar_type: str = "") -> StellarObject:
+        """Build a star with a quiet stored spectrum and the given types.
+
+        Returns
+        -------
+        star : `StellarObject`
+            The star.
+        """
         spectrum = quiet_spectrum()
-        document = {
+        return StellarObject.model_validate({
+            "id": star_id,
             "spectroscopy": {
                 "wavelengthsAngstrom": spectrum.wavelength.tolist(),
                 "intensities": spectrum.intensity.tolist(),
@@ -109,16 +117,17 @@ def test_spectra_of_stars_that_may_emit_are_left_out_of_the_null(tmp_path: Path)
             },
             "simbadObjectTypes": object_types,
             "stellarSpectralType": stellar_type,
-        }
-        connection.execute("INSERT INTO stellar_objects VALUES (?, ?, 1)", (star_id, json.dumps(document)))
+        })
 
-    add("Ordinary", "*|IR")
-    add("BeStar", "*|Be*|V*")
-    add("M_57_Cluster", stellar_type="Cluster")
-    add("Copy::spectroscopy")
-    connection.commit()
+    StarStore(database, stacks).save([
+        star("Ordinary", "*|IR"),
+        star("BeStar", "*|Be*|V*"),
+        star("M_57_Cluster", stellar_type="Cluster"),
+        star("Copy::spectroscopy"),
+    ])
 
-    kept = [spectrum.star_id for spectrum in validation.load_spectra(connection)]
+    connection = open_library_database(database, read_only=True)
+    kept = [spectrum.star_id for spectrum in validation.load_spectra(connection, stacks)]
     connection.close()
 
     assert kept == ["Ordinary"]

@@ -9,7 +9,7 @@ import { reportError } from '../utils/reportError';
 import { emitToast } from '../utils/emitToast';
 import {
     TargetObject,
-    TargetFilesResponse,
+    TargetFileList,
     GroupedFrameStat,
     FitsHeaderEntry,
     ObjectVisibility
@@ -18,18 +18,18 @@ import {
 /**
  * Fetches the pre-shaped file list for a target.
  * @param targetId The identifier of the target.
- * @return The target files response.
+ * @return The target's files and its stacks.
  */
-export async function fetchTargetFiles(targetId: string): Promise<TargetFilesResponse> {
+export async function fetchTargetFiles(targetId: string): Promise<TargetFileList> {
     try {
         const data = await callBackend("target:get_files", { target_id: targetId });
         if (data) {
-            return data as TargetFilesResponse;
+            return data as TargetFileList;
         }
-        return { files: [], stackedImage: null, stackedSpectralTarget: null, totalExposure: 0 };
+        return { files: [], stacks: [], totalExposure: 0 };
     } catch (err: unknown) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        return { files: [], stackedImage: null, stackedSpectralTarget: null, totalExposure: 0 };
+        return { files: [], stacks: [], totalExposure: 0 };
     }
 }
 
@@ -224,7 +224,7 @@ export const deleteObject = deleteTarget;
 
 
 /**
- * Links processed image files to a target object.
+ * Adds an image file (a FITS frame) to a target.
  * @param imageFiles Path or array of paths to image files.
  * @param targetId Unique identifier of the target.
  * @param camera Optional camera identifier.
@@ -238,7 +238,7 @@ export async function addTargetData(
     try {
         const filesString = Array.isArray(imageFiles) ? imageFiles[0] : imageFiles;
         const data = await callBackend("target:add_data", { target_id: targetId, image_file: filesString });
-        emitToast(`Added processed image(s) to ${targetId}`, 'success', 'backend');
+        emitToast(`Added image to ${targetId}`, 'success', 'backend');
         return (data || {}) as Record<string, unknown>;
     } catch (error: unknown) {
         const message =
@@ -254,17 +254,23 @@ export async function addTargetData(
 }
 
 /**
- * Sends the target's JPEG picture to the user's phone. The backend uses
+ * Sends the JPEG of the picture the user is looking at to the user's phone: the JPEG beside the
+ * chosen FITS picture (`<stack>_preview.jpg` or `<stack>_color_preview.jpg`). The backend uses
  * GSConnect to send it straight to a connected phone. The backend reports a
  * missing picture or no connected phone as an error toast.
  *
  * @param targetId Unique identifier of the target.
+ * @param picturePath FITS path of the picture on screen, from the Image Viewer's picture list. The target's newest picture when null.
  * @return How it was sent, with the phone's name.
  */
 export async function sendTargetToPhone(
-    targetId: string
+    targetId: string,
+    picturePath: string | null = null
 ): Promise<{ method: string; device?: string }> {
-    const result = await callBackend("target:send_to_phone", { target_id: targetId });
+    const result = await callBackend("target:send_to_phone", {
+        target_id: targetId,
+        ...(picturePath ? { picture_path: picturePath } : {}),
+    });
     if (result.method === 'gsconnect') {
         emitToast(`Sent the picture of ${targetId} to ${result.device}`, 'success', 'backend');
     }

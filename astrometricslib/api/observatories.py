@@ -16,10 +16,10 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.observatory_configuration import (
     Camera,
+    Filter,
     ObservatoryConfiguration,
     Telescope,
 )
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 __all__ = ["Observatories", "ObservatoryConfigurations"]
 
 
-class ObservatoryConfigurations(MovedNames):
+class ObservatoryConfigurations:
     """Every set of equipment the observatory used, past and present.
 
     Any change of equipment is a new configuration (`create`); only the
@@ -197,9 +197,9 @@ class ObservatoryConfigurations(MovedNames):
         return create_configuration(self._store, configuration)
 
     def update(
-        self, configuration: ObservatoryConfiguration, **changes: str | date | None
+        self, configuration: ObservatoryConfiguration, **changes: str | date | tuple[Filter, ...] | None
     ) -> ObservatoryConfiguration:
-        """Change a stored configuration's name, notes or dates.
+        """Change a stored configuration's name, notes, filters or dates.
 
         Owner: astrometricslib.pipelines.shared.equipment.update_configuration
 
@@ -209,8 +209,8 @@ class ObservatoryConfigurations(MovedNames):
             The configuration as you read it. Its revision must still be the
             stored one.
         **changes
-            New values for any of ``name``, ``notes``, ``valid_from`` and
-            ``valid_until``.
+            New values for any of ``name``, ``notes``, ``filters``,
+            ``valid_from`` and ``valid_until``.
 
         Returns
         -------
@@ -228,8 +228,57 @@ class ObservatoryConfigurations(MovedNames):
 
         return update_configuration(self._store, configuration, **changes)
 
+    def get_default(self) -> ObservatoryConfiguration | None:
+        """Read the default configuration, the equipment to use by default.
 
-class Observatories(MovedNames):
+        Owner:
+            astrometricslib.pipelines.shared.equipment.get_default_configuration
+
+        The default fills in information that is missing: a frame whose
+        header names no camera or focal length is assigned to it, and a
+        plate-solve scale hint without a header falls back to its pixel
+        scale. The screens open on its newest stack. It never chooses the
+        stack of a run: every run names its stack. A settings file from
+        before the default existed names a default camera; the first call
+        turns that into the configuration with that camera, when exactly one
+        has it.
+
+        Returns
+        -------
+        configuration : `ObservatoryConfiguration` or `None`
+            The default configuration, or `None` when none is set or the
+            stored one is unknown.
+        """
+        from astrometricslib.pipelines.shared.equipment import get_default_configuration
+
+        self._seed_once()
+        return get_default_configuration(self._store, self._config)
+
+    def set_default(self, configuration: ObservatoryConfiguration) -> None:
+        """Make a stored configuration the default, and save the choice.
+
+        Owner:
+            astrometricslib.pipelines.shared.equipment.set_default_configuration
+
+        The id is saved in the settings file as ``default_configuration_id``.
+
+        Parameters
+        ----------
+        configuration : `ObservatoryConfiguration`
+            A stored configuration.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` if the configuration is not stored.
+        Nothing is saved then.
+        """
+        from astrometricslib.pipelines.shared.equipment import set_default_configuration
+
+        self._seed_once()
+        set_default_configuration(self._store, self._config, configuration)
+
+
+class Observatories:
     """The observatory's equipment.
 
     Parameters

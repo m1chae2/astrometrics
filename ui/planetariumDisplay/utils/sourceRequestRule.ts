@@ -69,8 +69,7 @@ export function sameSources(previous: PlanetariumSource[], next: PlanetariumSour
       a.type !== b.type ||
       a.hasSpectra !== b.hasSpectra ||
       a.hasPhotometry !== b.hasPhotometry ||
-      a.aboveHorizon !== b.aboveHorizon ||
-      a.stackedImage !== b.stackedImage
+      a.aboveHorizon !== b.aboveHorizon
     ) {
       return false;
     }

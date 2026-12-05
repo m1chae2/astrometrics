@@ -15,11 +15,10 @@ A profile keeps its gain and read noise per camera setting, as an array of
 inline tables named ``sensor_noise`` (see
 `astrometricslib.models.camera_profile.SensorSettingNoise`). This module also
 writes such an entry back to the config file (`save_sensor_setting_noise`),
-after copying the file to a timestamped backup. The older layout, one
-``gain_e_per_adu`` and one ``read_noise_e`` per camera with no setting, still
-loads, but its values are not used: nobody recorded the setting they were
-measured at. A warning is logged once per camera, and the migration in
-`astrometricslib._internal.drivers.camera_profile_migration` converts the file.
+after copying the file to a timestamped backup. A section that holds one
+``gain_e_per_adu`` and one ``read_noise_e`` with no setting still loads, but
+those values are not used: nobody recorded the setting they were measured at.
+A warning is logged once per camera.
 """
 
 import datetime
@@ -68,9 +67,8 @@ logger = logging.getLogger(__name__)
 
 CAMERA_SECTION_PREFIX = "Observatory.Camera."
 
-# The keys of the old layout, which held one gain and one read noise for the
-# whole camera, whatever its setting. They are read only to be flagged and
-# migrated, never applied.
+# The keys that hold one gain and one read noise for the whole camera,
+# whatever its setting. They are read only to be flagged, never applied.
 LEGACY_NOISE_KEYS = ("gain_e_per_adu", "read_noise_e")
 
 # The key of the current layout: an array of inline tables, one per setting.
@@ -81,7 +79,7 @@ SENSOR_NOISE_KEY = "sensor_noise"
 BIAS_LEVELS_KEY = "bias_levels"
 
 # How many ``.bak`` copies of one config file are kept. Each saved measurement
-# or migration copies the config first, and the config is a few tens of
+# copies the config first, and the config is a few tens of
 # kilobytes, so ten copies cost a few hundred kilobytes and cover the last ten
 # edits, enough to undo a mistake noticed within a session or two. Older copies
 # are deleted when a new one is made. A design choice, not a tuned value.
@@ -117,31 +115,6 @@ def _build_quantum_efficiency(field: Mapping[str, Any]) -> QuantumEfficiencyReco
     )
 
 
-def _setting_field(field: Mapping[str, Any], name: str, old_name: str) -> Any:
-    """Read a setting from a profile entry, under its name or its old name.
-
-    Parameters
-    ----------
-    field : `Mapping` [`str`, `Any`]
-        One ``sensor_noise`` or ``bias_levels`` entry.
-    name : `str`
-        The key the entry is written with now, such as ``"gain"``.
-    old_name : `str`
-        The key an entry written before the rename has, such as
-        ``"gain_setting"``.
-
-    Returns
-    -------
-    value : `Any`
-        The setting.
-
-    Notes
-    -----
-    Raises `KeyError` when the entry has neither key.
-    """
-    return field[name] if name in field else field[old_name]
-
-
 def _setting_value(text: str) -> int | str:
     """Write a gain or offset setting as a number when it is a whole number.
 
@@ -168,7 +141,7 @@ def _build_sensor_setting_noise(field: Mapping[str, Any]) -> SensorSettingNoise:
         The gain and read noise recorded for one camera setting.
     """
     kwargs = {
-        "gain": str(_setting_field(field, "gain", "gain_setting")),
+        "gain": str(field["gain"]),
         "offset": str(field.get("offset", "0")),
         "binning": str(field.get("binning", "1x1")),
     }
@@ -195,7 +168,7 @@ def _build_setting_bias_level(field: Mapping[str, Any]) -> SettingBiasLevel:
         The bias level recorded for one camera setting.
     """
     kwargs: dict[str, Any] = {
-        "gain": str(_setting_field(field, "gain", "gain_setting")),
+        "gain": str(field["gain"]),
         "offset": str(field.get("offset", "0")),
         "binning": str(field.get("binning", "1x1")),
         "bias_level_adu": build_provenanced_value(field["bias_level_adu"]),
@@ -207,7 +180,7 @@ def _build_setting_bias_level(field: Mapping[str, Any]) -> SettingBiasLevel:
 
 @functools.cache
 def _warn_once_about_unkeyed_noise(camera_name: str) -> None:
-    """Log a warning once per camera with the old noise layout.
+    """Log a warning once per camera with a gain or read noise and no setting.
 
     Parameters
     ----------
@@ -218,9 +191,8 @@ def _warn_once_about_unkeyed_noise(camera_name: str) -> None:
     """
     logger.warning(
         "The camera profile for %r holds a gain or read noise with no camera setting. These values are "
-        "not used, because nobody recorded the gain, offset and binning they were measured at. Run "
-        "astrometricslib/scripts/migrate_camera_profiles.py to move them into a setting-keyed "
-        "sensor_noise entry.",
+        "not used, because nobody recorded the gain, offset and binning they were measured at. Move "
+        "them into a setting-keyed sensor_noise entry.",
         camera_name,
     )
 
@@ -262,8 +234,8 @@ def build_camera_profile(section_name: str, section: dict) -> CameraProfile:
     if BIAS_LEVELS_KEY in section:
         kwargs["bias_levels"] = tuple(_build_setting_bias_level(entry) for entry in section[BIAS_LEVELS_KEY])
     if any(key in section for key in LEGACY_NOISE_KEYS):
-        # Old layout: one value with no setting. It is not applied (nobody
-        # recorded the setting it was measured at), only flagged.
+        # One value with no setting. It is not applied (nobody recorded the
+        # setting it was measured at), only flagged.
         kwargs["has_unkeyed_noise_values"] = True
         _warn_once_about_unkeyed_noise(camera_name)
     return CameraProfile(**kwargs)
@@ -611,8 +583,8 @@ def save_sensor_setting_noise(
     ------
     ConfigurationError
         If no profile matches `camera_name`, or if its section still holds the
-        old single gain or read noise (run the profile migration first, so
-        old and new values are never mixed).
+        single gain or read noise with no setting (move it into a
+        setting-keyed entry first, so the two are never mixed).
     """
     # The whole read-modify-write holds the config's write lock, so two saves
     # (two threads, or the app and a script) cannot each read the file before
@@ -623,7 +595,7 @@ def save_sensor_setting_noise(
         if any(key in section for key in LEGACY_NOISE_KEYS):
             raise ConfigurationError(
                 f"The camera section [{section_name}] still holds a gain or read noise with no camera "
-                "setting. Run the profile migration before adding setting-keyed entries.",
+                "setting. Move it into a setting-keyed entry before adding more.",
                 details={"section": section_name},
             )
         existing = [_build_sensor_setting_noise(item) for item in section.get(SENSOR_NOISE_KEY, [])]

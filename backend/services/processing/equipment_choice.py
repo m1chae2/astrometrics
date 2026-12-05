@@ -13,7 +13,7 @@ those objects through the public API:
   choice that matches nothing, or mixes cameras or optics, is refused before
   a job starts.
 * `stack_for_equipment` finds the target's one stack of that camera and
-  optic with ``processing.stacking.get_stack``.
+  optic in ``target.stacks``.
 """
 
 from typing import Any
@@ -21,6 +21,7 @@ from typing import Any
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Target
 from astrometricslib.arguments import check_frames
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from backend.services.data.stack_kinds import imaging_stacks
 from backend.services.subject_resolver import find_camera
 
 
@@ -174,6 +175,30 @@ def frames_for_selection(
     return check_frames(frames, target)
 
 
+def _stack_of_configuration(target: Target, configuration: ObservatoryConfiguration) -> Any | None:
+    """Find the target's one image stack of an observatory configuration.
+
+    A stack records the configuration its frames share
+    (``configuration_id``).
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    configuration : `ObservatoryConfiguration`
+        The equipment.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult` or `None`
+        The one matching stack with a file, or `None` when there is no match
+        or more than one.
+    """
+    recorded = [stack for stack in imaging_stacks(target) if stack.stacked_image]
+    by_id = [stack for stack in recorded if stack.configuration_id == configuration.id]
+    return by_id[0] if len(by_id) == 1 else None
+
+
 def stack_for_equipment(
     astrometrics: Any, target: Target, camera_id: str | None, focal_length_mm: float | None
 ) -> Any:
@@ -202,11 +227,7 @@ def stack_for_equipment(
         If neither is given, or no stack or more than one matches. The
         message and ``details["configurations"]`` list the target's stacks.
     """
-    keys = sorted(
-        recorded.configuration_key
-        for recorded in target.stacking.stacks_by_configuration.values()
-        if recorded.stacked_image
-    )
+    keys = sorted(recorded.configuration_key for recorded in imaging_stacks(target) if recorded.stacked_image)
     details = {"target": target.id, "configurations": keys}
     if not camera_id and focal_length_mm is None:
         raise InvalidArgumentError(
@@ -221,7 +242,7 @@ def stack_for_equipment(
         configurations = []
     stacks: dict[str, Any] = {}
     for configuration in configurations:
-        stack = astrometrics.processing.stacking.get_stack(target, configuration)
+        stack = _stack_of_configuration(target, configuration)
         if stack is not None:
             stacks.setdefault(stack.stacked_image, stack)
     if len(stacks) == 1:

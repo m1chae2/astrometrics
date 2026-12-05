@@ -8,7 +8,8 @@ opens the copy databases read-only, walks every stored string, and lists each
 string that is an absolute path outside the copy folder
 (ASTROMETRICS_SCRATCH). The light and calibration frames folder
 (``frames_path``) may stay at its real, read-only place. Two databases are
-scanned: ``astrometrics.db`` (the ``targets`` table) in the library folder,
+scanned: ``astrometrics.db`` (the ``targets``, ``frames`` and ``stacks``
+tables) in the library folder,
 and ``wayfinding.db`` (every table) in the wayfinding folder.
 
 Three groups of callers use it:
@@ -353,7 +354,7 @@ def database_files(config_file: str | os.PathLike) -> list[tuple[str, tuple[str,
         data_root = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         wayfinding = os.path.join(data_root, "astrometrics", "wayfinding")
     candidates = [
-        (os.path.join(library, "astrometrics.db"), ("targets",)),
+        (os.path.join(library, "astrometrics.db"), ("targets", "frames", "stacks")),
         (os.path.join(wayfinding, "wayfinding.db"), None),
     ]
     return [(file, tables) for file, tables in candidates if os.path.exists(file)]

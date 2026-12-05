@@ -118,6 +118,8 @@ RPC_METHODS: tuple[str, ...] = (
     "ui:navigate",
     "ui:set_selection",
     "ui:inspect_variable",
+    # Saves a picture of the desktop app's main window (for the user guides).
+    "ui:capture_window",
     # Hand-off of the workspace to a paired phone
     "handoff:get_state",
     "handoff:update_state",
@@ -161,6 +163,8 @@ RPC_METHODS: tuple[str, ...] = (
     # Equipment set-up and control mode
     "observatory:list_cameras",
     "observatory:get_equipment_configuration",
+    "observatory:list_configurations",
+    "observatory:set_default_configuration",
     "observatory:set_active_camera",
     "observatory:get_active_telescope",
     "observatory:set_active_telescope",
@@ -223,17 +227,24 @@ RPC_METHODS: tuple[str, ...] = (
     "quality:resolve_rows",
     # The job history. `detail="warnings"` lists the warnings one job detected.
     "jobs:query",
-    # Astrometry, photometry, spectroscopy and spectral variation analysis.
+    # Astrometry, photometry and spectroscopy analysis.
     # `analyze_image` takes `target_id`, `image_files`, `filter_name`, `type`
     # and an optional `stages` (a list from the library's selectable stages;
     # omitted, the backend chooses as the Analyze Target button does). An
-    # optional `camera_id` and `focal_length_mm` analyze the target's stack of
-    # that camera and optic instead of its main stack. The library adds a
-    # stage first when another needs it and its result is missing or older
-    # than the stack.
+    # optional `stack_path` (the file of one of the target's stacks) names the
+    # stack to analyze; a path that is no stack of the target is refused with
+    # the target's stacks. Left out, each stage takes the newest stack of its
+    # kind. An optional `camera_id` and `focal_length_mm` choose the target's
+    # stack of that camera and optic instead. An optional `force` runs
+    # astrometry on a stack whose star names are current (an unchanged stack
+    # is skipped without it).
     "analysis:analyze_image",
     "analysis:get_results",
     "analysis:cancel",
+    # Runs the astrometry run on one stack (`target_id`, `stack_path`, optional
+    # `force`) as its own job; the run names the stack's stars last.
+    # `get_stack_identification` gives the stack's labels with `hasPhotometry`,
+    # `namedCount`, `photometryCount` and `noPlateSolution`.
     "analysis:identify_stack",
     "analysis:get_stack_identification",
     # Target library
@@ -245,6 +256,10 @@ RPC_METHODS: tuple[str, ...] = (
     "target:add_data",
     "target:send_to_phone",
     "target:refresh",
+    # A target's frames and every stack it has (images and spectra, newest
+    # first): `stacks` entries have `stackedImage`, `configurationKey`,
+    # `configurationId`, `camera`, `focalLengthMm`, `filter`, `framesStacked`,
+    # `isSpectrum`, `createdAt` and `isDefaultConfiguration`.
     "target:get_files",
     "target:get_frame_statuses",
     "target:put_back_frames",
@@ -280,6 +295,11 @@ RPC_METHODS: tuple[str, ...] = (
     "imaging:capture",
     "imaging:stop_capture",
     # Images and FITS files
+    # `list_pictures` (`target_id`) lists every stretched FITS picture of a
+    # target, newest first: `path`, `kind` ("black and white" or "color"),
+    # `configurationKey`, `camera`, `focalLengthMm`, `stackPath` and
+    # `modifiedTime`.
+    "images:list_pictures",
     "images:get_target_frame",
     "images:get_light_frame_data",
     "images:convert_fits",
@@ -396,6 +416,11 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     UiEvent("handoff", "The shared workspace state changed, such as the selected target."),
     UiEvent("navigate-mode", "Another client asked the app to switch to a screen."),
     UiEvent("inspect-variable", "Another client asked the terminal to show a variable."),
+    UiEvent(
+        "capture-window",
+        "Another client asked the desktop app to save a picture of its main window. The payload is "
+        "{path}, the PNG file to write; Electron checks it before saving.",
+    ),
     UiEvent("device_alert", "A device needs attention; shown on a paired phone."),
     UiEvent("terminal:agent_exec", "An AI agent ran code in the terminal."),
     UiEvent("terminal:plot_generated", "The terminal made a plot to show."),

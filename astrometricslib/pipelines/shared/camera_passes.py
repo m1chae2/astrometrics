@@ -23,6 +23,7 @@ from astrometricslib.pipelines.shared.frame_grouping import (
     select_frames_for_processing,
     split_standard_and_spectral_frames,
 )
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 
 logger = logging.getLogger(__name__)
 
@@ -165,9 +166,9 @@ def resolve_processing_frames(
         was taken with the chosen camera, or else the config's primary focal
         length.
     stack_path : `str`, optional
-        The imaging stack being analyzed, when it is not the target's
-        recorded stack (for example another configuration's stack). Its
-        camera and optic are used instead of the recorded stack's.
+        The imaging stack being analyzed. Its camera and optic are used.
+        Left out, the target's newest imaging stack (else its newest
+        spectral stack) gives them.
 
     Returns
     -------
@@ -219,8 +220,8 @@ def resolve_processing_frames(
 def _analyzed_stack_configuration(target: Any, stack_path: str | None = None) -> AnalysisConfiguration | None:
     """Read the camera and optic of the stack an analysis of the target reads.
 
-    The stack the caller names is used when given. Otherwise the imaging
-    stack is used when there is one, else the spectral stack.
+    The stack the caller names is used when given. Otherwise the newest
+    imaging stack is used when there is one, else the newest spectral stack.
 
     Parameters
     ----------
@@ -239,9 +240,8 @@ def _analyzed_stack_configuration(target: Any, stack_path: str | None = None) ->
         named = stack_configuration(stack_path, target)
         if named is not None:
             return named
-    for stacking_name in ("stacking", "spectral_stacking"):
-        stacking = getattr(target, stacking_name, None)
-        stack_path = getattr(stacking, "stacked_image", None)
+    for spectral in (False, True):
+        stack_path = newest_stack_path(target, spectral=spectral)
         if not stack_path:
             continue
         configuration = stack_configuration(stack_path, target)

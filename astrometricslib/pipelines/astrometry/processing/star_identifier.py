@@ -57,6 +57,7 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
 from astrometricslib.pipelines.astrometry.processing.gaia_match import GaiaMatch, record_plate_scale
 from astrometricslib.pipelines.astrometry.processing.plate_solution_steps import PlateSolutionSteps
 from astrometricslib.pipelines.astrometry.processing.point_source_test import PointSourceReport
+from astrometricslib.pipelines.astrometry.processing.simbad_matching import SimbadRegionAnswer
 from astrometricslib.pipelines.astrometry.processing.star_detection import find_unique_stars
 from astrometricslib.utilities.exceptions import PlateSolveFailedError
 
@@ -175,6 +176,11 @@ class StarIdentifier(PlateSolutionSteps):
         # The Gaia stars of the last image's tiles, and the tiles behind them
         # (see `_prepare_field_gaia_stars`). `None` before the first field.
         self.field_gaia_stars: FieldGaiaStars | None = None
+        # The last SIMBAD answer and the circle asked for it, kept so the
+        # naming of the same image does not ask again (`_simbad_region_for`).
+        self.simbad_region_answer: SimbadRegionAnswer | None = None
+        # Whether the last image header was a stack's (STACKCNT above 1).
+        self.image_is_stack: bool = False
 
     def use_image_header(self, header: Any) -> None:
         """Set the Gaia query depth and observation time from an image header.
@@ -196,6 +202,11 @@ class StarIdentifier(PlateSolutionSteps):
         )
         self.observation_time = read_observation_time(header)
         self.field_gaia_stars = None
+        self.simbad_region_answer = None
+        try:
+            self.image_is_stack = header is not None and int(header.get("STACKCNT", 0) or 0) > 1
+        except TypeError, ValueError:
+            self.image_is_stack = False
 
     @staticmethod
     def _build_stellar_objects_from_sources(sources: list[dict]) -> list[StellarObject]:

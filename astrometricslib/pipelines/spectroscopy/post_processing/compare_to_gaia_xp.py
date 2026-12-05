@@ -936,9 +936,6 @@ def gaia_xp_metrics(comparison: GaiaXpComparison | None) -> list[StageQualityMet
 def gaia_xp_rows(stellar_objects: Iterable[Any]) -> list[dict[str, Any]]:
     """Collect the compared spectra's Gaia XP records as plain dictionaries.
 
-    A batch worker returns these to the parent process, which cannot receive
-    whole star objects.
-
     Parameters
     ----------
     stellar_objects : `Iterable`

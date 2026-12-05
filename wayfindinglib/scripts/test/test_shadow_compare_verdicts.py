@@ -266,21 +266,29 @@ def test_a_summary_with_no_stored_flag_takes_its_flag_from_its_gates() -> None:
     assert clean.flagged is False
 
 
-def test_stored_summaries_are_read_from_the_raw_document_json(tmp_path: Path) -> None:
-    """The removed flag fields are read from the raw stored JSON."""
-    document = {
-        "stacking": {"qualitySummary": {"flagged": True, "flagReasons": ["x"], "gates": []}},
-        "quality": {"photometry": {"flagged": False, "flagReasons": []}},
-    }
+def test_stored_summaries_are_read_from_the_stored_stacks(tmp_path: Path) -> None:
+    """The removed flag fields are read from the stacks' raw stored JSON."""
     database = tmp_path / "astrometrics.db"
     connection = sqlite3.connect(database)
-    connection.execute("CREATE TABLE targets (id TEXT, data_json TEXT)")
-    connection.execute("INSERT INTO targets VALUES (?, ?)", ("M 81", json.dumps(document)))
-    connection.execute("INSERT INTO targets VALUES (?, ?)", ("bad", "not json"))
+    connection.execute(
+        "CREATE TABLE targets (target_key INTEGER PRIMARY KEY, id TEXT, asteroid_detection_json TEXT)"
+    )
+    connection.execute(
+        "CREATE TABLE stacks (stack_key INTEGER PRIMARY KEY, target_key INTEGER, position INTEGER, "
+        "filter TEXT, quality_json TEXT)"
+    )
+    connection.execute("INSERT INTO targets VALUES (1, 'M 81', '{}')")
+    connection.execute("INSERT INTO targets VALUES (2, 'bad', 'not json')")
+    quality = {
+        "stacking": {"flagged": True, "flagReasons": ["x"], "gates": []},
+        "photometry": {"flagged": False, "flagReasons": []},
+    }
+    connection.execute("INSERT INTO stacks VALUES (1, 1, 0, 'L', ?)", (json.dumps(quality),))
     connection.commit()
     connection.close()
     summaries = script.read_stored_summaries(str(database))
-    assert set(summaries) == {"M 81"}
+    assert set(summaries) == {"M 81", "bad"}
+    assert summaries["bad"] == {}
     assert summaries["M 81"]["stacking"]["flagReasons"] == ["x"]
     assert summaries["M 81"]["photometry"]["flagged"] is False
     assert "spectroscopy" not in summaries["M 81"]

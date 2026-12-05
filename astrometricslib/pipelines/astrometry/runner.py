@@ -15,7 +15,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
-from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.foundation.run_tally import RunTally
 from astrometricslib.models.quality.gate_result import failed_gate, passed_gate
 from astrometricslib.models.quality.quality_summary import (
@@ -42,6 +42,7 @@ from astrometricslib.pipelines.pipeline_base import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.session_identification import write_wcs_to_fits_header
 from astrometricslib.pipelines.shared.solved_star_list import save_solved_stars
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
     merge_astrometry_stellar_object,
@@ -156,9 +157,12 @@ def _write_solved_wcs_to_fits_header(path: str | None, context: Any) -> None:
         The FITS file to update. `None` or a missing file does nothing.
     context : `Any`
         The finished pipeline context. Its `wcs` attribute is the solved
-        sky map, or `None` when the image was not solved.
+        sky map, or `None` when the image was not solved. When its
+        `wcs_is_header_fallback` is true the map is only the pointing read
+        from the file's own header, not a plate solution, and nothing is
+        written: it would mark the file as plate solved.
     """
-    if context.wcs is None or not path:
+    if context.wcs is None or not path or getattr(context, "wcs_is_header_fallback", False):
         return
     write_wcs_to_fits_header(path, context.wcs)
 
@@ -221,17 +225,16 @@ def _stored_stack_fwhm_px(path: str, target: Any) -> float | None:
     -------
     fwhm : `float` or `None`
         The stored width, or `None` when there is no target, the image is not
-        the target's stacked image, or no width was stored.
+        a stack of the target, or no width was stored on the stack.
     """
     try:
-        stacking = target.stacking
-        stacked_image = stacking.stacked_image
-        stored = stacking.quality_summary.stacking_metrics.stacked_fwhm_px
+        entry = stack_entry_for_path(target, path)
+        if entry is None:
+            return None
+        stored = entry.quality.stacking.stacking_metrics.stacked_fwhm_px
     except AttributeError:
         return None
-    if not stacked_image or stored is None:
-        return None
-    if Path(stacked_image).resolve() != Path(path).resolve():
+    if stored is None:
         return None
     return float(stored)
 
@@ -288,6 +291,90 @@ def _save_stack_detections(path: str, star_identifier: Any) -> None:
     if not path or not isinstance(sources, list) or not sources:
         return
     save_run_detections(path)
+
+
+def _name_stack_stars(
+    path: str | None, context: Any, request: PipelineRequest, star_identifier: Any = None
+) -> dict[str, Any]:
+    """Name the stack's stars with the run's own solution, as the last step.
+
+    The names come from `identify_stack_stars`, which reuses the run's solved
+    sky map (nothing is re-read or solved) and the run's own catalog data: the
+    Gaia field the run loaded, and the SIMBAD answer when its circle holds the
+    circle the names need (otherwise SIMBAD is asked once more). A failure
+    here never fails the run. The step
+    is skipped, with a reason and no error, for a single frame and for a run
+    with no plate solution (none, or only the pointing read from the file's
+    header).
+
+    Parameters
+    ----------
+    path : `str` or `None`
+        The analyzed image.
+    context : `AnalysisContext`
+        The finished pipeline context.
+    request : `PipelineRequest`
+        The run. Its options may carry ``job_id``, ``measured_at`` and
+        ``drivers``.
+    star_identifier : `StarIdentifier`, optional
+        The run's identifier, which holds its Gaia field and SIMBAD answer.
+        Left out, the naming reads the catalogs itself.
+
+    Returns
+    -------
+    outcome : `dict`
+        ``status`` is ``"named"``, ``"skipped"`` or ``"failed"``. A named
+        stack also has ``matched_count`` and ``complete`` (SIMBAD answered
+        and no Gaia tile was missing); the others have a ``reason``.
+
+    Raises
+    ------
+    RunAbandonedError
+        When the run was given up on: that is not a naming failure.
+    """
+    from astrometricslib._internal.drivers.fits_access import read_header
+    from astrometricslib.foundation.run_abandonment import RunAbandonedError, raise_if_abandoned
+    from astrometricslib.pipelines.astrometry.processing.stack_identification import identify_stack_stars
+
+    wcs = getattr(context, "wcs", None)
+    if wcs is None or getattr(context, "wcs_is_header_fallback", False) or not path:
+        return {"status": "skipped", "reason": "no plate solution"}
+    try:
+        if int(read_header(path).get("STACKCNT", 0) or 0) <= 1:
+            return {"status": "skipped", "reason": "a single frame has no stack to name"}
+
+        def stop_if_abandoned() -> bool:
+            """Raise when the run was given up on; otherwise say to go on.
+
+            Returns
+            -------
+            stop : `bool`
+                Always `False`: a run given up on raises `RunAbandonedError`.
+            """
+            raise_if_abandoned()
+            return False
+
+        identification = identify_stack_stars(
+            path,
+            drivers=request.options.get("drivers"),
+            should_stop=stop_if_abandoned,
+            wcs=wcs,
+            wcs_solved_this_run=True,
+            job_id=request.options.get("job_id"),
+            queried_at=request.options.get("measured_at"),
+            identifier=star_identifier,
+        )
+    except RunAbandonedError:
+        raise
+    except (AstrometricsError, OSError, *DATA_ERRORS) as error:
+        logger.warning("The stack's stars could not be named (the run's own result stands): %s", error)
+        return {"status": "failed", "reason": f"the stars could not be named: {error}"}
+    return {
+        "status": "named",
+        "matched_count": identification.matched_count,
+        "complete": bool(identification.simbad_used and identification.gaia_tiles_missing == 0),
+        "notes": list(identification.notes),
+    }
 
 
 class AstrometryPipelineAdapter(AnalysisPipeline):
@@ -391,10 +478,11 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         # names its stars from this list instead (see `solved_star_list`).
         save_solved_stars(path, context.stellar_objects)
 
-        # The stars solved from the stacked image are the ones this target
-        # "has"; photometry later finds more, but only from per-frame
-        # detection, so they do not describe the stack.
-        target.number_of_stars = len(context.stellar_objects)
+        # The last step, and the last write to the stack, so the stamps of the
+        # files beside it stay valid. Its failure never fails the run.
+        identification_outcome = _name_stack_stars(
+            path, context, request, getattr(pipeline, "star_identifier", None)
+        )
 
         return Result(
             context=context,
@@ -405,6 +493,7 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
                 "gaia_statistics": gaia_statistics,
                 "plate_solve_attempts": plate_solve_attempts,
                 "target_center_deg": target_center_deg,
+                "identification": identification_outcome,
             },
         )
 
@@ -529,6 +618,7 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
             "stellar_objects": result.stellar_objects,
             "wcs": context.wcs,
             "image_stats": context.image.get_stats() if hasattr(context.image, "get_stats") else {},
+            "identification": result.payload.get("identification", {"status": "skipped"}),
         }
 
 
@@ -574,7 +664,15 @@ def run_astrometry_analysis(
     """
     from astrometricslib.pipelines.shared.provenance_recording import note_stacked_image_upstream
 
-    note_stacked_image_upstream(kwargs, target.id, target.stacking.stacked_image, "input_image")
+    # The run's upstream is the stack it solves, so each stack's result can be
+    # compared with its own stack.
+    solved_stack = stack_entry_for_path(target, path)
+    note_stacked_image_upstream(
+        kwargs,
+        target.id,
+        solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=False),
+        "input_image",
+    )
 
     request = PipelineRequest(
         target=target,

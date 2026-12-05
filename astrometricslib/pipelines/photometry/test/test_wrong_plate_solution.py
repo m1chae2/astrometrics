@@ -197,7 +197,8 @@ def test_the_plate_solution_judge() -> None:
 def test_a_session_borrows_only_the_stack_of_its_own_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     """A frame with only a pointing map takes the solved stack of its setup.
 
-    `resolve_solved_stack_wcs` matches the frame's camera and focal length.
+    `resolve_solved_stack_frame_wcs` matches the frame's camera and focal
+    length.
     When it finds no such stack, the frame keeps no borrowed map, and the
     pointing map in its header is not trusted.
     """
@@ -229,13 +230,17 @@ def test_a_session_borrows_only_the_stack_of_its_own_setup(monkeypatch: pytest.M
     session = SimpleNamespace(id="night-1", frame_paths=["/nikon/frame_001.fits"])
     target = SimpleNamespace(id="M 31")
 
-    monkeypatch.setattr(target_center_hint, "resolve_solved_stack_wcs", lambda _target, _path: None)
+    monkeypatch.setattr(
+        target_center_hint, "resolve_solved_stack_frame_wcs", lambda _target, _path, _header: None
+    )
     with pytest.raises(_StopError):
         batch._run_variability_analysis_for_session(session, 1, "", target=target, star_identifier=object())
     assert seen == {"wcs": "pointing map", "trust": False}
 
     stack_wcs = SimpleNamespace(has_celestial=True)
-    monkeypatch.setattr(target_center_hint, "resolve_solved_stack_wcs", lambda _target, _path: stack_wcs)
+    monkeypatch.setattr(
+        target_center_hint, "resolve_solved_stack_frame_wcs", lambda _target, _path, _header: stack_wcs
+    )
     with pytest.raises(_StopError):
         batch._run_variability_analysis_for_session(session, 1, "", target=target, star_identifier=object())
     assert seen == {"wcs": stack_wcs, "trust": True}

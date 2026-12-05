@@ -36,7 +36,7 @@ class _Records:
                 "session_id": "2026-09-24",
             },
             {
-                "status": "odd",
+                "status": "aligned",
                 "delta_ra_arcsec": 0.5,
                 "delta_dec_arcsec": 0.5,
                 "mount_ra": 10.0,

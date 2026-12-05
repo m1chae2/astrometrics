@@ -16,13 +16,19 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.drivers import resolve_mounted_path
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
-from backend.services.data.image_paths import PROCESSED_PICTURE_ENDING, resolve_allowed_image
+from backend.services.data.image_paths import (
+    COLOR_PICTURE_FILE_ENDING,
+    PROCESSED_PICTURE_ENDING,
+    resolve_allowed_image,
+)
+from backend.services.data.stack_kinds import default_configuration_id
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +36,73 @@ logger = logging.getLogger(__name__)
 # thousand stars is a few hundred kilobytes; this covers the images a person
 # flips between while looking for missed stars.
 DETECTION_CACHE_SIZE = 8
+
+
+COLOR_PICTURE_KIND = "color"
+"""The ``kind`` of a picture that has color."""
+
+BLACK_AND_WHITE_PICTURE_KIND = "black and white"
+"""The ``kind`` of a stretched single-plane picture."""
+
+
+def _picture_kind(path: str) -> str:
+    """Tell whether a stretched FITS picture is color or black and white.
+
+    The color picture made from another setup is named ``_color_preview``.
+    A color camera's own processed picture is a color one too: its FITS
+    file has three planes. Only the header is read.
+
+    Parameters
+    ----------
+    path : `str`
+        Path of the stretched FITS picture.
+
+    Returns
+    -------
+    kind : `str`
+        `COLOR_PICTURE_KIND` or `BLACK_AND_WHITE_PICTURE_KIND`.
+    """
+    if os.path.basename(path).endswith(COLOR_PICTURE_FILE_ENDING):
+        return COLOR_PICTURE_KIND
+    from astropy.io import fits
+
+    try:
+        with fits.open(path, memmap=False) as hdul:
+            planes = hdul[0].header.get("NAXIS3", 1)
+    except OSError:
+        return BLACK_AND_WHITE_PICTURE_KIND
+    return COLOR_PICTURE_KIND if isinstance(planes, int) and planes >= 3 else BLACK_AND_WHITE_PICTURE_KIND
+
+
+def _picture_made_time(path: str) -> float:
+    """Give when a stretched FITS picture was made, from its header ``DATE``.
+
+    Only the header is read. Editing a header changes the file's own time
+    but not ``DATE``, so ``DATE`` is the better sort key. A ``DATE`` with no
+    time zone is taken as UTC.
+
+    Parameters
+    ----------
+    path : `str`
+        Path of the stretched FITS picture.
+
+    Returns
+    -------
+    made_time : `float`
+        The ``DATE`` in seconds since the epoch, or the file's modification
+        time when ``DATE`` is missing or unreadable.
+    """
+    from astropy.io import fits
+
+    try:
+        with fits.open(path, memmap=False) as hdul:
+            text = str(hdul[0].header.get("DATE", "")).strip()
+        made = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if made.tzinfo is None:
+            made = made.replace(tzinfo=UTC)
+        return made.timestamp()
+    except OSError, ValueError:
+        return os.path.getmtime(path)
 
 
 def _detection_source(resolved: str) -> str:
@@ -99,6 +172,50 @@ class ViewerImage(BaseModel):
     headers: list[dict[str, str]] = Field(default_factory=list, alias="headers")
     path: str | None = Field(default=None, alias="path")
     stretch_parameters: dict[str, float] | None = Field(default=None, alias="stretchParameters")
+
+
+class TargetPicture(BaseModel):
+    """One stretched FITS picture of a target, as the picture list gives it.
+
+    ``images:list_pictures`` returns these.
+
+    Attributes
+    ----------
+    path : `str`
+        The stretched FITS file.
+    kind : `str`
+        ``"black and white"`` or ``"color"``.
+    configuration_key : `str`
+        The camera-and-telescope setup key of the stack, such as
+        ``"ASI533MM@1000mm"``.
+    camera : `str`
+        The stack's camera.
+    focal_length_mm : `float` or `None`
+        The stack's focal length, or `None` when not known.
+    stack_path : `str`
+        The stacked FITS file the picture was made from.
+    is_default_configuration : `bool`
+        `True` when the stack was made with the default observatory
+        configuration. The viewer opens on the newest such picture.
+    modified_time : `float`
+        The picture file's modification time, in seconds since the epoch.
+    made_time : `float`
+        When the picture was made: its FITS header ``DATE`` in seconds
+        since the epoch, or the file's modification time when the header
+        has no ``DATE``. The list is sorted by this.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str = Field(alias="path")
+    kind: str = Field(alias="kind")
+    configuration_key: str = Field(alias="configurationKey")
+    camera: str = Field(default="", alias="camera")
+    focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
+    stack_path: str = Field(alias="stackPath")
+    is_default_configuration: bool = Field(default=False, alias="isDefaultConfiguration")
+    modified_time: float = Field(alias="modifiedTime")
+    made_time: float = Field(alias="madeTime")
 
 
 def _viewer_payload(
@@ -263,6 +380,57 @@ class ImageService:
                 details={"target": target.id, "gain": gain, "exposure_s": exposure_s, "index": index},
             )
         return matches[max(0, min(index, len(matches) - 1))].path
+
+    def list_pictures(self, target_id: str) -> list[dict[str, Any]]:
+        """List every stretched FITS picture of a target, newest made first.
+
+        A target can have several stacks for each camera and telescope
+        setup, from the imaging pass and from the spectral pass, and each
+        stack can have a black and white and a color picture (see
+        `StackConfigurationResult.pictures`). The Image Viewer opens on the
+        first entry and lets the user switch to the others.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target whose pictures to list.
+
+        Returns
+        -------
+        pictures : `list` [`dict`]
+            One entry per picture that exists on disk: ``path``, ``kind``
+            (``"black and white"`` or ``"color"``), ``configurationKey``,
+            ``camera``, ``focalLengthMm`` (`None` when not known),
+            ``stackPath``, ``isDefaultConfiguration`` (the stack was made
+            with the default observatory configuration), ``modifiedTime``
+            (the file's modification time, seconds since the epoch) and
+            ``madeTime`` (the header ``DATE``, or the file time when there is
+            none). Newest first by ``madeTime``.
+
+        Notes
+        -----
+        An unknown target is the library's `NotFoundError`.
+        """
+        target = self.target_service.subjects.target(target_id)
+        default_id = default_configuration_id(self._astrometrics)
+        entries: list[TargetPicture] = []
+        for stack in target.stacks:
+            for path in stack.pictures:
+                entries.append(
+                    TargetPicture(
+                        path=path,
+                        kind=_picture_kind(path),
+                        configuration_key=stack.configuration_key,
+                        camera=stack.camera,
+                        focal_length_mm=stack.focal_length_mm,
+                        stack_path=stack.stacked_image,
+                        is_default_configuration=bool(default_id) and stack.configuration_id == default_id,
+                        modified_time=os.path.getmtime(path),
+                        made_time=_picture_made_time(path),
+                    )
+                )
+        entries.sort(key=lambda entry: entry.made_time, reverse=True)
+        return [entry.model_dump(by_alias=True) for entry in entries]
 
     def _resolve(self, path: str) -> str:
         """Give the real path of an image the app sent, in the allowed folders.

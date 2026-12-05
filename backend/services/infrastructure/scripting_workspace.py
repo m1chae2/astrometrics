@@ -12,12 +12,13 @@ from `ConsoleWorkspaceMixin`.
 import code
 import inspect
 import logging
+import os
 import rlcompleter
 import sys
 import textwrap
 from typing import Any
 
-from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.exceptions import FITS_READ_ERRORS, InvalidArgumentError, NotFoundError
 from backend.services.infrastructure.agent_code_policy import AGENT_VISIBLE_NAMES
 from backend.services.infrastructure.app_selection_service import AppSelection
 from backend.services.infrastructure.console_helpers import (
@@ -459,7 +460,8 @@ class ConsoleWorkspaceMixin:
         """Find where Image Processing's picture of a stack starts in it.
 
         Image Processing shows a stack's processed copy, which may be a crop
-        of the stack. The stack's saved star names record the crop's corner.
+        of the stack. The picture's FITS header records the crop's corner
+        (``CROPX0``, ``CROPY0``).
 
         Parameters
         ----------
@@ -473,12 +475,14 @@ class ConsoleWorkspaceMixin:
             whole stack or nothing records it.
         """
         astrometrics = self._library()
-        identification = (
-            None if astrometrics is None else astrometrics.processing.astrometry.get_identification(path)
-        )
-        if identification is None:
+        if astrometrics is None:
             return (0.0, 0.0)
-        return (float(identification.viewer_offset_x or 0), float(identification.viewer_offset_y or 0))
+        picture = os.path.splitext(path)[0] + "_processed.fits"
+        try:
+            header = astrometrics.targets.frames.get_header(picture) if os.path.isfile(picture) else {}
+        except (NotFoundError, *FITS_READ_ERRORS):
+            return (0.0, 0.0)
+        return (float(header.get("CROPX0", 0) or 0), float(header.get("CROPY0", 0) or 0))
 
     def _find_star(self, text: str) -> tuple[str, str] | None:
         """Look a star up in the library by its name or id.

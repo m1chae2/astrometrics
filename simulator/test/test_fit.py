@@ -844,14 +844,14 @@ def test_collect_passes_no_job_switch() -> None:
 def test_world_setup_reads_the_camera_profiles() -> None:
     """Frame size, gain, bias, noise and clip ceiling come from the profile."""
     settings = {
-        "Observatory.Camera": {"default_primary_camera": "Cam", "default_secondary_camera": "Guide"},
+        "Observatory.Camera": {"default_primary_camera": "Cam", "default_guide_camera": "Guide"},
         "Observatory.Camera.Cam": {
             "sensor_width_px": "3008",
             "sensor_height_px": "3008",
             "clip_ceiling_adu": {"value": 65532.0, "kind": "measured", "source": "x"},
             "sensor_noise": [
                 {
-                    "gain_setting": "0",
+                    "gain": "0",
                     "offset": "10",
                     "binning": "1x1",
                     "gain_e_per_adu": {"value": 0.783},
@@ -860,7 +860,7 @@ def test_world_setup_reads_the_camera_profiles() -> None:
             ],
             "bias_levels": [
                 {
-                    "gain_setting": "0",
+                    "gain": "0",
                     "offset": "10",
                     "binning": "1x1",
                     "bias_level_adu": {"value": 394.85},

@@ -216,7 +216,7 @@ def make_observatory(tmp_path: Path, guider: GuiderKind, port: int = 4401) -> Si
     result.config_path.write_text(
         '["Observatory.GuideScope"]\nactive_guide_scope = "Mini"\n'
         '["Observatory.GuideScope.Mini"]\nfocal_length_mm = "240"\n'
-        '["Observatory.Camera"]\ndefault_secondary_camera = "Guide"\n'
+        '["Observatory.Camera"]\ndefault_guide_camera = "Guide"\n'
         '["Observatory.Camera.Guide"]\n"pixel_size_μm" = "2.9"\n',
         encoding="utf-8",
     )

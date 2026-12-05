@@ -4,7 +4,6 @@ import { emitToast } from '../../common/utils/emitToast';
 import { isBackendRestarting } from '../../common/services/backendApi';
 import { isAppReady } from '../../common/utils/appBootReadiness';
 import { isTrackingStatus } from '../../common/utils/isTrackingStatus';
-import { normalizeAppMode } from '../../common/utils/normalizeAppMode';
 import { useGuidingRms } from './useGuidingRms';
 
 /** How long after the camera last exposed a capture still counts as in progress (covers the gap between frames). */
@@ -36,7 +35,7 @@ export const useStatusData = () => {
 
     const [selectedMode, setSelectedMode] = useState<string>(() => {
         try {
-            return normalizeAppMode(window.localStorage.getItem('appMode') || 'Image Viewer');
+            return window.localStorage.getItem('appMode') || 'Image Viewer';
         } catch {
             return 'Image Viewer';
         }
@@ -49,7 +48,7 @@ export const useStatusData = () => {
     useEffect(() => {
         const handleModeChange = (event: Event) => {
             const nextMode = (event as CustomEvent<string>).detail;
-            if (nextMode) setSelectedMode(normalizeAppMode(nextMode));
+            if (nextMode) setSelectedMode(nextMode);
         };
         window.addEventListener('astrometrics:modeChange', handleModeChange);
         return () => window.removeEventListener('astrometrics:modeChange', handleModeChange);

@@ -70,7 +70,6 @@ from importlib.metadata import version as _distribution_version
 from typing import TYPE_CHECKING
 
 from astrometricslib.parameters import register_tuner_package
-from wayfindinglib._internal.renames import MovedNames
 
 # A library only writes log messages. A program decides where they go, by
 # calling `configure_logging`. The null handler stops Python from printing a
@@ -149,21 +148,13 @@ def __getattr__(name: str) -> object:
     ------
     AttributeError
         If `name` is not an export of this package.
-
-    Notes
-    -----
-    A name the rename table lists raises `ImportError` that says where it
-    moved.
     """
     if name not in _LAZY_EXPORTS:
-        from wayfindinglib._internal.renames import refuse_moved_root_name
-
-        refuse_moved_root_name(__name__, name)
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     return getattr(importlib.import_module(_LAZY_EXPORTS[name]), name)
 
 
-class Wayfinder(MovedNames):
+class Wayfinder:
     """The entry point to the wayfinding library.
 
     Builds and holds the four sub-APIs, `control`, `planning`,

@@ -1,12 +1,11 @@
 """Running the spectroscopy pipeline on one image frame at a time.
 
-Most spectroscopy processing works through a whole observing session at
-once, but some callers just want to point at a single FITS file and get
-its spectrum. This finds the bright zero orders of the frame (it names no
-star, because a star is named only with a plate solution, and runs no star
-finder, because a zero order is often saturated and flat-topped) and then
-runs the spectroscopy step, then saves whatever stars it found a spectrum
-for.
+Most spectroscopy processing reads a spectral stack, but some callers just
+want to point at a single FITS file and get its spectrum. This finds the
+bright zero orders of the frame (it names no star, because a star is named
+only with a plate solution, and runs no star finder, because a zero order is
+often saturated and flat-topped) and then runs the spectroscopy step, then
+saves whatever stars it found a spectrum for.
 """
 
 from typing import Any
@@ -52,9 +51,13 @@ def analyze_frame_spectroscopy(
 
     config = get_configuration()
 
+    from astrometricslib.pipelines.shared.analysis_configuration import analyzed_camera_name
     from astrometricslib.utilities import ConfigLoader
 
-    spec_config = ConfigLoader.load_spectroscopy_config(app_config=config)
+    # The frame's own camera gives the settings, not the default configuration.
+    spec_config = ConfigLoader.load_spectroscopy_config(
+        app_config=config, camera_name=analyzed_camera_name(path, target)
+    )
     context = build_zero_order_context(AstrometricsImage(path), spec_config)
     # The observatory site and the air's conditions let the pipeline correct
     # the wavelengths for atmospheric differential refraction.

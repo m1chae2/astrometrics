@@ -10,7 +10,7 @@ LRGB method, where L is the luminance. The monochrome picture and both
 stacks are never changed.
 
 1. *Which color stack.* The target's stacks of other setups
-   (``stacks_by_configuration``) are searched for a color stack with a
+   (``stacks``) are searched for a color stack with a
    finished picture. One at the same focal length is preferred, else the
    nearest focal length.
 2. *Alignment.* Siril plate-solves the monochrome stack and the color stack
@@ -45,8 +45,10 @@ stacks are never changed.
 5. *The picture.* The monochrome lightness is joined with the color
    channels and turned back into red, green and blue. The picture is saved
    as a JPEG beside the monochrome picture
-   (``<stack>_color_preview.jpg``), with a small JSON record of how it was
-   made (``<stack>_color_preview.json``).
+   (``<stack>_color_preview.jpg``) and as a three-plane FITS file of the
+   same picture (``<stack>_color_preview.fits``), which the viewer zooms
+   into and measures stars on. A small JSON record says how it was made
+   (``<stack>_color_preview.json``).
 
 A skip, such as no color stack, is normal and is logged as information. A
 failure of a step that should have worked, such as StarNet, is logged as a
@@ -97,8 +99,10 @@ from astrometricslib.pipelines.shared.gaia_star_colors import (
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, image_corners_on_sky
 from astrometricslib.pipelines.shared.simbad_object_types import STAR_REGION_VOTABLE_FIELDS
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 from astrometricslib.pipelines.shared.stack_preview_path import (
     PREVIEW_JPEG_QUALITY,
+    color_preview_fits_path_for,
     color_preview_path_for,
     color_preview_record_path_for,
     processed_fits_path_for,
@@ -497,13 +501,13 @@ def _focal_length_from_header(path: str) -> float | None:
         return None
 
 
-def choose_color_stack(stacking: Any, mono_stacked_path: str) -> tuple[ColorStackChoice | None, str]:
+def choose_color_stack(target: Any, mono_stacked_path: str) -> tuple[ColorStackChoice | None, str]:
     """Choose the color stack that colors a monochrome stack.
 
     Parameters
     ----------
-    stacking : `TargetStackingResult`
-        The target's imaging stacks (``stacks_by_configuration``).
+    target : `Target`
+        The target, whose imaging stacks (``stacks``) are the choices.
     mono_stacked_path : `str`
         The monochrome stack.
 
@@ -516,18 +520,19 @@ def choose_color_stack(stacking: Any, mono_stacked_path: str) -> tuple[ColorStac
     reason : `str`
         Why none was chosen, or an empty string.
     """
-    configurations = dict(getattr(stacking, "stacks_by_configuration", None) or {})
+    configurations = imaging_stacks_of(target)
     mono_focal_length = next(
         (
             entry.focal_length_mm
-            for entry in configurations.values()
+            for entry in configurations
             if entry.stacked_image == mono_stacked_path and entry.focal_length_mm
         ),
         None,
     ) or _focal_length_from_header(mono_stacked_path)
     candidates = []
     without_picture = []
-    for key, entry in configurations.items():
+    for entry in configurations:
+        key = entry.configuration_key
         path = entry.stacked_image
         if not path or path == mono_stacked_path or not os.path.isfile(path) or not is_colour_image(path):
             continue
@@ -1315,6 +1320,7 @@ def write_color_preview(
     record["made_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     record["runtime_seconds"] = round(time.monotonic() - started, 1)
     try:
+        _write_color_fits(mono_picture_path, picture, color_preview_fits_path_for(mono_stacked_path))
         Image.fromarray((picture * 255.0 + 0.5).astype(np.uint8)).save(
             output_path, quality=PREVIEW_JPEG_QUALITY
         )
@@ -1327,15 +1333,45 @@ def write_color_preview(
     return ColorPreviewOutcome(True, path=output_path, record=record)
 
 
+def _write_color_fits(mono_picture_path: str, picture: np.ndarray, color_fits_path: str) -> None:
+    """Save the color picture as a three-plane FITS file.
+
+    The planes are red, green and blue (the axis order the library's color
+    FITS files use), 32-bit values from 0 to 1, on the pixel grid of the
+    monochrome picture. The header is the monochrome picture's header, so
+    the observation keywords, the plate solution and the crop keywords
+    (``CROPX0``, ``CROPY0``, ``CROPW``, ``CROPH``) stay with the picture.
+
+    Parameters
+    ----------
+    mono_picture_path : `str`
+        The monochrome stack's stretched FITS picture, which the header is
+        copied from.
+    picture : `numpy.ndarray`
+        The color picture, shape (rows, columns, 3), values 0 to 1.
+    color_fits_path : `str`
+        Where to write the file. An existing file is replaced.
+    """
+    header = read_header(mono_picture_path, first_hdu_only=True).copy()
+    # The header already says "stretched picture"; add that this one has color.
+    header["HISTORY"] = "Stretched color picture for display; not linear data."
+    planes = np.ascontiguousarray(np.moveaxis(picture, -1, 0), dtype=np.float32)
+    write_image(color_fits_path, planes, header)
+
+
 def _remove_old_color_preview(stacked_path: str) -> None:
-    """Remove the color picture and record of a stack, if there are any.
+    """Remove the color picture (JPEG and FITS) and record of a stack, if any.
 
     Parameters
     ----------
     stacked_path : `str`
         The monochrome stack.
     """
-    for path in (color_preview_path_for(stacked_path), color_preview_record_path_for(stacked_path)):
+    for path in (
+        color_preview_path_for(stacked_path),
+        color_preview_fits_path_for(stacked_path),
+        color_preview_record_path_for(stacked_path),
+    ):
         if os.path.exists(path):
             os.remove(path)
 
@@ -1350,8 +1386,8 @@ def make_color_preview_for_target(
 
     It runs after the monochrome picture is made. Any earlier color picture
     of the stack is removed first, so a picture never shows an older stack.
-    The target's ``stacking.color_preview_image`` names the new picture, or
-    is cleared; the caller saves the target. It is skipped, as information,
+    Nothing is recorded on the target: the new picture is found beside the
+    stack (the stack entry's ``pictures``). It is skipped, as information,
     when the setting is off, the stack is a spectral or color stack, or the
     target has no color stack. A failure is logged as a warning and added to
     `skipped_steps`.
@@ -1377,33 +1413,7 @@ def make_color_preview_for_target(
     except OSError as error:
         logger.warning("Could not remove the old color picture of '%s': %s.", stacked_path, error)
     outcome = _make_color_preview(target, stacked_path, is_spectral, skipped_steps)
-    _record_on_target(target, stacked_path, outcome)
     return outcome
-
-
-def _record_on_target(target: Any, stacked_path: str, outcome: ColorPreviewOutcome) -> None:
-    """Point the target at its color picture, or clear a stale pointer.
-
-    Only the stack the target shows is recorded. The caller saves the target.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target that owns the stack.
-    stacked_path : `str`
-        The monochrome stack.
-    outcome : `ColorPreviewOutcome`
-        What the step did.
-    """
-    stacking = getattr(target, "stacking", None)
-    if stacking is None or not hasattr(stacking, "color_preview_image"):
-        return
-    if outcome.made and outcome.path and stacking.stacked_image == stacked_path:
-        stacking.color_preview_image = outcome.path
-    elif stacking.color_preview_image == color_preview_path_for(stacked_path) or (
-        stacking.color_preview_image and not os.path.isfile(stacking.color_preview_image)
-    ):
-        stacking.color_preview_image = ""
 
 
 def _make_color_preview(
@@ -1437,7 +1447,7 @@ def _make_color_preview(
         return ColorPreviewOutcome(False, "a spectral stack is not colored")
     if not os.path.isfile(stacked_path) or is_colour_image(stacked_path):
         return ColorPreviewOutcome(False, "the stack is not a monochrome stack")
-    choice, reason = choose_color_stack(target.stacking, stacked_path)
+    choice, reason = choose_color_stack(target, stacked_path)
     if choice is None:
         outcome = ColorPreviewOutcome(False, reason)
         logger.info("No color picture for '%s': %s.", os.path.basename(stacked_path), reason)

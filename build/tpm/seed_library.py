@@ -191,6 +191,8 @@ def seed(sandbox: Path) -> dict[str, int]:
     """
     from astrometricslib import Astrometrics, FrameRecord, StellarObject, Target
     from astrometricslib.foundation.config import AppConfiguration
+    from astrometricslib.models.target import StackConfigurationResult
+    from astrometricslib.utilities.stack_preview_path import preview_path_for, processed_fits_path_for
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
 
     config = AppConfiguration()
@@ -259,12 +261,19 @@ def seed(sandbox: Path) -> dict[str, int]:
         stack_dir = stacks_root / "lights" / target_id
         stack_path = stack_dir / f"{target_id.replace(' ', '_')}_Stacked.fits"
         write_fits(stack_path, make_image(rng, star_count=90, exposure_scale=3.0), OBJECT=target_id)
-        preview_path = stack_dir / f"{target_id.replace(' ', '_')}_preview.jpg"
+        picture_path = processed_fits_path_for(str(stack_path))
+        write_fits(picture_path, make_image(rng, star_count=90, exposure_scale=3.0), OBJECT=target_id)
+        preview_path = preview_path_for(str(stack_path))
         preview = np.clip(make_image(rng, 90, 3.0) / 12.0, 0, 255).astype(np.uint8)
         Image.fromarray(preview).convert("RGB").save(preview_path, quality=85)
         target = Target(id=target_id, ra=right_ascension, dec=declination, frames=records)
-        target.stacking.stacked_image = str(stack_path)
-        target.stacking.processed_image = str(preview_path)
+        target.stacks = [
+            StackConfigurationResult(
+                configuration_key=CAMERA,
+                camera=CAMERA,
+                stacked_image=str(stack_path),
+            )
+        ]
         astrometrics.targets.add(target)
 
     calibration_total = 0

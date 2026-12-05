@@ -410,8 +410,8 @@ def _real_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile_text: 
     return AppConfiguration()
 
 
-def test_the_old_single_value_layout_loads_but_is_never_applied(caplog: pytest.LogCaptureFixture) -> None:
-    """Old single values load, are flagged and are never applied."""
+def test_single_values_with_no_setting_load_but_are_never_applied(caplog: pytest.LogCaptureFixture) -> None:
+    """Single values with no setting load, are flagged and never applied."""
     camera_profile_store._warn_once_about_unkeyed_noise.cache_clear()
     old_text = write_profile("Old Camera") + (
         'gain_e_per_adu = { value = 0.783, kind = "measured", source = "a test" }\n'
@@ -425,7 +425,7 @@ def test_the_old_single_value_layout_loads_but_is_never_applied(caplog: pytest.L
     assert profile.sensor_noise == ()
     assert profile.sensor_noise_for("0", "10", "1x1") is None
     assert profile.sensor_noise_gap_reason("0", "10", "1x1") == (
-        "camera profile has no setting-keyed gain and read noise; run the profile migration"
+        "camera profile has no setting-keyed gain and read noise; its single values are not used"
     )
     assert sum("Old Camera" in record.getMessage() for record in caplog.records) == 1
 
@@ -452,34 +452,15 @@ def test_a_saved_entry_loads_back_and_replacing_keeps_the_others(
     assert tomlkit.parse(config_path.read_text(encoding="utf-8"))[NOISE_SECTION_NAME]["sensor_noise"]
 
 
-def test_an_entry_written_with_the_old_gain_setting_key_loads_and_saves_as_gain(
+def test_saving_into_a_section_with_unkeyed_noise_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An entry saved as ``gain_setting`` loads; saving writes ``gain``."""
-    old_text = write_profile("Test Camera") + (
-        'sensor_noise = [{ gain_setting = "0", offset = "10", binning = "1x1", '
-        'gain_e_per_adu = { value = 0.783, kind = "measured", source = "a test" } }]\n'
-    )
-    config = _real_config(tmp_path, monkeypatch, old_text)
-    profile = next(p for p in load_camera_profiles(config) if p.camera_name == "Test Camera")
-    assert profile.sensor_noise_for(0, 10, "1x1").gain_e_per_adu.value == pytest.approx(0.783)
-
-    save_sensor_setting_noise(config, "Test Camera", _entry("100", 0.2, 1.5))
-    saved = tomlkit.parse(Path(config.config_file_path).read_text(encoding="utf-8"))
-    entries = saved[NOISE_SECTION_NAME]["sensor_noise"]
-    assert [(entry["gain"], entry["offset"]) for entry in entries] == [(0, 10), (100, 10)]
-    assert all("gain_setting" not in entry for entry in entries)
-
-
-def test_saving_into_an_old_layout_section_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Old and new values are never mixed in one section."""
+    """Unkeyed and setting-keyed values are never mixed in one section."""
     old_text = write_profile("Test Camera") + (
         'gain_e_per_adu = { value = 0.783, kind = "measured", source = "a test" }\n'
     )
     config = _real_config(tmp_path, monkeypatch, old_text)
-    with pytest.raises(ConfigurationError, match="migration"):
+    with pytest.raises(ConfigurationError, match="setting-keyed entry"):
         save_sensor_setting_noise(config, "Test Camera", _entry("0", 0.78, 3.8))
     with pytest.raises(ConfigurationError, match="no camera profile"):
         save_sensor_setting_noise(config, "Missing Camera", _entry("0", 0.78, 3.8))

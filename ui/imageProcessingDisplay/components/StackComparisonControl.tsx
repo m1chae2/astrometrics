@@ -1,6 +1,6 @@
 /**
  * @file StackComparisonControl.tsx
- * @description Compares a target's current stack with the stack that came before it. It sits
+ * @description Compares one of a target's stacks with the stack that came before it. It sits
  * behind a "Compare with the previous stack" disclosure in the Stack Summary block. Both stacks
  * are measured the same way and each number gets one plain sentence. The block does not say
  * which stack is better, because that depends on what changed. A number that could not be
@@ -12,7 +12,6 @@ import {
     stackComparisonReportOf,
     startStackComparison,
     type StackComparisonReportView,
-    type StackKind,
 } from '../../common/services/imaging/stackReviewService';
 import { useReviewJob } from '../hooks/useReviewJob';
 import { Button } from '../../common/components/Button';
@@ -21,8 +20,8 @@ import { Skeleton } from '../../common/components/Skeleton';
 interface StackComparisonControlProps {
     /** The target whose stack to compare. */
     targetId: string;
-    /** The imaging stack or the spectral stack. */
-    kind: StackKind;
+    /** The file of the stack to compare. */
+    stackPath: string;
 }
 
 /** Said when the target has no kept previous stack. */
@@ -45,7 +44,7 @@ export const collectComparisonNotes = (report: StackComparisonReportView): strin
 /**
  * The "Compare with the previous stack" disclosure.
  */
-export const StackComparisonControl: React.FC<StackComparisonControlProps> = ({ targetId, kind }) => {
+export const StackComparisonControl: React.FC<StackComparisonControlProps> = ({ targetId, stackPath }) => {
     const { state, run } = useReviewJob<StackComparisonReportView>({
         targetId,
         jobType: 'diagnostics',
@@ -66,7 +65,7 @@ export const StackComparisonControl: React.FC<StackComparisonControlProps> = ({ 
             <Button
                 variant="secondary"
                 size="small"
-                onClick={() => void run(() => startStackComparison(targetId, kind))}
+                onClick={() => void run(() => startStackComparison(targetId, stackPath))}
                 disabled={busy}
             >
                 Compare

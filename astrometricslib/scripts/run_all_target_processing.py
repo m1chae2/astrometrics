@@ -1292,11 +1292,11 @@ def run_full_processing(argv: list[str] | None = None) -> None:
     Runs one pass per camera, in the order given by the config's setups
     (the primary camera first; see `camera_pass_order`). A later pass runs
     only across targets no earlier pass touched
-    -- `Target.stacking.stacked_image`/`processed_image` and every
-    quality-summary field are single-valued, not per-camera, so running a
+    -- the photometry summary is single-valued,
+    not per-camera, so running a
     second camera's pass on a target an earlier pass already processed
-    would silently overwrite that target's first-camera stack reference
-    and quality summaries with the second camera's results (the first
+    would silently overwrite that target's first-camera
+    quality summaries with the second camera's results (the first
     camera's FITS files themselves stay on disk; the target record would
     simply stop pointing at them). Some targets have frames from several
     cameras; giving each to the first camera that has frames of it keeps

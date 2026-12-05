@@ -280,9 +280,8 @@ _COUNT_METRIC_BY_KEY: dict[str, str] = {
     "residual_assumed_error_detections": ASTEROID_RESIDUAL_ASSUMED_ERROR_DETECTIONS,
 }
 
-# The metric that stands for each gate, and how its limit was obtained. The
-# history fill (`scripts/backfill_quality_measurements.py`) reads this table
-# too, so a limit is described in one place.
+# The metric that stands for each gate, and how its limit was obtained, so a
+# limit is described in one place.
 #
 # A count that must be zero follows from the geometry of the search: a frame
 # without pointing cannot be searched, and a mover that is confirmed but

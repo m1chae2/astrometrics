@@ -2,23 +2,15 @@ r"""Make preview pictures for stacks that already exist, and record them.
 
 Stacking now saves a cleaned-up, stretched picture next to every new stack,
 as a JPEG and as a FITS file (see
-`stacking/post_processing/stack_preview.py`), and shows it as the target's
-processed image. Stacks made earlier lack one or both. This script runs the
-same step on them. It never restacks.
+`stacking/post_processing/stack_preview.py`). Stacks made earlier lack one or
+both. This script runs the same step on them. It never restacks.
 
-For each stack it:
+For each stack it makes the pictures, unless a JPEG and a FITS that are both
+at least as new as the stack exist. ``--force`` makes them again, for example
+after a setting change. The image viewer finds the pictures beside the stack.
 
-1. Makes the pictures, unless a JPEG and a FITS that are both at least as new
-   as the stack exist. ``--force`` makes them again, for example after a
-   setting change.
-2. Records the stretched FITS as the target's processed image, so the image
-   viewer shows it. The JPEG is recorded when the FITS is missing. A picture
-   a person attached to the target is replaced too (the attached file stays
-   where it is), unless ``--keep-attached-pictures`` is given. The picture
-   of a stack the target does not show is never replaced.
-
-The stack files are never changed. Targets are saved once, at the end, and
-only with ``--apply``.
+The stack files and the targets are never changed, and nothing is made
+without ``--apply``.
 
 Check first, then apply::
 
@@ -36,12 +28,10 @@ import sys
 from typing import Any
 
 from astrometricslib import Astrometrics, configure_logging
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.shared.stack_preview_path import preview_path_for, processed_fits_path_for
 from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_target
-from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
-    record_preview_as_processed_image,
-    write_stack_preview,
-)
+from astrometricslib.pipelines.stacking.post_processing.stack_preview import write_stack_preview
 
 logger = logging.getLogger(__name__)
 
@@ -68,14 +58,9 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         help="Which stack of each target to use. Default: imaging.",
     )
     parser.add_argument("--force", action="store_true", help="Remake previews that are already current.")
-    parser.add_argument(
-        "--keep-attached-pictures",
-        action="store_true",
-        help="Keep a processed image that a person attached, instead of replacing it.",
-    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="List what would happen and change nothing.")
-    mode.add_argument("--apply", action="store_true", help="Make the previews and save the targets.")
+    mode.add_argument("--apply", action="store_true", help="Make the previews.")
     return parser
 
 
@@ -127,9 +112,9 @@ def stacks_of(target: Any, kind: str) -> list[tuple[bool, str]]:
     """
     candidates = []
     if kind in ("imaging", "both"):
-        candidates.append((False, target.stacking.stacked_image))
+        candidates.append((False, newest_stack_path(target, spectral=False)))
     if kind in ("spectral", "both"):
-        candidates.append((True, target.spectral_stacking.stacked_image))
+        candidates.append((True, newest_stack_path(target, spectral=True)))
     return [(is_spectral, path) for is_spectral, path in candidates if path and os.path.isfile(path)]
 
 
@@ -195,14 +180,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{label}: FAILED to make a preview")
                 failures += 1
                 continue
-            recorded = record_preview_as_processed_image(
-                target, is_spectral, stacked_path, preview, arguments.keep_attached_pictures
-            )
-            made = "kept" if current else "made"
-            image = "set" if recorded else "left as it was"
-            print(f"{label}: {made} preview; processed image {image}")
-    if arguments.apply:
-        astrometrics.targets._save()
+            print(f"{label}: {'kept' if current else 'made'} preview")
     return 1 if failures else 0
 
 

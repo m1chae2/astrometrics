@@ -48,7 +48,7 @@ Each `processing.<pipeline>.run` (`pipelines/pipeline_runs.py`) runs its stage t
 | Camera profile (§2.3) | `CameraProfile` (schema 2), `SensorSettingNoise`, `ProvenancedValue`, `AppliedCameraProfile` | `models/camera_profile.py`, `models/applied_camera_profile.py` |
 | Provenance (§2.3) | IVOA Provenance Data Model [7] classes (`Agent`, `Entity`) | `models/provenance.py` |
 
-Camera profiles: `_internal/drivers/camera_profile_store.py`, `camera_profile_migration.py`, `pipelines/shared/applied_camera_profile.py`. Provenance: `pipelines/shared/provenance_recording.py`, `_internal/drivers/provenance_store.py`. `CameraProfile` gives two saturation levels: `pixel_saturation_level_adu` (capped at the clip ceiling) counts saturated pixels; `usable_peak_level_adu` (also capped at the linearity limit) decides if a star is photometric ([STK-36](validation/stacking.md#stk-36)).
+Camera profiles: `_internal/drivers/camera_profile_store.py`, `pipelines/shared/applied_camera_profile.py`. Provenance: `pipelines/shared/provenance_recording.py`, `_internal/drivers/provenance_store.py`. `CameraProfile` gives two saturation levels: `pixel_saturation_level_adu` (capped at the clip ceiling) counts saturated pixels; `usable_peak_level_adu` (also capped at the linearity limit) decides if a star is photometric ([STK-36](validation/stacking.md#stk-36)).
 
 ## 4. Pipelines
 
@@ -122,9 +122,9 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 
 *Code:* `astrometricslib/pipelines/spectroscopy/`
 
-- **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`, `batch.py`.
-- **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`; the solution it reads, `resolve_spectral_stack_solution` in `shared/target_center_hint.py`. A stack with none is skipped ([AST-24](validation/astrometry.md#ast-24)).
-- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`), used by the runner, frame analysis, tuner; `spectral_star_identifier.py` by `batch.py`. <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_identifier.SpectralStarIdentifier -->
+- **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`.
+- **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`; solution: `resolve_spectral_stack_solution` (`shared/target_center_hint.py`), `QTURN` undone, then shifted (rotated if no clear vote winner; [SPE-D50](validation/spectroscopy.md#design-estimates)). None: skipped ([AST-24](validation/astrometry.md#ast-24)). <!-- impl: astrometricslib.pipelines.shared.quarter_turn_wcs.registration_grid_header --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration._MINIMUM_PEAK_TO_RUNNER_UP_RATIO --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.solution_rotated_onto_spectral_image -->
+- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`), used by the runner, frame analysis, tuner. <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds -->
 - **Extraction (§6.2).** `pre_processing/spectrum_extractor.py`, `_extractor_c.c`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py`.
 - **Wavelength calibration (§6.2).** `pre_processing/spectrum_calibrator.py`, `optics_physics.py`, `differential_refraction.py`, `wavelength_zero_point.py`.
 - **Faint drop (§6.2).** `SpectroscopyPipeline._is_below_feature_limit` ([SPE-31](validation/spectroscopy.md#spe-31)). <!-- impl: astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline._is_below_feature_limit -->
@@ -163,11 +163,11 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 - **Stores.** `calibration_library.py`, `camera_profile_store.py`, `provenance_store.py`, `catalog_access.py`.
 - **Images.** `fits_access.py`, `image.py`. <!-- impl: astrometricslib._internal.drivers.fits_access.header_is_plate_solved -->
 
-`catalog_access.py` uses the Butler (Section 4.8) [9], not SQL.
+`catalog_access.py` stores via `library_tables.py`, lists stars via the Butler [9]. <!-- impl: astrometricslib._internal.drivers.library_tables.TargetStore -->
 
 ### 4.8 Shared storage backend
 
-*Code:* `astrometricslib/foundation/storage/`: `butler.py`, `local_database.py`, `process_locks.py`, `mount.py` (no writes to an unmounted frames mount).
+*Code:* `astrometricslib/foundation/storage/`: `butler.py`, `local_database.py`, `process_locks.py`, `mount.py` (no writes to unmounted frames mounts).
 
 ### 4.9 Job framework
 
@@ -609,8 +609,8 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 
 Code behind the [validation sessions](validation/index.md#6-validation-sessions):
 
-- **Scripts** in `astrometricslib/scripts/`: `run_empirical_validation.py` (campaign), `run_all_target_processing.py` (batch; restack options in the scripts README), `seed_local_star_catalog.py`, `benchmark_siril_concurrency.py`, `backfill_focal_length.py`, `calibrate_class_gap_against_snr.py` (class gap table, [SPE-30](validation/spectroscopy.md#spe-30)), `backfill_variable_star_flags.py` (with `--refresh-vsx-ranges`, [PHO-19](validation/photometry.md#pho-19)).
-- **History fill.** `scripts/backfill_quality_measurements.py`; record: [Section 6.4](validation/index.md#64-history-fill-of-the-quality-store).
+- **Scripts** in `astrometricslib/scripts/`: `run_empirical_validation.py` (campaign), `run_all_target_processing.py` (batch; restack options: scripts README), `seed_local_star_catalog.py`, `benchmark_siril_concurrency.py`, `backfill_focal_length.py`, `calibrate_class_gap_against_snr.py` (class gap table, [SPE-30](validation/spectroscopy.md#spe-30)), `backfill_variable_star_flags.py` (with `--refresh-vsx-ranges`, [PHO-19](validation/photometry.md#pho-19)).
+- **History fill.** `scripts/backfill_quality_measurements.py` (run once, removed); record: [Section 6.4](validation/index.md#64-history-fill-of-the-quality-store).
 - **Calibration identities.** `QualityStore.write_calibration_identities` (`_internal/drivers/quality_store.py`, schema 3; columns in the drivers README) stores one row per library stack. `QualityMeasurements.get_calibration_identities` and MCP `quality_calibration_identities` read it; `record_stacking_quality` writes it through `record_calibration_identities` (`pipelines/stacking/post_processing/calibration_record.py`).
 - **Capture settings.** `CaptureSetting` rounds `pixel_scale_arcsec` to `PIXEL_SCALE_SIGNIFICANT_FIGURES` = 4 (`round_pixel_scale`). <!-- impl: astrometricslib.models.quality.capture_setting.PIXEL_SCALE_SIGNIFICANT_FIGURES --> Schema 4 merges equal settings on first open; back up first. Design estimate ([STK-D29](validation/stacking.md#design-estimates)).
 - **Per-session photometry.** `analyze_target(pipeline_type="photometry")` runs `VariabilityAnalyzer` per `TargetSession` ([PHO-14](validation/photometry.md#pho-14)).

@@ -11,8 +11,9 @@ import { ImageDetailsManager } from '../imageDetailsManager/ImageDetailsManager'
 
 const stacks = {
     filterType: 'L',
-    stackedImage: '/t/L_stack.fits',
-    stackedSpectralTarget: null,
+    stackPath: '/t/L_stack.fits',
+    stackIsSpectrum: false,
+    stacks: [{ stackedImage: '/t/L_stack.fits', isSpectrum: false }],
     checkedFiles: new Set<string>(),
     selectedFile: null,
     filteredFilePaths: [],

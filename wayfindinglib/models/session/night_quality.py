@@ -15,7 +15,7 @@ copied, and no job or log copy is started by asking.
 
 from datetime import UTC, datetime
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.reports import MeasurementReference
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
@@ -72,22 +72,8 @@ class NightTargetQuality(BaseModel):
     goal: ScienceGoal
     frames_taken: int = Field(ge=0, alias="framesTaken")
     frames_set_aside: int = Field(ge=0, alias="framesSetAside")
-    captured_s: float = Field(
-        ge=0.0,
-        alias="capturedS",
-        validation_alias=AliasChoices("capturedS", "captured_s", "capturedSeconds", "captured_seconds"),
-    )
-    efficiency_effective_s: float | None = Field(
-        default=None,
-        ge=0.0,
-        alias="efficiencyEffectiveS",
-        validation_alias=AliasChoices(
-            "efficiencyEffectiveS",
-            "efficiency_effective_s",
-            "efficiencyEffectiveSeconds",
-            "efficiency_effective_seconds",
-        ),
-    )
+    captured_s: float = Field(ge=0.0, alias="capturedS")
+    efficiency_effective_s: float | None = Field(default=None, ge=0.0, alias="efficiencyEffectiveS")
     capture_settings: list[CaptureSettingSummary] = Field(default_factory=list, alias="captureSettings")
     loss_account: LossAccount | None = Field(default=None, alias="lossAccount")
     statements: list[TargetStatement] = Field(default_factory=list)

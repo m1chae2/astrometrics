@@ -62,8 +62,8 @@ class GateLimitSource:
     """Which metric stands for a gate and how the gate's limit was obtained.
 
     Each pipeline's record step keeps one table of these, named
-    ``GATE_LIMIT_SOURCES``. The record step and the history fill both read
-    that table, so a limit is described in one place.
+    ``GATE_LIMIT_SOURCES``. The record step reads its limits from that
+    table, so a limit is described in one place.
 
     Parameters
     ----------

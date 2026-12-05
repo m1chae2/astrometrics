@@ -13,9 +13,6 @@ around these tools. Each name is imported from the module where its code lives
 today.
 """
 
-from typing import NoReturn
-
-from astrometricslib._internal.renames import moved_module_name
 from astrometricslib.api.jobs import Jobs
 from astrometricslib.foundation.jobs.background import run_as_background_job
 from astrometricslib.foundation.jobs.models import ProcessingJob
@@ -67,19 +64,3 @@ __all__ = [
     "run_as_background_job",
     "running_as_job",
 ]
-
-
-def __getattr__(name: str) -> NoReturn:
-    """Refuse a name this module no longer offers, saying where it went.
-
-    Parameters
-    ----------
-    name : `str`
-        The name that was read.
-
-    Notes
-    -----
-    Always raises: an `ImportError` that says where the name went for a
-    name in the rename table, and an `AttributeError` for any other name.
-    """
-    moved_module_name(__name__, name)

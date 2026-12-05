@@ -383,6 +383,7 @@ spectroscopy.minimum_neighbor_distance_px,SPE-D48,measurement,Design estimate
 spectroscopy.minimum_noise_samples_per_side,SPE-D32,exclusion criteria,Design estimate
 spectroscopy.minimum_overlap_fraction,SPE-D48,measurement,Design estimate
 spectroscopy.minimum_overlap_points,SPE-D47,exclusion criteria,Design estimate
+spectroscopy.minimum_peak_to_runner_up_ratio,SPE-D50,exclusion criteria,Design estimate
 spectroscopy.minimum_quantum_efficiency_fraction,SPE-D59,measurement,Design estimate
 spectroscopy.minimum_reported_depth,SPE-D43,judgment,Design estimate
 spectroscopy.minimum_samples_per_band,SPE-D37,exclusion criteria,Design estimate

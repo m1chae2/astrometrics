@@ -7,28 +7,28 @@
       "category": "developer",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Developer check."
+      "note": ""
     },
     "ui_build_check": {
       "tool_class": "develop",
       "category": "developer",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Developer check."
+      "note": ""
     },
     "ui_diagnose_code": {
       "tool_class": "develop",
       "category": "developer",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Developer check."
+      "note": ""
     },
     "ui_run_tests": {
       "tool_class": "develop",
       "category": "developer",
       "disposition": "keep",
       "interim_block": "",
-      "note": "Developer check."
+      "note": ""
     }
   }
 }

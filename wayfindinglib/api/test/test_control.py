@@ -152,6 +152,8 @@ def test_the_active_configuration_round_trips(
     )
     control.equipment.set_active(rig_b)
     assert control.equipment.get_active() == rig_b
+    # The active configuration is the library's default configuration.
+    assert configurations.get_default() == rig_b
     assert control.equipment.get_status(include=["telescope"]).telescope.id == "Rig B"
     control.equipment.set_pointing_limits(min_altitude_deg=25.0)
     assert control.equipment.get_status(include=["telescope"]).telescope.min_altitude_deg == pytest.approx(
@@ -1611,10 +1613,8 @@ def test_library_path_is_the_configured_wayfinding_folder(control: ObservatoryCo
     assert control.library_path.is_dir()
 
 
-def test_the_old_equipment_choices_say_where_they_moved(control: ObservatoryControl) -> None:
-    """The old camera and telescope choices raise "moved to set_active"."""
-    from astrometricslib.exceptions import MovedError
-
+def test_the_old_equipment_choices_are_gone(control: ObservatoryControl) -> None:
+    """The old camera and telescope choices raise a plain `AttributeError`."""
     for name in ("set_active_camera", "set_active_telescope"):
-        with pytest.raises(MovedError, match="set_active"):
+        with pytest.raises(AttributeError):
             getattr(control.equipment, name)

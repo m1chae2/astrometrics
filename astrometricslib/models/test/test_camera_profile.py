@@ -278,7 +278,7 @@ def test_lookup_needs_an_exact_setting_and_never_uses_the_nearest() -> None:
 def test_an_entry_with_neither_gain_nor_read_noise_is_rejected() -> None:
     """An entry must hold at least one number."""
     with pytest.raises(ValidationError, match="gain, a read noise"):
-        SensorSettingNoise.model_validate({"gain_setting": "0"})
+        SensorSettingNoise.model_validate({"gain": "0"})
 
 
 def test_the_old_schema_version_is_refused() -> None:

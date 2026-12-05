@@ -9,7 +9,6 @@ that names them.
 import math
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,7 +21,7 @@ from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.observatory_setups import load_observatory_setups
 from astrometricslib.foundation.parameter_context import equipment_parameter_context
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
@@ -227,8 +226,18 @@ def make_target(tmp_path: Path) -> Target:
         make_frame("s1", FRAME_CAMERA, 405.0, FilterType.SPEC),
         make_frame("s2", FRAME_CAMERA, 405.0, FilterType.SPEC),
     ]
-    target.stacking.stacked_image = write_stack(tmp_path / "L.fits", STACK_CAMERA, 405.0)
-    target.spectral_stacking.stacked_image = write_stack(tmp_path / "SPEC.fits", STACK_CAMERA, 405.0)
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="main", stacked_image=write_stack(tmp_path / "L.fits", STACK_CAMERA, 405.0)
+        )
+    )
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="spectral",
+            filter="Star Analyzer 200",
+            stacked_image=write_stack(tmp_path / "SPEC.fits", STACK_CAMERA, 405.0),
+        )
+    )
     return target
 
 
@@ -236,7 +245,7 @@ def test_the_stack_header_names_the_camera_and_optic(tmp_path: Path) -> None:
     """Read INSTRUME and FOCALLEN from the stack, not from the first frame."""
     target = make_target(tmp_path)
 
-    configuration = stack_configuration(target.stacking.stacked_image, target)
+    configuration = stack_configuration(target.stacks[0].stacked_image, target)
 
     assert configuration == AnalysisConfiguration(STACK_CAMERA, 405.0)
     assert configuration.label == f"{STACK_CAMERA}@405mm"
@@ -246,8 +255,10 @@ def test_a_stack_that_cannot_be_read_falls_back_to_the_recorded_configuration(tm
     """Use the target's recorded stack for the path when the file is gone."""
     target = make_target(tmp_path)
     missing = str(tmp_path / "gone.fits")
-    target.stacking.stacks_by_configuration["x"] = SimpleNamespace(
-        stacked_image=missing, camera=FRAME_CAMERA, focal_length_mm=405.0
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="x", stacked_image=missing, camera=FRAME_CAMERA, focal_length_mm=405.0
+        )
     )
 
     assert stack_configuration(missing, target) == AnalysisConfiguration(FRAME_CAMERA, 405.0)
@@ -261,7 +272,7 @@ def test_equipment_values_come_from_the_stack_camera_not_the_first_frame(tmp_pat
     spell it differently, and all three resolve to one setup.
     """
     target = make_target(tmp_path)
-    configuration = stack_configuration(target.spectral_stacking.stacked_image, target)
+    configuration = stack_configuration(target.stacks[1].stacked_image, target)
     lines = camera_parameter("test.grating_lines_per_mm", 600.0)
     distance = camera_parameter("test.grating_distance_mm", 30.0)
     pixel = camera_parameter("test.pixel_size_um", 5.0)
@@ -309,20 +320,6 @@ def test_photometry_leaves_out_frames_of_another_camera(tmp_path: Path) -> None:
     ]
 
 
-def test_spectral_variation_follows_only_spectral_frames_of_the_spectral_stack(tmp_path: Path) -> None:
-    """Imaging frames are not reported as left out of a spectral stage."""
-    target = make_target(tmp_path)
-    target.frames.append(make_frame("nikon_spec", NIKON, 300.0, FilterType.SPEC))
-
-    configuration, kept, left_out = analysis_frames_and_configuration(
-        target, "spectral_variation", None, None, None
-    )
-
-    assert configuration.camera == STACK_CAMERA
-    assert [frame.path for frame, _reason in left_out] == ["/frames/nikon_spec.fits"]
-    assert "/frames/s1.fits" in [frame.path for frame in kept]
-
-
 def test_a_frame_of_another_optic_is_named_as_such(tmp_path: Path) -> None:
     """The same camera at another focal length is named as another optic."""
     target = make_target(tmp_path)
@@ -342,7 +339,7 @@ def test_a_stack_based_stage_takes_its_camera_from_the_image(tmp_path: Path) -> 
     target = make_target(tmp_path)
 
     configuration, kept, left_out = analysis_frames_and_configuration(
-        target, "spectroscopy", None, target.spectral_stacking.stacked_image, None
+        target, "spectroscopy", None, target.stacks[1].stacked_image, None
     )
 
     assert configuration == AnalysisConfiguration(STACK_CAMERA, 405.0)
@@ -358,7 +355,7 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
     Parameters
     ----------
     target : `Target`
-        The target, whose recorded stack stays the ASI533 one.
+        The target, whose first stack stays the ASI533 one.
     tmp_path : `pathlib.Path`
         Where the Nikon stack is written.
 
@@ -370,18 +367,17 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
     from astrometricslib.models.target import StackConfigurationResult
 
     nikon_stack = write_stack(tmp_path / "nikon300.fits", NIKON, 300.0)
-    target.stacking.stacks_by_configuration = {
-        "asi@405": StackConfigurationResult(
+    target.stacks = [
+        StackConfigurationResult(
             configuration_key="asi@405",
             camera=FRAME_CAMERA,
             focal_length_mm=405.0,
-            stacked_image=target.stacking.stacked_image,
-            is_preferred=True,
+            stacked_image=target.stacks[0].stacked_image,
         ),
-        "nikon@300": StackConfigurationResult(
+        StackConfigurationResult(
             configuration_key="nikon@300", camera=NIKON, focal_length_mm=300.0, stacked_image=nikon_stack
         ),
-    }
+    ]
     return nikon_stack
 
 
@@ -392,7 +388,7 @@ def test_a_camera_and_optic_find_the_stack_of_that_configuration(tmp_path: Path)
 
     assert configuration_stack_path(target, "D5300", 300.0) == nikon_stack
     assert configuration_stack_path(target, NIKON, None) == nikon_stack
-    assert configuration_stack_path(target, None, 405.0) == target.stacking.stacked_image
+    assert configuration_stack_path(target, None, 405.0) == target.stacks[0].stacked_image
     assert configuration_stack_path(target, NIKON, 405.0) is None
     assert configuration_stack_path(target, None, None) is None
 

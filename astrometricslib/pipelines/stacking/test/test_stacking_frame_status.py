@@ -21,7 +21,7 @@ import pytest
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult
 from astrometricslib.pipelines.shared.frame_scanning import capture_time_from_file_name
 from astrometricslib.pipelines.stacking.frame_status import (
     build_frame_statuses,
@@ -244,8 +244,12 @@ def test_the_newest_stack_file_gives_the_stack_time(tmp_path: Path) -> None:
         path.write_bytes(b"x")
         os.utime(path, (stamp, stamp))
     target = Target(id="M 1")
-    target.stacking.stacked_image = str(older)
-    target.spectral_stacking.stacked_image = str(newer)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(older)))
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="spectral", filter="Star Analyzer 200", stacked_image=str(newer)
+        )
+    )
 
     assert latest_stack_time(target, None) == pytest.approx(2000.0)
     assert latest_stack_time(Target(id="M 2"), None) is None
@@ -260,7 +264,11 @@ def test_an_old_record_finds_its_stack_in_the_stacks_folder(tmp_path: Path) -> N
     moved.write_bytes(b"x")
     os.utime(moved, (1500.0, 1500.0))
     target = Target(id="M 1")
-    target.stacking.stacked_image = str(tmp_path / "lights" / "M 1" / "M_1_Stacked.fits")
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="main", stacked_image=str(tmp_path / "lights" / "M 1" / "M_1_Stacked.fits")
+        )
+    )
 
     assert latest_stack_time(target, str(tmp_path / "stacks")) == pytest.approx(1500.0)
     assert latest_stack_time(target, None) is None

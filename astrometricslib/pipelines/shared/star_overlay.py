@@ -2,8 +2,7 @@
 
 Description: `Visualization.get_star_overlay` calls
 `place_target_stars`, which wraps `build_overlay`. The app draws the result
-as labels over the target's reference image: its stacked image, or its
-processed image when there is no stack.
+as labels over the target's reference image: its stacked image.
 
 The image can be named by the caller (the file the app is showing). Without
 a name, the target's current stack is used.
@@ -54,6 +53,7 @@ from astrometricslib.models.star_catalog import StarOverlay
 from astrometricslib.models.stellar_source import StellarObject, has_catalog_magnitude
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
 from astrometricslib.pipelines.shared.star_catalog_queries import (
     POSITION_ONLY_STAR_ID_PREFIX,
     StarFilters,
@@ -117,12 +117,12 @@ def _reference_image_path(target: Any) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The stacked image path, else the processed image path, or `None`
-        when the target has neither.
+        The path of the target's newest image stack, or `None` when the
+        target has none.
     """
-    stacking = getattr(target, "stacking", None)
-    path = getattr(stacking, "stacked_image", None) or getattr(stacking, "processed_image", None)
-    return str(path) if path else None
+    from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
+
+    return newest_stack_path(target, spectral=False) if target is not None else None
 
 
 def _read_reference_geometry(image_path: str | None) -> tuple[int | None, int | None, Any, str | None]:
@@ -380,9 +380,7 @@ def _saved_centers_fit(target: Any, image_path: str | None, reference_path: str 
             return False
     except FITS_READ_ERRORS:
         return False
-    stacking = getattr(target, "stacking", None)
-    configurations = getattr(stacking, "stacks_by_configuration", None) or {}
-    return len(configurations) <= 1
+    return len(imaging_stacks_of(target)) <= 1
 
 
 def build_overlay(

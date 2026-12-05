@@ -4,8 +4,8 @@ Description: Builds a real settings file in a temporary folder, with two
 setups, and checks `astrometricslib.pipelines.shared.equipment`: seeding from
 the settings and from frames (and that a second run adds nothing), matching
 frames by camera, focal length and night, the list filters and pages, and
-that `update_configuration` changes only names, notes and dates and checks
-the revision.
+that `update_configuration` changes only names, notes, filters and dates
+and checks the revision.
 """
 
 from datetime import date, datetime
@@ -17,7 +17,12 @@ import pytest
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
-from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
+from astrometricslib.models.observatory_configuration import (
+    Camera,
+    Filter,
+    ObservatoryConfiguration,
+    Telescope,
+)
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.equipment import (
     create_configuration,
@@ -25,6 +30,7 @@ from astrometricslib.pipelines.shared.equipment import (
     get_configuration,
     query_configurations,
     seed_configurations,
+    set_default_configuration,
     update_configuration,
 )
 
@@ -122,6 +128,10 @@ def test_frames_are_matched_by_camera_spelling_and_focal_length(config: AppConfi
     assert target.frames[0].configuration_id == mono.id
     assert target.frames[2].configuration_id is None
     assert result.changed_targets == [target]
+    # A frame with no focal length is given the default configuration.
+    set_default_configuration(store, config, mono)
+    seed_configurations(store, config, [target])
+    assert target.frames[2].configuration_id == mono.id
     assert seed_configurations(store, config, [target]).changed_targets == []
 
 
@@ -233,6 +243,20 @@ def test_update_changes_names_and_dates_and_checks_the_revision(config: AppConfi
         update_configuration(store, renamed, valid_from=date(2027, 1, 1))
     with pytest.raises(NotFoundError):
         update_configuration(store, renamed.model_copy(update={"id": ""}), name="x")
+
+
+def test_update_stores_the_filters_of_a_configuration(config: AppConfiguration) -> None:
+    """Filters are listed after the equipment is stored; no new record."""
+    store = ObservatoryConfigurationStore(config)
+    seed_configurations(store, config, [])
+    stored = query_configurations(store).items[0]
+    assert stored.filters == ()
+    filters = (Filter(name="Luminance"), Filter(name="Star Analyzer 200", grating=True))
+
+    updated = update_configuration(store, stored, filters=filters)
+
+    assert get_configuration(store, stored.id).filters == filters
+    assert updated.revision == stored.revision + 1
 
 
 def test_create_refuses_a_stored_id(config: AppConfiguration) -> None:

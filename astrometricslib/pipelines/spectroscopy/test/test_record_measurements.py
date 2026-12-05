@@ -5,12 +5,10 @@ The pipeline declares its metrics in `metrics.py` and emits them in
 emits each declared metric exactly once, that a value the run could not make
 is stored as not measured (never as a default), that gates keep their outcome
 and limit, that no numeric checkpoint metric is left undeclared, and that the
-single-image runner and the session batch both write one row per metric into a
-temporary quality store.
+runner writes one row per metric into a temporary quality store.
 """
 
 import ast
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -24,8 +22,8 @@ from astrometricslib.models.quality.quality_summary import SpectroscopyPipelineQ
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.spectroscopy import batch, runner
 from astrometricslib.pipelines.spectroscopy import metrics as spectroscopy_metrics
+from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.metrics import (
     SPECTROSCOPY_CATALOG_MATCHED_STAR_COUNT,
     SPECTROSCOPY_GATE_CATALOG_AGREEMENT,
@@ -200,19 +198,6 @@ def test_a_run_with_nothing_measured_stores_not_measured_with_a_reason() -> None
     assert by_metric["spectroscopy.poor_match_classification_count"].value == pytest.approx(0.0)
 
 
-def test_the_batch_path_does_not_store_default_identification_counts() -> None:
-    """The session batch leaves the identification counts unmeasured."""
-    measurements = rg.spectroscopy_run_measurements(
-        healthy_summary_metrics(), healthy_gates(), run_context(), star_identification_counted=False
-    )
-    by_metric = {m.metric: m for m in measurements}
-
-    assert by_metric[SPECTROSCOPY_CATALOG_MATCHED_STAR_COUNT].status is MeasurementStatus.NOT_MEASURED
-    assert "does not count" in by_metric[SPECTROSCOPY_CATALOG_MATCHED_STAR_COUNT].reason
-    assert by_metric["spectroscopy.unresolved_star_count"].value is None
-    assert by_metric["spectroscopy.trail_width_median_px"].value == pytest.approx(3.1)
-
-
 def test_gates_keep_their_outcome_value_and_limit() -> None:
     """A passed, a failed and an unchecked gate each read back correctly."""
     gates = healthy_gates()
@@ -385,41 +370,6 @@ def test_a_storage_failure_does_not_fail_the_run(
     assert summary.gates
 
 
-def test_the_session_batch_writes_one_row_per_metric(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The batch roll-up stores the run, identification counts unmeasured."""
-    from astrometricslib.utilities import parallel_batch
-
-    store = _use_temporary_store(tmp_path, monkeypatch)
-    target = Target(id="Batch Target")
-    summary = parallel_batch.BatchRunSummary(
-        succeeded=["a.fits"],
-        failed=[],
-        results={
-            "a.fits": {
-                "status": "success",
-                "stars_processed": 1,
-                "dispersion_angles": [12.5],
-                "trail_widths": [3.0, 4.0],
-                "zero_order_saturation_fractions": [0.0],
-            }
-        },
-    )
-    from types import SimpleNamespace
-
-    session = SimpleNamespace(id="Batch Target:2026-01-01:800:0", frame_paths=["a.fits"])
-
-    batch._attach_spectroscopy_quality_summary(
-        target, summary, [(session, SimpleNamespace())], "job-9", datetime(2026, 10, 22, 9, 0, tzinfo=UTC)
-    )
-    rows = [row for row in store.query(target_id=target.id, latest_only=False) if row.run_id == "job-9"]
-
-    assert {row.metric for row in rows} == _declared_names()
-    by_metric = {row.metric: row for row in rows}
-    assert by_metric[SPECTROSCOPY_CATALOG_MATCHED_STAR_COUNT].value is None
-    assert by_metric["spectroscopy.trail_width_median_px"].value == pytest.approx(3.5)
-    assert by_metric["spectroscopy.dispersion_angle_first_star_deg"].value == pytest.approx(12.5)
-
-
 def test_spectra_below_the_feature_limit_are_stored_as_a_notice() -> None:
     """Too-faint spectra give a failed notice, only when there are some."""
     metrics = healthy_summary_metrics().model_copy(update={"below_feature_limit_star_count": 3})
@@ -448,8 +398,8 @@ def test_failed_gaia_xp_downloads_are_stored_as_a_notice() -> None:
     assert not [m for m in quiet if ".notice_" in m.metric]
 
 
-def test_the_skipped_star_counts_are_stored_and_a_batch_gives_none() -> None:
-    """The single-image run stores both counts; the session batch does not."""
+def test_the_skipped_star_counts_are_stored() -> None:
+    """The single-image run stores both skipped-star counts."""
     metrics = healthy_summary_metrics().model_copy(
         update={"skipped_no_trail_star_count": 4, "skipped_unidentified_star_count": 7}
     )
@@ -457,16 +407,9 @@ def test_the_skipped_star_counts_are_stored_and_a_batch_gives_none() -> None:
     counted = {
         m.metric: m.value for m in rg.spectroscopy_run_measurements(metrics, healthy_gates(), run_context())
     }
-    batch_rows = {
-        m.metric: m
-        for m in rg.spectroscopy_run_measurements(
-            metrics, healthy_gates(), run_context(), star_identification_counted=False
-        )
-    }
 
     assert counted["spectroscopy.skipped_no_trail_star_count"] == pytest.approx(4.0)
     assert counted["spectroscopy.skipped_unidentified_star_count"] == pytest.approx(7.0)
-    assert batch_rows["spectroscopy.skipped_no_trail_star_count"].status is MeasurementStatus.NOT_MEASURED
 
 
 def test_failed_reddening_lookups_are_stored_as_a_notice() -> None:

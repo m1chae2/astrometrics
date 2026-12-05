@@ -1,12 +1,11 @@
 /**
  * @file test_persistentValues.test.tsx
  * @description Tests the saved states in `usePersistentFlag.ts`: a number kept inside its range,
- * a choice moved once from an older key, a default when nothing usable is saved, and a text that
- * can be set to nothing.
+ * a default when nothing usable is saved, and a text that can be set to nothing.
  */
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { usePersistentFlag, usePersistentNumber, usePersistentText } from '../hooks/usePersistentFlag';
+import { usePersistentNumber, usePersistentText } from '../hooks/usePersistentFlag';
 
 describe('usePersistentNumber', () => {
     beforeEach(() => localStorage.clear());
@@ -35,37 +34,16 @@ describe('usePersistentNumber', () => {
     });
 });
 
-describe('usePersistentFlag with an older key', () => {
-    beforeEach(() => localStorage.clear());
-
-    /** A choice saved under the older key is read once, moved to the new key, and the old key removed. */
-    it('moves the saved choice from the older key', () => {
-        localStorage.setItem('old.key', 'true');
-        const { result } = renderHook(() => usePersistentFlag('astrometrics:test:flag', false, { legacyKey: 'old.key' }));
-        expect(result.current[0]).toBe(true);
-        expect(localStorage.getItem('astrometrics:test:flag')).toBe('true');
-        expect(localStorage.getItem('old.key')).toBeNull();
-    });
-
-    /** The new key wins when both are saved. */
-    it('prefers the new key', () => {
-        localStorage.setItem('old.key', 'true');
-        localStorage.setItem('astrometrics:test:flag', 'false');
-        const { result } = renderHook(() => usePersistentFlag('astrometrics:test:flag', true, { legacyKey: 'old.key' }));
-        expect(result.current[0]).toBe(false);
-    });
-});
-
 describe('usePersistentText', () => {
     beforeEach(() => {
         localStorage.clear();
     });
 
-    it('moves the text from an older key, saves a new one and forgets it when set to nothing', () => {
-        localStorage.setItem('old:star', 'Vega');
-        const { result } = renderHook(() => usePersistentText('new:star', null, { legacyKey: 'old:star' }));
+    /** A saved text is read back, a new one is saved, and setting nothing forgets it. */
+    it('reads the saved text, saves a new one and forgets it when set to nothing', () => {
+        localStorage.setItem('new:star', 'Vega');
+        const { result } = renderHook(() => usePersistentText('new:star', null));
         expect(result.current[0]).toBe('Vega');
-        expect(localStorage.getItem('old:star')).toBeNull();
         act(() => result.current[1]('Deneb'));
         expect(localStorage.getItem('new:star')).toBe('Deneb');
         act(() => result.current[1](null));

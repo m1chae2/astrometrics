@@ -127,3 +127,7 @@ The script handles seven parts, in this order. `--parts` picks some of them, for
 Windows needs none of this. There is no Flatpak sandbox on Windows, so Siril's normal installer needs no overrides or wrappers, and GraXpert uses the graphics card through DirectML.
 
 The tests are in `siril_gpu/test/`. They run the program in a temporary home folder with stand-in `flatpak` and `nvidia-smi` commands. Run them with `.venv/bin/pytest build/linux/siril_gpu/test -q`. For exact behavior, read the code.
+
+## execute_notebooks.sh: tutorial notebook outputs
+
+`execute_notebooks.sh [notebook.ipynb ...]` runs the tutorial notebooks in place and saves their outputs. It never touches your real library: each run deletes `library/sample_data_working/` and rebuilds `library/notebook_run/` (both git-ignored) with `build/documentation/notebook_library_copy.py`, a copy of your settings file whose library paths point there plus the cached star catalogs, and points the notebooks at it with `ASTROMETRICS_CONFIG_PATH`. Set `NOTEBOOK_RUN_WITHOUT_DEFAULT_CONFIGURATION=1` to run with no default observatory configuration.

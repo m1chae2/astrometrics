@@ -132,7 +132,7 @@ def test_a_failing_warmup_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("name", ["configure_offline_iers", "warm_earth_orientation_data"])
-def test_the_old_public_names_raise_an_import_error_that_says_they_are_not_needed(name: str) -> None:
-    """Importing a removed name explains that nothing replaces it."""
-    with pytest.raises(ImportError, match="not needed"):
+def test_the_old_public_names_are_gone(name: str) -> None:
+    """A removed name is simply absent from the package."""
+    with pytest.raises(AttributeError):
         getattr(astrometricslib, name)

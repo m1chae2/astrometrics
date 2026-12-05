@@ -40,7 +40,10 @@ function answerAll() {
       case 'advisory:depth_goal': return depthStatus;
       case 'processing:stack_summary': return null;
       case 'target:get_files':
-        return { files: [], stackedImage: '/s/M31_stack.fits', stackedSpectralTarget: null, totalExposure: 10 };
+        return {
+          files: [], totalExposure: 10,
+          stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/s/M31_stack.fits', isSpectrum: false }],
+        };
       case 'ingestion:scan': return { folders: [] };
       default: return null;
     }
@@ -117,10 +120,11 @@ describe('redundant backend calls', () => {
     const client = createAppQueryClient();
     const wrapper = makeWrapper(client);
     const props = { exposureTime: 0, targetId: 'M 31', onView: () => {}, depthGoalRefreshKey: '0-idle' };
-    const view = render(<StackedImagePanel path="" {...props} />, { wrapper });
+    const stack = { configurationKey: 'ZWO@405mm', stackedImage: '/s/M31_stack.fits', isSpectrum: false };
+    const view = render(<StackedImagePanel stack={null} {...props} />, { wrapper });
     await settle();
     expect(count('advisory:depth_goal')).toBe(1);
-    view.rerender(<StackedImagePanel path="/s/M31_stack.fits" {...props} />);
+    view.rerender(<StackedImagePanel stack={stack} stacks={[stack]} {...props} />);
     await settle();
     expect(count('advisory:depth_goal')).toBe(1);
     expect(count('processing:stack_summary')).toBe(1);
@@ -133,7 +137,7 @@ describe('redundant backend calls', () => {
       <QueryClientProvider client={client}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
           <DepthGoalRow targetId="M 31" refreshKey="0-idle" />
-          <StackSummaryPanel targetId="M 31" kind="imaging" refreshKey="0-idle" />
+          <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey="0-idle" />
         </Activity>
       </QueryClientProvider>
     );
@@ -154,7 +158,7 @@ describe('redundant backend calls', () => {
     const Both: React.FC<{ keyName: string }> = ({ keyName }) => (
       <>
         <DepthGoalRow targetId="M 31" refreshKey={keyName} />
-        <StackSummaryPanel targetId="M 31" kind="imaging" refreshKey={keyName} />
+        <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey={keyName} />
       </>
     );
     const view = render(<Both keyName="0-busy" />, { wrapper });
@@ -200,25 +204,25 @@ describe('redundant backend calls', () => {
   /** A target change clears the old target's files in the same render, so nothing old is asked for. */
   it('shows no old file or stack path for the new target on any render', async () => {
     const wrapper = makeWrapper(createAppQueryClient());
-    const seen: Array<{ target: string; selectedFile: string | null; stackedImage: string | null }> = [];
+    const seen: Array<{ target: string; selectedFile: string | null; currentStack: string | null }> = [];
     const { rerender } = renderHook(
       ({ target }: { target: string }) => {
         const files = useTargetFilesLogic(target, 0);
         // Only committed renders count: a render that React discards after the reset is never seen.
         React.useEffect(() => {
-          seen.push({ target, selectedFile: files.selectedFile, stackedImage: files.stackedImage });
+          seen.push({ target, selectedFile: files.selectedFile, currentStack: files.currentStack?.stackedImage ?? null });
         });
         return files;
       },
       { wrapper, initialProps: { target: 'M 31' } }
     );
     await settle();
-    expect(seen[seen.length - 1].stackedImage).toBe('/s/M31_stack.fits');
+    expect(seen[seen.length - 1].currentStack).toBe('/s/M31_stack.fits');
     const switchIndex = seen.length;
     rerender({ target: 'M 81' });
     const afterSwitch = seen.slice(switchIndex).filter((entry) => entry.target === 'M 81');
     // Only the renders before the new files arrive are checked.
-    expect(afterSwitch[0].stackedImage).toBeNull();
+    expect(afterSwitch[0].currentStack).toBeNull();
     expect(afterSwitch[0].selectedFile).toBeNull();
     await settle();
     expect(count('target:get_files')).toBe(2);

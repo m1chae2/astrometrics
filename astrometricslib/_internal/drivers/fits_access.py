@@ -13,8 +13,10 @@ Planetarium all use.
 """
 
 import logging
+import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -198,7 +200,48 @@ def update_first_header(
         changed = edit_header(hdul[0].header)
         if changed:
             hdul.flush(output_verify=output_verify)
+    if changed:
+        stale_tail_start(path, trim=True)
     return changed
+
+
+def stale_tail_start(path: str, trim: bool = False) -> int | None:
+    """Find or cut off bytes left after HDU 0 by a shorter rewrite.
+
+    When astropy updates a file in place and the header gets shorter, it
+    does not shorten the file, so the old last 2880-byte block stays at the
+    end and the file no longer opens. HDU 0 needs its header blocks plus its
+    data padded to 2880 bytes. Anything after that which does not start a
+    real extension (``XTENSION=``) is stale. An extension is never cut.
+
+    Parameters
+    ----------
+    path : str
+        Path to the FITS file.
+    trim : bool, optional
+        If True, cut the file at the end of HDU 0 when the tail is stale.
+
+    Returns
+    -------
+    expected_length : int or None
+        The length HDU 0 needs, when the file has a stale tail; None when
+        the file is the right length or the tail starts an extension.
+    """
+    block = 2880
+    header = fits.Header.fromfile(path)
+    header_length = len(header.tostring())
+    axes = [int(header[f"NAXIS{index}"]) for index in range(1, int(header.get("NAXIS", 0)) + 1)]
+    data_length = abs(int(header.get("BITPIX", 8))) // 8 * int(np.prod(axes)) if axes else 0
+    expected_length = header_length + -(-data_length // block) * block
+    if os.path.getsize(path) <= expected_length:
+        return None
+    with open(path, "rb") as file:
+        file.seek(expected_length)
+        if file.read(9) == b"XTENSION=":
+            return None
+    if trim:
+        os.truncate(path, expected_length)
+    return expected_length
 
 
 def write_image(path: str, data: np.ndarray, header: fits.Header | None = None) -> None:
@@ -389,3 +432,66 @@ def header_is_plate_solved(header: fits.Header) -> bool:
     if not all(key in header for key in _SKY_AXIS_KEYWORDS):
         return False
     return header_card_is_true(header.get(PLATE_SOLVED_KEYWORD, False)) or "A_ORDER" in header
+
+
+def write_table_file(
+    handle: Any, columns: dict[str, np.ndarray], header_cards: dict[str, Any], extension_name: str
+) -> None:
+    """Write a FITS file with one table extension of 64-bit float columns.
+
+    The primary block holds no pixels, only the given header cards. The
+    table holds one row per value.
+
+    Parameters
+    ----------
+    handle : file object
+        An open binary file to write into.
+    columns : `dict` [`str`, `numpy.ndarray`]
+        The columns, by name, all the same length.
+    header_cards : `dict` [`str`, `Any`]
+        Cards for the primary header.
+    extension_name : `str`
+        The table's ``EXTNAME``.
+    """
+    primary = fits.PrimaryHDU()
+    for key, value in header_cards.items():
+        primary.header[key] = value
+    table = fits.BinTableHDU.from_columns(
+        [
+            fits.Column(name=name, format="D", array=np.asarray(values, dtype=np.float64))
+            for name, values in columns.items()
+        ],
+        name=extension_name,
+    )
+    fits.HDUList([primary, table]).writeto(handle)
+
+
+def read_table_file(path: str, extension_name: str) -> tuple[fits.Header, dict[str, np.ndarray]]:
+    """Read the primary header and the columns of one table extension.
+
+    The file is read whole (no memory mapping) and closed before returning.
+
+    Parameters
+    ----------
+    path : `str`
+        The FITS file.
+    extension_name : `str`
+        The table's ``EXTNAME``.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header`
+        A copy of the primary header.
+    columns : `dict` [`str`, `numpy.ndarray`]
+        Each column as native 64-bit floats. Empty when the file has no
+        such table.
+    """
+    with fits.open(path, memmap=False) as hdul:
+        header = hdul[0].header.copy()
+        if extension_name not in hdul:
+            return header, {}
+        data = hdul[extension_name].data
+        names = list(hdul[extension_name].columns.names)
+        if data is None:
+            return header, {name: np.zeros(0, dtype=np.float64) for name in names}
+        return header, {name: np.array(data[name], dtype=np.float64) for name in names}

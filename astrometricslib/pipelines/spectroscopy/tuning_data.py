@@ -20,6 +20,7 @@ import numpy as np
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +116,7 @@ def spectral_target_stars(
     wanted_camera = camera_identity(camera_name, configuration)
     found: list[SpectralTargetStars] = []
     for target in astrometrics.targets.query(include_empty=True).items:
-        stack_path = target.spectral_stacking.stacked_image
+        stack_path = newest_stack_path(target, spectral=True)
         if not stack_path:
             continue
         try:

@@ -14,7 +14,7 @@ planning models.
 
 from enum import StrEnum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
 
@@ -151,17 +151,9 @@ class DepthGoalStatus(BaseModel):
     goal_depth: float | None = Field(default=None, alias="goalDepth")
     reached_level: DepthLevel | None = Field(default=None, alias="reachedLevel")
     reached_level_label: str | None = Field(default=None, alias="reachedLevelLabel")
-    time_to_goal_s: float | None = Field(
-        default=None,
-        alias="timeToGoalS",
-        validation_alias=AliasChoices("timeToGoalS", "time_to_goal_s", "secondsToGoal", "seconds_to_goal"),
-    )
+    time_to_goal_s: float | None = Field(default=None, alias="timeToGoalS")
     frames_to_goal: int | None = Field(default=None, alias="framesToGoal")
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
     forecast_status: RecommendedAdditionalFramesStatus = Field(
         default=RecommendedAdditionalFramesStatus.NOT_CHECKED, alias="forecastStatus"
     )

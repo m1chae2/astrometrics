@@ -35,10 +35,10 @@ _ADAPTER_AND_SUMMARY_PAIRS = [
 
 
 @pytest.mark.parametrize(("adapter_class", "summary_class"), _ADAPTER_AND_SUMMARY_PAIRS)
-def test_adapter_pipeline_name_matches_its_quality_summary(adapter_class, summary_class) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_adapter_pipeline_name_matches_its_quality_summary(adapter_class: type, summary_class: type) -> None:
     """Verify an adapter's `pipeline_name` matches its summary's literal.
 
-    `run_pipeline` routes the summary onto `target.quality.<pipeline_name>`
+    `run_pipeline` routes the summary onto `stack.quality.<pipeline_name>`
     (or `target.asteroid_detection.quality_summary`) using
     `adapter.pipeline_name`, but the summary object itself carries its own
     `pipeline_name` field,

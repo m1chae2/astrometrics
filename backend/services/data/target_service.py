@@ -9,12 +9,24 @@ import os
 import sqlite3
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from astrometricslib import FilterType, Target
 from astrometricslib.drivers import existing_stack_path
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.data.deletion_archive import archive_record_before_delete
-from backend.services.data.image_paths import resolve_allowed_image
+from backend.services.data.image_paths import (
+    COLOR_PICTURE_FILE_ENDING,
+    PROCESSED_PICTURE_ENDING,
+    resolve_allowed_image,
+)
 from backend.services.data.image_service import ImageService
+from backend.services.data.stack_kinds import (
+    default_configuration_id,
+    is_spectrum,
+    known_configurations,
+    stack_created_at,
+)
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.phone_share import send_file_to_phone
 from backend.services.processing.calibration_service import CalibrationService, light_frame_counts
@@ -22,13 +34,103 @@ from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
 
-PICTURE_SUFFIXES = (".jpg", ".jpeg")
-"""File endings of a picture that can be sent as it is."""
 
-PROCESSED_PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tiff", ".tif")
-"""File endings of a finished picture of a target, which the app may link to
-a target in place of a frame. The library keeps it as the target's processed
-image (`targets.update(target, processed_image=path)`)."""
+class ListedStack(BaseModel):
+    """One stack of a target, as the file list gives it.
+
+    The file list names every stack whose file is on disk, images and
+    spectra alike, so a screen can open any of them.
+
+    Attributes
+    ----------
+    configuration_key : `str`
+        The setup key of the stack, such as ``"ASI533MM@405mm"``.
+    configuration_id : `str` or `None`
+        The id of the observatory configuration the stack was made with.
+    camera : `str`
+        The stack's camera.
+    focal_length_mm : `int` or `None`
+        The stack's focal length in whole millimeters, or `None`.
+    filter : `str`
+        The filter of the stack's frames (``"None"`` for a camera with no
+        filter wheel).
+    frames_stacked : `int`
+        How many frames went into the stack.
+    stacked_image : `str`
+        The stacked FITS file, which exists on disk.
+    is_spectrum : `bool`
+        `True` when the filter is a grating (the stack is a spectrum).
+    created_at : `str` or `None`
+        When the stack was made (its stacking summary's ``created_at``, as
+        an ISO 8601 text), or `None` when it has no stacking summary.
+    is_default_configuration : `bool`
+        `True` when the stack was made with the default observatory
+        configuration.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    configuration_key: str = Field(alias="configurationKey")
+    configuration_id: str | None = Field(default=None, alias="configurationId")
+    camera: str = Field(default="", alias="camera")
+    focal_length_mm: int | None = Field(default=None, alias="focalLengthMm")
+    filter: str = Field(default="None", alias="filter")
+    frames_stacked: int = Field(default=0, alias="framesStacked")
+    stacked_image: str = Field(alias="stackedImage")
+    is_spectrum: bool = Field(default=False, alias="isSpectrum")
+    created_at: str | None = Field(default=None, alias="createdAt")
+    is_default_configuration: bool = Field(default=False, alias="isDefaultConfiguration")
+
+
+class ListedFile(BaseModel):
+    """One frame of a target, as the file list gives it.
+
+    Attributes
+    ----------
+    path : `str`
+        The frame's file.
+    name : `str`
+        The file's name.
+    camera : `str`
+        The camera that took the frame.
+    gain : `float` or `None`
+        The gain (or ISO) setting, or `None` when not known.
+    exposure_s : `float`
+        The exposure in seconds.
+    filter : `str`
+        The filter name (``"None"`` for no filter).
+    date : `str`
+        When the frame was taken.
+    focal_length_mm : `float` or `None`
+        The focal length of the optic in millimeters, or `None` when the
+        frame header has none.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str = Field(alias="path")
+    name: str = Field(alias="name")
+    camera: str = Field(default="Unknown", alias="camera")
+    gain: float | None = Field(default=None, alias="gain")
+    exposure_s: float = Field(default=1.0, alias="exposureS")
+    filter: str = Field(default="None", alias="filter")
+    date: str = Field(default="Unknown", alias="date")
+    focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
+
+
+class TargetFileList(BaseModel):
+    """All the files and summary statistics that belong to a single target.
+
+    ``target:get_files`` returns this. ``stacks`` lists every stack of the
+    target, newest first.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    files: list[ListedFile] = Field(default_factory=list, alias="files")
+    total_exposure: float = Field(default=0.0, alias="totalExposure", ge=0.0)
+    exposure_counts: dict[str, int] = Field(default_factory=dict, alias="exposureCounts")
+    stacks: list[ListedStack] = Field(default_factory=list, alias="stacks")
 
 
 def _check_belongs(path: str, target: Target) -> None:
@@ -49,9 +151,7 @@ def _check_belongs(path: str, target: Target) -> None:
         If the file is not one of the target's frames or stacks.
     """
     belongs = any(frame.path == path for frame in target.frames) or path in (
-        target.stacking.processed_image,
-        target.stacking.stacked_image,
-        target.spectral_stacking.stacked_image,
+        stack.stacked_image for stack in target.stacks
     )
     if not belongs:
         raise InvalidArgumentError(
@@ -126,15 +226,14 @@ class TargetService:
         Returns
         -------
         result : `list` of `dict`
-            Summarized entries with ``id``, ``processed_image``, and
-            ``stacked_image`` keys.
+            Summarized entries with ``id`` and ``stacks`` (the file of each
+            stack of the target).
         """
         targets = self.get_targets()
         return [
             {
                 "id": target.id,
-                "processed_image": target.stacking.processed_image,
-                "stacked_image": target.stacking.stacked_image,
+                "stacks": [stack.stacked_image for stack in target.stacks if stack.stacked_image],
             }
             for target in targets
         ]
@@ -241,12 +340,12 @@ class TargetService:
         return self.astrometrics.targets.add(target_or_id)
 
     def add_target_data(self, target_id: str, image_file: Any, camera: str | None = None) -> dict[str, Any]:
-        """Link a captured frame file or a finished picture to a target.
+        """Link a captured frame file to a target.
 
         The library decides what the file is. A FITS file is added as a
-        light frame. A finished picture (such as a ``.jpg`` or ``.png``)
-        becomes the target's processed image. A target that does not exist
-        yet is created first.
+        light frame. A finished picture (such as a ``.jpg`` or ``.png``) is
+        refused: a target shows only the pictures made from its stacks. A
+        target that does not exist yet is created first.
 
         Returns
         -------
@@ -258,7 +357,7 @@ class TargetService:
         ------
         InvalidArgumentError
             If ``image_file`` is neither a path nor an object with a
-            ``path`` attribute.
+            ``path`` attribute, or is a finished picture.
         """
         path = image_file if isinstance(image_file, str) else getattr(image_file, "path", None)
         if not isinstance(path, str):
@@ -270,27 +369,29 @@ class TargetService:
         if not target:
             target = self.astrometrics.targets.create(target_id)
 
-        if path.lower().endswith(PROCESSED_PICTURE_SUFFIXES):
-            self.astrometrics.targets.update(target, processed_image=path)
-            return {"status": "success"}
         added = self.astrometrics.targets.frames.add(target, [path], camera=camera or "Unknown")
         frame = next((frame for frame in target.frames if frame.path == path), None)
         if frame is None and len(added):
             frame = added[0]
         return {"status": "success", "frame": frame}
 
-    def send_to_phone(self, target_id: str) -> dict[str, str]:
-        """Send a target's JPEG picture to the user's phone.
+    def send_to_phone(self, target_id: str, picture_path: str | None = None) -> dict[str, str]:
+        """Send the JPEG that goes with a chosen picture to the user's phone.
 
-        The picture is the stack's JPEG preview, the same picture the Image
-        Viewer shows as a stretched FITS file. See
-        `send_file_to_phone` for how it reaches the phone and what it raises
-        when no phone link works.
+        Each stretched FITS picture of a stack has a JPEG beside it:
+        ``<stack>_preview.jpg`` for the processed picture and
+        ``<stack>_color_preview.jpg`` for the color one. See
+        `send_file_to_phone` for how it reaches the phone and what it
+        raises when no phone link works.
 
         Parameters
         ----------
         target_id : `str`
             The target whose picture to send, such as ``"M 57"``.
+        picture_path : `str`, optional
+            The stretched FITS picture on screen, as ``images:list_pictures``
+            gives it. It must be inside the library folders. When omitted,
+            the target's newest picture is used.
 
         Returns
         -------
@@ -300,22 +401,31 @@ class TargetService:
 
         Raises
         ------
+        InvalidArgumentError
+            If ``picture_path`` is outside the library folders or is not a
+            stretched FITS picture.
         NotFoundError
-            If the target does not exist, has no stack, or its JPEG picture
-            is missing from the disk.
+            If the target does not exist or has no picture, or the JPEG
+            beside the picture is missing from the disk.
         """
         target = self.astrometrics.targets.get(target_id)
         if not target:
             raise NotFoundError(f"No target named {target_id!r}.")
-        picture = target.stacking.processed_image
-        if picture and picture.lower().endswith(PICTURE_SUFFIXES):
-            path = picture
-        elif target.stacking.stacked_image:
-            # The viewer shows the stretched FITS. The stack's JPEG sits
-            # beside the stack under a name the library decides.
-            path = target.stacking.preview_path
+        if picture_path is None:
+            pictures = self.image_service.list_pictures(target_id)
+            if not pictures:
+                raise NotFoundError(f"{target_id} has no picture to send.")
+            picture_path = pictures[0]["path"]
+        resolved = resolve_allowed_image(picture_path, self.config)
+        if resolved.endswith(COLOR_PICTURE_FILE_ENDING):
+            path = resolved[: -len(".fits")] + ".jpg"
+        elif resolved.endswith(PROCESSED_PICTURE_ENDING + ".fits"):
+            path = resolved[: -len(PROCESSED_PICTURE_ENDING + ".fits")] + "_preview.jpg"
         else:
-            raise NotFoundError(f"{target_id} has no stack to send a picture of.")
+            raise InvalidArgumentError(
+                "The picture must be a stack's processed or color FITS picture.",
+                details={"picture_path": picture_path},
+            )
         if not os.path.isfile(path):
             raise NotFoundError(f"The JPEG picture for {target_id} is missing.", details={"path": path})
         return {"path": path, **send_file_to_phone(path)}
@@ -386,21 +496,13 @@ class TargetService:
         Returns
         -------
         result : `dict`
-            Dictionary with ``files``, ``stackedImage``,
-            ``stackedSpectralTarget``, ``totalExposure``,
-            ``stackConfiguration`` (the camera and optic of the target's
-            current stack, or `None`) and ``stacks`` (every stack by camera
-            and optic whose file is on disk, the main one first) keys.
+            Dictionary with ``files``, ``totalExposure`` and ``stacks``
+            (every stack of the target, images and spectra, whose file is on
+            disk, newest first; see `ListedStack`) keys.
         """
         target = self.get_targets(target_id)
         if not target:
-            return {
-                "files": [],
-                "stackedImage": None,
-                "stackedSpectralTarget": None,
-                "totalExposure": 0,
-                "stacks": [],
-            }
+            return {"files": [], "totalExposure": 0, "stacks": []}
 
         files = []
         for frame in target.frames:
@@ -418,19 +520,17 @@ class TargetService:
 
         return {
             "files": files,
-            "stackedImage": self._existing_stack_path(target.stacking.stacked_image),
-            "stackedSpectralTarget": self._existing_stack_path(target.spectral_stacking.stacked_image),
             "totalExposure": target.exposure_s,
-            "stackConfiguration": self._current_stack_configuration(target),
-            "stacks": self._stack_choices(target),
+            "stacks": self._listed_stacks(target),
         }
 
-    def _stack_choices(self, target: Any) -> list[dict]:
-        """List every stack of a target by camera and optic.
+    def _listed_stacks(self, target: Any) -> list[dict]:
+        """List every stack of a target, newest first.
 
         Only stacks whose file is on disk are listed, so opening one never
-        asks for a missing file. The main stack is the one the target record
-        names as its stack; it comes first, then the others by name.
+        asks for a missing file. A stack with no stacking summary counts as
+        older than any with one, and of two equally old stacks the one
+        recorded later comes first.
 
         Parameters
         ----------
@@ -439,60 +539,36 @@ class TargetService:
 
         Returns
         -------
-        choices : `list` [`dict`]
-            One entry per stack with ``configurationKey``, ``camera``,
-            ``focalLengthMm`` (whole millimeters or `None`),
-            ``framesStacked``, ``stackedImage`` (a path that exists) and
-            ``isMain``.
+        stacks : `list` [`dict`]
+            One `ListedStack` entry (by its aliases) for each stack.
         """
-        main_path = self._existing_stack_path(target.stacking.stacked_image)
-        choices = []
-        for key, configuration in target.stacking.stacks_by_configuration.items():
-            path = self._existing_stack_path(configuration.stacked_image)
+        configurations = known_configurations(self.astrometrics)
+        default_id = default_configuration_id(self.astrometrics)
+        listed: list[tuple[Any, Any]] = []
+        # Walked last to first, so of two equally old stacks the one
+        # recorded later stays first.
+        for stack in reversed(list(target.stacks)):
+            path = self._existing_stack_path(stack.stacked_image)
             if not path:
                 continue
-            focal_length = configuration.focal_length_mm
-            choices.append({
-                "configurationKey": configuration.configuration_key or key,
-                "camera": configuration.camera,
-                "focalLengthMm": None if focal_length is None else round(float(focal_length)),
-                "framesStacked": int(configuration.frames_stacked),
-                "stackedImage": path,
-                "isMain": main_path is not None and os.path.abspath(path) == os.path.abspath(main_path),
-            })
-        choices.sort(key=lambda choice: (not choice["isMain"], choice["configurationKey"]))
-        return choices
-
-    @staticmethod
-    def _current_stack_configuration(target: Any) -> dict | None:
-        """Name the camera and optic of the target's current stack.
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-
-        Returns
-        -------
-        configuration : `dict` or `None`
-            ``camera``, ``focalLengthMm`` (whole millimeters or `None`) and
-            ``label`` (the library's configuration key, such as
-            ``ZWO ASI 533MM Pro@405mm``) of the preferred stack, or of the
-            only stack. `None` when the target
-            has no stack by configuration, or several and none preferred.
-        """
-        configurations = list(target.stacking.stacks_by_configuration.values())
-        chosen = [item for item in configurations if item.is_preferred]
-        if not chosen and len(configurations) == 1:
-            chosen = configurations
-        if not chosen:
-            return None
-        focal_length = chosen[0].focal_length_mm
-        return {
-            "camera": chosen[0].camera,
-            "focalLengthMm": None if focal_length is None else round(float(focal_length)),
-            "label": chosen[0].configuration_key,
-        }
+            focal_length = stack.focal_length_mm
+            created_at = stack_created_at(stack)
+            entry = ListedStack(
+                configuration_key=stack.configuration_key,
+                configuration_id=stack.configuration_id,
+                camera=stack.camera,
+                focal_length_mm=None if focal_length is None else round(float(focal_length)),
+                filter=stack.filter,
+                frames_stacked=int(stack.frames_stacked),
+                stacked_image=path,
+                is_spectrum=is_spectrum(stack, configurations),
+                created_at=None if created_at is None else created_at.isoformat(),
+                is_default_configuration=bool(default_id) and stack.configuration_id == default_id,
+            )
+            listed.append((created_at, entry))
+        # The sort is stable, so equally old stacks keep the walked order.
+        listed.sort(key=lambda item: item[0].timestamp() if item[0] else float("-inf"), reverse=True)
+        return [entry.model_dump(by_alias=True) for _, entry in listed]
 
     def get_frame_statuses(self, target_id: str) -> dict:
         """Say what state each frame of a target is in, for the File Browser.

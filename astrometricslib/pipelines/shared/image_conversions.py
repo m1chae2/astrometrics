@@ -84,6 +84,9 @@ _png_cache: dict[_PngCacheKey, PngPicture] = {}
 # The most pictures the cache keeps; the oldest is dropped first.
 _PNG_CACHE_MOST_PICTURES = 128
 
+# The folder beside a target's stacks that holds its spectrum table files.
+SPECTRUM_FOLDER_NAME = "spectra"
+
 # The cache is shared by every thread that serves pictures. `_png_cache_lock`
 # guards it and `_png_renders_in_progress`, which holds one event for each
 # picture being drawn now. A second request for a picture that is being drawn
@@ -722,7 +725,10 @@ def newest_capture_path(config: Any) -> str | None:
                 for entry in entries:
                     try:
                         if entry.is_dir(follow_symlinks=False):
-                            folders.append(entry.path)
+                            # A stack's `spectra` folder holds spectrum
+                            # tables, not pictures.
+                            if entry.name != SPECTRUM_FOLDER_NAME:
+                                folders.append(entry.path)
                         elif entry.is_file(follow_symlinks=False) and entry.name.lower().endswith((
                             ".fits",
                             ".fit",

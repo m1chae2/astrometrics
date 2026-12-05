@@ -1,21 +1,16 @@
 """The local SQLite database holding the target and stellar catalogs.
 
-This is where astrometrics.db is actually read and written. The generic
-plumbing -- opening the file, encoding values as JSON -- comes from the
-shared storage module in `astrometricslib.foundation.storage`; what lives here
-is everything that knows what a target or a stellar object actually is.
+Short entry points to the library database (astrometrics.db): load and save
+targets (the tables themselves are owned by
+`astrometricslib._internal.drivers.library_tables`), and copy the database
+safely before a script writes to it.
 """
 
-import json
 import logging
 import os
 import sqlite3
 import time
 from typing import TYPE_CHECKING, Any
-
-from astrometricslib.foundation.storage.data_versions import TARGETS_KIND, bump_data_version
-from astrometricslib.foundation.storage.local_database import connect_db as _connect_db
-from astrometricslib.foundation.storage.local_database import safe_json_dumps as _safe_json_dumps
 
 __all__ = [
     "backup_catalog_database",
@@ -31,8 +26,28 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _database_path(app_config: AppConfiguration | None) -> str:
+    """Give the library database file of the settings.
+
+    Parameters
+    ----------
+    app_config : `AppConfiguration` or `None`
+        The settings; the process-wide settings when `None`.
+
+    Returns
+    -------
+    path : `str`
+        ``astrometrics.db`` in the library folder.
+    """
+    if app_config is None:
+        from astrometricslib.foundation.config import get_configuration
+
+        app_config = get_configuration()
+    return os.path.join(str(app_config.get_library_path()), "astrometrics.db")
+
+
 def load_targets(app_config: AppConfiguration | None = None) -> list[Any]:
-    """Load targets from the SQLite database.
+    """Load every target, with its frames and stacks, from the library.
 
     Parameters
     ----------
@@ -43,51 +58,18 @@ def load_targets(app_config: AppConfiguration | None = None) -> list[Any]:
     Returns
     -------
     targets : `list` of `Target`
-        List of loaded targets.
+        The stored targets (see `TargetStore.load`).
     """
-    from astrometricslib.models.target import Target
+    from astrometricslib._internal.drivers.library_tables import TargetStore
 
-    if app_config is None:
-        from astrometricslib.foundation.config import get_configuration
-
-        app_config = get_configuration()
-
-    db_path = os.path.join(str(app_config.get_library_path()), "astrometrics.db")
-
-    # 1. Ensure table exists in SQLite
-    conn = _connect_db(db_path)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS targets (
-            id TEXT PRIMARY KEY,
-            name TEXT,
-            ra TEXT,
-            dec TEXT,
-            data_json TEXT
-        )
-    """)
-    conn.commit()
-
-    # 2. Load all targets from SQLite
-    targets = []
-    try:
-        cursor.execute("SELECT data_json FROM targets")
-        rows = cursor.fetchall()
-        for row in rows:
-            data = json.loads(row["data_json"])
-            targets.append(Target.model_validate(data))
-    except sqlite3.Error, ValueError:
-        # ValueError covers bad JSON and a stored target that no longer
-        # passes validation. The targets read so far are still returned.
-        logger.exception("Error loading targets from SQLite")
-    finally:
-        conn.close()
-
-    return targets
+    return TargetStore(_database_path(app_config)).load()
 
 
 def save_target(app_config: AppConfiguration | None = None, target: Target | None = None) -> str:
-    """Save a single target to the SQLite database.
+    """Save one target, with its frames and stacks, to the library.
+
+    A target read from the library writes only what changed since it was
+    read; a target made in memory replaces the stored one with its id.
 
     Parameters
     ----------
@@ -102,37 +84,11 @@ def save_target(app_config: AppConfiguration | None = None, target: Target | Non
     db_path : `str`
         Database path saved to.
     """
-    if app_config is None:
-        from astrometricslib.foundation.config import get_configuration
+    from astrometricslib._internal.drivers.library_tables import TargetStore
 
-        app_config = get_configuration()
-    db_path = os.path.join(str(app_config.get_library_path()), "astrometrics.db")
-    conn = _connect_db(db_path)
-    try:
-        cursor = conn.cursor()
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS targets (
-                id TEXT PRIMARY KEY,
-                name TEXT,
-                ra TEXT,
-                dec TEXT,
-                data_json TEXT
-            )
-        """)
-        cursor.execute(
-            """
-            INSERT OR REPLACE INTO targets (id, name, ra, dec, data_json)
-            VALUES (?, ?, ?, ?, ?)
-        """,
-            (target.id, target.common_name, target.ra, target.dec, _safe_json_dumps(target.serialize())),
-        )
-        bump_data_version(conn, TARGETS_KIND)
-        conn.commit()
-    except Exception:
-        logger.exception("Error saving target to SQLite")
-        raise
-    finally:
-        conn.close()
+    db_path = _database_path(app_config)
+    if target is not None:
+        TargetStore(db_path).save([target])
     return db_path
 
 

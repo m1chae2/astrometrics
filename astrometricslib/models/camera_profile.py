@@ -16,7 +16,7 @@ loads the profiles is in
 
 import enum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from astrometricslib.utilities.camera_setting_text import (
     canonical_binning_setting,
@@ -177,7 +177,7 @@ class SensorSettingNoise(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    gain: str = Field(min_length=1, validation_alias=AliasChoices("gain", "gain_setting"))
+    gain: str = Field(min_length=1)
     offset: str = "0"
     binning: str = "1x1"
     gain_e_per_adu: ProvenancedValue | None = None
@@ -281,7 +281,7 @@ class SettingBiasLevel(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    gain: str = Field(min_length=1, validation_alias=AliasChoices("gain", "gain_setting"))
+    gain: str = Field(min_length=1)
     offset: str = "0"
     binning: str = "1x1"
     bias_level_adu: ProvenancedValue
@@ -335,11 +335,12 @@ class SettingBiasLevel(BaseModel):
         return (self.gain, self.offset, self.binning)
 
 
-# The reason given for a frame when the profile still holds the single,
-# setting-less gain and read noise of the old file layout. Such a value is
-# never applied, because nobody recorded the setting it was measured at. The
-# profile migration script fixes it.
-UNMIGRATED_NOISE_REASON = "camera profile has no setting-keyed gain and read noise; run the profile migration"
+# The reason given for a frame when the profile holds a single, setting-less
+# gain and read noise. Such a value is never applied, because nobody recorded
+# the setting it was measured at.
+UNMIGRATED_NOISE_REASON = (
+    "camera profile has no setting-keyed gain and read noise; its single values are not used"
+)
 
 
 def _entry_used_at_offset(entry: SensorSettingNoise, used_offset: str) -> SensorSettingNoise:
@@ -437,10 +438,10 @@ class CameraProfile(BaseModel):
         A setting appears once. A level is only used for the exact setting
         it names, because the level moves with the offset.
     has_unkeyed_noise_values : `bool`
-        `True` when the config still holds the old single gain and read
-        noise for this camera. They are ignored, because nobody recorded the
-        setting they were measured at. Run the profile migration to turn
-        them into a setting-keyed entry.
+        `True` when the config holds a single gain and read noise with no
+        setting for this camera. They are ignored, because nobody recorded
+        the setting they were measured at. Move them into a setting-keyed
+        entry.
     notes : `str`
         Anything a reader should know that does not fit a field, such as
         a known open question about one of the numbers.

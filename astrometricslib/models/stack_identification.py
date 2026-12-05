@@ -1,4 +1,4 @@
-"""What `processing.astrometry.identify` returns: the named stars of one stack.
+"""The astrometry run's full record of the named stars of one stack.
 
 Each star the stack's own star finder detected gets a name: the most
 familiar catalog designation (a proper name, a Bayer or Flamsteed name, an HD
@@ -13,10 +13,10 @@ Python float, int, bool or string, so it can be sent to the app as it is.
 
 from pydantic import BaseModel
 
-__all__ = ["IdentifiedStar", "StackIdentification"]
+__all__ = ["NamedDetection", "StackIdentification"]
 
 
-class IdentifiedStar(BaseModel):
+class NamedDetection(BaseModel):
     """One star of the stack, a detection, a catalog star, or both.
 
     Parameters
@@ -77,7 +77,7 @@ class StackIdentification(BaseModel):
     solution_reused : `bool`
         True when the stack's saved plate solution was used; False when it
         was solved by this call.
-    stars : `list` [`IdentifiedStar`]
+    stars : `list` [`NamedDetection`]
         Every detection, then the catalog stars with no detection.
     matched_count, unmatched_count, catalog_only_count : `int`
         How many stars of each kind.
@@ -104,13 +104,33 @@ class StackIdentification(BaseModel):
     alias_records_updated : `int`
         How many records of the star catalog gained SIMBAD names as aliases
         in this run.
+    match_radius_arcsec : `float` or `None`
+        The radius, in arcseconds, within which a detection took a catalog
+        star. `None` in a record saved before it was kept.
+    wcs_source : `str`
+        Where the plate solution came from: ``solved in this run`` or
+        ``reused from the stack's header``. Empty in an older record.
+    gaia_release : `str`
+        The Gaia data release of the tiles, such as ``DR3``. Empty in an
+        older record.
+    simbad_queried_at : `str` or `None`
+        The UTC time SIMBAD was asked, as ISO text. `None` when it was not
+        asked or the caller gave no time.
+    job_id : `str` or `None`
+        The id of the job that made the record. The job list keeps a job for
+        a limited time, so the job may be gone.
+    chance_match_share : `float` or `None`
+        The share of the detections that would fall within the match radius
+        of a catalog star by chance (see
+        `session_identification.chance_concentration`, with the Gaia stars per
+        square degree over the stack). `None` when it was not worked out.
     """
 
     path: str
     width: int
     height: int
     solution_reused: bool
-    stars: list[IdentifiedStar]
+    stars: list[NamedDetection]
     matched_count: int
     unmatched_count: int
     catalog_only_count: int
@@ -124,3 +144,9 @@ class StackIdentification(BaseModel):
     viewer_width: int = 0
     viewer_height: int = 0
     alias_records_updated: int = 0
+    match_radius_arcsec: float | None = None
+    wcs_source: str = ""
+    gaia_release: str = ""
+    simbad_queried_at: str | None = None
+    job_id: str | None = None
+    chance_match_share: float | None = None

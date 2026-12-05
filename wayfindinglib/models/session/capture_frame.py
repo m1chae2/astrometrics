@@ -15,7 +15,7 @@ default. `measurement_rows` keeps the id of each stored row, so a statement
 that rests on a frame can cite the exact measurement.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.reports import MeasurementReference
 
@@ -74,10 +74,7 @@ class CaptureFrame(BaseModel):
     path: str
     target_id: str = Field(alias="targetId")
     timestamp: float
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     filter_name: str = Field(alias="filterName")
     is_spectral: bool = Field(alias="isSpectral")
     sensor_temperature_c: float | None = Field(default=None, alias="sensorTemperatureC")
@@ -85,16 +82,8 @@ class CaptureFrame(BaseModel):
     background_adu: float | None = Field(default=None, alias="backgroundAdu")
     star_width_arcsec: float | None = Field(default=None, alias="starWidthArcsec")
     roundness: float | None = None
-    altitude_deg: float | None = Field(
-        default=None,
-        alias="altitudeDeg",
-        validation_alias=AliasChoices("altitudeDeg", "altitude_deg", "altitudeDegrees", "altitude_degrees"),
-    )
-    azimuth_deg: float | None = Field(
-        default=None,
-        alias="azimuthDeg",
-        validation_alias=AliasChoices("azimuthDeg", "azimuth_deg", "azimuthDegrees", "azimuth_degrees"),
-    )
+    altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
+    azimuth_deg: float | None = Field(default=None, alias="azimuthDeg")
     pier_side: str | None = Field(default=None, alias="pierSide")
     pixel_scale_arcsec: float | None = Field(default=None, alias="pixelScaleArcsec")
     binning: int = 1

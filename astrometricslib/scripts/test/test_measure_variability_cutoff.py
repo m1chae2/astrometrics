@@ -8,14 +8,14 @@ brighter, and so quieter (it must not mistake that for a difference once
 brightness is matched).
 """
 
-import json
-import sqlite3
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.models.known_variability import KnownVariability
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import area_under_curve
 from astrometricslib.scripts import measure_variability_cutoff as measure
 
@@ -140,28 +140,38 @@ def test_small_targets_and_short_light_curves_are_left_out() -> None:
 
 def test_stars_are_read_from_the_database_with_their_catalog_status(tmp_path: Path) -> None:
     """A database row becomes a star with the status the catalogs give it."""
-    database = tmp_path / "catalog.db"
-    connection = sqlite3.connect(database)
-    connection.execute(
-        "CREATE TABLE stellar_objects "
-        "(id TEXT PRIMARY KEY, target_id TEXT, data_json TEXT, has_photometry INTEGER)"
-    )
+    database = str(tmp_path / "catalog.db")
 
-    def add(star_id: str, **fields: object) -> None:
-        document = {
-            "photometry": {"coefficientOfVariation": 0.1, "fluxesNormalized": [1.0] * 12, "meanFlux": 500.0}
-        }
-        document.update(fields)
-        connection.execute(
-            "INSERT INTO stellar_objects VALUES (?, 'T', ?, 1)", (star_id, json.dumps(document))
-        )
+    def star(star_id: str, **fields: object) -> StellarObject:
+        """Build a star of target T with a 12-point light curve.
 
-    add("Algol", simbadObjectTypes="*|**|EB*|SB*|V*")
-    add("Quiet", simbadObjectTypes="*|IR", vsxVariabilityType="NOT_IN_VSX")
-    add("Unasked")
-    connection.commit()
+        Returns
+        -------
+        star : `StellarObject`
+            The star, with the given catalog fields.
+        """
+        return StellarObject.model_validate({
+            "id": star_id,
+            "targetIds": ["T"],
+            "photometry": {
+                "coefficientOfVariation": 0.1,
+                "fluxes": [500.0] * 12,
+                "fluxesNormalized": [1.0] * 12,
+                "meanFlux": 500.0,
+            },
+            **fields,
+        })
 
-    stars = {star.status for star in measure.load_stars(connection)}
+    StarStore(database, str(tmp_path)).save([
+        star("Algol", simbadObjectTypes="*|**|EB*|SB*|V*"),
+        star("Quiet", simbadObjectTypes="*|IR", vsxVariabilityType="NOT_IN_VSX"),
+        star("Unasked"),
+    ])
+
+    connection = open_library_database(database, read_only=True)
+    loaded = measure.load_stars(connection)
     connection.close()
+    stars = {star.status for star in loaded}
 
+    assert {(star.target_id, star.points, star.mean_flux) for star in loaded} == {("T", 12, 500.0)}
     assert stars == {KNOWN, UNLISTED, KnownVariability.UNKNOWN}

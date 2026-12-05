@@ -18,12 +18,12 @@ from astrometricslib.models.target import Target
 
 logger = logging.getLogger(__name__)
 
-#: File endings of a finished, processed picture of a target (as opposed to a
-#: FITS frame). Such a file becomes the target's processed image, not a frame.
-PROCESSED_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tiff", ".tif"})
+#: File endings of a finished picture (as opposed to a FITS frame). The
+#: library does not take such a file as a frame.
+FINISHED_PICTURE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tiff", ".tif"})
 
 
-def is_processed_image(path: str) -> bool:
+def is_finished_picture(path: str) -> bool:
     """Tell whether a file is a finished picture rather than a FITS frame.
 
     Parameters
@@ -34,10 +34,10 @@ def is_processed_image(path: str) -> bool:
     Returns
     -------
     bool
-        `True` when the file ending is one of `PROCESSED_IMAGE_EXTENSIONS`
+        `True` when the file ending is one of `FINISHED_PICTURE_EXTENSIONS`
         (upper or lower case).
     """
-    return os.path.splitext(path)[1].lower() in PROCESSED_IMAGE_EXTENSIONS
+    return os.path.splitext(path)[1].lower() in FINISHED_PICTURE_EXTENSIONS
 
 
 def mark_touched(api: Any, target_id: str) -> None:
@@ -311,7 +311,8 @@ def _merge_stored_into_held(api: Any, held: Any, stored: Any) -> bool:
     The held object stays the same object, so code that fetched it earlier
     keeps editing the object the catalog holds. Its frame objects are kept
     too (each is refreshed in place), so a job that stamps frames it holds
-    does not lose its stamps.
+    does not lose its stamps. The stored target's baseline (what a later save
+    compares with) moves over with its contents.
 
     Parameters
     ----------
@@ -341,11 +342,11 @@ def _merge_stored_into_held(api: Any, held: Any, stored: Any) -> bool:
 
 
 def _stored_document_signs(api: Any) -> dict[str, tuple[int, str]] | None:
-    """Read the sign of every stored target document, if the storage gives one.
+    """Read the sign of every stored target, if the storage gives one.
 
-    A sign is the size and a short hash of a target's stored text, so it
-    changes whenever the document does. It is read without decoding any
-    document, which is much cheaper than reading the targets themselves.
+    A sign is the target's revision, which goes up with every save of the
+    target, its frames or its stacks. Reading the signs is much cheaper than
+    reading the targets themselves.
 
     Parameters
     ----------
@@ -508,10 +509,10 @@ def list_targets(api: Any) -> list[Any]:
     skipped: the held targets already match storage, apart from unsaved
     edits, which are kept either way.
 
-    When something was written, only the documents that changed are read.
-    Each stored document has a sign (its size and a short hash) that is
-    cheap to read. A held target whose sign is the same as when it last took
-    on the stored contents is kept without reading or checking it; new and
+    When something was written, only the targets that changed are read.
+    Each stored target has a sign (its revision) that is cheap to read. A
+    held target whose sign is the same as when it last took on the stored
+    contents is kept without reading or checking it; new and
     changed targets are read by id. Every target is read when there is no
     record of the last signs (the first refresh after the catalog read all
     the targets itself), when the storage gives no signs, when most
@@ -947,8 +948,6 @@ def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
 def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
     """Change fields of a target, save it, and give it back.
 
-    ``processed_image`` is a short name for ``stacking.processed_image``:
-    the finished picture (a ``.jpg``, ``.png`` or ``.tiff``) of the target.
     A new id has its underscores turned into spaces. A position typed in by
     a person is trusted: changing ``ra`` or ``dec`` clears
     ``position_unverified`` unless it is given too.
@@ -976,7 +975,7 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
     """
     from pydantic import ValidationError
 
-    unknown = sorted(key for key in changes if key not in Target.model_fields and key != "processed_image")
+    unknown = sorted(key for key in changes if key not in Target.model_fields)
     if unknown:
         raise InvalidArgumentError(f"Target has no field {', '.join(unknown)}.", details={"unknown": unknown})
     with _catalog_lock(api):
@@ -987,9 +986,6 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
             )
         try:
             for key, value in changes.items():
-                if key == "processed_image":
-                    held.stacking.processed_image = str(value or "")
-                    continue
                 if key == "id" and isinstance(value, str):
                     value = value.replace("_", " ")
                 setattr(held, key, value)
@@ -1025,9 +1021,11 @@ def delete_target(api: Any, target: Target) -> None:
             raise NotFoundError(
                 f"No target with id {target.id!r} in the library.", details={"target": target.id}
             )
-        targets = api._catalog_access.get("target_catalog", {})
-        filtered_targets = [t for t in targets if t.id != held.id]
-        api._catalog_access.put(filtered_targets, "target_catalog", {})
+        if hasattr(api._catalog_access, "delete_by_ids"):
+            api._catalog_access.delete_by_ids("target_catalog", [held.id])
+        else:
+            targets = api._catalog_access.get("target_catalog", {})
+            api._catalog_access.put([t for t in targets if t.id != held.id], "target_catalog", {})
         api._targets = api._catalog_access.get("target_catalog", {}) or []
         getattr(api, "_touched_target_ids", set()).discard(held.id)
         _saved_fingerprints(api).pop(held.id, None)
@@ -1117,7 +1115,7 @@ def save_quality_stamps(api: Any, target: Target) -> None:
     """Save a target's frame measurement stamps without touching anything else.
 
     The save reads the stored target and the new stamps are merged into it
-    under the storage's lock (`merge_quality_stamps`), so a long measurement
+    in one transaction (`merge_quality_stamps`), so a long measurement
     run can save its progress without overwriting changes made elsewhere in
     the meantime. The in-memory target is not marked as saved: any other edit
     it holds is still saved later by `save_targets`.

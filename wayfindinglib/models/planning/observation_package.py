@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import FilterType
 from wayfindinglib.models.planning.framing import Framing
@@ -51,24 +51,13 @@ class ExposureRequest(BaseModel):
 
     frame_type: FrameType = Field(alias="frameType")
     filter: FilterType = Field(default=FilterType.NONE, alias="filter")
-    exposure_s: float = Field(
-        ...,
-        gt=0.0,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSec", "exposure_sec"),
-    )
+    exposure_s: float = Field(..., gt=0.0, alias="exposureS")
     count: int = Field(..., gt=0, alias="count")
-    delay_s: float = Field(
-        default=0.0,
-        ge=0.0,
-        alias="delayS",
-        validation_alias=AliasChoices("delayS", "delay_s", "delaySec", "delay_sec"),
-    )
+    delay_s: float = Field(default=0.0, ge=0.0, alias="delayS")
     gain: int | None = Field(
         default=None,
         ge=0,
         alias="gain",
-        validation_alias=AliasChoices("gain", "gainSetting", "gain_setting"),
         description="The camera's gain setting (a unitless index, not electrons per ADU). None: not set.",
     )
     offset: int | None = Field(

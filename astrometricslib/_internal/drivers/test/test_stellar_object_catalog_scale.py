@@ -244,20 +244,12 @@ def test_stars_read_without_light_curves_keep_their_lengths(tmp_path: Path) -> N
     assert not light.light_curves_included
     with pytest.raises(InvalidArgumentError, match="light curve"):
         storage.merge_and_record("stellar_catalog", [light], lambda _current, updated: updated)
-    with pytest.raises(InvalidArgumentError, match="unsafe"):
-        storage._generic.get_by_ids_leaving_out("stellar_catalog", ["Vega"], ("photometry'); --",))
     assert len(storage.get_by_ids("stellar_catalog", ["Vega"])[0].photometry.timestamps) == 6
 
 
 def test_a_light_read_counts_only_the_lengths_it_keeps(tmp_path: Path) -> None:
-    """The database counts only the lists a star remembers the length of.
-
-    Every light-curve list is taken out, but only ``timestamps``,
-    ``magnitudes`` and ``fluxes`` are counted, since a star keeps only
-    those lengths. A path that is not counted is refused the same way.
-    """
+    """A star read without its points keeps the stored lengths of its lists."""
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-    from astrometricslib.foundation.errors import InvalidArgumentError
     from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 
     storage = CatalogAccess(_make_isolated_config(tmp_path))
@@ -269,27 +261,18 @@ def test_a_light_read_counts_only_the_lengths_it_keeps(tmp_path: Path) -> None:
     )
     storage.put([star], "stellar_catalog", {})
 
-    ((record, lengths),) = storage._generic.get_by_ids_leaving_out(
-        "stellar_catalog",
-        ["Vega"],
-        ("photometry.timestamps", "photometry.airmasses"),
-        ("photometry.timestamps",),
-    )
+    (record,) = storage.get_stars_without_light_curves(["Vega"])
 
-    assert lengths == {"photometry.timestamps": 4}
+    assert record._left_out_light_curve_lengths == {"timestamps": 4, "magnitudes": 4, "fluxes": 0}
     assert record.photometry.timestamps == []
     assert record.photometry.airmasses == []
-    with pytest.raises(InvalidArgumentError, match="unsafe"):
-        storage._generic.get_by_ids_leaving_out("stellar_catalog", ["Vega"], (), ("photometry'); --",))
 
 
 def test_a_light_read_keeps_nan_and_infinity_in_a_star_record(tmp_path: Path) -> None:
     """A star whose record holds NaN still reads without its light curve.
 
-    SQLite reads a stored ``NaN`` but writes it back as ``null``, which a
-    float list rejects. Such a record comes back whole and Python takes
-    the light-curve lists out, so the star validates, ``NaN`` and infinity
-    survive, and the stored list lengths are still counted. A star
+    ``NaN`` and infinity in the spectrum survive (they are kept in the
+    spectrum's FITS file), and the stored list lengths are still known. A star
     without ``NaN`` goes the usual way beside it, through both the driver
     and `StellarCatalog.query`.
     """
@@ -317,12 +300,6 @@ def test_a_light_read_keeps_nan_and_infinity_in_a_star_record(tmp_path: Path) ->
     storage.put([with_nan, plain], "stellar_catalog", {})
 
     stars = {star.id: star for star in storage.get_stars_without_light_curves(["Albireo", "Vega"])}
-    records = {
-        record.id: lengths
-        for record, lengths in storage._generic.get_by_ids_leaving_out(
-            "stellar_catalog", ["Albireo", "Vega"], ("photometry.timestamps", "photometry.fluxes")
-        )
-    }
     (queried,) = [star for star in StellarCatalog(config, storage).query().items if star.id == "Albireo"]
 
     for light in (stars["Albireo"], queried):
@@ -334,8 +311,8 @@ def test_a_light_read_keeps_nan_and_infinity_in_a_star_record(tmp_path: Path) ->
         assert light.photometry.fluxes == []
         assert light.has_photometry
         assert not light.light_curves_included
-    assert records["Albireo"] == {"photometry.timestamps": 5, "photometry.fluxes": 5}
-    assert records["Vega"] == {"photometry.timestamps": 3, "photometry.fluxes": 3}
+    assert stars["Albireo"]._left_out_light_curve_lengths["fluxes"] == 5
+    assert stars["Vega"]._left_out_light_curve_lengths["timestamps"] == 3
     assert stars["Vega"].photometry.timestamps == []
     assert stars["Vega"].has_photometry
 

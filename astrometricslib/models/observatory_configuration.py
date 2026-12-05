@@ -222,6 +222,28 @@ class FilterWheel(BaseModel):
     filter_names: tuple[str, ...] = ()
 
 
+class Filter(BaseModel):
+    """One filter, or grating, the equipment can shoot through.
+
+    The name is the one the frames' FITS headers record, such as
+    ``Luminance`` or ``Star Analyzer 200``. A camera with no filter wheel
+    still lists ``None``, the name its frames carry.
+
+    Attributes
+    ----------
+    name : `str`
+        The filter's name as the frames' headers record it.
+    grating : `bool`
+        `True` when the filter is a spectroscopy grating, so the frames
+        shot through it are spectra.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1)
+    grating: bool = False
+
+
 def configuration_key_for(camera_name: str, focal_length_mm: float) -> str:
     """Give the short key of a camera and a focal length.
 
@@ -272,6 +294,9 @@ class ObservatoryConfiguration(BaseModel):
         The filter wheel, when known.
     mount : `Mount` or `None`
         The mount, when known.
+    filters : `tuple` [`Filter`, ...]
+        Every filter the setup can shoot through, with or without a filter
+        wheel. Empty until they are known.
     valid_from : `date` or `None`
         The first observing night the configuration was used, or `None`
         when not known.
@@ -295,6 +320,7 @@ class ObservatoryConfiguration(BaseModel):
     focuser: Focuser | None = None
     filter_wheel: FilterWheel | None = None
     mount: Mount | None = None
+    filters: tuple[Filter, ...] = ()
     valid_from: date | None = None
     valid_until: date | None = None
     notes: str = ""

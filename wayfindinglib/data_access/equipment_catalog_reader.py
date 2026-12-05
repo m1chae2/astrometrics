@@ -56,7 +56,6 @@ ACTIVE_TELESCOPE_KEY = "active_telescope"
 CAMERA_SECTION = "Observatory.Camera"
 ACTIVE_CAMERA_KEY = "default_primary_camera"
 ACTIVE_GUIDE_CAMERA_KEY = "default_guide_camera"
-_SECONDARY_CAMERA_KEY = "default_secondary_camera"
 GUIDE_SCOPE_SECTION = "Observatory.GuideScope"
 ACTIVE_GUIDE_SCOPE_KEY = "active_guide_scope"
 
@@ -179,11 +178,7 @@ def get_active_guide_scope_id(config: AppConfiguration) -> str | None:
 def get_active_guide_camera_id(config: AppConfiguration) -> str | None:
     """Return the configured guide camera identifier, or `None` if unset.
 
-    Reads ``default_guide_camera`` under ``[Observatory.Camera]``. A
-    config written before that key existed names its second camera
-    with ``default_secondary_camera``; that camera is the guide camera
-    in every setup this library has been used with, so it is used when
-    the explicit key is absent.
+    Reads ``default_guide_camera`` under ``[Observatory.Camera]``.
 
     Returns
     -------
@@ -191,9 +186,7 @@ def get_active_guide_camera_id(config: AppConfiguration) -> str | None:
         The configured guide camera id, or `None` when the main camera
         also does the guiding.
     """
-    return config.get_value(CAMERA_SECTION, ACTIVE_GUIDE_CAMERA_KEY) or config.get_value(
-        CAMERA_SECTION, _SECONDARY_CAMERA_KEY
-    )
+    return config.get_value(CAMERA_SECTION, ACTIVE_GUIDE_CAMERA_KEY)
 
 
 def _validate_protocol(entity_kind: str, entity_name: str, field_name: str, protocol: str) -> None:

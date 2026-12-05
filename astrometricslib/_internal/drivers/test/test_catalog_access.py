@@ -131,11 +131,10 @@ def test_catalog_access_keeps_no_copy_of_the_stellar_catalog(mocker: MockerFixtu
     mock_config = MagicMock()
     catalog_access = CatalogAccess(config=mock_config)
 
-    mock_load = mocker.patch.object(
-        catalog_access._generic,
-        "get_all",
-        side_effect=lambda dataset_type: [StellarObject(id="Star1")],
-    )
+    store = MagicMock()
+    store.get_all.side_effect = lambda: [StellarObject(id="Star1")]
+    mocker.patch.object(catalog_access, "_stars", return_value=store)
+    mock_load = store.get_all
 
     first = catalog_access.get("stellar_catalog", {})
     second = catalog_access.get("stellar_catalog", {})
@@ -154,8 +153,11 @@ def test_catalog_access_put_does_not_keep_the_list_it_was_given(mocker: MockerFi
     catalog_access = CatalogAccess(config=mock_config)
 
     stored = [StellarObject(id="Star1")]
-    mock_load = mocker.patch.object(catalog_access._generic, "get_all", return_value=stored)
-    mock_save = mocker.patch.object(catalog_access._generic, "put_all")
+    store = MagicMock()
+    store.get_all.return_value = stored
+    mocker.patch.object(catalog_access, "_stars", return_value=store)
+    mock_load = store.get_all
+    mock_save = store.replace_all
 
     updated = [StellarObject(id="Star2")]
     catalog_access.put(updated, "stellar_catalog", {})
@@ -534,35 +536,6 @@ def test_region_read_is_answered_from_an_index_without_opening_the_stored_rows(t
     plan_text = " ".join(str(row) for row in plan_rows)
     assert "COVERING INDEX" in plan_text
     assert "idx_stellar_objects_dec_ra_magnitude" in plan_text
-
-
-def test_spectral_type_is_backfilled_for_stars_saved_before_the_column_existed(tmp_path: Path) -> None:
-    """Verify an older database gets spectral types copied out of its JSON.
-
-    The table is written by hand the way the app used to write it, with
-    no spectral_type column, so the first read has to add and fill it.
-    """
-    import json
-    import sqlite3
-
-    catalog_access = _make_catalog_access_in(tmp_path)
-    database_path = tmp_path / "library" / "astrometrics.db"
-    connection = sqlite3.connect(str(database_path))
-    connection.execute(
-        "CREATE TABLE stellar_objects (id TEXT PRIMARY KEY, target_id TEXT, name TEXT, ra REAL, dec REAL, "
-        "magnitude REAL, data_json TEXT, has_spectra INTEGER, has_photometry INTEGER)"
-    )
-    payload = json.dumps({"id": "HD 2", "spectralType": "K0III"})
-    connection.execute(
-        "INSERT INTO stellar_objects VALUES ('HD 2', 'NGC 7023', 'HD 2', 315.0, 68.0, 7.5, ?, 0, 0)",
-        (payload,),
-    )
-    connection.commit()
-    connection.close()
-
-    (summary,) = catalog_access.list_stars_in_region(315.0, 68.0, 1.0)
-
-    assert summary.spectral_type == "K0III"
 
 
 def test_list_stars_in_region_can_keep_only_stars_in_a_magnitude_range(tmp_path: Path) -> None:

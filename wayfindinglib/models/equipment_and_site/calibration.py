@@ -18,7 +18,7 @@ placement or priority.
 
 from datetime import UTC, datetime
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import FilterType
 from wayfindinglib.models.planning.observation_package import FrameType
@@ -31,13 +31,9 @@ class CalibrationEntry(BaseModel):
 
     camera_id: str
     frame_type: FrameType
-    exposure_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("exposure_s", "exposure_sec")
-    )
+    exposure_s: float | None = Field(default=None)
     filter: FilterType | None = Field(default=None)
-    gain: int | None = Field(
-        default=None, alias="gain", validation_alias=AliasChoices("gain", "gainSetting", "gain_setting")
-    )
+    gain: int | None = Field(default=None, alias="gain")
     offset: int | None = Field(default=None)
     binning: int | None = Field(default=None)
     sensor_temperature_c: float | None = Field(default=None, alias="sensorTemperatureC")
@@ -67,13 +63,9 @@ class CalibrationAdvisory(BaseModel):
 
     camera_id: str
     frame_type: FrameType
-    exposure_s: float | None = Field(
-        default=None, validation_alias=AliasChoices("exposure_s", "exposure_sec")
-    )
+    exposure_s: float | None = Field(default=None)
     filter: FilterType | None = Field(default=None)
-    gain: int | None = Field(
-        default=None, alias="gain", validation_alias=AliasChoices("gain", "gainSetting", "gain_setting")
-    )
+    gain: int | None = Field(default=None, alias="gain")
     offset: int | None = Field(default=None)
     binning: int | None = Field(default=None)
     sensor_temperature_c: float | None = Field(default=None, alias="sensorTemperatureC")

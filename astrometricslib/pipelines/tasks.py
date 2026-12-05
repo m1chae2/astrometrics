@@ -82,6 +82,7 @@ from astrometricslib.pipelines.shared.analysis_configuration import (
     report_left_out,
 )
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection
+from astrometricslib.pipelines.shared.filter_selection import split_frames_by_filter
 from astrometricslib.pipelines.shared.frame_grouping import (
     frame_is_spectral,
     select_frames_for_processing,
@@ -94,9 +95,17 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     build_and_record_measurements,
     make_run_id,
 )
+from astrometricslib.pipelines.shared.stack_entries import (
+    imaging_stacks_of,
+    newest_stack_of,
+    newest_stack_path,
+    photometry_stack_of,
+    spectral_stacks_of,
+    stack_entry_for_path,
+    stack_made_at,
+)
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.pipelines.spectroscopy.runner import run_spectroscopy_analysis
-from astrometricslib.pipelines.spectroscopy.spectral_variation import run_spectral_variation_analysis
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 if TYPE_CHECKING:
@@ -426,7 +435,6 @@ def stack_frames_with_timeout(
 PIPELINE_RUNNERS = {
     "astrometry": run_astrometry_analysis,
     "spectroscopy": run_spectroscopy_analysis,
-    "spectral_variation": run_spectral_variation_analysis,
     "photometry": run_photometry_analysis,
     "asteroid_detection": run_asteroid_detection_analysis,
 }
@@ -496,10 +504,10 @@ def analyze_target(
         if not path and pipeline_type in ("astrometry", "spectroscopy"):
             if frames:
                 path = frames[0].path
-            elif pipeline_type == "spectroscopy" and target.spectral_stacking.stacked_image:
-                path = target.spectral_stacking.stacked_image
-            elif pipeline_type == "astrometry" and target.stacking.stacked_image:
-                path = target.stacking.stacked_image
+            elif pipeline_type == "spectroscopy" and newest_stack_path(target, spectral=True):
+                path = newest_stack_path(target, spectral=True)
+            elif pipeline_type == "astrometry" and newest_stack_path(target, spectral=False):
+                path = newest_stack_path(target, spectral=False)
             elif target.frames:
                 path = target.frames[0].path
             else:
@@ -513,6 +521,8 @@ def analyze_target(
         # a caller's job uses that job's id; with no job the rows have none.
         kwargs["job_id"] = job.job_id or kwargs.get("job_id") or current_job_id()
         kwargs["measured_at"] = measured_at
+        if pipeline_type == "photometry" and analyzed_stack:
+            kwargs["analyzed_stack"] = analyzed_stack
         # Parameters are read for the camera and optic of the image analyzed:
         # the stack's own header for a stack-based stage, the stack's camera
         # and optic for a frame-based one. Frames of another camera or optic
@@ -559,11 +569,10 @@ def _run_analysis_pipeline_match(
 # -- Running chosen analysis stages for one target ----------------------
 
 STAGE_OPTIONS = {
-    "astrometry": frozenset({"path"}),
+    "astrometry": frozenset({"path", "skip_if_unchanged"}),
     "photometry": frozenset({"frames", "filter_name", "use_astrometry_seed", "max_workers"}),
     "spectroscopy": frozenset({"path", "limit"}),
-    "spectral_variation": frozenset({"frames", "max_workers"}),
-    "asteroids": frozenset({"moving_object_config"}),
+    "asteroids": frozenset({"path", "moving_object_config"}),
 }
 """The options each stage accepts in its options dictionary."""
 
@@ -571,7 +580,6 @@ _PIPELINE_TYPES = {
     "astrometry": "astrometry",
     "photometry": "photometry",
     "spectroscopy": "spectroscopy",
-    "spectral_variation": "spectral_variation",
     "asteroids": "asteroid_detection",
 }
 
@@ -584,12 +592,6 @@ STAGE_PREREQUISITES: dict[str, tuple[str, ...]] = {
     # and `missing_astrometry_reason`), so they have no stage to add here.
     "photometry": (),
     "spectroscopy": (),
-    # The spectral variation stage follows each star's spectrum across the
-    # raw spectral frames. It reads the stars the master-stack spectroscopy
-    # found and must not overwrite that result, so it needs spectroscopy
-    # first. Spectroscopy in turn needs astrometry's solution, and is
-    # skipped without one.
-    "spectral_variation": ("spectroscopy",),
     # The asteroid search works on a stack and needs no solution.
     "asteroids": (),
 }
@@ -625,7 +627,7 @@ _PIPELINE_VERSIONS = {
 
 
 def imaging_stack_path(target: Target) -> str | None:
-    """Find the imaging stack that astrometry solves, if it exists.
+    """Find the newest imaging stack, the one a run that names none solves.
 
     Parameters
     ----------
@@ -635,12 +637,13 @@ def imaging_stack_path(target: Target) -> str | None:
     Returns
     -------
     stack_path : `str` or `None`
-        The path of the target's imaging stack, or `None` when the target
-        has none or the file is gone.
+        The path of the target's newest imaging stack (see
+        `newest_stack_of`), or `None` when the target has none or the file
+        is gone.
     """
-    stack_path = target.stacking.stacked_image
-    if stack_path and os.path.exists(stack_path):
-        return stack_path
+    stack = newest_stack_of(target, spectral=False)
+    if stack is not None and os.path.exists(stack.stacked_image):
+        return str(stack.stacked_image)
     return None
 
 
@@ -660,46 +663,103 @@ def _as_utc(moment: datetime) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
-def stage_result_is_current(target: Target, stage: str, image_path: str | None = None) -> bool:
-    """Say whether a stage's saved result matches the target's current stack.
+def _stack_to_check(
+    target: Target, stack_path: str | None, *, spectral: bool
+) -> tuple[Any | None, str | None]:
+    """Find the stack entry a staleness check is about.
 
-    The rule, for astrometry (whose result photometry and spectroscopy
-    read, see `missing_astrometry_reason`):
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    stack_path : `str` or `None`
+        The stack the caller names. Left out, the newest stack of the kind.
+    spectral : `bool`
+        `True` for a spectral stack, `False` for an image stack.
 
-    - The result is current when the target has an astrometry summary and an
-      imaging stack on disk.
+    Returns
+    -------
+    entry : `StackConfigurationResult` or `None`
+        The stack entry, or `None` when there is none to check.
+    reason : `str` or `None`
+        Why there is none (an image that is no stack of the target, or no
+        stack at all), or `None` when the entry was found.
+    """
+    kind = "spectral" if spectral else "imaging"
+    if stack_path:
+        entry = stack_entry_for_path(target, stack_path)
+        if entry is None:
+            return None, "an image was named, so the saved result may not match it"
+        return entry, None
+    entry = newest_stack_of(target, spectral=spectral)
+    if entry is None:
+        return None, f"the target has no {kind} stack to compare it with"
+    return entry, None
+
+
+def _stack_time(entry: Any) -> datetime:
+    """Give the time a stack was made, for comparing with a result.
+
+    Parameters
+    ----------
+    entry : `StackConfigurationResult`
+        The stack entry, whose file exists.
+
+    Returns
+    -------
+    made_at : `datetime`
+        The ``created_at`` of the stack's stacking summary, or the file's
+        modification time when the stack has no stacking summary.
+    """
+    made_at = stack_made_at(entry)
+    if made_at is not None:
+        return made_at
+    return datetime.fromtimestamp(os.path.getmtime(entry.stacked_image), UTC)
+
+
+def stage_result_is_current(target: Target, stage: str, stack_path: str | None = None) -> bool:
+    """Say whether a stage's saved result on a stack matches that stack.
+
+    Each stack keeps its own result (``stack.quality.astrometry`` and
+    ``stack.quality.spectroscopy``), so a run on one stack never makes
+    another stack look out of date. The rule, for astrometry (whose result
+    photometry and spectroscopy read, see `missing_astrometry_reason`):
+
+    - The result is current when the stack has an astrometry summary and its
+      file is on disk.
     - The summary must not be older than the stack. The stack's time is the
-      ``created_at`` of its quality summary, or the file's modification time
-      when the stack has no summary.
+      ``created_at`` of its own stacking summary, or the file's modification
+      time only when the stack has no stacking summary.
     - The summary's ``upstream_entity_id`` must be `None` (the run recorded
-      no stack, as when a job is not registered) or name the current stack.
-      That id comes from the stack's path, so it changes only when the
-      path changes. A restack at the same path is caught by the time check.
-    - When the caller names an image of its own (``image_path``), the result
-      is never current. A run records the stack it solved, not the file it
-      was given, so nothing saved says which file the result came from.
-      Rerunning is the safe answer.
+      no stack, as when a job is not registered) or name the stack. That id
+      comes from the stack's path, so it changes only when the path changes.
+      A restack at the same path is caught by the time check.
+    - When the caller names an image that is no stack of the target, the
+      result is never current. A run records the stack it solved, not the
+      file it was given, so nothing saved says which file the result came
+      from. Rerunning is the safe answer.
 
     Parameters
     ----------
     target : `Target`
         The target to check.
     stage : `str`
-        The stage, which must be ``"astrometry"``.
-    image_path : `str`, optional
-        An image the caller wants the stage to run on instead of the stack.
+        The stage, ``"astrometry"`` or ``"spectroscopy"``.
+    stack_path : `str`, optional
+        The stack to check. Left out, the target's newest stack of the
+        stage's kind.
 
     Returns
     -------
     is_current : `bool`
-        `True` when the stage's result can be used as it is. `False` when it
-        is missing or out of date, or when there is no imaging stack.
+        `True` when the stage's result on the stack can be used as it is.
+        `False` when it is missing or out of date, or when there is no stack.
     """
-    return stage_staleness_reason(target, stage, image_path) is None
+    return stage_staleness_reason(target, stage, stack_path) is None
 
 
-def stage_staleness_reason(target: Target, stage: str, image_path: str | None = None) -> str | None:
-    """Say why a stage's saved result cannot be used, or `None` when it can.
+def stage_staleness_reason(target: Target, stage: str, stack_path: str | None = None) -> str | None:
+    """Say why a stack's saved stage result cannot be used, or `None`.
 
     Applies the rule in `stage_result_is_current`, which gives the details.
 
@@ -709,8 +769,9 @@ def stage_staleness_reason(target: Target, stage: str, image_path: str | None = 
         The target to check.
     stage : `str`
         The stage, ``"astrometry"`` or ``"spectroscopy"``.
-    image_path : `str`, optional
-        An image the caller wants the stage to run on instead of the stack.
+    stack_path : `str`, optional
+        The stack to check. Left out, the target's newest stack of the
+        stage's kind.
 
     Returns
     -------
@@ -725,90 +786,94 @@ def stage_staleness_reason(target: Target, stage: str, image_path: str | None = 
         two stages whose results other stages read.
     """
     if stage == "spectroscopy":
-        return _spectroscopy_staleness_reason(target, image_path)
+        return _spectroscopy_staleness_reason(target, stack_path)
     if stage != "astrometry":
         raise InvalidArgumentError(f"No staleness rule exists for the {stage!r} stage.")
-    if image_path:
-        return "an image was named, so the saved result may not match it"
-    summary = target.quality.astrometry
-    stack_path = imaging_stack_path(target)
+    entry, problem = _stack_to_check(target, stack_path, spectral=False)
+    if entry is None:
+        return problem
+    summary = entry.quality.astrometry
     if summary is None:
         return "its result is missing"
-    if stack_path is None:
+    if not os.path.exists(entry.stacked_image):
         return "the target has no imaging stack to compare it with"
-    stack_summary = target.stacking.quality_summary
-    if stack_summary is not None:
-        stack_time = _as_utc(stack_summary.created_at)
-    else:
-        stack_time = datetime.fromtimestamp(os.path.getmtime(stack_path), UTC)
-    if _as_utc(summary.created_at) < stack_time:
+    if _as_utc(summary.created_at) < _stack_time(entry):
         return "its result is older than the stack"
     upstream_entity_id = summary.upstream_entity_id
     if upstream_entity_id is not None and upstream_entity_id != stacked_image_entity_id(
-        target.id, stack_path
+        target.id, entry.stacked_image
     ):
         return "its result was made for a different stack"
     return None
 
 
-def _is_same_file(first: str | None, second: str | None) -> bool:
-    """Say whether two paths name the same file.
+def astrometry_unchanged_reason(target: Target, path: str | None = None) -> str | None:
+    """Say why an astrometry run on a stack would repeat itself, or `None`.
 
-    A caller that passes the target's own stack as the image has named no
-    other image, so the saved result still matches it.
+    A run would repeat itself when the stack's labels file is current (its
+    stamp matches the stack, SIMBAD answered and no Gaia tile was missing,
+    and the astrometry pipeline version and the identification file version
+    are the current ones). For a stack of the target, the stack must also
+    hold its astrometry summary, since a run on it is what makes one.
 
     Parameters
     ----------
-    first, second : `str` or `None`
-        The paths.
+    target : `Target`
+        The target.
+    path : `str`, optional
+        The stack the run is for. Left out, the target's newest imaging stack.
 
     Returns
     -------
-    same : `bool`
-        `True` when both are given and name the same file.
+    reason : `str` or `None`
+        A sentence for the skip entry, or `None` when the run should go on.
     """
-    return bool(first and second and os.path.realpath(first) == os.path.realpath(second))
+    from astrometricslib.pipelines.astrometry.processing.stack_identification import labels_are_current
+
+    stack_path = path or imaging_stack_path(target)
+    if not stack_path or not os.path.exists(stack_path) or not labels_are_current(stack_path):
+        return None
+    entry = stack_entry_for_path(target, stack_path)
+    if entry is not None and entry.quality.astrometry is None:
+        return None
+    return (
+        "nothing changed since the last run (the stack's star names are current); use force=True to run again"
+    )
 
 
-def _spectroscopy_staleness_reason(target: Target, image_path: str | None) -> str | None:
-    """Say why the saved spectroscopy result cannot be used, or `None`.
+def _spectroscopy_staleness_reason(target: Target, stack_path: str | None) -> str | None:
+    """Say why a stack's saved spectroscopy result cannot be used, or `None`.
 
-    The result is current when the target has a spectroscopy summary made
-    from the spectral stack, and the summary is no older than that stack
-    (its quality summary's time, or the file's modification time when it has
+    The result is current when the spectral stack has a spectroscopy summary
+    made from the stack, and the summary is no older than that stack (its
+    stacking summary's time, or the file's modification time only when it has
     none). A summary built from raw frames (an older run that followed the
-    frames only) is not a stack result, so it is out of date. An image the
-    caller names is never current, unless it is the target's own spectral
-    stack, which the app always sends with the spectroscopy options.
+    frames only) is not a stack result, so it is out of date. An image that
+    is no spectral stack of the target is never current.
 
     Parameters
     ----------
     target : `Target`
         The target to check.
-    image_path : `str` or `None`
-        An image the caller wants the stage to run on instead of the stack.
+    stack_path : `str` or `None`
+        The spectral stack to check. Left out, the newest one.
 
     Returns
     -------
     reason : `str` or `None`
         A short phrase, or `None` when the saved result is current.
     """
-    if image_path and not _is_same_file(image_path, target.spectral_stacking.stacked_image):
-        return "an image was named, so the saved result may not match it"
-    summary = target.quality.spectroscopy
+    entry, problem = _stack_to_check(target, stack_path, spectral=True)
+    if entry is None:
+        return problem
+    summary = entry.quality.spectroscopy
     if summary is None:
         return "its result is missing"
     if summary.upstream_quality_summary_reference == "raw_frames":
         return "its result came from raw frames, not from the spectral stack"
-    stack_path = target.spectral_stacking.stacked_image
-    if not stack_path or not os.path.exists(stack_path):
+    if not os.path.exists(entry.stacked_image):
         return "the target has no spectral stack to compare it with"
-    stack_summary = target.spectral_stacking.quality_summary
-    if stack_summary is not None:
-        stack_time = _as_utc(stack_summary.created_at)
-    else:
-        stack_time = datetime.fromtimestamp(os.path.getmtime(stack_path), UTC)
-    if _as_utc(summary.created_at) < stack_time:
+    if _as_utc(summary.created_at) < _stack_time(entry):
         return "its result is older than the spectral stack"
     return None
 
@@ -836,7 +901,7 @@ def _prerequisite_blocker(target: Target, stage: str, options: dict[str, Any]) -
     """
     if stage != "spectroscopy":
         return None
-    if options.get("path") or target.spectral_stacking.stacked_image:
+    if options.get("path") or newest_stack_path(target, spectral=True):
         return None
     return "the target has no spectral stack to extract from and no image was given"
 
@@ -864,13 +929,16 @@ def _file_is_plate_solved(path: str) -> bool:
         return False
 
 
-def _imaging_stack_solution_problem(target: Target) -> str | None:
-    """Say why the imaging stack's astrometry result cannot be read, or `None`.
+def _imaging_stack_solution_problem(target: Target, stack_path: str | None = None) -> str | None:
+    """Say why an imaging stack's astrometry result cannot be read, or `None`.
 
     Parameters
     ----------
     target : `Target`
         The target.
+    stack_path : `str`, optional
+        The stack whose result photometry reads. Left out, the newest
+        imaging stack.
 
     Returns
     -------
@@ -879,10 +947,13 @@ def _imaging_stack_solution_problem(target: Target) -> str | None:
         stack could not be plate solved", or `None` when the result is
         current and holds a plate solution.
     """
-    staleness = stage_staleness_reason(target, "astrometry")
+    staleness = stage_staleness_reason(target, "astrometry", stack_path)
     if staleness is not None:
         return staleness
-    metrics = getattr(target.quality.astrometry, "astrometry_metrics", None)
+    entry = (
+        stack_entry_for_path(target, stack_path) if stack_path else newest_stack_of(target, spectral=False)
+    )
+    metrics = getattr(entry.quality.astrometry, "astrometry_metrics", None)
     if metrics is None or not getattr(metrics, "plate_solve_succeeded", False):
         return "the stack could not be plate solved"
     return None
@@ -892,7 +963,7 @@ def _spectroscopy_image_path(target: Target, options: dict[str, Any]) -> str | N
     """Give the image the spectroscopy stage would read.
 
     It is chosen as `analyze_target` chooses it: the image named in the
-    options, else the spectral stack, else the target's first frame.
+    options, else the newest spectral stack, else the target's first frame.
 
     Parameters
     ----------
@@ -906,7 +977,7 @@ def _spectroscopy_image_path(target: Target, options: dict[str, Any]) -> str | N
     path : `str` or `None`
         The image, or `None` when there is none.
     """
-    path = options.get("path") or target.spectral_stacking.stacked_image
+    path = options.get("path") or newest_stack_path(target, spectral=True)
     if path:
         return str(path)
     return target.frames[0].path if target.frames else None
@@ -920,12 +991,13 @@ def missing_astrometry_reason(
     Astrometry is the core layer. Photometry and spectroscopy only read its
     plate solution, and never run astrometry themselves.
 
-    - Photometry reads the solution of the imaging stack. Its astrometry
-      result must be current (see `stage_staleness_reason`) and say the
-      stack was solved. When the caller names another image in
-      ``stage_options["astrometry"]["path"]`` (another camera's stack, or a
-      frame of a target with no stack), that image's header must hold a
-      plate solution instead.
+    - Photometry reads the solution of the imaging stack it names in
+      ``stage_options["astrometry"]["path"]`` (the newest imaging stack when
+      none is named). That stack's own astrometry result must be current
+      (see `stage_staleness_reason`) and say the stack was solved. When the
+      path names an image that is no stack of the target (a frame of a
+      target with no stack), that image's header must hold a plate solution
+      instead.
     - Spectroscopy reads the solution of the solved imaging stack of the
       same camera and optic, else the spectral stack's own solution (see
       `resolve_spectral_stack_solution`).
@@ -943,7 +1015,7 @@ def missing_astrometry_reason(
     -------
     reason : `str` or `None`
         The skip sentence, ``needs astrometry: <why>; run
-        processing.astrometry.run(target) first``, or `None` when the
+        processing.astrometry.run(target, stack) first``, or `None` when the
         solution can be read. When the solution must come from a named
         image, the sentence names it in the call.
 
@@ -954,7 +1026,7 @@ def missing_astrometry_reason(
     """
     if stage == "photometry":
         named_path = (stage_options.get("astrometry") or {}).get("path")
-        if named_path and not _is_same_file(named_path, target.stacking.stacked_image):
+        if named_path and stack_entry_for_path(target, named_path) is None:
             if not os.path.exists(named_path):
                 problem = f"the image {named_path} does not exist"
             elif not _file_is_plate_solved(named_path):
@@ -962,10 +1034,10 @@ def missing_astrometry_reason(
             else:
                 return None
             return f"needs astrometry: {problem}; run processing.astrometry.run(target, {named_path!r}) first"
-        problem = _imaging_stack_solution_problem(target)
+        problem = _imaging_stack_solution_problem(target, named_path)
         if problem is None:
             return None
-        return f"needs astrometry: {problem}; run processing.astrometry.run(target) first"
+        return f"needs astrometry: {problem}; run processing.astrometry.run(target, stack) first"
     if stage == "spectroscopy":
         image_path = _spectroscopy_image_path(target, dict(stage_options.get("spectroscopy") or {}))
         if image_path and resolve_spectral_stack_solution(target, image_path) is not None:
@@ -975,7 +1047,7 @@ def missing_astrometry_reason(
             "and the spectral image has none of its own"
         )
         if imaging_stack_path(target) is not None or not image_path:
-            return f"needs astrometry: {problem}; run processing.astrometry.run(target) first"
+            return f"needs astrometry: {problem}; run processing.astrometry.run(target, stack) first"
         return f"needs astrometry: {problem}; run processing.astrometry.run(target, {image_path!r}) first"
     raise InvalidArgumentError(f"The {stage!r} stage does not read astrometry's result.")
 
@@ -1041,34 +1113,9 @@ def _has_spectral_input(
     )
     return (
         bool(options.get("path"))
-        or bool(target.spectral_stacking.stacked_image)
+        or bool(newest_stack_path(target, spectral=True))
         or any(frame_is_spectral(frame) for frame in spectral_candidates)
     )
-
-
-def _has_raw_spectral_frames(
-    target: Target, options: dict[str, Any], frame_selection: ProcessingFrameSelection | None
-) -> bool:
-    """Say whether the spectral variation stage has raw spectral frames.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    options : `dict`
-        The spectral variation stage's options.
-    frame_selection : `ProcessingFrameSelection` or `None`
-        The chosen frames, or `None` to use every frame of the target.
-
-    Returns
-    -------
-    has_frames : `bool`
-        `True` when the frames the stage would follow hold a spectral frame.
-    """
-    candidates = options.get("frames")
-    if candidates is None:
-        candidates = frame_selection.spectral_frames if frame_selection is not None else target.frames or []
-    return any(frame_is_spectral(frame) for frame in candidates)
 
 
 def _stages_to_add(
@@ -1116,6 +1163,153 @@ def _stages_to_add(
     return tuple(stage for stage in ANALYSIS_STAGES if stage in wanted)
 
 
+_STACK_OPTION_STAGES = {
+    "astrometry": "astrometry",
+    "photometry": "astrometry",
+    "spectroscopy": "spectroscopy",
+    "asteroids": "asteroids",
+}
+"""The stages that work on one stack, and the options entry that names it."""
+
+
+def _named_stack_path(stage: str, stage_options: dict[str, dict[str, Any]]) -> str | None:
+    """Give the stack a stage's options name, if they name one.
+
+    Parameters
+    ----------
+    stage : `str`
+        A stage from `_STACK_OPTION_STAGES`.
+    stage_options : `dict` [`str`, `dict`]
+        Each stage's options.
+
+    Returns
+    -------
+    path : `str` or `None`
+        The ``path`` in the stage's stack options, or `None`.
+    """
+    return (stage_options.get(_STACK_OPTION_STAGES[stage]) or {}).get("path") or None
+
+
+def _photometry_is_out_of_date(stack: Any) -> bool:
+    """Say whether a stack's photometry summary is missing or out of date.
+
+    The summary is the stack's own ``quality.photometry``. It is out of date
+    when it is older than the stack or the stack's astrometry.
+
+    Parameters
+    ----------
+    stack : `StackConfigurationResult`
+        The image stack.
+
+    Returns
+    -------
+    out_of_date : `bool`
+        `True` when photometry should be run on the stack.
+    """
+    summary = stack.quality.photometry
+    if summary is None:
+        return True
+    made_at = _as_utc(summary.created_at)
+    if made_at < _stack_time(stack):
+        return True
+    astrometry = stack.quality.astrometry
+    return astrometry is not None and made_at < _as_utc(astrometry.created_at)
+
+
+def _stack_is_due(target: Target, stage: str, stack: Any, stage_options: dict[str, dict[str, Any]]) -> bool:
+    """Say whether a stack needs the astrometry or spectroscopy stage run.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    stage : `str`
+        ``"astrometry"`` or ``"spectroscopy"``.
+    stack : `StackConfigurationResult`
+        The stack.
+    stage_options : `dict` [`str`, `dict`]
+        Each stage's options. Astrometry with ``skip_if_unchanged`` turned off
+        is forced: it runs on every stack.
+
+    Returns
+    -------
+    due : `bool`
+        `True` when the stack's own result is missing or out of date. For
+        astrometry, also when a run would not repeat itself (see
+        `astrometry_unchanged_reason`).
+    """
+    if stage == "astrometry":
+        options = stage_options.get("astrometry") or {}
+        if "skip_if_unchanged" in options and not options["skip_if_unchanged"]:
+            return True
+        if astrometry_unchanged_reason(target, stack.stacked_image) is None:
+            return True
+    return stage_staleness_reason(target, stage, stack.stacked_image) is not None
+
+
+def _per_stack_runs(
+    target: Target, requested: tuple[str, ...], stage_options: dict[str, dict[str, Any]]
+) -> list[tuple[str, dict[str, dict[str, Any]], str | None]] | None:
+    """Plan one run per stack for the stages that name none.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    requested : `tuple` [`str`, ...]
+        The stages asked for, in running order.
+    stage_options : `dict` [`str`, `dict`]
+        Each stage's options.
+
+    Returns
+    -------
+    runs : `list` [`tuple`] or `None`
+        `None` when every stage names its stack or needs none (the stages run
+        once as given). Otherwise one ``(stage, options, skip_reason)`` per
+        run, in running order: the options name the stack, and a stage whose
+        stacks are all current has one entry with its skip reason.
+    """
+    runs: list[tuple[str, dict[str, dict[str, Any]], str | None]] = []
+    expanded = False
+    for stage in requested:
+        if stage not in _STACK_OPTION_STAGES or _named_stack_path(stage, stage_options):
+            runs.append((stage, stage_options, None))
+            continue
+        expanded = True
+        key = _STACK_OPTION_STAGES[stage]
+        if stage in ("astrometry", "spectroscopy"):
+            spectral = stage == "spectroscopy"
+            stacks = [
+                stack
+                for stack in (spectral_stacks_of(target) if spectral else imaging_stacks_of(target))
+                if stack.stacked_image and os.path.exists(stack.stacked_image)
+            ]
+            if stacks:
+                due = [stack for stack in stacks if _stack_is_due(target, stage, stack, stage_options)]
+                kind = "spectral" if spectral else "image"
+                paths: list[str | None] = [stack.stacked_image for stack in due]
+                if not due:
+                    runs.append((stage, stage_options, f"every {kind} stack's {stage} result is current"))
+                    continue
+            else:
+                paths = [None]
+        else:
+            newest = newest_stack_of(target, spectral=False)
+            if newest is None or not os.path.exists(newest.stacked_image):
+                paths = [None]
+            elif stage == "photometry" and not _photometry_is_out_of_date(newest):
+                runs.append((stage, stage_options, "the photometry result covers the newest image stack"))
+                continue
+            else:
+                paths = [newest.stacked_image]
+        for path in paths:
+            options = dict(stage_options)
+            if path is not None:
+                options[key] = {**(stage_options.get(key) or {}), "path": path}
+            runs.append((stage, options, None))
+    return runs if expanded else None
+
+
 def run_target_stages(
     target: Target,
     stages: tuple[str, ...],
@@ -1129,27 +1323,38 @@ def run_target_stages(
 ) -> ProcessTargetResult:
     """Run the chosen analysis stages for one target, always in the same order.
 
-    The order is astrometry, photometry, spectroscopy, spectral variation,
-    asteroids, whatever order ``stages`` lists them in. Spectroscopy is
-    skipped, with a ``{"status": "skipped", ...}`` entry, when the target
-    has no spectral data, and spectral variation when it has no raw
-    spectral frames.
+    The order is astrometry, photometry, spectroscopy, asteroids, whatever
+    order ``stages`` lists them in. Spectroscopy is skipped, with a
+    ``{"status": "skipped", ...}`` entry, when the target has no spectral
+    data.
+
+    A stage names its stack in its options (``path``; photometry reads it
+    from the ``astrometry`` options). A stage that names none is run on each
+    stack of its kind whose result is out of date, one stack after another:
+    astrometry on the image stacks, spectroscopy on the spectral stacks
+    (`stack_is_spectrum`). Photometry runs once on the newest image stack
+    when that stack's photometry summary is missing or out of date (see
+    `_photometry_is_out_of_date`), and the
+    asteroid search runs once on the newest image stack. A target with no
+    stack of the kind has the stage run unnamed, as before. When every stack
+    is current the stage is skipped with the reason. For a stage run on
+    several stacks, ``results`` holds the last stack's result.
 
     Astrometry is the core layer. Photometry and spectroscopy read its plate
     solution and never run astrometry (`STAGES_THAT_READ_ASTROMETRY`). When
     the solution they need is missing or out of date, the stage is skipped,
     with the reason ``needs astrometry: <why>; run
-    processing.astrometry.run(target) first`` (see
+    processing.astrometry.run(target, stack) first`` (see
     `missing_astrometry_reason`), one job warning and one INFO log line (see
     `report_needs_astrometry`). Asked for together, astrometry runs first,
     since the order is fixed, and the later stages read its new result.
 
-    With ``run_prerequisites``, spectroscopy is added before spectral
-    variation when its result is missing or out of date (see
-    `STAGE_PREREQUISITES` and `stage_staleness_reason`). An added stage that
-    cannot run, is skipped for want of astrometry, or fails, blocks spectral
-    variation: it is skipped with the reason ``needs spectroscopy: <why>``,
-    and is not run on a guess.
+    With ``run_prerequisites``, a stage's prerequisites (see
+    `STAGE_PREREQUISITES`) are added before it when their result is missing
+    or out of date (see `stage_staleness_reason`). An added stage that cannot
+    run, is skipped for want of astrometry, or fails, blocks the stage that
+    needs it: that stage is skipped with the reason ``needs <stage>: <why>``,
+    and is not run on a guess. No stage has a prerequisite at present.
 
     Parameters
     ----------
@@ -1193,6 +1398,96 @@ def run_target_stages(
         solution was missing or a prerequisite could not run
         (``stages_skipped``), and the target's quality summaries afterwards.
 
+    """
+    requested = tuple(stage for stage in ANALYSIS_STAGES if stage in stages)
+    runs = _per_stack_runs(target, requested, stage_options)
+    if runs is None:
+        return _run_stages(
+            target,
+            stages,
+            stage_options,
+            catalog_access,
+            drivers,
+            frame_selection,
+            measured_at,
+            run_prerequisites,
+            on_stages_planned,
+        )
+    if on_stages_planned is not None:
+        added = _stages_to_add(target, requested, set(), stage_options) if run_prerequisites else ()
+        on_stages_planned(requested, added)
+    merged = ProcessTargetResult(target_id=target.id)
+    for stage, options, reason in runs:
+        if reason is not None:
+            merged.results[stage] = {"status": "skipped", "reason": reason}
+            merged.stages_skipped[stage] = reason
+            logger.info("[%s] Skipping %s: %s", target.id, stage, reason)
+            continue
+        raise_if_abandoned()
+        one = _run_stages(
+            target,
+            (stage,),
+            options,
+            catalog_access,
+            drivers,
+            frame_selection,
+            measured_at,
+            run_prerequisites,
+            None,
+        )
+        merged.results.update(one.results)
+        merged.stages_skipped.update(one.stages_skipped)
+        merged.stages_run.extend(name for name in one.stages_run if name not in merged.stages_run)
+        merged.prerequisites_run.extend(
+            name for name in one.prerequisites_run if name not in merged.prerequisites_run
+        )
+        if one.quality is not None:
+            merged.quality = one.quality
+    return merged
+
+
+def _run_stages(
+    target: Target,
+    stages: tuple[str, ...],
+    stage_options: dict[str, dict[str, Any]],
+    catalog_access: Any,
+    drivers: Drivers | None,
+    frame_selection: ProcessingFrameSelection | None,
+    measured_at: datetime | None,
+    run_prerequisites: bool,
+    on_stages_planned: Callable[[tuple[str, ...], tuple[str, ...]], None] | None,
+) -> ProcessTargetResult:
+    """Run the chosen stages once, each on the stack its options name.
+
+    This is the body of `run_target_stages` for stages whose stack is named
+    (or that need none): the same arguments, the same result.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target to process.
+    stages : `tuple` [`str`, ...]
+        The stages to run.
+    stage_options : `dict` [`str`, `dict`]
+        Each stage's options.
+    catalog_access : `AbstractCatalogAccess`
+        The star catalog the stages read and write.
+    drivers : `Drivers` or `None`
+        The plate solver and SIMBAD driver.
+    frame_selection : `ProcessingFrameSelection` or `None`
+        The frames to work on.
+    measured_at : `datetime` or `None`
+        The time stamped on the quality measurements.
+    run_prerequisites : `bool`
+        Whether to add the prerequisite stages.
+    on_stages_planned : `Callable` or `None`
+        Called once with the stages asked for and those added.
+
+    Returns
+    -------
+    result : `ProcessTargetResult`
+        The result for the stages, as `run_target_stages` gives it.
+
     Raises
     ------
     RunAbandonedError
@@ -1205,10 +1500,6 @@ def run_target_stages(
         target, dict(stage_options.get("spectroscopy") or {}), frame_selection
     ):
         skipped_for_no_input.add("spectroscopy")
-    if "spectral_variation" in requested and not _has_raw_spectral_frames(
-        target, dict(stage_options.get("spectral_variation") or {}), frame_selection
-    ):
-        skipped_for_no_input.add("spectral_variation")
     added = (
         _stages_to_add(target, requested, skipped_for_no_input, stage_options) if run_prerequisites else ()
     )
@@ -1216,6 +1507,8 @@ def run_target_stages(
         on_stages_planned(requested, added)
     # The reason each prerequisite that cannot run gives, by stage.
     blocked: dict[str, str] = {}
+    # The stack photometry analyzes, which keeps its summary.
+    photometry_stack_path: str | None = None
     for stage in ANALYSIS_STAGES:
         if stage not in requested and stage not in added:
             continue
@@ -1237,28 +1530,30 @@ def run_target_stages(
             logger.info("[%s] Skipping %s: %s", target.id, stage, reason)
             continue
         options = dict(stage_options.get(stage) or {})
+        skip_if_unchanged = bool(options.pop("skip_if_unchanged", False))
+        if stage == "astrometry" and skip_if_unchanged:
+            unchanged = astrometry_unchanged_reason(target, options.get("path"))
+            if unchanged is not None:
+                result.results[stage] = {"status": "skipped", "reason": unchanged}
+                result.stages_skipped[stage] = unchanged
+                logger.info("[%s] Skipping %s: %s", target.id, stage, unchanged)
+                continue
         if "filter_name" in options:
             # The stage runner still names this argument ``filter_type``.
             options["filter_type"] = options.pop("filter_name")
-        if drivers is not None and stage in (
-            "astrometry",
-            "photometry",
-            "spectroscopy",
-            "spectral_variation",
-        ):
+        if drivers is not None and stage in ("astrometry", "photometry", "spectroscopy"):
             options["drivers"] = drivers
         if stage == "photometry" and frame_selection is not None:
             options.setdefault("frames", frame_selection.frames)
-            if frame_selection.stack_path:
-                # The frames belong to the stack being analyzed, which may be
-                # another configuration's stack than the recorded one.
-                options.setdefault("analyzed_stack", frame_selection.stack_path)
-        if stage == "spectral_variation" and frame_selection is not None:
-            options.setdefault("frames", frame_selection.spectral_frames)
-        if stage == "spectral_variation" and stage in skipped_for_no_input:
-            result.results[stage] = {"status": "skipped", "reason": "target has no raw spectral frames"}
-            result.stages_run.append(stage)
-            continue
+        if stage == "photometry":
+            # The stack photometry reads. Its camera and optic give the
+            # frames, and the summary is kept on it.
+            analyzed = (frame_selection.stack_path if frame_selection is not None else None) or (
+                (stage_options.get("astrometry") or {}).get("path")
+            )
+            if analyzed:
+                options.setdefault("analyzed_stack", analyzed)
+            photometry_stack_path = options.get("analyzed_stack")
         if stage == "spectroscopy" and stage in skipped_for_no_input:
             result.results[stage] = {"status": "skipped", "reason": "target has no spectral data"}
             result.stages_run.append(stage)
@@ -1313,7 +1608,9 @@ def run_target_stages(
             **options,
         )
         result.stages_run.append(stage)
-    result.quality = target.quality.model_copy()
+    if "photometry" in result.stages_run:
+        stack = photometry_stack_of(target, photometry_stack_path)
+        result.quality = stack.quality.model_copy() if stack is not None else None
     return result
 
 
@@ -1392,10 +1689,17 @@ def run_full_pipeline(
     # standard stack -- skip them (rather than fail the whole target) when
     # it didn't stack, so a spectral-only success is still saved below.
     if "standard" in stack_outputs:
-        _run_astrometry_stage(target, catalog_access, measured_at)
+        _run_astrometry_stage(target, catalog_access, stack_outputs["standard"], measured_at)
         _save_target(target, catalog_access)
         _run_photometry_stage(
-            target, catalog_access, config, camera_frames, max_workers, max_concurrent_jobs, measured_at
+            target,
+            catalog_access,
+            config,
+            camera_frames,
+            max_workers,
+            max_concurrent_jobs,
+            stack_outputs["standard"],
+            measured_at,
         )
         _save_target(target, catalog_access)
     elif standard_frames:
@@ -1405,7 +1709,13 @@ def run_full_pipeline(
     # SPEC stack)
     if "spectral" in stack_outputs:
         _run_spectroscopy_stage(
-            target, catalog_access, config, spectral_frames, max_concurrent_jobs, measured_at
+            target,
+            catalog_access,
+            config,
+            spectral_frames,
+            max_concurrent_jobs,
+            stack_outputs["spectral"],
+            measured_at,
         )
         _save_target(target, catalog_access)
     elif spectral_frames:
@@ -1475,25 +1785,27 @@ def _stack_camera_frames(
             "[%s] Target contains mixed frames. Stacking standard and spectral frames separately.", target.id
         )
 
-    for kind, frames in (("standard", standard_frames), ("spectral", spectral_frames)):
-        if not frames:
-            continue
-        try:
-            # Caught broadly and deliberately: this kind's failure, whatever
-            # its cause, must not take down the other kind's stack.
-            stacked_path = stack_frames_with_timeout(
-                target, frames, measured_at=measured_at, quality_recording=quality_recording
-            )
-        except Exception:
-            logger.exception("[%s] %s stacking raised an error", target.id, kind.capitalize())
-            continue
-        if not stacked_path or not os.path.exists(stacked_path):
-            logger.warning(
-                "[%s] %s stacking pipeline returned no valid output path.", target.id, kind.capitalize()
-            )
-            continue
-        logger.info("[%s] %s stacking succeeded: %s", target.id, kind.capitalize(), stacked_path)
-        stack_outputs[kind] = stacked_path
+    for kind, kind_frames in (("standard", standard_frames), ("spectral", spectral_frames)):
+        # Each filter gets its own stack. The filter with the most frames is
+        # stacked last, so its stack is the one the later stages work on.
+        groups = sorted(split_frames_by_filter(kind_frames).values(), key=len)
+        for frames in groups:
+            try:
+                # Caught broadly and deliberately: this stack's failure,
+                # whatever its cause, must not take down the other stacks.
+                stacked_path = stack_frames_with_timeout(
+                    target, frames, measured_at=measured_at, quality_recording=quality_recording
+                )
+            except Exception:
+                logger.exception("[%s] %s stacking raised an error", target.id, kind.capitalize())
+                continue
+            if not stacked_path or not os.path.exists(stacked_path):
+                logger.warning(
+                    "[%s] %s stacking pipeline returned no valid output path.", target.id, kind.capitalize()
+                )
+                continue
+            logger.info("[%s] %s stacking succeeded: %s", target.id, kind.capitalize(), stacked_path)
+            stack_outputs[kind] = stacked_path
 
     if not standard_frames and not spectral_frames:
         logger.warning(
@@ -1506,9 +1818,20 @@ def _stack_camera_frames(
 
 
 def _run_astrometry_stage(
-    target: Target, catalog_access: Any, measured_at: datetime | None = None
+    target: Target, catalog_access: Any, stack_path: str, measured_at: datetime | None = None
 ) -> dict[str, Any]:
-    """Run astrometry analysis on the target's stacked image.
+    """Run astrometry analysis on the stack this run made.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    catalog_access : `Any`
+        The star catalog.
+    stack_path : `str`
+        The imaging stack the run just made.
+    measured_at : `datetime`, optional
+        The time stamped on the quality rows.
 
     Returns
     -------
@@ -1522,7 +1845,11 @@ def _run_astrometry_stage(
     """
     logger.info("[%s] Running Astrometry Analysis...", target.id)
     astrometry_results = analyze_target(
-        target, pipeline_type="astrometry", catalog_access=catalog_access, measured_at=measured_at
+        target,
+        pipeline_type="astrometry",
+        catalog_access=catalog_access,
+        path=stack_path,
+        measured_at=measured_at,
     )
     if astrometry_results is None:
         raise ProcessingError("Astrometry analysis failed.")
@@ -1541,9 +1868,13 @@ def _run_photometry_stage(
     camera_frames: list[FrameRecord],
     max_workers: int | None,
     max_concurrent_jobs: int,
+    stack_path: str,
     measured_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Run photometry/variability analysis on the target's camera frames.
+
+    The stage reads the plate solution of ``stack_path``, the imaging stack
+    the run just made, and the summary lists it as the stack used.
 
     Photometry reads astrometry's plate solution of the stack and never runs
     astrometry. When the solution is missing or out of date (the astrometry
@@ -1556,7 +1887,7 @@ def _run_photometry_stage(
         The photometry pipeline's result dict, or ``{"status": "skipped",
         "reason": ...}`` when astrometry's solution is missing.
     """
-    missing_astrometry = missing_astrometry_reason(target, "photometry", {})
+    missing_astrometry = missing_astrometry_reason(target, "photometry", {"astrometry": {"path": stack_path}})
     if missing_astrometry is not None:
         report_needs_astrometry(target, "photometry", missing_astrometry, measured_at)
         return {"status": "skipped", "reason": missing_astrometry}
@@ -1568,6 +1899,7 @@ def _run_photometry_stage(
             frames=camera_frames,
             catalog_access=catalog_access,
             max_workers=max_workers,
+            analyzed_stack=stack_path,
             measured_at=measured_at,
         )
     logger.info(
@@ -1584,9 +1916,10 @@ def _run_spectroscopy_stage(
     config: Any,
     spectral_frames: list[FrameRecord],
     max_concurrent_jobs: int,
+    stack_path: str,
     measured_at: datetime | None = None,
 ) -> None:
-    """Run spectroscopy analysis when the target has SPEC frames.
+    """Run spectroscopy analysis on the spectral stack this run made.
 
     Spectroscopy reads astrometry's plate solution (the solved imaging
     stack's, else the spectral stack's own) and never runs astrometry.
@@ -1601,7 +1934,9 @@ def _run_spectroscopy_stage(
     if not spectral_frames:
         logger.info("[%s] No SPEC frames found for this target. Skipping spectroscopy analysis.", target.id)
         return
-    missing_astrometry = missing_astrometry_reason(target, "spectroscopy", {})
+    missing_astrometry = missing_astrometry_reason(
+        target, "spectroscopy", {"spectroscopy": {"path": stack_path}}
+    )
     if missing_astrometry is not None:
         report_needs_astrometry(target, "spectroscopy", missing_astrometry, measured_at)
         return
@@ -1612,6 +1947,7 @@ def _run_spectroscopy_stage(
             target,
             pipeline_type="spectroscopy",
             limit=10,
+            path=stack_path,
             catalog_access=catalog_access,
             measured_at=measured_at,
         )

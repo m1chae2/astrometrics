@@ -2,12 +2,10 @@
 
 Description: `StackingPipeline` is ``Astrometrics.processing.stacking``. It
 stacks a target's frames (`run`), says what a stack would do without
-stacking (`predict`), predicts the stacker's frame weights
-(`predict_weights`), summarizes a stack (`get_summary`) and finds a target's
-stack of one observatory configuration (`get_stack`). Each method is a thin
-wrapper of one owner function, which it names. A stacking run makes only the
-stack; the enhancement pipeline (`processing.enhancement.run`) makes its
-picture.
+stacking (`predict`) and predicts the stacker's frame weights
+(`predict_weights`). Each method is a thin wrapper of one owner function,
+which it names. A stacking run makes only the stack; the enhancement
+pipeline (`processing.enhancement.run`) makes its picture.
 
 The module also keeps `_library_stack_path` and `_subset_context`, which the
 script call `stack_subset` uses through `ProcessingPipelines`.
@@ -19,18 +17,16 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.arguments import check_choice
 from astrometricslib.foundation.jobs.runner import current_job_id
-from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.processing_results import StackPrediction, StackResult, StackWeightPrediction
-from astrometricslib.models.quality.quality_reports import StackSummary
 from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.api_arguments import STACK_KINDS, StackKind
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 
 if TYPE_CHECKING:
     from astrometricslib.api.processing import ProcessingPipelines
@@ -40,8 +36,8 @@ __all__ = ["StackingPipeline"]
 logger = logging.getLogger(__name__)
 
 
-class StackingPipeline(MovedNames):
-    """Stack a target's frames, and predict and summarize its stacks.
+class StackingPipeline:
+    """Stack a target's frames, and predict what a stack would do.
 
     Parameters
     ----------
@@ -237,65 +233,6 @@ class StackingPipeline(MovedNames):
             group_frame_noise_adu=group_frame_noise_adu,
         )
 
-    def get_summary(self, target: Target, kind: StackKind = "imaging") -> StackSummary:
-        """Summarize a target's current stack in one short answer.
-
-        Reads the numbers the stacking stage saved with the stack, so
-        nothing is measured again: how many frames went in and how many were
-        set aside, the share of pixels rejected, the star width against what
-        the input frames predict, and what happened to each exposure group.
-
-        Owner:
-            astrometricslib.pipelines.stacking.post_processing.stack_quality_report.summarize_stack
-
-        Parameters
-        ----------
-        target : `Target`
-            The target to summarize.
-        kind : `str`, optional
-            ``"imaging"`` (default) or ``"spectral"`` stack.
-
-        Returns
-        -------
-        summary : `StackSummary`
-            The summary.
-        """
-        from astrometricslib.pipelines.stacking.post_processing.stack_quality_report import summarize_stack
-
-        check_choice("kind", kind, STACK_KINDS)
-        return summarize_stack(_check_target(target), kind)
-
-    def get_stack(
-        self, target: Target, configuration: ObservatoryConfiguration | None = None
-    ) -> StackConfigurationResult | None:
-        """Find a target's imaging stack of one observatory configuration.
-
-        A target stacked with several configurations keeps one stack for
-        each (``stacking.stacks_by_configuration``). The result is what a
-        pipeline's ``stack=`` argument takes.
-
-        Owner:
-            astrometricslib.pipelines.shared.analysis_configuration.find_configuration_stack
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        configuration : `ObservatoryConfiguration`, optional
-            The equipment (from ``astrometrics.observatories.configurations``).
-            Left out, the target's preferred stack, or its only one.
-
-        Returns
-        -------
-        stack : `StackConfigurationResult` or `None`
-            The stack's record: ``configuration_key``, ``configuration_id``,
-            ``camera``, ``focal_length_mm`` and ``stacked_image``. `None`
-            when no stack matches, or more than one does.
-        """
-        from astrometricslib.pipelines.shared.analysis_configuration import find_configuration_stack
-
-        return find_configuration_stack(_check_target(target), configuration, self._pipelines._config)
-
 
 # -- The subset-stack noise measurements, bound by `ProcessingPipelines` --
 
@@ -323,9 +260,9 @@ def _library_stack_path(self: Any, target: Target, kind: StackKind, *, must_exis
 
     if must_exist:
         return stack_path_of(target, kind)
-    stacking = target.spectral_stacking if kind == "spectral" else target.stacking
-    if stacking.stacked_image:
-        return str(stacking.stacked_image)
+    newest = newest_stack_path(target, spectral=kind == "spectral")
+    if newest:
+        return newest
     folder = os.path.join(str(self._config.get_stacks_path()), "lights", target.id)
     tag = "_SPEC" if kind == "spectral" else ""
     return os.path.join(folder, f"{target.id.replace(' ', '_')}{tag}_Stacked.fits")

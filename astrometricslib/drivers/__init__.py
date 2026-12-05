@@ -31,8 +31,6 @@ access, camera profiles) lives in `astrometricslib._internal.drivers`.
 Each name here is imported from the module where its code lives today.
 """
 
-from typing import NoReturn
-
 from astrometricslib._internal.drivers.cached_simbad_driver import get_simbad_driver
 from astrometricslib._internal.drivers.driver_set import get_stacking_driver
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
@@ -42,7 +40,6 @@ from astrometricslib._internal.drivers.sky_tiles import (
     pixel_source_id_range,
     pixels_near_circles,
 )
-from astrometricslib._internal.renames import moved_module_name
 from astrometricslib.foundation.launch_identity import LaunchIdentity, launch_identity_from_settings
 from astrometricslib.foundation.offline import (
     OFFLINE_VARIABLE,
@@ -102,19 +99,3 @@ __all__ = [
     "scratch_directory",
     "stop_process_group",
 ]
-
-
-def __getattr__(name: str) -> NoReturn:
-    """Refuse a name this module no longer offers, saying where it went.
-
-    Parameters
-    ----------
-    name : `str`
-        The name that was read.
-
-    Notes
-    -----
-    Always raises: an `ImportError` that says where the name went for a
-    name in the rename table, and an `AttributeError` for any other name.
-    """
-    moved_module_name(__name__, name)

@@ -2,9 +2,7 @@
 
 Description: `resolve` looks a name up in the library's targets, then its
 stars, then SIMBAD, and says which one knew it. A stack records the
-observatory configuration its frames share, and
-`find_configuration_stack` finds a target's stack of one configuration,
-matching an older record by camera and focal length.
+observatory configuration its frames share.
 """
 
 from types import SimpleNamespace
@@ -18,9 +16,8 @@ from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared import target_records
-from astrometricslib.pipelines.shared.analysis_configuration import find_configuration_stack
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
 
@@ -116,31 +113,11 @@ def _configuration(configuration_id: str, camera: str, focal_length_mm: float) -
     )
 
 
-def test_a_stack_is_found_by_its_configuration_or_by_its_equipment() -> None:
-    """A recorded id wins; an older record matches by its equipment."""
-    target = Target(id="M 31")
-    target.stacking.stacks_by_configuration = {
-        "Mono@400mm": StackConfigurationResult(
-            configuration_key="Mono@400mm", configuration_id="c1", camera="Mono", stacked_image="/a.fits"
-        ),
-        "Color@300mm": StackConfigurationResult(
-            configuration_key="Color@300mm", camera="Color", focal_length_mm=300.0, stacked_image="/b.fits"
-        ),
-    }
-
-    assert find_configuration_stack(target, _configuration("c1", "Mono", 400.0)).stacked_image == "/a.fits"
-    assert find_configuration_stack(target, _configuration("c2", "Color", 300.4)).stacked_image == "/b.fits"
-    assert find_configuration_stack(target, _configuration("c3", "Color", 500.0)) is None
-    assert find_configuration_stack(target) is None
-
-
 def test_a_new_stack_records_the_configuration_its_frames_share(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stage keeps the frames' shared configuration id on the record."""
+    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: SimpleNamespace())
     monkeypatch.setattr(
-        "astrometricslib.foundation.config.get_configuration",
-        lambda: SimpleNamespace(
-            get_primary_camera_name=lambda: None, get_primary_focal_length_mm=lambda: None
-        ),
+        "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     target = Target(id="M 31")
     frames = [FrameRecord(path=f"/f{index}.fits", camera="Mono") for index in range(2)]
@@ -150,5 +127,31 @@ def test_a_new_stack_records_the_configuration_its_frames_share(monkeypatch: pyt
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 
-    (record,) = target.stacking.stacks_by_configuration.values()
+    (record,) = target.stacks
     assert record.configuration_id == "c1"
+
+
+def test_a_new_stack_finds_its_configuration_by_camera_and_focal_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Frames with no id still give the stack the configuration that fits."""
+    monkeypatch.setattr("astrometricslib.foundation.config.get_configuration", lambda: SimpleNamespace())
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
+    )
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.default_configuration.camera_identity",
+        lambda name, config: name.lower(),
+    )
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.observatory_configuration_store.ObservatoryConfigurationStore",
+        lambda config: SimpleNamespace(all=lambda: [_configuration("c7", "Mono", 400.0)]),
+    )
+    target = Target(id="M 31")
+    frames = [FrameRecord(path="/f.fits", camera="Mono")]
+    frames[0].focal_length_mm = 400.0
+
+    stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
+
+    (record,) = target.stacks
+    assert record.configuration_id == "c7"

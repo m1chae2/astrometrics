@@ -7,6 +7,7 @@ module keeps the old import path working.
 
 from astrometricslib.utilities.stack_preview_path import (
     BACKGROUND_SKY_MAP_SUFFIX,
+    COLOR_PREVIEW_FITS_SUFFIX,
     COLOR_PREVIEW_RECORD_SUFFIX,
     COLOR_PREVIEW_SUFFIX,
     PREVIEW_JPEG_QUALITY,
@@ -14,6 +15,7 @@ from astrometricslib.utilities.stack_preview_path import (
     PREVIEW_SUFFIX,
     PROCESSED_FITS_SUFFIX,
     background_sky_map_path_for,
+    color_preview_fits_path_for,
     color_preview_path_for,
     color_preview_record_path_for,
     is_preview_path,
@@ -25,6 +27,7 @@ from astrometricslib.utilities.stack_preview_path import (
 
 __all__ = [
     "BACKGROUND_SKY_MAP_SUFFIX",
+    "COLOR_PREVIEW_FITS_SUFFIX",
     "COLOR_PREVIEW_RECORD_SUFFIX",
     "COLOR_PREVIEW_SUFFIX",
     "PREVIEW_JPEG_QUALITY",
@@ -32,6 +35,7 @@ __all__ = [
     "PREVIEW_SUFFIX",
     "PROCESSED_FITS_SUFFIX",
     "background_sky_map_path_for",
+    "color_preview_fits_path_for",
     "color_preview_path_for",
     "color_preview_record_path_for",
     "is_preview_path",

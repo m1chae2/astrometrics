@@ -249,13 +249,12 @@ def test_the_root_object_holds_the_quality_child() -> None:
     from unittest.mock import MagicMock
 
     from astrometricslib import AppConfiguration
-    from astrometricslib.exceptions import MovedError
 
     astrometrics = astrometrics_with_drivers(AppConfiguration(), MagicMock())
     assert isinstance(astrometrics.quality, QualityRecords)
     assert astrometrics.quality.records._targets is astrometrics.targets
     for old in ("query", "measure_frames", "metrics", "resolve_rows", "measure_tuned_parameters"):
-        with pytest.raises(MovedError, match="moved to astrometrics"):
+        with pytest.raises(AttributeError):
             getattr(astrometrics.quality, old)
     assert not hasattr(astrometrics.processing, "diagnostics")
 

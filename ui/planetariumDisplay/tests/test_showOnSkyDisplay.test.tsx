@@ -113,6 +113,17 @@ describe('Planetarium showOnSky', () => {
     expect(peekHandoffs('Planetarium', 'showOnSky')).toHaveLength(0);
   });
 
+  /** A request with a field of view zooms the map to it; one without keeps the zoom. */
+  it('zooms to the field of view a request gives', async () => {
+    render(<PlanetariumDisplay />);
+    expect(mapProps.current.fov).toBe(90);
+    act(() => sendShowOnSky({ targetId: 'M 81', fovDeg: 15 }));
+    await waitFor(() => expect(mapProps.current.fov).toBe(15));
+    act(() => sendShowOnSky({ targetId: 'M 81' }));
+    await waitFor(() => expect(mapProps.current.center).toEqual({ ra: 148.9, dec: 69.1 }));
+    expect(mapProps.current.fov).toBe(15);
+  });
+
   /** A request that arrives while mounted centers the map too. */
   it('centers on a request that arrives while mounted', async () => {
     setSelectedTarget.mockClear();

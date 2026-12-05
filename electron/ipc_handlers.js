@@ -2,6 +2,7 @@ import { ipcMain, dialog, Notification, autoUpdater, app, powerSaveBlocker, powe
 import path from 'path';
 import { getPlatform } from './platforms/index.js';
 import { startPresenceTracker } from './presence.js';
+import { captureFolders, captureWindowToFile } from './window_capture.js';
 
 let powerSaveBlockerId = null;
 
@@ -178,6 +179,21 @@ export function registerIpcHandlers(
       return nativeImg.toDataURL(); // data:image/png;base64,...
     } catch (err) {
       console.warn('Failed to capture window screenshot:', err);
+      return null;
+    }
+  });
+
+  // Save a picture of the main window to a PNG file (the backend's
+  // `ui:capture_window`). window_capture.js allows only the user guides'
+  // picture folder and the scratch folder; anything else resolves to null.
+  ipcMain.handle('capture-window', async (_event, { filePath } = {}) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    try {
+      const written = await captureWindowToFile(mainWindow, filePath, captureFolders(app.getAppPath()));
+      if (!written) console.warn(`Refused window picture path ${JSON.stringify(filePath)}.`);
+      return written;
+    } catch (err) {
+      console.warn('Failed to save window picture:', err);
       return null;
     }
   });

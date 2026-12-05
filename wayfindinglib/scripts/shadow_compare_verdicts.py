@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from astrometricslib import FilterType
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.analytics.result_quality.star_result_rules import (
     AMBIGUOUS_RMS_GAP_LIMIT,
@@ -258,7 +259,8 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
     Parameters
     ----------
     document : `dict`
-        The target document as stored (``targets.data_json``).
+        A target as stored: its ``asteroidDetection`` result and its
+        ``stacks`` (each with ``filter`` and ``quality``).
 
     Returns
     -------
@@ -272,7 +274,63 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
             node = node.get(key) if isinstance(node, dict) else None
         if isinstance(node, dict):
             found[pipeline] = node
+    # A record saved since the main stack was removed keeps the stacking,
+    # astrometry, photometry and spectroscopy summaries on each stack. The
+    # newest stack of each kind stands for the target, where the old record
+    # had one.
+    stacks = [stack for stack in document.get("stacks") or [] if isinstance(stack, dict)]
+    for spectral, names in (
+        (False, ("stacking", "astrometry", "photometry")),
+        (True, ("spectral_stacking", "spectroscopy")),
+    ):
+        newest = _newest_stored_stack([
+            stack for stack in stacks if _is_grating_filter(stack.get("filter")) == spectral
+        ])
+        for name in names:
+            summary = (newest or {}).get("quality", {}).get(name.removeprefix("spectral_"))
+            if isinstance(summary, dict):
+                found.setdefault(name, summary)
     return found
+
+
+def _is_grating_filter(name: Any) -> bool:
+    """Say whether a stored stack's filter is a grating.
+
+    Parameters
+    ----------
+    name : `Any`
+        The filter name the stack entry records.
+
+    Returns
+    -------
+    is_grating : `bool`
+        `True` when the name is the library's spectroscopy filter.
+    """
+    return str(name or "").upper() in {FilterType.SPEC.value.upper(), FilterType.SPEC.name, "SPECTROSCOPY"}
+
+
+def _newest_stored_stack(stacks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Pick the stored stack entry whose stacking summary is the newest.
+
+    Parameters
+    ----------
+    stacks : `list` [`dict`]
+        Stored stack entries of one kind.
+
+    Returns
+    -------
+    stack : `dict` or `None`
+        The entry with the latest ``quality.stacking.createdAt`` (a stack
+        with no stacking summary counts as oldest, and of two equal ones the
+        later entry wins), or `None` when there is no entry.
+    """
+    newest: dict[str, Any] | None = None
+    newest_time = ""
+    for stack in stacks:
+        made_at = str((stack.get("quality", {}).get("stacking") or {}).get("createdAt") or "")
+        if newest is None or made_at >= newest_time:
+            newest, newest_time = stack, made_at
+    return newest
 
 
 def read_stored_summaries(
@@ -288,8 +346,8 @@ def read_stored_summaries(
     Returns
     -------
     summaries : `dict` [`str`, `StoredFlags`]
-        The raw summaries of each target, by target id. A target whose JSON
-        does not parse as an object has none.
+        The raw summaries of each target, by target id, read from the
+        ``targets`` and ``stacks`` tables.
 
     Raises
     ------
@@ -300,18 +358,46 @@ def read_stored_summaries(
         raise FileNotFoundError(f"No catalog database at {database_path}.")
     connection = sqlite3.connect(f"file:{quote(database_path)}?mode=ro", uri=True)
     try:
-        rows = connection.execute("SELECT id, data_json FROM targets").fetchall()
+        targets = connection.execute(
+            "SELECT target_key, id, asteroid_detection_json FROM targets ORDER BY target_key"
+        ).fetchall()
+        stacks: dict[int, list[dict[str, Any]]] = {}
+        for target_key, filter_name, quality_json in connection.execute(
+            "SELECT target_key, filter, quality_json FROM stacks ORDER BY target_key, position, stack_key"
+        ):
+            stacks.setdefault(target_key, []).append({
+                "filter": filter_name,
+                "quality": _parsed(quality_json),
+            })
     finally:
         connection.close()
     summaries: dict[str, StoredFlags] = {}
-    for target_id, data_json in rows:
-        try:
-            document = json.loads(data_json)
-        except TypeError, ValueError:
-            continue
-        if isinstance(document, dict):
-            summaries[str(target_id)] = stored_summaries_from_document(document)
+    for target_key, target_id, asteroid_detection_json in targets:
+        document = {
+            "asteroidDetection": _parsed(asteroid_detection_json),
+            "stacks": stacks.get(target_key, []),
+        }
+        summaries[str(target_id)] = stored_summaries_from_document(document)
     return summaries
+
+
+def _parsed(text: Any) -> Any:
+    """Parse a stored JSON column, or give an empty object.
+
+    Parameters
+    ----------
+    text : `Any`
+        The stored text.
+
+    Returns
+    -------
+    value : `Any`
+        The parsed value, or ``{}`` when the text is not JSON.
+    """
+    try:
+        return json.loads(text)
+    except TypeError, ValueError:
+        return {}
 
 
 def old_state_from_summary(summary: Any, stored: Mapping[str, Any] | None = None) -> OldPipelineState | None:
@@ -345,6 +431,39 @@ def old_state_from_summary(summary: Any, stored: Mapping[str, Any] | None = None
     return OldPipelineState(flagged=flagged, flag_reasons=[], gates=gates)
 
 
+def _newest_stack(target: Any, *, spectral: bool) -> Any | None:
+    """Pick the target's newest stack of one kind.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target record.
+    spectral : `bool`
+        `True` for the spectral stacks, `False` for the image stacks.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult` or `None`
+        The stack whose stacking summary is the latest (a stack with no
+        summary counts as oldest, and of two equal ones the later entry
+        wins), or `None` when the target has none of that kind.
+    """
+    newest: Any = None
+    newest_time = datetime.min.replace(tzinfo=UTC)
+    for stack in target.stacks:
+        if _is_grating_filter(stack.filter) != spectral:
+            continue
+        summary = stack.quality.stacking
+        made_at = newest_time
+        if summary is not None:
+            made_at = summary.created_at
+            if made_at.tzinfo is None:
+                made_at = made_at.replace(tzinfo=UTC)
+        if newest is None or made_at >= newest_time:
+            newest, newest_time = stack, made_at
+    return newest
+
+
 def old_states_from_target(
     target: Any, stored: Mapping[str, Mapping[str, Any]] | None = None
 ) -> dict[str, OldPipelineState]:
@@ -363,13 +482,15 @@ def old_states_from_target(
     states : `dict` [`str`, `OldPipelineState`]
         One entry per pipeline that has a stored summary.
     """
+    image_stack = _newest_stack(target, spectral=False)
+    spectral_stack = _newest_stack(target, spectral=True)
     summaries = {
-        "stacking": target.stacking.quality_summary,
-        "spectral_stacking": target.spectral_stacking.quality_summary,
+        "stacking": image_stack.quality.stacking if image_stack else None,
+        "spectral_stacking": spectral_stack.quality.stacking if spectral_stack else None,
         "asteroid_detection": target.asteroid_detection.quality_summary,
-        "astrometry": target.quality.astrometry,
-        "photometry": target.quality.photometry,
-        "spectroscopy": target.quality.spectroscopy,
+        "astrometry": image_stack.quality.astrometry if image_stack else None,
+        "photometry": image_stack.quality.photometry if image_stack else None,
+        "spectroscopy": spectral_stack.quality.spectroscopy if spectral_stack else None,
     }
     states = {}
     for pipeline, summary in summaries.items():

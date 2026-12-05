@@ -17,7 +17,7 @@ from pytest_mock import MockerFixture
 from astrometricslib.foundation.errors import ConflictError
 from astrometricslib.models.moving_object import CascadeStage
 from astrometricslib.models.moving_object_config import MovingObjectConfig
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines.asteroid_detection.pipeline import (
     AsteroidDetectionPipeline,
 )
@@ -84,7 +84,7 @@ def _build_moving_target(tmp_path: Path, include_radec=True) -> Target:  # ruff:
     _write_stack_fits(stack_path)
 
     target = Target(id="TestAsteroidTarget", frames=frames)
-    target.stacking.stacked_image = str(stack_path)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path)))
     return target
 
 
@@ -108,7 +108,7 @@ def test_process_raises_when_target_has_no_stacked_image() -> None:
     target = Target(id="NoStackTarget", frames=[])
     pipeline = AsteroidDetectionPipeline(MovingObjectConfig())
     with pytest.raises(ConflictError, match="stacked_image"):
-        pipeline.process(target.id, target.stacking.stacked_image, _light_frames(target))
+        pipeline.process(target.id, "", _light_frames(target))
 
 
 def test_process_confirms_a_moving_source_with_no_ephemeris_match(
@@ -120,7 +120,7 @@ def test_process_confirms_a_moving_source_with_no_ephemeris_match(
     target = _build_moving_target(tmp_path)
     pipeline = AsteroidDetectionPipeline(MovingObjectConfig())
 
-    candidates = pipeline.process(target.id, target.stacking.stacked_image, _light_frames(target))
+    candidates = pipeline.process(target.id, target.stacks[0].stacked_image, _light_frames(target))
 
     assert len(candidates) == 1
     assert candidates[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED
@@ -168,7 +168,7 @@ def test_process_matches_a_moving_source_against_a_known_body(tmp_path: Path, mo
     target = _build_moving_target(tmp_path)
     pipeline = AsteroidDetectionPipeline(MovingObjectConfig())
 
-    candidates = pipeline.process(target.id, target.stacking.stacked_image, _light_frames(target))
+    candidates = pipeline.process(target.id, target.stacks[0].stacked_image, _light_frames(target))
 
     assert len(candidates) == 1
     assert candidates[0].cascade_stage == CascadeStage.EPHEMERIS_MATCHED
@@ -187,7 +187,7 @@ def test_process_excludes_frames_missing_pointing_metadata(tmp_path: Path, mocke
     target = _build_moving_target(tmp_path, include_radec=False)
     pipeline = AsteroidDetectionPipeline(MovingObjectConfig())
 
-    candidates = pipeline.process(target.id, target.stacking.stacked_image, _light_frames(target))
+    candidates = pipeline.process(target.id, target.stacks[0].stacked_image, _light_frames(target))
 
     assert candidates == []
     assert pipeline.last_run_metrics["frames_with_wcs_estimate"] == 0

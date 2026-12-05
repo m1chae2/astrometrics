@@ -1,7 +1,7 @@
 """Tie an analysis run to the one camera and optic of the image it analyzes.
 
 An analysis reads one stack (astrometry, spectroscopy) or a list of raw
-frames (photometry, spectral variation, asteroid search). A target can hold
+frames (photometry, asteroid search). A target can hold
 frames from several cameras and optics, and these are never compared or mixed
 in one analysis: frames from another camera have another pixel scale, noise
 and flux scale. This module answers two questions in one place:
@@ -27,8 +27,9 @@ from astrometricslib._internal.drivers.camera_profile_store import camera_identi
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
-from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
+from astrometricslib.models.observatory_configuration import configuration_key_for
 from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
 logger = logging.getLogger(__name__)
@@ -36,10 +37,10 @@ logger = logging.getLogger(__name__)
 # The analysis stages that work on raw frames, not on one stack. The stage
 # reads the frames' camera and optic, and the frames of other cameras are left
 # out.
-FRAME_BASED_PIPELINES = frozenset({"photometry", "spectral_variation", "asteroid_detection"})
+FRAME_BASED_PIPELINES = frozenset({"photometry", "asteroid_detection"})
 
 # The stages whose images are spectra, so their grating section applies.
-SPECTRAL_PIPELINES = frozenset({"spectroscopy", "spectral_variation"})
+SPECTRAL_PIPELINES = frozenset({"spectroscopy"})
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class AnalysisConfiguration:
         """
         if self.focal_length_mm is None:
             return self.camera
-        return f"{self.camera}@{round(float(self.focal_length_mm))}mm"
+        return configuration_key_for(self.camera, self.focal_length_mm)
 
 
 def stack_configuration(stack_path: str | None, target: Target | None = None) -> AnalysisConfiguration | None:
@@ -105,10 +106,95 @@ def stack_configuration(stack_path: str | None, target: Target | None = None) ->
             focal_length = header.get("FOCALLEN")
             return AnalysisConfiguration(camera, float(focal_length) if focal_length else None)
     if target is not None:
-        for recorded in target.stacking.stacks_by_configuration.values():
+        for recorded in imaging_stacks_of(target):
             if recorded.stacked_image == stack_path and recorded.camera:
                 return AnalysisConfiguration(recorded.camera, recorded.focal_length_mm)
     return None
+
+
+def analyzed_camera_name(
+    image_path: str | None, target: Target | None = None, config: AppConfiguration | None = None
+) -> str | None:
+    """Name the camera of the stack or frame an analysis reads.
+
+    The image decides, never the default observatory configuration. The
+    target's stack entry for the path is read first: the camera of its
+    observatory configuration, else the camera it recorded. Then the
+    image's own header (``INSTRUME``). A spectral stack is found the same
+    way as an imaging one.
+
+    Parameters
+    ----------
+    image_path : `str` or `None`
+        The stack or frame.
+    target : `Target`, optional
+        The target, for the stack entry of the path.
+    config : `AppConfiguration`, optional
+        The settings, to read the entry's observatory configuration. Left
+        out, the loaded settings are used.
+
+    Returns
+    -------
+    camera_name : `str` or `None`
+        The camera, spelled as its settings section names it when a camera
+        profile knows the name (a header's ``ZWO CCD ASI533MM Pro`` becomes
+        ``ZWO ASI533MM Pro``). `None` when neither the entry nor the image
+        names a camera; only then may a caller fall back to the default
+        configuration.
+    """
+    from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
+
+    entry = (
+        stack_entry_for_path(target, image_path) if target is not None and hasattr(target, "stacks") else None
+    )
+    camera_name = ""
+    if entry is not None and entry.configuration_id:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+        from astrometricslib.foundation.config import get_configuration
+
+        configuration = ObservatoryConfigurationStore(config or get_configuration()).get(
+            entry.configuration_id
+        )
+        if configuration is not None:
+            camera_name = configuration.camera.name
+    if not camera_name and entry is not None:
+        camera_name = entry.camera
+    if not camera_name:
+        configuration_of_image = stack_configuration(image_path, target)
+        camera_name = configuration_of_image.camera if configuration_of_image is not None else ""
+    return configured_camera_name(camera_name, config)
+
+
+def configured_camera_name(camera_name: str | None, config: AppConfiguration | None = None) -> str | None:
+    """Spell a camera's name the way its settings section does.
+
+    A header or a frame record may spell the camera differently from its
+    ``[Observatory.Camera.<name>]`` section, through an alias such as
+    ``ZWO CCD ASI533MM Pro``. The settings lookup ignores only case and
+    spaces, so the name is changed to the camera profile's own name first.
+
+    Parameters
+    ----------
+    camera_name : `str` or `None`
+        The camera, in any spelling.
+    config : `AppConfiguration`, optional
+        The settings that hold the camera profiles. Left out, the loaded
+        settings are used.
+
+    Returns
+    -------
+    camera_name : `str` or `None`
+        The profile's name, the name unchanged when no profile knows it, or
+        `None` when no name was given.
+    """
+    if not camera_name:
+        return None
+    from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
+
+    profile = resolve_camera_profile(camera_name, config)
+    return camera_name if profile.is_generic_fallback else profile.camera_name
 
 
 def _matching_stack_configurations(
@@ -139,7 +225,7 @@ def _matching_stack_configurations(
     """
     return [
         recorded
-        for recorded in target.stacking.stacks_by_configuration.values()
+        for recorded in imaging_stacks_of(target)
         if recorded.stacked_image
         and _camera_is(recorded.camera, camera, config)
         and (
@@ -161,7 +247,7 @@ def configuration_stack_path(
     """Find the target's recorded imaging stack of one camera and optic.
 
     A target keeps one imaging stack for each camera and optic it was
-    stacked with (``target.stacking.stacks_by_configuration``). This picks
+    stacked with (the imaging entries of ``target.stacks``). This picks
     the one that matches.
 
     Parameters
@@ -226,9 +312,7 @@ def choose_stack_configuration(
         one matches. ``details["configurations"]`` lists every key.
     """
     keys = sorted(
-        recorded.configuration_key
-        for recorded in target.stacking.stacks_by_configuration.values()
-        if recorded.stacked_image
+        recorded.configuration_key for recorded in imaging_stacks_of(target) if recorded.stacked_image
     )
     details = {"target": target.id, "configurations": keys}
     if not camera and focal_length_mm is None:
@@ -253,58 +337,6 @@ def choose_stack_configuration(
         f"{', '.join(keys) or 'none recorded (stack the target first)'}.",
         details=details,
     )
-
-
-def find_configuration_stack(
-    target: Target,
-    configuration: ObservatoryConfiguration | None = None,
-    config: AppConfiguration | None = None,
-) -> StackConfigurationResult | None:
-    """Find the target's imaging stack of one observatory configuration.
-
-    A stack records the configuration its frames share
-    (``configuration_id``). A stack recorded before frames had one is
-    matched by its camera (aliases count) and its focal length, rounded to
-    whole millimeters, against the configuration's camera and telescope.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    configuration : `ObservatoryConfiguration`, optional
-        The equipment. Left out, the target's preferred stack, or its only
-        one.
-    config : `AppConfiguration`, optional
-        The config whose camera profiles give the aliases.
-
-    Returns
-    -------
-    stack : `StackConfigurationResult` or `None`
-        The one matching stack with a stack file, or `None` when there is no
-        match or more than one.
-    """
-    recorded = [item for item in target.stacking.stacks_by_configuration.values() if item.stacked_image]
-    if configuration is None:
-        preferred = [item for item in recorded if item.is_preferred]
-        chosen = preferred or recorded
-        return chosen[0] if len(chosen) == 1 else None
-    by_id = [item for item in recorded if item.configuration_id == configuration.id]
-    if len(by_id) == 1:
-        return by_id[0]
-    focal_length = round(float(configuration.telescope.focal_length_mm))
-    camera_names = (configuration.camera.name, *configuration.camera.aliases)
-    by_equipment = [
-        item
-        for item in recorded
-        if item.configuration_id is None
-        and item.focal_length_mm is not None
-        and round(float(item.focal_length_mm)) == focal_length
-        and any(
-            item.camera and camera_identity(item.camera, config) == camera_identity(name, config)
-            for name in camera_names
-        )
-    ]
-    return by_equipment[0] if len(by_equipment) == 1 else None
 
 
 def _camera_is(recorded_camera: str, wanted: str | None, config: AppConfiguration | None) -> bool:
@@ -503,15 +535,13 @@ def analysis_frames_and_configuration(
     """Choose the camera and optic of one analysis, and its frames.
 
     A stack-based stage (astrometry, spectroscopy) takes the camera and
-    optic of the image it analyzes. A frame-based stage (photometry, spectral
-    variation, asteroid search) takes those of the stack it goes with (the
-    imaging stack, or the spectral stack for spectral variation), and keeps
-    only frames of that camera and optic. A target with stacks for several
-    configurations is analyzed for the configuration of its recorded stack
-    (``target.stacking.stacked_image``), or of ``stack_path`` when the
-    caller analyzes another configuration's stack; frames of the others are
-    left out. With no stack, the camera and optic most of the frames share
-    are used.
+    optic of the image it analyzes. A frame-based stage (photometry, asteroid
+    search) takes those of the imaging stack it goes with, and keeps only
+    frames of that camera and optic. A target with stacks for several
+    configurations is analyzed for the configuration of ``stack_path``, the
+    stack the caller names (the newest stack of the kind when it names
+    none); frames of the others are left out. With no stack, the camera and
+    optic most of the frames share are used.
 
     Parameters
     ----------
@@ -527,9 +557,8 @@ def analysis_frames_and_configuration(
         The config whose camera profiles give the aliases.
     stack_path : `str`, optional
         For photometry and the asteroid search, the imaging stack whose
-        camera and optic the frames must match, when it is not the target's
-        recorded stack (for example the stack of another configuration in
-        ``target.stacking.stacks_by_configuration``).
+        camera and optic the frames must match (one of the imaging entries of
+        ``target.stacks``). Left out, the newest one.
 
     Returns
     -------
@@ -549,15 +578,12 @@ def analysis_frames_and_configuration(
         return configuration, None, []
 
     candidates = list(frames if frames is not None else target.frames or [])
-    if pipeline_type == "spectral_variation":
-        stack_path = target.spectral_stacking.stacked_image
-    elif not stack_path:
-        stack_path = target.stacking.stacked_image
+    if not stack_path:
+        stack_path = newest_stack_path(target, spectral=False)
     configuration = stack_configuration(stack_path, target)
     if configuration is None:
-        spectral = pipeline_type == "spectral_variation"
         configuration = frames_configuration(
-            [frame for frame in candidates if frame_is_spectral(frame) == spectral] or candidates
+            [frame for frame in candidates if not frame_is_spectral(frame)] or candidates
         )
     if configuration is None:
         return None, candidates, []
@@ -583,11 +609,9 @@ def _is_relevant(frame: Any, pipeline_type: str) -> bool:
     Returns
     -------
     relevant : `bool`
-        Spectral frames for spectral variation, light frames for the
-        asteroid search, and imaging frames for photometry.
+        Light frames for the asteroid search, and imaging frames for
+        photometry.
     """
-    if pipeline_type == "spectral_variation":
-        return frame_is_spectral(frame)
     if pipeline_type == "asteroid_detection":
         return getattr(frame, "role", "LIGHT") == "LIGHT"
     return not frame_is_spectral(frame)

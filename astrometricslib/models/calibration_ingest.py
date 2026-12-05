@@ -15,7 +15,7 @@ them without re-deriving anything.
 
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.utilities.iso_text import SettingNumber
@@ -154,11 +154,7 @@ class CalibrationSetHealth(BaseModel):
     offset: float
     binning: str | None = None
     temperature_slot_c: float | None = Field(default=None, alias="temperatureSlotC")
-    exposure_s: float | None = Field(
-        default=None,
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSeconds", "exposure_seconds"),
-    )
+    exposure_s: float | None = Field(default=None, alias="exposureS")
     telescope: str | None = None
     filter: str | None = None
     frame_count: int = Field(alias="frameCount")

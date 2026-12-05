@@ -25,9 +25,10 @@ a large library.
 """
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib import StellarObject, Target
+from astrometricslib import FilterType, StellarObject, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
 
@@ -50,17 +51,62 @@ def _frame_seconds(frame: Any) -> float:
         return 0.0
 
 
+def _is_spectrum(stack: Any) -> bool:
+    """Say whether a stack is a spectrum, from its filter.
+
+    Returns
+    -------
+    is_spectrum : `bool`
+        `True` when the stack's filter is the library's spectroscopy filter.
+    """
+    return stack.filter.upper() in {FilterType.SPEC.value.upper(), FilterType.SPEC.name, "SPECTROSCOPY"}
+
+
+def _newest_stack(target: Target, *, spectral: bool) -> Any | None:
+    """Pick a target's newest stack of one kind that has a file.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    spectral : `bool`
+        `True` for the spectral stacks, `False` for the image stacks.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult` or `None`
+        The stack whose stacking summary is the latest (a stack with no
+        summary counts as oldest, and of two equal ones the later entry
+        wins), or `None` when there is none.
+    """
+    newest: Any = None
+    newest_time = datetime.min.replace(tzinfo=UTC)
+    for stack in target.stacks:
+        if not stack.stacked_image or _is_spectrum(stack) != spectral:
+            continue
+        summary = stack.quality.stacking
+        made_at = newest_time
+        if summary is not None:
+            made_at = summary.created_at
+            if made_at.tzinfo is None:
+                made_at = made_at.replace(tzinfo=UTC)
+        if newest is None or made_at >= newest_time:
+            newest, newest_time = stack, made_at
+    return newest
+
+
 def _display_image(target: Target) -> str | None:
     """Choose the image the map shows for a target.
 
     Returns
     -------
     path : `str` or `None`
-        The stacked image, else the longest LIGHT frame (or the longest
+        The newest image stack, else the longest LIGHT frame (or the longest
         frame of any kind when there are no LIGHT frames), else `None`.
     """
-    if target.stacking.stacked_image:
-        return target.stacking.stacked_image
+    stack = _newest_stack(target, spectral=False)
+    if stack is not None:
+        return stack.stacked_image
     if not target.frames:
         return None
     light_frames = [frame for frame in target.frames if frame.role == "LIGHT"]
@@ -100,8 +146,8 @@ def target_source(target: Target, is_global: bool = False) -> SkySource | None:
         dec=dec_deg,
         name=name,
         common_name=name,
-        has_spectra=bool(target.spectral_stacking.stacked_image),
-        has_photometry=bool(stacked_image or target.stacking.processed_image),
+        has_spectra=_newest_stack(target, spectral=True) is not None,
+        has_photometry=bool(stacked_image),
         type="target",
         is_global=is_global,
         stacked_image=stacked_image,

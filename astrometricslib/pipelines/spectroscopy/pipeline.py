@@ -1062,14 +1062,15 @@ class SpectroscopyPipeline:
         observatory_site: ObservatorySite | None = None,
         atmospheric_conditions: AtmosphericConditions | None = None,
         use_measured_line_spread: bool = False,
+        camera_name: str | None = None,
     ) -> None:
         """Set up the master controller.
 
         Parameters
         ----------
         config : `SpectroscopyConfig`, optional
-            The camera settings to use. If you leave this blank, it will
-            load the default settings automatically.
+            The camera settings to use. If you leave this blank, they are
+            loaded from the configuration for `camera_name`.
         drivers : `Drivers`, optional
             The outside services to use. Only its Gaia XP driver is used here,
             to check each spectrum against the star's Gaia XP spectrum, and
@@ -1099,6 +1100,10 @@ class SpectroscopyPipeline:
             disagree. Do not switch it on until it has been checked on real
             spectra (see "Measured line spread" in the spectroscopy
             pre_processing README).
+        camera_name : `str`, optional
+            The camera of the image being analyzed, used when `config` is
+            left blank. Left out too, the default observatory
+            configuration's camera is used.
         """
         self.use_measured_line_spread = use_measured_line_spread
         if config is None:
@@ -1106,7 +1111,7 @@ class SpectroscopyPipeline:
             from astrometricslib.utilities import ConfigLoader
 
             app_config = get_configuration()
-            config = ConfigLoader.load_spectroscopy_config(app_config=app_config)
+            config = ConfigLoader.load_spectroscopy_config(app_config=app_config, camera_name=camera_name)
             if observatory_site is None:
                 observatory_site = app_config.get_observatory_site()
                 if observatory_site is not None and atmospheric_conditions is None:
@@ -1161,9 +1166,8 @@ class SpectroscopyPipeline:
         # The stars `process` was told are the stack's target; they are kept
         # even when their spectrum is below the feature-analysis limit.
         self.target_star_ids: frozenset[str] = frozenset()
-        # Whether a spectrum below the feature-analysis limit is dropped. The
-        # follow-a-star path (`batch.py`) turns it off: it tracks chosen stars
-        # frame by frame, and a dropped frame would be a hole in the series.
+        # Whether a spectrum below the feature-analysis limit is dropped. A
+        # caller that must keep every chosen star's spectrum turns it off.
         self.drops_faint_spectra = True
         # How many candidate stars the latest run left out before extraction,
         # how many spectra were dropped for a signal-to-noise below the

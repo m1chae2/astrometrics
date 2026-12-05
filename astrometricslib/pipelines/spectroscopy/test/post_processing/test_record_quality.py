@@ -2,8 +2,7 @@
 
 Each gate has to fail on a run that is truly bad, pass on a good one, and
 read "not checked" when it could not look. The last tests run the real
-`validate_output` and the batch merge, which carry the gates into a saved
-summary.
+`validate_output`, which carries the gates into a saved summary.
 """
 
 from types import SimpleNamespace
@@ -244,15 +243,6 @@ def test_stars_without_a_spectrum_are_not_counted() -> None:
     facts = rg.spectrum_facts([SimpleNamespace(spectroscopy=None), make_star()])
 
     assert facts["spectra"] == 1
-
-
-def test_batch_merge_adds_counts_and_treats_missing_as_zero() -> None:
-    """Frames that carried no counts add zero."""
-    merged = rg.merge_spectrum_facts([{"spectra": 2, "classified": 1}, None, {"spectra": 3}])
-
-    assert merged["spectra"] == 5
-    assert merged["classified"] == 1
-    assert merged["catalog_disagree"] == 0
 
 
 def test_the_real_validate_output_records_the_gates() -> None:

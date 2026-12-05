@@ -13,6 +13,8 @@ import {
     SORT_ALPHABETICAL,
     SORT_NEWEST,
     formatLastImaged,
+    hasProcessedImage,
+    newestStack,
     matchesCamera,
     matchesCatalog,
     sortTargets,
@@ -20,14 +22,14 @@ import {
 import type { TargetCameraIndex } from '../common/services/backendApi';
 import { TargetObjectType } from '../common/types/backendTypes';
 
-const processed = { stacking: { processedImage: 'a.png' } };
+const processed = { stacks: [{ stackedImage: 'a.fits' }] };
 
 /**
  * Builds a list entry with the kind the library would give its name.
  *
  * @param {string} id - The target id.
  * @param {TargetObjectType} objectType - The library's `objectType` for it.
- * @param {boolean} [withImage=true] - Whether it has a processed image.
+ * @param {boolean} [withImage=true] - Whether it has a stacked image.
  * @return {object} The entry.
  */
 const entry = (id: string, objectType: TargetObjectType, withImage = true) =>
@@ -56,7 +58,7 @@ describe('matchesCatalog', () => {
         expect(matchesCatalog(entry('Vega', T.STAR), CATALOG_MESSIER)).toBe(false);
     });
 
-    it('hides targets without a processed image except under No Image', () => {
+    it('hides targets without a stacked image except under No Image', () => {
         expect(matchesCatalog(entry('M 1', T.MESSIER, false), CATALOG_ALL)).toBe(false);
         expect(matchesCatalog(entry('M 1', T.MESSIER, false), CATALOG_NO_IMAGE)).toBe(true);
         expect(matchesCatalog(entry('M 31', T.MESSIER), CATALOG_NO_IMAGE)).toBe(false);
@@ -82,7 +84,7 @@ describe('Stars and Planets catalogs', () => {
         expect(matchesCatalog({ id: 'Vega', ...processed }, CATALOG_ALL)).toBe(true);
     });
 
-    it('still hides targets without a processed image', () => {
+    it('still hides targets without a stacked image', () => {
         expect(matchesCatalog(entry('Sirius', T.STAR, false), CATALOG_STARS)).toBe(false);
         expect(matchesCatalog(entry('Venus', T.SOLAR_SYSTEM, false), CATALOG_PLANETS)).toBe(false);
     });
@@ -120,5 +122,34 @@ describe('formatLastImaged', () => {
     it('formats a time as a date and returns undefined for no time', () => {
         expect(formatLastImaged(1759449600)).toBe('Imaged 2025-10-03');
         expect(formatLastImaged(null)).toBeUndefined();
+    });
+});
+
+describe('hasProcessedImage', () => {
+    it('is true when any stack names a stacked file, an image or a spectrum', () => {
+        expect(hasProcessedImage({ stacks: [{ stackedImage: '' }, { stackedImage: '/s/spectrum.fits' }] })).toBe(true);
+    });
+
+    it('is false for no stacks, or stacks with no file', () => {
+        expect(hasProcessedImage({})).toBe(false);
+        expect(hasProcessedImage({ stacks: [] })).toBe(false);
+        expect(hasProcessedImage({ stacks: [{ stackedImage: '  ' }, {}] })).toBe(false);
+    });
+});
+
+describe('newestStack', () => {
+    const made = (stackedImage: string, createdAt?: string) => ({
+        stackedImage, quality: createdAt ? { stacking: { createdAt } } : {},
+    });
+
+    it('takes the stack whose stacking summary is the latest', () => {
+        const stacks = [made('/a.fits', '2026-11-30T00:00:00Z'), made('/b.fits', '2026-12-02T00:00:00Z'), made('/c.fits')];
+        expect(newestStack(stacks)?.stackedImage).toBe('/b.fits');
+    });
+
+    it('counts a stack with no summary as the oldest, and gives null for no stack', () => {
+        expect(newestStack([made('/a.fits'), made('/b.fits', '2026-11-30T00:00:00Z')])?.stackedImage).toBe('/b.fits');
+        expect(newestStack([])).toBeNull();
+        expect(newestStack(undefined)).toBeNull();
     });
 });

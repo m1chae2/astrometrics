@@ -111,15 +111,35 @@ def make_two_camera_target() -> Target:
     return Target(id="T 2", frames=frames)
 
 
+def make_luminance_target() -> Target:
+    """Make the target of `make_target` without its red frame.
+
+    Returns
+    -------
+    target : `Target`
+        Three luminance frames and one spectrum.
+    """
+    target = make_target()
+    target.frames = [frame for frame in target.frames if "Red" not in frame.path]
+    return target
+
+
+def test_without_frames_one_filter_is_needed_for_one_stack(library: tuple) -> None:
+    """Luminance and red frames are two stacks; both at once is refused."""
+    pipelines, record = library
+    with pytest.raises(InvalidArgumentError, match="more than one filter"):
+        pipelines.stacking.run(make_target())
+    assert record.stacked_with is None
+
+
 def test_without_frames_every_imaging_frame_is_stacked_and_saved(library: tuple) -> None:
     """The spectrum is left out; the stack is saved and makes no picture."""
     pipelines, record = library
-    result = pipelines.stacking.run(make_target())
+    result = pipelines.stacking.run(make_luminance_target())
     assert record.stacked_with == [
         "/lights/T_Light_Luminance_001.fits",
         "/lights/T_Light_Luminance_002.fits",
         "/lights/T_Light_Luminance_003.fits",
-        "/lights/T_Light_Red_001.fits",
     ]
     assert result.stacked_path == "/stacks/T.fits"
     assert result.kind == "imaging"
@@ -219,13 +239,12 @@ def test_predict_chooses_the_frames_a_run_would_stack(
         return "predicted"
 
     monkeypatch.setattr(stack_prediction, "predict_stack", predict_stack)
-    assert pipelines.stacking.predict(make_target()) == "predicted"
+    assert pipelines.stacking.predict(make_luminance_target()) == "predicted"
     assert asked == {
         "paths": [
             "/lights/T_Light_Luminance_001.fits",
             "/lights/T_Light_Luminance_002.fits",
             "/lights/T_Light_Luminance_003.fits",
-            "/lights/T_Light_Red_001.fits",
         ],
         "kind": "imaging",
     }

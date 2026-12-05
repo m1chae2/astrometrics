@@ -28,7 +28,6 @@ MOV-04).
 """
 
 import argparse
-import json
 import os
 import sqlite3
 import sys
@@ -385,23 +384,32 @@ def real_field_counts(database: str, target_id: str, maximum_frames: int | None 
     """
     connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
     try:
-        row = connection.execute("SELECT data_json FROM targets WHERE id = ?", (target_id,)).fetchone()
+        row = connection.execute("SELECT target_key FROM targets WHERE id = ?", (target_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"No target named {target_id!r}.")
+        frame_rows = connection.execute(
+            "SELECT path, timestamp, role FROM frames WHERE target_key = ? ORDER BY position, frame_key",
+            (row[0],),
+        ).fetchall()
+        stacks = [
+            stacked_image
+            for (stacked_image,) in connection.execute(
+                "SELECT stacked_image FROM stacks WHERE target_key = ? ORDER BY position, stack_key",
+                (row[0],),
+            )
+            if stacked_image
+        ]
     finally:
         connection.close()
-    if row is None:
-        raise ValueError(f"No target named {target_id!r}.")
-    document = json.loads(row[0])
     frames = [
-        (frame["path"], float(frame["timestamp"]))
-        for frame in document.get("frames", [])
-        if str(frame.get("role", "")).upper() == "LIGHT"
-        and frame.get("timestamp") is not None
-        and os.path.exists(frame.get("path", ""))
+        (path, float(timestamp))
+        for path, timestamp, role in frame_rows
+        if str(role or "").upper() == "LIGHT" and timestamp is not None and os.path.exists(path or "")
     ]
     frames.sort(key=lambda item: item[1])
     if maximum_frames:
         frames = frames[:maximum_frames]
-    stack = (document.get("stacking") or {}).get("stackedImage") or ""
+    stack = stacks[-1] if stacks else ""
     pipeline = AsteroidDetectionPipeline()
     candidates = pipeline.process(target_id, stack, frames)
     counts = Counter(candidate.cascade_stage.name for candidate in candidates)

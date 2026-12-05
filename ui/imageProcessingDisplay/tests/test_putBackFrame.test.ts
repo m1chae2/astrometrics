@@ -19,7 +19,7 @@ vi.mock('../../common/services/targetService', () => ({
             { path: '/lib/a.fits', name: 'a.fits', camera: 'ZWO', gain: null, exposureS: 60, filter: 'L', date: '2026-11-01 21:00:00' },
             { path: '/lib/b.fits', name: 'b.fits', camera: 'ZWO', gain: null, exposureS: 60, filter: 'L', date: '2026-11-01 21:05:00' },
         ],
-        stackedImage: null, stackedSpectralTarget: null, totalExposure: 120,
+        stacks: [], totalExposure: 120,
     }),
 }));
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));

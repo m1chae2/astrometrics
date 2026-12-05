@@ -1097,7 +1097,7 @@ class SimulatedObservatory:
         Returns
         -------
         focal_length_mm, pixel_size_um : `float`
-            The active guide scope's focal length and the secondary camera's
+            The active guide scope's focal length and the guide camera's
             pixel size. A value the settings lack is PHD2 launch's default.
         """
         focal_length = phd2_launch.DEFAULT_GUIDE_FOCAL_LENGTH_MM
@@ -1108,7 +1108,7 @@ class SimulatedObservatory:
             return focal_length, pixel_size
         scopes = settings.get("Observatory.GuideScope", {})
         scope = settings.get(f"Observatory.GuideScope.{scopes.get('active_guide_scope', '')}", {})
-        camera_name = settings.get("Observatory.Camera", {}).get("default_secondary_camera", "")
+        camera_name = settings.get("Observatory.Camera", {}).get("default_guide_camera", "")
         camera = settings.get(f"Observatory.Camera.{camera_name}", {})
         try:
             focal_length = float(scope.get("focal_length_mm", focal_length))

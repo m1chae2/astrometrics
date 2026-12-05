@@ -13,8 +13,12 @@ import type { AnalysisSelectionInput } from '../utils/analysisSelection';
 
 const bothStacks: AnalysisSelectionInput = {
     filterType: 'L',
-    stackedImage: '/t/L_stack.fits',
-    stackedSpectralTarget: '/t/SPEC_stack.fits',
+    stackPath: '/t/L_stack.fits',
+    stackIsSpectrum: false,
+    stacks: [
+        { stackedImage: '/t/L_stack.fits', isSpectrum: false },
+        { stackedImage: '/t/SPEC_stack.fits', isSpectrum: true },
+    ],
     checkedFiles: new Set<string>(),
     selectedFile: null,
     filteredFilePaths: [],
@@ -50,7 +54,7 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         expect(onAnalyzeStage).not.toHaveBeenCalled();
     });
 
-    /** The main button's tooltip says it covers both stacks. */
+    /** The main button's tooltip says it covers the stars of an image stack and the spectra of a spectrum stack. */
     it('describes both analyses in the main button tooltip', () => {
         setup();
         const title = screen.getByRole('button', { name: 'Analyze Target' }).getAttribute('title');
@@ -58,7 +62,7 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         expect(title).toContain('spectra');
     });
 
-    /** The menu lists the four stages and reports the picked one. */
+    /** The menu lists the three stages and reports the picked one. */
     it('reports the picked stage', async () => {
         const user = userEvent.setup();
         const { onAnalyze, onAnalyzeStage } = setup();
@@ -67,7 +71,6 @@ describe('ImageDetailsManager Analyze Target split button', () => {
             expect.stringContaining('Astrometry'),
             expect.stringContaining('Photometry'),
             expect.stringContaining('Spectroscopy'),
-            expect.stringContaining('Spectral Variation'),
         ]);
         for (const item of screen.getAllByRole('menuitem')) {
             expect(item.querySelector('.split-button__item-detail')).toBeNull();
@@ -80,7 +83,11 @@ describe('ImageDetailsManager Analyze Target split button', () => {
     /** With no imaging stack and no selected frame, imaging stages are off and say why. */
     it('turns off astrometry and photometry without an imaging source', async () => {
         const user = userEvent.setup();
-        const { onAnalyzeStage } = setup({ analysisSelectionInput: { ...bothStacks, stackedImage: null } });
+        const { onAnalyzeStage } = setup({
+            analysisSelectionInput: {
+                ...bothStacks, stackPath: null, stacks: [{ stackedImage: '/t/SPEC_stack.fits', isSpectrum: true }],
+            },
+        });
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
         const astrometry = screen.getByRole('menuitem', { name: /Astrometry/ });
         expect(astrometry.getAttribute('aria-disabled')).toBe('true');
@@ -93,32 +100,12 @@ describe('ImageDetailsManager Analyze Target split button', () => {
     /** Spectroscopy is off with no spectral source, while the imaging stages stay on. */
     it('turns off spectroscopy without a spectral source', async () => {
         const user = userEvent.setup();
-        setup({ analysisSelectionInput: { ...bothStacks, stackedSpectralTarget: null } });
+        setup({ analysisSelectionInput: { ...bothStacks, stacks: [bothStacks.stacks[0]] } });
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
         const spectroscopy = screen.getByRole('menuitem', { name: /Spectroscopy/ });
         expect(spectroscopy.getAttribute('aria-disabled')).toBe('true');
         expect(spectroscopy.getAttribute('title')).toContain('spectral');
         expect(screen.getByRole('menuitem', { name: /Photometry/ }).getAttribute('aria-disabled')).toBeNull();
-    });
-
-    /** Spectral Variation is on when raw spectral frames are in view, off with a reason otherwise. */
-    it('turns Spectral Variation on only with raw spectral frames in view', async () => {
-        const user = userEvent.setup();
-        const spectralView = { ...bothStacks, filterType: 'SPEC', filteredFilePaths: ['/raw_001.fits', '/raw_002.fits'] };
-        const { onAnalyzeStage } = setup({ analysisSelectionInput: spectralView });
-        await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
-        await user.click(screen.getByRole('menuitem', { name: /Spectral Variation/ }));
-        expect(onAnalyzeStage).toHaveBeenCalledWith('spectral_variation');
-    });
-
-    /** Without raw spectral frames in view, Spectral Variation is off and says why. */
-    it('turns Spectral Variation off without raw spectral frames', async () => {
-        const user = userEvent.setup();
-        setup();
-        await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
-        const variation = screen.getByRole('menuitem', { name: /Spectral Variation/ });
-        expect(variation.getAttribute('aria-disabled')).toBe('true');
-        expect(variation.getAttribute('title')).toContain('raw spectral frames');
     });
 
     /** A reason from the panel turns the main click off and becomes its tooltip. */

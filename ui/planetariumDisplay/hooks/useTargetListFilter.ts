@@ -21,7 +21,6 @@ import {
 // under before keys took the `astrometrics:` form. It is a per-viewer convenience, so the list
 // still works when storage is blocked.
 const ABOVE_HORIZON_ONLY_STORAGE_KEY = 'astrometrics:planetarium:aboveHorizonOnly';
-const ABOVE_HORIZON_ONLY_LEGACY_KEY = 'planetarium.targetList.aboveHorizonOnly';
 
 // Short names for the shared target filter's catalogs, for the compact "Show" picker.
 const CATALOG_SHORT_LABELS: Record<string, string> = {
@@ -90,8 +89,7 @@ export interface TargetListFilter {
 export const useTargetListFilter = ({
   filterPanel, filteredEntries, browserItems, horizonCheck, isLiveTime,
 }: TargetListFilterInput): TargetListFilter => {
-  const [isAboveHorizonOnly, setIsAboveHorizonOnly] = usePersistentFlag(
-    ABOVE_HORIZON_ONLY_STORAGE_KEY, false, { legacyKey: ABOVE_HORIZON_ONLY_LEGACY_KEY });
+  const [isAboveHorizonOnly, setIsAboveHorizonOnly] = usePersistentFlag(ABOVE_HORIZON_ONLY_STORAGE_KEY, false);
 
   /**
    * Turns the "Only targets above the horizon" filter on or off and saves the choice for this viewer.

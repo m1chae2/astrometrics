@@ -141,3 +141,35 @@ def test_a_header_scale_in_arcseconds_per_pixel_is_not_multiplied_by_binning() -
 
     assert lower == pytest.approx(3.8 * 0.95)
     assert upper == pytest.approx(3.8 * 1.05)
+
+
+def test_a_header_with_no_equipment_uses_the_default_configuration_scale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no equipment anywhere, the default's pixel scale is the hint."""
+    from astrometricslib import Camera, ObservatoryConfiguration, Telescope
+
+    default = ObservatoryConfiguration(
+        id="default",
+        telescope=Telescope(id="scope", name="scope", focal_length_mm=405.0),
+        camera=Camera(id="cam", name="cam", pixel_size_um=3.76, sensor_width_px=3008, sensor_height_px=3008),
+    )
+    monkeypatch.setattr(
+        "astrometricslib._internal.drivers.default_configuration.default_configuration",
+        lambda config: default,
+    )
+    image = MagicMock(spec=AstrometricsImage)
+    image.header = fits.Header()
+
+    lower, upper = make_identifier()._calculate_scale_hints(image)
+
+    assert lower == pytest.approx(UNBINNED_SCALE * 0.95)
+    assert upper == pytest.approx(UNBINNED_SCALE * 1.05)
+
+
+def test_a_header_with_no_equipment_and_no_default_searches_blind() -> None:
+    """Without a default configuration there is no hint."""
+    image = MagicMock(spec=AstrometricsImage)
+    image.header = fits.Header()
+
+    assert make_identifier()._calculate_scale_hints(image) == (None, None)

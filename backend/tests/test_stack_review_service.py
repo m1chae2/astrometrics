@@ -20,6 +20,7 @@ from astrometricslib import EnhancementSettings, Target
 from astrometricslib._internal.results import PreviewRemakeResult
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.models.target import StackConfigurationResult
 from astrometricslib.reports import SetAsideFrameRecord
 from backend.container import container
 from backend.public_interface import RPC_METHODS
@@ -68,8 +69,16 @@ def _library(run: Any, **processing: Any) -> SimpleNamespace:
             The target.
         """
         target = Target(id=target_id)
-        target.stacking.stacked_image = "/s/M_81_Stacked.fits"
-        target.spectral_stacking.stacked_image = "/s/M_81_SPEC_Stacked.fits"
+        target.stacks.append(
+            StackConfigurationResult(configuration_key="main", stacked_image="/s/M_81_Stacked.fits")
+        )
+        target.stacks.append(
+            StackConfigurationResult(
+                configuration_key="spectral",
+                filter="Star Analyzer 200",
+                stacked_image="/s/M_81_SPEC_Stacked.fits",
+            )
+        )
         return target
 
     return SimpleNamespace(
@@ -93,7 +102,7 @@ def test_a_quick_remake_gives_its_result_and_keeps_the_old_pictures() -> None:
     """The settings reach the library, forced, and keep_previous stays on."""
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, settings: Any = None, stack: Any = None, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> PreviewRemakeResult:
         """Record the call and give a result.
 
         Returns
@@ -126,7 +135,7 @@ def test_a_remake_of_one_configuration_names_its_stack() -> None:
     """The stack of a chosen camera and optic reaches the library."""
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, settings: Any = None, stack: Any = None, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> PreviewRemakeResult:
         """Record the call and give a result.
 
         Returns
@@ -151,7 +160,7 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
 
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, settings: Any = None, stack: Any = None, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> PreviewRemakeResult:
         """Record the call and give a result.
 
         Returns
@@ -302,7 +311,13 @@ def test_the_comparison_asks_for_the_previous_stack_only() -> None:
     from astrometricslib import Target
 
     target = Target(id="M 81")
-    target.spectral_stacking.stacked_image = "/s/M_81_SPEC_Stacked.fits"
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="spectral",
+            filter="Star Analyzer 200",
+            stacked_image="/s/M_81_SPEC_Stacked.fits",
+        )
+    )
     service = StackReviewService(
         SimpleNamespace(
             quality=SimpleNamespace(stacks=SimpleNamespace(measure=measure_stack)),
@@ -310,7 +325,7 @@ def test_the_comparison_asks_for_the_previous_stack_only() -> None:
         )
     )
 
-    reply = service.start_stack_comparison("M 81", "spectral")
+    reply = service.start_stack_comparison("M 81", "/s/M_81_SPEC_Stacked.fits")
 
     assert reply.status == "completed"
     assert reply.result is not None

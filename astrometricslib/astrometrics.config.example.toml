@@ -162,8 +162,14 @@ max_altitude = "90.0"
 
 ["Observatory.Camera"]
 models = "Nikon D5300, ZWO ASI533MM Pro, ZWO ASI120MC-S"
-default_primary_camera = "ZWO ASI533MM Pro"
-default_secondary_camera = "ZWO ASI120MC-S"
+default_guide_camera = "ZWO ASI120MC-S"
+
+# The default observatory configuration: the stored equipment set the app
+# uses where information is missing (a frame whose header names no camera, a
+# plate-solve scale) and the one its screens open on. It never picks the stack
+# of an analysis run. Choose it in Settings > Equipment, or leave it unset.
+["Observatory.Configuration"]
+default_configuration_id = ""
 
 # --- Camera profiles -------------------------------------------------------
 #
@@ -253,7 +259,6 @@ photometric_linearity_limit_adu = { value = 60000.0, kind = "measured", source =
 # Each entry is one inline table:
 #   gain           the camera's gain setting (or the ISO of a DSLR), as the
 #                  header's GAIN card writes it; 0.0 and 0 are the same
-#                  (older files name this key gain_setting; it is still read)
 #   offset         the camera's offset. A frame at another offset uses the
 #                  entry of the same gain and binning at the nearest offset
 #                  when it is not clipped at zero (the offset does not change
@@ -264,12 +269,10 @@ photometric_linearity_limit_adu = { value = 60000.0, kind = "measured", source =
 #                  { value, kind, source }; an entry needs at least one
 # The gain is in electrons per STORED ADU: the sensor is 14-bit but the files
 # are 16-bit in steps of 4, so the datasheet's figure of about 3.1 e-/ADU is
-# 0.78 here. (This file used to give 3.6, a datasheet figure in 14-bit ADU,
-# which made the error bars about 2 times too small.) Measure your own copy of
-# the camera: take pairs of flats and bias frames at your gain and offset, and
-# add an entry for each setting you use. Files from before this layout, with a
-# single gain_e_per_adu and read_noise_e per camera, are ignored until you run
-# astrometricslib/scripts/migrate_camera_profiles.py.
+# 0.78 here. Measure your own copy of the camera: take pairs of flats and bias
+# frames at your gain and offset, and add an entry for each setting you use. A
+# single gain_e_per_adu and read_noise_e per camera, with no setting, is
+# ignored.
 sensor_noise = [
     { gain = 0, offset = 10, binning = "1x1", temperature_c = -10.0, gain_e_per_adu = { value = 0.783, kind = "measured", source = "Photon transfer on 15 flat pairs (gain 0, offset 10, 0.55 s, -10 C), central 1000 x 1000 pixels, in stored 16-bit ADU. Measured 2026-10-11." }, read_noise_e = { value = 3.8, kind = "measured", source = "Root-mean-square noise of 5 bias-frame pairs (gain 0, offset 10, -10 C), 4.88 ADU times the gain. The ZWO datasheet gives 3.8 e- at Gain 0 and the median-based estimate 3.3 e-. Measured 2026-10-11." } },
 ]
@@ -507,6 +510,15 @@ simbad_preferred_server = "simbad.harvard.edu"
 # cannot be reached, the other is asked. Any other value is ignored with a
 # warning.
 vizier_preferred_server = "vizier.cfa.harvard.edu"
+
+["Logs"]
+# Days to keep INFO and DEBUG lines in the logs database (astrometrics_log.db).
+# 0 keeps them forever. Older lines are removed at most once a day, when a
+# program opens the logs database or records a new job.
+retention_days = "30"
+# Days to keep WARNING and ERROR lines. 0 keeps them forever. Deleting a job
+# deletes all of its lines, whatever their age.
+warning_retention_days = "180"
 
 ["Processing.Parallelism"]
 target_workers = "auto"

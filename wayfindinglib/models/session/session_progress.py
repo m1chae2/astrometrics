@@ -15,7 +15,7 @@ screen draws these numbers as they are and decides nothing.
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class RunState(StrEnum):
@@ -72,10 +72,7 @@ class RowProgress(BaseModel):
 
     source_key: str = Field(default="", alias="sourceKey")
     filter_name: str = Field(default="", alias="filterName")
-    exposure_s: float = Field(
-        alias="exposureS",
-        validation_alias=AliasChoices("exposureS", "exposure_s", "exposureSec", "exposure_sec"),
-    )
+    exposure_s: float = Field(alias="exposureS")
     requested: int
     captured: int
     judged: int

@@ -6,7 +6,7 @@
 
 import {
     TargetObject,
-    TargetFilesResponse,
+    TargetFileList,
     GroupedFrameStat,
     ProcessStatus,
     AnalysisResult,
@@ -18,6 +18,7 @@ import {
     IntrospectionEndpoint,
     LiveGuidingStatus,
     RenderedImage,
+    TargetPicture,
     SequenceItem,
     SequencePlan,
     MosaicPanel,
@@ -103,6 +104,21 @@ export interface EquipmentConfigurationResult {
     fovHeightDeg: number;
 }
 
+/** One stored observatory configuration, as listed by observatory:list_configurations. */
+export interface ObservatoryConfigurationChoice {
+    id: string;
+    name: string;
+    camera: string;
+    telescope: string;
+    focalLengthMm: number;
+}
+
+/** The stored observatory configurations and the id of the default one (null when none is set). */
+export interface ObservatoryConfigurationChoices {
+    defaultId: string | null;
+    configurations: ObservatoryConfigurationChoice[];
+}
+
 // Result of a bulk delegation-state change (observatory:enter_monitoring_mode /
 // observatory:enter_controller_mode). Not a pydantic model, so not part of the
 // auto-generated backendTypes.ts -- kept in sync by hand with
@@ -181,14 +197,14 @@ export interface ActionRegistry {
     "target:create": { payload: { target_id: string; ra?: string; dec?: string }; response: TargetObject | null };
     "target:update": { payload: { target_id: string; updates: Partial<TargetObject> }; response: TargetObject | null };
     "target:delete": { payload: { target_id: string }; response: boolean };
-    "target:get_files": { payload: { target_id: string }; response: TargetFilesResponse };
+    "target:get_files": { payload: { target_id: string }; response: TargetFileList };
     "target:get_frame_statuses": { payload: { target_id: string }; response: import('../types/backendTypes').FrameStatusReport };
     "target:put_back_frames": { payload: { target_id: string; paths: string[] }; response: { restored: string[] } };
     "target:get_camera_index": { payload: Record<string, never>; response: TargetCameraIndex };
     "target:get_frames": { payload: { target_id: string }; response: FrameRecord[] };
     "target:get_frames_grouped": { payload: { target_id: string; camera?: string }; response: GroupedFrameStat[] };
     "target:add_data": { payload: { target_id: string; image_file: string }; response: boolean };
-    "target:send_to_phone": { payload: { target_id: string }; response: { path: string; method: string; device?: string } };
+    "target:send_to_phone": { payload: { target_id: string; picture_path?: string }; response: { path: string; method: string; device?: string } };
     "target:refresh": { payload: { target_id: string; prune_missing?: boolean }; response: void };
     "target:get_frame_header": { payload: { frame_path: string; target_id?: string }; response: FrameHeaderAnswer };
 
@@ -220,6 +236,8 @@ export interface ActionRegistry {
     "observatory:list_cameras": { payload: Record<string, never>; response: EquipmentCameraProfile[] };
     "observatory:get_equipment_configuration": { payload: Record<string, never>; response: EquipmentConfigurationResult | null };
     "telescope:slew_target": { payload: { target_name: string }; response: boolean };
+    "observatory:list_configurations": { payload: Record<string, never>; response: ObservatoryConfigurationChoices };
+    "observatory:set_default_configuration": { payload: { configuration_id: string }; response: boolean };
     "observatory:set_active_camera": { payload: { camera_name: string }; response: boolean };
     "observatory:get_active_telescope": { payload: Record<string, never>; response: import('../types/backendTypes').Telescope | null };
     "observatory:set_active_telescope": { payload: { telescope_id: string; limits?: Record<string, number | boolean> }; response: boolean };
@@ -356,7 +374,7 @@ export interface ActionRegistry {
     "quality:record_frame_measurements": { payload: { target_id: string; limit?: number }; response: { started: boolean; target_id: string } };
     // Stack some of a target's frames apart from its library stack and measure the noise of each result.
     "processing:measure_noise": { payload: { target_id: string; kind?: 'growth' | 'night_contributions' | 'odd_even_difference'; maximum_steps?: number; include?: Array<'night_contributions' | 'odd_even_difference'>; keep_halves?: boolean }; response: { started: boolean; target_id: string } };
-    "processing:stack_summary": { payload: { target: string; kind?: 'imaging' | 'spectral' }; response: import('../types/backendTypes').StackSummary };
+    "processing:stack_summary": { payload: { target: string; stack_path: string }; response: import('../types/backendTypes').StackSummary };
     // The nebulae and galaxies SIMBAD lists inside the target's stack (`message` says why there are none).
     "processing:list_bright_objects": { payload: { target: string; refresh?: boolean }; response: import('../types/backendTypes').BrightObjectChoices };
     // Saves which object the preview's masked stretch protects (used the next time the target is stacked or post-processed).
@@ -367,7 +385,7 @@ export interface ActionRegistry {
     // prediction, or the job to follow. `image_files` are the frames the Stack Frames click would send.
     "processing:check_stack": { payload: { target_id: string; image_files?: string[]; kind?: 'imaging' | 'spectral'; filter_name?: string; camera_id?: string; focal_length_mm?: number }; response: import('../types/backendTypes').StackReviewStart };
     // Compares a stack with the previous one (a background job): the answer is the report, or the job to follow.
-    "quality:measure_stack": { payload: { target_id: string; kind?: 'imaging' | 'spectral' }; response: import('../types/backendTypes').StackReviewStart };
+    "quality:measure_stack": { payload: { target_id: string; stack_path?: string }; response: import('../types/backendTypes').StackReviewStart };
     // The frames the stacker set aside for a target, each with the reason it has on record.
     "quality:set_aside_frames": { payload: { target: string }; response: import('../types/backendTypes').SetAsideFrameRecord[] };
     // A typical frame of a frame's session and one reference star in both, for the Blink button (a read; nothing is stored).
@@ -385,11 +403,11 @@ export interface ActionRegistry {
     "quality:metrics": { payload: { name?: string; checkpoint?: import('../types/backendTypes').Checkpoint; detail?: 'summary' | 'full' }; response: import('../types/backendTypes').MetricSummary[] | import('../types/backendTypes').MetricSpec[] };
 
     // Analysis
-    "analysis:analyze_image": { payload: { target_id: string; filter_name?: string; image_files?: string[]; type?: string; stages?: ('astrometry' | 'photometry' | 'spectroscopy' | 'spectral_variation')[]; camera_id?: string; focal_length_mm?: number }; response: AnalysisResult };
+    "analysis:analyze_image": { payload: { target_id: string; filter_name?: string; image_files?: string[]; type?: string; stages?: ('astrometry' | 'photometry' | 'spectroscopy')[]; camera_id?: string; focal_length_mm?: number; force?: boolean; stack_path?: string }; response: AnalysisResult };
     "analysis:get_results": { payload: { target_id: string }; response: AnalysisResult | null };
     "analysis:cancel": { payload: { target_id: string }; response: CancelAnalysisResult };
-    // Names the detected stars of a stack (a job of the analysis type), and reads the saved names.
-    "analysis:identify_stack": { payload: { target_id: string; stack_path: string }; response: { status: string; jobId: string } };
+    // Runs astrometry on a stack, which names its detected stars (a job of the analysis type), and reads the saved names.
+    "analysis:identify_stack": { payload: { target_id: string; stack_path: string; force?: boolean }; response: { status: string; jobId: string } };
     "analysis:get_stack_identification": { payload: { target_id: string; stack_path: string }; response: import('./astronomyService').StackIdentificationState };
 
     // Imaging
@@ -400,6 +418,7 @@ export interface ActionRegistry {
     "imaging:stop_capture": { payload: Record<string, never>; response: boolean };
 
     // Images
+    "images:list_pictures": { payload: { target_id: string }; response: TargetPicture[] };
     "images:get_target_frame": { payload: { target_id: string; gain: number | null; exposure_s: number; index?: number }; response: string };
     "images:get_light_frame_data": { payload: { target_id: string; gain: number | null; exposure_s: number; index?: number; stretch?: boolean }; response: RenderedImage };
     "images:convert_fits": { payload: { path: string; stretch?: boolean }; response: RenderedImage };
@@ -450,8 +469,10 @@ export interface ActionRegistry {
     "docs:get_topic": { payload: { topic_id: string }; response: { id: string; title: string; content: string } };
     "ui:editor_get": { payload: Record<string, never>; response: { code: string } };
     "ui:editor_set": { payload: { code_content: string }; response: { status: string; length: number } };
-    "ui:navigate": { payload: { mode: string; target?: string | null }; response: void };
+    "ui:navigate": { payload: { mode: string; target?: string | null; fov_deg?: number }; response: void };
     "ui:inspect_variable": { payload: { variable_name: string }; response: void };
+    /** Saves a picture of the desktop app's main window as `<name>.png`, in the user guides' picture folder (`docs`) or the scratch folder. */
+    "ui:capture_window": { payload: { name: string; folder?: 'docs' | 'scratch' }; response: { path: string; width: number; height: number } };
     /** Image Processing tells the backend what is picked now, for the Command Console's `selection` object. The star's `x` and `y` count pixels from 1, on the picture shown. */
     "ui:set_selection": {
         payload: {

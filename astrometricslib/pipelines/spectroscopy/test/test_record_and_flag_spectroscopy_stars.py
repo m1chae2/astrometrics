@@ -1,8 +1,8 @@
 """Purpose: Unit tests for saving spectroscopy stars and flagging shaky ones.
 
-Description: `record_and_flag_spectroscopy_stars` is the one place both
-the single-image pipeline and the per-session batch worker now go
-through to reconcile, save, and flag their extracted stars -- these
+Description: `record_and_flag_spectroscopy_stars` is the one place the
+spectroscopy runner goes through to reconcile, save, and flag its
+extracted stars -- these
 tests confirm it actually does both halves (drops an unresolved
 placeholder and saves the rest, then flags a shaky classification among
 the saved stars), on a throwaway catalog, the same way

@@ -4,19 +4,17 @@ A star's row keeps its id, name, position, brightness and targets in their
 own columns. The stored record (``data_json``) leaves those out, along with
 every field still at its default and every worked-out value, and reading the
 row puts them back. These tests check that a star reads back equal to the one
-saved, in both the short form and the older full form.
+saved, and that the migration's reader turns the older full form into the
+same star.
 """
 
 import json
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from astrometricslib import StellarObject
 from astrometricslib._internal.drivers import CatalogAccess
 from astrometricslib._internal.drivers.catalog_access import stellar_storage_payload
-from astrometricslib.foundation.storage.local_database import safe_json_dumps
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult
 
 
@@ -120,37 +118,13 @@ def test_a_measured_star_reads_back_equal_without_its_worked_out_values(tmp_path
     record = _stored_record(catalog_access, star.id)
     assert "plotData" not in record
     assert "hasSpectra" not in record
-    assert record["photometry"]["fluxes"] == [1.0, 1.1]
+    # The points live in their own table, not in the stored record.
+    assert "fluxes" not in record.get("photometry", {})
 
     (read_back,) = catalog_access.get_by_ids("stellar_catalog", [star.id])
     assert read_back == star
     assert read_back.serialize() == star.serialize()
     assert catalog_access.get("stellar_catalog", {}) == [star]
-
-
-def test_a_row_saved_in_the_old_full_form_still_reads_back_equal(tmp_path: Path) -> None:
-    """Check a row saved in the old full form reads back the same."""
-    catalog_access = _make_catalog_access_in(tmp_path)
-    old_star, new_star = _unmeasured_star(), _measured_star()
-    catalog_access.put([new_star], "stellar_catalog", {})
-    database_path = Path(catalog_access.config.get_library_path()) / "astrometrics.db"
-    with sqlite3.connect(database_path) as connection:
-        connection.execute(
-            "INSERT INTO stellar_objects (id, target_id, name, ra, dec, magnitude, data_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                old_star.id,
-                ",".join(old_star.target_ids),
-                old_star.name,
-                old_star.right_ascension,
-                old_star.declination,
-                old_star.magnitude,
-                safe_json_dumps(old_star.serialize()),
-            ),
-        )
-
-    (read_back,) = catalog_access.get_by_ids("stellar_catalog", [old_star.id])
-    assert read_back == old_star
 
 
 def test_a_value_a_column_cannot_give_back_stays_in_the_record() -> None:
@@ -187,41 +161,3 @@ def test_a_star_is_found_by_an_alias_when_no_id_or_name_matches(tmp_path: Path) 
     assert catalog_access.find_star_ids_by_name("hd 183912") == [star.id]
     assert catalog_access.find_star_ids_by_name("Albireo") == [star.id]
     assert catalog_access.find_star_ids_by_name("HD 1") == []
-
-
-def test_a_number_saved_as_blank_text_reads_back_as_not_known(tmp_path: Path) -> None:
-    """Check a magnitude saved as blank text reads back as `None`.
-
-    Older versions saved ``"magnitude": ""`` for an unknown magnitude. The
-    Planetarium's sky sources need a number or `None` for the magnitude, so
-    a blank stored value must not reach them as text. Both full reads and
-    reads without light curves are checked.
-    """
-    catalog_access = _make_catalog_access_in(tmp_path)
-    catalog_access.put([_measured_star()], "stellar_catalog", {})
-    star_id = "FIELD_J072.0604+38.5236"
-    database_path = Path(catalog_access.config.get_library_path()) / "astrometrics.db"
-    with sqlite3.connect(database_path) as connection:
-        connection.execute(
-            "INSERT INTO stellar_objects (id, target_id, name, ra, dec, magnitude, data_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                star_id,
-                "M 1",
-                star_id,
-                72.0604,
-                38.5236,
-                None,
-                json.dumps({"magnitude": "", "flux": 0.5, "bMinusV": " ", "starData": {"id": 7}}),
-            ),
-        )
-
-    (read_back,) = catalog_access.get_by_ids("stellar_catalog", [star_id])
-    (light_read,) = catalog_access.get_stars_without_light_curves([star_id])
-
-    for star in (read_back, light_read):
-        assert star.magnitude is None
-        assert star.b_minus_v is None
-        assert star.flux == pytest.approx(0.5)
-        assert star.right_ascension == pytest.approx(72.0604)
-        assert not star.has_catalog_magnitude

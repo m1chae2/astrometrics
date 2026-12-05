@@ -23,7 +23,7 @@ from astrometricslib.models.wavelength_scale import WavelengthScaleSummary, Wave
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATION_FLAG_THRESHOLD
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
-from astrometricslib.pipelines.spectroscopy import batch, runner
+from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality as rg
 from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale import (
     MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE,
@@ -37,8 +37,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality 
     input_quality_checkpoint,
 )
 from astrometricslib.pipelines.spectroscopy.test.post_processing.test_record_quality import make_star
-from astrometricslib.pipelines.spectroscopy.test.test_spectroscopy_batch_tasks import _make_session
-from astrometricslib.utilities import parallel_batch
 
 
 def checkpoint_for(
@@ -391,44 +389,6 @@ def test_the_run_gates_carry_the_wavelength_scale_gate() -> None:
 
     assert without_summary[WAVELENGTH_SCALE_GATE_NAME].status is GateStatus.NOT_CHECKED
     assert failing[WAVELENGTH_SCALE_GATE_NAME].status is GateStatus.FAILED
-
-
-def test_the_batch_merge_records_the_summary_and_the_gate() -> None:
-    """Checkpoint rows from every frame give one summary and a failing gate."""
-    target = Target(id="WavelengthScaleBatchTarget")
-
-    def frame_result(offsets: list[float]) -> dict:
-        """Build one frame's worker result with a spectrum per offset.
-
-        Returns
-        -------
-        result : `dict`
-            The worker's result.
-        """
-        return {
-            "status": "success",
-            "stars_processed": len(offsets),
-            "zero_order_saturation_fractions": [0.0],
-            "spectrum_facts": {"spectra": len(offsets)},
-            "stage_quality": [
-                [checkpoint.model_dump() for checkpoint in row]
-                for row in rows_for(*offsets, uncertainty=15.0)
-            ],
-            "stage_quality_labels": [f"star {offset:g}" for offset in offsets],
-        }
-
-    results = {"a.fits": frame_result([30.0, -28.0]), "b.fits": frame_result([35.0])}
-    summary = parallel_batch.BatchRunSummary(succeeded=list(results), failed=[], results=results)
-    session = _make_session("Target:2026-01-01:0.0:0", list(results))
-
-    batch._attach_spectroscopy_quality_summary(target, summary, [(session, SimpleNamespace())])
-
-    recorded = target.quality.spectroscopy
-    scale = recorded.spectroscopy_metrics.wavelength_scale_summary
-    assert scale is not None
-    assert scale.spectrum_count == 3
-    assert scale.rms_after_correction_angstrom == pytest.approx(15.0)
-    assert recorded.gate(WAVELENGTH_SCALE_GATE_NAME).status is GateStatus.FAILED
 
 
 def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:

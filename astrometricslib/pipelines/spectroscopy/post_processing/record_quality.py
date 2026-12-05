@@ -17,15 +17,13 @@ Each check is returned as a `GateResult`. A check that could not look (no
 zero-order measurement, no catalog type to compare with) is ``not_checked``;
 it is not a pass. The failed gates' sentences are the run's warnings.
 
-The run is summarised first as a few plain counts (`spectrum_facts`), so the
-single-image runner and the parallel batch workers, which cannot pass whole
-star objects between processes, build the same gates from the same numbers.
+The run is summarised first as a few plain counts (`spectrum_facts`), and the
+gates are built from those numbers.
 
 The module also rolls up the four per-spectrum quality checkpoints
 (`StageQualityCheckpoint`) into one `StageQualityRollup` per stage for the run
-summary. The workers pass each spectrum's checkpoints between processes as
-plain dictionaries (`stage_quality_rows`), and `summarize_stage_quality` reads
-them back.
+summary. Each spectrum's checkpoints are kept as plain dictionaries
+(`stage_quality_rows`), and `summarize_stage_quality` reads them back.
 
 The same module turns the run's summary numbers, roll-ups and gates into
 quality measurements (`spectroscopy_run_measurements`) and stores them
@@ -233,9 +231,6 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
 def stage_quality_rows(stellar_objects: Iterable[Any]) -> list[list[dict[str, Any]]]:
     """Collect each spectrum's quality checkpoints as plain dictionaries.
 
-    A batch worker returns these to the parent process, which cannot receive
-    whole star objects.
-
     Parameters
     ----------
     stellar_objects : `Iterable`
@@ -329,26 +324,6 @@ def summarize_stage_quality(
             )
         )
     return rollups
-
-
-def merge_spectrum_facts(parts: Iterable[Mapping[str, int] | None]) -> dict[str, int]:
-    """Add up the counts of several frames.
-
-    Parameters
-    ----------
-    parts : `Iterable` [`Mapping` or `None`]
-        Counts from `spectrum_facts`; `None` and missing names count as zero.
-
-    Returns
-    -------
-    facts : `dict` [`str`, `int`]
-        The summed counts.
-    """
-    total = dict.fromkeys(FACT_NAMES, 0)
-    for part in parts:
-        for name in FACT_NAMES:
-            total[name] += int((part or {}).get(name, 0))
-    return total
 
 
 def spectroscopy_run_gates(
@@ -566,9 +541,9 @@ def spectroscopy_run_gates(
     return gates
 
 
-# The metric that stands for each gate, and how its limit was obtained. The
-# history fill (`scripts/backfill_quality_measurements.py`) reads this table
-# too, so a limit is described in one place.
+# The metric that stands for each gate, and how its limit was obtained. Each
+# gate this step records takes its limit from this table, so a limit is
+# described in one place.
 #
 # A count that must be zero, or the one spectrum a run needs, follows from
 # what the check is for, so those limits are geometry. The other four are
@@ -605,8 +580,6 @@ _NO_STAGE_REASON = "No spectrum of the run had a {stage} quality checkpoint."
 _NO_STAGE_VALUE_REASON = "No spectrum of the run had a value for this metric at the {stage} checkpoint."
 _NO_WAVELENGTH_SCALE_REASON = "No spectrum of the run had a measured wavelength zero-point offset."
 _NO_GAIA_XP_REASON = "No star of the run was compared with a Gaia XP spectrum."
-_NOT_COUNTED_REASON = "This run path does not count star identification."
-_NO_SKIPPING_REASON = "This run path does not leave stars out before extraction."
 
 
 def _optional_float(value: float | int | None) -> float | None:
@@ -626,7 +599,7 @@ def _optional_float(value: float | int | None) -> float | None:
 
 
 def _summary_values(
-    metrics: SpectroscopyPipelineQualityMetrics, star_identification_counted: bool
+    metrics: SpectroscopyPipelineQualityMetrics,
 ) -> list[tuple[str, float | None, str, int | None]]:
     """List the run totals and roll-up numbers of the summary.
 
@@ -634,9 +607,6 @@ def _summary_values(
     ----------
     metrics : `SpectroscopyPipelineQualityMetrics`
         The run's summary metrics.
-    star_identification_counted : `bool`
-        Whether this run path counted star identification. The session batch
-        does not, and its zero counts are defaults, not measurements.
 
     Returns
     -------
@@ -644,7 +614,6 @@ def _summary_values(
         One ``(metric name, value, reason if missing, sample count)`` for
         each metric except the checkpoint medians and the gates.
     """
-    identification_reason = _NOT_COUNTED_REASON
     rows: list[tuple[str, float | None, str, int | None]] = [
         (
             SPECTROSCOPY_ZERO_ORDER_SATURATED_FRACTION_MAX,
@@ -666,32 +635,32 @@ def _summary_values(
         ),
         (
             SPECTROSCOPY_CATALOG_MATCHED_STAR_COUNT,
-            float(metrics.catalog_matched_star_count) if star_identification_counted else None,
-            identification_reason,
+            float(metrics.catalog_matched_star_count),
+            "",
             None,
         ),
         (
             SPECTROSCOPY_POSITION_ONLY_STAR_COUNT,
-            float(metrics.position_only_star_count) if star_identification_counted else None,
-            identification_reason,
+            float(metrics.position_only_star_count),
+            "",
             None,
         ),
         (
             SPECTROSCOPY_UNRESOLVED_STAR_COUNT,
-            float(metrics.unresolved_star_count) if star_identification_counted else None,
-            identification_reason,
+            float(metrics.unresolved_star_count),
+            "",
             None,
         ),
         (
             SPECTROSCOPY_SKIPPED_NO_TRAIL_STAR_COUNT,
-            float(metrics.skipped_no_trail_star_count) if star_identification_counted else None,
-            _NO_SKIPPING_REASON,
+            float(metrics.skipped_no_trail_star_count),
+            "",
             None,
         ),
         (
             SPECTROSCOPY_SKIPPED_UNIDENTIFIED_STAR_COUNT,
-            float(metrics.skipped_unidentified_star_count) if star_identification_counted else None,
-            _NO_SKIPPING_REASON,
+            float(metrics.skipped_unidentified_star_count),
+            "",
             None,
         ),
         (
@@ -930,8 +899,6 @@ def spectroscopy_run_measurements(
     metrics: SpectroscopyPipelineQualityMetrics,
     gates: Sequence[GateResult],
     context: PipelineRunContext,
-    *,
-    star_identification_counted: bool = True,
 ) -> list[QualityMeasurement]:
     """Build every measurement the spectroscopy pipeline declares for one run.
 
@@ -945,10 +912,6 @@ def spectroscopy_run_measurements(
         XP gate.
     context : `PipelineRunContext`
         The run's shared facts.
-    star_identification_counted : `bool`, optional
-        `False` for the session batch, which does not count star
-        identification. The three identification counts are then
-        ``not_measured`` instead of a default zero.
 
     Returns
     -------
@@ -960,7 +923,7 @@ def spectroscopy_run_measurements(
     """
     subject = context.run_subject()
     measurements: list[QualityMeasurement] = []
-    for name, value, reason, sample_count in _summary_values(metrics, star_identification_counted):
+    for name, value, reason, sample_count in _summary_values(metrics):
         measurements.append(
             build_measurement(
                 _SPEC_BY_NAME[name], value, context, subject, reason=reason, sample_count=sample_count
@@ -1010,7 +973,6 @@ def record_spectroscopy_quality(
     gates: Sequence[GateResult],
     context: PipelineRunContext,
     *,
-    star_identification_counted: bool = True,
     config: object = None,
 ) -> int:
     """Store the run's measurements; no failure here ever fails the run.
@@ -1023,8 +985,6 @@ def record_spectroscopy_quality(
         The run's gates, the Gaia XP gate included.
     context : `PipelineRunContext`
         The run's shared facts.
-    star_identification_counted : `bool`, optional
-        `False` for the session batch (see `spectroscopy_run_measurements`).
     config : `AppConfiguration`, optional
         Where the quality store lives. The process-wide one if omitted.
 
@@ -1035,9 +995,7 @@ def record_spectroscopy_quality(
         building the rows or in storing them (both are logged).
     """
     return build_and_record_measurements(
-        lambda: spectroscopy_run_measurements(
-            metrics, gates, context, star_identification_counted=star_identification_counted
-        ),
+        lambda: spectroscopy_run_measurements(metrics, gates, context),
         f"spectroscopy run on {context.target_id}",
         config=config,
     )

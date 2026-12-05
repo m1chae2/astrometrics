@@ -4,6 +4,7 @@ Uses the optics and pairings of the example config: the ASI533 on the Apertura,
 and the D5300 on both the Apertura and the Nikkor lens.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -236,12 +237,7 @@ def _target_with_stack(target_id: str, frames: list, camera: str, focal_length_m
     """
     stack_path = f"/no/such/{target_id}_{round(focal_length_mm)}mm_Stacked.fits"
     recorded = SimpleNamespace(stacked_image=stack_path, camera=camera, focal_length_mm=focal_length_mm)
-    stacking = SimpleNamespace(
-        stacked_image=stack_path, stacks_by_configuration={f"{camera}@{round(focal_length_mm)}mm": recorded}
-    )
-    return SimpleNamespace(
-        id=target_id, frames=frames, stacking=stacking, spectral_stacking=SimpleNamespace(stacked_image=None)
-    )
+    return SimpleNamespace(id=target_id, frames=frames, stacks=[recorded])
 
 
 def test_a_300mm_only_target_uses_its_300mm_stack_not_the_primary_optic() -> None:
@@ -272,16 +268,17 @@ def test_an_explicit_optic_still_replaces_the_stack_optic() -> None:
 
 
 def test_a_named_stack_of_another_configuration_decides_the_frames() -> None:
-    """Check the stack being analyzed is the one read, not the main stack.
+    """Check the stack being analyzed is the one read, not the newest stack.
 
-    The target's recorded stack is the ASI533 at 405 mm; the analysis of its
-    Nikon 300 mm stack must take the Nikon 300 mm frames.
+    The newest stack is the ASI533 at 405 mm; the analysis of the Nikon
+    300 mm stack must take the Nikon 300 mm frames.
     """
     frames = [_frame(ASI, 405.0), _frame(NIKON, 300.0), _frame(NIKON, 405.0)]
     target = _target_with_stack("M27", frames, ASI, 405.0)
     nikon_stack = "/no/such/M27_nikon_300mm_Stacked.fits"
-    target.stacking.stacks_by_configuration["nikon@300mm"] = SimpleNamespace(
-        stacked_image=nikon_stack, camera=NIKON, focal_length_mm=300.0
+    target.stacks.append(SimpleNamespace(stacked_image=nikon_stack, camera=NIKON, focal_length_mm=300.0))
+    target.stacks[0].quality = SimpleNamespace(
+        stacking=SimpleNamespace(created_at=datetime(2026, 12, 1, tzinfo=UTC))
     )
 
     main = resolve_processing_frames(target, _Config())

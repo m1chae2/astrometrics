@@ -117,24 +117,16 @@ def test_config_directory_uses_xdg_config_home(tmp_path: Path, monkeypatch: pyte
     assert not os.path.exists(config_path)
 
 
-def test_settings_file_is_found_in_the_config_folder_first(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A file in ``~/.config/astrometrics`` wins over one in the project."""
+def test_settings_file_is_found_in_the_config_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The settings file is in ``~/.config/astrometrics``, existing or not."""
     from astrometricslib.foundation.config import CONFIG_FILE_NAME, find_config_file
 
     monkeypatch.delenv("ASTROMETRICS_CONFIG_PATH", raising=False)
     monkeypatch.delenv("ASTROMETRICS_CONFIG", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     settings_file = tmp_path / "astrometrics" / CONFIG_FILE_NAME
-    package_dir = tmp_path / "project" / "astrometricslib"
     # Nothing exists yet: the first save goes to the settings folder.
-    assert find_config_file(package_dir) == settings_file
-    legacy_file = package_dir / CONFIG_FILE_NAME
-    package_dir.mkdir(parents=True)
-    legacy_file.write_text("", encoding="utf-8")
-    # An older install's file inside the project is still used.
-    assert find_config_file(package_dir) == legacy_file
+    assert find_config_file() == settings_file
     settings_file.parent.mkdir(parents=True)
     settings_file.write_text("", encoding="utf-8")
-    assert find_config_file(package_dir) == settings_file
+    assert find_config_file() == settings_file

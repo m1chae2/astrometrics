@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api import _processing_stacking as _stacking
 from astrometricslib.api._processing_analysis import (
     AsteroidPipeline,
@@ -50,7 +49,7 @@ if TYPE_CHECKING:
 __all__ = ["ProcessingPipelines"]
 
 
-class ProcessingPipelines(MovedNames):
+class ProcessingPipelines:
     """The pipelines: stacking, enhancement and the analysis pipelines.
 
     Every method of a pipeline object takes a `Target`; turn an id into one
@@ -86,7 +85,7 @@ class ProcessingPipelines(MovedNames):
     photometry : `PhotometryPipeline`
         Measure star brightness across frames.
     spectroscopy : `SpectroscopyPipeline`
-        Extract spectra and follow them across frames.
+        Extract the spectra of spectral stacks.
     asteroids : `AsteroidPipeline`
         The experimental search for moving objects.
     """

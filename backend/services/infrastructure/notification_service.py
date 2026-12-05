@@ -9,10 +9,7 @@ file first and then replaces the real file, so a crash cannot leave half a
 file. A file that cannot be read is moved aside, never deleted, and a fresh
 queue starts.
 
-The default place is the app's state folder (the container passes it). An
-older version kept the file beside the code. When the new file does not exist
-yet, the old one is read once and its notifications are copied over. The old
-file is left as it is.
+The default place is the app's state folder (the container passes it).
 """
 
 import json
@@ -32,54 +29,24 @@ MAX_NOTIFICATIONS = 50
 class NotificationService:
     """Track and retrieve notifications about job completions."""
 
-    def __init__(self, storage_path: str, legacy_path: str | None = None) -> None:
+    def __init__(self, storage_path: str) -> None:
         """Open the queue file, starting it when it is missing.
 
         Parameters
         ----------
         storage_path : `str`
             The queue file.
-        legacy_path : `str`, optional
-            A queue file from an older version. If `storage_path` does not
-            exist, its notifications are copied there. It is never changed.
         """
         self.storage_path = storage_path
         self._lock = threading.Lock()
-        self._ensure_storage(legacy_path)
+        self._ensure_storage()
 
-    def _ensure_storage(self, legacy_path: str | None = None) -> None:
-        """Create the storage folder and the queue file if needed.
-
-        A new queue starts from the notifications in `legacy_path` when that
-        file holds a valid list. Anything else starts an empty queue.
-        """
+    def _ensure_storage(self) -> None:
+        """Create the storage folder and an empty queue file if needed."""
         os.makedirs(os.path.dirname(os.path.abspath(self.storage_path)), exist_ok=True)
         if not os.path.exists(self.storage_path):
             with self._lock:
-                self._write(self._read_legacy(legacy_path))
-
-    @staticmethod
-    def _read_legacy(legacy_path: str | None) -> list[dict[str, Any]]:
-        """Read an older queue file without changing it.
-
-        Returns
-        -------
-        data : `list` [`dict`]
-            The stored notifications, or an empty list when there is no such
-            file or it is not a valid list.
-        """
-        if not legacy_path or not os.path.isfile(legacy_path):
-            return []
-        try:
-            with open(legacy_path, encoding="utf-8") as handle:
-                data = json.load(handle)
-        except OSError, ValueError:
-            logger.warning("Old notification file %s could not be read; it was not copied.", legacy_path)
-            return []
-        if not isinstance(data, list):
-            return []
-        logger.info("Copied %d notifications from %s.", len(data), legacy_path)
-        return data[-MAX_NOTIFICATIONS:]
+                self._write([])
 
     def _write(self, data: list[dict[str, Any]]) -> None:
         """Replace the queue file with `data` in one step.

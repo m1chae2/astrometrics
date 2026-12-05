@@ -4,7 +4,7 @@
  * Flamsteed, HD and HIP, TYC, then brightness; a cap that grows with the zoom; and no overlap.
  */
 import { describe, expect, it } from 'vitest';
-import { STAR_LABEL_BUDGET, StarScreenTransform, chooseLabeledStarIds, labelCapForScale, starNameRank, estimateBadgeWidth } from '../utils/starOverlayLayout';
+import { StarScreenTransform, chooseLabeledStarIds, labelBudgetForView, starNameRank, estimateBadgeWidth } from '../utils/starOverlayLayout';
 import type { AstrometryOverlayStar } from '../../services/astronomyService';
 
 /**
@@ -63,12 +63,11 @@ describe('chooseLabeledStarIds by importance', () => {
   });
 
   /**
-   * The cap is small when fitted, grows when zoomed and is lifted when stars are far apart.
+   * The cap follows the viewer's area, not the zoom: 20 labels in an 800 by 1000 viewer.
    */
-  it('scales the cap with the zoom', () => {
-    expect(labelCapForScale(0.2)).toBe(STAR_LABEL_BUDGET);
-    expect(labelCapForScale(1)).toBeGreaterThan(labelCapForScale(0.5));
-    expect(labelCapForScale(4)).toBe(Number.POSITIVE_INFINITY);
+  it('sets the cap from the viewer area', () => {
+    expect(labelBudgetForView({ ...wide, viewWidth: 800, viewHeight: 1000 })).toBe(20);
+    expect(labelBudgetForView({ ...wide, viewWidth: 400, viewHeight: 500 })).toBe(5);
   });
 
   /**

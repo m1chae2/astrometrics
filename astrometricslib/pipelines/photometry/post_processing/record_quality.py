@@ -1072,9 +1072,9 @@ class PhotometryRunInputs:
     dropped_logged_warning_count: int = 0
 
 
-# The metric that stands for each gate, and how its limit was obtained. The
-# history fill (`scripts/backfill_quality_measurements.py`) reads this table
-# too, so a limit is described in one place.
+# The metric that stands for each gate, and how its limit was obtained. Each
+# gate this step records takes its limit from this table, so a limit is
+# described in one place.
 #
 # A count that must be zero, a missing time or a missing plate solve follows
 # from the geometry of the run (a frame without a time cannot be placed in a

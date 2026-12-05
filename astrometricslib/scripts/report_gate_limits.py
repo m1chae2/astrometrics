@@ -3,19 +3,20 @@ r"""Show how often each quality limit fires across the whole library.
 Every quality gate with a number in it has a limit. A limit that fires on most
 stacks is probably set too tight, and one that never fires may be set too
 loose or may never have had anything to catch. This read-only script reads the
-quality summaries saved on every target and reports, for each limit, how many
-targets have a value, the spread of those values, and the share beyond the
-limit. It also shows the spread of numbers that have no limit yet (such as the
-astrometric residual), which is what a limit would have to be derived from.
+quality summaries saved on every target's stacks and reports, for each limit,
+how many targets have a value, the spread of those values, and the share
+beyond the limit. It also shows the spread of numbers that have no limit yet
+(such as the astrometric residual), which is what a limit would have to be
+derived from.
 
     python -m astrometricslib.scripts.report_gate_limits
 
 A share beyond a limit is not an error rate: a stack that fires a limit may be
 truly poor. It says where the limits sit against the data they judge. The
-values are the latest saved for each target, one per target per pipeline.
+values are the newest saved on any of a target's stacks, one per target per
+pipeline.
 """
 
-import json
 import os
 import sqlite3
 import statistics
@@ -25,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATION_FLAG_THRESHOLD
 from astrometricslib.pipelines.stacking.post_processing.stack_quality import (
@@ -97,47 +99,80 @@ class Metric:
     fires_above: bool = True
 
 
-def _stack(*path: str) -> Callable[[Document], float | None]:
-    """Build a reader for the image stack's stored metrics.
+def _stack_summaries(target: Document, pipeline: str) -> list[Document]:
+    """List one pipeline's summaries on a target's stacks, newest first.
+
+    Each run keeps its summary on the stack it ran on
+    (``stacks[].quality.<pipeline>``).
+
+    Parameters
+    ----------
+    target : `dict`
+        The target document.
+    pipeline : `str`
+        The summary's key: ``stacking``, ``astrometry``, ``photometry`` or
+        ``spectroscopy``.
 
     Returns
     -------
-    reader : `Callable`
-        Reads the named stacking metric.
+    summaries : `list` [`dict`]
+        The summaries, the latest ``createdAt`` first.
     """
-    return lambda target: dig(target, "stacking", "qualitySummary", "stackingMetrics", *path)
+    stacks = dig(target, "stacks")
+    summaries = [dig(stack, "quality", pipeline) for stack in (stacks if isinstance(stacks, list) else [])]
+    summaries = [summary for summary in summaries if isinstance(summary, dict)]
+    return sorted(summaries, key=lambda summary: str(summary.get("createdAt") or ""), reverse=True)
 
 
-def _quality(pipeline: str, metrics_key: str, key: str) -> Callable[[Document], float | None]:
-    """Build a reader for a pipeline's stored metric.
+def _newest(pipeline: str, *path: str) -> Callable[[Document], Any]:
+    """Build a reader for a value of the newest stack summary that has it.
 
     Returns
     -------
     reader : `Callable`
-        Reads the named metric of the named pipeline.
+        Reads ``path`` from the newest summary of ``pipeline`` on any of the
+        target's stacks that holds a value there.
     """
-    return lambda target: dig(target, "quality", pipeline, metrics_key, key)
+
+    def read(target: Document) -> Any:
+        """Read the value.
+
+        Returns
+        -------
+        value : `Any`
+            The value, or `None` when no stack summary has one.
+        """
+        for summary in _stack_summaries(target, pipeline):
+            value = dig(summary, *path)
+            if value is not None:
+                return value
+        return None
+
+    return read
 
 
-def _first_quality(pipeline: str, metrics_key: str, *keys: str) -> Callable[[Document], float | None]:
-    """Build a reader for a stored metric that has had more than one name.
+def _newest_ratio(
+    pipeline: str, numerator: Callable[[Document], Any], denominator: Callable[[Document], Any]
+) -> Callable[[Document], float | None]:
+    """Build a reader for a ratio of two values of one stack summary.
 
     Returns
     -------
     reader : `Callable`
-        Reads the first of ``keys`` that the target has a value for.
+        The ratio from the newest summary of ``pipeline`` for which it can
+        be worked out.
     """
 
     def read(target: Document) -> float | None:
-        """Read the first named metric that has a value.
+        """Read the ratio.
 
         Returns
         -------
         value : `float` or `None`
-            The value, or `None` when no key has one.
+            The ratio, or `None` when no stack summary gives one.
         """
-        for key in keys:
-            value = dig(target, "quality", pipeline, metrics_key, key)
+        for summary in _stack_summaries(target, pipeline):
+            value = ratio(numerator(summary), denominator(summary))
             if value is not None:
                 return value
         return None
@@ -149,97 +184,96 @@ METRICS: tuple[Metric, ...] = (
     Metric(
         "stacking",
         "rejected pixel fraction",
-        _stack("rejectedPixelFraction"),
+        _newest("stacking", "stackingMetrics", "rejectedPixelFraction"),
         resolve(DEFAULT_REJECTED_FRACTION_FLAG_THRESHOLD).value,
     ),
     Metric(
         "stacking",
         "stacked FWHM / expected FWHM",
-        lambda t: ratio(
-            dig(t, "stacking", "qualitySummary", "stackingMetrics", "stackedFwhmPx"),
-            dig(t, "stacking", "qualitySummary", "stackingMetrics", "expectedStackFwhmPx"),
+        _newest_ratio(
+            "stacking",
+            lambda summary: dig(summary, "stackingMetrics", "stackedFwhmPx"),
+            lambda summary: dig(summary, "stackingMetrics", "expectedStackFwhmPx"),
         ),
         resolve(DEFAULT_FWHM_DEGRADATION_RATIO).value,
     ),
     Metric(
         "stacking",
         "saturated pixel fraction",
-        _stack("saturatedPixelFraction"),
+        _newest("stacking", "stackingMetrics", "saturatedPixelFraction"),
         resolve(DEFAULT_SATURATION_FLAG_THRESHOLD).value,
     ),
     Metric(
         "stacking",
         "zero pixel fraction",
-        _stack("zeroPixelFraction"),
+        _newest("stacking", "stackingMetrics", "zeroPixelFraction"),
         resolve(DEFAULT_ZERO_FRACTION_FLAG_THRESHOLD).value,
     ),
     Metric(
         "stacking",
         "master flat noise fraction",
-        _stack("flatNoiseFraction"),
+        _newest("stacking", "stackingMetrics", "flatNoiseFraction"),
         resolve(MAXIMUM_FLAT_NOISE_FRACTION).value,
     ),
     Metric(
         "stacking",
         "frames set aside / frames submitted",
-        lambda t: ratio(
-            (dig(t, "stacking", "qualitySummary", "stackingMetrics", "framesSubmitted") or 0)
-            - (dig(t, "stacking", "qualitySummary", "stackingMetrics", "framesStacked") or 0),
-            dig(t, "stacking", "qualitySummary", "stackingMetrics", "framesSubmitted"),
+        _newest_ratio(
+            "stacking",
+            lambda summary: (
+                (dig(summary, "stackingMetrics", "framesSubmitted") or 0)
+                - (dig(summary, "stackingMetrics", "framesStacked") or 0)
+            ),
+            lambda summary: dig(summary, "stackingMetrics", "framesSubmitted"),
         ),
     ),
     Metric(
         "astrometry",
         "plate-solve fit residual RMS (arcsec)",
-        _quality("astrometry", "astrometryMetrics", "plateSolveFitResidualRmsArcsec"),
+        _newest("astrometry", "astrometryMetrics", "plateSolveFitResidualRmsArcsec"),
     ),
     Metric(
         "astrometry",
         "catalog match separation RMS (arcsec)",
-        # Summaries saved before 2026-10-10 hold this under the older name,
-        # which this report once mislabelled as the plate-solve residual.
-        _first_quality(
-            "astrometry",
-            "astrometryMetrics",
-            "catalogMatchSeparationRmsArcsec",
-            "astrometricResidualRmsArcsec",
-        ),
+        _newest("astrometry", "astrometryMetrics", "catalogMatchSeparationRmsArcsec"),
     ),
-    Metric("astrometry", "sources detected", _quality("astrometry", "astrometryMetrics", "sourcesDetected")),
+    Metric("astrometry", "sources detected", _newest("astrometry", "astrometryMetrics", "sourcesDetected")),
     Metric(
         "astrometry",
         "catalog-matched stars",
-        _quality("astrometry", "astrometryMetrics", "catalogMatchedStarCount"),
+        _newest("astrometry", "astrometryMetrics", "catalogMatchedStarCount"),
         20.0,
         fires_above=False,
     ),
     Metric(
         "astrometry",
         "catalog lookups failed / attempted",
-        lambda t: ratio(
-            dig(t, "quality", "astrometry", "astrometryMetrics", "remoteCatalogQueriesFailed"),
-            dig(t, "quality", "astrometry", "astrometryMetrics", "remoteCatalogQueriesAttempted"),
+        _newest_ratio(
+            "astrometry",
+            lambda summary: dig(summary, "astrometryMetrics", "remoteCatalogQueriesFailed"),
+            lambda summary: dig(summary, "astrometryMetrics", "remoteCatalogQueriesAttempted"),
         ),
         0.5,
     ),
     Metric(
         "photometry",
         "median light-curve scatter (mag)",
-        _quality("photometry", "photometryMetrics", "lightCurveScatterRmsMag"),
+        _newest("photometry", "photometryMetrics", "lightCurveScatterRmsMag"),
     ),
     Metric(
         "photometry",
         "frames rejected as outliers / frames",
-        lambda t: ratio(
-            len(dig(t, "quality", "photometry", "photometryMetrics", "rejectedFrames") or []),
-            dig(t, "quality", "photometry", "photometryMetrics", "framesProcessed"),
+        _newest_ratio(
+            "photometry",
+            lambda summary: len(dig(summary, "photometryMetrics", "rejectedFrames") or []),
+            lambda summary: dig(summary, "photometryMetrics", "framesProcessed"),
         ),
         0.25,
     ),
     Metric(
         "spectroscopy",
         "zero-order saturated fraction",
-        _quality("spectroscopy", "spectroscopyMetrics", "zeroOrderSaturatedPixelFraction"),
+        _newest("spectroscopy", "spectroscopyMetrics", "zeroOrderSaturatedPixelFraction"),
         resolve(DEFAULT_SATURATION_FLAG_THRESHOLD).value,
     ),
 )
@@ -357,27 +391,23 @@ def format_report(summaries: Sequence[MetricSummary], target_count: int) -> str:
 
 
 def load_targets(connection: sqlite3.Connection) -> list[Document]:
-    """Read every saved target document.
+    """Read every saved target as a document.
+
+    Each target is read through the library's target store and dumped with
+    its stored (camelCase) field names, the shape the metric readers expect.
 
     Parameters
     ----------
     connection : `sqlite3.Connection`
-        An open connection to the catalog database.
+        An open connection to the catalog database, from
+        `open_library_database`.
 
     Returns
     -------
     targets : `list` [`dict`]
-        The documents that parse.
+        One document per target.
     """
-    documents = []
-    for (data_json,) in connection.execute("SELECT data_json FROM targets"):
-        try:
-            document = json.loads(data_json)
-        except TypeError, ValueError:
-            continue
-        if isinstance(document, dict):
-            documents.append(document)
-    return documents
+    return [target.model_dump(by_alias=True, mode="json") for target in TargetStore.load_with(connection)]
 
 
 def main() -> int:
@@ -392,7 +422,7 @@ def main() -> int:
     if not os.path.exists(database):
         print(f"No catalog database at {database}.")
         return 1
-    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    connection = open_library_database(database, read_only=True)
     try:
         targets = load_targets(connection)
     finally:

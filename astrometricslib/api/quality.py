@@ -27,7 +27,6 @@ from typing import Any
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.renames import MovedNames
 from astrometricslib.api._quality_building_blocks import QualityBlocks
 from astrometricslib.api._quality_frames import QualityFrames, QualityStacks
 from astrometricslib.foundation.arguments import TimeInput
@@ -45,7 +44,7 @@ from astrometricslib.pipelines.shared.api_arguments import TargetLookup
 __all__ = ["QualityMeasurements", "QualityRecords"]
 
 
-class QualityMeasurements(MovedNames):
+class QualityMeasurements:
     """The quality measurements that earlier runs stored, and what they mean.
 
     Reached as ``astrometrics.quality.records``. Nothing here measures or
@@ -421,7 +420,7 @@ class QualityMeasurements(MovedNames):
         return read_calibration_identities(self._config, target, run_ids)
 
 
-class QualityRecords(MovedNames):
+class QualityRecords:
     """The quality sub-API, ``astrometrics.quality``, and its five objects.
 
     Parameters

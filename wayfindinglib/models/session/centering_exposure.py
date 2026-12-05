@@ -9,7 +9,7 @@ setting, the reason, and every number the calculation used, so a person can
 check it. The model is plain data and is never stored.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 _MODEL_CONFIG = ConfigDict(populate_by_name=True, alias_generator=to_camel)
@@ -30,7 +30,7 @@ class CenteringExposureTrial(BaseModel):
 
     model_config = _MODEL_CONFIG
 
-    exposure_s: float = Field(validation_alias=AliasChoices("exposure_s", "exposure_seconds"))
+    exposure_s: float
     limiting_magnitude: float
     expected_star_count: int
 
@@ -89,7 +89,7 @@ class CenteringExposure(BaseModel):
 
     model_config = _MODEL_CONFIG
 
-    exposure_s: float = Field(validation_alias=AliasChoices("exposure_s", "exposure_seconds"))
+    exposure_s: float
     source: str
     reason: str
     target_star_count: int

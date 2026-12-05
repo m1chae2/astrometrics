@@ -15,7 +15,7 @@ import { useTargetContext } from '../../common/context/TargetContext';
 import { useOnValueChange } from './useOnValueChange';
 import { useAstrometrics } from '../../common/context/AstrometricsContext';
 import { useJobLog } from './useJobLog';
-import { useJobEndWatcher } from './useJobEndWatcher';
+import { useJobEndWatcher } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 import { announceFinishedStack } from '../utils/announceFinishedStack';
 
 /** One light-frame group: its gain (null when not known), exposure in seconds and frame count. */

@@ -41,7 +41,7 @@ Usage::
         [--observatory-metrics observatory-metrics.json] \
         [--data-size data-size.json] [--overlay-writes overlay-writes.json] \
         [--setup setup-fingerprint.json] [--gpu-requested auto|intel|nvidia] \
-        [--migrate-legacy-baseline] [--cold --cold-report cold-cache.json] \
+        [--cold --cold-report cold-cache.json] \
         [--after-reboot] [--boot-age SECONDS]
 
 ``--cold`` says the run started with the file cache dropped
@@ -56,8 +56,7 @@ the simulated observatory) whose setup key has a baseline is compared. With
 another key the statuses are ``unmatched`` ("different setup, not compared").
 A synthetic run (the made-up library, for quick, headless and CI checks) and a
 real-snapshot run are a trend, not a gate: their TPMs get the status ``trend``
-and they can never update the baseline. ``--migrate-legacy-baseline`` files an
-old single baseline (no ``setups`` block) under this run's key, once.
+and they can never update the baseline.
 ``scaling.py`` reads the ``tpm.json`` files to plot the trend.
 """
 
@@ -975,15 +974,14 @@ def load_baseline() -> dict:
     Returns
     -------
     baseline : `dict`
-        The parsed file. A file in the old format (one ``tpms`` block, no
-        ``setups``) is returned as it is; `baseline_for_key` handles it.
+        The parsed file.
     """
     if BASELINE_PATH.exists():
         return json.loads(BASELINE_PATH.read_text())
     return {"schema": 2, "setups": {}}
 
 
-def baseline_for_key(baseline: dict, setup_key: str, observatory_profile: str) -> tuple[dict | None, str]:
+def baseline_for_key(baseline: dict, setup_key: str) -> tuple[dict | None, str]:
     """Pick the baseline that belongs to a setup key.
 
     Parameters
@@ -992,48 +990,18 @@ def baseline_for_key(baseline: dict, setup_key: str, observatory_profile: str) -
         The parsed baseline file.
     setup_key : `str`
         The run's setup key.
-    observatory_profile : `str`
-        The run's observatory profile (used only for an old-format file).
 
     Returns
     -------
     entry : `dict` or `None`
         The setup's block with its ``tpms``, or `None` if there is none.
     note : `str`
-        ``matched``, ``legacy`` (old file with no setup key, compared as
-        before) or ``unmatched``.
+        ``matched`` or ``unmatched``.
     """
-    setups = baseline.get("setups")
-    if setups is None:
-        same_profile = baseline.get("observatory_profile", "offline") == observatory_profile
-        legacy_ok = bool(baseline.get("tpms")) and same_profile
-        return (baseline, "legacy") if legacy_ok else (None, "unmatched")
+    setups = baseline.get("setups") or {}
     if setup_key in setups:
         return setups[setup_key], "matched"
     return None, "unmatched"
-
-
-def migrate_legacy_baseline(baseline: dict, setup_key: str, summary: dict) -> dict:
-    """Move an old single baseline under one setup key.
-
-    Parameters
-    ----------
-    baseline : `dict`
-        The parsed old-format file.
-    setup_key : `str`
-        The key of the setup the old baseline was taken on.
-    summary : `dict`
-        The setup facts to store next to it, for a reader.
-
-    Returns
-    -------
-    migrated : `dict`
-        The new-format file with one setup.
-    """
-    entry_block = {key: value for key, value in baseline.items() if key not in ("schema", "tpms")}
-    entry_block["setup"] = summary
-    entry_block["tpms"] = baseline.get("tpms", {})
-    return {"schema": 2, "setups": {setup_key: entry_block}}
 
 
 def nvidia_summary(path: Path) -> dict | None:
@@ -1176,8 +1144,6 @@ def print_setup(setup: dict) -> None:
         )
     if setup["baseline_match"] == "unmatched":
         print("  DIFFERENT SETUP: no baseline for this setup key, not compared (statuses: unmatched).")
-    elif setup["baseline_match"] == "legacy":
-        print("  Baseline file has no setup keys (old format): compared as before.")
 
 
 def build_baseline_entry(
@@ -1292,7 +1258,6 @@ def main() -> int:
     parser.add_argument("--overlay-writes")
     parser.add_argument("--setup")
     parser.add_argument("--gpu-requested", default="auto")
-    parser.add_argument("--migrate-legacy-baseline", action="store_true")
     parser.add_argument("--cold", action="store_true")
     parser.add_argument("--cold-report")
     parser.add_argument("--after-reboot", action="store_true")
@@ -1389,11 +1354,7 @@ def main() -> int:
         arguments.flow_target,
     )
     baseline = load_baseline()
-    if arguments.migrate_legacy_baseline and baseline.get("setups") is None and baseline.get("tpms"):
-        baseline = migrate_legacy_baseline(baseline, setup_key, {**fingerprint, "gpu_used": gpu_used})
-        BASELINE_PATH.write_text(json.dumps(baseline, indent=2) + "\n")
-        print(f"Old baseline filed under setup key {setup_key} in {BASELINE_PATH}")
-    setup_baseline, match = baseline_for_key(baseline, setup_key, arguments.observatory_profile)
+    setup_baseline, match = baseline_for_key(baseline, setup_key)
     limits = (setup_baseline or {}).get("tpms", {})
     comparable = arguments.mode == SIMULATION_MODE and setup_baseline is not None
     for tpm in tpms:

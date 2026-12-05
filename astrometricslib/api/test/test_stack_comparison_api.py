@@ -15,7 +15,7 @@ from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.stacking.post_processing.previous_stack import (
     archive_current_stack,
     commit_archive,
@@ -87,7 +87,7 @@ def target_with_stack(path: Path) -> Target:
         A target with its stacked image set.
     """
     target = Target(id="M 27")
-    target.stacking.stacked_image = str(path)
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(path)))
     return target
 
 
@@ -166,7 +166,11 @@ def test_another_stack_of_a_target_is_measured_and_its_kind_inferred(tmp_path: P
     write_fits(imaging, 0.01, 2)
     write_fits(spectral, 0.01, 3)
     target = target_with_stack(imaging)
-    target.spectral_stacking.stacked_image = str(spectral)
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="spectral", filter="Star Analyzer 200", stacked_image=str(spectral)
+        )
+    )
 
     report = _diagnostics().measure(target, stack=str(spectral), compare_to=str(spectral))
 

@@ -129,11 +129,9 @@ from astrometricslib.models.stellar_source import (
     SpectralExtractionDiagnostics,
     SpectralNoiseModelRecord,
     SpectroscopyResult,
-    StackChoice,
     StackConfigurationRef,
     StellarObject,
     StellarSessionMatch,
-    TargetFilesResponse,
     TransitCandidate,
     VariableCandidate,
 )
@@ -145,11 +143,10 @@ from astrometricslib.models.target import (
     ImageType,
     PreviewBrightObject,
     StackConfigurationResult,
+    StackQualitySummaries,
     StretchParameters,
     Target,
     TargetObjectType,
-    TargetQualitySummaries,
-    TargetStackingResult,
 )
 from astrometricslib.models.wavelength_scale import (
     WavelengthScaleSummary,
@@ -157,7 +154,8 @@ from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
-from backend.services.data.image_service import ViewerImage
+from backend.services.data.image_service import TargetPicture, ViewerImage
+from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
@@ -573,15 +571,15 @@ def render_types() -> str:
         generate_interface(FrameRecord, "FrameRecord"),
         generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
-        generate_interface(StackChoice, "StackChoice"),
+        generate_interface(ListedStack, "ListedStack"),
+        generate_interface(StackQualitySummaries, "StackQualitySummaries"),
         generate_interface(StackConfigurationResult, "StackConfigurationResult"),
-        generate_interface(TargetStackingResult, "TargetStackingResult"),
         generate_interface(AsteroidDetectionResult, "AsteroidDetectionResult"),
-        generate_interface(TargetQualitySummaries, "TargetQualitySummaries"),
         generate_interface(PreviewBrightObject, "PreviewBrightObject"),
         generate_interface(Target, "TargetObject"),
         generate_interface(FileItem, "FileItem"),
-        generate_interface(TargetFilesResponse, "TargetFilesResponse"),
+        generate_interface(ListedFile, "ListedFile"),
+        generate_interface(TargetFileList, "TargetFileList"),
         generate_interface(CalibrationGroupMatch, "CalibrationGroupMatch"),
         generate_interface(GroupedFrameStat, "GroupedFrameStat"),
         generate_interface(PlotData, "PlotData"),
@@ -649,6 +647,7 @@ def render_types() -> str:
         generate_interface(LiveGuidingStatus, "LiveGuidingStatus"),
         generate_interface(StretchParameters, "StretchParameters"),
         generate_interface(ViewerImage, "RenderedImage"),
+        generate_interface(TargetPicture, "TargetPicture"),
         generate_interface(SequenceItem, "SequenceItem"),
         generate_interface(SequencePlan, "SequencePlan"),
         generate_interface(CalibrationEntry, "CalibrationEntry"),

@@ -223,6 +223,17 @@ const api = {
 		 */
 		reportAppFullyLoaded() {
 			ipcRenderer.send('app-fully-loaded');
+		},
+
+		/**
+		 * Save a picture of the main window as a PNG file, for the user guides.
+		 * The main process writes only to the user guides' picture folder or the
+		 * backend's scratch folder, and resolves to null for any other path.
+		 * @param {string} filePath The PNG file to write.
+		 * @returns {Promise<string|null>} The path written, or null.
+		 */
+		captureWindow(filePath) {
+			return ipcRenderer.invoke('capture-window', { filePath });
 		}
 	},
 	window: {

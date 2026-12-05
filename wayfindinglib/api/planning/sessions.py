@@ -17,7 +17,6 @@ from datetime import date
 
 from astrometricslib import ObservatoryConfiguration
 from astrometricslib.arguments import Page, TimeInput
-from wayfindinglib._internal.renames import MovedNames
 from wayfindinglib.models.planning.observation_package import ExposureRequest, ObservationPackage
 from wayfindinglib.models.session.observation_session import (
     ChecklistItem,
@@ -32,7 +31,7 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 __all__ = ["PlanningSessions"]
 
 
-class PlanningSessions(MovedNames):
+class PlanningSessions:
     """The stored night plans, one per observing night.
 
     Parameters

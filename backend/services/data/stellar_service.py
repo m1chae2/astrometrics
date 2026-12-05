@@ -28,6 +28,7 @@ from astrometricslib.drivers import (
 )
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
 from backend.services.data.deletion_archive import archive_record_before_delete
+from backend.services.data.stack_kinds import default_configuration_id, newest_stack_path
 from backend.services.infrastructure.heavy_read_limiter import DEFAULT_SHARED_WAIT_SECONDS, HeavyReadLimiter
 
 logger = logging.getLogger(__name__)
@@ -159,7 +160,7 @@ def _summary_row(star: StellarObject) -> dict[str, Any]:
     }
 
 
-def _overlay_reference_image_path(target: Any) -> str | None:
+def _overlay_reference_image_path(target: Any, default_configuration_id: str | None = None) -> str | None:
     """Find the image the overlay star positions are measured on.
 
     Used only to notice when that image changes, so a remembered overlay is
@@ -169,16 +170,18 @@ def _overlay_reference_image_path(target: Any) -> str | None:
     ----------
     target : `Any`
         The target record, or `None` when the target is unknown.
+    default_configuration_id : `str`, optional
+        The id of the default observatory configuration, whose newest image
+        stack comes first.
 
     Returns
     -------
     path : `str` or `None`
-        The stacked image path, else the processed image path, or `None`
-        when the target has neither.
+        The newest image stack's path, or `None` when the target has none.
     """
-    stacking = getattr(target, "stacking", None)
-    path = getattr(stacking, "stacked_image", None) or getattr(stacking, "processed_image", None)
-    return str(path) if path else None
+    if target is None:
+        return None
+    return newest_stack_path(target, spectral=False, default_configuration_id=default_configuration_id)
 
 
 class StellarService:
@@ -411,7 +414,9 @@ class StellarService:
         checked_path = self._checked_image_path(image_path) if image_path else None
         try:
             target = self.astrometrics.targets.get(target_id)
-            reference_path = checked_path or _overlay_reference_image_path(target)
+            reference_path = checked_path or _overlay_reference_image_path(
+                target, default_configuration_id(self.astrometrics)
+            )
             image_time = Path(reference_path).stat().st_mtime_ns if reference_path else 0
             key = (target_id, limit, str(reference_path), image_time)
         except AstrometricsError, OSError:

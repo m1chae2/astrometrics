@@ -12,6 +12,7 @@ from astrometricslib import CaptureSetting
 from astrometricslib.arguments import check_frames
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment, run_as_background_job
+from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import frames_for_selection
@@ -334,7 +335,7 @@ class ImageProcessingService(BaseBackgroundService):
             return False
 
         # Prioritize the stacked image if it exists
-        path = target.stacking.stacked_image or target.spectral_stacking.stacked_image
+        path = newest_stack_path(target, spectral=False) or newest_stack_path(target, spectral=True)
 
         if not path or not os.path.exists(path):
             # Fallback: if no stacked image, try to find the first
@@ -627,19 +628,17 @@ def _log_what_the_saved_record_names(
     if saved is None:
         logger.error("The saved record for %s could not be read back after the save.", target_id)
         return
-    recorded_stacks = {saved.stacking.stacked_image, saved.spectral_stacking.stacked_image}
-    recorded_stacks.update(result.stacked_image for result in saved.stacking.stacks_by_configuration.values())
+    recorded_stacks = {result.stacked_image for result in saved.stacks}
     if final_path not in recorded_stacks:
         logger.error(
             "The stack was made at %s, but the saved record for %s does not name it (it names %s). "
             "The viewer will not show this stack until the record is repaired.",
             final_path,
             target_id,
-            saved.stacking.stacked_image or "no stack",
+            ", ".join(sorted(path for path in recorded_stacks if path)) or "no stack",
         )
         return
-    picture = saved.stacking.processed_image or saved.spectral_stacking.processed_image
-    logger.info("The saved record for %s names the stack. Processed image: %s.", target_id, picture or "none")
+    logger.info("The saved record for %s names the stack.", target_id)
 
 
 def _record_stack_kind(job_repository: Any, job_id: str, kind: str) -> None:
@@ -680,15 +679,17 @@ def _make_stack_picture(processing: Any, target: Any, settings: Any, stack_path:
     settings : `EnhancementSettings` or `None`
         The picture choices the caller sent.
     stack_path : `str` or `None`
-        The stack that was made.
+        The stack that was made. With none, no picture is made.
 
     Raises
     ------
     RunAbandonedError
         If the job was cancelled: a cancelled job still stops here.
     """
+    if not stack_path:
+        return
     try:
-        processing.enhancement.run(target, settings, stack_path)
+        processing.enhancement.run(target, stack_path, settings)
     except RunAbandonedError:
         raise
     except AstrometricsError as error:

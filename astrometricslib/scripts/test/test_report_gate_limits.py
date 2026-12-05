@@ -5,11 +5,12 @@ summaries, the share beyond a limit, tolerance of missing data, and the
 combined ratios.
 """
 
-import json
-import sqlite3
+from pathlib import Path
 
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.scripts import report_gate_limits as report
 
 
@@ -22,18 +23,33 @@ def stack(rejected: float, stacked_fwhm: float = 3.0, expected: float = 3.0) -> 
         A target with the given stacking metrics.
     """
     return {
-        "stacking": {
-            "qualitySummary": {
-                "stackingMetrics": {
-                    "rejectedPixelFraction": rejected,
-                    "stackedFwhmPx": stacked_fwhm,
-                    "expectedStackFwhmPx": expected,
-                    "framesSubmitted": 10,
-                    "framesStacked": 8,
+        "stacks": [
+            {
+                "quality": {
+                    "stacking": {
+                        "stackingMetrics": {
+                            "rejectedPixelFraction": rejected,
+                            "stackedFwhmPx": stacked_fwhm,
+                            "expectedStackFwhmPx": expected,
+                            "framesSubmitted": 10,
+                            "framesStacked": 8,
+                        }
+                    }
                 }
             }
-        }
+        ]
     }
+
+
+def astrometry(**metrics: float) -> dict:
+    """Build a target document with one stack astrometry summary.
+
+    Returns
+    -------
+    document : `dict`
+        A target with the given astrometry metrics.
+    """
+    return {"stacks": [{"quality": {"astrometry": {"astrometryMetrics": metrics}}}]}
 
 
 def metric_named(name: str) -> report.Metric:
@@ -49,7 +65,7 @@ def metric_named(name: str) -> report.Metric:
 
 def test_the_share_beyond_a_limit_is_counted_over_the_targets_that_have_a_value() -> None:
     """Two of four rejected fractions are at or above 0.15; gaps skipped."""
-    targets = [stack(0.01), stack(0.15), stack(0.30), stack(0.05), {"stacking": None}]
+    targets = [stack(0.01), stack(0.15), stack(0.30), stack(0.05), {"stacks": [{"quality": {}}]}]
 
     summary = report.summarize(metric_named("rejected pixel fraction"), targets)
 
@@ -72,10 +88,7 @@ def test_a_ratio_metric_combines_two_stored_numbers_and_tolerates_gaps() -> None
 
 def test_a_metric_with_no_limit_reports_only_its_spread() -> None:
     """The plate-solve fit residual has no limit here, so nothing can fire."""
-    targets = [
-        {"quality": {"astrometry": {"astrometryMetrics": {"plateSolveFitResidualRmsArcsec": value}}}}
-        for value in (1.0, 2.0, 9.0)
-    ]
+    targets = [astrometry(plateSolveFitResidualRmsArcsec=value) for value in (1.0, 2.0, 9.0)]
 
     summary = report.summarize(metric_named("plate-solve fit residual RMS (arcsec)"), targets)
 
@@ -84,15 +97,11 @@ def test_a_metric_with_no_limit_reports_only_its_spread() -> None:
     assert summary.maximum == pytest.approx(9.0)
 
 
-def test_the_catalog_separation_is_read_under_either_of_its_names() -> None:
-    """Older summaries hold the separation as astrometricResidualRmsArcsec.
-
-    The report once labelled that older key "plate-solve residual RMS"; it is
-    the catalog match separation, and is now reported as such.
-    """
+def test_the_catalog_separation_is_read_from_the_stack_summary() -> None:
+    """The catalog match separation comes from the stack astrometry summary."""
     targets = [
-        {"quality": {"astrometry": {"astrometryMetrics": {"astrometricResidualRmsArcsec": 2.0}}}},
-        {"quality": {"astrometry": {"astrometryMetrics": {"catalogMatchSeparationRmsArcsec": 4.0}}}},
+        astrometry(catalogMatchSeparationRmsArcsec=2.0),
+        astrometry(catalogMatchSeparationRmsArcsec=4.0),
     ]
 
     summary = report.summarize(metric_named("catalog match separation RMS (arcsec)"), targets)
@@ -103,7 +112,7 @@ def test_the_catalog_separation_is_read_under_either_of_its_names() -> None:
 
 def test_a_library_with_no_values_gives_an_empty_summary() -> None:
     """No data is a count of zero, not an error."""
-    summary = report.summarize(metric_named("zero pixel fraction"), [{}, {"stacking": {}}])
+    summary = report.summarize(metric_named("zero pixel fraction"), [{}, {"stacks": [{"quality": {}}]}])
 
     assert summary.count == 0
     assert summary.median is None
@@ -120,12 +129,38 @@ def test_the_report_names_each_limit_and_how_often_it_fires() -> None:
     assert "1/2" in text
 
 
-def test_targets_are_read_from_the_database_and_bad_rows_are_skipped() -> None:
-    """A row that is not valid JSON is skipped, not fatal."""
-    connection = sqlite3.connect(":memory:")
-    connection.execute("CREATE TABLE targets (id TEXT, data_json TEXT)")
-    connection.execute("INSERT INTO targets VALUES ('good', ?)", (json.dumps(stack(0.1)),))
-    connection.execute("INSERT INTO targets VALUES ('bad', 'not json')")
-    connection.execute("INSERT INTO targets VALUES ('list', '[1, 2]')")
+def test_targets_are_read_from_the_library_tables(tmp_path: Path) -> None:
+    """Targets saved through the target store come back as documents."""
+    database = str(tmp_path / "astrometrics.db")
+    TargetStore(database).save([
+        Target(
+            id="M 27",
+            stacks=[
+                StackConfigurationResult(configuration_key="cam@405mm", filter="L", stacked_image="/s/a.fits")
+            ],
+        ),
+        Target(id="M 57"),
+    ])
 
-    assert len(report.load_targets(connection)) == 1
+    connection = open_library_database(database, read_only=True)
+    try:
+        documents = report.load_targets(connection)
+    finally:
+        connection.close()
+
+    assert [document["id"] for document in documents] == ["M 27", "M 57"]
+    assert documents[0]["stacks"][0]["stackedImage"] == "/s/a.fits"
+
+
+def test_photometry_metrics_are_read_from_the_newest_stack_summary() -> None:
+    """The photometry readers take the newest stack photometry summary."""
+    older = {"createdAt": "2026-01-01T00:00:00Z", "photometryMetrics": {"lightCurveScatterRmsMag": 0.5}}
+    newer = {
+        "createdAt": "2026-02-01T00:00:00Z",
+        "photometryMetrics": {"lightCurveScatterRmsMag": 0.02, "rejectedFrames": [1], "framesProcessed": 4},
+    }
+    target = {"stacks": [{"quality": {"photometry": older}}, {"quality": {"photometry": newer}}, {}]}
+
+    assert metric_named("median light-curve scatter (mag)").read(target) == pytest.approx(0.02)
+    assert metric_named("frames rejected as outliers / frames").read(target) == pytest.approx(0.25)
+    assert metric_named("median light-curve scatter (mag)").read({"stacks": []}) is None

@@ -31,7 +31,7 @@ from collections.abc import Collection, Iterable, Sequence
 from types import SimpleNamespace
 from typing import Any, Protocol
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import CaptureSetting, FilterType
 from astrometricslib.exceptions import ConfigurationError
@@ -61,7 +61,7 @@ class MeasuredCaptureSetting(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, frozen=True)
 
-    gain: int = Field(alias="gain", validation_alias=AliasChoices("gain", "gainSetting", "gain_setting"))
+    gain: int = Field(alias="gain")
     offset: int = Field(alias="offset")
     binning: int = Field(alias="binning")
 

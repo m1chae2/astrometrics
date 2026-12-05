@@ -2,8 +2,10 @@
 
 `build/linux/execute_notebooks.sh` calls this before it runs any notebook, so
 the notebooks never read or write the user's real library, database or
-settings file. It deletes ``library/notebook_run/`` (git-ignored), then makes
-it again with:
+settings file. It deletes ``library/notebook_run/`` and the sample data's
+working copy ``library/sample_data_working/`` (both git-ignored; the notebooks
+copy the bundled sample data there again), then makes the run folder again
+with:
 
 - a copy of the user's settings file whose library paths (``path``,
   ``frames_path``, ``stacks_path`` and the wayfinding library ``path``) point
@@ -121,9 +123,11 @@ def build_notebook_library(project_root: Path, *, without_default_configuration:
         else real_config.get_data_path() / "wayfinding"
     )
 
-    # Only the run folder is ever deleted.
-    if run_folder.exists():
-        shutil.rmtree(run_folder)
+    # Only the run folder and the sample data's working copy are ever deleted.
+    sample_working_folder = project_root / "library" / "sample_data_working"
+    for folder in (run_folder, sample_working_folder):
+        if folder.exists():
+            shutil.rmtree(folder)
     data_folder = run_folder / "data"
     wayfinding_folder = run_folder / "wayfinding"
     for folder in (data_folder, run_folder / "frames", run_folder / "stacks", wayfinding_folder):

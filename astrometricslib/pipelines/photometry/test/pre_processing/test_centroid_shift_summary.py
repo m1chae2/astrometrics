@@ -28,12 +28,14 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import (
 )
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
     CentroidShiftSummary,
-    StarPosition,
-    _process_single_frame_worker,
-    centroid_offsets_px,
     summarize_centroid_shifts,
 )
-from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_drifted_sequence
+from astrometricslib.test.synthetic import (
+    SyntheticStar,
+    drifted_frame_solves,
+    make_drifted_sequence,
+    measure_reference_stars,
+)
 
 SATURATION_ADU = 65535.0
 SEQUENCE_SHAPE = (400, 600)
@@ -97,8 +99,7 @@ def _measure_offsets(
     fallback_count : `int`
         Measurements that kept the solution's position.
     """
-    reference = [(f"star{index}", star.x, star.y) for index, star in enumerate(stars)]
-    reference_positions = {star_id: (x, y) for star_id, x, y in reference}
+    reference = [(star.x, star.y) for star in stars]
     paths = [str(tmp_path / f"frame_{index:02d}.fits") for index in range(len(frames))]
     solves = drifted_frame_solves(paths, SEQUENCE_SHAPE, drift_px, rotation_deg_per_frame)
     reference_wcs = wcs_from_solved_header(solves[paths[0]].header)
@@ -115,20 +116,13 @@ def _measure_offsets(
         mapping = FrameMapping.from_solutions(
             reference_wcs, wcs_from_solved_header(solves[paths[index]].header), SEQUENCE_SHAPE
         )
-        _, result = _process_single_frame_worker((
-            paths[index],
-            reference,
-            mapping,
-            SATURATION_ADU,
-            DetectorNoise(),
-        ))
-        assert isinstance(result, tuple), f"frame {index} was not measured: {result!r}"
-        positions = result[6]
-        offsets, fallbacks = centroid_offsets_px(positions, reference_positions, mapping)
-        offsets_by_frame[timestamp] = offsets
+        outcome = measure_reference_stars(paths[index], reference, mapping, SATURATION_ADU, DetectorNoise())
+        assert outcome["status"] == "success", f"frame {index} was not measured: {outcome!r}"
+        measurement = outcome["measurement"]
+        offsets_by_frame[timestamp] = list(measurement.centroid_offset_px[measurement.centroid_refined])
         mappings_by_frame[timestamp] = mapping
-        measurement_count += len(positions)
-        fallback_count += fallbacks
+        measurement_count += int(measurement.centroid_attempted.sum())
+        fallback_count += int((measurement.centroid_attempted & ~measurement.centroid_refined).sum())
     return offsets_by_frame, mappings_by_frame, measurement_count, fallback_count
 
 
@@ -288,37 +282,6 @@ def test_the_gate_passes_a_drifting_field_with_no_rotation(tmp_path: Path) -> No
     assert gate.status is GateStatus.PASSED
     assert "95th percentile 0.0" in gate.detail
     assert "0.0% of star measurements kept the solution's position" in gate.detail
-
-
-def _shift_by_two_mapping() -> FrameMapping:
-    """Build the mapping of a frame whose field moved 2 px along x.
-
-    Returns
-    -------
-    mapping : `FrameMapping`
-        The mapping from frame 0 to frame 1 of a two-frame sequence.
-    """
-    solves = drifted_frame_solves(["a", "b"], SEQUENCE_SHAPE, (2.0, 0.0))
-    return FrameMapping.from_solutions(
-        wcs_from_solved_header(solves["a"].header),
-        wcs_from_solved_header(solves["b"].header),
-        SEQUENCE_SHAPE,
-    )
-
-
-def test_centroid_offsets_count_fallbacks_and_skip_unknown_stars() -> None:
-    """Verifies a refused centroid is counted and an unknown id skipped."""
-    positions = {
-        "a": StarPosition(10.3, 20.4),
-        "b": StarPosition(50.0, 60.0, "saturated pixel in the centroid box"),
-        "ghost": StarPosition(1.0, 1.0),
-    }
-    reference = {"a": (8.0, 20.0), "b": (48.0, 58.0)}
-
-    offsets, fallbacks = centroid_offsets_px(positions, reference, _shift_by_two_mapping())
-
-    assert offsets == pytest.approx([math.hypot(0.3, 0.4)])
-    assert fallbacks == 1
 
 
 def test_a_summary_of_nothing_measured_is_none() -> None:

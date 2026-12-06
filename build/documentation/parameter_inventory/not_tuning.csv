@@ -221,6 +221,11 @@ astrometricslib/pipelines/photometry/post_processing/record_quality.py,MAXIMUM_T
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,_LOGGED_WARNING_TEXT_LENGTH,Display cap on the text kept for one logged warning
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,logged_warnings_notice_measurement.dropped_count,Count the caller passes; zero means none were dropped
 astrometricslib/pipelines/photometry/post_processing/variability_skill.py,_MAGNITUDES_PER_FRACTION,unit or physical constant
+astrometricslib/pipelines/photometry/pre_processing/batch_aperture_photometry.py,_BYTES_PER_PIXEL,Size of a 64-bit float in bytes; a fact of the data type
+astrometricslib/pipelines/photometry/pre_processing/batch_aperture_photometry.py,_LIVE_ARRAYS_PER_CUTOUT_PIXEL,"Count of working arrays read from the code, for the memory budget; accounting, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/batch_aperture_photometry.py,_LIVE_ARRAYS_PER_WINDOW_PIXEL,"Count of working arrays read from the code, for the memory budget; accounting, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/batch_aperture_photometry.py,chunk_star_count.bytes_per_star_extra,Default of no extra bytes per star; not tuning
+astrometricslib/pipelines/photometry/pre_processing/batch_aperture_photometry.py,measure_frame_batch.dark_current_e_per_pixel,"Default of zero dark current, the same as the loop it replaces; not tuning"
 astrometricslib/pipelines/photometry/pre_processing/frame_mapping.py,_PIXEL_ORIGIN,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,_MAXIMUM_UTC_OFFSET_HOURS,"Time zone range, not a choice"
 astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,_SKY_CLIP_MAXIMUM_PASSES,Round cap of an iterative clip that settles in fewer rounds
@@ -228,6 +233,14 @@ astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,_SKY_CLI
 astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,_SKY_MINIMUM_PIXELS,Fewest ring pixels that can describe the sky; a data-sufficiency floor
 astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,aperture_flux_error_adu.dark_current_e_per_pixel,0 means none; the caller passes the camera value
 astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,measure_aperture_photometry.dark_current_e_per_pixel,0 means none; the caller passes the camera value
+astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_MAXIMUM_SORT_SIZE,"Largest window the kernel sorts in shared memory; a hardware capacity, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_PARAMETER_COUNT,"Length of the kernel's parameter vector; layout of the code, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_THREADS_PER_BLOCK,"Launch shape of the CUDA kernel; a property of the code, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,measure_frame_batch_on_gpu.dark_current_e_per_pixel,"Default of zero dark current, the same as the CPU batch; not tuning"
+astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,measure_frame_batch_preferring_gpu.dark_current_e_per_pixel,"Default of zero dark current, the same as the CPU batch; not tuning"
+astrometricslib/pipelines/photometry/pre_processing/run_frame_measurement.py,_OFF_THE_FRAME_PX,A position far outside any frame that stands for a star the sky map cannot place; no tuning
+astrometricslib/pipelines/photometry/pre_processing/stack_frame_maps.py,_FIT_POINTS_PER_SIDE,"Size of the grid of frame pixels the sky-map fit uses, the same as in frame_orientation.compose_frame_wcs; geometry of the fit, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/stack_star_list.py,_NO_GAIA_MAGNITUDE,Sort key that puts a star with no Gaia magnitude first; no tuning
 astrometricslib/pipelines/photometry/processing/catalog_zero_point.py,STANDARD_ERROR_OF_MEDIAN_FACTOR,Statistical constant sqrt(pi/2)
 astrometricslib/pipelines/photometry/processing/comparison_ensemble.py,MINIMUM_FRACTIONAL_NOISE,Divide-by-zero guard
 astrometricslib/pipelines/photometry/processing/comparison_ensemble.py,_CONSISTENT_CHI_SQUARE,Statistical definition of consistent star
@@ -244,6 +257,7 @@ astrometricslib/pipelines/photometry/processing/periodicity_search.py,_CANDIDATE
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_MAXIMUM_CYCLE_SEARCH_THREADS,Compute budget
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_MAXIMUM_DIP_SEARCH_THREADS,Compute budget
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_MAXIMUM_SEARCH_GRID_POINTS,Compute budget
+astrometricslib/pipelines/photometry/processing/periodicity_search.py,_NIFTY_LS_BATCH_SIZE,Compute budget: shuffled versions per library call; changes the speed only and never a result
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_REDUCED_SHUFFLE_COUNT,Compute budget
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_REFINE_HALF_WIDTH_COARSE_STEPS,Sampling numerics
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_SAMPLES_PER_PEAK,Sampling numerics
@@ -266,6 +280,9 @@ astrometricslib/pipelines/shared/catalog_star_identity.py,_MAXIMUM_ALIASES,Cap o
 astrometricslib/pipelines/shared/equipment.py,query_configurations.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/shared/frame_orientation.py,_FIT_POINTS_PER_SIDE,"Fitting grid density for a smooth exact mapping; the fit residual is far below 0.01 pixel (MOV-09), so it does not change results"
 astrometricslib/pipelines/shared/frame_scanning.py,HEADER_FIELDS_VERSION,Record format version: which header fields a frame record holds; not a measurement
+astrometricslib/pipelines/shared/frame_star_match.py,_QUADRANT_COUNT,A frame has four quadrants; geometry
+astrometricslib/pipelines/shared/frame_star_match.py,_QUARTER_TURN_DEGREES,A quarter turn is 90 degrees; geometry
+astrometricslib/pipelines/shared/frame_star_match.py,_refused.matched_count,Default of no matched pairs for a refused fit; not tuning
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_LIFETIME_DAYS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_TILE_LEVEL,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ROW_LIMIT,"Sampling, numerics, plumbing or math constant."

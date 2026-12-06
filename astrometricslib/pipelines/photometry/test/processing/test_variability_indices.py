@@ -142,11 +142,109 @@ def test_the_noise_model_follows_the_injected_scatter_and_ignores_variables() ->
     model = vi.fit_noise_model(magnitude, measured)
 
     assert model is not None
-    assert len(model.magnitudes) == vi.MAXIMUM_NOISE_BINS.default
+    assert len(model.magnitudes) == 12
     assert sum(model.star_counts) == 600
+    assert min(model.star_counts) >= vi.MINIMUM_STARS_PER_NOISE_BIN.default
     for centre, fitted in zip(model.magnitudes, model.rms_mag, strict=True):
         assert fitted == pytest.approx(float(injected_rms(np.array([centre]))[0]), rel=0.15)
-    assert all(later >= earlier for earlier, later in zip(model.rms_mag, model.rms_mag[1:], strict=False))
+    # Bins may differ by chance, but none falls far below the one before it.
+    assert all(
+        later >= 0.9 * earlier for earlier, later in zip(model.rms_mag, model.rms_mag[1:], strict=False)
+    )
+
+
+def test_the_noise_model_follows_the_bright_stars_of_a_field_made_mostly_of_faint_ones() -> None:
+    """Thousands of faint stars do not lift the curve at the bright end.
+
+    The field has 300 bright stars (magnitude 10 to 12) and 30,000 faint
+    ones (magnitude 15 to 18). Bins of equal star count would put the
+    bright stars in a bin with thousands of faint ones, and the model at
+    magnitude 11 would be tens of times too high. Bins of equal width keep
+    it within 15 percent of the truth.
+    """
+    rng = np.random.default_rng(8)
+    magnitude = np.concatenate([rng.uniform(10.0, 12.0, size=300), rng.uniform(15.0, 18.0, size=30000)])
+    measured = injected_rms(magnitude) * np.exp(rng.normal(0.0, 0.1, size=magnitude.size))
+
+    model = vi.fit_noise_model(magnitude, measured)
+
+    assert model is not None
+    for magnitude_to_check in (10.5, 11.0, 11.5, 16.0, 17.0):
+        truth = float(injected_rms(np.array([magnitude_to_check]))[0])
+        assert model.expected_rms_mag(magnitude_to_check) == pytest.approx(truth, rel=0.15)
+
+
+def test_the_brightness_bins_have_equal_width_and_at_least_the_fewest_stars() -> None:
+    """Sparse bright bins join the next; a short last bin joins the one before.
+
+    The first two half-magnitude bins hold 5 and 8 stars, too few for a bin
+    of 10, so they join into one bin of 13. The next two hold 12 and 30
+    stars and stand alone. The last holds 4, so it joins the bin before it.
+    """
+    magnitudes = np.concatenate([
+        np.linspace(10.0, 10.4, 5),
+        np.linspace(10.5, 10.9, 8),
+        np.linspace(11.0, 11.4, 12),
+        np.linspace(11.5, 11.9, 30),
+        np.linspace(12.0, 12.4, 4),
+    ])
+
+    groups = vi.split_by_brightness(magnitudes, width=0.5, minimum_stars=10)
+
+    assert [group.size for group in groups] == [13, 12, 30 + 4]
+    assert np.concatenate(groups).tolist() == list(range(magnitudes.size))
+
+
+def test_stars_in_one_brightness_bin_are_cut_into_two_bins_of_equal_count() -> None:
+    """The model still needs two bins to follow a trend."""
+    groups = vi.split_by_brightness(np.linspace(10.0, 10.4, 20), width=0.5, minimum_stars=10)
+
+    assert [group.size for group in groups] == [10, 10]
+
+
+def test_the_rise_fit_pools_a_dip_by_weight_and_leaves_a_rising_curve_alone() -> None:
+    """A low bin after a high one is pooled with it, weighted by star count."""
+    rising = np.array([1.0, 2.0, 3.0])
+    assert vi.rise_with_magnitude(rising, np.ones(3)).tolist() == rising.tolist()
+    dip = vi.rise_with_magnitude(np.array([1.0, 4.0, 2.0, 5.0]), np.array([1.0, 3.0, 1.0, 1.0]))
+    # The 4 (weight 3) and the 2 (weight 1) pool to (12 + 2) / 4 = 3.5.
+    assert dip.tolist() == [1.0, 3.5, 3.5, 5.0]
+
+
+def test_one_noisy_bright_bin_does_not_lift_the_fainter_bins() -> None:
+    """A running maximum would copy a bright bin's high value to later bins."""
+    magnitude = np.linspace(8.0, 14.0, 300)
+    truth = injected_rms(magnitude)
+    measured = truth.copy()
+    measured[:12] = 0.2
+
+    model = vi.fit_noise_model(magnitude, measured)
+
+    assert model is not None
+    assert model.expected_rms_mag(13.0) == pytest.approx(float(injected_rms(np.array([13.0]))[0]), rel=0.15)
+
+
+def test_a_bright_bin_that_scatters_more_than_fainter_ones_keeps_its_level() -> None:
+    """Saturated bright stars are judged against each other.
+
+    The stars of magnitude 10 to 10.5 scatter five times more than the truth
+    curve, as saturated stars do. The curve keeps that level there, and a
+    dip in a bin of few stars is still lifted to the fit that rises.
+    """
+    magnitude = np.linspace(8.0, 14.0, 600)
+    measured = injected_rms(magnitude)
+    bump = (magnitude >= 10.0) & (magnitude < 10.5)
+    measured[bump] *= 5.0
+    dip = (magnitude >= 12.0) & (magnitude < 12.5)
+    measured[dip] *= 0.2
+
+    model = vi.fit_noise_model(magnitude, measured)
+
+    assert model is not None
+    assert model.expected_rms_mag(10.25) == pytest.approx(
+        5.0 * float(injected_rms(np.array([10.25]))[0]), rel=0.1
+    )
+    assert model.expected_rms_mag(12.25) >= 0.9 * float(injected_rms(np.array([12.25]))[0])
 
 
 def test_the_noise_model_interpolates_between_bins_and_extends_past_the_faint_end() -> None:
@@ -283,6 +381,31 @@ def test_assess_variability_flags_the_injected_star_and_writes_the_indices() -> 
     assert stars[0].photometry.excess_scatter > vi.EXCESS_SCATTER_THRESHOLD.default
 
 
+def test_assess_variability_finds_a_bright_variable_in_a_field_of_mostly_faint_stars() -> None:
+    """The bright variable is found although 3,000 faint stars share the field.
+
+    The field has 60 bright stars (magnitude 9 to 11) and 3,000 faint ones
+    (magnitude 15 to 18). Every constant star scatters as the truth curve
+    says, and so does its error. The first bright star has a sinusoid of
+    four times that scatter. Judged against the bright stars' own scatter it
+    is a candidate; against a curve pulled up by the faint stars it would
+    not be.
+    """
+    rng = np.random.default_rng(12)
+    magnitude = np.concatenate([rng.uniform(9.0, 11.0, size=60), rng.uniform(15.0, 18.0, size=3000)])
+    stars = []
+    for index, mag in enumerate(magnitude):
+        sigma = float(injected_rms(np.array([mag]))[0]) / vi.MAGNITUDES_PER_FRACTION
+        values = 1.0 + sigma * rng.normal(size=40)
+        if index == 0:
+            values = values + 4.0 * sigma * np.sqrt(2.0) * np.sin(2.0 * np.pi * np.arange(40) / 20.0)
+        stars.append(make_star(f"S{index}", values.tolist(), [sigma] * 40, flux=10 ** (-0.4 * mag)))
+
+    assessment = vi.assess_variability(stars)
+
+    assert [star.id for star in assessment.candidates] == ["S0"]
+
+
 def test_assess_variability_flags_nothing_in_a_field_of_constants() -> None:
     """No injected signal means no candidate."""
     assert vi.assess_variability(build_field(0.0)).candidates == []
@@ -323,6 +446,19 @@ def test_the_false_alarm_probability_is_the_chi_square_tail() -> None:
     # 1.0466e-07.
     assert vi.false_alarm_probability(3.0, points=30) == pytest.approx(1.0466e-7, rel=0.001)
     assert vi.false_alarm_probability(1.0, points=1) == pytest.approx(1.0)
+
+
+def test_many_false_alarm_probabilities_in_one_call_match_the_one_star_function() -> None:
+    """The vectorized call gives the one-star answers, even for one point."""
+    chi = [30.0 / 29.0, 3.0, 1.0, 1e9]
+    points = [30, 30, 1, 30]
+
+    many = vi.false_alarm_probabilities(chi, points, scale=1.5)
+
+    for value, count, probability in zip(chi, points, many.tolist(), strict=True):
+        assert probability == vi.false_alarm_probability(value, count, scale=1.5)
+    assert many[2] == pytest.approx(1.0)
+    assert many[3] == pytest.approx(vi.MINIMUM_PROBABILITY)
 
 
 def test_the_error_scale_stretches_a_field_with_small_errors_and_never_shrinks_one() -> None:
@@ -401,3 +537,69 @@ def test_a_four_point_light_curve_is_never_flagged_by_the_cv_fallback() -> None:
     candidates, _ = flag_variable_stars(stars, 7.4)
 
     assert candidates == []
+
+
+def _mixed_field() -> list[StellarObject]:
+    """Build stars of several lengths, signs and error kinds.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        Stars with clean curves, a point at or below zero, a missing point, a
+        mean below zero, errors of another length, and no errors.
+    """
+    random = np.random.default_rng(7)
+    stars = []
+    for index in range(240):
+        count = (19, 19, 19, 20, 55, 7)[index % 6]
+        values = 1.0 + random.normal(0.0, 10 ** random.uniform(-3.0, -0.6), count)
+        errors: list[float] | None = list(np.abs(random.normal(0.01, 0.002, count)) + 1e-4)
+        if index % 5 == 0:
+            values = values + random.normal(0.0, 0.8, count)
+        if index % 17 == 0:
+            values[2] = float("nan")
+        if index % 23 == 0:
+            values = values - 1.5
+        if index % 29 == 0:
+            errors = errors[:-1]
+        if index % 31 == 0:
+            errors = None
+        stars.append(make_star(str(index), [float(value) for value in values], errors, flux=100.0 + index))
+    return stars
+
+
+def test_the_series_of_many_stars_equal_the_series_of_each_star_alone() -> None:
+    """Reading stars together gives each star's own answer, bit for bit."""
+    stars = _mixed_field()
+
+    together = vi.extract_series_of_stars(stars)
+
+    for star, series in zip(stars, together, strict=True):
+        alone = vi.extract_series(star)
+        assert (alone is None) == (series is None)
+        if alone is None:
+            continue
+        assert np.array_equal(alone.values, series.values)
+        assert (alone.errors is None) == (series.errors is None)
+        if alone.errors is not None:
+            assert np.array_equal(alone.errors, series.errors)
+        assert alone.instrumental_magnitude == series.instrumental_magnitude
+        assert alone.rms_mag == series.rms_mag
+        assert alone.error_mag == series.error_mag
+
+
+def test_the_indices_of_many_stars_equal_the_indices_of_each_star_alone() -> None:
+    """Computing indices together gives each star's own answer, bit for bit."""
+    series = [
+        item
+        for item in vi.extract_series_of_stars(_mixed_field())
+        if item is not None and item.instrumental_magnitude is not None
+    ]
+    model = vi.fit_noise_model(
+        [item.instrumental_magnitude for item in series], [item.rms_mag for item in series]
+    )
+    assert model is not None
+
+    together = vi.star_indices_of_series(model, series)
+
+    assert together == [vi.star_indices(model, item) for item in series]

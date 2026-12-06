@@ -110,12 +110,12 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 *Code:* `astrometricslib/pipelines/photometry/`
 
 - **Interfaces (§5.1).** `runner.py` (adapter); `batch.py`.
-- **Aperture photometry (§5.2).** `pre_processing/frame_photometry.py`, `detector_noise.py`, `observation_times.py`.
-- **Comparison stars and light curves (§5.2).** `processing/comparison_ensemble.py`, `catalog_zero_point.py`, `variability_analyzer.py`, `variability_indices.py`. `MINIMUM_COMPARISON_SIGNAL_TO_NOISE` 50, `MINIMUM_MEASURED_FRAME_SHARE` 0.95 (PHO-21, PHO-D07). <!-- impl: astrometricslib.pipelines.photometry.processing.comparison_ensemble.MINIMUM_COMPARISON_SIGNAL_TO_NOISE --> <!-- impl: astrometricslib.pipelines.photometry.processing.comparison_ensemble.MINIMUM_MEASURED_FRAME_SHARE -->
-- **Period search (§5.2).** `processing/periodicity_search.py`, `period_checks.py`, `family_wise_correction.py`.
-- **Checks (§5.4).** `pre_processing/assess_input_quality.py`; `post_processing/record_quality.py`, `variability_skill.py`, `known_variability_labels.py`, `assess_output_quality.py`. `not_judged_reason` says why a star is not judged: `instrumental_artifacts.step_artifact_reason`, `coverage_reason` or `edge_reason` (PHO-20). <!-- impl: astrometricslib.pipelines.photometry.processing.instrumental_artifacts.step_artifact_reason --> <!-- impl: astrometricslib.pipelines.photometry.processing.instrumental_artifacts.coverage_reason --> <!-- impl: astrometricslib.pipelines.photometry.processing.instrumental_artifacts.edge_reason -->
-- **Session tie (§5.2).** `session_tie.MINIMUM_TIE_STARS` (20), `TIE_CLIP_SIGMA` (3) (PHO-D37, design estimate). `_tie_sessions_to_the_field` in `batch.py` picks the reference session (most measured stars, the earliest on a tie) and scales the others before `_merge_light_curves`. The factor, uncertainty and spread are kept in `sessionTies` and each `SessionPhotometrySummary` (`tieStatus`, `tieFactor`, `tieUncertainty`).
-- **Scintillation term (§5.2).** `scintillation_term.build_scintillation_term` measures the coefficient (5 stars, 20 frames, range 0.5 to 3, fallback 1.5, 5σ clip; PHO-D38) and `add_scintillation_in_quadrature` adds it at the start of `normalize_light_curves`. `noise_budget.remove_scintillation_in_quadrature` removes it before the background term. Each session keeps a `SessionScintillationRecord`.
+- **Aperture photometry (§5.2).** `pre_processing/frame_photometry.py`, `detector_noise.py`, `observation_times.py`, `stack_star_list.py`, `stack_frame_maps.py`, `run_frame_measurement.py`, `batch_aperture_photometry.py`, `gpu_aperture_photometry.py`; `shared/frame_star_match.py` ([PHO-28](validation/photometry.md#pho-28), [PHO-29](validation/photometry.md#pho-29), [PHO-30](validation/photometry.md#pho-30), [PHO-31](validation/photometry.md#pho-31)).
+- **Comparison stars and light curves (§5.2).** `processing/comparison_ensemble.py`, `catalog_zero_point.py`, `variability_analyzer.py`, `variability_indices.py`. `MINIMUM_COMPARISON_SIGNAL_TO_NOISE` 50, `MINIMUM_MEASURED_FRAME_SHARE` 0.95 (PHO-21, PHO-D07). Only stars at `MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE` are saved (PHO-27). <!-- impl: astrometricslib.pipelines.photometry.processing.comparison_ensemble.MINIMUM_COMPARISON_SIGNAL_TO_NOISE --> <!-- impl: astrometricslib.pipelines.photometry.processing.comparison_ensemble.MINIMUM_MEASURED_FRAME_SHARE -->
+- **Period search (§5.2).** `processing/periodicity_search.py` (`nifty-ls` is optional), `period_checks.py`, `family_wise_correction.py`.
+- **Checks (§5.4).** `pre_processing/assess_input_quality.py`; `post_processing/record_quality.py`, `variability_skill.py`, `known_variability_labels.py`, `assess_output_quality.py`. `not_judged_reason` (PHO-20) is one of `instrumental_artifacts.step_artifact_reason`, `coverage_reason`, `edge_reason`. <!-- impl: astrometricslib.pipelines.photometry.processing.instrumental_artifacts.step_artifact_reason --> <!-- impl: astrometricslib.pipelines.photometry.processing.instrumental_artifacts.coverage_reason --> <!-- impl: astrometricslib.pipelines.photometry.processing.instrumental_artifacts.edge_reason -->
+- **Session tie (§5.2).** `session_tie.MINIMUM_TIE_STARS` (20), `TIE_CLIP_SIGMA` (3) (PHO-D37); `_tie_sessions_to_the_field` in `batch.py` scales each session to the reference session before `_merge_light_curves`.
+- **Scintillation term (§5.2).** `scintillation_term.build_scintillation_term` measures the coefficient (PHO-D38); `add_scintillation_in_quadrature` adds it at the start of `normalize_light_curves`.
 - **Run outcomes (§5.2).** `processing/noise_budget.py`, `observing_window.py`, `target_amplitude.py`, the matching `post_processing/record_*.py` steps, and `shared/variable_star_catalogs.py` (VSX range). [PHO-17](validation/photometry.md#pho-17), [PHO-18](validation/photometry.md#pho-18), [PHO-19](validation/photometry.md#pho-19).
 
 ### 4.4 Spectroscopy (§6)
@@ -482,16 +482,19 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | Comparison stars: brightest skipped; band ends at; candidates vetted; minimum and cap | 2%; 30%; 100; 5 and 20 | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 4) |
 | Vetting limit; usable-frame share; frame and per-star outlier clips | 3σ; nine tenths; 3σ (at least 5 frames), 5σ | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 4) |
 | Frame outlier neighbor window | 31 frames | Partly measured ([PHO-26](validation/photometry.md#pho-26)) | §5.2 (concept 4) |
-| Noise model: minimum stars; stars per bin; most bins | 20; 10; 10 | Design estimate ([table](validation/photometry.md#design-estimates)) | §5.2 (concept 5) |
-| Thresholds: excess scatter; chi-square and Stetson J | 1.5; field median + 2.326 robust σ | Partly measured ([PHO-06](validation/photometry.md#pho-06)); synthetic only | §5.2 (concept 5) |
+| Noise model: minimum stars; stars per bin; bin width | 20; 10; 0.5 mag | Partly measured ([PHO-06](validation/photometry.md#pho-06)) | §5.2 (concept 5) |
+| Thresholds: excess scatter; chi-square and Stetson J | 1.5; field median + 2.326 robust σ | Partly measured ([PHO-06](validation/photometry.md#pho-06)) | §5.2 (concept 5) |
+| Faintest saved light curve | signal-to-noise 250 | Measured ([PHO-27](validation/photometry.md#pho-27)) | §5.2 (concept 6) |
+| Star-match fit limits | 40 matches; 0.5 px; 1e-3 | Measured ([PHO-30](validation/photometry.md#pho-30)) | §5.2 (concept 1) |
 | Small-field cutoff on the coefficient of variation | median + 7.4 MAD (about 5 robust σ), never below 0.02 | Measured ([PHO-10](validation/photometry.md#pho-10)) | §5.2 (concept 5) |
 | Period verdicts: false-alarm limit for "possible"; for "detected"; shuffles | 0.05; 0.01 with at least 3 cycles; 300 | Partly measured ([PHO-12](validation/photometry.md#pho-12)); synthetic only | §5.2 (concept 8) |
 | Zero point cuts: `CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION`; `MINIMUM_STARS_FOR_ZERO_POINT`; `MINIMUM_SIGNAL_TO_NOISE`; `SESSION_STAR_FRAME_SHARE`; linearity limit from the camera profile | 0.5; 10; 20; 80% | Design estimate (PHO-D24); partly measured ([PHO-15](validation/photometry.md#pho-15)) | §5.2 |
 | Zero point extras: `MINIMUM_STARS_FOR_COLOR_SLOPE`; `MINIMUM_COLOR_RANGE_MAG`; `MINIMUM_FRAMES_FOR_SCATTER`; `STANDARD_ERROR_OF_MEDIAN_FACTOR` | 20; 0.4 mag; 10; 1.2533 | Design estimate (PHO-D25, PHO-D26) | §5.2 |
-| Frames rejected before the run is flagged; discrimination AUC floor; largest acceptable smallest detectable change (peak to peak) | 25%; 0.7; 0.3 mag | Design estimate ([table](validation/photometry.md#design-estimates)); [PHO-09](validation/photometry.md#pho-09) | §5.4.2 |
+| Frames rejected before the run is flagged; discrimination AUC floor; largest smallest detectable change | 25%; 0.7; 0.3 mag | Design estimate ([table](validation/photometry.md#design-estimates)); [PHO-09](validation/photometry.md#pho-09) | §5.4.2 |
 | Scintillation: coefficient; airmass power; scale height | 0.09; 1.75; 8000 m | Design estimate (PHO-D27); partly measured ([PHO-17](validation/photometry.md#pho-17)) | §5.2 |
 | Noise model magnitudes; alias peaks; highest alias frequency | G 10, 12, 14; 3; 2 per day | Design estimate (PHO-D29); partly measured ([PHO-17](validation/photometry.md#pho-17), [PHO-18](validation/photometry.md#pho-18)) | §5.2 |
 | Target amplitude: phase bins; points per bin; filled share; target distance | 10; 3; 80%; 30 arcsec | Design estimate (PHO-D28, [PHO-19](validation/photometry.md#pho-19)) | §5.2 |
+| Star list and batch limits | 90th percentile; 20 px; 64 MiB | Design estimate (PHO-D40, PHO-D41) | §5.2 (concept 1) |
 
 <!-- impl: astrometricslib.pipelines.photometry.pre_processing.frame_photometry.measure_aperture_photometry -->
 <!-- impl: astrometricslib.pipelines.photometry.pre_processing.frame_photometry.CENTROID_BOX_HALF_WIDTH_PX -->
@@ -509,7 +512,7 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_analyzer.clipped_against_local_trend -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.MINIMUM_STARS_FOR_NOISE_MODEL -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.MINIMUM_STARS_PER_NOISE_BIN -->
-<!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.MAXIMUM_NOISE_BINS -->
+<!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.NOISE_BIN_WIDTH_MAG -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.EXCESS_SCATTER_THRESHOLD -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_indices.CALIBRATION_SIGMAS -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.variability_analyzer.MINIMUM_LONG_TERM_AMPLITUDE_MAG -->
@@ -526,6 +529,15 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 <!-- impl: astrometricslib.pipelines.photometry.processing.noise_budget.YOUNG_AIRMASS_POWER -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.noise_budget.SCINTILLATION_SCALE_HEIGHT_M -->
 <!-- impl: astrometricslib.pipelines.photometry.metrics.NOISE_MODEL_MAGNITUDES -->
+<!-- impl: astrometricslib.pipelines.photometry.processing.variability_analyzer.MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE -->
+<!-- impl: astrometricslib.pipelines.shared.frame_star_match.MINIMUM_MATCHED_STARS -->
+<!-- impl: astrometricslib.pipelines.shared.frame_star_match.MAXIMUM_FIT_RMS_PX -->
+<!-- impl: astrometricslib.pipelines.shared.frame_star_match.MAXIMUM_SCALE_ERROR -->
+<!-- impl: astrometricslib.pipelines.photometry.pre_processing.stack_star_list.OUTSIDE_STAR_DEPTH_PERCENTILE -->
+<!-- impl: astrometricslib.pipelines.photometry.pre_processing.stack_star_list.OUTSIDE_STAR_EDGE_MARGIN_PX -->
+<!-- impl: astrometricslib.pipelines.photometry.pre_processing.batch_aperture_photometry.BATCH_WORKING_MEMORY_BYTES -->
+<!-- impl: astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement.measure_frames -->
+<!-- impl: astrometricslib.pipelines.photometry.pre_processing.gpu_aperture_photometry.measure_frame_batch_preferring_gpu -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.observing_window.ALIAS_PEAK_COUNT -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.observing_window.MAXIMUM_ALIAS_FREQUENCY_PER_DAY -->
 <!-- impl: astrometricslib.pipelines.photometry.processing.target_amplitude.PHASE_BIN_COUNT -->
@@ -613,8 +625,7 @@ Code behind the [validation sessions](validation/index.md#6-validation-sessions)
 - **History fill.** `scripts/backfill_quality_measurements.py` (run once, removed); record: [Section 6.4](validation/index.md#64-history-fill-of-the-quality-store).
 - **Calibration identities.** `QualityStore.write_calibration_identities` (`_internal/drivers/quality_store.py`, schema 3; columns in the drivers README) stores one row per library stack. `QualityMeasurements.get_calibration_identities` and MCP `quality_calibration_identities` read it; `record_stacking_quality` writes it through `record_calibration_identities` (`pipelines/stacking/post_processing/calibration_record.py`).
 - **Capture settings.** `CaptureSetting` rounds `pixel_scale_arcsec` to `PIXEL_SCALE_SIGNIFICANT_FIGURES` = 4 (`round_pixel_scale`). <!-- impl: astrometricslib.models.quality.capture_setting.PIXEL_SCALE_SIGNIFICANT_FIGURES --> Schema 4 merges equal settings on first open; back up first. Design estimate ([STK-D29](validation/stacking.md#design-estimates)).
-- **Per-session photometry.** `analyze_target(pipeline_type="photometry")` runs `VariabilityAnalyzer` per `TargetSession` ([PHO-14](validation/photometry.md#pho-14)).
-- **Cross-session star matching** (§5.2): `_match_and_merge_across_sessions` (`pipelines/photometry/batch.py`) uses `search_around_sky` (KD-tree [10]); `sessions_missing_wcs` isolates sessions lacking a WCS.
+- **Cross-session star matching** (§5.2): `_match_and_merge_across_sessions` (`pipelines/photometry/batch.py`) uses `search_around_sky` (KD-tree [10]).
 - **Track linking.** `MovingObjectDetector._chain_detections_by_persistence` in `pipelines/asteroid_detection/detection.py` pre-filters pairs with an RA/Dec box; the search is still $O(N \times M)$ ([MOV-07](validation/asteroid_detection.md#mov-07)).
 
 ## Appendix A. Ratchets and import contracts

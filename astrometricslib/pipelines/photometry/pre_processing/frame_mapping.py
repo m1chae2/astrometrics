@@ -1,12 +1,12 @@
 """Purpose: Say where each reference-frame star sits in another frame.
 
 Description: Photometry puts a measuring circle on every star of every frame.
-The circle's starting position comes from the frame's own plate solution: the
-sky position of a star, read from the reference frame's solution, is turned
-back into a pixel position in the other frame with that frame's solution (the
-photometry register entry PHO-24). Siril solves each frame (see
-`drivers/siril/astrometry/sequence_solve.py`); this module only reads the
-solutions it returns.
+The circle's starting position comes from the frame's own sky map: the sky
+position of a star, read from the reference frame's map, is turned back into a
+pixel position in the other frame with that frame's map (the photometry
+register entry PHO-24). A run builds each frame's map from the stack's
+registration (see `stack_frame_maps.py`); this module only reads the maps it
+is given.
 
 `FrameMapping` is the map from one frame's pixels to another's. It also keeps
 the three numbers the `registration_corner_displacement` gate reads: how
@@ -14,7 +14,7 @@ far the middle of the frame moved, how far a corner moves beyond that
 (the part a single shift cannot describe, from a turned or rescaled
 field), and whether the solution maps the frame at all.
 
-A frame with no usable solution has no `FrameMapping`. The caller leaves such
+A frame with no usable map has no `FrameMapping`. The caller leaves such
 a frame out and says why; there is no other way to place the circles.
 """
 

@@ -182,8 +182,9 @@ GATE_DESCRIPTIONS: dict[str, str] = {
     ),
     "session_content": "Fails when a session produced no light curves.",
     "session_plate_solve": (
-        "Fails when a session could not be plate-solved (given a pixel-to-sky map) for matching "
-        "stars across sessions. Not checked for a single session."
+        "Fails when a session has no sky map (pixel-to-sky map) for matching stars across "
+        "sessions: its reference frame has none from the stack, or its map was called wrong. "
+        "Not checked for a single session."
     ),
     "photometry_work": (
         "Fails when stage 1 found nothing to measure (no frame in the filter, or no frame "
@@ -590,9 +591,13 @@ KNOWN_FIELD_DESCRIPTIONS: dict[str, str] = {
         "True if repeated network failures switched off further online catalog requests."
     ),
     "plate_solve_attempts": "Number of plate-solve tries.",
-    "stars_processed": "Number of stars tracked through the light curves (brightness over time).",
+    "stars_processed": (
+        "Number of stars whose light curves were saved: those that reach the light-curve "
+        "signal-to-noise floor in at least one exposure group."
+    ),
     "stars_found": (
-        "Number of stars detected on the reference frame (the frame every other frame is mapped to)."
+        "Number of stars the run measured: the stack's named stars and the Gaia stars outside its "
+        "area, counted once for the target."
     ),
     "frames_processed": "Number of calibrated frames measured.",
     "rejected_frames": "Frames rejected because their comparison-star level was out of line with the rest.",
@@ -609,12 +614,11 @@ KNOWN_FIELD_DESCRIPTIONS: dict[str, str] = {
     "sessions_missing_wcs": "Sessions with no plate-solved WCS (pixel-to-sky map).",
     "long_term_variable_candidate_count": "Number of stars flagged as long-term variable candidates.",
     "astrometry_identified_star_count": (
-        "Stars matched to a SIMBAD or Gaia DR3 catalog star on each session's reference frame, "
-        "summed over sessions (a star seen in two sessions counts twice). 0 when catalog "
-        "identification is turned off."
+        "Stars of the run's list that SIMBAD named (the stack's astrometry did the naming). 0 when "
+        "SIMBAD could not be asked."
     ),
     "sessions_with_reused_header_wcs": (
-        "Sessions whose existing header WCS (pixel-to-sky map) was checked and used."
+        "Sessions whose sky map came from the stack's solution (every session of a run)."
     ),
     "sessions_with_replaced_header_wcs": "Sessions whose WCS (pixel-to-sky map) was worked out again.",
     "zero_order_saturated_pixel_fraction": (
@@ -1815,6 +1819,7 @@ def build_photometry_doc() -> str:
         "fallback": require_symbol(record_quality_module, "MAXIMUM_CENTROID_FALLBACK_FRACTION"),
         "min_comp": require_symbol(ensemble_module, "MINIMUM_COMPARISON_STARS"),
         "max_comp": require_symbol(ensemble_module, "DEFAULT_MAXIMUM_COMPARISON_STARS"),
+        "light_curve_floor": require_symbol(analyzer_module, "MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE"),
         "noise_model_stars": require_symbol(indices_module, "MINIMUM_STARS_FOR_NOISE_MODEL"),
         "fdr": require_symbol(indices_module, "FALSE_DISCOVERY_LEVEL"),
         "excess": require_symbol(indices_module, "EXCESS_SCATTER_THRESHOLD"),
@@ -1878,6 +1883,14 @@ def build_photometry_doc() -> str:
         ],
     ])
     values["param_table"] = parameter_table([
+        [
+            "`MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE`",
+            f"`{values['light_curve_floor']:g}`",
+            status_cell(STATUS_MEASURED, "PHO-27"),
+            "Faintest light curve that is saved: the median of a star's flux over its flux error, "
+            "times the square root of its usable frames, in at least one exposure group. Every star "
+            "of the list is measured; only the stars at the floor are saved.",
+        ],
         [
             "`MINIMUM_ENSEMBLE_REJECTION_FRACTION_TO_FLAG`",
             f"`{values['rej_frac']}`",
@@ -1976,7 +1989,7 @@ def build_photometry_doc() -> str:
             "`MAXIMUM_CENTROID_FALLBACK_FRACTION`",
             f"`{values['fallback']:g}`",
             design_estimate_cell("PHO"),
-            "Largest share of star measurements that may keep the plate solution's position "
+            "Largest share of star measurements that may keep the frame map's position "
             "because the star's own centroid was refused." + see_also("PHO-04"),
         ],
         [
@@ -2024,15 +2037,16 @@ by an ensemble (a combined set) of constant comparison stars in the same frames.
 
 A session here is the frames of one night (noon to noon) taken with the same gain setting and
 offset; the run uses only the frames of the requested filter. Each session has a reference
-frame: the frame every other frame is mapped to, and on which the stars to measure are found.
+frame: the first frame that has a sky map. The run's one star list comes from the stack's
+astrometry, not from a frame.
 
 The diagram shows one run, top to bottom.
 
 ```mermaid
 flowchart TD
     A["Frames in the requested filter (spectral frames left out)"] --> B["Group into observing sessions"]
-    B --> C["Per session: find the stars to measure on the reference frame, optionally named from a catalog"]
-    C --> D["Per frame: read capture time, place stars by the frame's solution, find centers"]
+    B --> C["Per run: one star list from the stack's astrometry, a sky map for every frame"]
+    C --> D["Per frame: read capture time, place stars by the frame's map, find centers"]
     D --> E["Sum each star's light in a circle, subtract sky, estimate the error"]
     E --> F["Convert times to a common solar-system clock"]
     F --> G["Divide by a fixed set of steady comparison stars"]
@@ -2083,13 +2097,17 @@ mid-exposure). The `capture_timestamps` gate quotes which time basis was used.
 
 ### 3.2 Centroid and aperture photometry
 
-**Placing each star.** Siril plate-solves every frame of a session on its own. A star's sky
-position comes from the reference frame's solution, and the frame's own solution turns it into a
+**Placing each star.** One star list serves every session. It holds the stack's matched stars,
+named by the stack's astrometry, and the Gaia stars that lie on a frame but outside the stack's
+trimmed area. Each frame gets its own sky map from the stack: the stack's registration record
+carries the frame's pixels onto the stack's sky map, and a frame the record lacks is fitted by
+matching its stars with the stack's. A star's sky position, through the frame's map, gives its
 pixel position in that frame. The star is then re-centered on its centroid (the
-brightness-weighted center of its light, photutils `centroid_com`). When the centroid is not
-trustworthy, the solution's position is kept and the reason is recorded. A frame Siril cannot
-solve is left out, with the reason, and no other way places the stars. Apertures are never
-rounded to whole pixels.
+brightness-weighted center of its light), unless it is too faint for a centroid. When the
+centroid is not trustworthy, the map's position is kept and the reason is recorded. A frame with
+no map is left out, with the reason, and no other way places the stars. Apertures are never
+rounded to whole pixels. All the stars of a frame are measured at once, on the CPU or on a
+graphics card, with the numbers of a loop that measures one star at a time.
 
 **Measuring its light.** Aperture photometry sums the light inside a circle (the aperture) and
 subtracts the sky that falls in the same circle. The radius is a fixed <<radius>> pixels for
@@ -2278,7 +2296,8 @@ lowers nothing and marks the result "unconfirmed".
 ### 3.6 Cross-session merge and labels
 
 With two or more sessions, each star's light curves are matched by sky position and merged
-(`batch.py`). Each session keeps its own normalized level. Stars whose level changes between
+(`batch.py`). Every session measures the same star list, so the sessions share almost all their
+stars. Each session keeps its own normalized level. Stars whose level changes between
 sessions become long-term candidates. Candidates are then labeled from SIMBAD (a database of
 named objects), Gaia DR3 (the Gaia space mission's third catalog) and VSX (the International
 Variable Star Index) as listed, not listed, or unknown (`known_variability_labels.py`).
@@ -2293,9 +2312,12 @@ Variable Star Index) as listed, not listed, or unknown (`known_variability_label
 - **Stage 1 (`process_input`).** Keeps frames in the requested filter, leaves out spectral
   frames, and groups frames with a capture time into sessions. With no frame or no session it
   returns `has_work=False`, and `photometry_work` fails.
-- **Stage 2 (`run`).** Runs one `VariabilityAnalyzer` pass per session, merges sessions, labels
-  candidates, saves the stars, and runs the period search in a step whose failure cannot cost
-  the light curves.
+- **Stage 2 (`run`).** Reads the stack's star identification and registration, makes the run's
+  star list and a sky map for every frame, and measures the frames of all sessions with one pool
+  of workers (or the graphics card). It builds one `VariabilityAnalyzer` per session, merges
+  sessions, labels candidates, saves the stars that reach the light-curve floor (a rerun replaces
+  the target's light curves), and runs the period search in a step whose failure cannot cost the
+  light curves. A stack with no current identification is skipped before the stage starts.
 - **Stage 3 (`validate_output`).** Fits the run's noise model and records the run gates from
   `photometry_run_gates`. The period checks were already recorded on each period result in
   stage 2. The package defines <<gate_count>>.

@@ -19,6 +19,7 @@ from astrometricslib.models.stellar_source import PhotometryResult, StellarObjec
 from astrometricslib.pipelines.photometry.batch import (
     _match_and_merge_across_sessions,
     _merge_light_curves,
+    _not_recentered_ids,
     _summarize_session_for_star,
 )
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
@@ -396,3 +397,50 @@ def test_a_merged_star_has_a_mean_and_a_scatter_so_it_can_be_a_candidate() -> No
     candidates = _format_variable_candidates([star])
 
     assert candidates[0].coefficient_of_variation == pytest.approx(star.photometry.coefficient_of_variation)
+
+
+def test_a_level_difference_inside_the_nights_systematic_error_is_not_flagged() -> None:
+    """Check two quiet nights that differ by 2% are not called a change.
+
+    Both nights have a scatter of 0.05% and 12 points, so the errors of their
+    medians are tiny and the 2% step is hundreds of times them. Each night
+    still carries an error its scatter does not show
+    (`BETWEEN_SESSION_SYSTEMATIC_FRACTION`, 0.5% of the level), so the step
+    is 2.8 times the combined error and must stay below the flag at 3.
+    """
+    star = _merged_star("steady", 1.0, 0.98, seed=80)
+    for summary, level in zip(star.photometry.session_summaries, (1.0, 0.98), strict=True):
+        summary.median_normalized_flux = level
+        summary.normalized_flux_scatter = 0.0005
+
+    flagged = identify_long_term_variable_candidates([star])
+
+    assert flagged == []
+    assert star.photometry.between_session_significance == pytest.approx(2.83, abs=0.1)
+
+
+def test_a_star_the_run_could_not_re_center_is_left_out_of_the_long_term_search() -> None:
+    """Check a refused star is not flagged and keeps empty fields.
+
+    The star fades by 0.3 mag between the nights, so it would be flagged. Its
+    id is in the set the run could not re-center, so the search leaves it
+    out and clears its amplitude and significance. Another star with the
+    same fade is still flagged.
+    """
+    refused = _merged_star("pair", 1.0, _FAINT_RATIO, seed=90)
+    refused.photometry.between_session_amplitude_mag = 0.5
+    refused.photometry.between_session_significance = 9.0
+    judged = _merged_star("alone", 1.0, _FAINT_RATIO, seed=91)
+
+    flagged = identify_long_term_variable_candidates([refused, judged], not_compared_star_ids={"pair"})
+
+    assert [star.id for star in flagged] == ["alone"]
+    assert refused.photometry.between_session_amplitude_mag is None
+    assert refused.photometry.between_session_significance is None
+
+
+def test_only_refused_stars_are_named_as_not_re_centered() -> None:
+    """Check the decision state gives the refused stars and no others."""
+    state = np.array([1, -1, 0, -1, 1], dtype=np.int8)
+
+    assert _not_recentered_ids(["a", "b", "c", "d", "e"], state) == {"b", "d"}

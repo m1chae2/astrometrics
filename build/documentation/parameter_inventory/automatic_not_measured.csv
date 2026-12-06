@@ -144,7 +144,6 @@ photometry.maximum_centroid_fallback_fraction,PHO-04,judgment,Partly measured
 photometry.maximum_corner_displacement_px,PHO-04,judgment,Partly measured
 photometry.maximum_detectable_amplitude_mag,PHO-09,judgment,Partly measured
 photometry.maximum_ensemble_scatter_over_predicted,PHO-02,judgment,Partly measured
-photometry.maximum_noise_bins,PHO-06,judgment,Partly measured
 photometry.maximum_period_ratio,PHO-D31,exclusion criteria,Design estimate
 photometry.maximum_vetting_candidates,PHO-D05,exclusion criteria,Design estimate
 photometry.maximum_window_points,PHO-D23,measurement,Design estimate
@@ -177,6 +176,7 @@ photometry.minimum_usable_frame_fraction,PHO-D07,exclusion criteria,Design estim
 photometry.minimum_vetting_candidates,PHO-D05,exclusion criteria,Design estimate
 photometry.neighbor_profile_width_px,PHO-D35,measurement,Design estimate
 photometry.night_gap_days,PHO-D34,judgment,Design estimate
+photometry.noise_bin_width_mag,PHO-06,judgment,Partly measured
 photometry.one_sided_five_percent_z,PHO-D14,judgment,Design estimate
 photometry.outlier_trend_window_frames,PHO-26,exclusion criteria,Partly measured
 photometry.period_checks.samples_per_peak,PHO-D23,measurement,Design estimate

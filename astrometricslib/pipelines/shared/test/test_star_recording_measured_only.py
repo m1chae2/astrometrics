@@ -180,3 +180,39 @@ def test_spectroscopy_saves_a_star_with_only_a_spectrum(catalog_access: CatalogA
     assert _saved_ids(catalog_access) == ["Gaia DR3 1"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
     assert row.has_spectra
+
+
+# -- A photometry rerun replaces the target's light curves -------------------
+
+
+def test_a_rerun_clears_the_light_curves_the_run_did_not_save_again(catalog_access: CatalogAccess) -> None:
+    """A star with only a light curve is deleted; one with a spectrum stays.
+
+    Three stars of M 13 hold a light curve from an earlier run: one is saved
+    again, one has nothing else, and one also holds a spectrum. A star of
+    another target, and a star shared with another target, keep their light
+    curves.
+    """
+    from astrometricslib.pipelines.shared.star_recording import clear_stale_light_curves
+
+    kept = _star("Kept", 30.0, photometry=_light_curve())
+    curve_only = _star("CurveOnly", 31.0, photometry=_light_curve())
+    with_spectrum = _star("WithSpectrum", 32.0, photometry=_light_curve(), spectroscopy=_spectrum())
+    other_target = _star("Other", 33.0, photometry=_light_curve(), target_ids=["M 27"])
+    shared = _star("Shared", 34.0, photometry=_light_curve(), target_ids=["M 13", "M 27"])
+    catalog_access.merge_and_record(
+        "stellar_catalog",
+        [kept, curve_only, with_spectrum, other_target, shared],
+        merge_photometry_stellar_object,
+    )
+
+    cleared = clear_stale_light_curves(catalog_access, "M 13", {"Kept"})
+
+    assert cleared == 2
+    saved = {star.id: star for star in catalog_access.get("stellar_catalog", {})}
+    assert set(saved) == {"Kept", "WithSpectrum", "Other", "Shared"}
+    assert saved["Kept"].has_photometry
+    assert not saved["WithSpectrum"].has_photometry
+    assert saved["WithSpectrum"].has_spectra
+    assert saved["Other"].has_photometry
+    assert saved["Shared"].has_photometry

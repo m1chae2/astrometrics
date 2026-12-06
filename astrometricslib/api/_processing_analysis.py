@@ -18,10 +18,11 @@ There is no call that runs every pipeline: a script, and the app's Analyze
 Target button, call each pipeline in turn. Astrometry is the core layer:
 photometry and spectroscopy only read its plate solution and never run it.
 Without a current solution on the stack they are skipped, with the reason
-``needs astrometry: ...``, so run ``processing.astrometry.run(target, stack)``
-first. Every run names its stack: ``stack`` has no default. (Until
-issue 182 they ran astrometry themselves when its result was missing or out
-of date.) Every run records a job. Each method is a thin wrapper of one
+``needs astrometry: ...`` (photometry: ``needs astrometry on the current
+stack: ...``), so run ``processing.astrometry.run(target, stack)`` first.
+Every run names its stack: ``stack`` has no default. (Until issue 182 they
+ran astrometry themselves when its result was missing or out of date.) Every
+run records a job. Each method is a thin wrapper of one
 owner function, which it names.
 """
 
@@ -153,20 +154,26 @@ class PhotometryPipeline(_Pipeline):
     ) -> ProcessTargetResult:
         """Measure the brightness of a target's stars, night by night.
 
-        Photometry names its stars with the stack's plate solution. It reads
-        astrometry's result on the stack and never runs astrometry: run
-        ``processing.astrometry.run(target, stack)`` first. When the
-        stack's solution is missing, older than the stack, or the stack could
-        not be solved, photometry is skipped, not failed:
-        ``results["photometry"]`` is ``{"status": "skipped", ...}`` and
-        ``stages_skipped["photometry"]`` holds the reason ``needs
-        astrometry: <why>; run processing.astrometry.run(target, stack)
-        first``,
-        which the job also lists as a warning. (Until issue 182 this call
-        ran astrometry itself first.) Only frames of one camera and one optic
-        are measured: those of the analyzed stack. The result replaces the
-        stack's saved photometry summary (``stack.quality.photometry``).
-        Save the target afterwards with ``targets.update(target)``.
+        Photometry takes its star list and the names from the stack's
+        astrometry result (its identification file), and every frame's sky map
+        from the stack's registration. It never runs astrometry: run
+        ``processing.astrometry.run(target, stack)`` first. When the stack's
+        astrometry is missing, older than the stack, has no star
+        identification, or the stack could not be solved, photometry is
+        skipped, not failed: ``results["photometry"]`` is ``{"status":
+        "skipped", ...}`` and ``stages_skipped["photometry"]`` holds the reason
+        ``needs astrometry on the current stack: <why>; run
+        processing.astrometry.run(target, stack) first``, which the job also
+        lists as a warning. A lone plate-solved image with no stack is skipped
+        the same way, with ``needs a stack with current astrometry: <why>; run
+        processing.astrometry.run(target, stack) on a stack first``. Only
+        frames of one camera and one optic are measured: those of the analyzed
+        stack, and not the frames the stack set aside. Every star of the stack
+        is measured, but only the stars whose light curve reaches a
+        signal-to-noise of 250 in an exposure group are saved. A run replaces
+        the target's saved light curves. The result replaces the stack's saved
+        photometry summary (``stack.quality.photometry``). Save the target
+        afterwards with ``targets.update(target)``.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_photometry
 
@@ -175,9 +182,8 @@ class PhotometryPipeline(_Pipeline):
         target : `Target`
             The target.
         stack : `StackConfigurationResult` or `str`
-            The stack to analyze: one of ``target.stacks``, or the path of an
-            image astrometry solved when the target has no stack. Its plate
-            solution must already be there.
+            The stack to analyze: one of ``target.stacks``. Its astrometry
+            result must already be there and current.
         frames : `FrameChoice`, optional
             The frames to measure, such as
             ``targets.frames.query(target, filter_name="V")``. Frames of more

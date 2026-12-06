@@ -1,22 +1,24 @@
-"""Purpose: Test that photometry skips frames the set-aside check sets aside.
+"""Purpose: Test that photometry skips frames the stack already set aside.
 
 Description: On 2026-09-24 most M 27 frames were clouded, so no star was in
-every frame and the night had no comparison stars. Photometry now asks the
-set-aside check's own judging function which frames it would set aside, and
-measures the rest. These tests use stand-in frame records and a stand-in
-measuring function, so no FITS data is read. They check that:
+every frame and the night had no comparison stars. Stacking's frame quality
+is the source of truth for which frames are bad: its set-aside check moved
+the bad frames into an `_excluded` folder. Photometry measures the frames
+that remain and does not measure any raw frame to judge it again. These tests
+use stand-in frame records, so no FITS data is read. They check that:
 
-* a session with clouded frames keeps only its clear frames;
+* a frame already in an `_excluded` folder is skipped, with its reason, and
+  every other frame is kept;
 * each skipped frame and its reason is in the job's warnings;
-* a frame already in an `_excluded` folder is skipped;
-* a night where every frame fails is left out, with a warning.
+* no frame is measured to judge it (the set-aside measuring is never called);
+* the session is built from the kept frames only, and a night where every
+  frame is set aside is left out, with a warning.
 """
 
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -48,33 +50,25 @@ def make_frames(count: int = FRAME_COUNT) -> list[FrameRecord]:
     ]
 
 
-def stand_in_measurer(cloudy_indexes: set[int]) -> Any:
-    """Build a measuring function that sees the given frames as clouded.
+@pytest.fixture(autouse=True)
+def no_frame_is_measured_to_judge_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that measures a raw frame to judge it.
 
-    Returns
-    -------
-    measure : `Callable`
-        Takes a path and returns a set-aside measurement.
+    The stack's stored judgement is the only one photometry uses.
     """
 
-    def measure(path: str) -> dict[str, Any]:
-        """Measure one stand-in frame.
+    def measuring_is_not_allowed(*_arguments: object, **_keywords: object) -> None:
+        """Fail, because no frame may be measured to judge it.
 
-        Returns
-        -------
-        measurement : `dict`
-            A sound frame, or a clouded one: few stars under bright sky.
+        Raises
+        ------
+        AssertionError
+            Always.
         """
-        index = int(Path(path).stem.split("_")[1])
-        clouded = index in cloudy_indexes
-        return {
-            "path": path,
-            "star_count": 900 if clouded else 3400 - 10 * index,
-            "star_elongation": 1.05,
-            "sky_median_adu": 3500.0 if clouded else 1400.0,
-        }
+        raise AssertionError("photometry must not measure frames to set them aside")
 
-    return measure
+    monkeypatch.setattr(frame_set_aside, "make_set_aside_measurer", measuring_is_not_allowed)
+    monkeypatch.setattr(frame_set_aside, "find_frames_to_set_aside", measuring_is_not_allowed)
 
 
 @pytest.fixture
@@ -83,102 +77,132 @@ def no_frames_set_aside(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(frame_set_aside, "list_set_aside_frames", lambda *_arguments: [])
 
 
-def use_measurer(monkeypatch: pytest.MonkeyPatch, cloudy_indexes: set[int]) -> None:
-    """Give the set-aside check the stand-in measuring function."""
+@pytest.fixture
+def a_current_stack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the run a stack whose astrometry result is current."""
+    monkeypatch.setattr(runner, "newest_stack_path", lambda *_arguments, **_keywords: "/stack.fits")
+    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: object())
+    monkeypatch.setattr(runner, "read_stack_orientation", lambda *_arguments: object())
+    monkeypatch.setattr(runner, "read_header", lambda *_arguments, **_keywords: {})
+
+
+def set_aside(monkeypatch: pytest.MonkeyPatch, frames: list[FrameRecord], indexes: set[int]) -> None:
+    """Make the `_excluded` manifest list some frames, with no file in place.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Replaces the manifest reader.
+    frames : `list` [`FrameRecord`]
+        The frames of the night.
+    indexes : `set` [`int`]
+        Which of them the stack already set aside.
+    """
     monkeypatch.setattr(
         frame_set_aside,
-        "make_set_aside_measurer",
-        lambda _target_id: stand_in_measurer(cloudy_indexes),
+        "list_set_aside_frames",
+        lambda *_arguments: [SimpleNamespace(original_path=frames[index].path) for index in indexes],
     )
 
 
-def test_clouded_frames_are_skipped_and_clear_frames_kept(
-    monkeypatch: pytest.MonkeyPatch, no_frames_set_aside: None
-) -> None:
-    """The set-aside check splits the night into clear and clouded frames."""
-    use_measurer(monkeypatch, {2, 3, 4})
+def test_frames_in_an_excluded_folder_are_skipped_and_the_rest_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stack's set-aside frames are skipped; no other frame is judged."""
     frames = make_frames()
+    set_aside(monkeypatch, frames, {2, 3, 4})
 
     kept, skipped = skip_set_aside_frames("M 99", frames, "/frames")
 
     assert [frame.path for frame in kept] == [
-        frame.path for index, frame in enumerate(frames) if index > 4 or index < 2
+        frame.path for index, frame in enumerate(frames) if index not in (2, 3, 4)
     ]
-    assert [frame.path for frame, _reason in skipped] == [frames[index].path for index in (2, 3, 4)]
-    assert all(reason.startswith("clouded") for _frame, reason in skipped)
+    assert [(frame.path, reason) for frame, reason in skipped] == [
+        (frames[index].path, ALREADY_SET_ASIDE_REASON) for index in (2, 3, 4)
+    ]
 
 
-def test_a_frame_in_an_excluded_folder_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A frame the manifest lists, with no file in place, is skipped."""
-    use_measurer(monkeypatch, set())
-    frames = make_frames()
+def test_a_restored_frame_with_a_file_in_place_is_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A frame the manifest lists, with its file back in place, is measured."""
+    real_file = tmp_path / "frame.fits"
+    real_file.write_bytes(b"")
+    frames = [FrameRecord(path=str(real_file), timestamp=NIGHT_START)]
     monkeypatch.setattr(
         frame_set_aside,
         "list_set_aside_frames",
-        lambda *_arguments: [SimpleNamespace(original_path=frames[5].path)],
+        lambda *_arguments: [SimpleNamespace(original_path=str(real_file))],
     )
 
     kept, skipped = skip_set_aside_frames("M 99", frames, "/frames")
 
-    assert [(frame.path, reason) for frame, reason in skipped] == [(frames[5].path, ALREADY_SET_ASIDE_REASON)]
-    assert frames[5].path not in {frame.path for frame in kept}
-    assert len(kept) == FRAME_COUNT - 1
+    assert kept == frames
+    assert skipped == []
 
 
 def test_each_skipped_frame_and_its_reason_is_logged_for_the_job(
-    monkeypatch: pytest.MonkeyPatch, no_frames_set_aside: None, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """One warning per night names every skipped frame with its reason."""
-    use_measurer(monkeypatch, {2, 3})
+    frames = make_frames()
+    set_aside(monkeypatch, frames, {2, 3})
 
     with caplog.at_level(logging.WARNING, logger=skip_module.logger.name):
-        skip_set_aside_frames("M 99", make_frames(), "/frames")
+        skip_set_aside_frames("M 99", frames, "/frames")
 
     messages = [record.getMessage() for record in caplog.records]
     assert len(messages) == 1
     assert "skipped 2 frame(s) of the night 2026-09-24" in messages[0]
-    assert "frame_002.fits (clouded" in messages[0]
-    assert "frame_003.fits (clouded" in messages[0]
+    assert "frame_002.fits (already set aside" in messages[0]
+    assert "frame_003.fits (already set aside" in messages[0]
     assert "frame_004.fits" not in messages[0]
 
 
-def test_process_input_builds_the_session_from_the_clear_frames_only(
-    monkeypatch: pytest.MonkeyPatch, no_frames_set_aside: None
+def test_process_input_builds_the_session_from_the_kept_frames_only(
+    monkeypatch: pytest.MonkeyPatch, a_current_stack: None
 ) -> None:
-    """The session, image paths and warnings follow the clear frames."""
-    use_measurer(monkeypatch, {2, 3, 4})
+    """The session, image paths and warnings follow the kept frames."""
     frames = make_frames()
+    set_aside(monkeypatch, frames, {2, 3, 4})
     request = PipelineRequest(target=Target(id="M 99", frames=frames), catalog_access=None, options={})
 
     result = runner.PhotometryPipelineAdapter().process_input(request)
 
     assert result.has_work
-    clear_paths = [frame.path for index, frame in enumerate(frames) if index not in (2, 3, 4)]
-    assert result.payload["image_paths"] == clear_paths
+    kept_paths = [frame.path for index, frame in enumerate(frames) if index not in (2, 3, 4)]
+    assert result.payload["image_paths"] == kept_paths
     assert [
         path for session in result.payload["photometry_sessions"] for path in session.frame_paths
-    ] == clear_paths
+    ] == kept_paths
     assert len(result.payload["set_aside_skipped_frames"]) == 3
     (warning,) = result.payload["input_logged_warnings"]
     assert "frame_002.fits" in warning.message
 
 
-def test_a_night_where_every_frame_fails_is_left_out_with_a_warning(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_night_where_every_frame_is_set_aside_is_left_out_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, a_current_stack: None
 ) -> None:
     """Nothing is measured, and the reason and the warning say why."""
-    use_measurer(monkeypatch, set())
     frames = make_frames()
-    monkeypatch.setattr(
-        frame_set_aside,
-        "list_set_aside_frames",
-        lambda *_arguments: [SimpleNamespace(original_path=frame.path) for frame in frames],
-    )
+    set_aside(monkeypatch, frames, set(range(FRAME_COUNT)))
     request = PipelineRequest(target=Target(id="M 99", frames=frames), catalog_access=None, options={})
 
     result = runner.PhotometryPipelineAdapter().process_input(request)
 
     assert not result.has_work
-    assert "set aside by the cloud and target alignment check" in result.payload["no_work_reason"]
+    assert "set aside by the stack's cloud and target alignment check" in result.payload["no_work_reason"]
     assert len(result.payload["set_aside_skipped_frames"]) == FRAME_COUNT
     assert len(result.payload["input_logged_warnings"]) == 1
+
+
+def test_a_stack_with_no_current_identification_leaves_nothing_to_measure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the stack's identification the run has no star list."""
+    monkeypatch.setattr(runner, "newest_stack_path", lambda *_arguments, **_keywords: "/stack.fits")
+    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: None)
+    request = PipelineRequest(target=Target(id="M 99", frames=make_frames()), catalog_access=None, options={})
+
+    result = runner.PhotometryPipelineAdapter().process_input(request)
+
+    assert not result.has_work
+    assert result.payload["no_work_reason"].startswith("needs astrometry on the current stack")

@@ -167,7 +167,8 @@ markers = [
     "anyio: mark test to run with anyio",
     "trio: mark test as trio-only (skip if trio not installed)",
     "golden: compare real M 13 frame measurements with pinned values (needs the Git LFS sample frames)",
-    "windows_sensitive: the test touches behavior that differs on Windows; added by the root conftest.py, and the only tests a pull request runs on Windows"
+    "windows_sensitive: the test touches behavior that differs on Windows; added by the root conftest.py, and the only tests a pull request runs on Windows",
+    "spawns_processes: the test starts real worker processes (slow on a two-core Windows runner); a pull request leaves it out of the Windows run, and the full suite runs it"
 ]
 log_cli = true
 log_cli_level = "INFO"

@@ -34,6 +34,19 @@ PLATFORM_MODULE_TESTS = [
 """Tests of the per-system modules and of Windows-only code paths, which a
 pull request must run on Windows."""
 
+INCIDENTAL_TESTS = [
+    "astrometricslib/pipelines/astrometry/test/processing/test_point_source_test.py",
+    "astrometricslib/foundation/test/test_logging_rules.py",
+    "astrometricslib/foundation/test/test_errors.py",
+    "mcp_servers/inventory/test/test_tool_inventory.py",
+    "astrometricslib/scripts/test/test_run_all_target_processing_cameras.py",
+    "backend/tests/test_agent_code_policy.py",
+    "astrometricslib/pipelines/photometry/test/test_session_without_comparison_stars.py",
+]
+"""Tests that only use a scratch folder, `multiprocessing`, `as_posix`,
+`image_paths`, `shutil.which`, `newline=` or an XDG variable, or that mock
+`subprocess`. A pull request leaves them to the Linux run."""
+
 SEARCHED_FOLDERS = ["astrometricslib", "wayfindinglib", "backend/tests", "mcp_servers"]
 """Folders whose test files the share check counts."""
 
@@ -118,7 +131,7 @@ def test_a_pull_request_runs_only_the_windows_sensitive_tests() -> None:
         step for step in _pytest_steps() if step.get("if") == "github.event_name == 'pull_request'"
     ]
     assert len(pull_request_runs) == 1
-    assert '-m "windows_sensitive and not trio"' in pull_request_runs[0]["run"]
+    assert '-m "windows_sensitive and not trio and not spawns_processes"' in pull_request_runs[0]["run"]
     assert all("if" in step for step in _pytest_steps()), "every pytest step must say which starts it runs on"
 
 
@@ -137,6 +150,14 @@ def test_the_marker_picks_the_platform_module_tests(root_conftest: types.ModuleT
         if not root_conftest.windows_sensitive_reasons(PROJECT_ROOT / path)
     ]
     assert not missing, f"These Windows-risk tests would not run on a pull request: {missing}"
+
+
+def test_the_marker_leaves_out_tests_that_only_use_common_helpers(root_conftest: types.ModuleType) -> None:
+    """Check that a file is not selected only for an incidental mention."""
+    selected = [
+        path for path in INCIDENTAL_TESTS if root_conftest.windows_sensitive_reasons(PROJECT_ROOT / path)
+    ]
+    assert not selected, f"These tests have no Windows-relevant code and should not be selected: {selected}"
 
 
 def test_the_extra_test_files_exist(root_conftest: types.ModuleType) -> None:
@@ -166,6 +187,6 @@ def test_the_marker_leaves_out_most_tests(root_conftest: types.ModuleType) -> No
             ]
     selected = [path for path in test_files if root_conftest.windows_sensitive_reasons(path)]
     assert selected
-    assert len(selected) < len(test_files) / 4, (
+    assert len(selected) < len(test_files) / 10, (
         f"{len(selected)} of {len(test_files)} test files are selected"
     )

@@ -14,6 +14,7 @@ neighbor that is not in the list is fitted along with the star but not
 returned.
 """
 
+import functools
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -180,6 +181,23 @@ def _scene(
         truth.append({"x": core_x, "y": core_y, "kind": "saturated_core", "snr": np.inf})
         image = np.minimum(image, SATURATION_LEVEL)
     return image, truth
+
+
+@functools.cache
+def _shared_scene(seed: int) -> tuple[np.ndarray, list[dict]]:
+    """Build a scene once and share it between the tests.
+
+    Parameters
+    ----------
+    seed : `int`
+        The random seed, as for `_scene`.
+
+    Returns
+    -------
+    image, truth
+        As `_scene`. Copy the image before changing it.
+    """
+    return _scene(seed=seed)
 
 
 def _sources(truth: list[dict]) -> list[dict]:
@@ -491,7 +509,8 @@ def stack(tmp_path_factory: pytest.TempPathFactory, light_patch: pytest.MonkeyPa
     """
     folder = tmp_path_factory.mktemp("stack")
     clear_point_source_cache()
-    image, truth = _scene(seed=13)
+    image, truth = _shared_scene(13)
+    image = image.copy()
     path = folder / "Scene_Stacked.fits"
     raw = _write_stack(path, image)
     detector = SourceDetector(keep_close_pairs=True)
@@ -693,23 +712,39 @@ def _score_scene(workers: int, monkeypatch: pytest.MonkeyPatch, executor: type |
     monkeypatch.setattr(point_source_module, "_SOURCES_PER_BLOCK", 40)
     if executor is not None:
         monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", executor)
-    image, truth = _scene(seed=13)
+    image, truth = _shared_scene(13)
     return score_point_sources(image, _sources(truth), 1.0, FWHM)
 
 
-def test_one_worker_starts_no_pool(light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(scope="module")
+def serial_run(light_patch: pytest.MonkeyPatch) -> dict:
+    """Score the shared scene once with one worker, for the tests below.
+
+    The run uses the in-process stand-in pool, so the count of pools started
+    is kept to show that one worker starts none.
+
+    Returns
+    -------
+    result : `dict`
+        ``scores`` (the `PointSourceScores`) and ``started`` (pools started).
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        _InProcessExecutor.started = 0
+        scores = _score_scene(1, patch, _InProcessExecutor)
+        return {"scores": scores, "started": _InProcessExecutor.started}
+
+
+def test_one_worker_starts_no_pool(serial_run: dict) -> None:
     """With one worker nothing is sent to another process."""
-    _InProcessExecutor.started = 0
-    scores = _score_scene(1, monkeypatch, _InProcessExecutor)
-    assert _InProcessExecutor.started == 0
-    assert scores.method == "grid"
+    assert serial_run["started"] == 0
+    assert serial_run["scores"].method == "grid"
 
 
 def test_the_numbers_do_not_depend_on_the_worker_count(
-    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+    serial_run: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Blocks cut for several workers give the very numbers of one worker."""
-    serial = _score_scene(1, monkeypatch)
+    serial = serial_run["scores"]
     _InProcessExecutor.started = _InProcessExecutor.mapped = 0
     parallel = _score_scene(3, monkeypatch, _InProcessExecutor)
     assert _InProcessExecutor.started == 1 and _InProcessExecutor.mapped >= 3
@@ -719,11 +754,12 @@ def test_the_numbers_do_not_depend_on_the_worker_count(
     assert parallel.status == serial.status
 
 
+@pytest.mark.spawns_processes
 def test_real_worker_processes_give_the_numbers_of_one_worker(
-    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+    serial_run: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two spawned processes give the very numbers of one worker."""
-    serial = _score_scene(1, monkeypatch)
+    serial = serial_run["scores"]
     parallel = _score_scene(2, monkeypatch)
     assert np.array_equal(parallel.probability, serial.probability)
     assert np.array_equal(parallel.cfit, serial.cfit, equal_nan=True)
@@ -754,7 +790,7 @@ def test_a_failure_in_a_worker_keeps_every_detection_with_a_warning(
 
 
 def test_a_pool_that_cannot_run_falls_back_to_this_process(
-    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+    serial_run: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """When the workers die at start, the numbers are made here, the same."""
     from concurrent.futures.process import BrokenProcessPool
@@ -772,7 +808,7 @@ def test_a_pool_that_cannot_run_falls_back_to_this_process(
             """
             raise BrokenProcessPool("a worker stopped")
 
-    serial = _score_scene(1, monkeypatch)
+    serial = serial_run["scores"]
     fallback = _score_scene(3, monkeypatch, BrokenExecutor)
     assert np.array_equal(fallback.probability, serial.probability)
     assert STATUS_TESTED in fallback.status

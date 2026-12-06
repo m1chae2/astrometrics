@@ -15,17 +15,20 @@
 #   - pull_request: only the Windows-sensitive tests, which takes a few
 #     minutes:
 #       python -m pytest -n auto -q -p no:cacheprovider -o addopts="" \
-#         -m "windows_sensitive and not trio" -rfE
+#         -m "windows_sensitive and not trio and not spawns_processes" -rfE --durations=25
+#     A test marked `spawns_processes` (it starts real worker processes,
+#     which are slow to start on a two-core Windows runner) is left out here
+#     and runs in the full suite below.
 #     The root conftest.py gives a test the `windows_sensitive` marker when
 #     its file mentions something that behaves differently on Windows (the
-#     per-system modules, sys.platform, path separators, links, processes,
+#     per-system modules, sys.platform, path separators, links, starting or stopping processes,
 #     file replacement and locks, settings folders, line endings), plus a
 #     short list of extra files. A new test of these things is picked up
 #     without editing a list.
 #   - push to main or master, workflow_dispatch and the weekly schedule
 #     (Monday 04:17 UTC): the whole suite, which takes 20 to 30 minutes:
 #       python -m pytest -n auto -q -p no:cacheprovider -o addopts="" \
-#         -m "not trio" -rfE
+#         -m "not trio" -rfE --durations=25
 #     This catches a Windows break in a test the marker does not pick.
 # backend/tests/test_windows_ci_selection.py checks both on Linux.
 #
@@ -144,7 +147,7 @@ jobs:
         env:
           PYTHONPATH: .
           ASTROMETRICS_TESTING: "1"
-        run: python -m pytest -n auto -q -p no:cacheprovider -o addopts="" -m "windows_sensitive and not trio" -rfE
+        run: python -m pytest -n auto -q -p no:cacheprovider -o addopts="" -m "windows_sensitive and not trio and not spawns_processes" -rfE --durations=25
 
       # Every other start (push to main, by hand, the weekly schedule) runs
       # the whole suite, as on Linux, with one worker per processor core.
@@ -154,7 +157,7 @@ jobs:
         env:
           PYTHONPATH: .
           ASTROMETRICS_TESTING: "1"
-        run: python -m pytest -n auto -q -p no:cacheprovider -o addopts="" -m "not trio" -rfE
+        run: python -m pytest -n auto -q -p no:cacheprovider -o addopts="" -m "not trio" -rfE --durations=25
 
   frontend:
     name: Run Windows Frontend Tests

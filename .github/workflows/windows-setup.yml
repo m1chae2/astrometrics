@@ -8,8 +8,13 @@
 # own projects and checks their pinned checksums, installs the Node packages
 # and Electron, and builds the UI MCP server. Then it checks the result.
 #
-# The downloads are about 330 MB, so it runs only when the setup or what it
-# installs changes, and by hand.
+# The downloads are about 1.9 GB (Siril's Gaia astrometry catalog is about
+# 1.5 GB of it, 8.7 of the 12.2 minutes of the job), so it runs only when the
+# setup or what it installs changes, and by hand. The catalog and the two
+# programs are kept in the GitHub Actions cache, keyed by the pinned version
+# and checksum in the setup code. A restored copy is not trusted blindly: the
+# setup code checks its size and SHA-256 checksum and downloads again if they
+# do not match.
 # ==============================================================================
 
 name: windows setup
@@ -60,6 +65,29 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+
+      # Restore what the setup would download into the app's data folder,
+      # %LOCALAPPDATA%\astrometrics (platformdirs gives it on Windows). The
+      # keys hold the pinned version and checksum from
+      # astrometricslib/_internal/drivers/siril/core/catalog_setup.py
+      # (GAIA_ASTROMETRY_CATALOG) and astrometricslib/_internal/drivers/
+      # program_setup.py (SIRIL_RELEASE, GRAXPERT_RELEASE). When a pin changes,
+      # change the key with it. A restored file is not trusted blindly: the
+      # setup checks its size and SHA-256 checksum and downloads it again if
+      # they do not match.
+      - name: Restore Siril's Gaia catalog
+        uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\astrometrics\siril\siril_cat_healpix8_astro.dat
+          key: siril-gaia-catalog-1.0.0-2fa40c93fe115235d35c5050757f2ef60a326a6f3030f87be1598c016fcb2388
+
+      - name: Restore the Siril and GraXpert programs
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~\AppData\Local\astrometrics\Siril\1.4.5
+            ~\AppData\Local\astrometrics\GraXpert\3.0.2
+          key: windows-programs-siril-1.4.5-5e54c13c243e-graxpert-3.0.2-767fac98f57d
 
       - name: Run setup_windows.ps1
         shell: powershell

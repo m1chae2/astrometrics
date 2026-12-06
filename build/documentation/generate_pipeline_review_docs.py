@@ -255,7 +255,8 @@ GATE_DESCRIPTIONS: dict[str, str] = {
     "feature_significance": (
         "Fails when a star's feature p-values (the chance that noise alone makes a feature this "
         "strong) could not be calibrated against control windows (stretches of its own spectrum "
-        "used as a noise reference)."
+        "used as a noise reference). A star with too little of its trail usable is not tested, so it "
+        "does not fail this check."
     ),
     "resolution_measured": (
         "Not checked when no spectrum had its resolution (smallest wavelength detail it can "

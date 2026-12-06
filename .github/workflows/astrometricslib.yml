@@ -31,9 +31,26 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The tests run in two parallel jobs (a matrix of two groups) and a final job
+# merges their coverage. The groups are balanced by measured test time. The
+# weights are the summed time of each test in run 47557483763 (9,504 tests, 642 s
+# on 2 workers, so 1,205 s of worker time; times per test from the gaps between
+# each worker's log lines, so they are rough):
+#
+#   group "stacking-astrometry": astrometricslib/pipelines/stacking (347 s) and
+#     astrometricslib/pipelines/astrometry (269 s, of which
+#     test_point_source_test.py is 263 s): 616 s, 51 %.
+#   group "rest": everything else in astrometricslib/, selected with --ignore
+#     of the folders above, so a new test folder is always run: 589 s, 49 %.
+#
+# Each job runs on 2 xdist workers, so it needs about 300 s of test time, plus
+# 1.5 min of setup: about 6.5 min instead of 12.7 min. Run again with
+# --durations=30 (below) and re-balance when one group is much slower than the
+# other. The folders of a group go to build/linux/run_tests.sh in
+# PYTEST_TARGETS; the --ignore arguments are passed on to pytest.
 jobs:
   test:
-    name: Run astrometricslib Tests
+    name: Test (${{ matrix.group }})
     # ubuntu-26.04, not ubuntu-latest: this job installs INDI via
     # setup-python-env, and the INDI Stable Builds PPA now publishes the
     # core libindi packages only for the resolute (26.04) series. On
@@ -41,8 +58,18 @@ jobs:
     # which pyindi-client 2.x cannot load.
     runs-on: ubuntu-26.04
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+    strategy:
+      # Let the other group finish when one fails, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        include:
+          - group: stacking-astrometry
+            targets: astrometricslib/pipelines/stacking astrometricslib/pipelines/astrometry
+            extra: ""
+          - group: rest
+            targets: astrometricslib/
+            extra: --ignore=astrometricslib/pipelines/stacking --ignore=astrometricslib/pipelines/astrometry
 
     steps:
       - name: Checkout Repository
@@ -66,16 +93,70 @@ jobs:
           # Run the tests in parallel, one pytest-xdist worker per CPU core
           # of the runner (run_tests.sh passes this to pytest as -n). Each
           # worker gets its own temporary library and settings from the root
-          # conftest.py, and pytest-cov merges the workers' coverage into the
-          # one .coverage file and coverage.xml that the comment step reads.
+          # conftest.py, and pytest-cov merges the workers' coverage into one
+          # file per job, named here so the two jobs' files can be merged.
           PYTEST_WORKERS: auto
+          PYTEST_TARGETS: ${{ matrix.targets }}
+          COVERAGE_FILE: .coverage.${{ matrix.group }}
           # setup_venv.sh treats a failed _extractor_c.c compile as a
           # non-fatal warning (some dev machines lack a C toolchain), so
           # without this a broken build would just silently skip
           # test_extractor_c_equivalence.py instead of failing CI.
           ASTROMETRICS_REQUIRE_C_EXTENSION: "1"
         run: |
-          COVERAGE=1 ./build/linux/run_tests.sh astrometricslib
+          # shellcheck disable=SC2086 -- the extra arguments are meant to split.
+          COVERAGE=1 ./build/linux/run_tests.sh astrometricslib --durations=30 ${{ matrix.extra }}
+
+      # Hidden files (the name starts with a dot) are skipped unless asked for.
+      - name: Keep the coverage data
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.group }}
+          path: .coverage.${{ matrix.group }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Keeps the name of the single job this workflow had, so a required check
+  # with that name keeps working. It passes only when both test jobs pass.
+  coverage:
+    name: Run astrometricslib Tests
+    needs: test
+    if: always()
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Fail unless both test jobs passed
+        if: needs.test.result != 'success'
+        run: |
+          echo "A test job ended with: ${{ needs.test.result }}"
+          exit 1
+
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Get the coverage data
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      # coverage.py settings (relative_files) come from pyproject.toml, so the
+      # two files' paths agree. The comment action reads the merged .coverage.
+      - name: Merge the coverage data
+        run: |
+          python -m pip install --quiet coverage
+          python -m coverage combine .coverage.stacking-astrometry .coverage.rest
+          python -m coverage report --skip-covered | tail -n 5
 
       - name: Comment PR with Code Coverage
         if: github.event_name == 'pull_request'

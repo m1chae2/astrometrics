@@ -371,6 +371,7 @@ spectroscopy.minimum_detected_for_emission_source,SPE-D40,judgment,Design estima
 spectroscopy.minimum_dilation,SPE-D49,judgment,Design estimate
 spectroscopy.minimum_elements,SPE-D38,exclusion criteria,Design estimate
 spectroscopy.minimum_feature_analysis_signal_to_noise,SPE-31,judgment,Partly measured
+spectroscopy.minimum_feature_analysis_valid_fraction,SPE-35,exclusion criteria,Partly measured
 spectroscopy.minimum_fit_sigma_px,SPE-D35,exclusion criteria,Design estimate
 spectroscopy.minimum_fitted_samples_per_band,SPE-D37,exclusion criteria,Design estimate
 spectroscopy.minimum_fitted_trail_width_fraction,SPE-05,exclusion criteria,Partly measured

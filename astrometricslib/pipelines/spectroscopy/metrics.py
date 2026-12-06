@@ -1259,7 +1259,9 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "Whether the feature p-values were calibrated on each spectrum's own noise.",
         "The value is the number of stars with a feature p-value that fell back to Gaussian noise. The "
-        "limit is 0. The check fails above 0 and is not checked when no star had its features tested.",
+        "limit is 0. The check fails above 0 and is not checked when no star had its features tested. "
+        "A star skipped for too few usable samples (`MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION`) was not "
+        "tested, so it does not count.",
         "The stars whose absorption features were tested.",
     ),
     _gate_metric(

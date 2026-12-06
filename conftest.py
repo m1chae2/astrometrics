@@ -108,34 +108,33 @@ LINUX_ONLY_TEST_PATHS = {
 # on a push to main, by hand and once a week. A test gets the
 # `windows_sensitive` marker when its file mentions something that behaves
 # differently on Windows. The rule reads the file's text, so a new test of
-# these things is picked up without anyone adding it to a list. Reason ->
-# what in the file's text counts.
+# these things is picked up without anyone adding it to a list. A pattern
+# names code that does the Windows-relevant work itself (a per-system module,
+# a platform check, `Popen`, `os.replace`, `platformdirs`), not code that only
+# uses a scratch folder, mocks `subprocess`, or builds a path with `as_posix`;
+# those run on Linux alone on a pull request. Reason -> what in the file's text
+# counts. A test marked `spawns_processes` (it starts
+# real worker processes, slow on a two-core Windows runner) is left out of the
+# pull request run (`not spawns_processes`) and still runs in the full suite.
 WINDOWS_SENSITIVE_PATTERNS = {
     "it tests a per-system module or the Windows set-up": (
         r"_system_windows|_system_posix|foundation\.system\b|foundation import system\b"
         r"|_pipes_windows|_pipes_posix|siril\.core\.pipes|siril\.core import pipes"
-        r"|program_setup|set_up_programs|build/windows|setup_windows"
+        r"|set_up_programs|build/windows|setup_windows"
     ),
     "it checks which system runs": (
-        r"sys\.platform|\bwin32\b|platform\.system|\bos\.name\b|PureWindowsPath|PurePosixPath|linux_only"
+        r"sys\.platform|\bwin32\b|platform\.system|\bos\.name\b|PureWindowsPath|PurePosixPath"
     ),
-    "it handles path separators or home folders": (
-        r"image_paths|path_guard|\bos\.sep\b|\bos\.pathsep\b|\bos\.altsep\b|as_posix|expanduser|Path\.home"
-    ),
-    "it makes links": (
-        r"\bos\.symlink\b|symlink_to|is_symlink|readlink|hardlink|\bos\.link\b|file_staging|stage_file"
-    ),
+    "it handles path separators or drive letters": r"\bos\.sep\b|\bos\.pathsep\b|\bos\.altsep\b|\bntpath\b",
+    "it makes links": r"\bos\.symlink\b|symlink_to|is_symlink|readlink|hardlink|\bos\.link\b",
     "it starts or stops processes": (
-        r"\bsubprocess\b|Popen|\bos\.kill\b|\bpsutil\b|\bsignal\.(?:SIG|signal\b|raise_signal|alarm)"
-        r"|taskkill|shutil\.which|multiprocessing"
+        r"\bPopen\b|\bos\.kill\b|\bsignal\.(?:SIG|signal\b|raise_signal|alarm)|taskkill|\bstart_new_session\b"
     ),
-    "it replaces, locks or sets the mode of files": (
-        r"\bos\.replace\b|msvcrt|fcntl|filelock|FileLock|\btempfile\b|chmod|st_mode"
+    "it replaces or locks files": r"\bos\.replace\b|msvcrt|fcntl|filelock|FileLock",
+    "it finds the settings, cache or data folders": (
+        r"platformdirs|user_(?:config|data|cache|state|log)_(?:dir|path)"
     ),
-    "it uses the settings, cache or data folder locations": (
-        r"platformdirs|XDG_[A-Z]+_HOME|user_(?:config|data|cache|state|log)_(?:dir|path)"
-    ),
-    "it reads or writes line endings": r"newline=|\\r\\n|os\.linesep|CRLF",
+    "it writes line endings": r"os\.linesep|CRLF",
 }
 
 # Extra test files that are Windows-sensitive although no pattern above

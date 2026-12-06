@@ -61,6 +61,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_line_indices imp
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
+    MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
     estimate_spectrum_signal_to_noise,
 )
@@ -380,6 +381,7 @@ def analyze_spectrum(
     reddening: ReddeningEstimate | None = None,
     intensity_errors: np.ndarray | None = None,
     response_corrected_intensity_errors: np.ndarray | None = None,
+    valid_fraction: float | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -463,6 +465,14 @@ def analyze_spectrum(
         The 1-sigma error of each `response_corrected_intensity` value. The
         classifier uses it to give each reference a reduced chi-square next to
         its RMS. It changes no ranking, decision or threshold.
+    valid_fraction : `float`, optional
+        The share of the trail's samples that were usable (on the image and
+        inside the camera's range) when the spectrum was extracted. Below
+        `MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION` the absorption features and
+        the classification are skipped, like a spectrum below the
+        signal-to-noise limit, because too few control windows are left to
+        calibrate the feature p-values. `None` (the default) means the share
+        is not known, and no skip is made.
 
     Returns
     -------
@@ -474,8 +484,11 @@ def analyze_spectrum(
         and `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` gets an "Unknown"
         classification and no absorption features or response-corrected
         spectrum, but its emission lines are still tested and reported. The
-        signal-to-noise is in the result in both cases. An extended target is
-        not held to the second limit.
+        signal-to-noise is in the result in both cases. A star whose
+        `valid_fraction` is below `MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION` is
+        treated the same way as one below the second limit, with a reason
+        that names the usable share. An extended target is not held to the
+        second limit or to the usable-share limit.
         When `is_extended_target` is set, the stellar classification is
         replaced by an "Unknown" result saying so and the absorption
         features are left empty, since neither describes a nebula or a
@@ -545,6 +558,33 @@ def analyze_spectrum(
                 f"{signal_to_noise:.1f} per resolution element and at least "
                 f"{resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value:g} "
                 f"is needed to find an absorption line; "
+                "emission lines were still tested"
+            ),
+            [],
+            False,
+            resolution_element_angstrom,
+            is_resolution_measured,
+            signal_to_noise,
+            emission_lines,
+            is_emission_source,
+        )
+
+    # A spectrum with too few usable samples (most of the trail ran off the
+    # image or out of the camera's range) leaves too few control windows to
+    # calibrate the feature p-values (see
+    # `MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION`). It is skipped the same way
+    # as a faint one, so no star is tested with Gaussian p-values.
+    if (
+        valid_fraction is not None
+        and valid_fraction < resolve(MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION).value
+        and not is_extended_target
+    ):
+        return SpectrumAnalysis(
+            unclassified_result(
+                "spectrum kept without feature analysis or classification: only "
+                f"{valid_fraction:.0%} of its samples were usable and at least "
+                f"{resolve(MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION).value:.0%} "
+                "is needed to calibrate the feature tests on the spectrum's own noise; "
                 "emission lines were still tested"
             ),
             [],

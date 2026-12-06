@@ -113,3 +113,62 @@ def test_a_simbad_row_gives_its_main_id_and_identifiers() -> None:
     })
     assert simbad_row_identifiers(table[0]) == ("* alf Lyr", ["NAME Vega", "HD 172167"])
     assert simbad_row_identifiers(table[1]) == ("HD 1", ["HD 1"])
+
+
+def test_an_ap_survey_name_ranks_with_the_survey_names() -> None:
+    """An ``AP J`` name ranks as a survey name, so the 2MASS name wins.
+
+    Both list orders give the 2MASS name.
+    """
+    ap_name = "AP J16391052+3538299"
+    two_mass_name = "2MASS J16391052+3538299"
+    assert familiarity_key(ap_name)[0] == 3
+    assert most_familiar_name([ap_name, two_mass_name]) == two_mass_name
+    assert most_familiar_name([two_mass_name, ap_name]) == two_mass_name
+
+
+def test_other_names_that_begin_with_ap_are_not_survey_names() -> None:
+    """``APM 08279+5255`` and similar names are ordinary catalog names."""
+    assert familiarity_key("APM 08279+5255")[0] == 2
+    assert familiarity_key("APG 123")[0] == 2
+
+
+def test_a_tic_name_is_a_survey_name() -> None:
+    """``TIC 424008312`` is a survey name; ``TICK 5`` is not."""
+    assert familiarity_key("TIC 424008312")[0] == 3
+    assert familiarity_key("TICK 5")[0] == 2
+
+
+def test_an_ap_name_ranks_after_the_other_survey_names_but_before_gaia() -> None:
+    """TYC, 2MASS and TIC win over ``AP J``, in any list order."""
+    ap_name = "AP J00401679+4152270"
+    for other in ("TYC 2805-992-1", "2MASS J00401679+4152270", "TIC 424008312"):
+        assert most_familiar_name([ap_name, other]) == other
+        assert most_familiar_name([other, ap_name]) == other
+    assert familiarity_key(ap_name) < familiarity_key("Gaia DR3 1")
+    assert most_familiar_name([ap_name, "Gaia DR3 1"]) == ap_name
+
+
+def test_an_older_gaia_release_never_beats_gaia_dr3() -> None:
+    """Every Gaia release name has the Gaia rank, and DR3 comes first."""
+    assert familiarity_key("Gaia DR1 5")[0] == familiarity_key("Gaia DR3 5")[0] == 4
+    assert familiarity_key("Gaia DR3 5") < familiarity_key("Gaia DR1 5")
+    assert most_familiar_name(["Gaia DR1 5", "Gaia DR3 7"]) == "Gaia DR3 7"
+    assert most_familiar_name(["Gaia DR2 5", "TYC 1-2-1"]) == "TYC 1-2-1"
+
+
+def test_a_single_letter_bayer_name_is_a_bayer_name() -> None:
+    """``* P Cyg`` and ``* b02 Cyg`` are Bayer names, ahead of Flamsteed."""
+    assert familiarity_key("* P Cyg") == familiarity_key("* alf Lyr") == (0, 1)
+    assert familiarity_key("* b02 Cyg") == (0, 1)
+    assert familiarity_key("* 28 Cyg") == (0, 2)
+    assert most_familiar_name(["* 34 Cyg", "* P Cyg"]) == "* P Cyg"
+    assert most_familiar_name(["* 28 Cyg", "* b02 Cyg"]) == "* b02 Cyg"
+
+
+def test_a_letter_code_is_not_a_proper_name() -> None:
+    """``GMR F`` is a catalog code, so ``V* V1229 Ori`` beats it."""
+    assert familiarity_key("GMR F")[0] == 2
+    assert most_familiar_name(["GMR F", "V* V1229 Ori"]) == "V* V1229 Ori"
+    assert familiarity_key("Vega")[0] == familiarity_key("Albireo")[0] == 0
+    assert familiarity_key("Alcor B")[0] == 0

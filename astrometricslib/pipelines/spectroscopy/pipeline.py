@@ -2073,6 +2073,7 @@ class SpectroscopyPipeline:
             reddening=reddening,
             intensity_errors=best_available_errors,
             response_corrected_intensity_errors=response_corrected_errors,
+            valid_fraction=result.get("valid_fraction"),
         )
         classification = analysis.classification
         probable_spectral_features = analysis.features

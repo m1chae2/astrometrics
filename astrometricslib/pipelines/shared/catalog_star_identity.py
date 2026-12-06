@@ -201,9 +201,23 @@ def choose_survivor_id(ids: list[str]) -> str:
     return min(sorted(ids), key=identity_rank)
 
 
+# Gaia names of every data release (``Gaia DR3 123``); see `display_name_rank`.
+_GAIA_NAME_PATTERN = re.compile(r"^Gaia DR\d\b")
+
+# A short all-capital code and one capital letter with no digits, such as
+# ``GMR F`` or ``ALS B``: a catalog entry, not a proper name like ``Vega``.
+_LETTER_CODE_PATTERN = re.compile(r"^[A-Z]{2,5}\s+[A-Z]$")
+
 # Survey catalogs whose names are long numbers few people know a star by.
+# ``TIC`` is the TESS Input Catalog; only ``TIC`` and digits match. ``AP J``
+# starts a position name from the APASS photometric survey, such as
+# ``AP J16391052+3538299``. The space and the ``J`` are required, so other
+# names that start with the letters AP, such as ``APM 08279+5255``, are not
+# taken for survey names. Among survey names, ``AP J`` names come last
+# (see `_ORDER_WITHIN_RANK`).
 _SURVEY_NAME_PATTERN = re.compile(
-    r"^(2MASS|TYC|UCAC\d?|GSC|SDSS|ZTF|ATO|GPM|LAMOST|WISE|AllWISE|PS1|USNO|Gaia DR\d|\[)"
+    r"^(2MASS|TYC|TIC(?= \d+$)|UCAC\d?|GSC|SDSS|ZTF|ATO|GPM|LAMOST|WISE|AllWISE"
+    r"|PS1|USNO|AP(?= J)|\[)"
 )
 
 # Bright-star catalogs a reader is likely to know: Henry Draper, the Bright
@@ -222,42 +236,51 @@ def display_name_rank(name: str) -> int:
     Returns
     -------
     rank : `int`
-        ``0`` for a proper name (no digits), a Bayer or Flamsteed name
+        ``0`` for a proper name (no digits, and not a letter code such as
+        ``GMR F``), a Bayer or Flamsteed name
         (``* alf Lyr``) or a variable-star name (``V* RR Lyr``); ``1`` for
         a bright-star catalog name (HD, HR, HIP, BD, CD, CPD, SAO); ``2``
         for any other catalog name; ``3`` for a survey catalog name (2MASS,
-        Tycho and the like); ``4`` for a Gaia name; ``5`` for a
-        position-only id.
+        Tycho and the like); ``4`` for a Gaia name of any data release; ``5``
+        for a position-only id.
     """
     text = name.strip()
     if text.startswith("FIELD_J"):
         return 5
-    if text.startswith(GAIA_DR3_PREFIX):
+    if text.startswith(GAIA_DR3_PREFIX) or _GAIA_NAME_PATTERN.match(text):
         return 4
     if _SURVEY_NAME_PATTERN.match(text):
         return 3
     if _BRIGHT_STAR_NAME_PATTERN.match(text):
         return 1
-    if text.startswith(("* ", "V* ")) or not re.search(r"\d", text):
+    if text.startswith(("* ", "V* ")):
+        return 0
+    if not re.search(r"\d", text) and not _LETTER_CODE_PATTERN.match(text):
         return 0
     return 2
 
 
-# Inside the two most familiar groups of `display_name_rank`, the order people
-# know names in. Group 0: a proper name (``Vega``, or SIMBAD's ``NAME Vega``),
-# then a Bayer name (a Greek letter and the constellation, ``* alf Lyr``),
-# then a Flamsteed number (``* 3 Lyr``), then any other starred name such as
-# a variable-star name (``V* RR Lyr``). Group 1: the Henry Draper (HD)
-# number, then the Hipparcos (HIP) number, then the other bright-star
-# catalogs. A name that matches none of its group's patterns comes last in
-# the group.
+# Inside the two most familiar groups of `display_name_rank` and inside the
+# survey group, the order people know names in. Group 0: a proper name
+# (``Vega``, or SIMBAD's ``NAME Vega``), then a Bayer name (a Greek letter
+# and the constellation, ``* alf Lyr``), then a Flamsteed number
+# (``* 3 Lyr``), then any other starred name such as a variable-star name
+# (``V* RR Lyr``). Group 1: the Henry Draper (HD) number, then the Hipparcos
+# (HIP) number, then the other bright-star catalogs. Group 3: any survey
+# name, then an ``AP J`` name. Group 4: Gaia DR3, then older releases. A
+# name that matches none of its group's patterns comes last in the group.
 _ORDER_WITHIN_RANK: dict[int, tuple[re.Pattern[str], ...]] = {
     0: (
         re.compile(r"^(?!\*\s|V\*\s)"),
-        re.compile(r"^\*\s+[a-z]{2,3}\d{0,2}\s+[A-Z][a-z]{2}\b"),
+        re.compile(r"^\*\s+(?:[a-z]{2,3}|[A-Za-z])\d{0,2}\s+[A-Z][a-z]{2}\b"),
         re.compile(r"^\*\s+\d+\s+[A-Z][a-z]{2}\b"),
     ),
     1: (re.compile(r"^HD[\s\d]"), re.compile(r"^HIP[\s\d]")),
+    # Survey names: every survey but APASS (``AP J``) first, so TYC, 2MASS
+    # and TIC win over an ``AP J`` name; ``AP J`` still ranks before Gaia.
+    3: (re.compile(r"^(?!AP J)"),),
+    # Gaia names: the newest release (DR3) first.
+    4: (re.compile(r"^Gaia DR3\b"),),
 }
 
 

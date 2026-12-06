@@ -25,6 +25,11 @@
 #   PYTEST_WORKERS=8 ./build/linux/run_tests.sh astrometricslib
 # The Linux CI jobs set PYTEST_WORKERS=auto. Unset, the tests run one at a
 # time.
+#
+# Splitting one suite across jobs: set PYTEST_TARGETS to the folders to run
+# instead of the suite's own, e.g. the astrometricslib CI workflow runs two
+# halves in parallel jobs:
+#   PYTEST_TARGETS="astrometricslib/pipelines/stacking" ./build/linux/run_tests.sh astrometricslib
 # =============================================================================
 
 set -euo pipefail
@@ -72,7 +77,7 @@ suite_targets() {
 run_suite() {
   local suite="$1"; shift
   local targets
-  targets="$(suite_targets "$suite")"
+  targets="${PYTEST_TARGETS:-$(suite_targets "$suite")}"
 
   local coverage_args=()
   if [ "${COVERAGE:-0}" = "1" ]; then

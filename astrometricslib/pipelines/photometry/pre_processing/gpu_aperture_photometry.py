@@ -51,6 +51,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from astrometricslib._internal.drivers import gpu as gpu_driver
+from astrometricslib.foundation.errors import HardwareError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.warn_once import warn_once
 from astrometricslib.pipelines.photometry.pre_processing.batch_aperture_photometry import (
@@ -602,7 +603,7 @@ extern "C" __global__ void aperture_batch(
 """
 
 
-class GpuPhotometryUnavailableError(RuntimeError):
+class GpuPhotometryUnavailableError(HardwareError):
     """Raised when the GPU cannot measure this frame, so the CPU must."""
 
 

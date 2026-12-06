@@ -171,6 +171,43 @@ log "Fetching the Vale prose linter program..."
 log "Installing pyindi-client (real INDI hardware control)..."
 "$VENV_PYTHON" -m pip install pyindi-client || log "WARNING: pyindi-client install failed; INDI hardware control will use the no-op stub (see wayfindinglib/drivers/indi/pyindi_compatibility.py)."
 
+# CuPy runs photometry's measuring step on an NVIDIA graphics card. It is
+# optional: without it (or without a card) photometry measures with NumPy on
+# the CPU and gives the same numbers (see
+# astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py).
+# So it is installed only when nvidia-smi finds a card, and a failed install is
+# a warning, not an error. The wheel is chosen by the CUDA version the driver
+# reports (13 or 12; newer drivers label it "CUDA UMD Version"). The plain
+# package is used, not its "ctk" extra: the extra would pull NVIDIA's CUDA
+# runtime wheels, which are under NVIDIA's license agreement, and the app asks
+# for that agreement only in setup_siril_gpu.sh. CuPy then finds the CUDA
+# toolkit already on the machine (for example in /usr/local/cuda), and if there
+# is none the app uses the CPU.
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+  CUDA_MAJOR="$(nvidia-smi | sed -nE 's/.*CUDA (UMD )?Version: *([0-9]+)\..*/\2/p' | head -n 1)"
+  case "$CUDA_MAJOR" in
+    13|12)
+      log "NVIDIA card found (CUDA $CUDA_MAJOR). Installing CuPy (GPU photometry)..."
+      "$VENV_PYTHON" -m pip install "cupy-cuda${CUDA_MAJOR}x" || log "WARNING: CuPy install failed; photometry will measure on the CPU."
+      ;;
+    *)
+      log "NVIDIA card found, but its driver reports CUDA '${CUDA_MAJOR:-unknown}', not 12 or 13. Skipping CuPy; photometry will measure on the CPU."
+      ;;
+  esac
+else
+  log "No NVIDIA card found (nvidia-smi failed). Skipping CuPy; photometry will measure on the CPU."
+fi
+
+# nifty-ls speeds up photometry's period search: it finds the periodogram of
+# many shuffled light curves in one call on the CPU, and gives the same
+# periods, false-alarm probabilities and verdicts as astropy (see
+# astrometricslib/pipelines/photometry/processing/periodicity_search.py). It
+# is optional: without it the search uses astropy one shuffle at a time. It has
+# no Windows wheel, so it is installed here only, and a failed install is a
+# warning, not an error. It uses the CPU only, with no GPU extra.
+log "Installing nifty-ls (fast period search)..."
+"$VENV_PYTHON" -m pip install nifty-ls || log "WARNING: nifty-ls install failed; the period search will use astropy (slower)."
+
 if [ -f "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.c" ]; then
   log "Compiling CPython C extension (_extractor_c.c)..."
   PYTHON_INC="$("$VENV_PYTHON" -c "import sysconfig; print(sysconfig.get_path('include'))")"

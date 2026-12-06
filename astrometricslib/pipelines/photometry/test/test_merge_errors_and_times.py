@@ -181,22 +181,17 @@ def test_the_field_position_is_the_targets_own_position_when_it_has_one() -> Non
     assert position == pytest.approx((250.25, 36.4667), abs=1e-3)
 
 
-def test_the_field_position_falls_back_to_the_plate_solution_then_to_none() -> None:
-    """With the placeholder position, the plate solution gives the position."""
+def test_the_field_position_falls_back_to_the_reference_sky_map_then_to_none() -> None:
+    """With the placeholder position, the reference sky map gives it."""
     from astropy.wcs import WCS
 
     wcs = WCS(naxis=2)
     wcs.wcs.crval = [83.8, -5.4]
     wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
 
-    class _Solved:
-        """A stand-in star-lookup result carrying a plate solution."""
-
-    solved = _Solved()
-    solved.wcs = wcs
     placeholder = _FakeTarget("0h 0m 0s", "0d 0m 0s")
 
-    assert _field_position_deg(placeholder, solved) == pytest.approx((83.8, -5.4))
+    assert _field_position_deg(placeholder, wcs) == pytest.approx((83.8, -5.4))
     assert _field_position_deg(placeholder, None) is None
     assert _field_position_deg(None, None) is None
 

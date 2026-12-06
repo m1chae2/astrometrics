@@ -358,6 +358,9 @@ def test_the_noise_only_versions_use_the_same_two_stage_search(monkeypatch: pyte
     shuffles run depends on how many come out strong, which can differ by a
     last-digit rounding change from one platform to another.
     """
+    # The one-light-curve-at-a-time search is the one under test. The batched
+    # nifty-ls search has its own tests (test_periodicity_nifty_ls.py).
+    monkeypatch.setattr(search_module, "HAS_NIFTY_LS", False)
     times = _long_baseline_times(nights=8, spacing_days=2.0, cadence_minutes=15.0)
     flux = _long_baseline_flux(times, seed=6)
     calls: list[int] = []

@@ -506,21 +506,23 @@ def build_flux_table(stars: list[StellarObject]) -> FluxTable | None:
         errors_line_up = bool(light_curve.flux_errors) and len(light_curve.flux_errors) == len(
             light_curve.timestamps
         )
-        for index in range(count):
-            flux = float(light_curve.fluxes[index])
-            if not math.isfinite(flux):
-                continue
-            if errors_line_up:
-                # With an error, the measured flux counts even when it is zero
-                # or below. A zero error means the star was not measured (it
-                # was too close to the frame edge).
-                error = float(light_curve.flux_errors[index])
-                if not (math.isfinite(error) and error > 0):
-                    continue
-                errors[row, column[light_curve.timestamps[index]]] = error
-            elif not flux > 0:
-                continue
-            fluxes[row, column[light_curve.timestamps[index]]] = flux
+        # One star's points are placed with array operations, because the
+        # table holds tens of thousands of stars. A point counts when its flux
+        # is finite. With an error, the measured flux counts even when it is
+        # zero or below, and a zero error means the star was not measured (it
+        # was too close to the frame edge). Without errors, the flux must be
+        # above zero.
+        star_fluxes = np.array(light_curve.fluxes[:count], dtype=float)
+        counted = np.isfinite(star_fluxes)
+        if errors_line_up:
+            star_errors = np.array(light_curve.flux_errors[:count], dtype=float)
+            counted &= np.isfinite(star_errors) & (star_errors > 0)
+        else:
+            counted &= star_fluxes > 0
+        columns = np.array([column[stamp] for stamp in light_curve.timestamps[:count]], dtype=int)[counted]
+        fluxes[row, columns] = star_fluxes[counted]
+        if errors_line_up:
+            errors[row, columns] = star_errors[counted]
         listed_variable[row] = is_listed_as_variable(star)
         crowded[row] = bool(light_curve.crowded)
 

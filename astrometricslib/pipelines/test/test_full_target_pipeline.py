@@ -113,6 +113,19 @@ def _solved_astrometry(target: Target, path: str) -> dict[str, Any]:
     return {"wcs": object()}
 
 
+@pytest.fixture(autouse=True)
+def the_stacks_identification_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every stack a current star identification file.
+
+    Photometry reads the identification of the stack it names. These tests
+    write stand-in stacks, so the reader is replaced.
+    """
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
+        lambda _path: object(),
+    )
+
+
 def test_run_full_pipeline_runs_astrometry_and_photometry_exactly_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

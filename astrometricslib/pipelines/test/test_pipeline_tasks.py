@@ -694,66 +694,88 @@ def _grid_star_positions(count, spacing=30.0, margin=30.0, per_row=6):  # ruff: 
     ]
 
 
-def _write_photometry_frame_fits(path, star_pixel_positions, date_obs) -> None:  # ruff: ignore[missing-type-function-argument]
-    """Write a synthetic light frame FITS file with many Gaussian sources."""
+def _write_photometry_frame_fits(path, star_pixel_positions, date_obs, faint_positions=()) -> None:  # ruff: ignore[missing-type-function-argument]
+    """Write a synthetic light frame FITS file with many Gaussian sources.
+
+    The stars at ``faint_positions`` are given a peak of 60 ADU, about 12 times
+    the 5 ADU noise of the sky, instead of 5000.
+    """
     rng = np.random.default_rng(0)
     shape = (256, 256)
     data = rng.normal(100.0, 5.0, shape).astype(np.float32)
     yy, xx = np.mgrid[0 : shape[0], 0 : shape[1]]
     for star_x, star_y in star_pixel_positions:
         data += Gaussian2D(5000.0, star_x, star_y, 2.0, 2.0)(xx, yy)
+    for star_x, star_y in faint_positions:
+        data += Gaussian2D(60.0, star_x, star_y, 2.0, 2.0)(xx, yy)
     header = fits.Header()
     header["DATE-OBS"] = date_obs
     fits.PrimaryHDU(data.astype(np.float32), header=header).writeto(path, overwrite=True)
 
 
-def _solve_every_frame_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the built-in plate solver give every frame a steady solution.
+def _use_a_synthetic_stack(
+    monkeypatch: pytest.MonkeyPatch,
+    frame_paths: Sequence[str],
+    stars: Sequence[tuple[str, str, tuple[float, float]]],
+    simbad_named_count: int = 0,
+) -> None:
+    """Give the photometry run a stack star list and a sky map for every frame.
 
-    The photometry stage places its stars through each frame's own plate
-    solution, which Siril makes. These frames never move, so one solution
-    fits all of them, and no Siril is started.
+    The run takes its star list from the stack's identification and every
+    frame's sky map from the stack's registration. This test has neither, so
+    the readers are replaced: the stack has a current identification, every
+    frame has the same exact sky map (these frames never move), and the star
+    list holds the given stars at the sky positions their pixels have in that
+    map. No Siril and no catalog is used.
 
     Parameters
     ----------
     monkeypatch : `pytest.MonkeyPatch`
         The fixture that undoes the change after the test.
+    frame_paths : `Sequence` [`str`]
+        Every frame of the run.
+    stars : `Sequence` [`tuple`]
+        Each star's library id, name and ``(x, y)`` pixel in the frames.
+    simbad_named_count : `int`, optional
+        How many of the stars the star list says SIMBAD named.
     """
-    from astrometricslib._internal.drivers.driver_set import Drivers
-    from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve, PlateSolveDriver
+    import numpy as np
+
+    from astrometricslib.pipelines.photometry import batch, runner
+    from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import wcs_from_solved_header
+    from astrometricslib.pipelines.photometry.pre_processing.stack_frame_maps import FrameMap, FrameMaps
+    from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import RunStarList
     from astrometricslib.test.synthetic import drifted_frame_solves
 
-    class SteadyPlateSolver(PlateSolveDriver):
-        """A plate solver that solves every frame the same way."""
-
-        def solve(
-            self,
-            image_path: str | None = None,
-            sources: list[dict[str, Any]] | None = None,
-            image_width: int = 1000,
-            image_height: int = 1000,
-            **hints: Any,
-        ) -> fits.Header | None:
-            """Solve nothing: only whole sessions are solved here.
-
-            Returns
-            -------
-            header : `astropy.io.fits.Header` or `None`
-                Always `None`.
-            """
-            return None
-
-        def solve_frames(self, image_paths: Sequence[str], **hints: Any) -> dict[str, FrameSolve]:
-            """Give each frame the exact solution of an unmoving field.
-
-            Returns
-            -------
-            solves : `dict` [`str`, `FrameSolve`]
-                The solved header of each frame, keyed by path.
-            """
-            return drifted_frame_solves(list(image_paths), (256, 256), (0.0, 0.0))
-
-    monkeypatch.setattr(Drivers, "plate_solve_or_default", lambda self, api_key=None: SteadyPlateSolver())
+    solves = drifted_frame_solves(list(frame_paths), (256, 256), (0.0, 0.0))
+    wcs = wcs_from_solved_header(solves[frame_paths[0]].header)
+    pixels = np.array([position for _, _, position in stars], dtype=float)
+    sky = np.asarray(wcs.all_pix2world(pixels, 0), dtype=float)
+    star_list = RunStarList(
+        library_ids=[star_id for star_id, _, _ in stars],
+        names=[name for _, name, _ in stars],
+        aliases=[[] for _ in stars],
+        gaia_source_ids=[None for _ in stars],
+        g_mag=np.full(len(stars), np.nan),
+        ra_deg=sky[:, 0],
+        dec_deg=sky[:, 1],
+        outside_stack=np.zeros(len(stars), dtype=bool),
+        pmra_mas_per_year=np.full(len(stars), np.nan),
+        pmdec_mas_per_year=np.full(len(stars), np.nan),
+        blended=np.zeros(len(stars), dtype=bool),
+        simbad_named_count=simbad_named_count,
+    )
+    frame_maps = FrameMaps(
+        maps={path: FrameMap(wcs, 256, 256, "composed", None) for path in frame_paths},
+    )
+    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: object())
+    monkeypatch.setattr(runner, "read_stack_orientation", lambda *_arguments: object())
+    monkeypatch.setattr(runner, "read_header", lambda *_arguments, **_keywords: {})
+    monkeypatch.setattr(batch, "read_run_star_list", lambda _identification: star_list)
+    monkeypatch.setattr(batch, "build_frame_maps", lambda *_arguments: frame_maps)
+    monkeypatch.setattr(batch, "add_stars_outside_the_stack", lambda *_arguments: None)
+    monkeypatch.setattr(batch, "merge_blended_stars", lambda *_arguments: 0)
+    monkeypatch.setattr(batch, "fill_catalog_variability", lambda *_arguments: None)
 
 
 def _photometry_stack() -> StackConfigurationResult:
@@ -770,23 +792,14 @@ def _photometry_stack() -> StackConfigurationResult:
 def test_target_analyze_target_photometry_runs_each_session_independently(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify photometry splits multi-session frames, not cross-tracking.
+    """Verify photometry measures each session in its own frames.
 
-    Pixel-position re-centroiding against a single reference frame only
-    holds within one observing session. Session A's frames place 12
-    stars at one set of pixel positions; session B's frames (a
-    different calendar night) place 18 stars at a different set of
-    positions.
-
-    Astrometry seeding is stubbed (via `identify_session_stars`) to
-    return a distinct, real (non-placeholder) id and a working WCS
-    -- centered far enough apart between the two sessions that no
-    cross-session sky match is possible -- per session, so every
-    tracked star survives `drop_unresolved_stars` and the resulting
-    counts are exact rather than an incidental DAOStarFinder count. If
-    sessions were incorrectly merged into one analysis (the pre-fix
-    bug), only one session's reference frame would ever be identified
-    against, so the total would be 12 or 18, never the sum of both.
+    Session A's frames show 12 stars at one set of pixel positions; session B's
+    frames (a different calendar night) show 18 stars at other positions. The
+    run's one star list holds all 30 stars, each under its own library id. A
+    star that a session's reference frame does not show is dropped from that
+    session, so session A tracks its 12 stars and session B its 18. If the
+    sessions were measured as one, the counts would not add up to the 30.
     """
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     config = AppConfiguration()
@@ -794,14 +807,15 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     catalog_access = CatalogAccess(config=config)
 
     session_a_positions = _grid_star_positions(12)
-    session_b_positions = _grid_star_positions(18)
+    # Session B's stars sit on a grid shifted away from session A's, so every
+    # star of the list is in one session's frames only.
+    session_b_positions = [(x + 15.0, y + 100.0) for x, y in _grid_star_positions(18)]
 
     import datetime as datetime_module
 
     session_a_base = datetime_module.datetime(2026, 1, 1, 22, 0, 0)
     session_b_base = datetime_module.datetime(2026, 1, 5, 22, 0, 0)
 
-    session_paths = [[], []]
     frames = []
     for session_index, (base_datetime, positions) in enumerate([
         (session_a_base, session_a_positions),
@@ -811,7 +825,6 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
             frame_datetime = base_datetime + datetime_module.timedelta(minutes=5 * frame_index)
             frame_path = tmp_path / f"session{session_index}_frame{frame_index}.fits"
             _write_photometry_frame_fits(frame_path, positions, frame_datetime.isoformat())
-            session_paths[session_index].append(str(frame_path))
             frames.append(
                 FrameRecord(
                     path=str(frame_path),
@@ -820,46 +833,16 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
                 )
             )
 
-    from astrometricslib.pipelines.shared import session_identification
-
-    # Sky offsets are 190 degrees apart, far beyond the 5 arcsec
-    # cross-session match tolerance, so no session A/B star can ever
-    # accidentally merge into the other session's canonical entry.
-    session_wcs = [_FakeLinearWcs(10.0, 20.0), _FakeLinearWcs(200.0, -20.0)]
-
-    def _fake_identify_session_stars(  # ruff: ignore[missing-return-type-private-function]
-        reference_image,  # ruff: ignore[missing-type-function-argument]
-        star_identifier,  # ruff: ignore[missing-type-function-argument]
-        center_ra=None,  # ruff: ignore[missing-type-function-argument]
-        center_dec=None,  # ruff: ignore[missing-type-function-argument]
-        **_kw,  # ruff: ignore[missing-type-kwargs]
-    ):
-        session_index = 0 if "session0" in reference_image.path else 1
-        positions = [session_a_positions, session_b_positions][session_index]
-        label = ["SessA", "SessB"][session_index]
-        seed_stars = []
-        for i, (x, y) in enumerate(positions):
-            star = StellarObject(id=f"{label}-{i:03d}", name=f"{label}-{i:03d}")
-            star.star_data = {"xcentroid": x, "ycentroid": y}
-            seed_stars.append(star)
-        return session_identification.SessionIdentificationResult(
-            wcs=session_wcs[session_index],
-            stellar_objects=seed_stars,
-            reused_existing_header_wcs=True,
-            solve_attempted=False,
-            plate_solve_succeeded=True,
-            simbad_matched_count=0,
-            sources_detected=len(seed_stars),
-        )
-
-    monkeypatch.setattr(session_identification, "identify_session_stars", _fake_identify_session_stars)
-    _solve_every_frame_in_place(monkeypatch)
+    stars = [
+        (f"{label}-{index:03d}", f"{label}-{index:03d}", position)
+        for label, positions in (("SessA", session_a_positions), ("SessB", session_b_positions))
+        for index, position in enumerate(positions)
+    ]
+    _use_a_synthetic_stack(monkeypatch, [frame.path for frame in frames], stars)
 
     target = Target(id="PhotometrySessionSplitTestTarget", frames=frames, stacks=[_photometry_stack()])
 
-    result = tasks.analyze_target(
-        target, pipeline_type="photometry", catalog_access=catalog_access, use_astrometry_seed=True
-    )
+    result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
     expected_independent_total = len(session_a_positions) + len(session_b_positions)
 
@@ -872,35 +855,32 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     assert summary is not None
     assert len(summary.target_session_ids) == 2
 
-    # These seed stars are real, stable ids but never claim a SIMBAD/Gaia
-    # catalog match (is_catalog_identified stays False), so they land in
-    # the position-only bucket, not catalog-matched -- and nothing here
-    # is unresolved, since every seed star has a usable pixel position.
-    assert summary.photometry_metrics.catalog_matched_star_count == 0
-    assert summary.photometry_metrics.position_only_star_count == expected_independent_total
+    # The stack's star list names every star, so each is catalog-matched, and
+    # nothing is unresolved.
+    assert summary.photometry_metrics.catalog_matched_star_count == expected_independent_total
+    assert summary.photometry_metrics.position_only_star_count == 0
     assert summary.photometry_metrics.unresolved_star_count == 0
+    # Every session's map came from the stack's: none was solved or replaced.
+    assert summary.photometry_metrics.sessions_with_reused_header_wcs == summary.target_session_ids
+    assert summary.photometry_metrics.sessions_with_replaced_header_wcs == []
 
     # Each session's stars keep their own distinct, real ids -- proof
-    # both sessions' identification results made it into the merged,
-    # recorded set rather than one session's output overwriting or
-    # crowding out the other's.
+    # both sessions' measurements made it into the merged, recorded set
+    # rather than one session's output overwriting or crowding out the other's.
     recorded_stars = catalog_access.get("stellar_catalog", {}) or []
     recorded_ids = {star.id for star in recorded_stars}
     assert sum(1 for star_id in recorded_ids if star_id.startswith("SessA-")) == len(session_a_positions)
     assert sum(1 for star_id in recorded_ids if star_id.startswith("SessB-")) == len(session_b_positions)
 
 
-def test_target_analyze_target_photometry_with_astrometry_seed_uses_identified_stars(
+def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify use_astrometry_seed=True threads identify_session_stars output.
+    """Verify the stack's star list gives the recorded star its identity.
 
-    Bypasses real plate-solving/SIMBAD by monkeypatching
-    identify_session_stars to return a canned identification result,
-    so this test exercises the wiring (seeded stars flow through
-    VariabilityAnalyzer, quality metrics get populated, the recorded
-    star carries its real astrometry-derived id) without depending on
-    solve-field or a network SIMBAD query.
+    The run places the star from its sky position through the frame's own map,
+    measures it, and saves it under the library id and name the stack's
+    identification gave it, with the SIMBAD count of the list in the summary.
     """
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     config = AppConfiguration()
@@ -915,46 +895,13 @@ def test_target_analyze_target_photometry_with_astrometry_seed_uses_identified_s
     frame_path = tmp_path / "frame0.fits"
     _write_photometry_frame_fits(frame_path, positions, frame_datetime.isoformat())
     frames = [FrameRecord(path=str(frame_path), role="LIGHT", timestamp=frame_datetime.timestamp())]
-
-    seed_star = StellarObject(id="* alf Lyr", name="Vega")
-    seed_star.star_data = {"xcentroid": positions[0][0], "ycentroid": positions[0][1]}
-    seed_star.right_ascension = 279.23473479
-    seed_star.declination = 38.78368896
-    seed_star.spectral_type = "A0Va"
-    # A real SIMBAD match always sets this (see _apply_simbad_match);
-    # set it here too so this hand-built seed star is bucketed as
-    # catalog-matched, not position-only, by drop_unresolved_stars.
-    seed_star.is_catalog_identified = True
-
-    from astrometricslib.pipelines.shared import session_identification
-
-    fake_wcs = object()
-
-    def _fake_identify_session_stars(  # ruff: ignore[missing-return-type-private-function]
-        reference_image,  # ruff: ignore[missing-type-function-argument]
-        star_identifier,  # ruff: ignore[missing-type-function-argument]
-        center_ra=None,  # ruff: ignore[missing-type-function-argument]
-        center_dec=None,  # ruff: ignore[missing-type-function-argument]
-        **_kw,  # ruff: ignore[missing-type-kwargs]
-    ):
-        return session_identification.SessionIdentificationResult(
-            wcs=fake_wcs,
-            stellar_objects=[seed_star],
-            reused_existing_header_wcs=True,
-            solve_attempted=False,
-            plate_solve_succeeded=True,
-            simbad_matched_count=1,
-            sources_detected=1,
-        )
-
-    monkeypatch.setattr(session_identification, "identify_session_stars", _fake_identify_session_stars)
-    _solve_every_frame_in_place(monkeypatch)
+    _use_a_synthetic_stack(
+        monkeypatch, [str(frame_path)], [("* alf Lyr", "Vega", positions[0])], simbad_named_count=1
+    )
 
     target = Target(id="PhotometryAstrometrySeedTestTarget", frames=frames, stacks=[_photometry_stack()])
 
-    result = tasks.analyze_target(
-        target, pipeline_type="photometry", catalog_access=catalog_access, use_astrometry_seed=True
-    )
+    result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
     assert_result_keys(result, "photometry")
     assert result["status"] == "completed"
@@ -974,38 +921,113 @@ def test_target_analyze_target_photometry_with_astrometry_seed_uses_identified_s
     assert summary.photometry_metrics.unresolved_star_count == 0
 
 
-def test_target_analyze_target_photometry_without_astrometry_seed_persists_nothing(
+def test_target_analyze_target_photometry_measures_all_stars_but_saves_only_those_above_the_floor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify use_astrometry_seed=False's synthetic-id stars aren't recorded.
+    """Verify a faint star is measured, counted and not saved.
 
-    Without astrometry seeding, every tracked star only ever gets a
-    synthetic `Star_N` placeholder id -- there's no sky position or
-    catalog match to derive a real one from. `drop_unresolved_stars`
-    drops exactly this pattern before it reaches the persistent
-    `stellar_catalog`, since a bare `Star_N` row can never be
-    meaningfully merged back into the physical star it came from on a
-    later run.
+    One star is bright (a light-curve signal-to-noise far above 250) and one
+    has a flux of about the sky noise. Both are in the star list and are
+    measured. Only the bright one is saved, and the summary says one star was
+    processed (saved) of two found (measured).
     """
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(tmp_path)}})
     catalog_access = CatalogAccess(config=config)
 
-    positions = _grid_star_positions(5)
+    import datetime as datetime_module
+
+    frame_datetime = datetime_module.datetime(2026, 1, 1, 22, 0, 0)
+    frames = []
+    for frame_index in range(3):
+        moment = frame_datetime + datetime_module.timedelta(minutes=5 * frame_index)
+        frame_path = tmp_path / f"frame{frame_index}.fits"
+        _write_photometry_frame_fits(
+            frame_path, [(60.0, 60.0)], moment.isoformat(), faint_positions=[(150.0, 150.0)]
+        )
+        frames.append(FrameRecord(path=str(frame_path), role="LIGHT", timestamp=moment.timestamp()))
+    _use_a_synthetic_stack(
+        monkeypatch,
+        [frame.path for frame in frames],
+        [("Bright", "Bright", (60.0, 60.0)), ("Faint", "Faint", (150.0, 150.0))],
+    )
+    target = Target(id="PhotometryFloorTestTarget", frames=frames, stacks=[_photometry_stack()])
+
+    result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
+
+    assert result["starsFound"] == 2
+    assert result["starsProcessed"] == 1
+    recorded_ids = {star.id for star in catalog_access.get("stellar_catalog", {}) or []}
+    assert recorded_ids == {"Bright"}
+
+
+def test_a_rerun_of_photometry_replaces_the_targets_earlier_light_curves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a second run removes the light curve of a star it does not save.
+
+    The first run saves two stars. In the second run one of them is gone from
+    the star list (it was misnamed, or fell below the floor), so its saved
+    light
+    curve is removed, and the other is replaced by the new run's light curve.
+    """
+    monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
+    config = AppConfiguration()
+    config.update_config({"Image Library": {"path": str(tmp_path)}})
+    catalog_access = CatalogAccess(config=config)
+
+    import datetime as datetime_module
+
+    positions = [(60.0, 60.0), (150.0, 150.0)]
+    frame_datetime = datetime_module.datetime(2026, 1, 1, 22, 0, 0)
+    frames = []
+    for frame_index in range(3):
+        moment = frame_datetime + datetime_module.timedelta(minutes=5 * frame_index)
+        frame_path = tmp_path / f"frame{frame_index}.fits"
+        _write_photometry_frame_fits(frame_path, positions, moment.isoformat())
+        frames.append(FrameRecord(path=str(frame_path), role="LIGHT", timestamp=moment.timestamp()))
+    paths = [frame.path for frame in frames]
+    target = Target(id="PhotometryRerunTestTarget", frames=frames, stacks=[_photometry_stack()])
+
+    _use_a_synthetic_stack(monkeypatch, paths, [("One", "One", positions[0]), ("Two", "Two", positions[1])])
+    tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
+    assert {star.id for star in catalog_access.get("stellar_catalog", {}) or []} == {"One", "Two"}
+
+    _use_a_synthetic_stack(monkeypatch, paths, [("One", "One", positions[0])])
+    tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
+
+    remaining = {star.id: star for star in catalog_access.get("stellar_catalog", {}) or []}
+    assert set(remaining) == {"One"}
+    assert len(remaining["One"].photometry.timestamps) == 3
+
+
+def test_target_analyze_target_photometry_without_a_current_identification_measures_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a stack with no current star identification has no work.
+
+    Photometry has no star list to measure without the stack's identification,
+    and finds none by itself. The run saves nothing and says why.
+    """
+    from astrometricslib.pipelines.photometry import runner
+
+    monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
+    config = AppConfiguration()
+    config.update_config({"Image Library": {"path": str(tmp_path)}})
+    catalog_access = CatalogAccess(config=config)
 
     import datetime as datetime_module
 
     frame_datetime = datetime_module.datetime(2026, 1, 1, 22, 0, 0)
     frame_path = tmp_path / "frame0.fits"
-    _write_photometry_frame_fits(frame_path, positions, frame_datetime.isoformat())
+    _write_photometry_frame_fits(frame_path, _grid_star_positions(5), frame_datetime.isoformat())
     frames = [FrameRecord(path=str(frame_path), role="LIGHT", timestamp=frame_datetime.timestamp())]
+    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: None)
 
-    target = Target(id="PhotometryNoSeedTestTarget", frames=frames, stacks=[_photometry_stack()])
+    target = Target(id="PhotometryNoIdentificationTestTarget", frames=frames, stacks=[_photometry_stack()])
 
-    result = tasks.analyze_target(
-        target, pipeline_type="photometry", catalog_access=catalog_access, use_astrometry_seed=False
-    )
+    result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
     assert_result_keys(result, "photometry")
     assert result["status"] == "completed"
@@ -1014,9 +1036,7 @@ def test_target_analyze_target_photometry_without_astrometry_seed_persists_nothi
     summary = target.stacks[0].quality.photometry
     assert summary.photometry_metrics.astrometry_identified_star_count == 0
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == []
-
-    recorded_stars = catalog_access.get("stellar_catalog", {}) or []
-    assert recorded_stars == []
+    assert (catalog_access.get("stellar_catalog", {}) or []) == []
 
 
 class _FakeLinearWcs:
@@ -1113,11 +1133,6 @@ def test_match_and_merge_across_sessions_merges_matching_stars(mocker: MockerFix
         ra_offset=100.0 + 10 * 0.0001 - 30 * 0.0001, dec_offset=20.0 + 10 * 0.0001 - 30 * 0.0001
     )
 
-    mocker.patch(
-        "astrometricslib.pipelines.photometry.batch._solve_session_wcs",
-        side_effect=[wcs_a, wcs_b],
-    )
-
     from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
 
     target = Target(id="MatchTestTarget")
@@ -1127,7 +1142,10 @@ def test_match_and_merge_across_sessions_merges_matching_stars(mocker: MockerFix
     ]
 
     merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
-        [session_a, session_b], per_session_results, target
+        [session_a, session_b],
+        per_session_results,
+        target,
+        session_wcs_map={session_a.id: wcs_a, session_b.id: wcs_b},
     )
 
     assert sessions_missing_wcs == []
@@ -1146,71 +1164,27 @@ def test_match_and_merge_across_sessions_merges_matching_stars(mocker: MockerFix
     assert len(merged_star.photometry.timestamps) == 10  # 5 from each session
 
 
-def test_match_and_merge_across_sessions_reuses_pre_resolved_wcs_without_re_solving(
-    mocker: MockerFixture,
-) -> None:
-    """Verify session_wcs_map entry is used as-is.
+def test_match_and_merge_across_sessions_leaves_a_session_without_a_map_separate() -> None:
+    """A session with no entry in `session_wcs_map` has no sky positions.
 
-    identify_session_stars (called upstream, per-session, by
-    _run_variability_analysis_for_session when use_astrometry_seed is
-    True) already resolves each session's WCS -- re-solving it again
-    here would be a redundant, wasted plate-solve of the same
-    reference frame.
+    Its stars stay separate records, and the session is listed as missing a
+    sky map. Nothing is plate-solved to give it one.
     """
     session_a = _make_test_session(0)
-    session_b = _make_test_session(1)
-
     star_a1 = _make_matching_test_star(f"{session_a.id}:Star_1", 10.0, 10.0)
-    star_b1 = _make_matching_test_star(f"{session_b.id}:Star_1", 30.0, 30.0)
-
-    wcs_a = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0)
-    wcs_b = _FakeLinearWcs(
-        ra_offset=100.0 + 10 * 0.0001 - 30 * 0.0001, dec_offset=20.0 + 10 * 0.0001 - 30 * 0.0001
-    )
-
-    solve_spy = mocker.patch("astrometricslib.pipelines.photometry.batch._solve_session_wcs")
-
-    from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
-
-    target = Target(id="MatchTestTarget")
-    per_session_results = [
-        (SimpleNamespace(stellar_objects=[star_a1]), []),
-        (SimpleNamespace(stellar_objects=[star_b1]), []),
-    ]
-
-    merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
-        [session_a, session_b],
-        per_session_results,
-        target,
-        session_wcs_map={session_a.id: wcs_a, session_b.id: wcs_b},
-    )
-
-    solve_spy.assert_not_called()
-    assert sessions_missing_wcs == []
-    assert match_count == 1
-    assert len(merged) == 1
-
-
-def test_match_and_merge_across_sessions_falls_back_to_solving_when_session_absent_from_map(
-    mocker: MockerFixture,
-) -> None:
-    """A session missing from session_wcs_map still solves the old way."""
-    session_a = _make_test_session(0)
-    star_a1 = _make_matching_test_star(f"{session_a.id}:Star_1", 10.0, 10.0)
-    wcs_a = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0)
-
-    solve_spy = mocker.patch(
-        "astrometricslib.pipelines.photometry.batch._solve_session_wcs", return_value=wcs_a
-    )
 
     from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
 
     target = Target(id="MatchTestTarget")
     per_session_results = [(SimpleNamespace(stellar_objects=[star_a1]), [])]
 
-    _match_and_merge_across_sessions([session_a], per_session_results, target, session_wcs_map={})
+    merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
+        [session_a], per_session_results, target, session_wcs_map={}
+    )
 
-    solve_spy.assert_called_once_with(session_a, target, None)
+    assert sessions_missing_wcs == [session_a.id]
+    assert match_count == 0
+    assert merged == [star_a1]
 
 
 def test_match_and_merge_across_sessions_avoids_double_assignment_when_ambiguous(
@@ -1237,11 +1211,6 @@ def test_match_and_merge_across_sessions_avoids_double_assignment_when_ambiguous
     wcs_a = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0, scale_deg_per_px=0.0000003)
     wcs_b = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0, scale_deg_per_px=0.0000003)
 
-    mocker.patch(
-        "astrometricslib.pipelines.photometry.batch._solve_session_wcs",
-        side_effect=[wcs_a, wcs_b],
-    )
-
     from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
 
     target = Target(id="MatchTestTarget")
@@ -1251,7 +1220,11 @@ def test_match_and_merge_across_sessions_avoids_double_assignment_when_ambiguous
     ]
 
     merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
-        [session_a, session_b], per_session_results, target, tolerance_arcsec=5.0
+        [session_a, session_b],
+        per_session_results,
+        target,
+        tolerance_arcsec=5.0,
+        session_wcs_map={session_a.id: wcs_a, session_b.id: wcs_b},
     )
 
     assert sessions_missing_wcs == []
@@ -1263,37 +1236,6 @@ def test_match_and_merge_across_sessions_avoids_double_assignment_when_ambiguous
     assert len(merged_star_a1.photometry.timestamps) == 10  # merged with star_b1, not star_b2
 
     assert any(star.id == star_b2.id for star in merged)
-
-
-def test_solve_session_wcs_failure_does_not_abort_other_sessions(mocker: MockerFixture) -> None:
-    """Verify one session's plate-solve failure only excludes that session.
-
-    `SirilPlateSolveDriver.solve()` returns `None` on an ordinary
-    solve failure (no matching field), but a genuinely unexpected
-    exception (a config error, a malformed header, etc.) must also be
-    caught rather than propagating and taking down every other,
-    otherwise-independent session's photometry results too.
-    """
-    session_a = _make_test_session(0)
-    session_b = _make_test_session(1)
-
-    from astrometricslib.pipelines.photometry.batch import _solve_session_wcs
-
-    target = Target(id="MatchTestTarget")
-
-    mocker.patch(
-        "astrometricslib._internal.drivers.siril.astrometry.solve_driver.SirilPlateSolveDriver.solve",
-        return_value=None,
-    )
-    result_a = _solve_session_wcs(session_a, target)
-    assert result_a is None  # ordinary solve failure -- no exception at all
-
-    mocker.patch(
-        "astrometricslib._internal.drivers.siril.astrometry.solve_driver.SirilPlateSolveDriver.solve",
-        side_effect=RuntimeError("unexpected local solver failure"),
-    )
-    result_b = _solve_session_wcs(session_b, target)
-    assert result_b is None  # caught, not raised -- the caller stays alive
 
 
 def test_merge_light_curves_keeps_inter_session_level_difference() -> None:

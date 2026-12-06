@@ -2,7 +2,9 @@
 
 Description: Astrometry is the core layer. Photometry and spectroscopy only
 read its plate solution and never run astrometry; without a usable solution
-they are skipped, with the reason ``needs astrometry: ...``, one job warning
+they are skipped, with the reason ``needs astrometry: ...`` (photometry:
+``needs astrometry on the current stack: ...``, or ``needs a stack with
+current astrometry: ...`` when there is no stack to read), one job warning
 (a notice row) and one INFO log line. These tests check the
 `STAGE_PREREQUISITES` table,
 the rule `stage_result_is_current` uses to tell whether a saved astrometry
@@ -46,6 +48,7 @@ from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral
 
 _NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 _RUN_ASTROMETRY = "run processing.astrometry.run(target, stack) first"
+_RUN_ASTROMETRY_ON_A_STACK = "run processing.astrometry.run(target, stack) on a stack first"
 
 
 def _astrometry_summary(
@@ -137,6 +140,20 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _RecordingPipelineMatch:
     recording = _RecordingPipelineMatch()
     monkeypatch.setattr(tasks, "_run_analysis_pipeline_match", recording)
     return recording
+
+
+@pytest.fixture(autouse=True)
+def the_stacks_identification_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every stack a current star identification file.
+
+    Photometry reads the identification of the stack it names. These tests
+    write empty stand-in stacks, so the reader is replaced; the one test of a
+    missing identification puts it back.
+    """
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
+        lambda _path: object(),
+    )
 
 
 @pytest.fixture
@@ -369,7 +386,7 @@ def _skip_lines(caplog: pytest.LogCaptureFixture, stage: str) -> list[logging.Lo
     return [
         record
         for record in caplog.records
-        if record.levelno == logging.INFO and f"Skipping {stage}: needs astrometry" in record.getMessage()
+        if record.levelno == logging.INFO and f"Skipping {stage}: needs a" in record.getMessage()
     ]
 
 
@@ -507,7 +524,7 @@ def test_photometry_without_a_usable_solution_is_skipped_once_with_a_warning(
 ) -> None:
     """Verify the skip: reason, one warning, one log line, no run."""
     target = _target_with_astrometry(_stack_file(tmp_path), astrometry_at, solved=solved)
-    expected = f"needs astrometry: {why}; {_RUN_ASTROMETRY}"
+    expected = f"needs astrometry on the current stack: {why}; {_RUN_ASTROMETRY}"
 
     with caplog.at_level(logging.INFO, logger=tasks.logger.name):
         result = runner.run(target, ["photometry"], measured_at=_NOW)
@@ -535,7 +552,8 @@ def test_no_stack_and_no_image_skips_photometry(
 
     assert recorder.calls == []
     assert result.stages_skipped["photometry"] == (
-        f"needs astrometry: the target has no imaging stack to compare it with; {_RUN_ASTROMETRY}"
+        "needs a stack with current astrometry: the target has no imaging stack; "
+        f"{_RUN_ASTROMETRY_ON_A_STACK}"
     )
 
 
@@ -566,45 +584,60 @@ def test_a_requested_astrometry_that_cannot_solve_skips_photometry(
     assert "could not be plate solved" in result.stages_skipped["photometry"]
 
 
-def test_a_named_image_without_a_solution_skips_photometry(
+def test_a_stack_whose_identification_is_missing_skips_photometry(
+    runner: _StageRunner,
+    recorder: _RecordingPipelineMatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify a current result with no current star list skips photometry."""
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
+        lambda _path: None,
+    )
+    target = _target_with_astrometry(_stack_file(tmp_path), _NOW + timedelta(hours=1))
+
+    result = runner.run(target, ["photometry"])
+
+    assert recorder.calls == []
+    assert result.stages_skipped["photometry"] == (
+        "needs astrometry on the current stack: the stack's star identification is missing or older "
+        f"than the stack; {_RUN_ASTROMETRY}"
+    )
+
+
+def test_a_named_image_that_is_no_stack_skips_photometry(
     runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
 ) -> None:
-    """Verify a named image is read, not solved, and the call is named."""
-    image_path = _fits_file(tmp_path / "other_camera_stack.fits")
+    """Verify a lone solved image is no way to run photometry.
+
+    Photometry takes its star list and its frame maps from a stack, so an
+    image that is no stack of the target is skipped, even when its header holds
+    a plate solution.
+    """
+    image_path = _fits_file(tmp_path / "solved_frame.fits", solved=True)
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW + timedelta(hours=1))
 
     result = runner.run(target, ["photometry"], astrometry={"path": image_path})
 
     assert recorder.calls == []
     assert result.stages_skipped["photometry"] == (
-        f"needs astrometry: the image {image_path} has no plate solution; "
-        f"run processing.astrometry.run(target, {image_path!r}) first"
+        f"needs a stack with current astrometry: {image_path} is not a stack of the target; "
+        f"{_RUN_ASTROMETRY_ON_A_STACK}"
     )
 
 
-def test_a_named_image_that_is_missing_skips_photometry(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch
-) -> None:
-    """Verify a named image that is not on disk skips photometry."""
-    target = Target(id="NoStackTarget")
-
-    result = runner.run(target, ["photometry"], astrometry={"path": "/gone/image.fits"})
-
-    assert recorder.calls == []
-    assert "does not exist" in result.stages_skipped["photometry"]
-
-
-def test_a_named_solved_image_lets_photometry_run_without_astrometry(
+def test_a_lone_solved_image_of_a_target_with_no_stack_skips_photometry(
     runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
 ) -> None:
-    """Verify a named image that astrometry solved is read as it is."""
+    """Verify a target with no stack and a solved image is skipped."""
     image_path = _fits_file(tmp_path / "solved_frame.fits", solved=True)
     target = Target(id="NoStackTarget")
 
     result = runner.run(target, ["photometry"], astrometry={"path": image_path})
 
-    assert recorder.stages == ["photometry"]
-    assert result.stages_skipped == {}
+    assert recorder.calls == []
+    assert result.stages_skipped["photometry"].startswith("needs a stack with current astrometry: ")
 
 
 def test_run_prerequisites_false_still_never_runs_astrometry(
@@ -642,7 +675,7 @@ def test_the_public_photometry_run_skips_without_running_astrometry(
     assert recorder.calls == []
     assert result.prerequisites_run == []
     assert result.stages_skipped["photometry"].startswith(
-        "needs astrometry: its result is older than the stack"
+        "needs astrometry on the current stack: its result is older than the stack"
     )
     assert result.results["photometry"]["status"] == "skipped"
     assert len(_skip_lines(caplog, "photometry")) == 1
@@ -995,7 +1028,9 @@ def test_the_batch_photometry_stage_skips_without_a_solution(
 
     assert recorder.calls == []
     assert result["status"] == "skipped"
-    assert result["reason"].startswith("needs astrometry: the stack could not be plate solved")
+    assert result["reason"].startswith(
+        "needs astrometry on the current stack: the stack could not be plate solved"
+    )
     assert len(_skip_lines(caplog, "photometry")) == 1
     assert len(_notice_rows(quality_store, "photometry")) == 1
 

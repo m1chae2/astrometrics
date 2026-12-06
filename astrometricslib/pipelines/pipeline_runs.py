@@ -11,8 +11,11 @@ other caller:
 * Astrometry is the core layer. Photometry and spectroscopy only read its
   plate solution and never run astrometry. When the solution they need is
   missing or out of date, the stage is skipped, with the reason
-  ``needs astrometry: <why>; run processing.astrometry.run(target, stack)
-  first``, one job warning and one INFO log line.
+  ``needs astrometry on the current stack: <why>; run
+  processing.astrometry.run(target, stack) first`` (photometry, which reads
+  the stack's identification; ``needs a stack with current astrometry: ...``
+  when there is no stack) or ``needs astrometry: ...`` (spectroscopy), one job
+  warning and one INFO log line.
 
 Each run records one ``analysis`` job and holds one of the shared job slots
 while it works (stacking and analysis share the pool). A run inside a job
@@ -271,13 +274,14 @@ def run_photometry(
 ) -> ProcessTargetResult:
     """Measure the brightness of a target's stars across its frames.
 
-    Photometry reads astrometry's plate solution and never runs
-    astrometry. Without a current astrometry result on the stack ``stack``
-    names (``stack.quality.astrometry``), the stage is skipped with the
-    reason ``needs astrometry: ...``. That stack's solution is read and the
-    frames of its camera and optic are measured. A path that is not one of
-    the target's stacks is the solved image read when the target has no
-    stack. The photometry summary is kept on the stack
+    Photometry reads astrometry's result (the stack's star identification and
+    registration) and never runs astrometry. Without a current astrometry
+    result on the stack ``stack`` names (``stack.quality.astrometry``), the
+    stage is skipped with the reason ``needs astrometry on the current stack:
+    ...``. A path that is not one of the target's stacks (a lone solved image)
+    is skipped with ``needs a stack with current astrometry: ...``. The
+    frames of the stack's camera and optic that the stack did not set aside
+    are measured. The photometry summary is kept on the stack
     (``stack.quality.photometry``).
 
     Parameters

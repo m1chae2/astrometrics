@@ -6,10 +6,8 @@ import numpy as np
 from astropy.io import fits
 
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
-from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
-    VariabilityAnalyzer,
-    compute_frame_airmass,
-)
+from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import compute_frame_airmass
+from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
 
 
 def test_compute_frame_airmass_direct_header() -> None:

@@ -50,7 +50,7 @@ The table uses these terms:
 | `spectral_frame` | spectroscopy `024` | whether the zero-order finder found a target, whether its extended-target search found it, the found row and column, sky level, zero-order peak, peak-to-sky ratio, spectrum peak above sky, cross-streak FWHM, bands that held the streak, saturated pixels, streak tilt, tilt contrast | `locate_zero_order`, `analyze_spectral_frame`, `SpectroscopyPipeline.measure_dispersion_trail` |
 | `photometry_pre_S2` | `020` | flux (ADU per second) and saturated flag of the 10 brightest stars, apertures on whole-pixel centers | `_measure_aperture_flux` |
 | `photometry_sub_pixel` | `020` | the same ten stars, apertures on the exact detected positions | `_measure_aperture_flux` |
-| `photometry_sequence` | `019` to `023` | shift (x, y) of lights `020` to `023` from `019` (inputs), number of measured stars, number that stayed unsaturated in all five lights, median flux scatter (coefficient of variation) of those stars | `_process_single_frame_worker` |
+| `photometry_sequence` | `019` to `023` | shift (x, y) of lights `020` to `023` from `019` (inputs), number of measured stars, number that stayed unsaturated in all five lights, median flux scatter (coefficient of variation) of those stars | the frame worker (`measure_frame`) |
 
 The raw check's FWHM comes from image moments (brightness-weighted averages of position and its square over each star's pixels) of up to 150 stars. The `fwhm_top5` value comes from a Gaussian fit of 5 stars. The two methods give different numbers on purpose, and each has its own pin.
 
@@ -81,12 +81,12 @@ The source detector draws a random subsample to estimate the background, but onl
   - **Cause.** A faint, straight streak crosses the whole frame, from about (x, y) = (1268, 0) to (3007, 2703). It is about 4 pixels wide and adds about 50 to 70 ADU per pixel, which is too faint to form a region of its own. It lifts faint stars that lie under it just above the raw check's cut-off, and about 360 of them appear as extra small regions. The raw check's flag names the likely source of such a streak: a satellite or aircraft.
   - **Flags.** The raw check flags the frame twice, so `flag_count` is 2: once for a star count above 1.4 times the batch median (934 against 624), and once for the faint straight streak (about 3220 pixels long at 57°). It is the one flagged frame of the batch.
   - **Effect on photometry.** The pins in `photometry_sequence` are not affected, because no measured star lies within 25 pixels of the streak.
-- `photometry_sequence` pins the photometry pipeline's per-frame worker, `_process_single_frame_worker`, on fixed inputs.
+- `photometry_sequence` pins the photometry pipeline's per-frame worker, the frame worker (`measure_frame`), on fixed inputs.
   - **Detection.** `SourceDetector` runs on light `019` with `VariabilityAnalyzer`'s first setting: 3σ (three times the background noise) and FWHM 4 pixels. Detections come out brightest first.
   - **Measured stars.** Detections ranked 10 to 69, at least 50 pixels from every edge, are the measured stars (58 of them). The ten brightest are skipped because they come closest to saturating.
   - **Plate solutions.** Each later light's plate solution is a plain shift of light `019` (the values in `SEQUENCE_SHIFTS_PX`, which the earlier drift tracking measured), because Siril is not installed here. The worker places every star through it, so the pinned shifts are inputs and the pins check the fluxes and their scatter.
   - **Fixed choices.** The star selection and the shifts are fixed choices of the test; the pipeline itself takes its stars and its solutions from the reference frame and from Siril.
-  - **Run.** Light `019` is measured in the test process, and lights `020` to `023` go through `_process_single_frame_worker` one after the other. The whole run takes about 8 s.
+  - **Run.** Light `019` is measured in the test process, and lights `020` to `023` go through the frame worker (`measure_frame`) one after the other. The whole run takes about 8 s.
   - **Check.** Each light's shift agrees with the independent shift from the raw check to within 0.05 pixel (largest gap 0.043).
   - **Noise.** The gain and read noise come from the camera profile through `resolve_detector_noise`, as in the pipeline. Only the fluxes are pinned, not their errors.
 - `photometry_pre_S2` reproduces whole-pixel aperture centers, the placement that sub-pixel centering replaced (see the table terms above). It rounds each position before calling `_measure_aperture_flux`. `photometry_sub_pixel` passes the exact positions. The difference between the two blocks is the effect of sub-pixel centering on these ten stars.

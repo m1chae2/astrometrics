@@ -6,6 +6,7 @@ README.md in this folder for what each one produces and how to extend it.
 """
 
 from astrometricslib.test.synthetic.frame_solutions import drifted_frame_solves
+from astrometricslib.test.synthetic.frame_worker import measure_reference_stars
 from astrometricslib.test.synthetic.photometry_frame import (
     SyntheticStar,
     drifted_stars,
@@ -39,6 +40,7 @@ __all__ = [
     "make_photometry_frame",
     "make_spectral_frame",
     "make_variability_field",
+    "measure_reference_stars",
     "render_stars",
     "star_flux_multipliers",
 ]

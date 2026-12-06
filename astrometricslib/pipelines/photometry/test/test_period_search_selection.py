@@ -236,7 +236,7 @@ class _RecordingJob:
 def test_each_star_is_reported_to_the_running_job(
     catalog_access: CatalogAccess, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the job hears which star is searched, then a final count."""
+    """Verify the job hears the star count, each finish, then a final count."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
     catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
     job = _RecordingJob()
@@ -245,7 +245,8 @@ def test_each_star_is_reported_to_the_running_job(
     search_periods_and_save(stars, _TARGET, catalog_access)
 
     assert [(done, total) for done, total, _ in job.reports[:2]] == [(0, 2), (1, 2)]
-    assert "Searching star 1 of 2 for repeating patterns (HD 1)" in job.reports[0][2]
+    assert "Searching 2 stars for repeating patterns" in job.reports[0][2]
+    assert "1 of 2 done" in job.reports[1][2]
     assert "M 13" in job.reports[0][2]
     assert job.reports[-1][:2] == (2, 2)
     assert "Searched 2 star(s)" in job.reports[-1][2]
@@ -305,3 +306,30 @@ def test_a_star_with_too_few_finite_points_gets_a_reason_not_silence(
         else (star.photometry.transit_candidate)
     )
     assert saved is result
+
+
+def test_the_searches_on_threads_come_back_in_the_order_of_the_stars() -> None:
+    """Verify the results keep the stars' order and each finish is reported."""
+    reported: list[int] = []
+
+    results = batch._run_in_threads(lambda item: item * 10, list(range(9)), reported.append)
+
+    assert results == [item * 10 for item in range(9)]
+    assert sorted(reported) == list(range(1, 10))
+
+
+def test_a_report_that_raises_stops_the_searches_on_threads() -> None:
+    """Verify an error from the progress report reaches the caller."""
+
+    def cancel(_finished: int) -> None:
+        """Raise as a cancelled job would.
+
+        Raises
+        ------
+        RunAbandonedError
+            Always.
+        """
+        raise RunAbandonedError("cancelled")
+
+    with pytest.raises(RunAbandonedError):
+        batch._run_in_threads(lambda item: item, [1, 2, 3], cancel)

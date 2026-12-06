@@ -59,8 +59,10 @@ __all__ = [
     "coverage_reason",
     "edge_reason",
     "field_step_summary",
+    "field_step_summary_of_matrices",
     "registration_step_threshold_px",
     "step_artifact_reason",
+    "step_artifact_reasons_of_matrix",
 ]
 
 # The smallest share of a star's measured frames in which it must be
@@ -354,6 +356,24 @@ def field_step_summary(
     for values, timestamps, shifts in light_curves:
         for timestamp, jump in _relative_step_jumps(values, timestamps, shifts, step_threshold_px).items():
             jumps_by_time.setdefault(timestamp, []).append(jump)
+    return _summarize_step_jumps(jumps_by_time)
+
+
+def _summarize_step_jumps(
+    jumps_by_time: Mapping[Hashable, Sequence[float]],
+) -> dict[Hashable, tuple[float, float]]:
+    """Turn the star jumps at each step into the field's jump and spread.
+
+    Parameters
+    ----------
+    jumps_by_time : `Mapping` [`Hashable`, `Sequence` [`float`]]
+        For each step time, the relative jump of every star measured there.
+
+    Returns
+    -------
+    steps : `dict` [`Hashable`, `tuple` [`float`, `float`]]
+        See `field_step_summary`.
+    """
     summary: dict[Hashable, tuple[float, float]] = {}
     for timestamp, jumps in jumps_by_time.items():
         if len(jumps) < _STEP_FIELD_MINIMUM_STARS:
@@ -362,6 +382,248 @@ def field_step_summary(
         spread = robust_sigma(jumps)
         summary[timestamp] = (median, spread)
     return summary
+
+
+def field_step_summary_of_matrices(
+    light_curves: Sequence[tuple[Sequence[float], Sequence[Hashable], Sequence[tuple[float, float]]]],
+    matrices: Sequence[tuple[np.ndarray, Sequence[Hashable], Sequence[tuple[float, float]]]],
+    step_threshold_px: float,
+) -> dict[Hashable, tuple[float, float]]:
+    """Find the field's jump at each registration step, in batches.
+
+    The answer is the same as `field_step_summary` gives for the same stars.
+    The stars that share their times and shifts are given as one matrix, and
+    each star's jump at a step is measured for the whole matrix at once.
+
+    Parameters
+    ----------
+    light_curves : `Sequence` [`tuple`]
+        Single stars, each ``(values, timestamps, frame_shifts_px)`` as for
+        `field_step_summary`. The stars whose values are not all finite
+        belong here.
+    matrices : `Sequence` [`tuple`]
+        One ``(values, timestamps, frame_shifts_px)`` per group of stars.
+        ``values`` is a matrix with one row per star and one column per
+        frame, all finite, in time order; the times and shifts are those
+        of the columns.
+    step_threshold_px : `float`
+        The change of the shift that counts as a step.
+
+    Returns
+    -------
+    steps : `dict` [`Hashable`, `tuple` [`float`, `float`]]
+        See `field_step_summary`.
+    """
+    jumps_by_time: dict[Hashable, list[float]] = {}
+    for values, timestamps, shifts in light_curves:
+        for timestamp, jump in _relative_step_jumps(values, timestamps, shifts, step_threshold_px).items():
+            jumps_by_time.setdefault(timestamp, []).append(jump)
+    for values, timestamps, shifts in matrices:
+        for timestamp, jumps in _relative_step_jumps_of_matrix(
+            values, timestamps, shifts, step_threshold_px
+        ).items():
+            jumps_by_time.setdefault(timestamp, []).extend(jumps.tolist())
+    return _summarize_step_jumps(jumps_by_time)
+
+
+def _window_medians(levels: np.ndarray, index: int) -> tuple[np.ndarray, np.ndarray, int, int]:
+    """Find each row's median of the points before and after a step.
+
+    Parameters
+    ----------
+    levels : `numpy.ndarray`
+        The light curves, one row per star, in time order.
+    index : `int`
+        The first column after the step.
+
+    Returns
+    -------
+    before, after, before_count, after_count : `tuple`
+        The median of the points just before the step and just after it for
+        each row (empty arrays when a side has fewer than two points), and
+        how many points each side holds.
+    """
+    before = levels[:, max(0, index - _FRAMES_EACH_SIDE_OF_STEP) : index]
+    after = levels[:, index : index + _FRAMES_EACH_SIDE_OF_STEP]
+    if before.shape[1] < 2 or after.shape[1] < 2:
+        return np.empty(0), np.empty(0), before.shape[1], after.shape[1]
+    return np.median(before, axis=1), np.median(after, axis=1), before.shape[1], after.shape[1]
+
+
+def _relative_step_jumps_of_matrix(
+    values: np.ndarray,
+    timestamps: Sequence[Hashable],
+    frame_shifts_px: Sequence[tuple[float, float]],
+    step_threshold_px: float,
+) -> dict[Hashable, np.ndarray]:
+    """Measure the relative jump at each registration step for many stars.
+
+    The same numbers as `_relative_step_jumps` gives star by star, for stars
+    whose values are all finite and that share their times and shifts.
+
+    Parameters
+    ----------
+    values : `numpy.ndarray`
+        One row per star, one column per frame, in time order.
+    timestamps : `Sequence` [`Hashable`]
+        The time of each column.
+    frame_shifts_px : `Sequence` [`tuple` [`float`, `float`]]
+        The shift of the field at each column, in pixels.
+    step_threshold_px : `float`
+        The change of the shift that counts as a step.
+
+    Returns
+    -------
+    jumps : `dict` [`Hashable`, `numpy.ndarray`]
+        For each step with at least two points on each side, the time of the
+        first point after the step and the jumps of the stars whose median
+        level is above zero (in row order).
+    """
+    shifts = np.asarray(frame_shifts_px, dtype=float)
+    if (
+        values.shape[1] != len(shifts)
+        or values.shape[1] != len(timestamps)
+        or values.shape[1] < 2 * _MINIMUM_FRAMES_PER_GROUP
+    ):
+        return {}
+    median_levels = np.median(values, axis=1)
+    usable = median_levels > 0.0
+    if not usable.any():
+        return {}
+    levels = values[usable] / median_levels[usable, np.newaxis]
+    changes = np.r_[0.0, np.hypot(np.diff(shifts[:, 0]), np.diff(shifts[:, 1]))]
+    jumps: dict[Hashable, np.ndarray] = {}
+    for index in np.where(changes >= step_threshold_px)[0]:
+        before, after, _, _ = _window_medians(levels, int(index))
+        if before.size:
+            jumps[timestamps[int(index)]] = after - before
+    return jumps
+
+
+def step_artifact_reasons_of_matrix(
+    values: np.ndarray,
+    frame_shifts_px: Sequence[tuple[float, float]],
+    step_threshold_px: float,
+    timestamps: Sequence[Hashable],
+    field_steps: Mapping[Hashable, tuple[float, float]] | None = None,
+) -> list[str | None]:
+    """Say whether many light curves change with the registration steps.
+
+    The same answers as `step_artifact_reason` gives star by star (see it for
+    the tests and what the sentence says), for stars whose values are all
+    finite and that share their times and shifts.
+
+    Parameters
+    ----------
+    values : `numpy.ndarray`
+        One row per star, one column per frame, in time order.
+    frame_shifts_px : `Sequence` [`tuple` [`float`, `float`]]
+        The shift of the field at each column, ``(x, y)`` in pixels.
+    step_threshold_px : `float`
+        The change of the shift that counts as a step.
+    timestamps : `Sequence` [`Hashable`]
+        The time of each column.
+    field_steps : `Mapping` [`Hashable`, `tuple` [`float`, `float`]], optional
+        The field's median jump and robust spread at each step time.
+
+    Returns
+    -------
+    reasons : `list` [`str` or `None`]
+        One entry per row: the sentence, or `None` when the star passes.
+    """
+    star_count, frame_count = values.shape
+    reasons: list[str | None] = [None] * star_count
+    shifts = np.asarray(frame_shifts_px, dtype=float)
+    if (
+        frame_count != len(shifts)
+        or frame_count < 2 * _MINIMUM_FRAMES_PER_GROUP
+        or len(timestamps) != frame_count
+    ):
+        return reasons
+    median_levels = np.median(values, axis=1)
+    usable = np.flatnonzero(median_levels > 0.0)
+    changes = np.r_[0.0, np.hypot(np.diff(shifts[:, 0]), np.diff(shifts[:, 1]))]
+    is_step = changes >= step_threshold_px
+    if usable.size == 0 or not is_step.any():
+        return reasons
+    levels = values[usable] / median_levels[usable, np.newaxis]
+    # Take the field's own jump out of every light curve at each step (the
+    # same for every star), and note the spread a star's jump must beat.
+    required_jump = np.zeros(frame_count)
+    if field_steps:
+        correction = np.zeros(frame_count)
+        running = 0.0
+        for index in range(frame_count):
+            field_step = field_steps.get(timestamps[index]) if is_step[index] else None
+            if field_step is not None:
+                running += field_step[0]
+                required_jump[index] = resolve(STEP_FIELD_MINIMUM_SPREADS).value * max(field_step[1], 1.0e-6)
+            correction[index] = running
+        levels = levels - correction[np.newaxis, :]
+    group = np.cumsum(is_step)
+    labels = np.unique(group)
+    # The group labels are non-decreasing, so each group is a run of columns.
+    bounds = {
+        int(label): (int(np.searchsorted(group, label)), int(np.searchsorted(group, label, side="right")))
+        for label in labels
+    }
+    residuals = [
+        block - np.median(block, axis=1, keepdims=True)
+        for block in (
+            np.ascontiguousarray(levels[:, start:stop])
+            for start, stop in (bounds[int(label)] for label in labels)
+            if stop - start >= _MINIMUM_FRAMES_PER_GROUP
+        )
+    ]
+    if not residuals:
+        return reasons
+    scatter = np.maximum(MAD_TO_SIGMA * np.median(np.abs(np.concatenate(residuals, axis=1)), axis=1), 1.0e-6)
+    level_means = levels.mean(axis=1)
+    total = np.sum((levels - level_means[:, np.newaxis]) ** 2, axis=1)
+    between = 0
+    for label in labels:
+        start, stop = bounds[int(label)]
+        group_means = np.ascontiguousarray(levels[:, start:stop]).mean(axis=1)
+        between = between + float(stop - start) * (group_means - level_means) ** 2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between_fraction = between / total
+    step_indices = np.where(is_step)[0]
+    largest_step_jump = np.full(usable.size, -np.inf)
+    for index in step_indices:
+        before, after, before_count, after_count = _window_medians(levels, int(index))
+        if before.size:
+            error = (
+                scatter * _MEDIAN_STANDARD_ERROR_FACTOR * math.sqrt(1.0 / before_count + 1.0 / after_count)
+            )
+            jump_size = np.abs(after - before)
+            significance = np.where(jump_size >= required_jump[index], jump_size / error, 0.0)
+        else:
+            significance = np.zeros(usable.size)
+        largest_step_jump = np.maximum(largest_step_jump, significance)
+    largest_other_jump = np.zeros(usable.size)
+    for index in range(_FRAMES_EACH_SIDE_OF_STEP, frame_count - _FRAMES_EACH_SIDE_OF_STEP):
+        if is_step[index - _FRAMES_EACH_SIDE_OF_STEP + 1 : index + _FRAMES_EACH_SIDE_OF_STEP].any():
+            continue
+        before, after, before_count, after_count = _window_medians(levels, index)
+        error = scatter * _MEDIAN_STANDARD_ERROR_FACTOR * math.sqrt(1.0 / before_count + 1.0 / after_count)
+        largest_other_jump = np.maximum(largest_other_jump, np.abs(after - before) / error)
+    minimum_variance_fraction = resolve(STEP_MINIMUM_BLOCK_VARIANCE_FRACTION).value
+    minimum_significance = resolve(STEP_MINIMUM_SIGNIFICANCE).value
+    for position in range(usable.size):
+        if (
+            total[position] > 0.0
+            and between_fraction[position] >= minimum_variance_fraction
+            and largest_step_jump[position] >= minimum_significance
+            and largest_step_jump[position] > largest_other_jump[position]
+        ):
+            reasons[int(usable[position])] = (
+                f"its brightness changes with the field's registration steps: "
+                f"{float(between_fraction[position]):.0%} of its "
+                f"variance lies between groups of frames, and it jumps "
+                f"{float(largest_step_jump[position]):.1f} errors across a shift of the field against "
+                f"{float(largest_other_jump[position]):.1f} anywhere else"
+            )
+    return reasons
 
 
 def step_artifact_reason(

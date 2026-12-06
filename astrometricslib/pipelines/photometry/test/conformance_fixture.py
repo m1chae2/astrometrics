@@ -116,8 +116,10 @@ def photometry_fixture_metrics() -> PhotometryPipelineQualityMetrics:
         Metrics with every number filled.
     """
     return PhotometryPipelineQualityMetrics(
+        # Every star of the stack's list is measured (found); only those that
+        # reach the light-curve signal-to-noise floor are saved (processed).
         stars_processed=120,
-        stars_found=120,
+        stars_found=2400,
         frames_processed=78,
         variable_candidate_count=3,
         cross_session_match_count=90,

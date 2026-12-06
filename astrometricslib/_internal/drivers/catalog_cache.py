@@ -439,17 +439,6 @@ def answer_through_cache(
     ) from failure
 
 
-def _row_identity(table: Table, row_index: int, key_columns: tuple[str, ...]) -> tuple:
-    """Make a hashable identity of one row from some of its columns.
-
-    Returns
-    -------
-    identity : `tuple`
-        The text of each key column's cell.
-    """
-    return tuple(str(table[column][row_index]) for column in key_columns)
-
-
 def answer_for_cone(
     catalog: str,
     variant: str,
@@ -525,10 +514,13 @@ def answer_for_cone(
         return None
     joined = vstack(pieces, metadata_conflicts="silent") if len(pieces) > 1 else pieces[0]
     if len(pieces) > 1 and all(column in joined.colnames for column in key_columns):
+        # A row's identity is the text of its key cells. The cells of a column
+        # are read at once (`tolist`), because reading them one at a time from
+        # a table took 8 s for 170,000 rows on M 27.
+        texts = [[str(value) for value in joined[column].tolist()] for column in key_columns]
         seen: set[tuple] = set()
         keep = np.zeros(len(joined), dtype=bool)
-        for index in range(len(joined)):
-            identity = _row_identity(joined, index, key_columns)
+        for index, identity in enumerate(zip(*texts, strict=True)):
             if identity not in seen:
                 seen.add(identity)
                 keep[index] = True

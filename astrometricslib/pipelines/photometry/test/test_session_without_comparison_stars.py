@@ -71,7 +71,11 @@ def test_a_normalized_session_has_no_failure_reason() -> None:
     assert len(analyzer.comparison_set.star_ids) >= 2
 
 
-def _fake_analyzer(star_ids: list[str], failure_reason: str | None) -> SimpleNamespace:
+def _fake_analyzer(
+    star_ids: list[str],
+    failure_reason: str | None,
+    not_recentered_ids: frozenset[str] = frozenset(),
+) -> SimpleNamespace:
     """Build the parts of a `VariabilityAnalyzer` that the runner reads.
 
     Parameters
@@ -80,6 +84,8 @@ def _fake_analyzer(star_ids: list[str], failure_reason: str | None) -> SimpleNam
         The ids of the session's stars.
     failure_reason : `str` or `None`
         The session's `normalization_failure_reason`.
+    not_recentered_ids : `frozenset` [`str`]
+        The ids of the stars the run could not re-center.
 
     Returns
     -------
@@ -98,6 +104,7 @@ def _fake_analyzer(star_ids: list[str], failure_reason: str | None) -> SimpleNam
         stars.append(star)
     return SimpleNamespace(
         stellar_objects=stars,
+        not_recentered_star_ids=set(not_recentered_ids),
         normalization_failure_reason=failure_reason,
         frames_without_usable_date_obs=[],
         rejected_files=[],
@@ -109,11 +116,18 @@ def _fake_analyzer(star_ids: list[str], failure_reason: str | None) -> SimpleNam
         detector_noise=DetectorNoise(),
         scintillation=None,
         scintillation_fraction_by_frame={},
+        reference_wcs=None,
+        reference_map_problem=None,
+        frame_paths_in_order=[],
+        frames_without_solution=[],
+        light_curve_signal_to_noise={star.id: 1000.0 for star in stars},
     )
 
 
 def _run_two_sessions(
-    monkeypatch: pytest.MonkeyPatch, failure_reasons: tuple[str | None, str | None]
+    monkeypatch: pytest.MonkeyPatch,
+    failure_reasons: tuple[str | None, str | None],
+    not_recentered_ids: frozenset[str] = frozenset(),
 ) -> tuple[Result, list[list[str]], list[str]]:
     """Run the runner on two stand-in sessions.
 
@@ -123,6 +137,8 @@ def _run_two_sessions(
         Replaces the session analysis, the merge and the saving.
     failure_reasons : `tuple`
         Each session's `normalization_failure_reason`.
+    not_recentered_ids : `frozenset` [`str`]
+        The ids of the stars the stand-in sessions could not re-center.
 
     Returns
     -------
@@ -132,21 +148,33 @@ def _run_two_sessions(
     """
     sessions = [SimpleNamespace(id=f"night-{index}", frame_paths=[f"/f{index}.fits"]) for index in (1, 2)]
     analyzers = {
-        session.id: _fake_analyzer([f"{session.id}:Star_{n}" for n in range(3)], reason)
+        session.id: _fake_analyzer([f"{session.id}:Star_{n}" for n in range(3)], reason, not_recentered_ids)
         for session, reason in zip(sessions, failure_reasons, strict=True)
     }
 
-    def fake_session_analysis(session: SimpleNamespace, *_arguments: object, **_options: object) -> tuple:
-        """Return the stand-in analyzer and one candidate, and log one warning.
+    def fake_measure_run(photometry_sessions: list, **_options: object) -> tuple:
+        """Return the stand-in analyzers, and log one warning for each session.
 
         Returns
         -------
-        analysis : `tuple`
-            The analyzer, its candidates and no identification result.
+        measured : `tuple`
+            The analyzers of the sessions and a stand-in star list.
         """
-        DRIVER_LOGGER.warning("Catalog server %s could not be reached; trying the other one.", "primary")
-        analyzer = analyzers[session.id]
-        return analyzer, [analyzer.stellar_objects[0]], None
+        for _session in photometry_sessions:
+            DRIVER_LOGGER.warning("Catalog server %s could not be reached; trying the other one.", "primary")
+        return [analyzers[session.id] for session in photometry_sessions], SimpleNamespace(
+            simbad_named_count=0
+        )
+
+    def fake_analyze_session(analyzer: SimpleNamespace) -> list:
+        """Flag the session's first star as a candidate.
+
+        Returns
+        -------
+        candidates : `list`
+            The analyzer's first star.
+        """
+        return [analyzer.stellar_objects[0]]
 
     merged_session_ids: list[list[str]] = []
 
@@ -162,11 +190,13 @@ def _run_two_sessions(
         """
         merged_session_ids.append([session.id for session in photometry_sessions])
         stars = [star for analyzer, _ in per_session_results for star in analyzer.stellar_objects]
+        for star in stars:
+            star.photometry.session_summaries = [object(), object()]
         return stars, [], 1
 
     long_term_calls: list[str] = []
 
-    def fake_long_term(stars: list) -> list:
+    def fake_long_term(stars: list, **_options: object) -> list:
         """Record that the long-term search ran.
 
         Returns
@@ -179,7 +209,9 @@ def _run_two_sessions(
 
     from astrometricslib.pipelines.photometry.processing import variability_analyzer
 
-    monkeypatch.setattr(runner, "_run_variability_analysis_for_session", fake_session_analysis)
+    monkeypatch.setattr(runner, "measure_run", fake_measure_run)
+    monkeypatch.setattr(runner, "analyze_session", fake_analyze_session)
+    monkeypatch.setattr(runner, "clear_stale_light_curves", lambda *_arguments: 0)
     monkeypatch.setattr(runner, "_match_and_merge_across_sessions", fake_merge)
     monkeypatch.setattr(variability_analyzer, "identify_long_term_variable_candidates", fake_long_term)
     monkeypatch.setattr(runner, "record_pipeline_stars", lambda stars, **_options: (stars, None))
@@ -189,13 +221,16 @@ def _run_two_sessions(
     request = PipelineRequest(
         target=SimpleNamespace(id="M 27", frames=[]),
         catalog_access=None,
-        options={"use_astrometry_seed": False, "max_workers": 1},
+        options={"max_workers": 1},
     )
     start = Result(
         payload={
             "photometry_sessions": sessions,
             "image_paths": [],
             "photometry_frames_without_timestamp": [],
+            "stack_path": "/stack.fits",
+            "identification": None,
+            "orientation": None,
         }
     )
     return runner.PhotometryPipelineAdapter().run(request, start), merged_session_ids, long_term_calls
@@ -337,3 +372,25 @@ def test_the_summary_is_kept_on_the_stack_the_run_analyzed() -> None:
         PhotometryQualitySummary.model_construct(target_id="M 27"),
     )
     assert [stack.quality.photometry for stack in target.stacks] == [named, newest]
+
+
+def test_stars_left_out_of_the_between_night_search_are_in_the_job_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One warning per run counts the stored stars not re-centered."""
+    result, _, _ = _run_two_sessions(
+        monkeypatch, (None, None), frozenset({"night-1:Star_0", "night-1:Star_1"})
+    )
+
+    matching = [
+        warning for warning in result.payload["logged_warnings"] if "between-night search" in warning.message
+    ]
+    assert len(matching) == 1
+    assert matching[0].message.startswith("[M 27] Left 2 of the stored stars out of the between-night search")
+
+
+def test_no_between_night_warning_when_every_star_was_re_centered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no star left out, the job's warnings do not mention the search."""
+    result, _, _ = _run_two_sessions(monkeypatch, (None, None))
+
+    assert not any("between-night search" in warning.message for warning in result.payload["logged_warnings"])

@@ -16,6 +16,7 @@ from astropy.io import fits
 from astropy.modeling.models import Gaussian2D
 
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import wcs_from_solved_header
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
 from astrometricslib.test.synthetic import drifted_frame_solves
 
@@ -47,6 +48,31 @@ def _solves(path: Path) -> dict:
     return drifted_frame_solves([str(path)], (64, 64))
 
 
+def _seed_at(path: Path, star_id: str, name: str, x: float, y: float) -> StellarObject:
+    """Make a seed star that sits at a pixel of the frame.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The frame, which `_solves` gives its sky map.
+    star_id, name : `str`
+        The star's id and name.
+    x, y : `float`
+        The pixel (0-based) the star is at in the frame.
+
+    Returns
+    -------
+    star : `StellarObject`
+        A star with the sky position of that pixel and no pixel position.
+    """
+    wcs = wcs_from_solved_header(_solves(path)[str(path)].header)
+    right_ascension, declination = wcs.all_pix2world(x, y, 0)
+    star = StellarObject(id=star_id, name=name)
+    star.right_ascension = float(right_ascension)
+    star.declination = float(declination)
+    return star
+
+
 def test_process_uses_plain_star_ids_by_default(tmp_path: Path) -> None:
     """Verify process() ids default to plain Star_N without a prefix."""
     path = tmp_path / "frame.fits"
@@ -74,19 +100,15 @@ def test_process_prefixes_star_ids_when_given(tmp_path: Path) -> None:
 def test_process_seeded_stars_keep_their_real_identity(tmp_path: Path) -> None:
     """Verify seed_stars are tracked with their own id/name.
 
-    Mirrors the pixel position identify_session_stars() would produce:
-    since photometry's shared identify step detects on this exact same
-    reference frame file, a seed star's star_data centroid is already
-    valid in this frame's own pixel space -- no reprojection needed.
+    A seed star is placed from its sky position through the frame's own sky
+    map, never from a pixel position, so it carries only its sky position.
     """
     path = tmp_path / "frame.fits"
     _write_single_star_fits(path)
 
-    seed_star = StellarObject(id="* alf Lyr", name="Vega")
-    seed_star.star_data = {"xcentroid": 32.0, "ycentroid": 32.0}
-    seed_star.right_ascension = 279.23473479
-    seed_star.declination = 38.78368896
+    seed_star = _seed_at(path, "* alf Lyr", "Vega", 32.0, 32.0)
     seed_star.spectral_type = "A0Va"
+    expected_ra = seed_star.right_ascension
 
     analyzer = VariabilityAnalyzer()
     analyzer.process([str(path)], _solves(path), id_prefix="sess:", seed_stars=[seed_star])
@@ -96,24 +118,25 @@ def test_process_seeded_stars_keep_their_real_identity(tmp_path: Path) -> None:
     # id_prefix is ignored for seeded stars -- they already have a real id
     assert tracked.id == "* alf Lyr"
     assert tracked.name == "Vega"
-    assert tracked.right_ascension == pytest.approx(279.23473479)
+    assert tracked.right_ascension == pytest.approx(expected_ra)
     assert tracked.spectral_type == "A0Va"
     # Flux was actually measured at the seeded position, not left unset
     assert tracked.flux > 0
     assert tracked.photometry is not None
     assert tracked.photometry.fluxes == [tracked.flux]
+    # The pixel the star was measured at follows from its sky position.
+    assert tracked.star_data["xcentroid"] == pytest.approx(32.0, abs=0.05)
+    assert tracked.star_data["ycentroid"] == pytest.approx(32.0, abs=0.05)
 
 
-def test_process_seeded_stars_skip_entries_missing_a_centroid(tmp_path: Path) -> None:
-    """A seed star with no usable pixel position is silently skipped."""
+def test_process_seeded_stars_skip_entries_missing_a_sky_position(tmp_path: Path) -> None:
+    """A seed star with no usable sky position is silently skipped."""
     path = tmp_path / "frame.fits"
     _write_single_star_fits(path)
 
-    good_star = StellarObject(id="* alf Lyr", name="Vega")
-    good_star.star_data = {"xcentroid": 32.0, "ycentroid": 32.0}
-
+    good_star = _seed_at(path, "* alf Lyr", "Vega", 32.0, 32.0)
     positionless_star = StellarObject(id="Unmatched", name="Unmatched")
-    positionless_star.star_data = {}
+    positionless_star.star_data = {"xcentroid": 32.0, "ycentroid": 32.0}
 
     analyzer = VariabilityAnalyzer()
     analyzer.process([str(path)], _solves(path), seed_stars=[good_star, positionless_star])
@@ -131,13 +154,10 @@ def test_process_excludes_seed_stars_with_no_signal_on_the_reference_frame(tmp_p
     path = tmp_path / "frame.fits"
     _write_single_star_fits(path)
 
-    on_the_real_star = StellarObject(id="* alf Lyr", name="Vega")
-    on_the_real_star.star_data = {"xcentroid": 32.0, "ycentroid": 32.0}
-
+    on_the_real_star = _seed_at(path, "* alf Lyr", "Vega", 32.0, 32.0)
     # Far from the one real source this frame contains -- blank sky, so
     # net_flux (background-subtracted) has no real signal to clamp to 0.
-    on_blank_sky = StellarObject(id="Nothing_Here", name="Nothing_Here")
-    on_blank_sky.star_data = {"xcentroid": 8.0, "ycentroid": 56.0}
+    on_blank_sky = _seed_at(path, "Nothing_Here", "Nothing_Here", 20.0, 44.0)
 
     analyzer = VariabilityAnalyzer()
     analyzer.process([str(path)], _solves(path), seed_stars=[on_the_real_star, on_blank_sky])
@@ -156,9 +176,8 @@ def test_process_keeps_a_seed_star_with_only_marginal_signal(tmp_path: Path) -> 
     path = tmp_path / "frame.fits"
     _write_single_star_fits(path)
 
-    faint_but_real = StellarObject(id="Faint_Star", name="Faint_Star")
     # A few pixels off the Gaussian's peak, still inside its wings.
-    faint_but_real.star_data = {"xcentroid": 36.0, "ycentroid": 32.0}
+    faint_but_real = _seed_at(path, "Faint_Star", "Faint_Star", 36.0, 32.0)
 
     analyzer = VariabilityAnalyzer()
     analyzer.process([str(path)], _solves(path), seed_stars=[faint_but_real])

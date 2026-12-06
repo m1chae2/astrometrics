@@ -4,9 +4,9 @@ These are the raw, per-frame measurement steps -- reading a frame's
 exposure time, airmass, and capture time from its FITS header,
 re-locating a star's centroid, and measuring a star's aperture flux --
 with no shared state across frames. They are module-level functions rather
-than methods because `_process_single_frame_worker` is dispatched to a
-`ProcessPoolExecutor` and needs to be picklable/forkable independent of any
-analyzer instance.
+than methods because the worker in `run_frame_measurement` is dispatched to
+a pool of processes and needs to be picklable independent of any analyzer
+instance.
 
 Three rules keep the measured light curves honest:
 
@@ -37,7 +37,6 @@ from astropy.time import Time
 from photutils.aperture import CircularAnnulus, CircularAperture
 from photutils.centroids import centroid_com
 
-from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_header_and_data
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
@@ -434,51 +433,6 @@ def refine_star_centroid(
     return StarPosition(centre_x, centre_y)
 
 
-def centroid_offsets_px(
-    positions: Mapping[str, StarPosition],
-    reference_positions: Mapping[str, tuple[float, float]],
-    mapping: FrameMapping,
-) -> tuple[list[float], int]:
-    """Measure how far each star's centroid sits from the solution's place.
-
-    The frame's plate solution says where each star should be. A star whose
-    own centroid lands elsewhere has a per-star offset. What is left of the
-    offset is the centroid noise and any distortion the solution does not
-    describe.
-
-    A star whose centroid was refused sits at the solution's position by
-    construction, so its offset says nothing. It is counted instead.
-
-    Parameters
-    ----------
-    positions : `Mapping` [`str`, `StarPosition`]
-        Where each star was measured in one frame.
-    reference_positions : `Mapping` [`str`, `tuple` [`float`, `float`]]
-        Each star's ``(x, y)`` in the reference frame.
-    mapping : `FrameMapping`
-        The frame's mapping from the reference frame.
-
-    Returns
-    -------
-    offsets_px : `list` [`float`]
-        The offset of each star with a refined centroid, in pixels.
-    fallback_count : `int`
-        How many stars kept the solution's position.
-    """
-    offsets: list[float] = []
-    fallback_count = 0
-    for star_id, position in positions.items():
-        reference = reference_positions.get(star_id)
-        if reference is None:
-            continue
-        if not position.is_refined:
-            fallback_count += 1
-            continue
-        expected_x, expected_y = mapping.predict(reference[0], reference[1])
-        offsets.append(math.hypot(position.x - expected_x, position.y - expected_y))
-    return offsets, fallback_count
-
-
 @dataclass(frozen=True)
 class CentroidShiftSummary:
     """How well one session's frames lined up star by star.
@@ -555,7 +509,7 @@ def summarize_centroid_shifts(
     ----------
     offsets_by_frame : `Mapping` [`datetime.datetime`, `Sequence` [`float`]]
         For each frame, the per-star offsets in pixels (see
-        `centroid_offsets_px`).
+        `FrameMeasurement.centroid_offset_px`).
     measurement_count : `int`
         Star measurements in all the frames, refined or not.
     fallback_count : `int`
@@ -575,7 +529,11 @@ def summarize_centroid_shifts(
         timestamp: mapping.corner_displacement_px for timestamp, mapping in (mappings_by_frame or {}).items()
     }
     worst_corner_frame = max(corner_displacements, key=corner_displacements.__getitem__, default=None)
-    all_offsets = [offset for offsets in offsets_by_frame.values() for offset in offsets]
+    all_offsets = (
+        np.concatenate([np.asarray(offsets, dtype=float).ravel() for offsets in offsets_by_frame.values()])
+        if offsets_by_frame
+        else np.zeros(0)
+    )
     worst_frame: datetime | None = None
     worst_p95: float | None = None
     for timestamp, offsets in offsets_by_frame.items():
@@ -588,8 +546,8 @@ def summarize_centroid_shifts(
         frame_count=len(offsets_by_frame),
         measurement_count=measurement_count,
         fallback_count=fallback_count,
-        median_offset_px=float(np.median(all_offsets)) if all_offsets else None,
-        p95_offset_px=float(np.percentile(all_offsets, 95)) if all_offsets else None,
+        median_offset_px=float(np.median(all_offsets)) if all_offsets.size else None,
+        p95_offset_px=float(np.percentile(all_offsets, 95)) if all_offsets.size else None,
         worst_frame=worst_frame,
         worst_frame_p95_offset_px=worst_p95,
         corner_displacement_p95_px=(
@@ -1282,159 +1240,3 @@ def _measure_aperture_flux(
         saturation_threshold_adu=saturation_threshold_adu,
     )
     return measurement.net_flux_adu, measurement.is_saturated
-
-
-@dataclass(frozen=True)
-class FrameRejection:
-    """A frame the worker left out of the run, and why.
-
-    Attributes
-    ----------
-    reason : `str`
-        A short sentence. The photometry run copies it into the
-        ``capture_timestamps`` gate and the list of excluded frames.
-    """
-
-    reason: str
-
-
-def _process_single_frame_worker(
-    args: tuple[Any, ...],
-) -> tuple[str, tuple[Any, ...] | FrameRejection | None]:
-    """Analyze a single picture.
-
-    This places a circle on every star and measures its brightness. We
-    measure brightness in "light per second" so we can compare a 3-minute
-    exposure fairly against a 5-minute exposure.
-
-    The steps are:
-
-    1. Read the capture time from ``DATE-OBS``. A picture with no usable
-       time is rejected (see `read_observation_time`).
-    2. For each star, start at the position the picture's own plate solution
-       gives (see `FrameMapping`), then re-center it on its own centroid (see
-       `refine_star_centroid`). If the centroid is refused, keep the
-       solution's position.
-    3. Measure each star's flux in an aperture centered on that position,
-       and its 1-sigma uncertainty from the CCD equation.
-
-    Parameters
-    ----------
-    args : `tuple`
-        The picture's path, the reference stars as (id, x, y), the picture's
-        `FrameMapping` from the reference frame, the camera's saturation
-        threshold in ADU, and the camera's `DetectorNoise` (gain and read
-        noise). An optional sixth item is the reference frame's
-        `NeighborField`; with it, each star's sky ring leaves out the pixels
-        lit by bright neighbors.
-
-    Returns
-    -------
-    result : `tuple`
-        The picture's path and one of:
-
-        * A tuple ``(timestamp, fluxes, shift_x, shift_y, background,
-          airmass, positions, exposure_s, mapping, peaks)``.
-          ``timestamp`` is the exposure start in UTC. ``fluxes`` maps
-          each star id to ``(flux in ADU per second, is_saturated, flux
-          error in ADU per second)``. ``positions`` maps each star id to its
-          `StarPosition`, which says where the aperture sat and whether
-          the centroid was refused. ``exposure_s`` is the exposure
-          time used to turn ADU into ADU per second. ``mapping`` is the
-          picture's `FrameMapping`; ``shift_x`` and ``shift_y`` are the
-          shift of the middle of the frame. The last item, ``peaks``, maps
-          each star id to the largest raw pixel value in its aperture, in
-          ADU.
-        * A `FrameRejection` when the picture has no usable ``DATE-OBS``.
-        * `None` when the picture could not be read or measured.
-    """
-    path, reference_stars_list, mapping, saturation_threshold_adu, noise, *optional = args
-    reference_neighbors: NeighborField | None = optional[0] if optional else None
-
-    try:
-        # 1. Load Header & Data
-        header, raw_data = read_header_and_data(path, first_hdu_only=True)
-        data = collapse_to_2d(raw_data.astype(float))
-        try:
-            timestamp = read_observation_time(header)
-        except ObservationTimeError as error:
-            logger.warning("Rejecting %s: %s", path, error)
-            return path, FrameRejection(str(error))
-        airmass = compute_frame_airmass(header)
-        exposure_s = _read_exposure_seconds(header)
-
-        # Use sampling for median to speed up worker
-        sampled_data = data[::4, ::4]  # 1/16th of pixels
-        global_background = np.median(sampled_data)
-
-        # 2. Forced Photometry. The neighbors sit where the frame's solution
-        # puts them.
-        frame_neighbors = (
-            reference_neighbors.moved(mapping.predict_many(reference_neighbors.positions))
-            if reference_neighbors is not None and len(reference_neighbors.positions)
-            else None
-        )
-        fluxes_dict = {}
-        positions_dict = {}
-        peaks_dict = {}
-
-        reference_positions = np.array([[x, y] for _, x, y in reference_stars_list], dtype=float)
-        expected_positions = mapping.predict_many(reference_positions)
-        for (reference_id, _, _), (expected_x, expected_y) in zip(
-            reference_stars_list, expected_positions, strict=True
-        ):
-            if not (math.isfinite(expected_x) and math.isfinite(expected_y)):
-                # The frame's solution cannot place this star. It gets no
-                # measurement, the same as a star outside the frame.
-                positions_dict[reference_id] = StarPosition(
-                    math.nan, math.nan, "the plate solution does not place the star"
-                )
-                fluxes_dict[reference_id] = (0.0, False, 0.0)
-                peaks_dict[reference_id] = math.nan
-                continue
-            # The frame's plate solution says where each star should be.
-            # Each star is then re-centered on its own centroid, and keeps
-            # the solution's position when that refinement is refused.
-            position = refine_star_centroid(
-                data,
-                float(expected_x),
-                float(expected_y),
-                saturation_threshold_adu=saturation_threshold_adu,
-            )
-            positions_dict[reference_id] = position
-            # Saturation is judged from raw ADU pixel values (against the
-            # camera's saturation threshold) inside
-            # measure_aperture_photometry, so it happens before the
-            # ADU/second conversion below.
-            measurement = measure_aperture_photometry(
-                data,
-                position.x,
-                position.y,
-                fallback_background=global_background,
-                saturation_threshold_adu=saturation_threshold_adu,
-                noise=noise,
-                neighbors=frame_neighbors,
-            )
-            fluxes_dict[reference_id] = (
-                measurement.net_flux_adu / exposure_s,
-                measurement.is_saturated,
-                measurement.flux_error_adu / exposure_s,
-            )
-            peaks_dict[reference_id] = measurement.peak_adu
-
-        return path, (
-            timestamp,
-            fluxes_dict,
-            mapping.shift_x,
-            mapping.shift_y,
-            global_background,
-            airmass,
-            positions_dict,
-            exposure_s,
-            mapping,
-            peaks_dict,
-        )
-
-    except Exception:
-        logger.exception("Error processing %s", path)
-        return path, None

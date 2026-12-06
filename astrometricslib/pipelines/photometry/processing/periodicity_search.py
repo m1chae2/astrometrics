@@ -64,6 +64,14 @@ or brightness is not a finite number is left out (see
 The shuffled versions are searched on several threads at once. Their orders
 are drawn first, in the same sequence as a one-thread run, and their results
 are read in that sequence, so the answer does not depend on the thread count.
+
+The Lomb-Scargle search has a second way to find the strongest peak of many
+shuffled versions: the optional ``nifty-ls`` package computes the first-stage
+periodograms of a whole batch of shuffles in one call. It gives the same
+powers as astropy to about 1e-8, so the periods, false-alarm probabilities,
+shuffle counts and verdicts are the same. Without the package (it has no
+Windows wheel), astropy's `LombScargle` does the work one shuffle at a time,
+and it stays the reference the batched path is checked against.
 """
 
 import math
@@ -74,6 +82,16 @@ from dataclasses import dataclass
 
 import numpy as np
 from astropy.timeseries import BoxLeastSquares, LombScargle
+
+try:
+    # pyrefly: ignore[missing-import] -- nifty-ls is optional. It has no
+    # Windows wheel, and the except branch below is the supported path there.
+    from nifty_ls import lombscargle as nifty_lombscargle
+
+    HAS_NIFTY_LS = True
+except ImportError:
+    nifty_lombscargle = None
+    HAS_NIFTY_LS = False
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
@@ -392,6 +410,13 @@ _SAMPLES_PER_PEAK = 10
 _CANDIDATE_PEAK_COUNT = 20
 _REFINE_HALF_WIDTH_COARSE_STEPS = 3
 
+# How many shuffled versions one nifty-ls call searches. The search can stop
+# early (a typical light curve that shows nothing stops after about 40
+# versions), so a batch must not be much longer than that or the work after
+# the stopping point is wasted. 32 measured about as fast as 64 and checks
+# for a cancel often enough. It changes the speed only, never a result.
+_NIFTY_LS_BATCH_SIZE = 32
+
 
 @dataclass(frozen=True)
 class SearchGrid:
@@ -656,12 +681,35 @@ def _strongest_peak(model: LombScargle, plan: _FrequencyPlan) -> tuple[float, fl
     frequency, power : `tuple` [`float`, `float`]
         The frequency and power of the strongest point evaluated.
     """
-    coarse_frequency = plan.coarse_frequency
     # The grid is evenly spaced (thinning by a whole-number stride keeps it
     # so), which allows the fast method. Without this flag power() falls back
     # to a much slower method, and the fallback would repeat for every
     # noise-only version of the data.
-    coarse_power = model.power(coarse_frequency, assume_regular_frequency=True)
+    coarse_power = model.power(plan.coarse_frequency, assume_regular_frequency=True)
+    return _refine_strongest_peak(lambda: model, plan, coarse_power)
+
+
+def _refine_strongest_peak(
+    model_of_light_curve: Callable[[], LombScargle], plan: _FrequencyPlan, coarse_power: np.ndarray
+) -> tuple[float, float]:
+    """Find the strongest peak from the first-stage powers.
+
+    Parameters
+    ----------
+    model_of_light_curve : `Callable`
+        Builds the astropy model of the light curve. It is called only when
+        the grid was thinned and a second stage is needed.
+    plan : `_FrequencyPlan`
+        The grids to use.
+    coarse_power : `numpy.ndarray`
+        The periodogram power on the coarse grid.
+
+    Returns
+    -------
+    frequency, power : `tuple` [`float`, `float`]
+        The frequency and power of the strongest point evaluated.
+    """
+    coarse_frequency = plan.coarse_frequency
     best_coarse = int(np.argmax(coarse_power))
     best_frequency, best_power = float(coarse_frequency[best_coarse]), float(coarse_power[best_coarse])
     if plan.stride == 1:
@@ -676,11 +724,68 @@ def _strongest_peak(model: LombScargle, plan: _FrequencyPlan) -> tuple[float, fl
     wanted[:: plan.stride] = False  # the coarse stage already evaluated these
     fine_frequency = plan.frequency[wanted]
     if fine_frequency.size:
-        fine_power = model.power(fine_frequency)
+        fine_power = model_of_light_curve().power(fine_frequency)
         best_fine = int(np.argmax(fine_power))
         if float(fine_power[best_fine]) > best_power:
             best_frequency, best_power = float(fine_frequency[best_fine]), float(fine_power[best_fine])
     return best_frequency, best_power
+
+
+def _strongest_peaks_of_batch(
+    time_days: np.ndarray,
+    flux_batch: np.ndarray,
+    error_batch: np.ndarray | None,
+    plan: _FrequencyPlan,
+) -> list[tuple[float, float]]:
+    """Find the strongest peak of each light curve of a batch with nifty-ls.
+
+    The first stage of every light curve is computed in one nifty-ls call
+    on one thread. One thread gives the same bits for a light curve whatever
+    the size of its batch, which a shuffle that reproduces the real order
+    needs: it must tie the real power exactly, as it does in astropy. (With
+    four threads the last digits changed with the batch size, and such a
+    shuffle was sometimes counted as weaker than the data.)
+    The second stage, when the grid was thinned, uses astropy for each
+    light curve, as `_strongest_peak` does.
+
+    Parameters
+    ----------
+    time_days : `numpy.ndarray`
+        The measurement times, shared by the whole batch.
+    flux_batch : `numpy.ndarray`
+        The brightness, one row per light curve.
+    error_batch : `numpy.ndarray` or `None`
+        The uncertainties, one row per light curve, or `None` for no weights.
+    plan : `_FrequencyPlan`
+        The grids to use.
+
+    Returns
+    -------
+    peaks : `list` [`tuple` [`float`, `float`]]
+        The frequency and power of the strongest point of each light curve.
+    """
+    coarse_frequency = plan.coarse_frequency
+    coarse_power = nifty_lombscargle(
+        time_days,
+        flux_batch,
+        error_batch,
+        fmin=float(coarse_frequency[0]),
+        fmax=float(coarse_frequency[-1]),
+        Nf=int(coarse_frequency.size),
+        assume_sorted_t=bool(np.all(np.diff(time_days) >= 0.0)),
+        backend="finufft",
+        nthreads=1,
+    ).power
+    return [
+        _refine_strongest_peak(
+            lambda row=row: LombScargle(
+                time_days, flux_batch[row], None if error_batch is None else error_batch[row]
+            ),
+            plan,
+            coarse_power[row],
+        )
+        for row in range(flux_batch.shape[0])
+    ]
 
 
 def _verdict_from(
@@ -1023,6 +1128,8 @@ def _count_stronger_noise_versions(
     best_power: float,
     stop_above: float | None,
     thread_count: int,
+    strongest_powers_of_batch: Callable[[list[np.ndarray]], list[float]] | None = None,
+    batch_size: int = _NIFTY_LS_BATCH_SIZE,
 ) -> tuple[int, int]:
     """Count how many noise-only versions are at least as strong as the data.
 
@@ -1060,6 +1167,14 @@ def _count_stronger_noise_versions(
         every planned version.
     thread_count : `int`
         How many threads search versions at once.
+    strongest_powers_of_batch : `Callable`, optional
+        Takes a list of orders and returns the strongest power of each, from
+        one batched call. When given, the versions are searched in rounds of
+        `batch_size` and no threads are started. The orders are still drawn
+        in the same sequence and read in it, so the counts and the stopping
+        point are the same as without it.
+    batch_size : `int`, optional
+        How many versions one batched call searches.
 
     Returns
     -------
@@ -1069,8 +1184,12 @@ def _count_stronger_noise_versions(
     """
     stronger = 0
     versions = 0
-    round_size = 1 if thread_count == 1 else thread_count * _VERSIONS_PER_THREAD_ROUND
-    pool = ThreadPoolExecutor(max_workers=thread_count) if thread_count > 1 else None
+    if strongest_powers_of_batch is not None:
+        round_size = batch_size
+        pool = None
+    else:
+        round_size = 1 if thread_count == 1 else thread_count * _VERSIONS_PER_THREAD_ROUND
+        pool = ThreadPoolExecutor(max_workers=thread_count) if thread_count > 1 else None
     try:
         while versions < planned_versions:
             # A cancelled job stops here instead of finishing the versions.
@@ -1079,11 +1198,12 @@ def _count_stronger_noise_versions(
                 _null_order(measurement_count, random_generator, block_length)
                 for _ in range(min(round_size, planned_versions - versions))
             ]
-            powers = (
-                [strongest_power_of_order(order) for order in orders]
-                if pool is None
-                else list(pool.map(strongest_power_of_order, orders))
-            )
+            if strongest_powers_of_batch is not None:
+                powers = strongest_powers_of_batch(orders)
+            elif pool is None:
+                powers = [strongest_power_of_order(order) for order in orders]
+            else:
+                powers = list(pool.map(strongest_power_of_order, orders))
             for power in powers:
                 stronger += int(power >= best_power)
                 versions += 1
@@ -1190,7 +1310,14 @@ def lomb_scargle_search(
     plan = _plan_frequency_grid(model, grid)
     if plan is None:
         return PeriodogramResult(verdict=VERDICT_INSUFFICIENT_DATA, note=_insufficient_note(time_days))
-    best_frequency, best_power = _strongest_peak(model, plan)
+    if HAS_NIFTY_LS:
+        # The real data and its shuffles go through the same engine, so a
+        # shuffle that ties the data in one engine ties it in the other.
+        ((best_frequency, best_power),) = _strongest_peaks_of_batch(
+            time_days, flux[None, :], None if errors is None else errors[None, :], plan
+        )
+    else:
+        best_frequency, best_power = _strongest_peak(model, plan)
     if not (math.isfinite(best_power) and best_frequency > 0.0):
         return PeriodogramResult(
             verdict=VERDICT_INSUFFICIENT_DATA, note="The periodogram has no finite power at any period."
@@ -1218,6 +1345,20 @@ def lomb_scargle_search(
         shuffled_model = LombScargle(time_days, flux[order], None if errors is None else errors[order])
         return _strongest_peak(shuffled_model, plan)[1]
 
+    def strongest_powers_of_batch(orders: list[np.ndarray]) -> list[float]:
+        """Find the strongest power of each of several noise-only orders.
+
+        Returns
+        -------
+        powers : `list` [`float`]
+            One power per order, from one nifty-ls call.
+        """
+        order_batch = np.array(orders)
+        peaks = _strongest_peaks_of_batch(
+            time_days, flux[order_batch], None if errors is None else errors[order_batch], plan
+        )
+        return [power for _, power in peaks]
+
     at_least_as_strong, shuffles = _count_stronger_noise_versions(
         strongest_power_of_order,
         flux.size,
@@ -1227,6 +1368,7 @@ def lomb_scargle_search(
         best_power,
         stop_above,
         _noise_thread_count(time_days.size * plan.coarse_frequency.size, _MAXIMUM_CYCLE_SEARCH_THREADS),
+        strongest_powers_of_batch if HAS_NIFTY_LS else None,
     )
     false_alarm = (1 + at_least_as_strong) / (1 + shuffles)
 

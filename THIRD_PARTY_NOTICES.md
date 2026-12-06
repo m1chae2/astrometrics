@@ -49,7 +49,7 @@ The app runs these when you set their paths in `astrometrics.config.toml`, or re
 | Siril's GraXpert-AI and Cosmic Clarity scripts | [siril-scripts](https://gitlab.com/free-astro/siril-scripts) | GPL-3.0-or-later for those scripts | Yes | The repository is [MIT](https://gitlab.com/free-astro/siril-scripts/-/blob/main/LICENSE.md), but these scripts carry their own GPL-3.0-or-later notice. |
 | PHD2 | [openphdguiding.org](https://openphdguiding.org) | [BSD-3-Clause](https://github.com/OpenPHDGuiding/phd2/blob/master/LICENSE.txt) | Yes | The guiding program. The app talks to it over its network interface; the simulator starts the real PHD2 when it is installed. |
 | KStars and Ekos | [kstars.kde.org](https://kstars.kde.org) | [GPL-2.0-or-later](https://invent.kde.org/education/kstars) | Yes | The app reads Ekos log files. |
-| NVIDIA CUDA 13 toolkit libraries | [NVIDIA](https://developer.nvidia.com/cuda-downloads) | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) | No | GraXpert 4 needs them in `/usr/local/cuda`. `setup_siril_gpu.sh` checks for them but does not install them. |
+| NVIDIA CUDA 13 toolkit libraries | [NVIDIA](https://developer.nvidia.com/cuda-downloads) | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) | No | GraXpert 4 needs them in `/usr/local/cuda`. `setup_siril_gpu.sh` checks for them but does not install them. CuPy, which `setup_venv.sh` installs on a machine with an NVIDIA card, uses the same libraries (the NVRTC compiler and the runtime) from the same place. |
 | rclone | [rclone.org](https://rclone.org) | [MIT](https://github.com/rclone/rclone/blob/master/COPYING) | Yes | Only the optional backup scripts use it. |
 | rsync, fuse-overlayfs | Ubuntu archive | GPL-3.0-or-later; GPL-2.0-or-later | Yes | Frame downloads and the simulator. |
 
@@ -142,11 +142,15 @@ The copyleft packages, and how the project uses each one:
 | Package | Version | License | How the project uses it | Effect on a GPL-3.0-or-later project |
 | --- | --- | --- | --- | --- |
 | `pyindi-client` | 2.2.0 | GPL-3.0-or-later | `wayfindinglib`'s INDI drivers import it. It is optional: without it, a stand-in that never connects is used. | None now: the project is itself GPL-3.0-or-later, so a package that bundles `pyindi-client`, such as the PyInstaller build, is distributed under GPL-3.0 terms as a whole, as the project's own license already requires. (This was the reason the project moved from MIT to GPL-3.0-or-later on 2026-11-28.) |
-| `sep` | 1.4.1 | LGPL-3.0-or-later | `astroalign` imports it; the project does not import it directly. | Low. LGPL allows use from non-GPL code. A bundled build must ship its license and let the user replace it. |
+| `sep` | 1.4.1 | LGPL-3.0-or-later | `astroalign` imports it; the project does not import it directly. PyPI has no `sep` wheel for Python 3.14 on any system (its newest wheels are for 3.13), so `pip` builds it from the source distribution, which needs a C compiler. | Low. LGPL allows use from non-GPL code. A bundled build must ship its license and let the user replace it. |
 | `rawpy` | 0.27.0 | MIT | The project imports `rawpy` to read camera raw files. | None. |
 | `certifi`, `pathspec`, `tqdm` | Installed versions | MPL-2.0 | Imported by dependencies. | None unless their files are changed. |
 | `pyinstaller`, `pyinstaller-hooks-contrib` | 6.22.0, 2026.6 | GPL-2.0 with an exception for bundled programs; GPL-2.0 or Apache-2.0 | Build tool for the packaged app, in the `dev` extra. | None: PyInstaller's license exception lets it package programs under any license. |
 | `docutils` | 0.22.4 | Public domain and BSD, with a few GPL files | Used by Sphinx to build the documentation. | None: a build tool, not imported by the app. |
+
+`setup_venv.sh` also installs CuPy (`cupy-cuda13x` or `cupy-cuda12x`, 14.2.0 on 2026-12-05) when `nvidia-smi` finds an NVIDIA card. It is optional: without it, photometry measures on the CPU. CuPy is under the MIT license. The plain package needs only `numpy` and `cuda-pathfinder` and installs none of NVIDIA's CUDA runtime wheels, so installing it does not bring in NVIDIA's CUDA license agreement. It uses the CUDA toolkit libraries already on the machine (see "Programs the app runs that you install yourself"). Its `ctk` extra would install those libraries as wheels; the setup does not use it.
+
+`setup_venv.sh` also installs `nifty-ls` (1.1.0 on 2026-12-05) on Linux. It is optional: without it, photometry's period search uses astropy and gives the same results more slowly. `nifty-ls` and `finufft` (2.6.0), which it needs, are both under the Apache-2.0 license, which a GPL-3.0-or-later project may use. `nifty-ls` has no wheel for Windows, so the Windows setup does not install either. The search uses the CPU only, not the GPU extra.
 
 The separate programs above (Siril, GraXpert, rsync and others) are under the GPL too, but the app starts them as separate programs and exchanges files with them. That use does not make the app a combined work.
 

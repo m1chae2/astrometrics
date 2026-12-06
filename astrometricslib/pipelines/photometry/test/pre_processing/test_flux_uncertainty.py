@@ -33,7 +33,6 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import (
     wcs_from_solved_header,
 )
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
-    _process_single_frame_worker,
     aperture_flux_error_adu,
     measure_aperture_photometry,
 )
@@ -43,6 +42,7 @@ from astrometricslib.test.synthetic import (
     drifted_frame_solves,
     make_photometry_fits,
     make_photometry_frame,
+    measure_reference_stars,
 )
 
 SATURATION_ADU = 65535.0
@@ -241,18 +241,15 @@ def test_the_worker_reports_flux_and_error_in_adu_per_second(tmp_path: Path) -> 
         data = handle[0].data.astype(float)
     direct = measure_aperture_photometry(data, 40.0, 40.0, saturation_threshold_adu=SATURATION_ADU)
 
-    _, result = _process_single_frame_worker((
-        str(path),
-        [("star0", 40.0, 40.0)],
-        _identity_mapping(),
-        SATURATION_ADU,
-        DetectorNoise(),
-    ))
+    outcome = measure_reference_stars(
+        str(path), [(40.0, 40.0)], _identity_mapping(), SATURATION_ADU, DetectorNoise()
+    )
 
-    assert isinstance(result, tuple)
-    flux, _is_saturated, error = result[1]["star0"]
-    assert result[0] == datetime(2026, 5, 24, 4, 58, 30, 570000)
-    assert result[7] == pytest.approx(30.0)
+    assert outcome["status"] == "success"
+    measurement = outcome["measurement"]
+    flux, error = measurement.flux_per_s[0], measurement.flux_error_per_s[0]
+    assert measurement.timestamp == datetime(2026, 5, 24, 4, 58, 30, 570000)
+    assert measurement.exposure_s == pytest.approx(30.0)
     # The worker centres on the star's own centroid, so allow a small
     # difference from the aperture placed at the true position.
     assert flux == pytest.approx(direct.net_flux_adu / 30.0, rel=0.01)

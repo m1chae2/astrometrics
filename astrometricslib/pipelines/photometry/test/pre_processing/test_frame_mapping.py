@@ -31,8 +31,6 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import (
     wcs_from_solved_header,
 )
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
-    _process_single_frame_worker,
-    centroid_offsets_px,
     summarize_centroid_shifts,
 )
 from astrometricslib.test.synthetic import (
@@ -40,6 +38,7 @@ from astrometricslib.test.synthetic import (
     drifted_frame_solves,
     drifted_stars,
     make_drifted_sequence,
+    measure_reference_stars,
 )
 
 FIELD_SHAPE = (3008, 3008)
@@ -197,7 +196,7 @@ def measure_rotating_sequence(tmp_path: Path) -> tuple[list[tuple], list]:
         shape=SEQUENCE_SHAPE,
         add_noise=False,
     )
-    reference = [(f"star{index}", star.x, star.y) for index, star in enumerate(stars)]
+    reference = [(star.x, star.y) for star in stars]
     paths = [str(tmp_path / f"frame_{index:02d}.fits") for index in range(SEQUENCE_FRAME_COUNT)]
     solves = drifted_frame_solves(
         paths, SEQUENCE_SHAPE, (0.0, 0.0), rotation_deg_per_frame=SEQUENCE_ROTATION_DEG_PER_FRAME
@@ -213,30 +212,21 @@ def measure_rotating_sequence(tmp_path: Path) -> tuple[list[tuple], list]:
         mapping = FrameMapping.from_solutions(
             reference_wcs, wcs_from_solved_header(solves[paths[index]].header), SEQUENCE_SHAPE
         )
-        _, result = _process_single_frame_worker((
-            paths[index],
-            reference,
-            mapping,
-            SATURATION_ADU,
-            DetectorNoise(),
-        ))
-        assert isinstance(result, tuple), f"frame {index} was not measured: {result!r}"
-        results.append(result)
+        outcome = measure_reference_stars(paths[index], reference, mapping, SATURATION_ADU, DetectorNoise())
+        assert outcome["status"] == "success", f"frame {index} was not measured: {outcome!r}"
+        results.append((outcome["measurement"], mapping))
     return results, reference
 
 
 def test_the_worker_follows_every_star_through_a_rotating_field(tmp_path: Path) -> None:
     """The solution places every star, so no centroid is refused."""
-    results, reference = measure_rotating_sequence(tmp_path)
-    reference_positions = {star_id: (x, y) for star_id, x, y in reference}
+    results, _ = measure_rotating_sequence(tmp_path)
     stars = sequence_stars()
 
-    for index, result in enumerate(results, start=1):
-        positions, mapping = result[6], result[8]
-        assert all(position.is_refined for position in positions.values())
-        offsets, fallbacks = centroid_offsets_px(positions, reference_positions, mapping)
-        assert fallbacks == 0
-        assert max(offsets) < 0.2
+    for index, (measurement, mapping) in enumerate(results, start=1):
+        assert measurement.centroid_refined.all()
+        assert (measurement.centroid_attempted & ~measurement.centroid_refined).sum() == 0
+        assert np.nanmax(measurement.centroid_offset_px) < 0.2
         truth = drifted_stars(stars, index, (0.0, 0.0), SEQUENCE_ROTATION_DEG_PER_FRAME, SEQUENCE_SHAPE)
         for star, true_star in zip(stars, truth, strict=True):
             expected = mapping.predict(star.x, star.y)
@@ -247,18 +237,15 @@ def test_the_session_summary_reports_the_corner_displacement_and_the_gate_judges
     tmp_path: Path,
 ) -> None:
     """A field turned by 0.7 degrees fails on its corner displacement."""
-    results, reference = measure_rotating_sequence(tmp_path)
-    reference_positions = {star_id: (x, y) for star_id, x, y in reference}
+    results, _ = measure_rotating_sequence(tmp_path)
     offsets_by_frame, mappings_by_frame = {}, {}
     measurement_count = fallback_count = 0
-    for index, result in enumerate(results, start=1):
+    for index, (measurement, mapping) in enumerate(results, start=1):
         timestamp = datetime(2026, 5, 24, 4, index, 0)
-        mapping = result[8]
-        offsets, fallbacks = centroid_offsets_px(result[6], reference_positions, mapping)
-        offsets_by_frame[timestamp] = offsets
+        offsets_by_frame[timestamp] = list(measurement.centroid_offset_px[measurement.centroid_refined])
         mappings_by_frame[timestamp] = mapping
-        measurement_count += len(result[6])
-        fallback_count += fallbacks
+        measurement_count += int(measurement.centroid_attempted.sum())
+        fallback_count += int((measurement.centroid_attempted & ~measurement.centroid_refined).sum())
 
     summary = summarize_centroid_shifts(
         offsets_by_frame, measurement_count, fallback_count, mappings_by_frame=mappings_by_frame
@@ -278,19 +265,19 @@ def test_the_session_summary_reports_the_corner_displacement_and_the_gate_judges
 def test_a_star_the_solution_cannot_place_gets_no_measurement(tmp_path: Path) -> None:
     """A star with no finite place is recorded as unplaced."""
     results, _ = measure_rotating_sequence(tmp_path)
-    mapping = results[0][8]
+    mapping = results[0][1]
     path = tmp_path / "frame_01.fits"
-    off_the_sky = [("lost", float("nan"), 10.0)]
+    off_the_sky = [(float("nan"), 10.0)]
 
-    _, result = _process_single_frame_worker((
-        str(path),
-        off_the_sky,
-        mapping,
-        SATURATION_ADU,
-        DetectorNoise(),
-    ))
+    outcome = measure_reference_stars(str(path), off_the_sky, mapping, SATURATION_ADU, DetectorNoise())
 
-    assert isinstance(result, tuple)
-    assert not result[6]["lost"].is_refined
-    assert result[1]["lost"] == (0.0, False, 0.0)
-    assert np.isnan(result[9]["lost"])
+    assert outcome["status"] == "success"
+    measurement = outcome["measurement"]
+    assert not measurement.centroid_refined[0]
+    assert not measurement.centroid_attempted[0]
+    assert (measurement.flux_per_s[0], measurement.is_saturated[0], measurement.flux_error_per_s[0]) == (
+        0.0,
+        False,
+        0.0,
+    )
+    assert np.isnan(measurement.peak_adu[0])

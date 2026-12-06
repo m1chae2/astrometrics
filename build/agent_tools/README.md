@@ -48,6 +48,18 @@ prints a line and starts as soon as a slot frees.
 so a mistaken config cannot write to the real library. Light frames may still be read from their
 real location; scripts must not write there.
 
+### Runs that use Siril
+
+A run on a copy that starts Siril (stacking, astrometry, or any script that calls the Siril driver) can
+change the real Siril settings. Siril keeps its private settings under `XDG_DATA_HOME`, and a run
+saves them back when it ends. Set `XDG_DATA_HOME` to a folder inside `ASTROMETRICS_SCRATCH` for every
+such run, so the copy's settings never reach the real settings file. Compare a checksum of the real
+settings file before and after the first run to confirm that nothing leaked.
+
+The Flatpak build of Siril cannot see `/tmp`. Keep any copy that Siril reads, such as copied frames or
+a copied stack, out of `/tmp` (for example under your home folder). A run that starts Siril on a copy in
+`/tmp` fails to find its files.
+
 ### Stored paths in the copy database
 
 The code is in `simulator/path_guard.py`, which the simulator's library copy uses too. `copy_path_guard.py` is a thin wrapper around it, so `realrun.sh`, `repoint_copy_paths.py` and the TPM real snapshot work as before.

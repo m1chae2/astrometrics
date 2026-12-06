@@ -1,14 +1,20 @@
-"""Purpose: Test that a session with a wrong plate solution saves no stars.
+"""Purpose: Test that a session with a wrong sky map saves no stars.
 
 Description: On the M 31 photometry run of 2026-11-04 the session's map came
 from the mount's pointing, about 56 arcseconds off, so none of its stars met
-their catalog star and 303 false position-only stars were saved. These tests
-check that the runner leaves such a session out of the merge and saves
-nothing when no session has a solution to trust, and that a Nikon session
-does not borrow the plate solution of another camera's stack.
+their catalog star and 303 false position-only stars were saved. Photometry
+now gets every session's map from the stack, but a session's map is still
+judged on its reference frame: when the stars it places are not on the
+brightest stars the frame detects
+(`MINIMUM_BRIGHT_DETECTIONS_WITH_A_LISTED_STAR`).
+These tests check that the analyzer finds such a map, that the runner leaves
+such a session out of the merge and saves nothing when no session has a map to
+trust, and that the plate-solution judge that the astrometry stage still uses
+passes a good map and fails a wrong one.
 """
 
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,8 +23,11 @@ from astrometricslib.models.quality.astrometry_quality import CatalogMatchQualit
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
+from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import wcs_from_solved_header
+from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.shared.session_identification import plate_solution_problem
+from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_photometry_fits
 
 
 def _identified_stars(matched: int, total: int, offset_arcsec: float = 0.5) -> list[StellarObject]:
@@ -43,8 +52,15 @@ def _identified_stars(matched: int, total: int, offset_arcsec: float = 0.5) -> l
     return stars
 
 
-def _fake_analyzer(session_id: str) -> SimpleNamespace:
+def _fake_analyzer(session_id: str, map_problem: str | None) -> SimpleNamespace:
     """Build the parts of a `VariabilityAnalyzer` that the runner reads.
+
+    Parameters
+    ----------
+    session_id : `str`
+        The session's id, part of its stars' ids.
+    map_problem : `str` or `None`
+        The analyzer's `reference_map_problem`.
 
     Returns
     -------
@@ -71,6 +87,11 @@ def _fake_analyzer(session_id: str) -> SimpleNamespace:
         detector_noise=DetectorNoise(),
         scintillation=None,
         scintillation_fraction_by_frame={},
+        reference_wcs=object(),
+        reference_map_problem=map_problem,
+        frame_paths_in_order=[f"/{session_id}/frame_001.fits"],
+        frames_without_solution=[],
+        light_curve_signal_to_noise={star.id: 1000.0 for star in stars},
     )
 
 
@@ -89,25 +110,22 @@ def _run(monkeypatch: pytest.MonkeyPatch, solutions_wrong: list[bool]) -> tuple[
     ]
     wrong_by_id = {session.id: wrong for session, wrong in zip(sessions, solutions_wrong, strict=True)}
 
-    def fake_session_analysis(session: SimpleNamespace, *_arguments: object, **_options: object) -> tuple:
-        """Return a stand-in analyzer and identification result.
+    def fake_measure_run(photometry_sessions: list, **_options: object) -> tuple:
+        """Return stand-in analyzers, the wrong sessions with a map problem.
 
         Returns
         -------
-        analysis : `tuple`
-            The analyzer, no candidates and the identification result.
+        measured : `tuple`
+            The analyzers of the sessions and a stand-in star list.
         """
-        matched = 0 if wrong_by_id[session.id] else 20
-        identify_result = SimpleNamespace(
-            wcs=object(),
-            stellar_objects=_identified_stars(matched, 30),
-            nearest_catalog_separations_arcsec=[0.5] * matched,
-            catalog_density_per_square_degree=7700.0,
-            simbad_matched_count=0,
-            reused_existing_header_wcs=True,
-            header_wcs_replaced_after_verification=False,
-        )
-        return _fake_analyzer(session.id), [], identify_result
+        analyzers = [
+            _fake_analyzer(
+                session.id,
+                "no star has a centroid near the place the map gives" if wrong_by_id[session.id] else None,
+            )
+            for session in photometry_sessions
+        ]
+        return analyzers, SimpleNamespace(simbad_named_count=0)
 
     merged_session_ids: list[list[str]] = []
 
@@ -136,7 +154,9 @@ def _run(monkeypatch: pytest.MonkeyPatch, solutions_wrong: list[bool]) -> tuple[
         return stars, None
 
     period_calls: list[str] = []
-    monkeypatch.setattr(runner, "_run_variability_analysis_for_session", fake_session_analysis)
+    monkeypatch.setattr(runner, "measure_run", fake_measure_run)
+    monkeypatch.setattr(runner, "analyze_session", lambda _analyzer: [])
+    monkeypatch.setattr(runner, "clear_stale_light_curves", lambda *_arguments: 0)
     monkeypatch.setattr(runner, "_match_and_merge_across_sessions", fake_merge)
     monkeypatch.setattr(runner, "record_pipeline_stars", fake_record)
     monkeypatch.setattr(runner, "search_periods_and_save", lambda *_arguments: period_calls.append("called"))
@@ -145,13 +165,16 @@ def _run(monkeypatch: pytest.MonkeyPatch, solutions_wrong: list[bool]) -> tuple[
     request = PipelineRequest(
         target=SimpleNamespace(id="M 31", frames=[]),
         catalog_access=None,
-        options={"use_astrometry_seed": False, "max_workers": 1},
+        options={"max_workers": 1},
     )
     start = Result(
         payload={
             "photometry_sessions": sessions,
             "image_paths": [],
             "photometry_frames_without_timestamp": [],
+            "stack_path": "/stack.fits",
+            "identification": None,
+            "orientation": None,
         }
     )
     runner.PhotometryPipelineAdapter().run(request, start)
@@ -194,53 +217,68 @@ def test_the_plate_solution_judge() -> None:
     assert plate_solution_problem(_identified_stars(0, 10), [], None) is None
 
 
-def test_a_session_borrows_only_the_stack_of_its_own_setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A frame with only a pointing map takes the solved stack of its setup.
+def test_a_map_that_misses_the_stars_is_found_on_the_reference_frame(tmp_path: Path) -> None:
+    """A reference map that is off by many pixels is reported as a problem.
 
-    `resolve_solved_stack_frame_wcs` matches the frame's camera and focal
-    length.
-    When it finds no such stack, the frame keeps no borrowed map, and the
-    pointing map in its header is not trusted.
+    The frame holds a grid of bright stars. With the right map every listed
+    star lands on a detected star. With the map shifted 8 pixels, which is
+    beyond the 3 px a centroid may move, none does.
     """
-    from astrometricslib._internal.drivers import image as image_module
-    from astrometricslib.pipelines.photometry import batch
-    from astrometricslib.pipelines.shared import session_identification, target_center_hint
+    path = tmp_path / "frame.fits"
+    stars = [
+        SyntheticStar(20.0 + 30.0 * column, 20.0 + 30.0 * row, 20000.0, 3.5)
+        for row in range(6)
+        for column in range(6)
+    ]
+    make_photometry_fits(path, stars, date_obs="2026-01-01T00:00:00", exptime_s=30.0, shape=(200, 200))
+    right_wcs = wcs_from_solved_header(drifted_frame_solves([str(path)], (200, 200))[str(path)].header)
 
-    class _StopError(Exception):
-        """Ends the run once the identification call has been seen."""
+    def tracked_seeds() -> list[StellarObject]:
+        """Make one seed star per synthetic star, placed by its sky position.
 
-    reference = SimpleNamespace(wcs="pointing map", header={"CTYPE1": "RA---TAN"})
-    monkeypatch.setattr(image_module, "AstrometricsImage", lambda _path: reference)
-    monkeypatch.setattr(batch, "resolve_target_center_hint", lambda _target: (None, None))
-    seen: dict[str, object] = {}
-
-    def fake_identify(image: SimpleNamespace, _identifier: object, **options: object) -> None:
-        """Note the map and the trust flag, then stop.
-
-        Raises
-        ------
-        _StopError
-            Always.
+        Returns
+        -------
+        seeds : `list` [`StellarObject`]
+            The stars, with only a sky position.
         """
-        seen["wcs"] = image.wcs
-        seen["trust"] = options.get("trust_image_wcs")
-        raise _StopError
+        seeds = []
+        for index, star in enumerate(stars):
+            right_ascension, declination = right_wcs.all_pix2world(star.x, star.y, 0)
+            seed = StellarObject(id=f"Gaia DR3 {index}")
+            seed.right_ascension, seed.declination = float(right_ascension), float(declination)
+            seeds.append(seed)
+        return seeds
 
-    monkeypatch.setattr(session_identification, "identify_session_stars", fake_identify)
-    session = SimpleNamespace(id="night-1", frame_paths=["/nikon/frame_001.fits"])
-    target = SimpleNamespace(id="M 31")
+    good = VariabilityAnalyzer()
+    good.process([str(path)], drifted_frame_solves([str(path)], (200, 200)), seed_stars=tracked_seeds())
+    shifted_solves = drifted_frame_solves([str(path)], (200, 200), drift_px_per_frame=(8.0, 0.0))
+    # The same sky positions through a map shifted by 8 px miss the stars.
+    wrong = VariabilityAnalyzer()
+    wrong.process([str(path)], _shift_only_the_map(path, shifted_solves), seed_stars=tracked_seeds())
 
-    monkeypatch.setattr(
-        target_center_hint, "resolve_solved_stack_frame_wcs", lambda _target, _path, _header: None
-    )
-    with pytest.raises(_StopError):
-        batch._run_variability_analysis_for_session(session, 1, "", target=target, star_identifier=object())
-    assert seen == {"wcs": "pointing map", "trust": False}
+    assert good.reference_map_problem is None
+    assert wrong.reference_map_problem is not None
+    assert "brightest stars" in wrong.reference_map_problem
 
-    stack_wcs = SimpleNamespace(has_celestial=True)
-    monkeypatch.setattr(
-        target_center_hint, "resolve_solved_stack_frame_wcs", lambda _target, _path, _header: stack_wcs
-    )
-    with pytest.raises(_StopError):
-        batch._run_variability_analysis_for_session(session, 1, "", target=target, star_identifier=object())
-    assert seen == {"wcs": stack_wcs, "trust": True}
+
+def _shift_only_the_map(path: Path, shifted_solves: dict) -> dict:
+    """Give the frame the sky map of a field that moved 8 px.
+
+    The shifted solution of frame 0 is the first frame's own map, so the map
+    is built from the second frame's solution and put on the first frame.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The frame.
+    shifted_solves : `dict`
+        The solutions of two frames, the second moved by 8 px (this test
+        builds one frame, so the shift comes from a longer sequence).
+
+    Returns
+    -------
+    solves : `dict`
+        The frame's path mapped to the shifted solution.
+    """
+    shifted = drifted_frame_solves([str(path), "second"], (200, 200), (8.0, 0.0))
+    return {str(path): shifted["second"]}

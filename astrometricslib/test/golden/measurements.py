@@ -32,7 +32,6 @@ from astrometricslib.pipelines.photometry.pre_processing.detector_noise import r
 from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import FrameMapping
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
     _measure_aperture_flux,
-    _process_single_frame_worker,
     _read_exposure_seconds,
     measure_aperture_photometry,
 )
@@ -43,6 +42,7 @@ from astrometricslib.pipelines.shared.quality.raw_frame_check import check_raw_f
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_frame_check import analyze_spectral_frame
 from astrometricslib.pipelines.stacking.processing.group_alignment import locate_zero_order
+from astrometricslib.test.synthetic.frame_worker import measure_reference_stars
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
@@ -507,7 +507,7 @@ def measure_photometry_sequence() -> dict[str, float]:
     sit at least `SEQUENCE_EDGE_MARGIN_PX` from every edge are the measured
     stars. The first light is
     measured in this process, as the analyzer does. Lights 020 to 023 go
-    through ``_process_single_frame_worker``, one after the other.
+    through the frame worker (`measure_reference_stars`), one after the other.
 
     Returns
     -------
@@ -570,20 +570,17 @@ def measure_photometry_sequence() -> dict[str, float]:
 
     values: dict[str, float] = {}
     for index, name in enumerate(LUMINANCE_FRAMES[1:], start=1):
-        _, result = _process_single_frame_worker((
-            str(frame_path(name)),
-            stars,
-            mapping_of(name),
-            threshold,
-            noise,
-        ))
-        if not isinstance(result, tuple):
-            raise RuntimeError(f"The photometry worker returned no measurement for {name}: {result!r}")
-        star_fluxes, shift_x, shift_y = result[1], result[2], result[3]
-        values[f"frame_{name[-3:]}_shift_x_px"] = float(shift_x)
-        values[f"frame_{name[-3:]}_shift_y_px"] = float(shift_y)
-        fluxes[index] = [star_fluxes[star_id][0] for star_id, _, _ in stars]
-        saturated[index] = [star_fluxes[star_id][1] for star_id, _, _ in stars]
+        mapping = mapping_of(name)
+        outcome = measure_reference_stars(
+            str(frame_path(name)), [(x, y) for _, x, y in stars], mapping, threshold, noise
+        )
+        if outcome["status"] != "success":
+            raise RuntimeError(f"The photometry worker returned no measurement for {name}: {outcome!r}")
+        measurement = outcome["measurement"]
+        values[f"frame_{name[-3:]}_shift_x_px"] = float(mapping.shift_x)
+        values[f"frame_{name[-3:]}_shift_y_px"] = float(mapping.shift_y)
+        fluxes[index] = list(measurement.flux_per_s)
+        saturated[index] = [bool(flag) for flag in measurement.is_saturated]
     flux_table = np.asarray(fluxes, dtype=float)
     unsaturated = ~np.asarray(saturated, dtype=bool).any(axis=0)
     kept = flux_table[:, unsaturated]

@@ -94,6 +94,7 @@ def _merge(
     levels_by_session: list[list[float]],
     session_flagged_positions: list[set[int]] | None = None,
     catalog_variable_positions: set[int] | None = None,
+    tie_positions: set[int] | None = None,
 ) -> tuple[list[StellarObject], list[SessionTieRecord]]:
     """Merge synthetic sessions through the real matching code.
 
@@ -105,6 +106,9 @@ def _merge(
         For each session, the star positions its variability search flagged.
     catalog_variable_positions : `set` [`int`], optional
         Star positions a catalog lists as variable, in every session.
+    tie_positions : `set` [`int`], optional
+        The star positions that may serve as tie stars, in every session. By
+        default every star may.
 
     Returns
     -------
@@ -136,6 +140,11 @@ def _merge(
         Target(id="T"),
         session_wcs_map={session.id: wcs for session in sessions},
         session_tie_records=records,
+        tie_star_ids_by_session=(
+            None
+            if tie_positions is None
+            else [{f"{session.id}:s{position}" for position in tie_positions} for session in sessions]
+        ),
     )
     return merged, records
 
@@ -322,3 +331,90 @@ def test_a_tied_session_logs_its_factor_stars_and_spread(caplog: pytest.LogCaptu
     assert "factor 0.509" in lines[0]
     assert f"from {_STAR_COUNT} shared stars" in lines[0]
     assert "spread" in lines[0]
+
+
+def test_the_tie_follows_the_stars_it_is_limited_to() -> None:
+    """Faint stars that outnumber the bright ones do not set the factor.
+
+    The bright stars' second session sits at a factor of 1.965 and the faint
+    stars' at 1.5, as when a faint star's level carries a sky-level error.
+    With every star as a tie star the faint ones, being most, set the factor.
+    Limited to the bright stars it is theirs, and the bright stars join
+    without a step.
+    """
+    bright = 25
+    faint = 60
+    levels = [[1.0] * (bright + faint), [_FIELD_FACTOR] * bright + [1.5] * faint]
+
+    _merged, every_star = _merge(levels)
+    merged, bright_only = _merge(levels, tie_positions=set(range(bright)))
+
+    assert every_star[1].factor == pytest.approx(1.0 / 1.5, rel=0.02)
+    assert bright_only[1].factor == pytest.approx(1.0 / _FIELD_FACTOR, rel=0.02)
+    assert bright_only[1].tie_star_count == bright
+    joined = _merged_by_position(merged, 0).photometry.fluxes_normalized
+    assert float(np.std(joined) / np.mean(joined)) < 0.02
+
+
+def test_the_long_term_floor_follows_the_widest_tie_spread() -> None:
+    """The floor is 3 spreads in magnitudes, never under 0.02 mag."""
+    from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
+        long_term_amplitude_floor_mag,
+    )
+
+    assert long_term_amplitude_floor_mag([]) == pytest.approx(0.02)
+    assert long_term_amplitude_floor_mag([None, 0.004]) == pytest.approx(0.02)
+    assert long_term_amplitude_floor_mag([0.0068, 0.0083]) == pytest.approx(2.5 / np.log(10) * 3 * 0.0083)
+    assert long_term_amplitude_floor_mag([0.0083]) > 0.02
+
+
+def test_a_change_inside_the_tie_spread_is_not_flagged() -> None:
+    """A 0.025 mag change is flagged at 0.02 mag but not at 3 spreads."""
+    from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
+        identify_long_term_variable_candidates,
+        long_term_amplitude_floor_mag,
+    )
+
+    change = 10 ** (0.4 * 0.025)
+    merged, _records = _merge([
+        [1.0] * _STAR_COUNT,
+        [_FIELD_FACTOR] * (_STAR_COUNT - 1) + [_FIELD_FACTOR * change],
+    ])
+    star = _merged_by_position(merged, _STAR_COUNT - 1)
+
+    assert star in identify_long_term_variable_candidates(merged, significance_threshold=0.0)
+    floor = long_term_amplitude_floor_mag([0.0083])
+    assert star not in identify_long_term_variable_candidates(
+        merged, significance_threshold=0.0, minimum_amplitude_mag=floor
+    )
+
+
+def test_a_night_of_four_points_is_not_used_for_long_term_judging() -> None:
+    """A night of four points is not used for long-term judging."""
+    from types import SimpleNamespace
+
+    from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
+        _between_session_change,
+    )
+
+    def night(points: int, level: float) -> SimpleNamespace:
+        """Make a session summary.
+
+        Returns
+        -------
+        summary : `SimpleNamespace`
+            The summary.
+        """
+        return SimpleNamespace(
+            tie_status="tied",
+            median_normalized_flux=level,
+            normalized_flux_scatter=0.01,
+            point_count=points,
+            tie_uncertainty=0.0,
+        )
+
+    short = SimpleNamespace(photometry=SimpleNamespace(session_summaries=[night(30, 1.0), night(4, 1.2)]))
+    enough = SimpleNamespace(photometry=SimpleNamespace(session_summaries=[night(30, 1.0), night(5, 1.2)]))
+
+    assert _between_session_change(short) is None
+    assert _between_session_change(enough) is not None

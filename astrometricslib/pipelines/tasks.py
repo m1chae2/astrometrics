@@ -570,7 +570,7 @@ def _run_analysis_pipeline_match(
 
 STAGE_OPTIONS = {
     "astrometry": frozenset({"path", "skip_if_unchanged"}),
-    "photometry": frozenset({"frames", "filter_name", "use_astrometry_seed", "max_workers"}),
+    "photometry": frozenset({"frames", "filter_name", "max_workers"}),
     "spectroscopy": frozenset({"path", "limit"}),
     "asteroids": frozenset({"path", "moving_object_config"}),
 }
@@ -606,10 +606,10 @@ key, so a missing key is a coding error.
 STAGES_THAT_READ_ASTROMETRY = frozenset({"photometry", "spectroscopy"})
 """The stages that read astrometry's plate solution and never run astrometry.
 
-Photometry names its stars with the solution of the imaging stack: with
-``use_astrometry_seed`` it borrows the solution of the solved stack of the
-same camera and focal length for a session's first frame when that frame has
-none (`photometry/batch.py`, `_run_variability_analysis_for_session`).
+Photometry takes its star list from the stack's identification and every
+frame's sky map from the stack's registration (`photometry/batch.py`,
+`measure_sessions`). It needs a stack with a current identification; it does
+not work from a lone solved image.
 Spectroscopy names its zero-order stars with the solution of the solved
 imaging stack of the same camera and optic, or with the spectral stack's own
 solution (`shared/target_center_hint.resolve_spectral_stack_solution`), and
@@ -929,6 +929,10 @@ def _file_is_plate_solved(path: str) -> bool:
         return False
 
 
+_RUN_ASTROMETRY_ON_A_STACK = "run processing.astrometry.run(target, stack) on a stack first"
+"""The end of the sentence of a photometry run that has no stack to read."""
+
+
 def _imaging_stack_solution_problem(target: Target, stack_path: str | None = None) -> str | None:
     """Say why an imaging stack's astrometry result cannot be read, or `None`.
 
@@ -956,6 +960,15 @@ def _imaging_stack_solution_problem(target: Target, stack_path: str | None = Non
     metrics = getattr(entry.quality.astrometry, "astrometry_metrics", None)
     if metrics is None or not getattr(metrics, "plate_solve_succeeded", False):
         return "the stack could not be plate solved"
+    # Photometry names its stars and places every frame with the stack's
+    # identification file, which holds the stack's stamp. A file that is
+    # missing, or made for an earlier version of the stack, is not current.
+    from astrometricslib.pipelines.astrometry.processing.stack_identification import (
+        read_stack_identification,
+    )
+
+    if read_stack_identification(str(entry.stacked_image)) is None:
+        return "the stack's star identification is missing or older than the stack"
     return None
 
 
@@ -991,13 +1004,13 @@ def missing_astrometry_reason(
     Astrometry is the core layer. Photometry and spectroscopy only read its
     plate solution, and never run astrometry themselves.
 
-    - Photometry reads the solution of the imaging stack it names in
-      ``stage_options["astrometry"]["path"]`` (the newest imaging stack when
-      none is named). That stack's own astrometry result must be current
-      (see `stage_staleness_reason`) and say the stack was solved. When the
-      path names an image that is no stack of the target (a frame of a
-      target with no stack), that image's header must hold a plate solution
-      instead.
+    - Photometry reads the star identification and the registration of the
+      imaging stack it names in ``stage_options["astrometry"]["path"]`` (the
+      newest imaging stack when none is named). That stack's own astrometry
+      result must be current (see `stage_staleness_reason`), say the stack was
+      solved and have a current identification file. Photometry has no way to
+      work from a lone solved image: with no stack, or an image that is no
+      stack of the target, the stage is skipped.
     - Spectroscopy reads the solution of the solved imaging stack of the
       same camera and optic, else the spectral stack's own solution (see
       `resolve_spectral_stack_solution`).
@@ -1014,10 +1027,15 @@ def missing_astrometry_reason(
     Returns
     -------
     reason : `str` or `None`
-        The skip sentence, ``needs astrometry: <why>; run
-        processing.astrometry.run(target, stack) first``, or `None` when the
-        solution can be read. When the solution must come from a named
-        image, the sentence names it in the call.
+        The skip sentence, or `None` when the solution can be read. For
+        photometry it is ``needs astrometry on the current stack: <why>; run
+        processing.astrometry.run(target, stack) first`` when the stack's
+        astrometry is missing or old, and ``needs a stack with current
+        astrometry: <why>; run processing.astrometry.run(target, stack) on a
+        stack first`` when there is no stack to read. For spectroscopy it is
+        ``needs astrometry: <why>; run processing.astrometry.run(target,
+        stack) first``, and when the solution must come from a named image the
+        sentence names it in the call.
 
     Raises
     ------
@@ -1026,18 +1044,25 @@ def missing_astrometry_reason(
     """
     if stage == "photometry":
         named_path = (stage_options.get("astrometry") or {}).get("path")
-        if named_path and stack_entry_for_path(target, named_path) is None:
-            if not os.path.exists(named_path):
-                problem = f"the image {named_path} does not exist"
-            elif not _file_is_plate_solved(named_path):
-                problem = f"the image {named_path} has no plate solution"
-            else:
-                return None
-            return f"needs astrometry: {problem}; run processing.astrometry.run(target, {named_path!r}) first"
-        problem = _imaging_stack_solution_problem(target, named_path)
+        entry = (
+            stack_entry_for_path(target, named_path)
+            if named_path
+            else newest_stack_of(target, spectral=False)
+        )
+        if entry is None or not entry.stacked_image:
+            problem = (
+                f"{named_path} is not a stack of the target"
+                if named_path
+                else "the target has no imaging stack"
+            )
+            return f"needs a stack with current astrometry: {problem}; {_RUN_ASTROMETRY_ON_A_STACK}"
+        problem = _imaging_stack_solution_problem(target, str(entry.stacked_image))
         if problem is None:
             return None
-        return f"needs astrometry: {problem}; run processing.astrometry.run(target, stack) first"
+        return (
+            f"needs astrometry on the current stack: {problem}; "
+            "run processing.astrometry.run(target, stack) first"
+        )
     if stage == "spectroscopy":
         image_path = _spectroscopy_image_path(target, dict(stage_options.get("spectroscopy") or {}))
         if image_path and resolve_spectral_stack_solution(target, image_path) is not None:

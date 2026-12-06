@@ -31,11 +31,9 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import (
     wcs_from_solved_header,
 )
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
-    FrameRejection,
     ObservationTimeError,
     StarPosition,
     _measure_aperture_flux,
-    _process_single_frame_worker,
     measure_aperture_photometry,
     parse_observation_time,
     read_observation_time,
@@ -48,6 +46,7 @@ from astrometricslib.test.synthetic import (
     make_drifted_sequence,
     make_photometry_fits,
     make_photometry_frame,
+    measure_reference_stars,
 )
 
 SATURATION_ADU = 65535.0
@@ -137,7 +136,7 @@ def _measure_sequence(
     positions : `list` [`list` [`StarPosition`]]
         For each frame, where each star's aperture sat.
     """
-    reference = [(f"star{i}", star.x, star.y) for i, star in enumerate(stars)]
+    reference = [(star.x, star.y) for star in stars]
     paths = [str(tmp_path / f"frame_{index:02d}.fits") for index in range(len(frames))]
     mappings = _frame_mappings(paths, SEQUENCE_SHAPE, SEQUENCE_DRIFT_PX)
     fluxes = np.zeros((len(frames), len(stars)))
@@ -148,17 +147,18 @@ def _measure_sequence(
         header.header["DATE-OBS"] = f"2026-05-24T04:{index:02d}:30.570"
         header.header["EXPTIME"] = 1.0
         header.writeto(path)
-        _, result = _process_single_frame_worker((
-            path,
-            reference,
-            mappings[path],
-            SATURATION_ADU,
-            DetectorNoise(),
-        ))
-        assert isinstance(result, tuple), f"frame {index} was not measured: {result!r}"
-        _, star_fluxes, _, _, _, _, star_positions, _, _, _ = result
-        fluxes[index] = [star_fluxes[f"star{i}"][0] for i in range(len(stars))]
-        positions.append([star_positions[f"star{i}"] for i in range(len(stars))])
+        outcome = measure_reference_stars(path, reference, mappings[path], SATURATION_ADU, DetectorNoise())
+        assert outcome["status"] == "success", f"frame {index} was not measured: {outcome!r}"
+        measurement = outcome["measurement"]
+        fluxes[index] = measurement.flux_per_s
+        positions.append([
+            StarPosition(
+                float(measurement.aperture_x_px[i]),
+                float(measurement.aperture_y_px[i]),
+                None if measurement.centroid_refined[i] else "the centroid was refused",
+            )
+            for i in range(len(stars))
+        ])
     return fluxes, positions
 
 
@@ -513,7 +513,7 @@ def test_read_observation_time_reports_a_missing_card() -> None:
         read_observation_time(fits.Header())
 
 
-def _worker_result_for_file(path: Path) -> object:
+def _worker_result_for_file(path: Path) -> dict:
     """Run the frame worker on one file with a single reference star.
 
     Parameters
@@ -523,13 +523,12 @@ def _worker_result_for_file(path: Path) -> object:
 
     Returns
     -------
-    result : `object`
-        What the worker returned for the file, without the path.
+    result : `dict`
+        The worker's outcome for the file: its ``status``, and the
+        ``measurement`` or the ``error``.
     """
-    reference = [("star0", 100.0, 100.0)]
     mapping = _frame_mappings([str(path)], fits.getdata(path).shape)[str(path)]
-    _, result = _process_single_frame_worker((str(path), reference, mapping, SATURATION_ADU, DetectorNoise()))
-    return result
+    return measure_reference_stars(str(path), [(100.0, 100.0)], mapping, SATURATION_ADU, DetectorNoise())
 
 
 def test_worker_rejects_a_frame_with_no_date_obs(tmp_path: Path) -> None:
@@ -547,9 +546,9 @@ def test_worker_rejects_a_frame_with_no_date_obs(tmp_path: Path) -> None:
 
     result = _worker_result_for_file(path)
 
-    assert isinstance(result, FrameRejection)
-    assert "DATE-OBS" in result.reason
-    assert "missing" in result.reason
+    assert result["status"] == "skipped"
+    assert "DATE-OBS" in result["error"]
+    assert "missing" in result["error"]
 
 
 def test_worker_rejects_a_frame_with_an_unparseable_date_obs(tmp_path: Path) -> None:
@@ -559,8 +558,8 @@ def test_worker_rejects_a_frame_with_an_unparseable_date_obs(tmp_path: Path) -> 
 
     result = _worker_result_for_file(path)
 
-    assert isinstance(result, FrameRejection)
-    assert "not a date" in result.reason
+    assert result["status"] == "skipped"
+    assert "not a date" in result["error"]
 
 
 def test_worker_stamps_a_valid_fits_date_with_that_instant(tmp_path: Path) -> None:
@@ -572,8 +571,8 @@ def test_worker_stamps_a_valid_fits_date_with_that_instant(tmp_path: Path) -> No
 
     result = _worker_result_for_file(path)
 
-    assert isinstance(result, tuple)
-    assert result[0] == datetime(2026, 5, 24, 4, 58, 30, 570000)
+    assert result["status"] == "success"
+    assert result["measurement"].timestamp == datetime(2026, 5, 24, 4, 58, 30, 570000)
 
 
 def test_date_obs_with_a_utc_offset_converts_to_utc() -> None:
@@ -616,5 +615,5 @@ def test_worker_stamps_a_date_with_an_offset_as_utc(tmp_path: Path) -> None:
 
     result = _worker_result_for_file(path)
 
-    assert isinstance(result, tuple)
-    assert result[0] == datetime(2026, 5, 24, 4, 58, 30, 570000)
+    assert result["status"] == "success"
+    assert result["measurement"].timestamp == datetime(2026, 5, 24, 4, 58, 30, 570000)

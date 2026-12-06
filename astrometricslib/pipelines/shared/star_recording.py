@@ -29,7 +29,7 @@ import logging
 import math
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any, NamedTuple
 
 from astrometricslib._internal.drivers.catalog_access import POSITION_ONLY_STAR_ID_PREFIX, holds_measurements
@@ -959,6 +959,57 @@ def record_pipeline_stars(
             logger.warning("[%s] Could not delete folded position-only rows: %s", target_id, storage_error)
 
     return stellar_objects, breakdown
+
+
+def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Collection[str]) -> int:
+    """Remove a target's earlier light curves that a run did not save again.
+
+    A photometry run replaces the target's light curves. The stars it saves
+    take their new light curve (the merge rule replaces the old one whole).
+    This clears the rest: a star the run did not measure again, a star that
+    fell below the signal-to-noise floor, and a star that an earlier run named
+    wrongly. Only database rows change; no image file is touched.
+
+    A star that belongs to another target as well is left as it is, because
+    its one light curve may be that target's. A star that holds a spectrum
+    keeps its row and loses only its light curve; a star left with no
+    measurement is deleted, as the catalog keeps only measured stars.
+
+    Parameters
+    ----------
+    catalog_access : `Any`
+        Reads the target's stars and saves the changes.
+    target_id : `str`
+        The target.
+    kept_ids : `Collection` [`str`]
+        The ids of the stars the run saved.
+
+    Returns
+    -------
+    cleared_count : `int`
+        How many stars lost their light curve.
+    """
+    kept = set(kept_ids)
+    stale_ids = [
+        summary.id
+        for summary in catalog_access.list_star_summaries(target_id=target_id)
+        if summary.has_photometry and summary.id not in kept and set(summary.target_ids) <= {target_id}
+    ]
+    if not stale_ids:
+        return 0
+    stale_stars = catalog_access.get_by_ids("stellar_catalog", stale_ids)
+    with_spectra = [star for star in stale_stars if star.has_spectra]
+    for star in with_spectra:
+        star.photometry = None
+    if with_spectra:
+        catalog_access.merge_and_record("stellar_catalog", with_spectra, lambda _existing, updated: updated)
+    without_spectra = [star.id for star in stale_stars if not star.has_spectra]
+    if without_spectra:
+        catalog_access.delete_by_ids("stellar_catalog", without_spectra)
+    logger.info(
+        "[%s] Cleared the earlier light curves of %s stars not saved again.", target_id, len(stale_stars)
+    )
+    return len(stale_stars)
 
 
 def merge_astrometry_stellar_object(

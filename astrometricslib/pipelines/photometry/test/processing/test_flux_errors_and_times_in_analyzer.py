@@ -502,6 +502,10 @@ def test_the_errors_reach_lomb_scargle_and_each_shuffle_keeps_its_own_error(
 ) -> None:
     """`dy` is given to the real model and to every noise-only version."""
     LOMB_SCARGLE_ERRORS_SEEN.clear()
+    # The astropy path builds one model per shuffle, which this test records.
+    # The batched nifty-ls path pairs each shuffle with its errors in the
+    # same way, and test_periodicity_nifty_ls.py checks its results.
+    monkeypatch.setattr(periodicity_search, "HAS_NIFTY_LS", False)
     monkeypatch.setattr(periodicity_search, "LombScargle", _RecordingLombScargle)
     star = _sinusoid_star()
     star.photometry.fluxes_detrended_errors = list(np.linspace(0.008, 0.02, 60))

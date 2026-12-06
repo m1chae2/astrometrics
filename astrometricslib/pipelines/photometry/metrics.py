@@ -844,20 +844,22 @@ PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES: frozenset[str] = frozenset(
 PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
     _count_metric(
         PHOTOMETRY_STARS_PROCESSED,
-        "How many stars the run measured a light curve for.",
-        "Count of the stars in the run's result after sessions were merged. It equals the stars-found "
-        "metric; the quality summary stores the same number under both names.",
-        "Every star the run kept, merged across sessions.",
-        "It says how large the field's sample was; every other count is read against it.",
+        "How many stars the run saved a light curve for.",
+        "Count of the measured stars, merged across sessions, whose light curve reached the "
+        "signal-to-noise floor in at least one exposure group. The difference from the stars-found "
+        "metric is the number of measured stars that were not saved.",
+        "Every star the run saved, merged across sessions.",
+        "It says how many light curves the run left in the star catalog, which a rerun replaces.",
         better=Direction.HIGHER,
     ),
     _count_metric(
         PHOTOMETRY_STARS_FOUND,
-        "How many stars the run found.",
-        "Count of the stars in the run's result after sessions were merged. It equals the "
-        "stars-processed metric; the quality summary stores the same number under both names.",
-        "Every star the run kept, merged across sessions.",
-        "It is kept next to the summary field of the same name.",
+        "How many stars the run measured.",
+        "Count of the stars measured in the frames, from the stack's star list, merged across "
+        "sessions. Every one of them is measured; the stars-processed metric counts the ones that "
+        "were saved.",
+        "Every star the run measured, merged across sessions.",
+        "It says how large the field's sample was; every other count is read against it.",
         better=Direction.HIGHER,
     ),
     _count_metric(

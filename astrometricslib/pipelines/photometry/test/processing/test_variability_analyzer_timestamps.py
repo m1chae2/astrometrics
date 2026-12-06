@@ -8,6 +8,7 @@ small synthetic star fields written to FITS files, including the case where
 the reference (first) frame is the bad one.
 """
 
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -16,7 +17,6 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve
-from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import StarPosition
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
 from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_photometry_fits
 
@@ -130,27 +130,46 @@ def test_a_bad_reference_frame_stops_the_session_and_says_why(tmp_path: Path) ->
     assert "missing" in analyzer.frames_without_usable_date_obs[0].reason
 
 
-def _fake_worker(
-    args: tuple,
-) -> tuple[str, tuple]:
-    """Stand in for the frame worker; refuse the first star's centroid.
+def _refuse_the_first_stars_centroid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every frame after the reference refuse the first star's centroid.
 
-    Returns
-    -------
-    result : `tuple`
-        The path and a measurement in the worker's format. Every star has
-        flux 1 and sits at its reference position. The first star carries a
-        fallback reason, the others do not.
+    The real measuring runs. Its result is changed afterwards: the first star
+    of each later frame is marked as having kept the solution's position, and
+    every other star as having kept its own centroid.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        The fixture that undoes the change after the test.
     """
-    path, reference_stars, mapping, *_ = args
-    minute = int(Path(path).stem.removeprefix("f"))
-    fluxes = {star_id: (1.0, False, 0.1) for star_id, _, _ in reference_stars}
-    positions = {
-        star_id: StarPosition(x, y, "saturated pixel in the centroid box" if index == 0 else None)
-        for index, (star_id, x, y) in enumerate(reference_stars)
-    }
-    timestamp = datetime(2026, 5, 24, 5, minute, 0)
-    return path, (timestamp, fluxes, 0.0, 0.0, 0.0, 1.0, positions, 30.0, mapping)
+    from astrometricslib.pipelines.photometry.pre_processing import run_frame_measurement
+    from astrometricslib.pipelines.photometry.processing import variability_analyzer
+
+    real_measure_frame = run_frame_measurement.measure_frame
+
+    def measure_with_a_refusal(job: object, setup: object, *, use_gpu: bool = False) -> dict:
+        """Measure a frame, then refuse the first star's centroid.
+
+        Returns
+        -------
+        outcome : `dict`
+            The outcome of the real measuring, changed for later frames.
+        """
+        outcome = real_measure_frame(job, setup, use_gpu=use_gpu)
+        if job.slot > 0 and outcome["status"] == "success":
+            measurement = outcome["measurement"]
+            # Every other star keeps a centroid (a noise detection among the
+            # faint stars may have lost its own in the real measuring).
+            refined = measurement.centroid_attempted.copy()
+            refined[0] = False
+            offsets = np.where(refined, np.nan_to_num(measurement.centroid_offset_px, nan=0.0), np.nan)
+            outcome["measurement"] = replace(
+                measurement, centroid_refined=refined, centroid_offset_px=offsets
+            )
+        return outcome
+
+    monkeypatch.setattr(run_frame_measurement, "measure_frame", measure_with_a_refusal)
+    monkeypatch.setattr(variability_analyzer, "measure_frame", measure_with_a_refusal)
 
 
 def test_stars_whose_centroid_is_refused_are_counted_per_star(
@@ -158,15 +177,12 @@ def test_stars_whose_centroid_is_refused_are_counted_per_star(
 ) -> None:
     """The analyzer counts, per star, the frames that used the fallback.
 
-    A stand-in worker refuses the first star's centroid in every frame.
-    With three extra frames, that star's count is three and no other star
-    appears in the counts.
+    The measuring refuses the first star's centroid in every frame after the
+    reference. With three extra frames, that star's count is three and no
+    other star appears in the counts.
     """
     paths = [_write_frame(tmp_path / f"f{index}.fits", GOOD_DATES[index], index) for index in range(4)]
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.photometry.processing.variability_analyzer._process_single_frame_worker",
-        _fake_worker,
-    )
+    _refuse_the_first_stars_centroid(monkeypatch)
     analyzer = VariabilityAnalyzer()
 
     analyzer.process(paths, _solves(paths), max_workers=1)
@@ -180,17 +196,13 @@ def test_the_analyzer_summarizes_the_per_star_centroid_offsets(
 ) -> None:
     """The session summary holds the offsets, the fallbacks and the frames.
 
-    The stand-in worker leaves every star at its reference position with a
-    shift of zero, and refuses the first star's centroid in every frame. The
-    summary then covers 3 frames and one measurement per tracked star per
-    frame, 3 of which fell back, with offsets of zero. The reference frame
-    holds 16 bright stars.
+    The field does not move, and the first star's centroid is refused in every
+    later frame. The summary then covers 3 frames and one measurement per
+    tracked star per frame, 3 of which fell back, with small offsets. The
+    reference frame holds 16 bright stars.
     """
     paths = [_write_frame(tmp_path / f"f{index}.fits", GOOD_DATES[index], index) for index in range(4)]
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.photometry.processing.variability_analyzer._process_single_frame_worker",
-        _fake_worker,
-    )
+    _refuse_the_first_stars_centroid(monkeypatch)
     analyzer = VariabilityAnalyzer()
 
     analyzer.process(paths, _solves(paths), max_workers=1)
@@ -202,8 +214,12 @@ def test_the_analyzer_summarizes_the_per_star_centroid_offsets(
     assert summary.measurement_count == 3 * tracked_stars
     assert summary.fallback_count == 3
     assert summary.fallback_fraction == pytest.approx(3 / (3 * tracked_stars))
-    assert summary.median_offset_px == pytest.approx(0.0, abs=1e-6)
-    assert summary.p95_offset_px == pytest.approx(0.0, abs=1e-6)
+    assert summary.median_offset_px is not None
+    # The field does not move. The faint noise detections among the 61 stars
+    # have centroids of their own noise, which sets the size of the offsets.
+    assert summary.median_offset_px < 0.2
+    assert summary.p95_offset_px is not None
+    assert summary.p95_offset_px < 3.0
     assert summary.mapped_frame_count == 3
 
 

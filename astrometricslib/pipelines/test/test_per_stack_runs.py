@@ -40,6 +40,19 @@ _STACKED = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 _GRATING = "Star Analyzer 200"
 
 
+@pytest.fixture(autouse=True)
+def the_stacks_identification_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every stack a current star identification file.
+
+    Photometry reads the identification of the stack it names. These tests
+    write stand-in stacks, so the reader is replaced.
+    """
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
+        lambda _path: object(),
+    )
+
+
 def _astrometry(created_at: datetime, solved: bool = True) -> AstrometryQualitySummary:
     """Build an astrometry summary with only the fields the rules read.
 
@@ -431,7 +444,9 @@ def test_photometry_reads_the_astrometry_of_the_stack_it_names(tmp_path: Path, r
     skipped = _run(target, ("photometry",), astrometry={"path": unsolved})
     ran = _run(target, ("photometry",), astrometry={"path": solved})
 
-    assert skipped.stages_skipped["photometry"].startswith("needs astrometry: its result is missing")
+    assert skipped.stages_skipped["photometry"].startswith(
+        "needs astrometry on the current stack: its result is missing"
+    )
     assert ran.stages_skipped == {}
     assert [call["analyzed_stack"] for call in recorder.calls] == [solved]
 

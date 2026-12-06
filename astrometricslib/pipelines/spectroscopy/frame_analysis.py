@@ -23,9 +23,12 @@ def analyze_frame_spectroscopy(
     Parameters
     ----------
     limit : `int`, optional
-        A cap on how many detected stars to extract. `None` (the
-        default) processes every candidate that clears the point-source
-        detector's own 5-sigma threshold; see `SpectroscopyPipeline.process`.
+        A cap on how many stars get a spectrum, counted after the stars
+        with no trail on the image and the stars with no catalog identity
+        are left out. The candidates are the zero orders that
+        `build_zero_order_context` finds and places; no star finder runs.
+        `None` (the default) extracts every candidate that survives those
+        filters; see `SpectroscopyPipeline.process`.
 
     Returns
     -------

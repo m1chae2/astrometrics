@@ -1,4 +1,4 @@
-"""Purpose: Leave out of photometry the frames the set-aside check sets aside.
+"""Purpose: Leave out of photometry the frames the stack already set aside.
 
 Description: A cloudy, trailed or off-field frame has stars that are missing,
 smeared or in the wrong place. If it stays in a session, the comparison-star
@@ -6,12 +6,15 @@ choice sees stars that are missing from some frames and drops them. On M 27
 on 2026-09-24, 24 of 33 frames were clouded, no star was present in every
 frame, and the whole night was left without comparison stars.
 
-This module asks the set-aside check (`frame_set_aside`) which frames it
-would set aside, using its own judging function, so photometry and stacking
-never disagree about what a bad frame is. It also leaves out frames an earlier
-stack already moved into an `_excluded` folder. It moves no file. Each
-skipped frame is logged with its reason, so the photometry job lists it among
-its warnings (see `run_warnings`).
+Stacking's frame quality is the source of truth for which frames are bad:
+the stack's set-aside check judged every frame from its stored measurements
+and moved the ones it sets aside into an `_excluded` folder. Photometry
+measures only the frames that remain. It does not measure the raw frames a
+second time to judge them again (that took 16 s on M 27 and could disagree
+with the stack). This module finds the frames an earlier stack moved into an
+`_excluded` folder, using the same rule as the stacker. It moves no file.
+Each skipped frame is logged with its reason, so the photometry job lists it
+among its warnings (see `run_warnings`).
 """
 
 import logging
@@ -27,7 +30,7 @@ __all__ = ["SkippedFrame", "skip_set_aside_frames"]
 logger = logging.getLogger(__name__)
 
 ALREADY_SET_ASIDE_REASON = (
-    "already set aside by the cloud and target alignment check (in an _excluded folder)"
+    "already set aside by the stack's cloud and target alignment check (in an _excluded folder)"
 )
 """The reason given for a frame that is already in an `_excluded` folder."""
 
@@ -75,32 +78,20 @@ def skip_set_aside_frames(
     Returns
     -------
     kept_frames : `list`
-        The frames the set-aside check keeps, in their order.
+        The frames not set aside, in their order.
     skipped_frames : `list` [`SkippedFrame`]
-        Each skipped frame with its reason: either it is already in
-        `_excluded`, or the set-aside check's judgement says it would be set
-        aside. One warning per night lists them, so the photometry job
-        reports them.
+        Each frame that is already in an `_excluded` folder, with its reason.
+        One warning per night lists them, so the photometry job reports them.
+        No frame is read to decide this.
     """
     from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
         find_frames_already_set_aside,
-        find_frames_to_set_aside,
     )
 
-    skipped: dict[str, SkippedFrame] = {}
-    for frame in find_frames_already_set_aside(target_id, frames, str(frames_path)):
-        skipped[frame.path] = (frame, ALREADY_SET_ASIDE_REASON)
-    to_judge = [frame for frame in frames if frame.path not in skipped]
-    if to_judge:
-        report = find_frames_to_set_aside(to_judge, target_id=target_id)
-        by_path = {frame.path: frame for frame in to_judge}
-        for decision in report.moved:
-            frame = by_path.get(decision.path)
-            if frame is not None:
-                skipped[frame.path] = (frame, f"{decision.kind}: {decision.reason}")
-        for note in report.notes:
-            logger.info("[%s] Set-aside check check for photometry: %s", target_id, note)
-
+    skipped = {
+        frame.path: (frame, ALREADY_SET_ASIDE_REASON)
+        for frame in find_frames_already_set_aside(target_id, frames, str(frames_path))
+    }
     skipped_frames = [skipped[frame.path] for frame in frames if frame.path in skipped]
     kept_frames = [frame for frame in frames if frame.path not in skipped]
     _log_skipped_frames(target_id, skipped_frames, len(frames))
@@ -129,7 +120,7 @@ def _log_skipped_frames(target_id: str, skipped_frames: Sequence[SkippedFrame], 
         listing = "; ".join(f"{os.path.basename(frame.path)} ({reason})" for frame, reason in night_frames)
         text = (
             f"[{target_id}] Photometry skipped {len(night_frames)} frame(s) of the night {night} "
-            f"({frame_count} frames checked in all) that the set-aside check sets aside: {listing}"
+            f"({frame_count} frames checked in all) that the stack set aside: {listing}"
         )
         # Finished text with no arguments, so the collector keeps each
         # night's warning whole instead of merging the nights into one.

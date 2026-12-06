@@ -34,7 +34,7 @@ Plate solving has to happen before catalog lookup, because a catalog can only be
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `maximum_identified_stars` in `[Processing.Astrometry]` | 500 (design estimate; see [astrometry design estimates](../../../../documentation/library_design/validation/astrometry.md#design-estimates)) | Limits how many of the brightest stars the stage identifies |
+| `maximum_identified_stars` in `[Processing.Astrometry]` | 500 (design estimate; see [astrometry design estimates](../../../../documentation/library_design/validation/astrometry.md#design-estimates)) | Limits how many of the brightest stars the stage identifies in one image. It does not limit the stack's identification file, which photometry reads for its star list |
 | Gaia search and match constants | See the [astrometry README](../README.md#settings) | Set the depth of the Gaia search and the rules for the Gaia match |
 
 ## Quality metrics

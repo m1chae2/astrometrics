@@ -23,6 +23,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
+    MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
     estimate_spectrum_signal_to_noise,
 )
@@ -311,3 +312,40 @@ def test_a_spectrum_above_the_feature_limit_is_analyzed_as_before() -> None:
 
     assert "without feature analysis" not in str(analysis.classification.get("reason"))
     assert analysis.features
+
+
+def test_a_spectrum_with_too_few_usable_samples_skips_the_feature_tests() -> None:
+    """A thin spectrum keeps its emission lines but gets no feature tests."""
+    intensity = _star_spectrum(20.0)
+    thin = MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION.default - 0.01
+
+    corrected = apply_instrument_response(WAVELENGTHS, intensity, RESPONSE)
+
+    analysis = analyze_spectrum(WAVELENGTHS, intensity, corrected, valid_fraction=thin)
+
+    assert analysis.classification["spectral_type"] == "Unknown"
+    assert "were usable" in str(analysis.classification["reason"])
+    assert analysis.features == []
+    assert analysis.response_applied is False
+    assert analysis.signal_to_noise is not None
+
+
+def test_a_spectrum_at_the_usable_share_limit_or_with_no_share_is_analyzed() -> None:
+    """The limit is inclusive, and an unknown share skips nothing."""
+    intensity = _star_spectrum(20.0)
+    corrected = apply_instrument_response(WAVELENGTHS, intensity, RESPONSE)
+
+    for share in (MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION.default, 1.0, None):
+        analysis = analyze_spectrum(WAVELENGTHS, intensity, corrected, valid_fraction=share)
+
+        assert analysis.features, share
+        assert "were usable" not in str(analysis.classification.get("reason"))
+
+
+def test_an_extended_target_is_not_held_to_the_usable_share_limit() -> None:
+    """An extended target never had features; its own branch answers."""
+    intensity = _star_spectrum(20.0)
+
+    analysis = analyze_spectrum(WAVELENGTHS, intensity, None, is_extended_target=True, valid_fraction=0.05)
+
+    assert "were usable" not in str(analysis.classification["reason"])

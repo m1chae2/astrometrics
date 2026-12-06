@@ -8,6 +8,7 @@ read "not checked" when it could not look. The last tests run the real
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
@@ -19,6 +20,10 @@ from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATI
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality as rg
+from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
+from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
+    MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
+)
 
 
 def make_star(
@@ -221,6 +226,23 @@ def test_feature_gate_goes_red_when_a_p_value_fell_back_to_gaussian() -> None:
 
     unchecked = run_gates([make_star(methods=())])[rg.FEATURE_GATE_NAME]
     assert unchecked.status is GateStatus.NOT_CHECKED
+
+
+def test_a_thin_spectrum_skipped_for_feature_tests_does_not_turn_the_feature_gate_red() -> None:
+    """A skipped star has no tested features, so the gate does not count it."""
+    healthy = make_star()
+    wavelengths = np.arange(3800.0, 8000.0, 11.0)
+    intensity = 1e-3 * (1.0 + np.random.default_rng(2).normal(0.0, 0.05, wavelengths.size))
+    thin_share = MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION.default / 2.0
+    analysis = analyze_spectrum(wavelengths, intensity, None, valid_fraction=thin_share)
+    skipped = make_star(methods=tuple(feature["p_value_method"] for feature in analysis.features))
+    assert analysis.features == []
+
+    alongside = run_gates([healthy, skipped])[rg.FEATURE_GATE_NAME]
+    alone = run_gates([skipped])[rg.FEATURE_GATE_NAME]
+
+    assert alongside.status is GateStatus.PASSED
+    assert alone.status is GateStatus.NOT_CHECKED
 
 
 def test_resolution_gate_is_not_checked_when_it_was_assumed_for_every_spectrum() -> None:

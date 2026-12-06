@@ -235,11 +235,16 @@ astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,aperture
 astrometricslib/pipelines/photometry/pre_processing/frame_photometry.py,measure_aperture_photometry.dark_current_e_per_pixel,0 means none; the caller passes the camera value
 astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_MAXIMUM_SORT_SIZE,"Largest window the kernel sorts in shared memory; a hardware capacity, not tuning"
 astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_PARAMETER_COUNT,"Length of the kernel's parameter vector; layout of the code, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_RING_COUNT_MARGIN,"Array-sizing margin for the GPU ring sort; affects memory only, not results"
 astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,_THREADS_PER_BLOCK,"Launch shape of the CUDA kernel; a property of the code, not tuning"
 astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,measure_frame_batch_on_gpu.dark_current_e_per_pixel,"Default of zero dark current, the same as the CPU batch; not tuning"
 astrometricslib/pipelines/photometry/pre_processing/gpu_aperture_photometry.py,measure_frame_batch_preferring_gpu.dark_current_e_per_pixel,"Default of zero dark current, the same as the CPU batch; not tuning"
 astrometricslib/pipelines/photometry/pre_processing/run_frame_measurement.py,_OFF_THE_FRAME_PX,A position far outside any frame that stands for a star the sky map cannot place; no tuning
+astrometricslib/pipelines/photometry/pre_processing/stack_frame_maps.py,_BOX_HALF_WIDTH_PX,"Half width of the center-of-mass box, about one star width; checked in PHO-30"
 astrometricslib/pipelines/photometry/pre_processing/stack_frame_maps.py,_FIT_POINTS_PER_SIDE,"Size of the grid of frame pixels the sky-map fit uses, the same as in frame_orientation.compose_frame_wcs; geometry of the fit, not tuning"
+astrometricslib/pipelines/photometry/pre_processing/stack_frame_maps.py,_ISOLATION_PX,Star width in pixels on the reference setup used to pick isolated stars; the star-match fit is checked in PHO-30
+astrometricslib/pipelines/photometry/pre_processing/stack_frame_maps.py,_SATURATED_FRACTION_OF_MAXIMUM,Fraction of the frame maximum that marks a saturated core; checked in PHO-30
+astrometricslib/pipelines/photometry/pre_processing/stack_frame_maps.py,build_frame_maps.max_workers,Worker count that callers pass; plumbing
 astrometricslib/pipelines/photometry/pre_processing/stack_star_list.py,_NO_GAIA_MAGNITUDE,Sort key that puts a star with no Gaia magnitude first; no tuning
 astrometricslib/pipelines/photometry/processing/catalog_zero_point.py,STANDARD_ERROR_OF_MEDIAN_FACTOR,Statistical constant sqrt(pi/2)
 astrometricslib/pipelines/photometry/processing/comparison_ensemble.py,MINIMUM_FRACTIONAL_NOISE,Divide-by-zero guard

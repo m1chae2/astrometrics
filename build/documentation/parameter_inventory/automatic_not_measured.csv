@@ -112,6 +112,7 @@ models.unreliable_match_rms,SPE-17,judgment,Partly measured
 photometry.agreeing_share,PHO-D19,judgment,Design estimate
 photometry.agreement_p_value,PHO-D34,judgment,Design estimate
 photometry.aperture_radius_px,PHO-D01,measurement,Design estimate
+photometry.between_session_systematic_fraction,PHO-D18,exclusion criteria,Design estimate
 photometry.block_length_in_correlation_lengths,PHO-11,judgment,Partly measured
 photometry.brightest_skipped_fraction,PHO-01,exclusion criteria,Partly measured
 photometry.calibration_sigmas,PHO-06,judgment,Partly measured
@@ -144,6 +145,7 @@ photometry.maximum_centroid_fallback_fraction,PHO-04,judgment,Partly measured
 photometry.maximum_corner_displacement_px,PHO-04,judgment,Partly measured
 photometry.maximum_detectable_amplitude_mag,PHO-09,judgment,Partly measured
 photometry.maximum_ensemble_scatter_over_predicted,PHO-02,judgment,Partly measured
+photometry.maximum_frame_centroid_offset_px,PHO-D40,measurement,Design estimate
 photometry.maximum_period_ratio,PHO-D31,exclusion criteria,Design estimate
 photometry.maximum_vetting_candidates,PHO-D05,exclusion criteria,Design estimate
 photometry.maximum_window_points,PHO-D23,measurement,Design estimate

@@ -36,7 +36,9 @@ try:
     # machine with no NVIDIA card, and the except branch below is the
     # supported path there.
     import cupy
-    from cupy.cuda.compiler import CompileException
+
+    # Taken from the module object so the one suppression above covers it.
+    CompileException = cupy.cuda.compiler.CompileException
 
     HAS_CUPY = True
     # The errors CuPy raises when a card, a driver or a compile step fails.

@@ -546,8 +546,13 @@ def add_scintillation_in_quadrature(
             continue
         if not (len(photometry.flux_errors) == len(photometry.fluxes) == len(photometry.timestamps)):
             continue
+        # The same sum as `_combine`, written out: the call is made for every
+        # point of every star (2.1 million times on M 27).
         photometry.flux_errors = [
-            _combine(error, flux, fraction_by_timestamp.get(stamp))
+            error
+            if (fraction := fraction_by_timestamp.get(stamp)) is None
+            or not (math.isfinite(error) and math.isfinite(flux))
+            else math.hypot(error, fraction * max(flux, 0.0))
             for error, flux, stamp in zip(
                 photometry.flux_errors, photometry.fluxes, photometry.timestamps, strict=True
             )

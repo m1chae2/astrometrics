@@ -6,9 +6,12 @@ download with a function that returns a canned reply or fails, and check that
 the cache round-trips and records the download date, that a source with no XP
 spectrum is remembered, that a failed download raises `GaiaXpDownloadError`
 and is logged once, and that the cache folder follows the same location rule
-as the Gaia star catalog cache. No network is used.
+as the Gaia star catalog cache. The fail-fast tests check that a hung or
+failing archive is asked once, not once per star, and that a batch download
+asks for many sources in one request. No network is used.
 """
 
+import dataclasses
 import logging
 import threading
 from pathlib import Path
@@ -21,6 +24,7 @@ import pytest
 from astropy.table import Table
 
 from astrometricslib._internal.drivers import gaia_xp_driver as driver_module
+from astrometricslib._internal.drivers import outside_services
 from astrometricslib._internal.drivers.catalog_store import get_catalog_cache_path
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.gaia_xp_driver import (
@@ -29,6 +33,7 @@ from astrometricslib._internal.drivers.gaia_xp_driver import (
     gaia_xp_cache_path,
 )
 from astrometricslib._internal.drivers.interfaces.gaia_xp_driver import GaiaXpDownloadError, GaiaXpDriver
+from astrometricslib._internal.drivers.outside_services import clients as clients_module
 from astrometricslib._internal.drivers.outside_services import host_state
 
 SOURCE_ID = 3225773709225508736
@@ -72,10 +77,11 @@ def archive(monkeypatch: pytest.MonkeyPatch, gaia_module: MagicMock) -> SimpleNa
     Returns
     -------
     state : `types.SimpleNamespace`
-        ``calls`` lists the source ids asked for. Set ``reply`` to the reply
+        ``calls`` lists the first source id of each request and ``id_lists``
+        lists every request's source ids. Set ``reply`` to the reply
         to give, or ``error`` to an exception to raise.
     """
-    state = SimpleNamespace(calls=[], reply=xp_reply(), error=None)
+    state = SimpleNamespace(calls=[], id_lists=[], reply=xp_reply(), error=None)
 
     def load_data(*, ids: list[int], **keywords: Any) -> dict[str, list[Table]]:
         """Stand in for ``Gaia.load_data``.
@@ -88,6 +94,7 @@ def archive(monkeypatch: pytest.MonkeyPatch, gaia_module: MagicMock) -> SimpleNa
 
         """
         state.calls.append(ids[0])
+        state.id_lists.append(list(ids))
         state.keywords = keywords
         if state.error is not None:
             raise state.error
@@ -170,14 +177,17 @@ def test_a_source_without_xp_gives_none_and_is_remembered(tmp_path: Path, archiv
     assert driver.download_date(SOURCE_ID) is not None
 
 
-def test_a_failed_download_raises_is_not_cached_and_is_logged_once(
+def test_a_failed_download_raises_is_not_cached_and_is_noted_once_at_debug(
     tmp_path: Path, archive: SimpleNamespace, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A network failure raises, is logged once, and is not cached."""
+    """A network failure raises, is noted once at debug, and is not cached.
+
+    The pipeline that asked writes the run's one warning.
+    """
     archive.error = OSError("network is down")
     driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
 
-    with caplog.at_level(logging.WARNING, logger=driver_module.logger.name):
+    with caplog.at_level(logging.DEBUG, logger=driver_module.logger.name):
         with pytest.raises(GaiaXpDownloadError, match="could not be downloaded"):
             driver.sampled_spectrum(SOURCE_ID)
         with pytest.raises(GaiaXpDownloadError):
@@ -185,6 +195,7 @@ def test_a_failed_download_raises_is_not_cached_and_is_logged_once(
 
     warnings = [record for record in caplog.records if "Gaia XP download failed" in record.getMessage()]
     assert len(warnings) == 1
+    assert warnings[0].levelno == logging.DEBUG
     assert not list(tmp_path.glob("*.npz"))
 
 
@@ -252,7 +263,9 @@ def test_a_download_that_never_answers_is_abandoned(
         return {}
 
     monkeypatch.setattr(gaia_module.Gaia, "load_data", stalled, raising=False)
-    monkeypatch.setattr(driver_module, "DOWNLOAD_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(
+        clients_module, "GAIA_XP", dataclasses.replace(outside_services.GAIA_XP, timeout_seconds=0.2)
+    )
     driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
 
     try:
@@ -295,3 +308,140 @@ def test_the_driver_set_builds_the_built_in_driver_only_when_none_was_chosen(tmp
     assert Drivers(gaia_xp=chosen).any_chosen
     assert isinstance(Drivers().gaia_xp_or_default(), AstroqueryGaiaXpDriver)
     assert not Drivers().any_chosen
+
+
+def batch_reply(source_ids: list[int]) -> dict[str, list[Table]]:
+    """Build a reply shaped like ``Gaia.load_data`` gives for several sources.
+
+    Parameters
+    ----------
+    source_ids : `list` [`int`]
+        The sources that have a spectrum. Each gets one file.
+
+    Returns
+    -------
+    files : `dict` [`str`, `list` [`astropy.table.Table`]]
+        One file for each source, as `xp_reply` builds them.
+    """
+    files: dict[str, list[Table]] = {}
+    for source_id in source_ids:
+        files.update(xp_reply(source_id))
+    return files
+
+
+def test_a_hung_download_pauses_the_archive_so_the_next_star_is_not_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gaia_module: MagicMock
+) -> None:
+    """One timeout is seen by the gateway, which pauses the archive at once.
+
+    Before the fix the deadline sat outside the gateway call, so the gateway
+    never saw the timeout and every star waited the full deadline.
+    """
+    release = threading.Event()
+    requests: list[int] = []
+
+    def stalled(**keywords: Any) -> dict[str, list[Table]]:
+        """Wait until the test lets go, as a stalled connection would.
+
+        Returns
+        -------
+        files : `dict`
+            An empty reply.
+        """
+        requests.append(keywords["ids"][0])
+        release.wait(5.0)
+        return {}
+
+    monkeypatch.setattr(gaia_module.Gaia, "load_data", stalled, raising=False)
+    monkeypatch.setattr(
+        clients_module, "GAIA_XP", dataclasses.replace(outside_services.GAIA_XP, timeout_seconds=0.2)
+    )
+    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
+
+    try:
+        with pytest.raises(GaiaXpDownloadError):
+            driver.sampled_spectrum(SOURCE_ID)
+        with pytest.raises(GaiaXpDownloadError, match="paused"):
+            driver.sampled_spectrum(SOURCE_ID + 1)
+    finally:
+        release.set()
+    assert requests == [SOURCE_ID]
+
+
+def test_a_batch_download_asks_for_many_sources_in_one_request(
+    tmp_path: Path, archive: SimpleNamespace
+) -> None:
+    """Prefetching three sources makes one request and fills the cache."""
+    ids = [SOURCE_ID, SOURCE_ID + 1, SOURCE_ID + 2]
+    # The archive has no spectrum for the third source: its file is absent.
+    archive.reply = batch_reply(ids[:2])
+    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
+
+    driver.prefetch_spectra(ids)
+
+    assert archive.id_lists == [ids]
+    assert driver.sampled_spectrum(ids[0]) is not None
+    assert driver.sampled_spectrum(ids[1]) is not None
+    assert driver.sampled_spectrum(ids[2]) is None
+    assert archive.id_lists == [ids]
+
+
+def test_a_batch_skips_the_sources_already_cached(tmp_path: Path, archive: SimpleNamespace) -> None:
+    """Only the sources missing from the cache are asked for."""
+    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
+    driver.sampled_spectrum(SOURCE_ID)
+    archive.id_lists.clear()
+    archive.reply = batch_reply([SOURCE_ID + 1])
+
+    driver.prefetch_spectra([SOURCE_ID, SOURCE_ID + 1])
+    driver.prefetch_spectra([SOURCE_ID, SOURCE_ID + 1])
+
+    assert archive.id_lists == [[SOURCE_ID + 1]]
+
+
+def test_a_long_batch_is_split_into_requests_of_the_batch_size(
+    tmp_path: Path, archive: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Five sources with a batch size of two make three requests."""
+    monkeypatch.setattr(driver_module, "BATCH_SIZE", 2)
+    ids = [SOURCE_ID + offset for offset in range(5)]
+    archive.reply = {}
+    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
+
+    driver.prefetch_spectra(ids)
+
+    assert [len(request) for request in archive.id_lists] == [2, 2, 1]
+
+
+def test_a_failed_batch_stops_after_one_request_and_warns_once(
+    tmp_path: Path,
+    archive: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A server error on the first batch ends the prefetch: one request."""
+    monkeypatch.setattr(driver_module, "BATCH_SIZE", 2)
+    archive.error = OSError("HTTP 500")
+    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger=driver_module.logger.name):
+        with pytest.raises(GaiaXpDownloadError):
+            driver.prefetch_spectra([SOURCE_ID + offset for offset in range(6)])
+
+    assert len(archive.id_lists) == 1
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert not list(tmp_path.glob("*.npz"))
+
+
+def test_a_batch_reply_with_files_but_no_source_ids_is_refused(
+    tmp_path: Path, archive: SimpleNamespace
+) -> None:
+    """A reply whose files match no source is not cached as "none"."""
+    archive.reply = {
+        "unnamed.csv": [Table({"wavelength": [1.0] * 20, "flux": [1.0] * 20, "flux_error": [1.0] * 20})]
+    }
+    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
+
+    with pytest.raises(GaiaXpDownloadError):
+        driver.prefetch_spectra([SOURCE_ID])
+    assert not list(tmp_path.glob("*.npz"))

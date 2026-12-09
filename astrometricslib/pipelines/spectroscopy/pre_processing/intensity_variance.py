@@ -399,10 +399,11 @@ def build_pixel_noise_model(
     The gain and read noise come from `resolve_detector_noise` (the camera
     profile's entry for the frame's own gain, offset and binning first, then
     the ``EGAIN`` and ``RDNOISE`` header cards, then an
-    assumed 1 electron per ADU and no read noise). A frame whose brightest
-    pixel is at or below 1.0 is a Siril stack in fractions of full scale (see
-    `intensity_scale`), so one stored unit is 65535 ADU and the frame count
-    comes from the ``STACKCNT`` card.
+    assumed 1 electron per ADU and no read noise). A frame stored as 32-bit
+    floating point (``BITPIX`` -32) is a Siril stack in fractions of full
+    scale, whatever its brightest pixel reads (see `intensity_scale`), so one
+    stored unit is 65535 ADU and the frame count comes from the ``STACKCNT``
+    card.
 
     Parameters
     ----------
@@ -411,8 +412,8 @@ def build_pixel_noise_model(
     header : `astropy.io.fits.Header` or `dict` or `None`
         The frame's header.
     data : `numpy.ndarray`
-        The frame's pixels. Only used to tell a normalised stack from a raw
-        frame.
+        The frame's pixels. Used to tell whether the frame is cut off at
+        zero and to match the rejection map's shape.
     rejection_map : `numpy.ndarray`, optional
         The stack's rejection map: for each pixel, the fraction of its values
         the stacker threw away. Used only for a stack of the same shape as
@@ -430,7 +431,7 @@ def build_pixel_noise_model(
     adu_per_unit = 1.0
     frames = 1
     frames_assumed = False
-    if is_normalised_stack_scale(data):
+    if is_normalised_stack_scale(header):
         adu_per_unit = float(resolve(FULL_SCALE_COUNTS).value)
         try:
             frames = int(header.get("STACKCNT", 0) or 0) if header is not None else 0
@@ -442,7 +443,7 @@ def build_pixel_noise_model(
     variance_scale = None
     if (
         rejection_map is not None
-        and is_normalised_stack_scale(data)
+        and is_normalised_stack_scale(header)
         and np.shape(rejection_map) == np.shape(data)
     ):
         variance_scale = rejection_variance_scale(rejection_map, frames)

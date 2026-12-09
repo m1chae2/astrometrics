@@ -1,30 +1,36 @@
-"""Purpose: Verify the C cross-section fitter matches its Python fallback.
+"""Purpose: Verify the C cross-section fitter matches an astropy reference fit.
 
-Description: `fit_cross_section_gaussian` in spectrum_extractor.py uses a
-compiled C extension (`_extractor_c.fit_cross_section_gaussian_c`) when
-it is available, and otherwise falls back to fitting the same Gaussian
-with astropy's `LevMarLSQFitter`. The two are meant to be numerically
-interchangeable -- the C path exists only because it is ~325x faster at
-this observatory's real per-frame call volume (see spectrum_extractor.py),
-not because it fits a different model. This module fits the same
-synthetic cross sections through both paths and checks they agree, on
-realistic random inputs and on the edge cases (non-finite pixels, unusual
-dtypes, large search radii, degenerate input) that a synthetic-only
-happy-path comparison would miss.
+Description: `fit_cross_section_gaussian` in spectrum_extractor.py uses the
+compiled C extension (`_extractor_c.fit_cross_section_gaussian_c`). This
+module holds a slow reference fit written with astropy's `LevMarLSQFitter`
+(the helper `_reference_fit_cross_section_gaussian`, used only by tests).
+The two are meant to be numerically interchangeable -- the C path exists
+only because it is ~325x faster at this observatory's real per-frame call
+volume (see spectrum_extractor.py), not because it fits a different model.
+This module fits the same synthetic cross sections both ways and checks
+they agree, on realistic random inputs and on the edge cases (non-finite
+pixels, unusual dtypes, large search radii, degenerate input) that a
+synthetic-only happy-path comparison would miss.
 
-Skipped when `_extractor_c.so` was not compiled for this interpreter --
-see build/linux/setup_venv.sh. Set ASTROMETRICS_REQUIRE_C_EXTENSION=1 to
-turn a missing extension into a failure instead of a skip; CI sets this
-so a broken compile shows up as a red build rather than a vanished test.
+Skipped when the compiled `_extractor_c` module was not built for this
+interpreter (see build/linux/setup_venv.sh or
+build/packaging/build_extractor_c.py). Set
+ASTROMETRICS_REQUIRE_C_EXTENSION=1 to turn a missing module into a
+failure instead of a skip; the Linux and Windows CI jobs set this so a
+broken compile shows up as a red build rather than a vanished test.
 """
 
 import os
+import warnings
 
 import numpy as np
 import pytest
+from astropy.modeling import fitting, models
 
 from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.spectroscopy.pre_processing import spectrum_extractor as se
+from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 _REQUIRE_C_EXTENSION = os.environ.get("ASTROMETRICS_REQUIRE_C_EXTENSION") == "1"
 
@@ -37,7 +43,7 @@ if not se.HAS_C_EXTENSION and _REQUIRE_C_EXTENSION:
 
 pytestmark = pytest.mark.skipif(
     not se.HAS_C_EXTENSION,
-    reason="_extractor_c.so was not compiled for this interpreter; see build/linux/setup_venv.sh.",
+    reason="the compiled _extractor_c module was not built; see build/packaging/build_extractor_c.py.",
 )
 
 # How far the two fitted (center_offset, sigma) pairs are allowed to
@@ -48,6 +54,83 @@ pytestmark = pytest.mark.skipif(
 # tighter than anything that could affect a downstream wavelength
 # calibration or trace centerline fit.
 _AGREEMENT_TOLERANCE = 1e-3
+
+
+def _reference_fit_cross_section_gaussian(
+    data: np.ndarray,
+    center: tuple[float, float],
+    perpendicular_vector: tuple[float, float],
+    search_radius: float,
+) -> tuple[float, float] | None:
+    """Fit the cross section with astropy, as the reference for the C fit.
+
+    Test-only. It follows the same steps as the C fit: sample pixels
+    across the trail, subtract an edge background, then fit a Gaussian.
+
+    Parameters
+    ----------
+    data : `numpy.ndarray`
+        The picture data.
+    center : `tuple[float, float]`
+        Where we think the center is `(x, y)`.
+    perpendicular_vector : `tuple[float, float]`
+        An arrow pointing exactly sideways across the spectrum.
+    search_radius : `float`
+        How many pixels sideways to look.
+
+    Returns
+    -------
+    fit_result : `tuple[float, float]` or `None`
+        The center offset and the sigma, or None when there is no clear line.
+    """
+    height, width = data.shape
+    perpendicular_x, perpendicular_y = perpendicular_vector
+    center_x, center_y = center
+
+    offsets = np.arange(-int(search_radius), int(search_radius) + 1)
+    pixel_x = np.rint(center_x + offsets * perpendicular_x).astype(int)
+    pixel_y = np.rint(center_y + offsets * perpendicular_y).astype(int)
+
+    valid_mask = (pixel_x >= 0) & (pixel_x < width) & (pixel_y >= 0) & (pixel_y < height)
+    if np.count_nonzero(valid_mask) < se._MINIMUM_CROSS_SECTION_SAMPLES.default:
+        return None
+
+    offsets_array = offsets[valid_mask].astype(float)
+    values_array = data[pixel_y[valid_mask], pixel_x[valid_mask]].astype(float)
+
+    edge_sample_count = min(2, len(values_array) // 2)
+    background = float(
+        np.median(np.concatenate([values_array[:edge_sample_count], values_array[-edge_sample_count:]]))
+    )
+    background_subtracted = values_array - background
+
+    amplitude_guess = float(np.max(background_subtracted))
+    if amplitude_guess <= 0:
+        return None
+    mean_guess = float(offsets_array[np.argmax(background_subtracted)])
+
+    gaussian_model = models.Gaussian1D(amplitude=amplitude_guess, mean=mean_guess, stddev=search_radius / 3.0)
+    fitter = fitting.LevMarLSQFitter()
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fitted_model = fitter(gaussian_model, offsets_array, background_subtracted)
+    except (RuntimeError, *DATA_ERRORS):
+        # RuntimeError covers astropy's NonFiniteValueError (NaN in the data).
+        return None
+
+    center_offset = float(fitted_model.mean.value)
+    sigma = float(fitted_model.stddev.value)
+
+    if not np.isfinite(center_offset) or not np.isfinite(sigma):
+        return None
+    if sigma < resolve(se._MINIMUM_FIT_SIGMA_PX).value or sigma > search_radius * 2:
+        return None
+    if abs(center_offset) > search_radius:
+        return None
+
+    return center_offset, sigma
 
 
 def _make_cross_section_image(
@@ -133,7 +216,7 @@ def test_extractor_c_matches_python_on_randomized_realistic_cross_sections() -> 
         center = (float(size // 2), float(size // 2))
 
         c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), float(search_radius))
-        python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), float(search_radius))
+        python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), float(search_radius))
         _assert_fits_agree(c_result, python_result)
         assert c_result is not None, "well-conditioned synthetic cross section unexpectedly went unfit"
 
@@ -144,7 +227,7 @@ def test_extractor_c_matches_python_on_flat_field() -> None:
     center = (60.0, 60.0)
 
     c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
-    python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), 10.0)
+    python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
     _assert_fits_agree(c_result, python_result)
     assert c_result is None
 
@@ -156,7 +239,7 @@ def test_extractor_c_matches_python_on_absorption_dip() -> None:
     center = (60.0, 60.0)
 
     c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
-    python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), 10.0)
+    python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
     _assert_fits_agree(c_result, python_result)
     assert c_result is None
 
@@ -174,7 +257,7 @@ def test_extractor_c_matches_python_on_non_finite_pixel(non_finite_value) -> Non
     center = (60.0, 60.0)
 
     c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
-    python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), 10.0)
+    python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
     _assert_fits_agree(c_result, python_result)
     assert c_result is None
 
@@ -207,7 +290,7 @@ def test_extractor_c_matches_python_at_minimum_sigma_floor(true_sigma, should_be
     center = (60.0, 60.0)
 
     c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
-    python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), 10.0)
+    python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
     _assert_fits_agree(c_result, python_result)
     assert (c_result is not None) == should_be_accepted
     assert (python_result is not None) == should_be_accepted
@@ -231,7 +314,7 @@ def test_extractor_c_matches_python_across_dtypes(dtype) -> None:  # ruff: ignor
     center = (60.0, 60.0)
 
     c_result = se.fit_cross_section_gaussian(cast_image, center, (1.0, 0.0), 10.0)
-    python_result = se._fit_cross_section_gaussian_python(
+    python_result = _reference_fit_cross_section_gaussian(
         cast_image.astype(np.float64), center, (1.0, 0.0), 10.0
     )
     _assert_fits_agree(c_result, python_result)
@@ -251,7 +334,7 @@ def test_extractor_c_matches_python_at_production_search_radii(search_radius) ->
     center = (float(size // 2), float(size // 2))
 
     c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), float(search_radius))
-    python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), float(search_radius))
+    python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), float(search_radius))
     _assert_fits_agree(c_result, python_result)
     assert c_result is not None
 
@@ -268,7 +351,7 @@ def test_extractor_c_matches_python_on_non_contiguous_view() -> None:
     center = (60.0, 60.0)
 
     c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
-    python_result = se._fit_cross_section_gaussian_python(image, center, (1.0, 0.0), 10.0)
+    python_result = _reference_fit_cross_section_gaussian(image, center, (1.0, 0.0), 10.0)
     _assert_fits_agree(c_result, python_result)
     assert c_result is not None
 
@@ -284,3 +367,54 @@ def test_extractor_c_matches_python_on_one_dimensional_input() -> None:
 
     with pytest.raises((ValueError, InvalidArgumentError), match="2-D"):
         se.fit_cross_section_gaussian(one_dimensional_image, (60.0, 0.0), (1.0, 0.0), 10.0)
+
+
+@pytest.mark.parametrize("amplitude", [1.0, 1e-2, 1e-4])
+def test_extractor_c_fit_does_not_depend_on_the_data_scale(amplitude) -> None:  # ruff: ignore[missing-type-function-argument]
+    """Verify the C fit leaves its starting guess on faint trails.
+
+    Spectral stacks are scaled 0 to 1, so a faint trail has a peak of a
+    few thousandths. The fit used to stop on fixed limits (a change in
+    the squared error below 1e-7, a determinant below 1e-15), which a
+    faint trail meets after one step, so the fit returned its starting
+    guess (the highest pixel, and a width of one third of the search
+    radius). The same trail at three scales must now give the same fit,
+    and it must not be the starting guess.
+    """
+    random_generator = np.random.default_rng(236)
+    size, search_radius = 81, 12.0
+    true_offset, true_sigma = 0.37, 1.7
+    columns = np.arange(size)[np.newaxis, :]
+    profile = np.exp(-0.5 * ((columns - (size // 2 + true_offset)) / true_sigma) ** 2)
+    # Noise at one twentieth of the peak, drawn once and scaled with the data.
+    noise = random_generator.normal(0.0, 0.05, (size, size))
+    image = np.ascontiguousarray((0.1 + profile * 1.0 + noise) * amplitude, dtype=np.float64)
+    center = (float(size // 2), float(size // 2))
+
+    c_result = se.fit_cross_section_gaussian(image, center, (1.0, 0.0), search_radius)
+
+    assert c_result is not None
+    offset, sigma = c_result
+    starting_sigma = search_radius / 3.0
+    assert abs(sigma - starting_sigma) > 0.5, "the fit stayed at its starting width"
+    assert abs(offset - true_offset) < 0.3
+    assert abs(sigma - true_sigma) < 0.4
+    # The result is the same at every scale.
+    unit_scale_image = np.ascontiguousarray(image / amplitude, dtype=np.float64)
+    unit_offset, unit_sigma = se.fit_cross_section_gaussian(
+        unit_scale_image, center, (1.0, 0.0), search_radius
+    )
+    assert abs(offset - unit_offset) < _AGREEMENT_TOLERANCE
+    assert abs(sigma - unit_sigma) < _AGREEMENT_TOLERANCE
+
+
+def test_a_column_the_c_fit_rejects_stays_rejected() -> None:
+    """Verify the C fit returns None for a flat column with no trail in it.
+
+    A second try with astropy once found a fit in under 1% of the C fit's
+    rejections on M 13 and cost about half of the run time (issue #236),
+    so a rejected column is left rejected.
+    """
+    flat_image = np.full((81, 81), 5.0)
+
+    assert se.fit_cross_section_gaussian(flat_image, (40.0, 40.0), (1.0, 0.0), 12.0) is None

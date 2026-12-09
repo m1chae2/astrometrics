@@ -5,7 +5,7 @@
 This page shows how to install the Astrometrics desktop app from source on Linux, check that it works, update it, and remove it. Windows 11 has its own setup, described in the note below. It is for people who want to run the app. To use only the Python library, see the [library quick start](how_to/library_quick_start.md).
 
 :::{note}
-Ubuntu is the main supported system, and the rest of this page is written for it. Windows 11 runs the app from source for work on frames that are already on disk: viewing, stacking with Siril and the quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Python 3.14 and Node.js, sets up a Python environment and the Node packages, and downloads Siril (stacking) and GraXpert (removes the sky's gradient from the preview picture) from their own projects, each checked against a pinned checksum, with no administrator rights needed. Then start the app with `build\windows\run_astrometrics.ps1`, or from the shortcut that `build\windows\install_desktop_icon.ps1` makes. That script also adds Astrometrics to the **Open with** menu of `.fits` and `.fit` files. Opening a file that way starts the app, but the app does not yet show the file it is given.
+Ubuntu is the main supported system, and the rest of this page is written for it. Windows 11 runs the app from source for work on frames that are already on disk: viewing, stacking with Siril and the quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Python 3.14, Node.js and the Visual Studio C++ Build Tools (for one small compiled module), sets up a Python environment and the Node packages, and downloads Siril (stacking) and GraXpert (removes the sky's gradient from the preview picture) from their own projects, each checked against a pinned checksum, with no administrator rights needed. Then start the app with `build\windows\run_astrometrics.ps1`, or from the shortcut that `build\windows\install_desktop_icon.ps1` makes. That script also adds Astrometrics to the **Open with** menu of `.fits` and `.fit` files. Opening a file that way starts the app, but the app does not yet show the file it is given.
 
 These parts do not work on Windows yet:
 
@@ -248,7 +248,7 @@ Your frames, and any database copies in `backup_path`, are in folders that the s
 
 **`pyindi-client install failed`.** The telescope-control package needs system build packages. Without it, the app uses a stand-in and the mount always shows as disconnected. Run `install_ubuntu_deps.sh`, then `setup_venv.sh` again.
 
-**`C extension compilation failed`.** The app falls back to pure-Python code for that step. Install `build-essential` (the installer adds it) and run `setup_venv.sh` again.
+**`compiling _extractor_c.c failed`.** The spectrum trail fit needs this compiled module, so `setup_venv.sh` stops. Install `build-essential` and `python3-dev` (the installer adds them) and run `setup_venv.sh` again. On Windows, `setup_windows.ps1` runs `build\packaging\build_extractor_c.py` for the same step; it needs the Visual Studio Build Tools with the "Desktop development with C++" workload.
 
 **`Backend process died during startup`, or the backend times out.** The script prints the last lines of the backend log. The full log is `~/.local/state/astrometrics/logs/run/backend.log`. The splash screen waits for the backend, so check this log first when it does not go away.
 

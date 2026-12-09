@@ -307,7 +307,12 @@ def query_gaia_tile_esa(
         1,
     )
     query += f" AND phot_g_mean_mag >= {float(have_magnitude)!r} ORDER BY phot_g_mean_mag ASC"
-    found = outside_services.gaia_archive_query(query)
+    # The deadline is the service's own time limit, kept inside the gateway
+    # call, so one hung answer pauses the archive and the other tiles of the
+    # run go straight to VizieR instead of each waiting the limit out.
+    found = outside_services.gaia_archive_query(
+        query, deadline_seconds=outside_services.ESA_GAIA.timeout_seconds
+    )
     return Table(
         [
             [str(value) for value in found["source_id"]],

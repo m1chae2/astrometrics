@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Creates `.venv-win` (not `.venv`, which the Ubuntu/WSL side of this checkout may already use),
-    installs the project into it, seeds the local config file, sets up Siril and GraXpert
+    installs the project into it, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
     (the stacking and gradient-removal programs, each downloaded from its own project and checked
     against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
     same way), runs `npm install`, and builds the UI MCP server in ui\mcp.
@@ -50,6 +50,15 @@ Write-Host "Installing Python packages (this takes a few minutes)..." -Foregroun
 # as with lxml 6.2.1).
 & $VenvPython -m pip install --no-build-isolation --prefer-binary -e ".[mcp]"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
+
+# 3b. Build the compiled spectrum trail fit (_extractor_c). The spectrum extractor has no
+# Python fallback. The build needs the Visual Studio Build Tools ("Desktop development with C++").
+Write-Host "Building the compiled spectrum fit..." -ForegroundColor Yellow
+& $VenvPython (Join-Path $ProjectRoot "build\packaging\build_extractor_c.py")
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Install the Visual Studio Build Tools with: winget install Microsoft.VisualStudio.2022.BuildTools --override ""--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended""" -ForegroundColor Yellow
+    throw "Building the compiled spectrum fit failed."
+}
 
 # 4. Seed the machine-specific config from the tracked template.
 $Config = Join-Path $ProjectRoot "astrometricslib\astrometrics.config.toml"

@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from scipy.ndimage import gaussian_filter1d
 
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
     MAXIMUM_FITTED_WAVELENGTH_ANGSTROM,
@@ -166,3 +167,90 @@ def test_analysis_never_replaces_classification_of_an_ordinary_star() -> None:
     assert analysis.is_emission_line_source
     assert analysis.features != []
     assert "glowing gas" not in str(analysis.classification["reason"])
+
+
+# ---------------------------------------------------------- a Be-like star
+
+BE_WAVELENGTHS = np.arange(3800.0, 10000.0, 11.0)
+BE_RESOLUTION_ELEMENT = 27.6
+BE_HALF_WIDTH = 38.7  # 7 pixel box times 11 A per pixel, halved
+
+
+def _be_star_spectrum(
+    halpha: float, hbeta: float, noise: float, seed: int, noise_correlation_samples: float = 1.5
+) -> np.ndarray:
+    """Build a hot star's spectrum with known emission and known noise.
+
+    The continuum falls steeply to the red and is far from a quadratic over
+    the whole range (a strong curve, as for gamma Cas). Emission is added as
+    exact boxes of the detector's own shape, so the amplitudes put in are the
+    amplitudes the detector should return. The noise is smoothed white noise
+    (neighboring samples share it, as in a real extracted spectrum) scaled to
+    the stated standard deviation.
+
+    Parameters
+    ----------
+    halpha : `float`
+        The H-alpha + [N II] box height, in the spectrum's units.
+    hbeta : `float`
+        The H-beta box height.
+    noise : `float`
+        The standard deviation of the noise, after smoothing.
+    seed : `int`
+        The seed of the random generator.
+    noise_correlation_samples : `float`, optional
+        The width, in samples, of the Gaussian that smooths the noise.
+
+    Returns
+    -------
+    spectrum : `numpy.ndarray`
+        The brightness on `BE_WAVELENGTHS`.
+    """
+    scaled = BE_WAVELENGTHS / 5500.0
+    continuum = 1.0 * scaled**-4.0 + 0.3 * np.exp(-0.5 * ((BE_WAVELENGTHS - 4300.0) / 400.0) ** 2)
+    blur_sigma = BE_RESOLUTION_ELEMENT / 2.355
+    spectrum = continuum + halpha * _box_profile(BE_WAVELENGTHS, 6563.0, BE_HALF_WIDTH, blur_sigma)
+    spectrum += hbeta * _box_profile(BE_WAVELENGTHS, 4861.0, BE_HALF_WIDTH, blur_sigma)
+    white = np.random.default_rng(seed).normal(size=BE_WAVELENGTHS.size)
+    smooth = gaussian_filter1d(white, noise_correlation_samples)
+    return spectrum + noise * smooth / smooth.std()
+
+
+def test_a_be_star_halpha_emission_is_found_with_the_right_amplitude_and_error() -> None:
+    """H-alpha of a hot star on a strongly curved continuum is detected.
+
+    The emission box is 0.3 high and the noise is 0.004 (smoothed). One
+    quadratic over the whole spectrum cannot follow the curved continuum;
+    its misfit (about 0.1) was read as noise, and the error came out near
+    0.8 for every line. With a continuum fitted near each line, the error
+    must be a few times the noise and the amplitude within three errors of
+    the truth.
+    """
+    spectrum = _be_star_spectrum(halpha=0.3, hbeta=0.0, noise=0.004, seed=3)
+    lines = detect_emission_lines(BE_WAVELENGTHS, spectrum, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
+    entry = _by_member(lines, "H-alpha + [N II]")
+
+    assert entry["verdict"] == VERDICT_DETECTED
+    assert float(entry["amplitude_uncertainty"]) < 0.05  # type: ignore[arg-type]
+    assert abs(float(entry["amplitude"]) - 0.3) < 3.0 * float(entry["amplitude_uncertainty"])  # type: ignore[arg-type]
+
+
+def test_a_second_known_emission_line_of_a_be_star_is_found_too() -> None:
+    """H-beta emission of 0.05 over noise of 0.004 is detected too."""
+    spectrum = _be_star_spectrum(halpha=0.3, hbeta=0.05, noise=0.004, seed=4)
+    lines = detect_emission_lines(BE_WAVELENGTHS, spectrum, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
+    hbeta = _by_member(lines, "H-beta")
+
+    assert hbeta["verdict"] == VERDICT_DETECTED
+    assert abs(float(hbeta["amplitude"]) - 0.05) < 3.0 * float(hbeta["amplitude_uncertainty"])  # type: ignore[arg-type]
+    assert is_emission_line_source(lines)
+
+
+def test_a_curved_continuum_with_noise_only_has_no_detected_line() -> None:
+    """A curved continuum with only noise gives no detected line."""
+    detected = 0
+    for seed in range(30):
+        spectrum = _be_star_spectrum(0.0, 0.0, 0.004, 100 + seed)
+        lines = detect_emission_lines(BE_WAVELENGTHS, spectrum, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
+        detected += sum(1 for entry in lines if entry["verdict"] == VERDICT_DETECTED)
+    assert detected == 0

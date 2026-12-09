@@ -79,8 +79,8 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
     CENTROID_WINDOW_HALF_WIDTH_PX,
     SpectrumExtractor,
     _clipped_band_statistics,
+    _sky_from_band_statistics,
     box_pixel_weights,
-    measure_sky,
     sky_bands,
 )
 from astrometricslib.pipelines.stacking.processing.group_alignment import (
@@ -774,14 +774,15 @@ def estimate_trail_signal_to_noise(
             continue
         line, center = (plane[:, x], y) if is_horizontal else (plane[y, :], x)
         box_indices, box_weights = box_pixel_weights(line.size, center, radius)
-        bands = [
-            statistics
-            for band in sky_bands(line, center, radius)
-            if (statistics := _clipped_band_statistics(band)) is not None
-        ]
+        lower_statistics, upper_statistics = (
+            _clipped_band_statistics(band) for band in sky_bands(line, center, radius)
+        )
+        bands = [statistics for statistics in (lower_statistics, upper_statistics) if statistics is not None]
         if box_indices.size == 0 or not bands:
             continue
-        sky_level = measure_sky(line, center, radius).level_per_pixel
+        # The sky level is `measure_sky`'s, made from the band statistics
+        # already in hand so the bands are cleaned once.
+        sky_level = _sky_from_band_statistics(lower_statistics, upper_statistics).level_per_pixel
         pixel_noise = float(min(band[1] for band in bands))
         total_light += float(np.sum(box_weights * line[box_indices])) - sky_level * float(np.sum(box_weights))
         total_variance += pixel_noise**2 * float(np.sum(box_weights**2))

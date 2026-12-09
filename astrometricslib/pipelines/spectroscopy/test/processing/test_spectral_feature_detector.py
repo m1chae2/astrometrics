@@ -11,16 +11,18 @@ validate_spectral_and_period_analysis.py; these tests only pin the behavior.
 """
 
 import json
-import math
 import pathlib
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    _TOO_FEW_CONTROLS_REASON,
     CENTER_SEARCH_TOLERANCE_ANGSTROM,
     INCONCLUSIVE_MINIMUM_DEPTH,
     INCONCLUSIVE_P_VALUE,
+    MINIMUM_CONTROL_POSITIONS,
     NAMED_FEATURES,
     POSSIBLE_P_VALUE,
     VERDICT_DETECTED,
@@ -29,6 +31,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_NOT_DETECTED,
     VERDICT_POSSIBLE,
     _control_centers,
+    _control_significances,
     _label_features_sharing_a_dip,
     _one_sided_p_value,
     _shoulder_edges,
@@ -256,8 +259,14 @@ def test_a_shared_dip_that_fails_the_p_value_stays_not_detected() -> None:
         assert entry["blended_with"] is None
 
 
-def test_a_reported_dip_and_one_that_failed_are_not_labeled_as_shared() -> None:
-    """Only two features that are both reported share a dip."""
+def test_a_reported_dip_and_one_that_fell_just_short_are_both_labeled_as_shared() -> None:
+    """A reported dip and a partner that missed the cutoff still share one dip.
+
+    The two features measure nearly the same dip with slightly different
+    cores, so one can pass the p-value cutoff and the other just miss it. The
+    label says the dip is shared; it must not depend on which side fell.
+    Neither verdict changes.
+    """
     entries = [
         {
             "feature": "A",
@@ -279,8 +288,9 @@ def test_a_reported_dip_and_one_that_failed_are_not_labeled_as_shared() -> None:
 
     _label_features_sharing_a_dip(entries, 50.0)
 
-    assert entries[0]["blended_with"] is None
-    assert entries[1]["blended_with"] is None
+    assert entries[0]["blended_with"] == "B"
+    assert entries[1]["blended_with"] == "A"
+    assert [entry["verdict"] for entry in entries] == [VERDICT_DETECTED, VERDICT_NOT_DETECTED]
 
 
 def test_a_possible_dip_stays_possible_when_shared() -> None:
@@ -422,23 +432,37 @@ def test_controls_cover_the_blue_but_never_reach_a_feature_core() -> None:
         )
 
 
-def test_the_gaussian_fallback_p_value_matches_a_hand_computed_normal_tail() -> None:
-    """Too few controls for a Gumbel fit falls back to a standard normal tail.
+def test_a_p_value_is_the_gumbel_tail_of_the_controls() -> None:
+    """With enough controls the p-value is the fitted Gumbel tail."""
+    controls = list(np.random.default_rng(4).gumbel(1.0, 0.5, size=60))
+    location, width = stats.gumbel_r.fit(np.array(controls))
 
-    Pins the values now computed via `scipy.stats.norm` in place of the
-    hand-rolled `erfc`/Gaussian-density formulas.
+    p_value, likelihood_absent = _one_sided_p_value(3.0, controls)
+
+    assert p_value == pytest.approx(stats.gumbel_r.sf(3.0, loc=location, scale=width))
+    assert likelihood_absent == pytest.approx(stats.gumbel_r.pdf(3.0, loc=location, scale=width))
+
+
+def test_a_feature_with_too_few_controls_gets_no_verdict_and_no_gaussian_p_value() -> None:
+    """Too few controls leave a dip inconclusive, with no Gaussian p-value.
+
+    The Gaussian p-value assumed independent noise and over-stated the
+    significance 4 to 5 times on correlated noise, so it is gone: the feature
+    is inconclusive, limited by noise, with the too-few-controls reason and
+    no p-value.
     """
-    p_value, method, likelihood_absent = _one_sided_p_value(
-        observed_significance=2.0, control_significances=[0.1, -0.2, 0.3], resolution_element_angstrom=40.0
-    )
+    wavelength = np.arange(4500.0, 5150.0, 10.9)
+    intensity = 1000.0 * (1.0 - 0.3 * np.exp(-0.5 * ((wavelength - 4861.0) / 15.0) ** 2))
+    intensity = intensity * (1.0 + np.random.default_rng(2).normal(0.0, 0.002, size=wavelength.size))
+    controls_found = _control_significances(wavelength, intensity, 20.0, 20.0)[0]
+    assert len(controls_found) < MINIMUM_CONTROL_POSITIONS.default
 
-    assert method == "gaussian"
-    # A lone 2-sigma try, paid for by the Sidak correction over the
-    # independent centers a +/-25 A search at 40 A resolution allows.
-    single_chance = 0.5 * math.erfc(2.0 / math.sqrt(2.0))
-    independent_candidates = round(2.0 * CENTER_SEARCH_TOLERANCE_ANGSTROM.reference_value / 40.0) + 1
-    assert p_value == pytest.approx(1.0 - (1.0 - single_chance) ** independent_candidates)
-    assert likelihood_absent == pytest.approx(math.exp(-2.0) / math.sqrt(2.0 * math.pi))
+    entry = _entry(detect_named_features(wavelength, intensity, resolution_element_angstrom=20.0), "H-beta")
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert entry["limited_by_noise"] is True
+    assert entry["reason"] == _TOO_FEW_CONTROLS_REASON
+    assert "p_value" not in entry
 
 
 def _spectrum_with_hump(
@@ -565,13 +589,13 @@ def _assert_same_entries(actual: object, expected: object, path: str = "") -> No
 
 @pytest.mark.parametrize("tag", ["a", "b"])
 def test_detector_matches_outputs_stored_from_real_m13_spectra(tag: str) -> None:
-    """Two real M 13 spectra give the same entries as before the speed-up.
+    """Two real M 13 spectra give the entries stored from the current detector.
 
-    The spectra were extracted from the M 13 stack, and the expected entries
-    were produced by the detector before the continuum fit was made cheaper
-    and the control measurements were shared between features with the same
-    window. The speed-up changes no number: the comparison is to a relative
-    1e-12 and the two runs agree to the last bit on this machine.
+    The spectra were extracted from the M 13 stack. The expected entries were
+    stored again when the depth became a share of the mean continuum (it was
+    the average of per-sample ratios): depths moved by 0.02 at most on these
+    two spectra (Ca H & K, where the best center also moved 11 A) and no
+    verdict changed. The comparison is to a relative 1e-12.
     """
     data_directory = pathlib.Path(__file__).parent / "data"
     spectra = np.load(data_directory / "feature_detector_m13_spectra.npz")
@@ -588,23 +612,23 @@ def test_detector_matches_outputs_stored_from_real_m13_spectra(tag: str) -> None
     _assert_same_entries(actual, expected["features"])
 
 
-def test_fast_continuum_fit_matches_numpy_polyfit_and_polyval() -> None:
-    """The cheaper continuum fit gives numpy's coefficients and values."""
+def test_batched_continuum_fit_matches_numpy_polyfit_and_polyval() -> None:
+    """The batched continuum fit matches numpy, row by row."""
     from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
         CONTINUUM_POLYNOMIAL_DEGREE,
         _evaluate_continuum,
-        _fit_continuum,
+        _fit_continuums,
     )
 
     generator = np.random.default_rng(3)
-    offsets = np.sort(generator.uniform(-200.0, 200.0, 40))
-    values = 100.0 + 0.05 * offsets + generator.normal(0.0, 1.0, 40)
+    offsets = np.sort(generator.uniform(-200.0, 200.0, (6, 40)), axis=1)
+    values = 100.0 + 0.05 * offsets + generator.normal(0.0, 1.0, (6, 40))
+    degree = CONTINUUM_POLYNOMIAL_DEGREE.default
 
-    coefficients = _fit_continuum(offsets, values)
+    coefficients = _fit_continuums(offsets, values, degree)
+    curves = _evaluate_continuum(coefficients, offsets)
 
-    np.testing.assert_array_equal(
-        coefficients, np.polyfit(offsets, values, CONTINUUM_POLYNOMIAL_DEGREE.default)
-    )
-    np.testing.assert_array_equal(
-        _evaluate_continuum(coefficients, offsets), np.polyval(coefficients, offsets)
-    )
+    for row in range(offsets.shape[0]):
+        expected = np.polyfit(offsets[row], values[row], degree)
+        np.testing.assert_allclose(coefficients[row], expected, rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(curves[row], np.polyval(expected, offsets[row]), rtol=1e-12)

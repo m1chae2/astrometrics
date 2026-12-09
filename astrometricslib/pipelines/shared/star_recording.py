@@ -1012,13 +1012,40 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
     return len(stale_stars)
 
 
+def _take_position(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
+    """Copy the update's sky position, unless that loses a catalog position.
+
+    A catalog-identified star's position came from its catalog (SIMBAD or
+    Gaia). A run that only measured the star, such as a photometry run on a
+    field star, has a centroid that can be off by several arcseconds (a
+    saturated star's most of all), so it must not replace the catalog
+    position. An update that is itself catalog-identified carries a catalog
+    position and does replace it. A star with no catalog position takes the
+    measured one. An update with no position changes nothing.
+
+    Parameters
+    ----------
+    existing_stellar_object : `StellarObject`
+        The saved record. Changed in place.
+    updated_stellar_object : `StellarObject`
+        The star as this run found it.
+    """
+    if updated_stellar_object.right_ascension is None or updated_stellar_object.declination is None:
+        return
+    if existing_stellar_object.is_catalog_identified and not updated_stellar_object.is_catalog_identified:
+        return
+    existing_stellar_object.right_ascension = updated_stellar_object.right_ascension
+    existing_stellar_object.declination = updated_stellar_object.declination
+
+
 def merge_astrometry_stellar_object(
     existing_stellar_object: Any | None, updated_stellar_object: Any
 ) -> Any | None:
     """Merge rule for astrometry updates to a star.
 
     Keeps any old target names but adds new ones. It also updates
-    things we just solved (like identity or position) without throwing
+    things we just solved (like identity or position, see
+    `_take_position`) without throwing
     away data from other targets that might be attached to this star.
     Astrometry measures no light curve or spectrum, so it never adds a
     star: a star with no saved record is saved only when it took a
@@ -1043,8 +1070,7 @@ def merge_astrometry_stellar_object(
         if target_id not in existing_stellar_object.target_ids:
             existing_stellar_object.target_ids.append(target_id)
     _combine_names(existing_stellar_object, updated_stellar_object)
-    existing_stellar_object.right_ascension = updated_stellar_object.right_ascension
-    existing_stellar_object.declination = updated_stellar_object.declination
+    _take_position(existing_stellar_object, updated_stellar_object)
     existing_stellar_object.magnitude = updated_stellar_object.magnitude
     existing_stellar_object.b_minus_v = updated_stellar_object.b_minus_v
     existing_stellar_object.spectral_type = updated_stellar_object.spectral_type
@@ -1059,11 +1085,16 @@ def merge_astrometry_stellar_object(
     return existing_stellar_object
 
 
-def merge_spectroscopy_stellar_object(existing_stellar_object, updated_stellar_object):  # ruff: ignore[missing-return-type-undocumented-public-function, missing-type-function-argument]
+def merge_spectroscopy_stellar_object(
+    existing_stellar_object: Any | None, updated_stellar_object: Any
+) -> Any:
     """Merge rule for spectroscopy updates to a star.
 
     Adds new target names to the list and updates the light spectrum
-    data and dispersion angle, but leaves everything else alone.
+    data and dispersion angle. The catalog facts (magnitude, spectral type
+    and color) are replaced only by a value the update holds: a reference star
+    read from a stack's identification carries a Gaia magnitude and no
+    spectral type, and must not erase the type an earlier run saved.
 
     The star's `star_data` position is left as it was: it is a pixel
     position in the normal (astrometry) image, while the spectroscopy
@@ -1071,9 +1102,16 @@ def merge_spectroscopy_stellar_object(existing_stellar_object, updated_stellar_o
     different pixel grid. The spectroscopy position travels in
     `spectroscopy.star_position_px` instead.
 
+    Parameters
+    ----------
+    existing_stellar_object : `StellarObject` or `None`
+        The saved record, or `None` when the star has none.
+    updated_stellar_object : `StellarObject`
+        The star as this run measured it.
+
     Returns
     -------
-    merged_object : StellarObject
+    merged_object : `StellarObject`
         The combined star record.
     """
     if existing_stellar_object is None:
@@ -1083,12 +1121,10 @@ def merge_spectroscopy_stellar_object(existing_stellar_object, updated_stellar_o
             existing_stellar_object.target_ids.append(target_id)
     existing_stellar_object.name = updated_stellar_object.name
     _combine_names(existing_stellar_object, updated_stellar_object)
-    existing_stellar_object.right_ascension = updated_stellar_object.right_ascension
-    existing_stellar_object.declination = updated_stellar_object.declination
-    existing_stellar_object.spectral_type = updated_stellar_object.spectral_type
-    existing_stellar_object.stellar_spectral_type = updated_stellar_object.stellar_spectral_type
-    existing_stellar_object.magnitude = updated_stellar_object.magnitude
-    existing_stellar_object.b_minus_v = updated_stellar_object.b_minus_v
+    _take_position(existing_stellar_object, updated_stellar_object)
+    for catalog_fact in ("spectral_type", "stellar_spectral_type", "magnitude", "b_minus_v"):
+        if getattr(updated_stellar_object, catalog_fact) not in (None, ""):
+            setattr(existing_stellar_object, catalog_fact, getattr(updated_stellar_object, catalog_fact))
     existing_stellar_object.is_catalog_identified = updated_stellar_object.is_catalog_identified
     # Carries the trail geometry (rectangle, dispersion_angle, etc.)
     # along for free -- it lives on SpectroscopyResult now, so a full
@@ -1146,9 +1182,7 @@ def merge_photometry_stellar_object(existing_stellar_object, updated_stellar_obj
     # recomputes both fresh each run, so a full replace keeps a repeat
     # run's result authoritative rather than accumulating stale matches.
     existing_stellar_object.session_matches = updated_stellar_object.session_matches
-    if updated_stellar_object.right_ascension:
-        existing_stellar_object.right_ascension = updated_stellar_object.right_ascension
-        existing_stellar_object.declination = updated_stellar_object.declination
+    _take_position(existing_stellar_object, updated_stellar_object)
     for target_id in updated_stellar_object.target_ids:
         if target_id not in existing_stellar_object.target_ids:
             existing_stellar_object.target_ids.append(target_id)

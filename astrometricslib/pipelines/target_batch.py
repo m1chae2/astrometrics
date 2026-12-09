@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 def _process_single_target_worker(
     target_id: str,
-    photometry_workers: int,
+    workers_per_job: int,
     camera_id: str,
     focal_length_mm: float | None = None,
     measured_at: datetime | None = None,
@@ -43,7 +43,7 @@ def _process_single_target_worker(
     ----------
     target_id : `str`
         The target to process.
-    photometry_workers : `int`
+    workers_per_job : `int`
         How many processes the brightness measurement may use.
     camera_id : `str`
         Only frames taken with this camera are processed.
@@ -95,7 +95,7 @@ def _process_single_target_worker(
             target,
             catalog_access,
             config,
-            max_workers=photometry_workers,
+            max_workers=workers_per_job,
             camera_name=camera_id,
             focal_length_mm=focal_length_mm,
             measured_at=measured_at,
@@ -122,12 +122,13 @@ def process_targets_in_parallel(
     on_item_complete: Callable[[str, dict, int, int], None] | None = None,
     measured_at: datetime | None = None,
 ) -> parallel_batch.BatchRunSummary:
-    """Run the full pipeline for each target, several at the same time.
+    """Run the full pipeline for each target, one after another.
 
     Parameters
     ----------
     config : `AppConfiguration`
-        Supplies the worker counts and how politely the workers run.
+        Supplies the processes the one running target may use
+        (`workers_per_job`) and how politely the workers run.
     target_ids : `list` [`str`]
         The targets to process.
     camera_id : `str`
@@ -147,7 +148,7 @@ def process_targets_in_parallel(
     summary : `parallel_batch.BatchRunSummary`
         Which targets succeeded, failed or were skipped.
     """
-    worker_counts = resolve_worker_counts(config.get_target_workers(), config.get_photometry_workers())
+    worker_counts = resolve_worker_counts("1", config.get_workers_per_job())
     return parallel_batch.run_parallel_batch(
         target_ids,
         _process_single_target_worker,

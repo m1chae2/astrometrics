@@ -2158,16 +2158,6 @@ class AppConfiguration:
         except ValueError, configparser.Error:
             return 90.0
 
-    def get_target_workers(self) -> str:
-        """Return the configured target worker count, or "auto" for sizing.
-
-        Returns
-        -------
-        target_workers : `str`
-            Configured worker count, or ``"auto"``.
-        """
-        return self.get_value("Processing.Parallelism", "target_workers", fallback="auto")
-
     def get_max_concurrent_jobs(self) -> int:
         """Return the max concurrent heavy jobs allowed, system-wide.
 
@@ -2200,28 +2190,19 @@ class AppConfiguration:
                 )
         return int(self.get_value("Processing.Parallelism", "max_concurrent_jobs", fallback="2"))
 
-    def get_photometry_workers(self) -> str:
-        """Return the photometry worker count per target, or "auto".
+    def get_workers_per_job(self) -> str:
+        """Return how many processes one pipeline run may use, or "auto".
+
+        ``"auto"`` lets `resolve_worker_counts` choose from the processor
+        cores and the free memory. A number is still held within the free
+        memory.
 
         Returns
         -------
-        photometry_workers : `str`
+        workers_per_job : `str`
             Configured worker count, or ``"auto"``.
         """
-        return self.get_value("Processing.Parallelism", "photometry_workers", fallback="auto")
-
-    def get_point_source_workers(self) -> str:
-        """Return how many processes the point-source test may use, or "auto".
-
-        ``"auto"`` is one less than the processor cores, at most 4. 1 keeps
-        the test in the calling process.
-
-        Returns
-        -------
-        point_source_workers : `str`
-            Configured worker count, or ``"auto"``.
-        """
-        return self.get_value("Processing.Parallelism", "point_source_workers", fallback="auto")
+        return self.get_value("Processing.Parallelism", "workers_per_job", fallback="auto")
 
     def get_worker_niceness(self) -> int:
         """Return the OS niceness value applied to batch worker processes.
@@ -2269,9 +2250,8 @@ class AppConfiguration:
 
         # Build parallelism config
         parallelism = ParallelismConfig(
-            target_workers=str(self.get_target_workers()),
+            workers_per_job=str(self.get_workers_per_job()),
             max_concurrent_jobs=self.get_max_concurrent_jobs(),
-            photometry_workers=str(self.get_photometry_workers()),
             worker_niceness=self.get_worker_niceness(),
         )
 

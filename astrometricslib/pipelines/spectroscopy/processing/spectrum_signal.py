@@ -87,16 +87,19 @@ MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
 # feature detector calibrates each p-value on control windows taken from the
 # spectrum itself, and at least `MINIMUM_CONTROL_POSITIONS` of them are
 # needed. A spectrum with only a small share of its trail left does not have
-# them: its p-values then assume Gaussian noise, and the run gate
-# `feature_significance` goes red for it. The value was chosen from two
-# sets of evidence (validation register entry SPE-35, "Partly measured").
-# Real spectra whose trail was cut short were calibrated in 29 of 30 cases
-# between a stored share of 0.25 and 0.5, and fell back to Gaussian p-values
-# at 0.249 and below (10 of 12 under 0.2). Random masking of real spectra
-# was harsher: it kept every p-value calibrated in 97.5 percent of runs at 0.5
-# but only in 79 to 84 percent at 0.3 to 0.4. The floor of 0.25 follows the
-# real cuts and accepts that known cost. It is a share of the whole trail,
-# the same measure as `valid_fraction` in the extraction result.
+# them: a feature with too few controls gets no verdict (inconclusive, with
+# the reason "too few control positions"), because a p-value that assumed
+# independent Gaussian noise would over-state the significance. The value
+# was chosen from two sets of evidence (validation register entry SPE-35,
+# "Partly measured"; those counts were taken when such features still got
+# Gaussian p-values). Real spectra whose trail was cut short were calibrated
+# in 29 of 30 cases between a stored share of 0.25 and 0.5, and lacked
+# controls at 0.249 and below (10 of 12 under 0.2). Random masking of real
+# spectra was harsher: it kept every p-value calibrated in 97.5 percent of
+# runs at 0.5 but only in 79 to 84 percent at 0.3 to 0.4. The floor of 0.25
+# follows the real cuts and accepts that known cost. It is a share of the
+# whole trail, the same measure as `valid_fraction` in the extraction
+# result.
 MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION = TunedParameter(
     name="spectroscopy.minimum_feature_analysis_valid_fraction",
     default=0.25,

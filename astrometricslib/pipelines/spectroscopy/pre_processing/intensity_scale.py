@@ -23,12 +23,9 @@ from typing import Any
 
 from astrometricslib.foundation.constants import FULL_SCALE_COUNTS
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.pipelines.shared.quality.saturation import FLOAT_STACK_BITPIX
 
 logger = logging.getLogger(__name__)
-
-# The FITS bit depth Siril gives a floating-point stack. Raw camera frames
-# are integers (positive BITPIX).
-FLOAT_STACK_BITPIX = -32
 
 
 def counts_per_second_factor(header: Any) -> float | None:

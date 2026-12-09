@@ -505,8 +505,9 @@ These are install-time and speed settings. Most users do not change them.
 | Autoindex | Turns on automatic index choice for the local solver |
 | CPU Limit (seconds) | Time limit for the local solver |
 | Stack Weight | Leave blank unless Siril came from Flatpak. The value `wfwhm` weights frames by measured star sharpness |
-| Target Workers, Photometry Workers and Worker Niceness | How many worker processes run, and how much they yield to other programs |
-| Max Concurrent Jobs | Most heavy jobs at once, shared by stacking and by photometry and spectroscopy analysis |
+| Workers per Job | Most processes one job may use. Type a number, or auto to choose from the processor cores and free memory |
+| Max Concurrent Jobs | Most heavy jobs at once. Stacking, photometry and spectroscopy share it. A target batch still runs one target at a time |
+| Worker Niceness | How much the worker processes yield to other programs |
 
 ## See also
 

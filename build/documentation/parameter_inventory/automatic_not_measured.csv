@@ -313,7 +313,9 @@ spectroscopy.dispersion_angle_minimum_trail_contrast_sigma,SPE-D33,exclusion cri
 spectroscopy.dispersion_angle_roi_half_width_px,SPE-D33,exclusion criteria,Design estimate
 spectroscopy.dispersion_angle_roi_minimum_half_width_px,SPE-D33,exclusion criteria,Design estimate
 spectroscopy.dispersion_angle_seed_slope_count,SPE-D33,exclusion criteria,Design estimate
+spectroscopy.dispersion_angle_trail_count,SPE-43,exclusion criteria,Partly measured
 spectroscopy.emission_exclusion_half_width_resolution_elements,SPE-D45,exclusion criteria,Design estimate
+spectroscopy.emission_region_shoulder_resolution_elements,SPE-25,judgment,Partly measured
 spectroscopy.equivalent_width_window_line_spreads,SPE-23,measurement,Partly measured
 spectroscopy.excess_scatter_sigma,SPE-D39,exclusion criteria,Design estimate
 spectroscopy.expected_depth_fractional_uncertainty,SPE-D43,judgment,Design estimate
@@ -418,6 +420,8 @@ spectroscopy.profile_start_angstrom,SPE-D31,exclusion criteria,Design estimate
 spectroscopy.ratio_error_floor_fraction,SPE-D29,exclusion criteria,Design estimate
 spectroscopy.red_report_wavelength_angstrom,SPE-D31,exclusion criteria,Design estimate
 spectroscopy.red_window_angstrom,SPE-D09,exclusion criteria,Design estimate
+spectroscopy.reference_faint_limit_g,SPE-36,exclusion criteria,Partly measured
+spectroscopy.reference_footprint_margin_px,SPE-D61,exclusion criteria,Design estimate
 spectroscopy.registration_reference_field_radius_deg,SPE-D53,exclusion criteria,Design estimate
 spectroscopy.registration_tuning.bin_coverage,SPE-D50,measurement,Design estimate
 spectroscopy.registration_tuning.blind_window_coverage,SPE-D50,measurement,Design estimate

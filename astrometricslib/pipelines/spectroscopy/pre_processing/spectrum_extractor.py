@@ -98,13 +98,13 @@ import logging
 import math
 import warnings
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
-from astropy.modeling import fitting, models
 from scipy.ndimage import binary_dilation, median_filter
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
-from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.foundation.errors import ConfigurationError, InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
@@ -121,28 +121,22 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance im
     combine_neighbour_variances,
     median_variance_factor,
 )
-from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
 try:
-    # pyrefly: ignore[missing-import] -- optional C accelerator built from
-    # _extractor_c.c. Only the source is tracked, so the compiled module is
-    # absent until it is built, and a static checker cannot introspect the .so
-    # even once it is. The except branch below is the supported path.
+    # pyrefly: ignore[missing-import] -- compiled from _extractor_c.c by
+    # build/linux/setup_venv.sh. Only the source is tracked, so a static
+    # checker cannot introspect the .so.
     #
-    # Why C, measured (2026-08-27): this function runs once per pixel column
-    # along a spectrum's dispersion axis, and with this observatory's real
-    # camera config that's ~416 calls per star, 10+ stars per frame. A
-    # benchmark comparing this C fit against the pure-Python fallback below
-    # (same Gaussian math, on a realistic synthetic trace) measured the C
-    # path at ~2.7 microseconds/call versus ~890 microseconds/call for the
-    # Python fallback (astropy's LevMarLSQFitter re-instantiated every call)
-    # -- about 325x slower. At the real per-frame call volume, going
-    # Python-only would add roughly 3.7 seconds of pure fit time per frame,
-    # which is not negligible against a session's total processing time.
-    # That's why this stays a C extension instead of being simplified away.
+    # The compiled fit is required, not optional. This function runs once
+    # per pixel column along a spectrum, about 416 calls per star and 10+
+    # stars per frame. Measured 2026-08-27: ~2.7 microseconds per call in C
+    # versus ~890 microseconds for an astropy fit, about 3.7 seconds per
+    # frame. The import is allowed to fail here so the package still
+    # imports; `fit_cross_section_gaussian` raises when the module is
+    # missing.
     from astrometricslib.pipelines.spectroscopy.pre_processing._extractor_c import (
         fit_cross_section_gaussian_c as _fit_cross_section_c,
     )
@@ -154,7 +148,8 @@ except ImportError:
 
 # The minimum number of pixels we need to confidently find the center of
 # the spectrum line. If the line is too thin, the math will fail, so we
-# fall back to a simpler method.
+# give up on that step. The compiled fit in _extractor_c.c applies this
+# same value (5); this entry is its record in the parameter register.
 _MINIMUM_CROSS_SECTION_SAMPLES = TunedParameter(
     name="spectroscopy.minimum_cross_section_samples",
     default=5,
@@ -336,109 +331,31 @@ def fit_cross_section_gaussian(
     ------
     InvalidArgumentError
         If `data` is not a 2-D array.
+    ConfigurationError
+        If the compiled `_extractor_c` module is missing.
     """
+    if _fit_cross_section_c is None:
+        raise ConfigurationError(
+            "The compiled spectrum fit module `_extractor_c` is missing. "
+            "Build it by running build/linux/setup_venv.sh (Linux) or "
+            "build/packaging/build_extractor_c.py (Windows)."
+        )
     if data.ndim != 2:
         raise InvalidArgumentError(f"Cross-section fitting needs a 2-D image, got {data.ndim} dimensions.")
 
-    if HAS_C_EXTENSION and _fit_cross_section_c is not None:
-        # The C path reads float64 pixels directly out of the array
-        # buffer, so hand it exactly that. This is free on the hot path:
-        # AstrometricsImage.data is already contiguous float64, and
-        # ascontiguousarray returns that same object untouched rather
-        # than copying (measured at 0.3 microseconds for a 4000x6000
-        # frame). Only an unusual dtype or a strided view pays a copy,
-        # and those would otherwise be the cases the C path got wrong.
-        c_input = np.ascontiguousarray(data, dtype=np.float64)
-        try:
-            c_res = _fit_cross_section_c(c_input, center, perpendicular_vector, float(search_radius))
-            if c_res is not None:
-                return c_res
-        except DATA_ERRORS as exc:
-            logger.debug("C extension cross-section fit failed, falling back to Python: %s", exc)
-
-    return _fit_cross_section_gaussian_python(data, center, perpendicular_vector, search_radius)
-
-
-def _fit_cross_section_gaussian_python(
-    data: np.ndarray,
-    center: tuple[float, float],
-    perpendicular_vector: tuple[float, float],
-    search_radius: float,
-) -> tuple[float, float] | None:
-    """Fit the cross section with astropy, without trying the C extension.
-
-    This is the reference implementation. `fit_cross_section_gaussian`
-    uses the C extension when it is available and falls back to this,
-    and `test_extractor_c_equivalence.py` fits the same cross sections
-    both ways to show the two agree. It is a separate function so that
-    test can reach the astropy path directly, instead of switching a
-    module-level flag off and hoping nothing else reads it.
-
-    Parameters
-    ----------
-    data : `numpy.ndarray`
-        The picture data.
-    center : `tuple[float, float]`
-        Where we think the center is `(x, y)`.
-    perpendicular_vector : `tuple[float, float]`
-        An arrow pointing exactly sideways across the spectrum.
-    search_radius : `float`
-        How many pixels sideways to look.
-
-    Returns
-    -------
-    fit_result : `tuple[float, float]` or `None`
-        How far off our guess was (offset) and how wide the line is (sigma).
-        Returns None if we couldn't find a clear line.
-    """
-    height, width = data.shape
-    perpendicular_x, perpendicular_y = perpendicular_vector
-    center_x, center_y = center
-
-    offsets = np.arange(-int(search_radius), int(search_radius) + 1)
-    pixel_x = np.rint(center_x + offsets * perpendicular_x).astype(int)
-    pixel_y = np.rint(center_y + offsets * perpendicular_y).astype(int)
-
-    valid_mask = (pixel_x >= 0) & (pixel_x < width) & (pixel_y >= 0) & (pixel_y < height)
-    if np.count_nonzero(valid_mask) < resolve(_MINIMUM_CROSS_SECTION_SAMPLES).value:
-        return None
-
-    offsets_array = offsets[valid_mask].astype(float)
-    values_array = data[pixel_y[valid_mask], pixel_x[valid_mask]].astype(float)
-
-    edge_sample_count = min(2, len(values_array) // 2)
-    background = float(
-        np.median(np.concatenate([values_array[:edge_sample_count], values_array[-edge_sample_count:]]))
-    )
-    background_subtracted = values_array - background
-
-    amplitude_guess = float(np.max(background_subtracted))
-    if amplitude_guess <= 0:
-        return None
-    mean_guess = float(offsets_array[np.argmax(background_subtracted)])
-
-    gaussian_model = models.Gaussian1D(amplitude=amplitude_guess, mean=mean_guess, stddev=search_radius / 3.0)
-    fitter = fitting.LevMarLSQFitter()
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            fitted_model = fitter(gaussian_model, offsets_array, background_subtracted)
-    except (RuntimeError, *DATA_ERRORS):
-        # RuntimeError covers astropy's NonFiniteValueError (NaN in the data).
-        return None
-
-    center_offset = float(fitted_model.mean.value)
-    sigma = float(fitted_model.stddev.value)
-
-    if not np.isfinite(center_offset) or not np.isfinite(sigma):
-        return None
-    if sigma < resolve(_MINIMUM_FIT_SIGMA_PX).value or sigma > search_radius * 2:
-        return None
-    if abs(center_offset) > search_radius:
-        return None
-
-    return center_offset, sigma
+    # The C path reads float64 pixels directly out of the array
+    # buffer, so hand it exactly that. This is free on the hot path:
+    # AstrometricsImage.data is already contiguous float64, and
+    # ascontiguousarray returns that same object untouched rather
+    # than copying (measured at 0.3 microseconds for a 4000x6000
+    # frame). Only an unusual dtype or a strided view pays a copy,
+    # and those would otherwise be the cases the C path got wrong.
+    # A column the C fit rejects stays rejected: a second try with
+    # astropy found a fit in 0.8% of the C fit's rejections on M 13
+    # (1,323 of 162,782 columns) and cost about half of the run time
+    # (issue #236, register entry SPE-43).
+    c_input = np.ascontiguousarray(data, dtype=np.float64)
+    return _fit_cross_section_c(c_input, center, perpendicular_vector, float(search_radius))
 
 
 def fit_trail_centerline_polynomial(raw_centers: list[float | None], degree: int) -> list[float]:
@@ -998,9 +915,37 @@ def measure_sky(
         of that level.
     """
     lower_band, upper_band = sky_bands(cross_section, aperture_center, aperture_half_width)
+    return _sky_from_band_statistics(
+        _clipped_band_statistics(lower_band), _clipped_band_statistics(upper_band), noise_model
+    )
 
-    lower = _clipped_band_statistics(lower_band)
-    upper = _clipped_band_statistics(upper_band)
+
+def _sky_from_band_statistics(
+    lower: tuple[float, float, int] | None,
+    upper: tuple[float, float, int] | None,
+    noise_model: PixelNoiseModel | None = None,
+) -> SkyMeasurement:
+    """Combine the statistics of the two sky bands into one sky level.
+
+    This is the second half of `measure_sky` (read it for the rules). It is
+    separate so a caller that has already cleaned the two bands, to read
+    their scatter, need not clean them again.
+
+    Parameters
+    ----------
+    lower, upper : `tuple` [`float`, `float`, `int`] or `None`
+        The median, pixel scatter and kept-pixel count of the band before
+        and of the band after the reading box, as `_clipped_band_statistics`
+        gives them, or `None` for a band with too few pixels.
+    noise_model : `PixelNoiseModel`, optional
+        The camera noise (see `measure_sky`).
+
+    Returns
+    -------
+    measurement : `SkyMeasurement`
+        The sky level per pixel, in ADU, how it was found, and the variance
+        of that level.
+    """
     if lower is None and upper is None:
         return SkyMeasurement(0.0, SKY_MODE_NO_SKY)
     if lower is None or upper is None:
@@ -1102,8 +1047,12 @@ def traced_aperture_half_widths_px(
     The half-width is `APERTURE_SIGMA_MULTIPLIER` times the smoothed trail
     width (see `smooth_aperture_sigmas`), and at least one pixel. It can
     be a fraction of a pixel: the reading box weights each edge pixel by the
-    fraction of it the box covers. Steps whose own fit failed use the
-    fallback, which is the fixed box the extractor reads there.
+    fraction of it the box covers. A step whose own fit failed (the fit
+    collapsed to a spike or left its window, which is most steps on a faint
+    trail) is counted at the median fitted width over the whole trail before
+    the smoothing, so its reading is as tight as the steps that did fit.
+    Only when no step fit at all does every step use the fallback, which is
+    the fixed box the extractor reads there.
 
     Parameters
     ----------
@@ -1111,7 +1060,7 @@ def traced_aperture_half_widths_px(
         The fitted trail width at each step, in pixels. `None`, `NaN` or a
         value of 0 or less marks a step whose fit failed.
     fallback_half_width_px : `float`
-        The half-width, in pixels, for a step whose fit failed.
+        The half-width, in pixels, for every step when no step's fit worked.
 
     Returns
     -------
@@ -1119,11 +1068,16 @@ def traced_aperture_half_widths_px(
         The half-width at each step, in pixels.
     """
     raw = np.array([np.nan if value is None else value for value in sigma_px], dtype=float)
-    smoothed = smooth_aperture_sigmas(raw)
-    half_widths = np.maximum(
+    fitted = np.isfinite(raw) & (raw > 0)
+    if not fitted.any():
+        return np.full(raw.size, float(fallback_half_width_px))
+    # A failed step is given the median fitted width before the smoothing, so
+    # a stretch where most fits failed still gets a steady box.
+    filled = np.where(fitted, raw, float(np.median(raw[fitted])))
+    smoothed = smooth_aperture_sigmas(filled)
+    return np.maximum(
         resolve(_MINIMUM_APERTURE_HALF_WIDTH_PX).value, resolve(APERTURE_SIGMA_MULTIPLIER).value * smoothed
     )
-    return np.where(np.isfinite(raw) & (raw > 0) & np.isfinite(smoothed), half_widths, fallback_half_width_px)
 
 
 def box_pixel_weights(
@@ -1255,6 +1209,65 @@ class SpectrumExtractor:
         self.reject_narrow_contaminants = reject_narrow_contaminants
         self.noise_model = noise_model
         self.last_diagnostics = ExtractionDiagnostics()
+        # The sky levels measured during the extraction in progress, so a
+        # line read again with the same bands is not measured again (see
+        # `_sky_beside_box`). Tied to the image, the noise model and the
+        # extraction it was made for.
+        self._sky_memo: dict[tuple[bool, int, int, int], SkyMeasurement] = {}
+        self._sky_memo_owner: tuple[Any, Any, Any] | None = None
+
+    def _sky_beside_box(
+        self,
+        data: np.ndarray,
+        line_index: int,
+        cross_section: np.ndarray,
+        aperture_center: float,
+        aperture_half_width: float,
+        is_horizontal: bool,
+    ) -> SkyMeasurement:
+        """Measure the sky beside a reading box, once for each set of bands.
+
+        `measure_sky` cuts its bands from the line with `sky_bands`, which
+        uses only the rounded box center and the box half-width rounded up.
+        Two readings of the same line with the same two numbers use the same
+        pixels and so have the same sky. A traced extraction reads each line
+        twice (once for the sample before it and once for the sample after
+        it), and the box center moves by a fraction of a pixel from step to
+        step, so most lines are asked for the same sky again. The first
+        answer is kept for the rest of the extraction.
+
+        Parameters
+        ----------
+        data : `numpy.ndarray`
+            The 2-D image.
+        line_index : `int`
+            Which line of `data` `cross_section` is.
+        cross_section : `numpy.ndarray`
+            The line of pixels across the spectrum.
+        aperture_center : `float`
+            Where the middle of the reading box is, across the spectrum.
+        aperture_half_width : `float`
+            How many pixels the box reaches on each side of its middle.
+        is_horizontal : `bool`
+            `True` when the spectrum runs left to right.
+
+        Returns
+        -------
+        sky : `SkyMeasurement`
+            What `measure_sky` gives for this line and box.
+        """
+        owner = (data, self.noise_model, self.last_diagnostics)
+        if self._sky_memo_owner is None or any(
+            kept is not current for kept, current in zip(self._sky_memo_owner, owner, strict=True)
+        ):
+            self._sky_memo = {}
+            self._sky_memo_owner = owner
+        key = (is_horizontal, line_index, round(aperture_center), math.ceil(aperture_half_width))
+        sky = self._sky_memo.get(key)
+        if sky is None:
+            sky = measure_sky(cross_section, aperture_center, aperture_half_width, self.noise_model)
+            self._sky_memo[key] = sky
+        return sky
 
     def _measure_aperture(
         self,
@@ -1347,7 +1360,9 @@ class SpectrumExtractor:
         if not self.subtract_sky_background:
             return box_total, variance
 
-        sky = measure_sky(cross_section, aperture_center, aperture_half_width, self.noise_model)
+        sky = self._sky_beside_box(
+            data, line_index, cross_section, aperture_center, aperture_half_width, is_horizontal
+        )
         counts = self.last_diagnostics.sky_mode_counts
         counts[sky.mode] = counts.get(sky.mode, 0) + 1
         total_weight = float(np.sum(box_weights))
@@ -1640,7 +1655,6 @@ class SpectrumExtractor:
 
         smoothed_centerline = fit_trail_centerline_polynomial(raw_centers, centerline_polynomial_degree)
         fitted_sigmas = [sigma for sigma in raw_sigmas if sigma is not None]
-        fallback_sigma = float(np.median(fitted_sigmas)) if fitted_sigmas else float(self.radius) / 3.0
 
         aperture_half_widths = traced_aperture_half_widths_px(raw_sigmas, float(self.radius))
         pixels = []
@@ -1651,10 +1665,10 @@ class SpectrumExtractor:
             curr_y = y0 + i * vy
             int_x, int_y = int(curr_x), int(curr_y)
 
-            if raw_centers[i] is None:
-                # If we couldn't find the exact center here, just draw a
-                # standard fixed-size box exactly where we expected the
-                # line to be.
+            if raw_centers[i] is None and not fitted_sigmas:
+                # No column of this trail fit, so there is no centerline or
+                # width to follow: draw a standard fixed-size box exactly
+                # where we expected the line to be.
                 if 0 <= int_x < width and 0 <= int_y < height:
                     if abs(vx) > abs(vy):
                         val, variance = self._measure_aperture_at_position(
@@ -1673,7 +1687,11 @@ class SpectrumExtractor:
                 self.last_diagnostics.aperture_half_width_px.append(float(self.radius))
                 continue
 
-            sigma = raw_sigmas[i] if raw_sigmas[i] is not None else fallback_sigma
+            # A column whose own fit was rejected is read at the smoothed
+            # centerline with the median-width box (see
+            # `traced_aperture_half_widths_px`), and its width is recorded as
+            # 0.0 so that it still counts as not fitted.
+            sigma = raw_sigmas[i] if raw_sigmas[i] is not None else 0.0
             aperture_radius = float(aperture_half_widths[i])
             true_center_x = curr_x + perpendicular_vector[0] * smoothed_centerline[i]
             true_center_y = curr_y + perpendicular_vector[1] * smoothed_centerline[i]
@@ -2064,7 +2082,7 @@ class SpectrumExtractor:
             anchor_x, anchor_y, flare_offset_pixels, max_offset_pixels, orientation, angle_deg
         )
 
-        raw_centers, raw_sigmas, smoothed_centerline, fallback_sigma = self._fit_trace_centerline(
+        raw_centers, raw_sigmas, smoothed_centerline = self._fit_trace_centerline(
             data, nominal_centers, perpendicular_vector, radius, centerline_polynomial_degree
         )
 
@@ -2076,7 +2094,6 @@ class SpectrumExtractor:
             raw_centers,
             raw_sigmas,
             smoothed_centerline,
-            fallback_sigma,
             orientation,
             radius,
         )
@@ -2131,7 +2148,7 @@ class SpectrumExtractor:
         perpendicular_vector: tuple[float, float],
         radius: float,
         centerline_polynomial_degree: int,
-    ) -> tuple[list[float | None], list[float | None], list[float], float]:
+    ) -> tuple[list[float | None], list[float | None], list[float]]:
         """Fit the true center and width at every nominal trace position.
 
         Returns
@@ -2140,10 +2157,6 @@ class SpectrumExtractor:
             The per-step fit results; `None` where the fit failed.
         smoothed_centerline : `list` [`float`]
             `raw_centers` with gaps filled by a polynomial fit.
-        fallback_sigma : `float`
-            The width to use where a step's own fit failed: the
-            median of the steps that did fit, or a fraction of
-            `radius` if none did.
         """
         raw_centers: list[float | None] = []
         raw_sigmas: list[float | None] = []
@@ -2158,10 +2171,8 @@ class SpectrumExtractor:
                 raw_sigmas.append(sigma)
 
         smoothed_centerline = fit_trail_centerline_polynomial(raw_centers, centerline_polynomial_degree)
-        fitted_sigmas = [sigma for sigma in raw_sigmas if sigma is not None]
-        fallback_sigma = float(np.median(fitted_sigmas)) if fitted_sigmas else float(radius) / 3.0
 
-        return raw_centers, raw_sigmas, smoothed_centerline, fallback_sigma
+        return raw_centers, raw_sigmas, smoothed_centerline
 
     def _build_traced_flare_profile(
         self,
@@ -2172,7 +2183,6 @@ class SpectrumExtractor:
         raw_centers: list[float | None],
         raw_sigmas: list[float | None],
         smoothed_centerline: list[float],
-        fallback_sigma: float,
         orientation: str,
         radius: float,
     ) -> tuple[np.ndarray, list[float]]:
@@ -2199,9 +2209,10 @@ class SpectrumExtractor:
             nominal_x, nominal_y = nominal_centers[index]
             int_step_x, int_step_y = (step, round(nominal_y)) if is_horizontal else (round(nominal_x), step)
 
-            if raw_centers[index] is None:
-                # No fit here, so read a plain fixed-size box (still with
-                # the sky taken out).
+            if raw_centers[index] is None and not any(center is not None for center in raw_centers):
+                # No column of this trail fit, so read a plain fixed-size
+                # box where the line should be (still with the sky taken
+                # out).
                 if is_horizontal:
                     val, variance = self._measure_aperture(data, step, int_step_y, radius, True)
                 else:
@@ -2212,7 +2223,9 @@ class SpectrumExtractor:
                 self.last_diagnostics.aperture_half_width_px.append(float(radius))
                 continue
 
-            sigma = raw_sigmas[index] if raw_sigmas[index] is not None else fallback_sigma
+            # A rejected column is read at the smoothed centerline with the
+            # median-width box and recorded with width 0.0 (not fitted).
+            sigma = raw_sigmas[index] if raw_sigmas[index] is not None else 0.0
             aperture_radius = float(aperture_half_widths[index])
             true_x = nominal_x + perpendicular_vector[0] * smoothed_centerline[index]
             true_y = nominal_y + perpendicular_vector[1] * smoothed_centerline[index]

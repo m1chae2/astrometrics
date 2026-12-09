@@ -259,7 +259,6 @@ def test_naming_is_the_last_step_of_the_run(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", recorder("header"))
     monkeypatch.setattr(runner, "_save_stack_detections", recorder("detections"))
     monkeypatch.setattr(runner, "record_pipeline_stars", lambda stars, **_: (stars, None))
-    monkeypatch.setattr(runner, "save_solved_stars", recorder("solved stars"))
     monkeypatch.setattr(runner, "_name_stack_stars", recorder("naming", {"status": "named"}))
     monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
     monkeypatch.setattr(gaia_tile_queries, "reset_gaia_query_statistics", lambda: None)
@@ -267,8 +266,65 @@ def test_naming_is_the_last_step_of_the_run(monkeypatch: pytest.MonkeyPatch) -> 
     result = runner.AstrometryPipelineAdapter().run(_request(), None)
 
     assert calls[-1] == "naming"
-    assert calls.index("header") < calls.index("detections") < calls.index("solved stars")
+    assert calls.index("header") < calls.index("detections")
     assert result.payload["identification"] == {"status": "named"}
+
+
+def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each star reaches the save already naming the job that made it.
+
+    The star's row records the job id the star holds when it is saved, so a
+    stamp placed after the save leaves the stored column empty.
+    """
+    star = SimpleNamespace(
+        spectral_type="A0V", catalog_match_quality=SimpleNamespace(generated_by_job_id=None)
+    )
+    context = _context()
+    context.stellar_objects = [star]
+    saved_job_ids: list[str | None] = []
+
+    class FakePipeline:
+        """Stand-in pipeline that returns a fixed context, reading no image."""
+
+        def __init__(self, drivers: object = None) -> None:
+            """Accept the drivers the runner passes."""
+
+        def process(self, *args: Any, **kwargs: Any) -> SimpleNamespace:
+            """Return the canned context.
+
+            Returns
+            -------
+            context : `SimpleNamespace`
+                The pre-built context.
+            """
+            return context
+
+    def save(stars: list, **_keywords: Any) -> tuple[list, None]:
+        """Note the job id each star holds when it is saved.
+
+        Returns
+        -------
+        saved : `tuple`
+            The stars and no breakdown.
+        """
+        saved_job_ids.extend(item.catalog_match_quality.generated_by_job_id for item in stars)
+        return stars, None
+
+    monkeypatch.setattr(astrometry_pipeline, "AstrometryPipeline", FakePipeline)
+    monkeypatch.setattr(runner, "drop_unresolved_stars", lambda stars, **_: (stars, None))
+    monkeypatch.setattr(runner, "_fill_target_position", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_save_stack_detections", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "record_pipeline_stars", save)
+    monkeypatch.setattr(runner, "_name_stack_stars", lambda *_args, **_keywords: {"status": "named"})
+    monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
+    monkeypatch.setattr(gaia_tile_queries, "reset_gaia_query_statistics", lambda: None)
+
+    runner.AstrometryPipelineAdapter().run(_request(job_id="job-9"), None)
+
+    assert saved_job_ids == ["job-9"]
 
 
 def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:

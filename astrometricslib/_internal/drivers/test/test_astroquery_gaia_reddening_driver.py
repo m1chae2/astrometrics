@@ -12,7 +12,10 @@ bounded wait on failure, the same values as one-star queries), and that
 when one is given.
 """
 
+import sys
 import threading
+import types
+from typing import NoReturn
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -32,6 +35,7 @@ from astrometricslib._internal.drivers.astroquery_gaia_reddening_driver import (
 )
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningDriver, ReddeningEstimate
+from astrometricslib._internal.drivers.outside_services import ServicePausedError
 from astrometricslib.foundation.errors import ExternalServiceError
 
 SOURCE_ID = 1328045433153485824
@@ -316,27 +320,58 @@ def test_the_driver_stops_asking_after_repeated_failures() -> None:
     assert len(attempts) == CONSECUTIVE_FAILURE_LIMIT
 
 
-def test_a_query_that_does_not_answer_in_time_is_an_error() -> None:
-    """Verify a stalled archive raises after the timeout instead of waiting."""
-    release = threading.Event()
+def hung_gaia_client(monkeypatch: pytest.MonkeyPatch, release: threading.Event) -> list[str]:
+    """Replace the Gaia client with one that hangs.
 
-    def stalled_archive(_query: str) -> Table:
-        """Wait until the test lets go.
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Puts the stand-in into ``sys.modules`` for this test only.
+    release : `threading.Event`
+        Lets the hung calls go when the test ends.
 
-        Returns
-        -------
-        reply : `astropy.table.Table`
-            A reply, once released.
+    Returns
+    -------
+    sent : `list` [`str`]
+        Receives each query that reached the client.
+    """
+    sent: list[str] = []
+
+    def hung_launch_job(query: str, **_keywords: object) -> NoReturn:
+        """Record the query and wait until the test lets go.
+
+        Raises
+        ------
+        OSError
+
+            Once released.
         """
-        release.wait(timeout=5.0)
-        return gaia_table(0.1, None)
+        sent.append(query)
+        release.wait(5.0)
+        raise OSError("released")
 
-    driver = AstroqueryGaiaReddeningDriver(run_query=stalled_archive, timeout_seconds=0.05)
+    gaia = types.SimpleNamespace(launch_job=hung_launch_job, launch_job_async=hung_launch_job)
+    monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
+    return sent
+
+
+def test_a_query_that_does_not_answer_in_time_pauses_the_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a stalled archive pauses after one timeout.
+
+    The deadline is kept inside the gateway call, so the timeout pauses the
+    archive and the second star's query is refused without reaching Gaia.
+    """
+    release = threading.Event()
+    sent = hung_gaia_client(monkeypatch, release)
+    driver = AstroqueryGaiaReddeningDriver(timeout_seconds=0.2)
     try:
-        with pytest.raises(ExternalServiceError, match="timed out"):
+        with pytest.raises(ExternalServiceError):
             driver.get_reddening(SOURCE_ID)
+        with pytest.raises(ServicePausedError):
+            driver.get_reddening(SOURCE_ID + 1)
     finally:
         release.set()
+    assert len(sent) == 1
 
 
 def test_the_default_query_function_uses_the_gaia_client(gaia_module: MagicMock) -> None:
@@ -549,30 +584,17 @@ def test_a_failed_batch_costs_one_wait_and_later_lookups_fail_at_once() -> None:
     assert len(attempts) == 1
 
 
-def test_a_batch_that_does_not_answer_in_time_is_one_bounded_wait() -> None:
+def test_a_batch_that_does_not_answer_in_time_is_one_bounded_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify a stalled archive raises after one timeout, not one per chunk."""
     release = threading.Event()
-    attempts: list[str] = []
-
-    def stalled_archive(query: str) -> Table:
-        """Wait until the test lets go.
-
-        Returns
-        -------
-        reply : `astropy.table.Table`
-            An empty reply, once released.
-        """
-        attempts.append(query)
-        release.wait(timeout=5.0)
-        return Table()
-
-    driver = AstroqueryGaiaReddeningDriver(run_query=stalled_archive, batch_timeout_seconds=0.05)
+    sent = hung_gaia_client(monkeypatch, release)
+    driver = AstroqueryGaiaReddeningDriver(batch_timeout_seconds=0.2)
     try:
-        with pytest.raises(ExternalServiceError, match="timed out"):
+        with pytest.raises(ExternalServiceError):
             driver.prefetch_reddening(range(1, 2 * GAIA_BATCH_SIZE + 1))
-        assert len(attempts) == 1
     finally:
         release.set()
+    assert len(sent) == 1
 
 
 def test_a_prefetch_after_failures_still_succeeds_and_clears_the_verdict() -> None:

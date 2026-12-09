@@ -78,7 +78,8 @@ def look_up_star_reddening(
     estimate : `ReddeningEstimate` or `None`
         The catalog's value, or `None` when the star has no Gaia id, the
         catalog has no value for it, or the catalog could not be reached. A
-        failed lookup is logged with its reason and never stops the
+        failed lookup is logged with its reason (at the debug level, one
+        warning for the run is written elsewhere) and never stops the
         pipeline.
     """
     gaia_source_id = gaia_dr3_source_id_of(star)
@@ -87,7 +88,10 @@ def look_up_star_reddening(
     try:
         return driver.get_reddening(gaia_source_id)
     except ExternalServiceError as failure:
-        logger.warning("No reddening for %s: the catalog lookup failed (%s).", star.name or star.id, failure)
+        # One warning for the run is enough: the driver warns when a query
+        # fails, `prefetch_star_reddening` when the batch fails, and the run's
+        # quality notice counts the stars left without it.
+        logger.debug("No reddening for %s: the catalog lookup failed (%s).", star.name or star.id, failure)
         if on_failure is not None:
             on_failure(failure)
         return None

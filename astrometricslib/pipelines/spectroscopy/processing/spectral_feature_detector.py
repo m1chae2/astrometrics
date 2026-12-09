@@ -32,6 +32,7 @@ element is present.
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 from scipy import stats
@@ -333,10 +334,24 @@ MAXIMUM_UNCERTAINTY_FOR_A_VERDICT = TunedParameter(
     register_entry="SPE-D43",
 )
 
+# Why a feature the spectrum reaches gets no verdict when too few control
+# positions fit (see `MINIMUM_CONTROL_POSITIONS`).
+_TOO_FEW_CONTROLS_REASON = (
+    "too few control positions along the spectrum to measure how strong a feature its noise alone gives"
+)
+
+# Why a feature the spectrum reaches gets no depth (see `_DipMeasurement`).
+_CONTINUUM_NOT_MEASURABLE_REASON = (
+    "the spectrum beside the line is too faint to measure a fractional depth "
+    "(its level is not above zero by more than the noise)"
+)
+
 # Number of control positions needed before the noise width is measured
-# from them. With fewer, the width cannot be measured reliably, so the
-# depth's own uncertainty is trusted as it is and the p-value is labeled
-# as "gaussian" instead of "control_calibrated".
+# from them. With fewer, the width cannot be measured reliably and a feature
+# gets no verdict (`_TOO_FEW_CONTROLS_REASON`). The depth's own uncertainty
+# is not trusted instead: it assumes independent noise, and the noise along
+# a spectrum is correlated, so that p-value over-states significance 4 to 5
+# times.
 MINIMUM_CONTROL_POSITIONS = TunedParameter(
     name="spectroscopy.minimum_control_positions",
     default=20,
@@ -453,15 +468,72 @@ class _DipMeasurement:
         The one-sigma uncertainty of `depth`.
     significance : `float`
         `depth` divided by `depth_uncertainty`.
+    continuum_measurable : `bool`
+        `False` when the local continuum cannot give a fractional depth: its
+        mean level is not above zero, or the light in the core is below zero
+        (a dip cannot take away more than all of the continuum). The numbers
+        above are then placeholders and must not be used.
     """
 
     center_angstrom: float
     depth: float
     depth_uncertainty: float
     significance: float
+    continuum_measurable: bool = True
 
 
-def _shoulder_edges(half_window: float, resolution_element_angstrom: float) -> tuple[float, float]:
+class _DipSettings(NamedTuple):
+    """The tuned values a dip measurement reads, read once for many dips.
+
+    A control search makes thousands of dip measurements for one spectrum,
+    and looking each value up for every one of them cost about as much as the
+    measurements themselves. The values do not change during a search, so
+    the search reads them once and passes them down.
+
+    Attributes
+    ----------
+    minimum_core_points : `int`
+        The fewest samples the core must hold (`_MINIMUM_CORE_POINTS`).
+    minimum_shoulder_points : `int`
+        The fewest samples the continuum bands must hold
+        (`_MINIMUM_SHOULDER_POINTS`).
+    polynomial_degree : `int`
+        The degree of the continuum curve (`CONTINUUM_POLYNOMIAL_DEGREE`).
+    inner_resolution_elements : `float`
+        How many resolution elements from the center the bands start
+        (`SHOULDER_INNER_RESOLUTION_ELEMENTS`).
+    band_half_windows : `float`
+        How many core half-widths wide each band is
+        (`SHOULDER_BAND_HALF_WINDOWS`).
+    """
+
+    minimum_core_points: int
+    minimum_shoulder_points: int
+    polynomial_degree: int
+    inner_resolution_elements: float
+    band_half_windows: float
+
+
+def _dip_settings() -> _DipSettings:
+    """Read the tuned values a dip measurement uses.
+
+    Returns
+    -------
+    settings : `_DipSettings`
+        The values as `resolve` gives them now.
+    """
+    return _DipSettings(
+        minimum_core_points=resolve(_MINIMUM_CORE_POINTS).value,
+        minimum_shoulder_points=resolve(_MINIMUM_SHOULDER_POINTS).value,
+        polynomial_degree=resolve(CONTINUUM_POLYNOMIAL_DEGREE).value,
+        inner_resolution_elements=resolve(SHOULDER_INNER_RESOLUTION_ELEMENTS).value,
+        band_half_windows=resolve(SHOULDER_BAND_HALF_WINDOWS).value,
+    )
+
+
+def _shoulder_edges(
+    half_window: float, resolution_element_angstrom: float, settings: _DipSettings | None = None
+) -> tuple[float, float]:
     """Give how far from a feature's center its continuum bands run.
 
     Parameters
@@ -470,6 +542,8 @@ def _shoulder_edges(half_window: float, resolution_element_angstrom: float) -> t
         The core's half-width, in Angstroms.
     resolution_element_angstrom : `float`
         The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`, optional
+        The tuned values, when the caller has already read them.
 
     Returns
     -------
@@ -477,59 +551,285 @@ def _shoulder_edges(half_window: float, resolution_element_angstrom: float) -> t
         The distances, in Angstroms, where each continuum band starts and
         ends (see `SHOULDER_INNER_RESOLUTION_ELEMENTS`).
     """
-    inner = max(half_window, resolve(SHOULDER_INNER_RESOLUTION_ELEMENTS).value * resolution_element_angstrom)
-    return inner, inner + resolve(SHOULDER_BAND_HALF_WINDOWS).value * half_window
-
-
-def _fit_continuum(offsets: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Fit the continuum polynomial by least squares.
-
-    This is the same arithmetic as `numpy.polyfit` (scale each column of
-    the Vandermonde matrix to unit length, solve with `numpy.linalg.lstsq`
-    at polyfit's cutoff, then undo the scaling), so the coefficients agree
-    to the last bit. It skips polyfit's input checks and warning machinery,
-    which cost more than the solve itself on the few dozen samples of one
-    continuum band, and the detector calls it hundreds of thousands of
-    times per spectrum set.
-
-    Parameters
-    ----------
-    offsets : `np.ndarray`
-        Sample wavelengths relative to the feature, in Angstroms.
-    values : `np.ndarray`
-        The brightness at each sample.
-
-    Returns
-    -------
-    coefficients : `np.ndarray`
-        The polynomial coefficients, highest power first, as `numpy.polyfit`
-        returns them.
-    """
-    matrix = np.vander(offsets, resolve(CONTINUUM_POLYNOMIAL_DEGREE).value + 1)
-    scale = np.sqrt((matrix * matrix).sum(axis=0))
-    solution = np.linalg.lstsq(matrix / scale, values, rcond=len(offsets) * np.finfo(offsets.dtype).eps)[0]
-    return (solution.T / scale).T
+    settings = _dip_settings() if settings is None else settings
+    inner = max(half_window, settings.inner_resolution_elements * resolution_element_angstrom)
+    return inner, inner + settings.band_half_windows * half_window
 
 
 def _evaluate_continuum(coefficients: np.ndarray, offsets: np.ndarray) -> np.ndarray:
-    """Evaluate the continuum polynomial (Horner's rule, as `numpy.polyval`).
+    """Evaluate the continuum polynomials (Horner's rule, as `numpy.polyval`).
 
     Parameters
     ----------
     coefficients : `np.ndarray`
-        Coefficients from `_fit_continuum`, highest power first.
+        One row of coefficients per continuum, highest power first, shape
+        (continuums, degree + 1).
     offsets : `np.ndarray`
-        Wavelengths relative to the feature, in Angstroms.
+        Wavelengths relative to the feature, in Angstroms, shape
+        (continuums, samples).
 
     Returns
     -------
     values : `np.ndarray`
-        The polynomial at each offset.
+        Each continuum at its own offsets, shape (continuums, samples).
     """
-    result = np.zeros_like(offsets) + coefficients[0]
-    for coefficient in coefficients[1:]:
-        result = result * offsets + coefficient
+    result = np.zeros_like(offsets) + coefficients[:, :1]
+    for column in range(1, coefficients.shape[1]):
+        result = result * offsets + coefficients[:, column : column + 1]
     return result
+
+
+def _fit_continuums(offsets: np.ndarray, values: np.ndarray, polynomial_degree: int) -> np.ndarray:
+    """Fit one continuum polynomial per row by least squares, all rows at once.
+
+    Every row has the same number of samples, so the fits stack into one
+    batch. As in `numpy.polyfit`, each column of a row's Vandermonde matrix
+    (the table of powers of the offsets) is scaled to unit length, the
+    least-squares solution is found with the pseudo-inverse at polyfit's
+    cutoff, and the scaling is then undone. The result agrees with a
+    separate `numpy.polyfit` of each row to rounding error.
+
+    Parameters
+    ----------
+    offsets : `np.ndarray`
+        Sample wavelengths relative to the feature, in Angstroms, shape
+        (continuums, samples).
+    values : `np.ndarray`
+        The brightness at each sample, the same shape.
+    polynomial_degree : `int`
+        The degree of the curve.
+
+    Returns
+    -------
+    coefficients : `np.ndarray`
+        One row of polynomial coefficients per continuum, highest power
+        first, shape (continuums, degree + 1).
+    """
+    sample_count = offsets.shape[1]
+    # Build the powers the way `numpy.vander` does: each column is the one on
+    # its right times the offsets.
+    matrix = np.ones((*offsets.shape, polynomial_degree + 1))
+    for column in range(polynomial_degree - 1, -1, -1):
+        matrix[:, :, column] = matrix[:, :, column + 1] * offsets
+    scale = np.sqrt((matrix * matrix).sum(axis=1))
+    pseudo_inverse = np.linalg.pinv(
+        matrix / scale[:, None, :], rcond=sample_count * np.finfo(offsets.dtype).eps
+    )
+    solution = (pseudo_inverse @ values[:, :, None])[:, :, 0]
+    return solution / scale
+
+
+# How many window samples one batch of dip measurements may hold at most.
+# It only bounds memory; it never changes a result.
+_DIP_BATCH_SAMPLES = 1 << 20
+
+
+def _measure_dips(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    centers: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    settings: _DipSettings | None = None,
+) -> list[_DipMeasurement | None]:
+    """Measure how deep the spectrum dips at each of several centers.
+
+    A gentle curve is fitted through the bands on either side of the
+    core: a polynomial of degree `CONTINUUM_POLYNOMIAL_DEGREE`, which is a
+    quadratic (a simple bend) by default. That curve is the continuum, the
+    level the spectrum would have without the feature. The dip is the
+    core's average shortfall below it, and its uncertainty comes from how
+    far the band samples scatter about the fitted curve.
+
+    A control search measures thousands of centers of one spectrum with the
+    same settings, so the centers are measured together. Each center's core
+    and bands are cut from the sorted spectrum, the centers whose bands hold
+    the same number of samples are stacked, and each stack is fitted and
+    measured in one pass. Every center is still measured by the rule above,
+    on its own samples.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `np.ndarray`
+        Wavelengths, sorted, in Angstroms.
+    intensity : `np.ndarray`
+        The brightness at each wavelength.
+    centers : `np.ndarray`
+        Where to center each core, in Angstroms.
+    half_window : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`, optional
+        The tuned values, when the caller has already read them.
+
+    Returns
+    -------
+    measurements : `list` [`_DipMeasurement` or `None`]
+        One entry for each center: the measurement, or `None` when there are
+        too few samples in the bands or the core. When the continuum is not
+        above zero, or the core holds no light, the measurement has
+        ``continuum_measurable`` false.
+    """
+    settings = _dip_settings() if settings is None else settings
+    centers = np.asarray(centers, dtype=float)
+    measurements: list[_DipMeasurement | None] = [None] * centers.size
+    if centers.size == 0:
+        return measurements
+    inner, outer = _shoulder_edges(half_window, resolution_element_angstrom, settings)
+
+    # The bands and the core of a center lie within `outer` of it, so only a
+    # short run of the sorted spectrum is looked at. The run is cut a hair
+    # wide; the exact distance tests below decide which samples count.
+    cut_margin = 1e-6
+    first = np.searchsorted(wavelength_angstrom, centers - outer - cut_margin, side="left")
+    last = np.searchsorted(wavelength_angstrom, centers + outer + cut_margin, side="right")
+    run_width = int((last - first).max())
+    if run_width == 0:
+        return measurements
+    rows_per_batch = max(1, _DIP_BATCH_SAMPLES // run_width)
+    for batch_start in range(0, centers.size, rows_per_batch):
+        batch = slice(batch_start, batch_start + rows_per_batch)
+        _measure_dip_batch(
+            wavelength_angstrom,
+            intensity,
+            centers[batch],
+            first[batch],
+            last[batch],
+            half_window,
+            resolution_element_angstrom,
+            settings,
+            (inner, outer),
+            measurements,
+            batch_start,
+        )
+    return measurements
+
+
+def _measure_dip_batch(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    centers: np.ndarray,
+    first: np.ndarray,
+    last: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    settings: _DipSettings,
+    band_edges: tuple[float, float],
+    measurements: list[_DipMeasurement | None],
+    offset: int,
+) -> None:
+    """Measure one batch of centers for `_measure_dips`, filling in its list.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `np.ndarray`
+        Wavelengths, sorted, in Angstroms.
+    intensity : `np.ndarray`
+        The brightness at each wavelength.
+    centers : `np.ndarray`
+        The batch's centers, in Angstroms.
+    first, last : `np.ndarray`
+        For each center, the sample range (first included, last excluded)
+        that holds everything its bands and core could use.
+    half_window : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`
+        The tuned values.
+    band_edges : `tuple` [`float`, `float`]
+        The distances from a center where its bands start and end.
+    measurements : `list` [`_DipMeasurement` or `None`]
+        The list of all centers' results, written in place.
+    offset : `int`
+        Where this batch's first center sits in `measurements`.
+    """
+    inner, outer = band_edges
+    run_width = int((last - first).max())
+    if run_width == 0:
+        return
+    # One row per center, one column per sample of its run. Cells past the
+    # end of a run are padding and are switched off by `inside`.
+    positions = first[:, None] + np.arange(run_width)[None, :]
+    inside = positions < last[:, None]
+    positions = np.minimum(positions, wavelength_angstrom.size - 1)
+    run_wavelength = wavelength_angstrom[positions]
+    run_offset = run_wavelength - centers[:, None]
+    distance = np.abs(run_offset)
+    in_core = inside & (distance <= half_window)
+    in_shoulder = inside & (distance > inner) & (distance <= outer)
+    core_count = in_core.sum(axis=1)
+    shoulder_count = in_shoulder.sum(axis=1)
+    # Both sides must contribute, or the curve would just extrapolate.
+    both_sides = (in_shoulder & (run_offset < 0)).any(axis=1) & (in_shoulder & (run_offset > 0)).any(axis=1)
+    usable = (
+        (core_count >= settings.minimum_core_points)
+        & (shoulder_count >= settings.minimum_shoulder_points)
+        & both_sides
+    )
+    rows = np.flatnonzero(usable)
+    if rows.size == 0:
+        return
+
+    # Centers with the same number of core and band samples share one fit.
+    group_key = core_count[rows] * (run_width + 1) + shoulder_count[rows]
+    for key in np.unique(group_key):
+        group = rows[group_key == key]
+        core_samples = int(core_count[group[0]])
+        shoulder_samples = int(shoulder_count[group[0]])
+        group_offset = run_offset[group]
+        group_intensity = intensity[positions[group]]
+        shoulder_mask = in_shoulder[group]
+        core_mask = in_core[group]
+        # Centering the wavelengths on the feature keeps the fit well behaved.
+        shoulder_offsets = group_offset[shoulder_mask].reshape(group.size, shoulder_samples)
+        shoulder_intensity = group_intensity[shoulder_mask].reshape(group.size, shoulder_samples)
+        core_offsets = group_offset[core_mask].reshape(group.size, core_samples)
+        core_intensity = group_intensity[core_mask].reshape(group.size, core_samples)
+
+        coefficients = _fit_continuums(shoulder_offsets, shoulder_intensity, settings.polynomial_degree)
+        residuals = shoulder_intensity - _evaluate_continuum(coefficients, shoulder_offsets)
+        continuum_at_core = _evaluate_continuum(coefficients, core_offsets)
+        mean_continuum = continuum_at_core.mean(axis=1)
+        core_mean = core_intensity.mean(axis=1)
+        # A depth is a fraction of the continuum, so it only means something
+        # when the continuum is above zero and the core still holds light.
+        # Near the faint blue end of a red star the flux is as small as its
+        # own noise and can average below zero; the "fraction" is then a huge
+        # or negative number. That is reported as "not measurable", not as a
+        # depth.
+        not_measurable = (mean_continuum <= 0) | (core_mean < 0)
+
+        # The fit used (degree + 1) numbers, so the scatter is divided by
+        # (count - that many), the usual correction for a fitted curve.
+        fitted_numbers = settings.polynomial_degree + 1
+        scatter = np.sqrt((residuals**2).sum(axis=1) / max(1, shoulder_samples - fitted_numbers))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            relative_scatter = scatter / mean_continuum
+            # The shortfall is taken against the mean continuum, the same
+            # level the uncertainty is a fraction of. Dividing each sample by
+            # its own continuum value instead blows up where the fitted curve
+            # nears zero inside the core (depths of 1,500 and more were
+            # reported at the blue end).
+            depth = (continuum_at_core - core_intensity).mean(axis=1) / mean_continuum
+        independent_measurements = max(
+            1.0, min(float(core_samples), 2.0 * half_window / resolution_element_angstrom)
+        )
+        depth_uncertainty = relative_scatter / math.sqrt(independent_measurements)
+
+        for index, row in enumerate(group):
+            center = float(centers[row])
+            if not_measurable[index]:
+                measurement = _DipMeasurement(center, 0.0, math.nan, 0.0, continuum_measurable=False)
+            elif float(depth_uncertainty[index]) <= 0:
+                measurement = None
+            else:
+                uncertainty = float(depth_uncertainty[index])
+                measurement = _DipMeasurement(
+                    center, float(depth[index]), uncertainty, float(depth[index]) / uncertainty
+                )
+            measurements[offset + int(row)] = measurement
 
 
 def _measure_dip(
@@ -538,15 +838,11 @@ def _measure_dip(
     center: float,
     half_window: float,
     resolution_element_angstrom: float,
+    settings: _DipSettings | None = None,
 ) -> _DipMeasurement | None:
     """Measure how deep the spectrum dips at one center.
 
-    A gentle curve is fitted through the bands on either side of the
-    core: a polynomial of degree `CONTINUUM_POLYNOMIAL_DEGREE`, which is a
-    quadratic (a simple bend) by default. That curve is the continuum, the
-    level the spectrum would have without the feature. The dip is the
-    core's average shortfall below it, and its uncertainty comes from how
-    far the band samples scatter about the fitted curve.
+    This is `_measure_dips` for a single center; see it for the rule.
 
     Parameters
     ----------
@@ -560,53 +856,24 @@ def _measure_dip(
         The core's half-width, in Angstroms.
     resolution_element_angstrom : `float`
         The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`, optional
+        The tuned values, when the caller has already read them.
 
     Returns
     -------
     measurement : `_DipMeasurement` or `None`
         The measurement, or `None` when there are too few samples in the
-        bands or the core, or the continuum is not positive.
+        bands or the core. When the continuum is not above zero, or the core
+        holds no light, the measurement has ``continuum_measurable`` false.
     """
-    inner, outer = _shoulder_edges(half_window, resolution_element_angstrom)
-    distance = np.abs(wavelength_angstrom - center)
-    in_core = distance <= half_window
-    in_shoulder = (distance > inner) & (distance <= outer)
-
-    if (
-        in_core.sum() < resolve(_MINIMUM_CORE_POINTS).value
-        or in_shoulder.sum() < resolve(_MINIMUM_SHOULDER_POINTS).value
-    ):
-        return None
-    # Both sides must contribute, or the curve would just extrapolate.
-    shoulder_wavelength = wavelength_angstrom[in_shoulder]
-    if not ((shoulder_wavelength < center).any() and (shoulder_wavelength > center).any()):
-        return None
-
-    # Centering the wavelengths on the feature keeps the fit well behaved.
-    shoulder_offsets = shoulder_wavelength - center
-    shoulder_intensity = intensity[in_shoulder]
-    coefficients = _fit_continuum(shoulder_offsets, shoulder_intensity)
-    residuals = shoulder_intensity - _evaluate_continuum(coefficients, shoulder_offsets)
-    continuum_at_core = _evaluate_continuum(coefficients, wavelength_angstrom[in_core] - center)
-    mean_continuum = float(continuum_at_core.mean())
-    if mean_continuum <= 0:
-        return None
-
-    # The fit used (degree + 1) numbers, so the scatter is divided by
-    # (count - that many), the usual correction for a fitted curve.
-    fitted_numbers = resolve(CONTINUUM_POLYNOMIAL_DEGREE).value + 1
-    scatter = float(np.sqrt(np.sum(residuals**2) / max(1, residuals.size - fitted_numbers)))
-    relative_scatter = scatter / mean_continuum
-
-    depth = float(np.mean((continuum_at_core - intensity[in_core]) / continuum_at_core))
-    independent_measurements = max(
-        1.0, min(float(in_core.sum()), 2.0 * half_window / resolution_element_angstrom)
-    )
-    depth_uncertainty = relative_scatter / math.sqrt(independent_measurements)
-    if depth_uncertainty <= 0:
-        return None
-
-    return _DipMeasurement(center, depth, depth_uncertainty, depth / depth_uncertainty)
+    return _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        np.array([center]),
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )[0]
 
 
 def measure_local_dip_depth(
@@ -642,12 +909,15 @@ def measure_local_dip_depth(
     depth : `float` or `None`
         How far below the local continuum the core is, as a fraction of the
         continuum (0.05 means 5% dimmer; negative means a bump). `None`
-        when there are too few samples in the bands or the core.
+        when there are too few samples in the bands or the core, or the
+        continuum cannot give a fractional depth there.
     """
     measurement = _measure_dip(
         wavelength_angstrom, intensity, center, half_window, resolution_element_angstrom
     )
-    return None if measurement is None else measurement.depth
+    if measurement is None or not measurement.continuum_measurable:
+        return None
+    return measurement.depth
 
 
 def _feature_equivalent_width(
@@ -716,6 +986,7 @@ def _candidate_dips(
     half_window: float,
     resolution_element_angstrom: float,
     tolerance_angstrom: float,
+    settings: _DipSettings | None = None,
 ) -> list[_DipMeasurement]:
     """Measure the dip at every candidate center near a nominal center.
 
@@ -733,24 +1004,65 @@ def _candidate_dips(
         The width of one independent measurement, in Angstroms.
     tolerance_angstrom : `float`
         How far either side of `nominal_center` to try, in Angstroms.
+    settings : `_DipSettings`, optional
+        The tuned values, when the caller has already read them.
 
     Returns
     -------
     candidates : `list` [`_DipMeasurement`]
-        One measurement for each candidate center that could be measured.
+        One measurement for each candidate center that had enough samples.
+        Those whose continuum cannot give a depth have
+        ``continuum_measurable`` false; use only the others for depths.
     """
-    step = max(5.0, float(np.median(np.diff(wavelength_angstrom))))
-    candidate_centers = np.arange(
-        nominal_center - tolerance_angstrom, nominal_center + tolerance_angstrom + 1e-9, step
+    settings = _dip_settings() if settings is None else settings
+    candidate_centers = _candidate_centers(
+        nominal_center, tolerance_angstrom, _candidate_step(wavelength_angstrom)
     )
-    measurements = []
-    for candidate_center in candidate_centers:
-        measurement = _measure_dip(
-            wavelength_angstrom, intensity, float(candidate_center), half_window, resolution_element_angstrom
-        )
-        if measurement is not None:
-            measurements.append(measurement)
-    return measurements
+    measurements = _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        candidate_centers,
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    return [measurement for measurement in measurements if measurement is not None]
+
+
+def _candidate_step(wavelength_angstrom: np.ndarray) -> float:
+    """Give the spacing of the candidate centers of a search.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `np.ndarray`
+        Wavelengths, sorted, in Angstroms.
+
+    Returns
+    -------
+    step : `float`
+        The sample spacing, but no finer than 5 Angstroms.
+    """
+    return max(5.0, float(np.median(np.diff(wavelength_angstrom))))
+
+
+def _candidate_centers(nominal_center: float, tolerance_angstrom: float, step: float) -> np.ndarray:
+    """List the candidate centers of a search around a nominal center.
+
+    Parameters
+    ----------
+    nominal_center : `float`
+        The wavelength to search around, in Angstroms.
+    tolerance_angstrom : `float`
+        How far either side of `nominal_center` to try, in Angstroms.
+    step : `float`
+        The spacing of the candidates (see `_candidate_step`).
+
+    Returns
+    -------
+    centers : `np.ndarray`
+        The candidate wavelengths, in Angstroms.
+    """
+    return np.arange(nominal_center - tolerance_angstrom, nominal_center + tolerance_angstrom + 1e-9, step)
 
 
 def _control_centers(
@@ -867,7 +1179,9 @@ def expected_feature_depth(
             # A template's own wiggles can dip "above" the fitted
             # continuum; a negative expected depth would mean nothing, so
             # it is cut at zero.
-            return None if measurement is None else max(measurement.depth, 0.0)
+            if measurement is None or not measurement.continuum_measurable:
+                return None
+            return max(measurement.depth, 0.0)
     return None
 
 
@@ -880,20 +1194,32 @@ def _label_features_sharing_a_dip(
     `CENTER_SEARCH_TOLERANCE_ANGSTROM` of its rest wavelength, independently
     of the others. Two features whose rest wavelengths are closer together
     than the instrument can separate (the G band at 4300 A and H-gamma at
-    4340 A, against a resolution element of 45 to 50 A) therefore find the
-    same dip and both report it, with the same depth and p-value. The
-    spectrum cannot say which of the two lines made the dip, so neither is
-    given up: both keep their verdicts, and each gets ``"blended_with"``
-    naming the other (the shared-dip label). Earlier versions gave the dip to
-    one feature and set the other to `VERDICT_INCONCLUSIVE`; that threw away
-    real detections of the line the dip belonged to (issue 144).
+    4340 A, against a resolution element of 45 to 50 A) therefore find
+    nearly the same dip. The spectrum cannot say which of the two lines made
+    the dip, so neither is given up: both keep their verdicts, and each gets
+    ``"blended_with"`` naming the other (the shared-dip label). Earlier
+    versions gave the dip to one feature and set the other to
+    `VERDICT_INCONCLUSIVE`; that threw away real detections of the line the
+    dip belonged to (issue 144).
 
-    Only features reported as `VERDICT_DETECTED` or `VERDICT_POSSIBLE` are
-    labeled, and only against another feature of the same kind (both dips or
-    both bumps) reported in the same way. A feature that was not reported to
-    begin with is left alone. Where more than two features share a dip, each
-    names the one whose dip is nearest its own, then the one with the lower
-    rest wavelength. Changes `entries` in place.
+    A dip is shared when two features of the same kind have their measured
+    centers closer than the resolution element and at least one of them is
+    reported as `VERDICT_DETECTED` or `VERDICT_POSSIBLE`. The other one is
+    labeled whatever its own verdict is: the two measure the same dip with
+    slightly different cores, so one can pass a cutoff the other just misses,
+    and the label must not depend on which side of the cutoff it fell. Two
+    features that are both not reported are not labeled. Where more than two
+    features share a dip, each names the one whose dip is nearest its own,
+    then the one with the lower rest wavelength. Changes `entries` in place.
+
+    The star's type can say which line the dip belongs to. When a feature
+    has an ``"expected_depth"`` (a reference type was given), and for one
+    member of a pair the type expects the line (at least
+    `MINIMUM_REPORTED_DEPTH`) while for the other it expects essentially none
+    (the G band does not show in a B star), each member gets
+    ``"blend_owner"`` naming the first. Without a reference type, or when
+    the type allows both or neither, ``"blend_owner"`` is `None` and the
+    dip stays unattributed.
 
     Counts that add up detected features should count a shared dip once; see
     `count_shared_dips_once`.
@@ -906,12 +1232,18 @@ def _label_features_sharing_a_dip(
     resolution_element_angstrom : `float`
         Dips closer together than this are treated as one.
     """
-    reported = [
-        entry
-        for entry in entries
-        if "measured_wavelength_angstrom" in entry
-        and entry["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
-    ]
+    minimum_reported_depth = resolve(MINIMUM_REPORTED_DEPTH).value
+    measured = [entry for entry in entries if "measured_wavelength_angstrom" in entry]
+
+    def is_reported(entry: dict[str, object]) -> bool:
+        """Say whether an entry is reported as detected or possible.
+
+        Returns
+        -------
+        reported : `bool`
+            `True` for a detected or possible verdict.
+        """
+        return entry["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
 
     def dip_center(entry: dict[str, object]) -> float:
         """Read where an entry's dip was measured.
@@ -923,23 +1255,44 @@ def _label_features_sharing_a_dip(
         """
         return float(entry["measured_wavelength_angstrom"])  # type: ignore[arg-type]
 
-    for entry in reported:
+    def expected(entry: dict[str, object]) -> float | None:
+        """Read the depth the reference type expects for an entry.
+
+        Returns
+        -------
+        depth : `float` or `None`
+            The expected depth, or `None` when there is no reference type.
+        """
+        value = entry.get("expected_depth")
+        return None if value is None else float(value)  # type: ignore[arg-type]
+
+    for entry in measured:
         partners = [
             other
-            for other in reported
+            for other in measured
             if other is not entry
             and other["kind"] == entry["kind"]
             and abs(dip_center(other) - dip_center(entry)) < resolution_element_angstrom
+            and (is_reported(entry) or is_reported(other))
         ]
-        if partners:
-            nearest = min(
-                partners,
-                key=lambda other: (
-                    abs(dip_center(other) - dip_center(entry)),
-                    float(other["wavelength_angstrom"]),  # type: ignore[arg-type]
-                ),
-            )
-            entry["blended_with"] = nearest["feature"]
+        if not partners:
+            continue
+        nearest = min(
+            partners,
+            key=lambda other: (
+                abs(dip_center(other) - dip_center(entry)),
+                float(other["wavelength_angstrom"]),  # type: ignore[arg-type]
+            ),
+        )
+        entry["blended_with"] = nearest["feature"]
+        own_expected = expected(entry)
+        other_expected = expected(nearest)
+        if own_expected is None or other_expected is None:
+            continue
+        if own_expected >= minimum_reported_depth > other_expected:
+            entry["blend_owner"] = entry["feature"]
+        elif other_expected >= minimum_reported_depth > own_expected:
+            entry["blend_owner"] = nearest["feature"]
 
 
 def count_shared_dips_once(features: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
@@ -974,8 +1327,7 @@ def count_shared_dips_once(features: Sequence[Mapping[str, object]]) -> list[Map
 def _one_sided_p_value(
     observed_significance: float,
     control_significances: list[float],
-    resolution_element_angstrom: float,
-) -> tuple[float, str, float]:
+) -> tuple[float, float]:
     """Give the chance noise like this spectrum's is as significant.
 
     Each control's result is the best of several centers, exactly like the real
@@ -983,10 +1335,8 @@ def _one_sided_p_value(
     includes the price of trying several centers. The largest of many noisy
     numbers follows an extreme-value (Gumbel) curve, so one is fitted to them
     and its upper tail gives the p-value. The tail can be reached far below
-    1 / (controls + 1), which counting alone cannot. With too few controls to
-    fit anything, Gaussian noise is assumed and the several centers tried are
-    paid for with the Sidak formula (independent centers = tolerance window /
-    resolution element).
+    1 / (controls + 1), which counting alone cannot. The caller makes sure
+    there are at least `MINIMUM_CONTROL_POSITIONS` controls.
 
     Parameters
     ----------
@@ -995,34 +1345,19 @@ def _one_sided_p_value(
         its uncertainty, or a bump's height over its uncertainty).
     control_significances : `list` [`float`]
         The best significance in the same direction at each control position.
-    resolution_element_angstrom : `float`
-        The width of one independent measurement, in Angstroms.
 
     Returns
     -------
     p_value : `float`
         The chance of a result at least this significant in noise.
-    method : `str`
-        ``"control_calibrated"`` or ``"gaussian"``.
     likelihood_absent : `float`
         The density of the noise distribution at the observed significance.
     """
-    if len(control_significances) >= resolve(MINIMUM_CONTROL_POSITIONS).value:
-        location, width = stats.gumbel_r.fit(np.array(control_significances))
-        width = max(float(width), _MINIMUM_NOISE_WIDTH * resolve(_GUMBEL_WIDTH_FLOOR_FRACTION).value)
-        return (
-            float(stats.gumbel_r.sf(observed_significance, loc=location, scale=width)),
-            "control_calibrated",
-            float(stats.gumbel_r.pdf(observed_significance, loc=location, scale=width)),
-        )
-    independent_candidates = max(
-        1, round(2.0 * resolve(CENTER_SEARCH_TOLERANCE_ANGSTROM).value / resolution_element_angstrom) + 1
-    )
-    single_chance = float(stats.norm.sf(max(observed_significance, 0.0)))
+    location, width = stats.gumbel_r.fit(np.array(control_significances))
+    width = max(float(width), _MINIMUM_NOISE_WIDTH * resolve(_GUMBEL_WIDTH_FLOOR_FRACTION).value)
     return (
-        float(1.0 - (1.0 - single_chance) ** independent_candidates),
-        "gaussian",
-        float(stats.norm.pdf(observed_significance)),
+        float(stats.gumbel_r.sf(observed_significance, loc=location, scale=width)),
+        float(stats.gumbel_r.pdf(observed_significance, loc=location, scale=width)),
     )
 
 
@@ -1082,25 +1417,44 @@ def _control_significances(
         of its best dip and of its best bump (as a positive number).
     """
     center_search_tolerance_angstrom = resolve(CENTER_SEARCH_TOLERANCE_ANGSTROM).value
-    dip_significances: list[float] = []
-    bump_significances: list[float] = []
-    for control_center in _control_centers(
+    settings = _dip_settings()
+    step = _candidate_step(wavelength_angstrom)
+    control_centers = _control_centers(
         wavelength_angstrom,
         half_window,
         center_search_tolerance_angstrom,
         resolution_element_angstrom,
-    ):
-        control_candidates = _candidate_dips(
-            wavelength_angstrom,
-            intensity,
-            float(control_center),
-            half_window,
-            resolution_element_angstrom,
-            center_search_tolerance_angstrom,
-        )
-        if control_candidates:
-            dip_significances.append(max(candidate.significance for candidate in control_candidates))
-            bump_significances.append(-min(candidate.significance for candidate in control_candidates))
+    )
+    # Every control's candidate centers are measured in one batch, then
+    # handed back control by control.
+    candidates_per_control = [
+        _candidate_centers(float(control_center), center_search_tolerance_angstrom, step)
+        for control_center in control_centers
+    ]
+    if not candidates_per_control:
+        return [], []
+    measurements = _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        np.concatenate(candidates_per_control),
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    dip_significances: list[float] = []
+    bump_significances: list[float] = []
+    start = 0
+    for candidates in candidates_per_control:
+        control_measurements = measurements[start : start + candidates.size]
+        start += candidates.size
+        significances = [
+            measurement.significance
+            for measurement in control_measurements
+            if measurement is not None and measurement.continuum_measurable
+        ]
+        if significances:
+            dip_significances.append(max(significances))
+            bump_significances.append(-min(significances))
     return dip_significances, bump_significances
 
 
@@ -1165,13 +1519,22 @@ def detect_named_features(
         a dip or bump at least this significant, in either direction),
         ``"p_value_one_sided"`` (the same for the reported direction alone,
         before allowing for the two), ``"p_value_method"``
-        (``"control_calibrated"``, or ``"gaussian"`` when too few control
-        positions were available), ``"expected_depth"`` and
+        (always ``"control_calibrated"``), ``"expected_depth"`` and
         ``"probability_present"`` (`None` without a reference type, and for
-        emission: the reference spectra hold absorption only)
-        and ``"blended_with"`` (the name of a nearby feature reported at the
-        same dip, or `None`; both keep their verdicts; see
-        `_label_features_sharing_a_dip`).
+        emission: the reference spectra hold absorption only),
+        ``"blended_with"`` (the name of a nearby feature that measured the
+        same dip, or `None`; both keep their verdicts), ``"blend_owner"`` (the
+        one of the two the star's reference type allows, or `None`; see
+        `_label_features_sharing_a_dip`), ``"limited_by_noise"`` and
+        ``"reason"`` (`None`, or why no depth is given).
+        A feature the spectrum reaches while too few control positions fit
+        (`MINIMUM_CONTROL_POSITIONS`) is `VERDICT_INCONCLUSIVE` with
+        ``"limited_by_noise"`` true and a ``"reason"``, and has nothing else.
+        A feature the spectrum reaches but whose level beside the line is not
+        above zero by a measurable amount is `VERDICT_INCONCLUSIVE` with
+        ``"limited_by_noise"`` true and a ``"reason"``, and has no depth, since
+        a fraction of a continuum that is not measurable means nothing. A
+        dip's ``"depth"`` is never above 1.
         A covered feature also has ``"equivalent_width_angstrom"`` (positive
         for a dip, negative for a bump), ``"equivalent_width_error_angstrom"``
         and ``"equivalent_width_window_half_width_angstrom"``, all `None`
@@ -1230,6 +1593,21 @@ def detect_named_features(
         if not observed_candidates:
             entries.append(entry)
             continue
+        measurable_candidates = [
+            candidate for candidate in observed_candidates if candidate.continuum_measurable
+        ]
+        if not measurable_candidates:
+            # The spectrum reaches the feature, but its level there is not
+            # above zero by a measurable amount, so no depth can be given.
+            # That is "cannot tell", with the reason, not a verdict of absent.
+            entry.update({
+                "verdict": VERDICT_INCONCLUSIVE,
+                "limited_by_noise": True,
+                "reason": _CONTINUUM_NOT_MEASURABLE_REASON,
+            })
+            entries.append(entry)
+            continue
+        observed_candidates = measurable_candidates
         # A dip is a positive significance and a bump (emission) a negative
         # one, so the best dip is the largest value and the best bump the
         # smallest.
@@ -1248,13 +1626,20 @@ def detect_named_features(
             )
         control_dip_significances, control_bump_significances = control_significances_by_window[half_window]
 
-        p_dip, p_value_method, likelihood_absent = _one_sided_p_value(
-            best_dip.significance, control_dip_significances, resolution_element_angstrom
-        )
+        if len(control_dip_significances) < resolve(MINIMUM_CONTROL_POSITIONS).value:
+            # Too few controls to measure the noise. The depth's own
+            # uncertainty assumes independent noise, so it is not used
+            # instead: the feature gets no verdict.
+            entry.update({
+                "verdict": VERDICT_INCONCLUSIVE,
+                "limited_by_noise": True,
+                "reason": _TOO_FEW_CONTROLS_REASON,
+            })
+            entries.append(entry)
+            continue
+        p_dip, likelihood_absent = _one_sided_p_value(best_dip.significance, control_dip_significances)
         if emission_tested:
-            p_bump, _, _ = _one_sided_p_value(
-                -best_bump.significance, control_bump_significances, resolution_element_angstrom
-            )
+            p_bump, _ = _one_sided_p_value(-best_bump.significance, control_bump_significances)
         else:
             p_bump = 1.0
         # The feature is reported as a bump only when the bump stands out more
@@ -1332,11 +1717,13 @@ def detect_named_features(
             "significance": significance,
             "p_value": p_value,
             "p_value_one_sided": p_one_sided,
-            "p_value_method": p_value_method,
+            "p_value_method": "control_calibrated",
             "expected_depth": expected_depth,
             "probability_present": probability_present,
             "limited_by_noise": limited_by_noise,
             "blended_with": None,
+            "blend_owner": None,
+            "reason": None,
             "equivalent_width_angstrom": None if width is None else width.equivalent_width_angstrom,
             "equivalent_width_error_angstrom": (
                 None if width is None else width.equivalent_width_error_angstrom

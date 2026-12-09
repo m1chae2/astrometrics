@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
-from astrometricslib.utilities.robust_statistics import sigma_clipped_values
+from astrometricslib.utilities.robust_statistics import median_of_finite, sigma_clipped_values
 
 __all__ = [
     "NearestNeighbors",
@@ -76,8 +76,15 @@ def clipped_median_and_sigma(
     )
     if pixels is None:
         return None
-    noise = float(np.std(pixels, ddof=1)) if pixels.size > 1 else 0.0
-    return float(np.median(pixels)), noise, int(pixels.size)
+    # The same numbers as `np.std(pixels, ddof=1)` and `np.median(pixels)`,
+    # to the last bit, without the checks of those two calls, which cost
+    # more than the sums on the few pixels of a sky band.
+    if pixels.size > 1:
+        deviations = pixels - pixels.sum() / pixels.size
+        noise = math.sqrt(float((deviations * deviations).sum()) / (pixels.size - 1))
+    else:
+        noise = 0.0
+    return median_of_finite(pixels), noise, int(pixels.size)
 
 
 def mask_radius_from_profile(

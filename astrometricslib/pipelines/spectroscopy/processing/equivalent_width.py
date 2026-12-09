@@ -51,13 +51,16 @@ Three limits to keep in mind:
   1.4 Angstroms gave a mean of 9.9 Angstroms (3 percent high) with the center
   chosen this way, and 9.4 Angstroms with the center fixed at the true line.
 * The samples are treated as independent. The extractor blends two columns
-  for most samples (see `intensity_variance`), so neighbouring samples are
-  correlated, and the window part of the error is a little too small.
+  for most samples (see `intensity_variance`), and the noise along the trail
+  is correlated, so the window part of the error is too small. The scatter
+  factor described next corrects it when the bands show the excess.
 * If the band samples scatter about the fitted curve by clearly more than their
   errors say (structure the model does not know, such as the response of the
-  instrument), the continuum part is multiplied by the square root of the
-  reduced chi-square of the fit. "Clearly more" means more than 3 standard
-  deviations above 1, so that ordinary noise never inflates the error.
+  instrument, or noise correlated along the spectrum), both parts of the error
+  are multiplied by the square root of the reduced chi-square of the fit.
+  The window's samples carry the same excess noise as the band's. "Clearly
+  more" means more than 3 standard deviations above 1, so that ordinary noise
+  never inflates the error.
 """
 
 import math
@@ -127,7 +130,7 @@ _MINIMUM_WINDOW_COVERAGE = TunedParameter(
 )
 
 # The reduced chi-square of the continuum fit must exceed 1 by this many
-# standard deviations before it inflates the continuum error. The standard
+# standard deviations before it inflates the error. The standard
 # deviation of a reduced chi-square with `n` degrees of freedom is
 # sqrt(2 / n).
 _EXCESS_SCATTER_SIGMA = TunedParameter(
@@ -135,8 +138,7 @@ _EXCESS_SCATTER_SIGMA = TunedParameter(
     default=3.0,
     unit="sigma",
     description=(
-        "How many standard deviations the reduced chi-square "
-        "must exceed 1 before it inflates the continuum error."
+        "How many standard deviations the reduced chi-square must exceed 1 before it inflates the error."
     ),
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
@@ -159,8 +161,8 @@ class EquivalentWidthMeasurement:
     window_half_width_angstrom : `float`
         How far either side of the center the integral reached.
     continuum_scatter_inflation : `float`
-        The factor the continuum error was multiplied by for excess scatter
-        in the bands (1.0 when none was found).
+        The factor both error parts were multiplied by for excess scatter in
+        the bands (1.0 when none was found).
     """
 
     equivalent_width_angstrom: float
@@ -257,7 +259,8 @@ def measure_equivalent_width(
     ratio = window_values / continuum
     equivalent_width = float(np.sum(spacing * (1.0 - ratio)))
 
-    # Part 1: the noise of the samples inside the window.
+    # Part 1: the noise of the samples inside the window, as if independent.
+    # The excess-scatter factor below corrects it for correlated noise.
     window_variance = float(np.sum((spacing * sigma[in_window] / continuum) ** 2))
 
     # Part 2: the covariance of the continuum coefficients.
@@ -274,12 +277,11 @@ def measure_equivalent_width(
     positive_sigma = sigma[in_band] > 0
     if degrees_of_freedom > 0 and positive_sigma.all():
         reduced_chi_square = float(np.sum((residuals / sigma[in_band]) ** 2)) / degrees_of_freedom
-        if reduced_chi_square > 1.0 + resolve(_EXCESS_SCATTER_SIGMA).value * math.sqrt(
-            2.0 / degrees_of_freedom
-        ):
+        scatter_limit = resolve(_EXCESS_SCATTER_SIGMA).value * math.sqrt(2.0 / degrees_of_freedom)
+        if reduced_chi_square > 1.0 + scatter_limit:
             inflation = math.sqrt(reduced_chi_square)
 
-    total_variance = window_variance + inflation**2 * continuum_variance
+    total_variance = inflation**2 * (window_variance + continuum_variance)
     return EquivalentWidthMeasurement(
         equivalent_width_angstrom=equivalent_width,
         equivalent_width_error_angstrom=math.sqrt(total_variance),

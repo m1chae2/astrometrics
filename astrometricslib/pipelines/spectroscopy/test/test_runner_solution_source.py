@@ -4,13 +4,14 @@ Description: Spectroscopy never starts an astrometry run. It names a
 spectral stack's stars with the solution of the target's solved imaging
 stack of the same camera and optic, turned back when stacking turned that
 stack north-up and then shifted onto the spectral stack, else
-with the spectral stack's own solution when astrometry solved that stack.
-These tests run `SpectroscopyPipelineAdapter.run` with the zero-order
+with the spectral stack's own solution when astrometry solved that stack, and
+with the identification of the same stack.
+These tests run `SpectroscopyPipelineAdapter` with the zero-order
 search, the placement, the reference stars and the extraction replaced by
-stand-ins, and check which solution names the stars and which position hint
-the extended-source search gets.
-The case with no solution at all keeps the older geometry match: the stage
-runner skips it, so only a direct call reaches it.
+stand-ins, and check which solution names the stars, which stack's
+identification is read and which position hint the extended-source search
+gets. With no solution at all the adapter refuses; the stage runner skips the
+stage first.
 """
 
 from pathlib import Path
@@ -21,8 +22,9 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.models.target import StackConfigurationResult, Target
-from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
+from astrometricslib.pipelines.pipeline_base import PipelineRequest
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.pre_processing import (
     spectral_star_registration,
@@ -75,7 +77,7 @@ class _Calls:
         self.process_hint: tuple[Any, Any] | None = None
         self.solution_calls: list[dict] = []
         self.sky_map_calls = 0
-        self.extra_stack_paths: tuple[str, ...] | None = None
+        self.identification_stack_path: str | None = None
 
 
 @pytest.fixture
@@ -138,17 +140,17 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         recorded.sky_map_calls += 1
         return 0, None
 
-    def reference_candidates(
-        target: Target, catalog_access: Any, field_center: Any = None, extra_stack_paths: tuple = ()
+    def reference_stars(
+        target: Target, catalog_access: Any, identification: Any, stack_path: str, field_center: Any
     ) -> list:
-        """Give one reference star and record the extra stacks read.
+        """Give one reference star and record the stack read.
 
         Returns
         -------
         stars : `list`
             One stand-in star.
         """
-        recorded.extra_stack_paths = tuple(extra_stack_paths)
+        recorded.identification_stack_path = stack_path
         return [SimpleNamespace(id="* alf Lyr")]
 
     monkeypatch.setattr(
@@ -166,7 +168,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(
         spectral_star_registration, "solution_shifted_onto_spectral_image", lambda *_args: None
     )
-    monkeypatch.setattr(runner, "_registration_reference_candidates", reference_candidates)
+    monkeypatch.setattr(runner, "_identification_reference_stars", reference_stars)
+    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: SimpleNamespace(stars=[]))
 
     def recover_extended_source_hint(*args: Any) -> None:
         """Record the position hint the extended-source search gets."""
@@ -193,7 +196,8 @@ def _run(target: Target, spectral_path: str) -> None:
         The spectral stack.
     """
     request = PipelineRequest(target=target, catalog_access=None, path=spectral_path, options={})
-    runner.SpectroscopyPipelineAdapter().run(request, Result())
+    adapter = runner.SpectroscopyPipelineAdapter()
+    adapter.run(request, adapter.process_input(request))
 
 
 def test_the_solved_imaging_stack_names_the_stars_first(tmp_path: Path, calls: _Calls) -> None:
@@ -216,7 +220,7 @@ def test_the_solved_imaging_stack_names_the_stars_first(tmp_path: Path, calls: _
     assert len(calls.solution_calls) == 1
     assert not calls.solution_calls[0].get("solution_fits_this_image", False)
     assert calls.solution_calls[0]["wcs"].wcs.crval[0] == pytest.approx(IMAGING_CENTER[0])
-    assert calls.extra_stack_paths == ()
+    assert calls.identification_stack_path == imaging
 
 
 def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, calls: _Calls) -> None:
@@ -240,7 +244,7 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
     assert calls.solution_calls[0]["solution_fits_this_image"] is True
     assert calls.solution_calls[0]["wcs"].wcs.crval[0] == pytest.approx(SPECTRAL_CENTER[0])
     assert calls.sky_map_calls == 0
-    assert calls.extra_stack_paths == (spectral,)
+    assert calls.identification_stack_path == spectral
 
 
 def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Calls) -> None:
@@ -255,14 +259,15 @@ def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Cal
         ],
     )
 
-    _run(target, spectral)
+    with pytest.raises(ProcessingError, match="needs astrometry"):
+        _run(target, spectral)
 
     assert calls.solution_calls == []
-    assert calls.extra_stack_paths == ()
+    assert calls.identification_stack_path is None
 
 
-def test_with_no_solution_a_direct_call_keeps_the_geometry_match(tmp_path: Path, calls: _Calls) -> None:
-    """Verify the geometry match stays for a direct call with no solution."""
+def test_with_no_solution_a_direct_call_is_refused(tmp_path: Path, calls: _Calls) -> None:
+    """Verify the adapter refuses a stack with no solution."""
     spectral = _write_stack(tmp_path / "spectral.fits", None)
     target = Target(
         id="Vega",
@@ -273,10 +278,11 @@ def test_with_no_solution_a_direct_call_keeps_the_geometry_match(tmp_path: Path,
         ],
     )
 
-    _run(target, spectral)
+    with pytest.raises(ProcessingError, match="needs astrometry"):
+        _run(target, spectral)
 
     assert calls.solution_calls == []
-    assert calls.sky_map_calls == 1
+    assert calls.sky_map_calls == 0
 
 
 def test_a_borrowed_solution_has_the_north_up_turn_taken_back(tmp_path: Path) -> None:
@@ -337,3 +343,57 @@ def test_a_borrowed_solution_has_the_north_up_turn_taken_back(tmp_path: Path) ->
     for wcs in (solution.wcs, solved_stack_wcs):
         placed = np.column_stack(wcs.world_to_pixel_values(*sky))
         np.testing.assert_allclose(placed, seeds, atol=1.0)
+
+
+def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
+    tmp_path: Path, calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify each star reaches the save already naming the job that made it.
+
+    The spectrum row records the job id its star holds when it is saved, so a
+    stamp placed after the save leaves the stored column empty.
+    """
+    from astrometricslib.models.stellar_source import StellarObject
+    from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
+
+    spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
+    star = StellarObject(id="HD 1")
+    saved_job_ids: list[str | None] = []
+
+    def extract(self: Any, context: Any, limit: Any = None, target_star_ids: Any = ()) -> list:
+        """Hand back one extracted star.
+
+        Returns
+        -------
+        stars : `list`
+            The one star.
+        """
+        return [star]
+
+    def save(stars: list, **_kwargs: Any) -> tuple[list, None, list]:
+        """Record the job id each star holds when it is saved.
+
+        Returns
+        -------
+        result : `tuple`
+            The stars, no breakdown and no concerns.
+        """
+        saved_job_ids.extend(item.spectroscopy.generated_by_job_id for item in stars)
+        return stars, None, []
+
+    monkeypatch.setattr(SpectroscopyPipeline, "process", extract, raising=False)
+    monkeypatch.setattr(runner, "record_and_flag_spectroscopy_stars", save)
+    request = PipelineRequest(target=target, catalog_access=None, path=spectral, options={"job_id": "job-42"})
+    adapter = runner.SpectroscopyPipelineAdapter()
+
+    adapter.run(request, adapter.process_input(request))
+
+    assert saved_job_ids == ["job-42"]

@@ -150,8 +150,8 @@ class TestProcessTargetsInParallel:
     def test_uses_the_listed_targets(self, monkeypatch: object) -> None:
         """Verify the targets given go to the worker pool as they are."""
         config = MagicMock()
-        config.get_target_workers.return_value = "auto"
-        config.get_photometry_workers.return_value = "auto"
+        config.get_max_concurrent_jobs.return_value = 2
+        config.get_workers_per_job.return_value = "auto"
         config.get_worker_niceness.return_value = 5
         run_mock = MagicMock()
         monkeypatch.setattr(parallel_batch, "run_parallel_batch", run_mock)
@@ -172,8 +172,8 @@ class TestProcessTargetsInParallel:
         concurrency module's own unit tests.
         """
         config = MagicMock()
-        config.get_target_workers.return_value = "2"
-        config.get_photometry_workers.return_value = "3"
+        config.get_max_concurrent_jobs.return_value = 4
+        config.get_workers_per_job.return_value = "3"
         config.get_worker_niceness.return_value = 5
         monkeypatch.setattr(
             target_batch,
@@ -191,6 +191,6 @@ class TestProcessTargetsInParallel:
 
         assert result == "a summary"
         _, kwargs = run_mock.call_args
-        assert kwargs["max_workers"] == 2
+        assert kwargs["max_workers"] == 1
         assert kwargs["worker_arguments"] == (3, "ASI294", 600.0, None)
         assert kwargs["niceness"] == 5

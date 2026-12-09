@@ -138,7 +138,12 @@ def _ask_archive_tile(tile: int) -> Table:
         1,
     )
     query += f" AND phot_g_mean_mag >= {brightest}"
-    found = outside_services.gaia_archive_query(query)
+    # The deadline is the service's own time limit, kept inside the gateway
+    # call, so one hung answer pauses the archive and the next tile fails at
+    # once instead of waiting the limit out again.
+    found = outside_services.gaia_archive_query(
+        query, deadline_seconds=outside_services.ESA_GAIA.timeout_seconds
+    )
     if len(found) >= _ROW_LIMIT:
         raise ExternalServiceError(f"The Gaia archive gave {len(found)} stars, the most it is asked for.")
 

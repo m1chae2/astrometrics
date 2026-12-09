@@ -1588,7 +1588,7 @@ class VariabilityAnalyzer:
             circles. When the first picture has none, nothing is measured.
         max_workers : `int`, optional
             How many worker processes to use. Left out, the configured number
-            of photometry workers, checked against this computer's CPUs and
+            of workers per job, checked against this computer's CPUs and
             memory (`resolve_worker_counts`).
         id_prefix : `str`, optional
             A label to add to star names, like "Night1_Star_5".

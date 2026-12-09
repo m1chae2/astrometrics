@@ -121,6 +121,8 @@ With a solution, each star is named from SIMBAD first, within 10 arcsec. Stars S
 
 The cone's faint limit is set from the frame's magnitude zero point: the catalog magnitude a star of flux 1 would have. Each SIMBAD-named star with a catalog V magnitude gives $V + 2.5 \log_{10}(\text{flux})$, and the median over at least 5 stars is the frame's zero point. With it, the flux of the faintest detection gives the faintest magnitude the Gaia search needs. Stars neither catalog knows get a position-based name such as `FIELD_J123.4+45.6`.
 
+A star that a catalog named keeps the catalog position when a later run only measures it: a measured center can be several arcseconds off, most of all for a saturated star (measured; see [AST-27](../validation/astrometry.md#ast-27)). Each run puts its job id on the stars before they are saved, so a stored row names the job that made it (measured; see [AST-28](../validation/astrometry.md#ast-28)).
+
 Separations are great-circle distances (the shortest angle between two points on the sky) from `SkyCoord.separation`. The catalog match separation is the typical distance between a detected star and its catalog match:
 
 $$\text{RMS}_\text{sep} = \sqrt{\frac{1}{N_\text{match}} \sum_{i=1}^{N_\text{match}} \Delta

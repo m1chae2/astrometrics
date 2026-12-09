@@ -410,12 +410,12 @@ The pipeline extracts, calibrates, and classifies a star's spectrum from images 
 
 ### 6.1 Inputs and outputs
 
-- **Inputs.** A stacked spectral image, its plate solution (the normal stack's or its own; with neither, the run is skipped), the target's aperture size, the camera's quantum efficiency (QE) curve, the instrument response, and the airmass from the header.
+- **Inputs.** A stacked spectral image, its plate solution and star identification (the normal stack's or its own; with neither, the run is skipped), the target's aperture size, the camera's quantum efficiency (QE) curve, the instrument response, and the airmass from the header.
 - **Outputs.** A wavelength-calibrated 1D spectrum $\Phi(\lambda)$, detected hydrogen (Balmer) lines, the dispersion angle, the spectral class with a measure of how clearly it wins, and a quality record.
 
 ### 6.2 Major concepts and governing equations
 
-1. **Placing the zero orders and finding the spectrum's angle.** A zero order is often saturated and flat-topped, so a shape-based star finder would drop it. Each star is placed instead from a direct image of the field: a few bright peaks fix how far its sky map is shifted, and each catalog star is centered on its zero order with its own trail's light removed. A star is kept only if its zero order is bright enough over the noise and the centering moved it little. The pipeline then measures the dispersion angle $\theta_{\text{disp}}$, the direction the grating spreads the light relative to the pixel grid, anchored on the zero-order position $(x_0, y_0)$.
+1. **Placing the zero orders and finding the spectrum's angle.** A zero order is often saturated and flat-topped, so a shape-based star finder would drop it. Each star is placed instead from a direct image of the field: a few bright peaks fix its sky map's shift, and each identified star is centered on its zero order with its own trail's light removed. A star is kept only if its zero order is bright enough over the noise and the centering moved it little. The pipeline then measures the dispersion angle $\theta_{\text{disp}}$, the direction the grating spreads the light relative to the pixel grid, anchored on the zero-order position $(x_0, y_0)$.
 2. **Extracting the spectrum.** Each spectrum lies on the image as a short band, the trail. At each step along it the pipeline sums the pixels across the trail inside a reading box and subtracts the sky, giving one point of the profile $T(\ell)$. Here $\ell$ is the distance along the trail from the zero-order star and $q$ is the pixel offset across it:
 
    $$

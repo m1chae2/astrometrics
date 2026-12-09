@@ -705,7 +705,10 @@ def _spectral_target(tmp_path: Path, *, imaging_solved: bool, spectral_solved: b
     imaging = _fits_file(tmp_path / "imaging_stack.fits", solved=imaging_solved)
     spectral = _fits_file(tmp_path / "spectral_stack.fits", solved=spectral_solved)
     target = _target_with_astrometry(imaging, _NOW + timedelta(hours=1), solved=imaging_solved)
-    _add_stack(target, spectral, spectral=True, made_at=_NOW)
+    # A spectral stack that holds its own solution was solved by an astrometry
+    # run on it, so it has its own current astrometry result.
+    spectral_astrometry = _astrometry_summary(_NOW + timedelta(hours=1)) if spectral_solved else None
+    _add_stack(target, spectral, spectral=True, made_at=_NOW, astrometry=spectral_astrometry)
     return target
 
 
@@ -757,6 +760,86 @@ def test_spectroscopy_with_a_solution_runs_without_astrometry(
 
     assert recorder.stages == ["spectroscopy"]
     assert result.stages_skipped == {}
+
+
+def test_spectroscopy_is_skipped_when_the_stacks_identification_is_missing(
+    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify spectroscopy needs the identification, as photometry does."""
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
+        lambda _path: None,
+    )
+    target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
+
+    result = runner.run(target, ["spectroscopy"])
+
+    assert recorder.calls == []
+    assert result.stages_skipped["spectroscopy"] == (
+        "needs astrometry on the current stack: the stack's star identification is missing or older "
+        "than the stack; " + _RUN_ASTROMETRY
+    )
+
+
+def test_spectroscopy_is_skipped_when_the_solving_stack_has_no_astrometry_result(
+    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
+) -> None:
+    """Verify a stack plate-solved without an astrometry run is skipped."""
+    imaging = _fits_file(tmp_path / "imaging_stack.fits", solved=True)
+    spectral = _fits_file(tmp_path / "spectral_stack.fits")
+    target = _target_with_astrometry(imaging, None)
+    _add_stack(target, spectral, spectral=True, made_at=_NOW)
+
+    result = runner.run(target, ["spectroscopy"])
+
+    assert recorder.calls == []
+    assert result.stages_skipped["spectroscopy"] == (
+        "needs astrometry on the current stack: its result is missing; " + _RUN_ASTROMETRY
+    )
+
+
+def test_a_spectral_stack_solved_on_its_own_needs_its_own_astrometry_result(
+    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
+) -> None:
+    """Verify the spectral stack's own result is read for its solution."""
+    target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=True)
+    _first_stack(target, spectral=True).quality.astrometry = None
+
+    result = runner.run(target, ["spectroscopy"])
+
+    assert recorder.calls == []
+    assert result.stages_skipped["spectroscopy"].startswith(
+        "needs astrometry on the current stack: its result is missing; "
+        "run processing.astrometry.run(target, '"
+    )
+
+
+def test_a_newer_identification_makes_the_spectroscopy_result_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a result older than the stack's identification is out of date."""
+    import os
+
+    target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
+    spectral_entry = _first_stack(target, spectral=True)
+    spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
+        created_at=_NOW + timedelta(hours=2), upstream_quality_summary_reference="spectral_stack"
+    )
+    imaging_path = _first_stack(target, spectral=False).stacked_image
+    identification_file = tmp_path / "imaging_stack_identification.json"
+    identification_file.write_text("{}")
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.shared.stack_sidecar.sidecar_path",
+        lambda stack_path, _suffix: str(identification_file) if stack_path == imaging_path else "",
+    )
+    os.utime(identification_file, (0, (_NOW + timedelta(hours=1)).timestamp()))
+    assert tasks.stage_staleness_reason(target, "spectroscopy", spectral_entry.stacked_image) is None
+
+    os.utime(identification_file, (0, (_NOW + timedelta(hours=3)).timestamp()))
+
+    assert tasks.stage_staleness_reason(target, "spectroscopy", spectral_entry.stacked_image) == (
+        "its result is older than the star identification it was read with"
+    )
 
 
 def test_spectroscopy_without_any_solution_is_skipped_once_with_a_warning(

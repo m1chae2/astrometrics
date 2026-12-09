@@ -47,6 +47,7 @@ class FakeGaiaXpDriver(GaiaXpDriver):
         self,
         spectra: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] | None = None,
         download_fails: bool = False,
+        cached_ids: set[int] | None = None,
     ) -> None:
         """Keep the spectra and start the request log.
 
@@ -56,10 +57,29 @@ class FakeGaiaXpDriver(GaiaXpDriver):
             The spectra to serve, by Gaia source id.
         download_fails : `bool`, optional
             Whether every request should fail like a failed download.
+        cached_ids : `set` [`int`], optional
+            The sources `has_cached_spectrum` says are cached. Every source
+            is cached when this is left out.
         """
+        self.cached_ids = cached_ids
         self.spectra = dict(spectra or {})
         self.download_fails = download_fails
         self.requested_ids: list[int] = []
+
+    def has_cached_spectrum(self, source_id: int) -> bool:
+        """Say whether the source counts as cached.
+
+        Parameters
+        ----------
+        source_id : `int`
+            The Gaia DR3 source id.
+
+        Returns
+        -------
+        cached : `bool`
+            `True` for every source unless ``cached_ids`` was given.
+        """
+        return self.cached_ids is None or int(source_id) in self.cached_ids
 
     def sampled_spectrum(self, source_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """Give the stored spectrum of a source, or `None`.

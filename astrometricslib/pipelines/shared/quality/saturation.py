@@ -15,6 +15,7 @@ photometric linearity limit.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -182,27 +183,36 @@ def is_saturation_significant(saturated_fraction: float, flag_threshold: float |
     return saturated_fraction >= flag_threshold
 
 
-# The largest value a pixel of a Siril-written stack can hold. A 16-bit raw
-# frame counted in ADU always has some pixel above this, so an image whose
-# brightest pixel is at or below it is a normalised stack, not a raw frame.
-NORMALISED_STACK_MAXIMUM = 1.0
+# The FITS bit depth Siril gives a floating-point stack (32-bit float). Raw
+# camera frames are integers (positive BITPIX).
+FLOAT_STACK_BITPIX = -32
 
 
-def is_normalised_stack_scale(data: np.ndarray) -> bool:
-    """Tell a Siril-normalised stack (values 0 to 1) from a raw frame in ADU.
+def is_normalised_stack_scale(header: Any) -> bool:
+    """Tell a Siril stack (fractions of full scale) from a raw frame in ADU.
+
+    The header says which it is. The brightest pixel does not: registration
+    and stacking can push a bright star above 1.0 (Navi's stack tops out at
+    1.22, Alcor's at 3.5), so a test on the pixel values misreads some stacks.
 
     Parameters
     ----------
-    data : `numpy.ndarray`
-        The pixels of the image.
+    header : `astropy.io.fits.Header` or `dict` or `None`
+        The header of the image, or `None` when the image has none.
 
     Returns
     -------
     is_normalised : `bool`
-        True if the brightest finite pixel is at or below 1.0.
+        True if the image is stored as floating point (``BITPIX`` of -32),
+        which is how Siril writes a stack. A raw camera frame is stored as
+        integers.
     """
-    finite = data[np.isfinite(data)]
-    return finite.size > 0 and float(finite.max()) <= NORMALISED_STACK_MAXIMUM
+    if header is None:
+        return False
+    try:
+        return int(header.get("BITPIX", 0) or 0) == FLOAT_STACK_BITPIX
+    except TypeError, ValueError:
+        return False
 
 
 def find_saturation_plateau_ceiling(image: np.ndarray) -> float | None:
@@ -241,7 +251,9 @@ def find_saturation_plateau_ceiling(image: np.ndarray) -> float | None:
     return ceiling
 
 
-def compute_stack_saturated_pixel_fraction(data: np.ndarray, region: np.ndarray | None = None) -> float:
+def compute_stack_saturated_pixel_fraction(
+    data: np.ndarray, region: np.ndarray | None = None, ceiling: float | None = None
+) -> float:
     """Calculate the fraction of a stack's pixels that are saturated.
 
     The ceiling is found from the whole stack, then pixels at or above
@@ -254,6 +266,13 @@ def compute_stack_saturated_pixel_fraction(data: np.ndarray, region: np.ndarray 
         The whole stacked image, used to find the ceiling.
     region : `numpy.ndarray`, optional
         A cut-out of `data` to count in. Defaults to all of `data`.
+    ceiling : `float`, optional
+        The stack's plateau ceiling, when the caller already found it with
+        `find_saturation_plateau_ceiling`. A caller that counts many cut-outs
+        of one stack passes it so the whole stack is searched once, not for
+        every cut-out. Left out, the ceiling is searched for here. A caller
+        whose search found no plateau does not call this function: the
+        answer is 0.0.
 
     Returns
     -------
@@ -261,7 +280,8 @@ def compute_stack_saturated_pixel_fraction(data: np.ndarray, region: np.ndarray 
         The fraction of pixels (0.0 to 1.0) at the saturation plateau, or
         0.0 if the stack has no plateau.
     """
-    ceiling = find_saturation_plateau_ceiling(data)
+    if ceiling is None:
+        ceiling = find_saturation_plateau_ceiling(data)
     if ceiling is None:
         return 0.0
     counted = data if region is None else region

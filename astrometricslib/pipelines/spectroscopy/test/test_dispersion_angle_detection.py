@@ -34,6 +34,7 @@ import pytest
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import (
+    DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES,
     DISPERSION_ANGLE_ROI_HALF_WIDTH_PX,
     DISPERSION_ANGLE_ROI_MINIMUM_HALF_WIDTH_PX,
     SpectroscopyPipeline,
@@ -760,6 +761,72 @@ def test_find_neighbor_contamination_windows_flags_a_star_on_the_trail() -> None
     assert windows[0]["neighbor_flux_ratio"] == pytest.approx(0.25)
 
 
+def test_find_neighbor_contamination_windows_flags_a_bright_stars_second_order_on_its_line() -> None:
+    """A bright star earlier on the line puts its second order in the box.
+
+    Vega's stack: GAT 1160 sits 558 px along Vega's line and 1 px across it,
+    and its extracted spectrum was 0.57% of Vega's at half the wavelength. Here
+    the bright neighbour is 500 px before this star (flux 100 times as much).
+    Its second-order light starts 120 px past its zero order, 380 px before
+    this star's zero order, so it covers the whole box, 620-1250 nm at 1 nm
+    per px.
+    """
+    windows = find_neighbor_contamination_windows(
+        (1000.0, 2000.0),
+        1.0,
+        [_star(1000.0, 1500.0, flux=100.0)],
+        dispersion_vector=np.array([0.0, 1.0]),
+        offset_px=120.0,
+        length_px=630.0,
+        perpendicular_tolerance_px=20.0,
+        instrument=_linear_instrument(),
+    )
+
+    assert len(windows) == 1
+    assert windows[0]["wavelength_low_angstrom"] == pytest.approx(6200.0)
+    assert windows[0]["wavelength_high_angstrom"] == pytest.approx(12500.0)
+    assert windows[0]["neighbor_flux_ratio"] == pytest.approx(100.0)
+
+
+def test_find_neighbor_contamination_windows_ignores_a_neighbours_spectra_when_it_is_not_bright_enough() -> (
+    None
+):
+    """A neighbour too faint for its second order to matter is not flagged.
+
+    Second-order light is at most 2% of the neighbour's brightness, so the
+    neighbour must be 5 times as bright as this star to matter. At 4 times it
+    does not, and a neighbour of unknown flux cannot be judged.
+    """
+    for neighbor_flux, star_flux in ((4.0, 1.0), (None, 1.0)):
+        windows = find_neighbor_contamination_windows(
+            (1000.0, 2000.0),
+            star_flux,
+            [_star(1000.0, 1500.0, flux=neighbor_flux)],
+            dispersion_vector=np.array([0.0, 1.0]),
+            offset_px=120.0,
+            length_px=630.0,
+            perpendicular_tolerance_px=20.0,
+            instrument=_linear_instrument(),
+        )
+        assert windows == []
+
+
+def test_find_neighbor_contamination_windows_ignores_a_bright_star_across_the_line() -> None:
+    """A bright neighbour whose line is far to the side leaves no window."""
+    windows = find_neighbor_contamination_windows(
+        (1000.0, 2000.0),
+        1.0,
+        [_star(1200.0, 1500.0, flux=100.0)],
+        dispersion_vector=np.array([0.0, 1.0]),
+        offset_px=120.0,
+        length_px=630.0,
+        perpendicular_tolerance_px=20.0,
+        instrument=_linear_instrument(),
+    )
+
+    assert windows == []
+
+
 def test_find_neighbor_contamination_windows_ignores_a_star_beyond_the_trail() -> None:
     """A neighbour past where the trail ends is not flagged."""
     windows = find_neighbor_contamination_windows(
@@ -861,3 +928,123 @@ def test_star_brightness_for_comparison_is_none_with_neither() -> None:
     star = _star(100.0, 100.0)
 
     assert _star_brightness_for_comparison(star) is None
+
+
+def _resolve_angle_from_stars(
+    monkeypatch: pytest.MonkeyPatch, star_measurements: list[tuple[float, float, float]]
+) -> float:
+    """Resolve the batch-wide angle for stars whose own measurements are set.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Used to replace the per-star trail measurement.
+    star_measurements : `list` [`tuple` [`float`, `float`, `float`]]
+        One `(x, angle, contrast)` per star. The star sits at `(x, 100)`
+        and its measurement is looked up by that `x`.
+
+    Returns
+    -------
+    angle : `float`
+        The angle the pipeline adopted, in degrees.
+    """
+    pipeline = _build_pipeline("vertical")
+    by_x = {x: (angle, contrast) for x, angle, contrast in star_measurements}
+
+    def fixed_measurement(
+        self: SpectroscopyPipeline,
+        image: AstrometricsImage,
+        star_pos: tuple[float, float],
+        roi_half_width_px: float = DISPERSION_ANGLE_ROI_HALF_WIDTH_PX.default,
+    ) -> tuple[float, float]:
+        """Return the angle and contrast set for the star at `star_pos`.
+
+        Returns
+        -------
+        angle_deg, contrast_sigma : `tuple` [`float`, `float`]
+            The values set for this star.
+        """
+        return by_x[star_pos[0]]
+
+    monkeypatch.setattr(SpectroscopyPipeline, "measure_dispersion_trail", fixed_measurement)
+    stars = [_star(x, 100.0) for x, _, _ in star_measurements]
+    pipeline.resolve_global_dispersion_angle(MockAstrometricsImage(np.zeros((900, 900))), stars)
+    return pipeline.config.dispersion_angle_degrees
+
+
+def _scattered_star_measurements() -> list[tuple[float, float, float]]:
+    """Make 30 stars scattering 0.1 degree about 4.0, one of them blended.
+
+    The 0.1 degree scatter is the star-to-star spread measured on Navi,
+    M 27 and M 13. The clearest star (a blend of two trails) reads 0.4
+    degree off, as the 24,000 sigma star did on Navi.
+
+    Returns
+    -------
+    star_measurements : `list` [`tuple` [`float`, `float`, `float`]]
+        `(x, angle, contrast)` per star.
+    """
+    random_generator = np.random.default_rng(236)
+    star_measurements = [
+        (20.0 + 25.0 * index, 4.0 + float(random_generator.normal(0.0, 0.1)), 3000.0 - 50.0 * index)
+        for index in range(29)
+    ]
+    star_measurements.append((800.0, 4.4, 24000.0))
+    return star_measurements
+
+
+def test_the_batch_angle_ignores_one_blended_clearest_trail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One blended trail, even the clearest, must not set the batch angle.
+
+    Reproduces Navi (#236): the star with the clearest "trail" was two
+    trails blended and read 0.4 degree off, which tilted the box of the
+    target star by about 3.5 px across its length.
+    """
+    angle = _resolve_angle_from_stars(monkeypatch, _scattered_star_measurements())
+
+    assert abs(angle - 4.0) < 0.05
+
+
+def test_the_batch_angle_stays_within_the_tolerance_when_one_star_is_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Removing any one star moves the batch angle less than the tolerance.
+
+    This is the #236 acceptance check: the old rule (take the clearest
+    star) moved by 0.15 to 0.4 degree when the star list changed.
+    """
+    star_measurements = _scattered_star_measurements()
+    full_angle = _resolve_angle_from_stars(monkeypatch, star_measurements)
+
+    for removed in range(len(star_measurements)):
+        kept = star_measurements[:removed] + star_measurements[removed + 1 :]
+        assert (
+            abs(_resolve_angle_from_stars(monkeypatch, kept) - full_angle)
+            < DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES
+        )
+
+
+def test_the_batch_angle_stays_within_the_tolerance_when_one_star_is_added(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Adding one very clear, off-angle star stays within the tolerance."""
+    star_measurements = _scattered_star_measurements()
+    base_angle = _resolve_angle_from_stars(monkeypatch, star_measurements)
+
+    with_extra = [*star_measurements, (850.0, 5.0, 90000.0)]
+
+    assert (
+        abs(_resolve_angle_from_stars(monkeypatch, with_extra) - base_angle)
+        < DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES
+    )
+
+
+def test_the_batch_angle_keeps_the_configured_angle_when_no_trail_is_clear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no clear trail, the configured angle stays."""
+    pipeline_default = _build_pipeline("vertical").config.dispersion_angle_degrees
+
+    angle = _resolve_angle_from_stars(monkeypatch, [(100.0, 7.0, 1.0), (200.0, 8.0, 2.0)])
+
+    assert angle == pipeline_default

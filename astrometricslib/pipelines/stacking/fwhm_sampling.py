@@ -77,8 +77,8 @@ def _measure_one_frame_fwhm(path: str) -> float | None:
 def _fwhm_worker_count(frame_count: int) -> int:
     """Choose how many processes measure the frames at once.
 
-    Uses the configured inner worker count (``photometry_workers``, the
-    same setting the other per-target parallel steps use), kept within the
+    Uses the configured workers per job (``workers_per_job``, the
+    same setting the other parallel steps use), kept within the
     available memory by `resolve_worker_counts`. One measurement of a 24
     megapixel frame was measured to use about 1 GB; the helper's default
     budget of 1.5 GB per worker covers that with margin. The count never
@@ -104,7 +104,7 @@ def _fwhm_worker_count(frame_count: int) -> int:
         from astrometricslib.foundation.config import get_configuration
         from astrometricslib.utilities.concurrency import resolve_worker_counts
 
-        counts = resolve_worker_counts("1", get_configuration().get_photometry_workers())
+        counts = resolve_worker_counts("1", get_configuration().get_workers_per_job())
     except (AstrometricsError, OSError, ValueError) as configuration_error:
         logger.debug("Measuring FWHM serially; worker count unavailable: %s", configuration_error)
         return 1

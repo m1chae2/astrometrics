@@ -45,9 +45,14 @@ def test_is_saturation_significant_at_or_above_threshold() -> None:
 
 
 def test_is_normalised_stack_scale_separates_stacks_from_raw_frames() -> None:
-    """Test that 0-1 data is a stack and 16-bit ADU data is a raw frame."""
-    assert is_normalised_stack_scale(np.array([0.0, 0.5, 1.0]))
-    assert not is_normalised_stack_scale(np.array([0.0, 500.0, 65535.0]))
+    """Test that a float (BITPIX -32) header is a stack, an integer one raw.
+
+    A stack whose bright star reads above 1.0 is still a stack.
+    """
+    assert is_normalised_stack_scale({"BITPIX": -32})
+    assert not is_normalised_stack_scale({"BITPIX": 16})
+    assert not is_normalised_stack_scale({})
+    assert not is_normalised_stack_scale(None)
 
 
 def test_find_saturation_plateau_ceiling_needs_a_pile_of_pixels() -> None:

@@ -130,7 +130,7 @@ SETTINGS_THAT_DO_NOT_CHANGE_A_STACK = (
     "get_keep_previous_stack_enabled",
     "get_skip_unchanged_stacks_enabled",
     "get_max_concurrent_jobs",
-    "get_photometry_workers",
+    "get_workers_per_job",
     "get_minimum_calibration_frames",
     "get_primary_camera_name",
     "get_primary_focal_length_mm",

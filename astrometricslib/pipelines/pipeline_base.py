@@ -285,10 +285,7 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
     if adapter.pipeline_name == "asteroid_detection":
         request.target.asteroid_detection.quality_summary = summary
 
-    from astrometricslib.pipelines.shared.provenance_recording import (
-        record_pipeline_run,
-        stamp_generated_by_job_id,
-    )
+    from astrometricslib.pipelines.shared.provenance_recording import record_pipeline_run
 
     job_id = request.options.get("job_id")
     record_pipeline_run(
@@ -301,6 +298,5 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
         informant_activity_ids=request.options.get("informant_activity_ids"),
         used_entity_ids=request.options.get("used_entity_ids"),
     )
-    stamp_generated_by_job_id(adapter.pipeline_name, result.stellar_objects, job_id)
 
     return adapter.to_result_dict(request, result, summary)

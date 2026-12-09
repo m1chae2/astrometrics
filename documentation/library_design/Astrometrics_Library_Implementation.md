@@ -122,9 +122,10 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 
 *Code:* `astrometricslib/pipelines/spectroscopy/`
 
-- **Interfaces (§6.1).** `pipeline.py`, `runner.py` (adapter), `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`.
+- **Interfaces (§6.1).** `pipeline.py`, `runner.py`, `record_and_flag_spectroscopy_stars.py`, `frame_analysis.py`.
 - **Star identification (§6.2).** `pre_processing/spectral_star_registration.py`; solution: `resolve_spectral_stack_solution` (`shared/target_center_hint.py`), `QTURN` undone, then shifted (rotated if no clear vote winner; [SPE-D50](validation/spectroscopy.md#design-estimates)). None: skipped ([AST-24](validation/astrometry.md#ast-24)). <!-- impl: astrometricslib.pipelines.shared.quarter_turn_wcs.registration_grid_header --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration._MINIMUM_PEAK_TO_RUNNER_UP_RATIO --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.solution_rotated_onto_spectral_image -->
-- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`), used by the runner, frame analysis, tuner. <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds -->
+- **Reference stars (§6.2).** `shared/identified_reference_stars.py`: `REFERENCE_FAINT_LIMIT_G` ([SPE-36](validation/spectroscopy.md#spe-36)), `REFERENCE_FOOTPRINT_MARGIN_PX` ([SPE-D61](validation/spectroscopy.md#design-estimates)). <!-- impl: astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification --> <!-- impl: astrometricslib.pipelines.spectroscopy.runner.REFERENCE_FAINT_LIMIT_G --> <!-- impl: astrometricslib.pipelines.spectroscopy.runner.REFERENCE_FOOTPRINT_MARGIN_PX -->
+- **Zero-order placement (§6.2).** `pre_processing/zero_order_placement.py` (`find_zero_order_seeds`, `place_zero_orders`). <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.place_zero_orders --> <!-- impl: astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement.find_zero_order_seeds -->
 - **Extraction (§6.2).** `pre_processing/spectrum_extractor.py`, `_extractor_c.c`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py`.
 - **Wavelength calibration (§6.2).** `pre_processing/spectrum_calibrator.py`, `optics_physics.py`, `differential_refraction.py`, `wavelength_zero_point.py`.
 - **Faint drop (§6.2).** `SpectroscopyPipeline._is_below_feature_limit` ([SPE-31](validation/spectroscopy.md#spe-31)). <!-- impl: astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline._is_below_feature_limit -->
@@ -132,7 +133,7 @@ Paths are relative to the pipeline's folder unless they start `astrometricslib/`
 - **Classification and features (§6.2).** `processing/spectral_classifier.py` (`reported_spectral_type`), `spectrum_analysis.py` ([SPE-35](validation/spectroscopy.md#spe-35)), <!-- impl: astrometricslib.pipelines.spectroscopy.processing.spectrum_signal.MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION --> `star_reddening.py`, `interstellar_extinction.py`/`detection_label_limits.py`.
 - **Stack registration quality (§6.3).** `utilities/registration_quality.py`.
 - **Checks (§6.4).** `post_processing/record_quality.py`, `compare_to_gaia_xp.py`, `compare_to_catalog.py`, `wavelength_scale.py`.
-- **Signal-to-noise and class gap (§6.2).** `processing/spectral_line_indices.py` (`line_window_signal_to_noise`); table: `processing/class_gap_calibration.py`, `data/class_gap_against_snr_zwo_asi_533mm_pro.json`. [SPE-30](validation/spectroscopy.md#spe-30).
+- **Signal-to-noise and class gap (§6.2).** `processing/spectral_line_indices.py` (`line_window_signal_to_noise`); `processing/class_gap_calibration.py`, `data/class_gap_against_snr_zwo_asi_533mm_pro.json`. [SPE-30](validation/spectroscopy.md#spe-30).
 
 ### 4.5 Asteroid detection (§7)
 
@@ -562,7 +563,7 @@ Tables 3 to 7 list tuned values. Status labels ([register](validation/index.md#3
 | Wing correction; fitted neighbors if on | Off; 8 | Partly measured ([SPE-34](validation/spectroscopy.md#spe-34)); [SPE-D27](validation/spectroscopy.md#design-estimates) | §6.2 |
 | Zero-point line significance; joint rest | 6; 4 | Partly measured ([SPE-11](validation/spectroscopy.md#spe-11)) | §6.2 (concept 4) |
 | Sky strip gap and width; fewest pixels | 6 px; 10 px; 4 | Partly measured ([SPE-01](validation/spectroscopy.md#spe-01)); fewest pixels is a design estimate | §6.2 (concept 2) |
-| Sky contamination limit | 3σ | Partly measured ([SPE-03](validation/spectroscopy.md#spe-03)); simulation only | §6.2 (concept 2) |
+| Sky contamination limit | 3σ | Partly measured ([SPE-03](validation/spectroscopy.md#spe-03)) | §6.2 (concept 2) |
 | Zero-order placement: faintest, farthest move, radius | 5σ; 1.3; 1.5 star widths | Design estimate (SPE-D60) | §6.2 (concept 1) |
 | Telluric bands left out | oxygen B 6860 to 6940 Å; oxygen A 7490 to 7720 Å; water 8100 to 8320 Å | Partly measured ([SPE-15](validation/spectroscopy.md#spe-15)) | §6.2 (concept 5) |
 | Poor-match limit | 0.15 relative RMS | Partly measured ([SPE-16](validation/spectroscopy.md#spe-16)) | §6.2 (concept 5) |

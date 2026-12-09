@@ -14,7 +14,19 @@
 // overrunning these buffers is a stack smash, not a wrong answer.
 #define MAX_SAMPLES 512
 #define MAX_LM_ITER 50
+// The fit stops when one step lowers the squared error by less than this.
+// The error is measured in units of the trail's own peak squared (the
+// samples are divided by the peak before fitting, see below), so the
+// limit is the same fraction of the trail at every brightness. It used
+// to be an absolute 1e-7, and spectral stacks are scaled 0 to 1, so a
+// faint trail (peak near 0.001, squared error near 1e-6) met it after
+// one step and the fit returned its starting guess (issue #236).
 #define LM_EPS 1e-7
+// The least determinant of the damped normal equations that still counts as
+// solvable. Also in peak units: it was an absolute 1e-15, which a faint
+// trail's equations (they scale as the peak to the fourth power) fell
+// below even though they were well conditioned.
+#define LM_MINIMUM_DETERMINANT 1e-15
 
 // The narrowest line width, in pixels, we'll accept as a real
 // measurement rather than the fit collapsing onto one noisy sample.
@@ -51,7 +63,7 @@ static int solve_3x3(const double A[3][3], const double b[3], double x[3]) {
     double detA = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1])
                 - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0])
                 + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
-    if (fabs(detA) < 1e-15) return 0;
+    if (fabs(detA) < LM_MINIMUM_DETERMINANT) return 0;
 
     double detA0 = b[0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1])
                  - A[0][1] * (b[1] * A[2][2] - A[1][2] * b[2])
@@ -100,11 +112,10 @@ static PyObject* fit_cross_section_gaussian_c(PyObject *self, PyObject *args) {
     npy_intp height = PyArray_DIM(data_obj, 0);
     npy_intp width = PyArray_DIM(data_obj, 1);
 
-    // Only float64 is read directly. Anything else returns None, which
-    // makes the Python wrapper fall through to its astropy fitter and
-    // still produce an answer. fit_cross_section_gaussian() already
-    // coerces to contiguous float64 before calling in, so this is a
-    // guard rather than a path taken in practice. The previous code
+    // Only float64 is read directly. Anything else returns None.
+    // fit_cross_section_gaussian() already coerces to contiguous float64
+    // before calling in, so this is a guard rather than a path taken in
+    // practice. The previous code
     // instead reached back into Python for unrecognised dtypes via
     // PyArray_PyIntAsInt, which truncated floats to int, leaked both
     // temporaries, and returned a value with an exception still set --
@@ -132,7 +143,7 @@ static PyObject* fit_cross_section_gaussian_c(PyObject *self, PyObject *args) {
             // LM loop below never accepts a step and returns its initial
             // guess unchanged -- indistinguishable from a converged fit
             // once it clears the isfinite() check at the end. The astropy
-            // fallback gives up and returns None here, so match it.
+            // fitter gives up and returns None here, so match it.
             if (!isfinite(val)) {
                 Py_RETURN_NONE;
             }
@@ -172,8 +183,14 @@ static PyObject* fit_cross_section_gaussian_c(PyObject *self, PyObject *args) {
         Py_RETURN_NONE;
     }
 
+    // Fit the trail in units of its own peak, so the stopping limits above
+    // mean the same thing for a faint trail as for a bright one. Only the
+    // centre and the width are returned, and neither changes when every
+    // sample is divided by the same number.
+    for (int i = 0; i < n_valid; i++) bg_sub[i] /= max_amp;
+
     double p[3];
-    p[0] = max_amp;
+    p[0] = 1.0;
     p[1] = offsets[max_idx];
     p[2] = search_radius / 3.0;
 

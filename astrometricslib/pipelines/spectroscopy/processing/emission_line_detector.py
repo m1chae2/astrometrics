@@ -23,11 +23,16 @@ Two things make the humps different from a lab spectrum:
   one blend, with the amplitudes added up, instead of pretending they were
   separated.
 
-How the fit works: the spectrum is modelled as a smooth continuum plus a
-non-negative amount of each named line (a light cannot be negative). How
-sure we are of each amount comes from the fit's own error bars, made
-wider to allow for neighboring samples not being independent. A line is
-called detected only when its amount is many error bars above zero.
+How the fit works: the spectrum is cut into regions, one around each line
+or each group of lines whose regions touch. In a region the spectrum is
+modelled as a smooth continuum plus a non-negative amount of each named
+line (a light cannot be negative). The continuum is local because a star's
+continuum over the whole range is far from a quadratic: a single fit over
+everything leaves a large, smooth misfit, which was then read as noise and
+hid the emission of a Be star such as gamma Cas. How sure we are of each
+amount comes from the fit's own error bars in that region, made wider to
+allow for neighboring samples not being independent. A line is called
+detected only when its amount is many error bars above zero.
 
 Nothing above `MAXIMUM_FITTED_WAVELENGTH_ANGSTROM` is used, because the
 instrument response is not valid there and second-order light lands there.
@@ -43,7 +48,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.optimize import lsq_linear
+from scipy.optimize import nnls
 from scipy.special import erf
 
 from astrometricslib.foundation.parameters import resolve
@@ -174,6 +179,29 @@ UNCLEAR_SIGNIFICANCE = TunedParameter(
     register_entry="SPE-25",
 )
 
+# A region around a line reaches this many resolution elements past the edge
+# of the line's box on each side, and the continuum is fitted to it. Two
+# limits set it. Too short, and the quadratic continuum plus the box can fit
+# the noise itself: noise that is shared by neighboring samples has only a few
+# independent wiggles in a short region, the fit removes them, the residual
+# reads low and the error bar too small. On synthetic noise smoothed over 1 to
+# 2.5 samples, 3 elements gave 1 to 3 percent of lines above 3 sigma (0.1
+# percent is expected) and 6 elements gave 0.2 percent. Too long, and a star's
+# continuum is no longer a quadratic: it bends on a scale of thousands of
+# Angstroms, so over a region 400 A wide (about 15 resolution elements of
+# 27 A) the misfit stays far below the noise of a good spectrum. 6 is the
+# smallest tested value that passes the first test. Design estimate (SPE-25).
+REGION_SHOULDER_RESOLUTION_ELEMENTS = TunedParameter(
+    name="spectroscopy.emission_region_shoulder_resolution_elements",
+    default=6.0,
+    unit="resolution elements",
+    description="How far past a line's box the region fitted around it reaches, on each side.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-25",
+)
+
 # A line is "covered" only when at least this much of its box lies inside
 # the wavelength range that was actually fitted. Half is a judgement call.
 MINIMUM_COVERED_FRACTION = TunedParameter(
@@ -230,12 +258,15 @@ class _LineColumn:
         The group's box model on the spectrum's wavelength grid.
     covered_fraction : `float`
         How much of the box lies inside the fitted range (0 to 1).
+    center_angstrom : `float`
+        The middle of the box (the members' weighted mean wavelength).
     """
 
     name: str
     rest_wavelengths_angstrom: tuple[float, ...]
     profile: np.ndarray
     covered_fraction: float
+    center_angstrom: float
 
 
 def _box_profile(
@@ -311,6 +342,7 @@ def _build_columns(
                 rest_wavelengths_angstrom=tuple(rest for rest, _ in members),
                 profile=profile,
                 covered_fraction=covered_fraction,
+                center_angstrom=weighted_center,
             )
         )
     return columns
@@ -471,7 +503,11 @@ def detect_emission_lines(
             entries.append(_entry_for([column], VERDICT_NOT_COVERED))
 
     if covered:
-        entries.extend(_fit_covered(wavelengths, brightness, covered))
+        region_half_extent = (
+            line_half_width_angstrom
+            + resolve(REGION_SHOULDER_RESOLUTION_ELEMENTS).value * resolution_element_angstrom
+        )
+        entries.extend(_fit_covered(wavelengths, brightness, covered, region_half_extent))
 
     verdict_rank = {VERDICT_DETECTED: 0, VERDICT_UNCLEAR: 1, VERDICT_NOT_SEEN: 2, VERDICT_NOT_COVERED: 3}
     entries.sort(
@@ -483,10 +519,44 @@ def detect_emission_lines(
     return entries
 
 
+def _merge_regions(covered: list[_LineColumn], region_half_extent_angstrom: float) -> list[list[_LineColumn]]:
+    """Group the lines whose fitting regions touch.
+
+    Lines in one group are fitted together.
+
+    Parameters
+    ----------
+    covered : `list` [`_LineColumn`]
+        The line columns that lie inside the fitted range.
+    region_half_extent_angstrom : `float`
+        How far a line's region reaches either side of the line's center.
+
+    Returns
+    -------
+    groups : `list` [`list` [`_LineColumn`]]
+        The columns of each region, regions in wavelength order. A line
+        whose region touches no other is a group of one.
+    """
+    ordered = sorted(covered, key=lambda column: column.center_angstrom)
+    groups: list[list[_LineColumn]] = []
+    for column in ordered:
+        if (
+            groups
+            and column.center_angstrom - groups[-1][-1].center_angstrom <= 2.0 * region_half_extent_angstrom
+        ):
+            groups[-1].append(column)
+        else:
+            groups.append([column])
+    return groups
+
+
 def _fit_covered(
-    wavelengths: np.ndarray, brightness: np.ndarray, covered: list[_LineColumn]
+    wavelengths: np.ndarray,
+    brightness: np.ndarray,
+    covered: list[_LineColumn],
+    region_half_extent_angstrom: float,
 ) -> list[dict[str, object]]:
-    """Fit the continuum and covered lines, and score each blend.
+    """Fit each region's local continuum and lines, and score each blend.
 
     Parameters
     ----------
@@ -496,48 +566,88 @@ def _fit_covered(
         The brightness at those wavelengths.
     covered : `list` [`_LineColumn`]
         The line columns that lie inside the fitted range.
+    region_half_extent_angstrom : `float`
+        How far a region reaches past the center of its outermost line (the
+        line's half-width plus the shoulder).
 
     Returns
     -------
     entries : `list` [`dict`]
-        One entry per blend of covered lines.
+        One entry per blend of covered lines. A region with too few samples
+        for its fit gives its lines as not covered.
     """
     detected_significance = resolve(DETECTED_SIGNIFICANCE).value
     unclear_significance = resolve(UNCLEAR_SIGNIFICANCE).value
-    normalized = 2.0 * (wavelengths - wavelengths[0]) / (wavelengths[-1] - wavelengths[0]) - 1.0
-    continuum_design = np.vander(normalized, resolve(CONTINUUM_POLYNOMIAL_DEGREE).value + 1, increasing=True)
-    continuum_term_count = continuum_design.shape[1]
-    line_design = np.column_stack([column.profile for column in covered])
-    design = np.hstack([continuum_design, line_design])
-
-    lower_bounds = np.concatenate([np.full(continuum_term_count, -np.inf), np.zeros(len(covered))])
-    solution = lsq_linear(design, brightness, bounds=(lower_bounds, np.full(design.shape[1], np.inf)))
-    coefficients = solution.x
-    residual = brightness - design @ coefficients
-
-    degrees_of_freedom = max(brightness.size - design.shape[1], 1)
-    noise_variance = float(residual @ residual) / degrees_of_freedom
-    noise_variance *= _correlated_noise_inflation(residual)
-    covariance = noise_variance * np.linalg.pinv(design.T @ design)
+    continuum_term_count = resolve(CONTINUUM_POLYNOMIAL_DEGREE).value + 1
+    # Which lines are look-alikes is a property of the boxes alone, so it is
+    # judged once, against the continuum over the whole spectrum (the way the
+    # blend threshold was measured), not against each region's short stretch.
+    # Look-alike boxes overlap, so their centers are close and they always
+    # fall in the same region.
+    whole_normalized = 2.0 * (wavelengths - wavelengths[0]) / (wavelengths[-1] - wavelengths[0]) - 1.0
+    whole_design = np.vander(whole_normalized, continuum_term_count, increasing=True)
+    blends_by_name = [
+        [covered[index].name for index in blend] for blend in _group_into_blends(covered, whole_design)
+    ]
 
     entries: list[dict[str, object]] = []
-    for blend in _group_into_blends(covered, continuum_design):
-        indices = np.array([continuum_term_count + index for index in blend])
-        amplitude = float(coefficients[indices].sum())
-        variance = float(covariance[np.ix_(indices, indices)].sum())
-        uncertainty = math.sqrt(max(variance, 0.0))
-        significance = amplitude / uncertainty if uncertainty > 0.0 else 0.0
-        if significance >= detected_significance:
-            verdict = VERDICT_DETECTED
-        elif significance >= unclear_significance:
-            verdict = VERDICT_UNCLEAR
-        else:
-            verdict = VERDICT_NOT_SEEN
-        entry = _entry_for([covered[index] for index in blend], verdict)
-        entry["amplitude"] = amplitude
-        entry["amplitude_uncertainty"] = uncertainty
-        entry["significance"] = significance
-        entries.append(entry)
+    for group in _merge_regions(covered, region_half_extent_angstrom):
+        low = group[0].center_angstrom - region_half_extent_angstrom
+        high = group[-1].center_angstrom + region_half_extent_angstrom
+        inside = (wavelengths >= low) & (wavelengths <= high)
+        region_wavelengths = wavelengths[inside]
+        region_brightness = brightness[inside]
+        parameter_count = continuum_term_count + len(group)
+        if region_wavelengths.size <= parameter_count:
+            entries.extend(_entry_for([column], VERDICT_NOT_COVERED) for column in group)
+            continue
+        span = region_wavelengths[-1] - region_wavelengths[0]
+        normalized = 2.0 * (region_wavelengths - region_wavelengths[0]) / span - 1.0
+        continuum_design = np.vander(normalized, continuum_term_count, increasing=True)
+        line_design = np.column_stack([column.profile[inside] for column in group])
+        design = np.hstack([continuum_design, line_design])
+
+        # The continuum amounts may have any sign and the line amounts may not
+        # be negative. Taking the continuum's part out of the data and of each
+        # line first leaves a non-negative least-squares problem in the line
+        # amounts alone, which `nnls` solves exactly and quickly; the
+        # continuum amounts then follow from what the lines leave behind.
+        continuum_basis = np.linalg.qr(continuum_design)[0]
+        flattened_lines = line_design - continuum_basis @ (continuum_basis.T @ line_design)
+        flattened_data = region_brightness - continuum_basis @ (continuum_basis.T @ region_brightness)
+        line_amounts = nnls(flattened_lines, flattened_data)[0]
+        continuum_amounts = np.linalg.lstsq(
+            continuum_design, region_brightness - line_design @ line_amounts, rcond=None
+        )[0]
+        coefficients = np.concatenate([continuum_amounts, line_amounts])
+        residual = region_brightness - design @ coefficients
+
+        degrees_of_freedom = max(region_brightness.size - design.shape[1], 1)
+        noise_variance = float(residual @ residual) / degrees_of_freedom
+        noise_variance *= _correlated_noise_inflation(residual)
+        covariance = noise_variance * np.linalg.pinv(design.T @ design)
+
+        position = {column.name: index for index, column in enumerate(group)}
+        for blend_names in blends_by_name:
+            if blend_names[0] not in position:
+                continue
+            blend = [position[name] for name in blend_names]
+            indices = np.array([continuum_term_count + index for index in blend])
+            amplitude = float(coefficients[indices].sum())
+            variance = float(covariance[np.ix_(indices, indices)].sum())
+            uncertainty = math.sqrt(max(variance, 0.0))
+            significance = amplitude / uncertainty if uncertainty > 0.0 else 0.0
+            if significance >= detected_significance:
+                verdict = VERDICT_DETECTED
+            elif significance >= unclear_significance:
+                verdict = VERDICT_UNCLEAR
+            else:
+                verdict = VERDICT_NOT_SEEN
+            entry = _entry_for([group[index] for index in blend], verdict)
+            entry["amplitude"] = amplitude
+            entry["amplitude_uncertainty"] = uncertainty
+            entry["significance"] = significance
+            entries.append(entry)
     return entries
 
 

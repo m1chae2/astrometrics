@@ -111,30 +111,26 @@ class ProcessingConfig(BaseModel):
 class ParallelismConfig(BaseModel):
     """Worker-count and priority settings for concurrent batch processing.
 
-    target_workers and photometry_workers accept either an integer or the
-    string "auto", in which case resolve_worker_counts() derives a value
-    from os.cpu_count().
+    workers_per_job accepts either an integer or the string "auto", in
+    which case resolve_worker_counts() derives a value from the processor
+    cores and the free memory.
 
     Attributes
     ----------
-    target_workers : `str`
-        Configured outer worker count for target processing, or
-        ``"auto"``, by default ``"auto"``.
+    workers_per_job : `str`
+        How many processes one pipeline run may use, or ``"auto"``, by
+        default ``"auto"``.
     max_concurrent_jobs : `int`
         Maximum concurrent heavy jobs (Siril stacking and
-        photometry/spectroscopy analysis share this one pool), by
-        default 2.
-    photometry_workers : `str`
-        Configured worker count for photometry processing, or
-        ``"auto"``, by default ``"auto"``.
+        photometry/spectroscopy analysis share this one pool), and how
+        many targets a batch runs at once, by default 2.
     worker_niceness : `int`
         POSIX ``nice`` value applied to spawned worker processes, by
         default 10.
     """
 
-    target_workers: str = "auto"
+    workers_per_job: str = "auto"
     max_concurrent_jobs: int = 2
-    photometry_workers: str = "auto"
     worker_niceness: int = 10
 
 

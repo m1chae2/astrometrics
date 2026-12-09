@@ -46,6 +46,10 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.assess_raw_frame_qual
 from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality import (
     assess_processing_quality,
 )
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    _CONTINUUM_NOT_MEASURABLE_REASON,
+    _TOO_FEW_CONTROLS_REASON,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
 )
@@ -349,20 +353,24 @@ def test_processing_checkpoint_fails_when_no_colour_was_measured() -> None:
     assert metrics["synthetic_b_minus_v"].value is None
 
 
-def test_processing_checkpoint_counts_uncalibrated_p_values() -> None:
-    """A Gaussian-fallback p-value fails the calibration metric."""
+def test_processing_checkpoint_counts_inconclusive_features_by_reason() -> None:
+    """Features with no verdict are counted and split by reason."""
     checkpoint = processing_checkpoint(
         features=[
-            {"verdict": "possible", "p_value": 0.04, "p_value_method": "gaussian"},
+            {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON},
+            {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON},
+            {"verdict": "inconclusive", "reason": _CONTINUUM_NOT_MEASURABLE_REASON},
             {"verdict": "detected", "p_value": 0.005, "p_value_method": "control_calibrated"},
         ]
     )
     metrics = by_name(checkpoint)
 
-    assert metrics["significant_feature_count"].value == pytest.approx(2.0)
+    assert metrics["significant_feature_count"].value == pytest.approx(1.0)
     assert metrics["best_feature_p_value"].value == pytest.approx(0.005)
-    assert metrics["uncalibrated_feature_count"].value == pytest.approx(1.0)
-    assert metrics["uncalibrated_feature_count"].passed is False
+    assert metrics["inconclusive_feature_count"].value == pytest.approx(3.0)
+    assert metrics["inconclusive_feature_count"].passed is None
+    assert "2 with too few control positions" in metrics["inconclusive_feature_count"].note
+    assert "1 with a continuum too faint" in metrics["inconclusive_feature_count"].note
 
 
 def test_processing_checkpoint_leaves_feature_metrics_empty_without_features() -> None:
@@ -371,7 +379,7 @@ def test_processing_checkpoint_leaves_feature_metrics_empty_without_features() -
 
     assert metrics["significant_feature_count"].value is None
     assert metrics["best_feature_p_value"].value is None
-    assert metrics["uncalibrated_feature_count"].passed is None
+    assert metrics["inconclusive_feature_count"].value is None
 
 
 def test_processing_checkpoint_flags_second_order_risk_and_emission() -> None:

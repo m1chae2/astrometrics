@@ -7,8 +7,8 @@ noise realizations, and check that the mean is the truth and that the
 reported error matches the scatter of the 200 results. They also check each
 part of the error on its own (the sample noise in the window and the
 covariance of the continuum fit), the cases that give no measurement, the
-excess-scatter inflation, and that the feature detector reports the width
-without changing any verdict or depth.
+excess-scatter inflation of both error parts, and that the feature
+detector reports the width without changing any verdict or depth.
 """
 
 import math
@@ -288,6 +288,61 @@ def test_structure_the_errors_do_not_know_inflates_the_continuum_error() -> None
     assert quiet.continuum_scatter_inflation == pytest.approx(1.0)
     assert wiggly.continuum_scatter_inflation > 2.0
     assert wiggly.equivalent_width_error_angstrom > quiet.equivalent_width_error_angstrom
+
+
+def test_the_window_error_is_inflated_for_excess_scatter_too() -> None:
+    """A wiggle in the bands inflates the whole error.
+
+    The wiggle raises the reduced chi-square, and the window samples carry
+    the same excess, so the error must grow by the inflation factor.
+    """
+    errors = _errors()
+    quiet = _measure(_model(), errors)
+    wiggle = 0.06 * _continuum() * np.sin(2 * math.pi * (WAVELENGTH - LINE_CENTER) / 31.0)
+    wiggly = _measure(_model() + wiggle, errors)
+
+    assert quiet is not None and wiggly is not None
+    assert wiggly.continuum_scatter_inflation > 2.0
+    assert wiggly.equivalent_width_error_angstrom / quiet.equivalent_width_error_angstrom == pytest.approx(
+        wiggly.continuum_scatter_inflation, rel=0.05
+    )
+
+
+def test_the_error_matches_the_scatter_when_the_noise_is_above_the_stated_errors() -> None:
+    """Noise 2.5 times the stated errors still gives a matching error.
+
+    With the window summed as independent, the window part of the reported
+    error was 2.5 times too small. The bands show the excess through the
+    reduced chi-square, and the window now shares the inflation, so the mean
+    reported error is within 20% of the scatter of the results.
+    """
+    errors = _errors()
+    rng = np.random.default_rng(31)
+    results = [
+        _measure(_model() + 2.5 * rng.normal(size=WAVELENGTH.size) * errors, errors)
+        for _ in range(REALIZATIONS)
+    ]
+    widths = np.array([result.equivalent_width_angstrom for result in results])
+    reported = np.array([result.equivalent_width_error_angstrom for result in results])
+
+    assert np.mean(reported) / np.std(widths, ddof=1) == pytest.approx(1.0, abs=0.2)
+
+
+def test_errors_far_above_the_scatter_are_not_rescaled() -> None:
+    """Stated errors 1000 times the true noise are reported as they are.
+
+    The extractor bug that made them that large is fixed upstream, so the
+    equivalent width no longer shrinks the errors and the measurement has no
+    `error_scale`.
+    """
+    true_errors = _errors()
+    rng = np.random.default_rng(21)
+    stated = 1000.0 * true_errors
+    results = [_measure(_model() + rng.normal(size=WAVELENGTH.size) * true_errors, stated) for _ in range(20)]
+
+    assert not hasattr(results[0], "error_scale")
+    assert all(result.continuum_scatter_inflation == pytest.approx(1.0) for result in results)
+    assert np.mean([result.equivalent_width_error_angstrom for result in results]) > 100.0
 
 
 # ---------------------------------------------------- the feature detector

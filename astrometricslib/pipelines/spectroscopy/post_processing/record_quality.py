@@ -117,6 +117,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale imp
     WAVELENGTH_SCALE_GATE_NAME,
     wavelength_scale_gate,
 )
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import VERDICT_INCONCLUSIVE
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
 )
@@ -156,7 +157,7 @@ FACT_NAMES = (
     "catalog_compared",
     "catalog_disagree",
     "feature_stars_tested",
-    "feature_stars_uncalibrated",
+    "feature_stars_inconclusive",
     "resolution_measured",
     "processing_checked",
     "processing_failed",
@@ -164,10 +165,6 @@ FACT_NAMES = (
 
 # A spectral type that was never guessed.
 _UNCLASSIFIED_TYPES = ("", "Unknown")
-
-# What the feature detector calls a p-value that could not be calibrated
-# against the spectrum's own control windows and fell back to a Gaussian.
-_UNCALIBRATED_P_VALUE_METHOD = "gaussian"
 
 
 def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
@@ -201,15 +198,15 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
             facts["catalog_compared"] += 1
             if differs_from_catalog:
                 facts["catalog_disagree"] += 1
-        methods = [
-            feature.get("p_value_method")
-            for feature in spectroscopy.probable_spectral_features or []
-            if feature.get("p_value_method")
-        ]
-        if methods:
+        features = spectroscopy.probable_spectral_features or []
+        # A named feature with no verdict carries a reason and no p-value.
+        has_no_verdict = any(
+            feature.get("verdict") == VERDICT_INCONCLUSIVE and feature.get("reason") for feature in features
+        )
+        if has_no_verdict or any(feature.get("p_value_method") for feature in features):
             facts["feature_stars_tested"] += 1
-            if _UNCALIBRATED_P_VALUE_METHOD in methods:
-                facts["feature_stars_uncalibrated"] += 1
+            if has_no_verdict:
+                facts["feature_stars_inconclusive"] += 1
         if spectroscopy.resolution_element_angstrom is not None:
             facts["resolution_measured"] += 1
         if spectral_type and spectral_type not in _UNCLASSIFIED_TYPES:
@@ -459,18 +456,19 @@ def spectroscopy_run_gates(
     else:
         gates.append(passed_gate(CATALOG_GATE_NAME, 0.0, 0.0, catalog_source))
 
-    feature_source = "p-values calibrated on at least 20 control windows of the spectrum itself"
+    feature_source = "verdicts judged against at least 20 control windows of the spectrum itself"
     if facts.get("feature_stars_tested", 0) == 0:
         gates.append(
             unchecked_gate(FEATURE_GATE_NAME, "no star had its absorption features tested", feature_source)
         )
-    elif facts.get("feature_stars_uncalibrated", 0):
+    elif facts.get("feature_stars_inconclusive", 0):
         gates.append(
             failed_gate(
                 FEATURE_GATE_NAME,
-                f"feature p-values for {facts['feature_stars_uncalibrated']} star(s) could not be calibrated "
-                "against the spectrum's own noise (too few control windows), so they assume Gaussian noise",
-                float(facts["feature_stars_uncalibrated"]),
+                f"{facts['feature_stars_inconclusive']} star(s) have named features with no verdict "
+                "(too few control windows, or a spectrum too faint beside the line); "
+                "this is expected on a thin spectrum",
+                float(facts["feature_stars_inconclusive"]),
                 0.0,
                 feature_source,
             )

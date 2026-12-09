@@ -435,3 +435,13 @@ def test_old_layout_is_refused(database: str) -> None:
         TargetStore(database).save([_target()])
     with pytest.raises(LibrarySchemaError):
         StarStore(database, None).get_by_ids(["x"])
+
+
+def test_spectrum_row_stores_the_job_id_of_the_run(database: str, stacks: str) -> None:
+    """The spectrum row stores the job id its star carries."""
+    star = _star()
+    star.spectroscopy.generated_by_job_id = "job-7"
+    StarStore(database, stacks).save([star])
+    with sqlite3.connect(database) as connection:
+        (job_id,) = connection.execute("SELECT generated_by_job_id FROM spectra").fetchone()
+    assert job_id == "job-7"

@@ -62,7 +62,7 @@ Any failure of the star-shape build or of a fit keeps every detection
 untested (probability 0.5), is logged at debug level and is returned as a
 warning text, so the job can record it. Nothing raises.
 
-The work can use several processor cores (the ``point_source_workers`` setting,
+The work can use several processor cores (the ``workers_per_job`` setting,
 see `_worker_count`). The nine star-shape builds run one per process. Each
 long list of fits is cut into blocks of the image, with a margin around each
 block (see `_fit`), and each process fits one block at a time. The cut
@@ -74,7 +74,6 @@ everything runs in this process.
 import hashlib
 import logging
 import multiprocessing
-import os
 import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
@@ -453,8 +452,6 @@ _STAR_WIDTH_MINIMUM_STARS = 5
 # blocks is fitted whole. The block count depends only on the list, never on
 # the number of workers, so the numbers do not depend on it either.
 _SOURCES_PER_BLOCK = 150
-# The most processes the setting "auto" starts.
-_AUTOMATIC_MAXIMUM_WORKERS = 4
 
 
 @dataclass(frozen=True)
@@ -565,11 +562,11 @@ _fixture_cache: OrderedDict[tuple, _Fixture] = OrderedDict()
 def _worker_count() -> int:
     """Say how many worker processes the test may use.
 
-    The setting is ``point_source_workers`` in ``[Processing.Parallelism]``:
-    a whole number, or ``"auto"`` for one less than the processor cores, at
-    most `_AUTOMATIC_MAXIMUM_WORKERS`. A number is held between 1 and one less
-    than the cores. 1 means no extra process. Inside a worker process (a batch
-    job) the answer is always 1, so pools are never nested.
+    The setting is ``workers_per_job`` in ``[Processing.Parallelism]``: a
+    whole number, or ``"auto"``. `resolve_worker_counts` holds the number
+    within the processor cores and the free memory. 1 means no extra
+    process. Inside a worker process (a batch job) the answer is always 1,
+    so pools are never nested.
 
     Returns
     -------
@@ -579,14 +576,9 @@ def _worker_count() -> int:
     if multiprocessing.parent_process() is not None:
         return 1
     from astrometricslib.foundation.config import get_configuration
+    from astrometricslib.utilities.concurrency import resolve_worker_counts
 
-    usable = max(1, (os.cpu_count() or 2) - 1)
-    setting = str(get_configuration().get_point_source_workers()).strip().lower()
-    try:
-        requested = int(setting)
-    except ValueError:
-        requested = min(_AUTOMATIC_MAXIMUM_WORKERS, usable)
-    return max(1, min(requested, usable))
+    return resolve_worker_counts("1", get_configuration().get_workers_per_job()).inner_worker_count
 
 
 class _WorkerPool:

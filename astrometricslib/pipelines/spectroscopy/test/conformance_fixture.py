@@ -102,7 +102,7 @@ def healthy_gates() -> list[GateResult]:
         "catalog_compared": 4,
         "catalog_disagree": 0,
         "feature_stars_tested": 4,
-        "feature_stars_uncalibrated": 0,
+        "feature_stars_inconclusive": 0,
         "resolution_measured": 4,
         "processing_checked": 4,
         "processing_failed": 0,

@@ -258,10 +258,10 @@ def configured_worker_count() -> int:
     Returns
     -------
     count : `int`
-        The configured number of photometry workers, checked against this
+        The configured number of workers per job, checked against this
         computer's CPUs and free memory (`resolve_worker_counts`).
     """
-    return resolve_worker_counts("1", get_configuration().get_photometry_workers()).inner_worker_count
+    return resolve_worker_counts("1", get_configuration().get_workers_per_job()).inner_worker_count
 
 
 def gpu_will_measure() -> bool:

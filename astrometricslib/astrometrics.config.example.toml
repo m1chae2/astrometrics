@@ -521,14 +521,14 @@ retention_days = "30"
 warning_retention_days = "180"
 
 ["Processing.Parallelism"]
-target_workers = "auto"
-photometry_workers = "auto"
-# Processes the point-source test of the star finder may use on one image:
-# a number, or "auto" (one less than the processor cores, at most 4). 1 uses
-# no extra process.
-point_source_workers = "auto"
+# Processes one pipeline run may use for its parallel steps (measuring
+# frames, the point-source test of the star finder, mapping frames): a
+# number, or "auto" (chosen from the processor cores and the free memory).
+# 1 uses no extra process.
+workers_per_job = "auto"
 worker_niceness = "10"
-# Max concurrent heavy jobs, system-wide. Shared by Siril stacking and
+# Max concurrent heavy jobs, system-wide. A target batch runs one target at a
+# time whatever this says. Shared by Siril stacking and
 # photometry/spectroscopy analysis -- both draw on this one pool rather
 # than being tuned separately. See
 # astrometricslib/scripts/benchmark_siril_concurrency.py to measure the

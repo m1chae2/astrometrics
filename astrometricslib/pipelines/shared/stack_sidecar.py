@@ -3,10 +3,9 @@
 Several steps keep a result next to the stack they measured, so the next
 request can read it instead of measuring again: the stars the star finder
 detected (`astrometry/processing/detections.py`), the names astrometry gave
-them (`astrometry/processing/stack_identification.py`), and the stars
-astrometry named for spectroscopy (`shared/solved_star_list.py`). Such a file
-(a sidecar) must never outlive the stack it describes: after a restack it
-would describe a different picture.
+them (`astrometry/processing/stack_identification.py`). Such a file (a
+sidecar) must never outlive the stack it describes: after a restack it would
+describe a different picture.
 
 So every sidecar carries the stack's stamp, its size in bytes and its
 modification time in nanoseconds. A read gives the record back only when
@@ -17,7 +16,7 @@ A failure to write is logged as a warning and otherwise ignored: the file is
 only a shortcut, and the caller measures again next time.
 
 A caller may also accept a file written before stamps were added (it has
-none) while the file is not older than the stack; the solved star list does.
+none) while the file is not older than the stack.
 
 The layout of each file is the caller's: this module adds only the
 ``"version"`` key and the stamp key (each caller keeps the key name its files

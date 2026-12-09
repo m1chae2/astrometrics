@@ -52,8 +52,7 @@ def _star(star_id: str, declination: float, **fields: object) -> StellarObject:
         name=star_id,
         right_ascension=250.0,
         declination=declination,
-        is_catalog_identified=True,
-        **{"target_ids": ["M 13"], **fields},
+        **{"is_catalog_identified": True, "target_ids": ["M 13"], **fields},
     )
 
 
@@ -216,3 +215,67 @@ def test_a_rerun_clears_the_light_curves_the_run_did_not_save_again(catalog_acce
     assert saved["WithSpectrum"].has_spectra
     assert saved["Other"].has_photometry
     assert saved["Shared"].has_photometry
+
+
+def test_a_spectrum_without_catalog_facts_keeps_the_saved_ones(catalog_access: CatalogAccess) -> None:
+    """Verify an update with no spectral type does not erase a saved type.
+
+    A reference star read from a stack's identification has a Gaia magnitude
+    and no spectral type or color. The saved record's SIMBAD type and color
+    stay, and the magnitude the update holds replaces the old one.
+    """
+    saved = _star("Gaia DR3 1", 36.0, spectroscopy=_spectrum())
+    saved.spectral_type = "K0"
+    saved.stellar_spectral_type = "K0"
+    saved.b_minus_v = 1.21
+    saved.magnitude = 9.01
+    catalog_access.merge_and_record("stellar_catalog", [saved], lambda _existing, updated: updated)
+    update = _star("Gaia DR3 1", 36.0, spectroscopy=_spectrum())
+    update.magnitude = 8.57
+
+    record_pipeline_stars(
+        [update],
+        catalog_access=catalog_access,
+        target_id="M 13",
+        merge_function=merge_spectroscopy_stellar_object,
+        pipeline_name="spectroscopy",
+        measured_only=True,
+    )
+
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
+    assert (row.spectral_type, row.stellar_spectral_type) == ("K0", "K0")
+    assert row.b_minus_v == pytest.approx(1.21)
+    assert row.magnitude == pytest.approx(8.57)
+
+
+def test_a_measured_position_does_not_move_a_catalog_star() -> None:
+    """Verify a measured centroid does not move a catalog star."""
+    saved = _star("Gaia DR3 1", 36.0, photometry=_light_curve())
+    measured = _star("Gaia DR3 1", 36.0, photometry=_light_curve(), is_catalog_identified=False)
+    measured.right_ascension = 250.0 + 6.0 / 3600.0  # a saturated centroid, 6 arcseconds off
+
+    merged = merge_photometry_stellar_object(saved, measured)
+
+    assert merged.right_ascension == pytest.approx(250.0)
+
+
+def test_a_catalog_position_replaces_a_drifted_one() -> None:
+    """Verify a catalog position replaces a drifted one."""
+    existing = _star("Gaia DR3 1", 36.0)
+    existing.right_ascension = 250.0 + 6.0 / 3600.0
+    updated = _star("Gaia DR3 1", 36.0)
+
+    merged = merge_astrometry_stellar_object(existing, updated)
+
+    assert merged.right_ascension == pytest.approx(250.0)
+
+
+def test_a_star_with_no_catalog_position_takes_the_measured_one() -> None:
+    """Verify a star with no catalog position takes the measured one."""
+    existing = _star("FIELD_J250.0+36.0", 36.0, is_catalog_identified=False)
+    updated = _star("FIELD_J250.0+36.0", 36.0, is_catalog_identified=False)
+    updated.right_ascension = 250.001
+
+    merged = merge_photometry_stellar_object(existing, updated)
+
+    assert merged.right_ascension == pytest.approx(250.001)

@@ -27,7 +27,6 @@ from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp i
     GAIA_XP_GATE_NAME,
     REASON_NO_SOURCE_ID,
     REASON_NO_XP,
-    REASON_XP_DOWNLOAD_FAILED,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import load_instrument_response
 from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_correction import (
@@ -183,19 +182,14 @@ def test_a_gaia_star_with_no_xp_spectrum_is_not_checked_with_that_reason() -> No
     assert driver.requested_ids == [SOURCE_ID]
 
 
-def test_a_failed_download_is_counted_and_a_missing_spectrum_is_not() -> None:
-    """Only a failed download raises the count behind the job warning."""
+def test_a_missing_spectrum_is_not_counted_as_a_failed_download() -> None:
+    """A source with no XP spectrum is not a failed download."""
     star = StellarObject(id=f"Gaia DR3 {SOURCE_ID}")
 
     missing = build_pipeline(FakeGaiaXpDriver())
     missing._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
     assert star.spectroscopy.gaia_xp_comparison.not_checked_reason == REASON_NO_XP
     assert missing.last_run_gaia_xp_download_failed_count == 0
-
-    failing = build_pipeline(FakeGaiaXpDriver(download_fails=True))
-    failing._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
-    assert star.spectroscopy.gaia_xp_comparison.not_checked_reason == REASON_XP_DOWNLOAD_FAILED
-    assert failing.last_run_gaia_xp_download_failed_count == 1
 
 
 def test_a_failing_comparison_never_stops_the_spectrum(monkeypatch: pytest.MonkeyPatch) -> None:

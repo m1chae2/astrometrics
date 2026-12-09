@@ -42,6 +42,7 @@ import numpy as np
 __all__ = [
     "MAD_TO_SIGMA",
     "MEDIAN_DISTANCE_TO_AXIS_SIGMA",
+    "median_of_finite",
     "median_or_none",
     "per_axis_sigma_from_distances",
     "robust_sigma",
@@ -163,6 +164,35 @@ def median_or_none(values: Iterable[float | None]) -> float | None:
     return float(np.median(known)) if known else None
 
 
+def median_of_finite(values: np.ndarray) -> float:
+    """Take the median of a one-dimensional array of finite numbers.
+
+    This is the arithmetic of `numpy.median` (partly sort the numbers, then
+    take the middle one, or the mean of the two middle ones), so the result
+    is identical to the last bit. It skips `numpy.median`'s checks for
+    not-a-number values and for the axis, which cost much more than the
+    sort itself on the few pixels of a sky band and were paid millions of
+    times in one run.
+
+    Parameters
+    ----------
+    values : `numpy.ndarray`
+        The numbers, `float64` and finite.
+
+    Returns
+    -------
+    median : `float`
+        The middle value, or NaN when there are no numbers.
+    """
+    if values.size == 0:
+        return math.nan
+    middle = values.size >> 1
+    if values.size & 1:
+        return float(np.partition(values, middle)[middle])
+    partitioned = np.partition(values, [middle - 1, middle])
+    return float((partitioned[middle - 1] + partitioned[middle]) / 2.0)
+
+
 def sigma_clipped_values(
     values: Sequence[float] | np.ndarray, *, minimum_count: int, maximum_passes: int, clip_sigma: float
 ) -> np.ndarray | None:
@@ -198,8 +228,11 @@ def sigma_clipped_values(
     if kept.size < minimum_count:
         return None
     for _ in range(maximum_passes):
-        median = float(np.median(kept))
-        spread = robust_sigma(kept)
+        # The same two numbers as `np.median(kept)` and `robust_sigma(kept)`
+        # (the kept values are finite), found with one median fewer and
+        # without the checks that dominate on the few pixels of a sky band.
+        median = median_of_finite(kept)
+        spread = MAD_TO_SIGMA * median_of_finite(np.abs(kept - median))
         if not spread > 0.0:
             break
         clipped = kept[np.abs(kept - median) <= clip_sigma * spread]

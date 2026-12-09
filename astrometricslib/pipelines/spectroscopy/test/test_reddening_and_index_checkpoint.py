@@ -231,16 +231,21 @@ def test_a_failed_lookup_gives_no_reddening_and_no_error() -> None:
 
 
 def test_a_failed_lookup_is_reported_to_the_caller_with_its_reason(caplog: pytest.LogCaptureFixture) -> None:
-    """Verify the failure callback runs and the log carries the reason."""
+    """Verify the failure callback runs and the debug log carries the reason.
+
+    The reason is not a warning for each star: one warning for the run is
+    written when the batch lookup or the first query fails.
+    """
     driver = FakeReddening(0.3, fail=True)
     star = StellarObject(id=f"Gaia DR3 {GAIA_ID}", name=f"Gaia DR3 {GAIA_ID}")
     failures: list[Exception] = []
 
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("DEBUG"):
         assert look_up_star_reddening(star, driver, on_failure=failures.append) is None
 
     assert len(failures) == 1
     assert "fake outage" in caplog.text
+    assert not [record for record in caplog.records if record.levelname in {"WARNING", "ERROR"}]
 
 
 def test_the_prefetch_sends_each_gaia_id_once_and_skips_stars_without_one() -> None:

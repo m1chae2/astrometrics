@@ -814,14 +814,30 @@ def test_a_pool_that_cannot_run_falls_back_to_this_process(
     assert STATUS_TESTED in fallback.status
 
 
-def test_the_worker_setting_is_capped_and_never_nests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """One in tests; a number or "auto" is capped; none inside a worker."""
+def test_the_worker_setting_never_nests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One in tests; the setting reaches the sizing; none in a worker."""
     from astrometricslib.foundation.config import AppConfiguration
+    from astrometricslib.utilities import concurrency
 
     assert point_source_module._worker_count() == 1
-    monkeypatch.setattr(point_source_module.os, "cpu_count", lambda: 8)
-    for setting, expected in (("auto", 4), ("3", 3), ("16", 7), ("0", 1), ("bad", 4)):
-        monkeypatch.setattr(AppConfiguration, "get_point_source_workers", lambda self, value=setting: value)
-        assert point_source_module._worker_count() == expected
+    asked: list[tuple[str, str]] = []
+
+    def fake_resolve(outer: str, inner: str) -> concurrency.WorkerCounts:
+        """Record the settings and answer 3 inner workers.
+
+        Returns
+        -------
+        counts : `concurrency.WorkerCounts`
+            One outer and three inner workers.
+        """
+        asked.append((outer, inner))
+        return concurrency.WorkerCounts(outer_worker_count=1, inner_worker_count=3)
+
+    monkeypatch.setattr(concurrency, "resolve_worker_counts", fake_resolve)
+    monkeypatch.setattr(AppConfiguration, "get_workers_per_job", lambda self: "auto")
+    assert point_source_module._worker_count() == 3
+    assert asked == [("1", "auto")]
     monkeypatch.setattr(point_source_module.multiprocessing, "parent_process", lambda: object())
     assert point_source_module._worker_count() == 1

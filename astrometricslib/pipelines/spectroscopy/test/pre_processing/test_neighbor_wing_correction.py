@@ -178,9 +178,14 @@ def test_working_frame_lays_every_dispersion_direction_down_the_rows(
 
 
 def test_box_half_widths_follow_the_traced_extraction_rule() -> None:
-    """A traced box reaches 2.5 x the smoothed width, plus half a pixel."""
+    """A traced box reaches 2.5 x the smoothed width, plus half a pixel.
+
+    A step with no fit (width 0) gets the box of the median fitted width; if
+    no step fit, every step gets the configured radius.
+    """
     half_widths = box_half_widths_px([1.9, 1.9, 0.0, 1.9], extraction_radius=8, sample_count=4)
-    assert half_widths.tolist() == pytest.approx([5.25, 5.25, 8.5, 5.25])
+    assert half_widths.tolist() == pytest.approx([5.25, 5.25, 5.25, 5.25])
+    assert box_half_widths_px([0.0] * 3, extraction_radius=8, sample_count=3).tolist() == [8.5] * 3
 
 
 def test_box_half_widths_are_at_least_one_pixel_and_ignore_a_single_noisy_width() -> None:

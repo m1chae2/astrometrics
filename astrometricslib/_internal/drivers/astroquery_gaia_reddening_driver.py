@@ -32,7 +32,7 @@ the answers in memory for the life of the driver object, including the answer
 
 Batching. Asking Gaia once for each star is slow and unreliable: every query
 is a job on the archive, the archive allows each user only a few running jobs,
-and a query that times out leaves its worker thread running. A run therefore
+and a query that times out leaves its request running. A run therefore
 calls `prefetch_reddening` once, before its per-star loop, with every Gaia id
 it will need. The driver asks for them in chunks of `GAIA_BATCH_SIZE` ids per
 query and keeps every answer in the cache, so each later `get_reddening` is a
@@ -41,7 +41,9 @@ one-star query would give.
 
 A failed query (no network, a server error, a reply that cannot be read, or
 no reply within `GAIA_QUERY_TIMEOUT_SECONDS`, or `GAIA_BATCH_TIMEOUT_SECONDS`
-for a batch) is raised as `ExternalServiceError`. A failed chunk stops the
+for a batch) is raised as `ExternalServiceError`. The deadline is kept inside
+the gateway call, so one hang pauses the archive and the next query fails at
+once. A failed chunk stops the
 prefetch at once, so a failure costs one wait, not one for each chunk. The
 ids that were not answered are marked unavailable, and `get_reddening` raises
 for them without sending a query. Ids already answered stay usable. A later
@@ -52,7 +54,6 @@ once, so a run without a connection does not wait for a timeout on every
 star.
 """
 
-import contextvars
 import logging
 import math
 import threading
@@ -280,67 +281,43 @@ def _failure_reason(failure: BaseException) -> str:
     return reason
 
 
-def _run_gaia_query(adql_query: str) -> Any:
-    """Send one ADQL query to the Gaia archive and wait for the rows.
+def _ask_archive(run_query: Callable[[str], Any] | None, adql_query: str, timeout_seconds: float) -> Any:
+    """Send one ADQL query and wait for the rows, for at most a deadline.
+
+    Without a query function of its own, the query goes to the Gaia archive
+    through the outside-service gateway, and the deadline is kept inside that
+    call. A hang then counts as trouble with the archive, and the gateway
+    pauses it at once, so the next query waits for nothing. A query function
+    given by a test does not use the network and has no deadline.
 
     Parameters
     ----------
+    run_query : `Callable` or `None`
+        The function that sends the query and returns the rows, or `None` for
+        the Gaia archive.
     adql_query : `str`
         The query.
+    timeout_seconds : `float`
+        How long to wait for the archive, in seconds.
 
     Returns
     -------
     result_table : `astropy.table.Table` or `None`
         The rows Gaia returned.
-    """
-    return outside_services.gaia_archive_query(adql_query)
-
-
-def _run_with_timeout(run_query: Callable[[str], Any], adql_query: str, timeout_seconds: float) -> Any:
-    """Run a query in a worker thread and give up after a deadline.
-
-    The thread is abandoned, not stopped, when the deadline passes.
-
-    Parameters
-    ----------
-    run_query : `Callable`
-        The function that sends the query and returns the rows.
-    adql_query : `str`
-        The query.
-    timeout_seconds : `float`
-        How long to wait, in seconds.
-
-    Returns
-    -------
-    result_table : `object`
-        Whatever `run_query` returned.
 
     Raises
     ------
     ExternalServiceError
-        If the query failed, or did not answer in time.
+        If the query failed, did not answer in time, or the archive is paused.
     """
-    outcome: dict[str, Any] = {}
-
-    def work() -> None:
-        """Run the query and store its rows or its error."""
-        try:
-            outcome["table"] = run_query(adql_query)
-        except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as query_error:
-            outcome["error"] = query_error
-
-    worker = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
-    worker.start()
-    worker.join(timeout_seconds)
-    if worker.is_alive():
-        raise ExternalServiceError(
-            "The Gaia reddening query timed out.", details={"timeout_seconds": timeout_seconds}
-        )
-    if "error" in outcome:
-        raise ExternalServiceError("The Gaia reddening query failed.") from outcome["error"]
-    if "table" not in outcome:
-        raise ExternalServiceError("The Gaia reddening query ended without a reply.")
-    return outcome["table"]
+    try:
+        if run_query is None:
+            return outside_services.gaia_archive_query(adql_query, deadline_seconds=timeout_seconds)
+        return run_query(adql_query)
+    except ExternalServiceError:
+        raise
+    except ONLINE_QUERY_ERRORS as query_error:
+        raise ExternalServiceError("The Gaia reddening query failed.") from query_error
 
 
 def _first_row_values(result_table: Any) -> tuple[object, object] | None:
@@ -417,8 +394,9 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
     ----------
     run_query : `Callable`, optional
         A function that takes an ADQL query string and returns the rows (an
-        `astropy.table.Table`). Defaults to the Gaia archive through
-        astroquery. A test passes its own function so no network is used.
+        `astropy.table.Table`). Defaults to the Gaia archive through the
+        outside-service gateway, with the timeouts below as deadlines. A test
+        passes its own function so no network is used; it has no deadline.
     timeout_seconds : `float`, optional
         How long to wait for one one-star reply. Defaults to
         `GAIA_QUERY_TIMEOUT_SECONDS`.
@@ -434,7 +412,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         batch_timeout_seconds: float = GAIA_BATCH_TIMEOUT_SECONDS,
     ) -> None:
         """Set up an empty cache."""
-        self._run_query = run_query or _run_gaia_query
+        self._run_query = run_query
         self._timeout_seconds = timeout_seconds
         self._batch_timeout_seconds = batch_timeout_seconds
         self._lock = threading.Lock()
@@ -453,7 +431,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         ExternalServiceError
             If the launch is offline and the driver would ask the Gaia archive.
         """
-        if self._run_query is _run_gaia_query and network_is_offline():
+        if self._run_query is None and network_is_offline():
             raise ExternalServiceError(
                 "Gaia reddening is not available: this launch sends nothing off the computer.",
                 details={"offline": True},
@@ -489,7 +467,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
             for start in range(0, len(missing), GAIA_BATCH_SIZE):
                 chunk = missing[start : start + GAIA_BATCH_SIZE]
                 try:
-                    result_table = _run_with_timeout(
+                    result_table = _ask_archive(
                         self._run_query, build_reddening_batch_query(chunk), self._batch_timeout_seconds
                     )
                     values_by_id = _values_by_source_id(result_table)
@@ -548,7 +526,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                     details={"failures": self._consecutive_failures},
                 )
             try:
-                result_table = _run_with_timeout(self._run_query, adql_query, self._timeout_seconds)
+                result_table = _ask_archive(self._run_query, adql_query, self._timeout_seconds)
                 values = _first_row_values(result_table)
             except ExternalServiceError as failure:
                 self._consecutive_failures += 1

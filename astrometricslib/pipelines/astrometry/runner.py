@@ -39,9 +39,9 @@ from astrometricslib.pipelines.pipeline_base import (
     Result,
     run_pipeline,
 )
+from astrometricslib.pipelines.shared.provenance_recording import stamp_generated_by_job_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.session_identification import write_wcs_to_fits_header
-from astrometricslib.pipelines.shared.solved_star_list import save_solved_stars
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
@@ -466,6 +466,8 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         # After the header write, so the saved file's stamp is the final one.
         _save_stack_detections(path, getattr(pipeline, "star_identifier", None))
 
+        # Stamped before the save, so the stored star names this job.
+        stamp_generated_by_job_id("astrometry", context.stellar_objects, request.options.get("job_id"))
         context.stellar_objects, _ = record_pipeline_stars(
             context.stellar_objects,
             catalog_access=request.catalog_access,
@@ -473,10 +475,6 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
             merge_function=merge_astrometry_stellar_object,
             already_dropped=True,
         )
-        # Astrometry measures no light curve or spectrum, so the catalog
-        # keeps only the names it adds to stars already saved. Spectroscopy
-        # names its stars from this list instead (see `solved_star_list`).
-        save_solved_stars(path, context.stellar_objects)
 
         # The last step, and the last write to the stack, so the stamps of the
         # files beside it stay valid. Its failure never fails the run.

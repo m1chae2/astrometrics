@@ -1,12 +1,19 @@
 """Extracts a light spectrum for each star found in a spectral image.
 
-Astrometry is the core layer: spectroscopy reads a plate solution and never
-starts an astrometry run. The solution is, in order, the one of the
-target's solved imaging stack of the same camera and optic (turned back
-when stacking turned that stack north-up, then shifted or rotated onto the
-spectral stack), else the spectral stack's own when an astrometry run
-has solved it (see `resolve_spectral_stack_solution`). The stage runner
-skips spectroscopy when there is neither (`tasks.missing_astrometry_reason`).
+Astrometry is the core layer: spectroscopy reads a plate solution and the
+stars astrometry named, and never starts an astrometry run. The solution is,
+in order, the one of the target's solved imaging stack of the same camera and
+optic (turned back when stacking turned that stack north-up, then shifted or
+rotated onto the spectral stack), else the spectral stack's own when an
+astrometry run has solved it (see `resolve_spectral_stack_solution`). The
+stars are the identification of that same stack (`read_stack_identification`),
+the stars photometry names, with the catalog-only stars and a brightness cut
+(`REFERENCE_FAINT_LIMIT_G`). The target's saved stars supply the stars
+outside the identification's footprint, the target's own star, and the saved
+stars that have a spectrum and that the identification does not list. The
+stage runner skips spectroscopy when the solution or the identification is
+missing or out of date (`tasks.missing_astrometry_reason`), and the adapter
+refuses inside, as photometry does.
 
 Without either, the stage is skipped and no star is named from the mount's
 reported position. The adapter runs no star finder on the spectral stack.
@@ -17,11 +24,13 @@ solution, then places each catalog star of the direct image at its zero order
 result as a `SpectroscopyQualitySummary`, and saves the stars.
 """
 
+import logging
 import statistics
 from typing import Any
 
 import numpy as np
 
+from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.quality.quality_summary import (
@@ -32,10 +41,15 @@ from astrometricslib.models.quality.quality_summary import (
 from astrometricslib.models.target import Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    HardcodedKind,
     ParameterRole,
     ParameterSource,
     RunBasis,
     TunedParameter,
+)
+from astrometricslib.pipelines.astrometry.processing.stack_identification import (
+    CATALOG_ONLY_LIMIT,
+    read_stack_identification,
 )
 from astrometricslib.pipelines.photometry.processing.target_amplitude import MAXIMUM_TARGET_DISTANCE_ARCSEC
 from astrometricslib.pipelines.pipeline_base import (
@@ -44,11 +58,15 @@ from astrometricslib.pipelines.pipeline_base import (
     Result,
     run_pipeline,
 )
+from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_source_id_of
+from astrometricslib.pipelines.shared.identified_reference_stars import (
+    reference_stars_from_identification,
+    remove_repeated_stars,
+)
+from astrometricslib.pipelines.shared.provenance_recording import stamp_generated_by_job_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
-from astrometricslib.pipelines.shared.solved_star_list import read_solved_stars
 from astrometricslib.pipelines.shared.stack_entries import (
-    imaging_stacks_of,
     newest_stack_path,
     stack_entry_for_path,
 )
@@ -79,6 +97,9 @@ from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale imp
 from astrometricslib.pipelines.spectroscopy.record_and_flag_spectroscopy_stars import (
     record_and_flag_spectroscopy_stars,
 )
+from astrometricslib.utilities.stack_labels import read_stack_wcs
+
+logger = logging.getLogger(__name__)
 
 # How far from the frame centre, in degrees, a reference star may be and still
 # be used to name the stars in a spectral frame. The frame is 3008 pixels of
@@ -106,10 +127,56 @@ REGISTRATION_REFERENCE_FIELD_RADIUS_DEG = TunedParameter(
     reference_value=1.5,
 )
 
-# How many stars are read from the database at once when every
-# catalog-identified star must be examined. Small enough that the stars that
-# are not kept can be freed before the next slice is read.
-_CATALOG_SLICE_SIZE = 2000
+# The faintest star, as a Gaia G magnitude, that is listed from the stack's
+# identification as a reference star. The identification holds 6,000 to 35,000
+# stars, and each one listed is placed on the spectral image and its trail is
+# estimated, so a limit is needed. It is set where the quick trail estimate
+# (`estimate_trail_signal_to_noise`) stops reaching the save limit
+# (`PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE`), plus a margin: a fainter star is
+# dropped by the trail check, or has no usable spectrum. On M 27 the estimate
+# of the stars from G 8 to G 13 falls by 0.187 dex a magnitude and crosses 15
+# at G 13.95 (M 13 crosses at 14.58, M 57 at 13.21; SPE-36, Partly measured).
+# The faintest saved spectrum on the three stacks is G 14.80, 0.85 mag past
+# the M 27 crossing, so the limit is that crossing plus 1.0 mag, 15.0. It
+# stays far brighter than the identification's catalog-only limit (G 16.8 to
+# 17.4 on the three stacks), so the catalog-only list is complete at the cut.
+# The target's own star is kept at any brightness.
+REFERENCE_FAINT_LIMIT_G = TunedParameter(
+    name="spectroscopy.reference_faint_limit_g",
+    default=15.0,
+    unit="mag",
+    description="The faintest Gaia G magnitude of a reference star listed from the stack's identification.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({
+        EquipmentKind.TELESCOPE,
+        EquipmentKind.CAMERA,
+        EquipmentKind.FILTER_OR_GRATING,
+    }),
+    register_entry="SPE-36",
+    allowed_range=(5.0, 21.0),
+    minimum_sample=1,  # a sample is a spectral stack with an identified stack of the same field
+)
+
+# A saved star counts as inside the identification's footprint when it lies
+# at least this far from every edge of the identification's stack. Nearer to
+# an edge the star finder has less sky around a star to detect it by, and the
+# stack is trimmed to the part every frame shares, so a star there may be
+# missing from the identification. Those stars come from the saved catalog
+# stars too. The same 20 px that photometry keeps from a frame's edge for the
+# stars outside its stack (`OUTSIDE_STAR_EDGE_MARGIN_PX`, PHO-D40): the sky
+# ring of an aperture needs 13 px on the reference setup, and 20 px leaves
+# room for the map's error near the edge.
+REFERENCE_FOOTPRINT_MARGIN_PX = TunedParameter(
+    name="spectroscopy.reference_footprint_margin_px",
+    default=20.0,
+    unit="px",
+    description="How far from the identification's stack edge a saved star must lie to count as inside it.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-D61",
+)
 
 
 def spectrum_star_limit(options: dict[str, Any]) -> int | None:
@@ -395,48 +462,118 @@ def _named_star_ids(star_ids: list[str]) -> list[str]:
     return [star_id for star_id in star_ids if not str(star_id).startswith(_ANONYMOUS_ID_PREFIXES)]
 
 
-def _solved_stack_stars(target: Target, extra_stack_paths: tuple[str, ...] = ()) -> list:
-    """Read the stars astrometry named on the target's imaging stacks.
+def _saved_stars_to_add(
+    saved: list,
+    target: Target,
+    identification: Any,
+    identification_stack_path: str,
+    target_center: tuple[float | None, float | None],
+) -> list:
+    """Pick the saved catalog stars the identification does not cover.
 
-    Astrometry keeps them in a file next to each stack it solved (see
-    `solved_star_list`), since the star catalog saves only measured stars.
+    A saved star lying inside the identification's footprint (the stack's
+    pixel bounds less `REFERENCE_FOOTPRINT_MARGIN_PX`) is covered by the
+    identification: it is listed there, or it is fainter than the brightness
+    cut. A saved star outside the footprint, or whose position cannot be
+    placed on the stack, is kept. So is the saved star nearest the target's
+    catalog position within `MAXIMUM_TARGET_DISTANCE_ARCSEC`, in the footprint
+    or not: the target's own star, which Gaia may not list (it lacks the
+    stars brighter than about G 3). A saved star that already has a spectrum
+    and that the identification does not list at all (no identification star
+    with its id, its Gaia number or its position, whatever the star's
+    brightness) is kept too, even inside the footprint: the identification
+    missed it, and dropping it would lose a spectrum the library holds. A
+    star the identification lists but the brightness cut removes is not kept.
 
     Parameters
     ----------
+    saved : `list` [`StellarObject`]
+        The target's saved catalog stars.
     target : `Target`
-        The target whose stacks are read.
-    extra_stack_paths : `tuple` [`str`, ...], optional
-        Other solved stacks to read first, such as a spectral stack that
-        astrometry solved itself.
+        The target running spectroscopy.
+    identification : `StackIdentification`
+        The stack's identification, which gives the stack's size.
+    identification_stack_path : `str`
+        The stack the identification belongs to.
+    target_center : `tuple` [`float` or `None`, `float` or `None`]
+        The target's catalog right ascension and declination in degrees.
 
     Returns
     -------
     stars : `list` [`StellarObject`]
-        The named stars of every stack that has the file, each id once.
+        The saved stars to add to the reference list.
     """
-    stack_paths = [
-        *extra_stack_paths,
-        *(configuration.stacked_image for configuration in imaging_stacks_of(target)),
+    positioned = [star for star in saved if star.right_ascension is not None and star.declination is not None]
+    wcs = read_stack_wcs(identification_stack_path)
+    keep = positioned
+    if wcs is not None and positioned:
+        margin = float(resolve(REFERENCE_FOOTPRINT_MARGIN_PX).value)
+        pixel_x, pixel_y = wcs.all_world2pix(
+            [float(star.right_ascension) for star in positioned],
+            [float(star.declination) for star in positioned],
+            0,
+        )
+        inside = (
+            (pixel_x >= margin)
+            & (pixel_x <= identification.width - 1 - margin)
+            & (pixel_y >= margin)
+            & (pixel_y <= identification.height - 1 - margin)
+        )
+        keep = [star for star, is_inside in zip(positioned, inside, strict=True) if not is_inside]
+    target_star_ids = set(_target_star_ids(target, positioned, target_center))
+    kept_ids = {star.id for star in keep}
+    spectrum_ids = {star.id for star in _spectrum_stars_missing_from(positioned, identification)}
+    extra_ids = target_star_ids | spectrum_ids
+    return keep + [star for star in positioned if star.id in extra_ids and star.id not in kept_ids]
+
+
+def _spectrum_stars_missing_from(stars: list, identification: Any) -> list:
+    """Pick the stars with a spectrum that the identification lacks.
+
+    Parameters
+    ----------
+    stars : `list` [`StellarObject`]
+        The target's saved stars that have a sky position.
+    identification : `StackIdentification`
+        The stack's identification. Every star of it that has a library id
+        counts as listed, whatever its magnitude (no brightness cut).
+
+    Returns
+    -------
+    missing : `list` [`StellarObject`]
+        The stars with a saved spectrum that no identification star stands
+        for, by the repeat rule of `remove_repeated_stars` (same id, same Gaia
+        number, or within the no-Gaia-number tolerance).
+    """
+    with_spectrum = [
+        star for star in stars if star.spectroscopy is not None and star.spectroscopy.wavelengths_angstrom
     ]
-    stars: dict[str, Any] = {}
-    for stack_path in dict.fromkeys(path for path in stack_paths if isinstance(path, str) and path):
-        for star in read_solved_stars(stack_path):
-            stars.setdefault(star.id, star)
-    return list(stars.values())
+    if not with_spectrum:
+        return []
+    listed = reference_stars_from_identification(identification)
+    kept, _removed_count = remove_repeated_stars([*listed, *with_spectrum])
+    kept_objects = {id(star) for star in kept}
+    return [star for star in with_spectrum if id(star) in kept_objects]
 
 
-def _registration_reference_candidates(
+def _identification_reference_stars(
     target: Target,
     catalog_access: Any,
-    field_center: tuple[float, float] | None = None,
-    extra_stack_paths: tuple[str, ...] = (),
+    identification: Any,
+    identification_stack_path: str,
+    field_center: tuple[float, float] | None,
 ) -> list:
     """Collect the stars a spectral field can register its identity against.
 
-    The stars astrometry named on this target's imaging stacks come first
-    (see `_solved_stack_stars`), joined by this target's own saved catalog
-    stars. Without a named stack star in the field, the saved catalog stars
-    alone are used (see `_saved_reference_candidates`).
+    The stack's identification gives the stars (see
+    `reference_stars_from_identification`): the detected stars and the
+    catalog-only stars down to `REFERENCE_FAINT_LIMIT_G`, and the star nearest
+    the target's position whatever its brightness. This target's saved
+    catalog stars give the stars outside the identification's footprint and
+    the stars with a spectrum that it does not list (see
+    `_saved_stars_to_add`). A star listed twice, under any id, is kept once.
+    Only stars within `REGISTRATION_REFERENCE_FIELD_RADIUS_DEG` of the field
+    centre are kept.
 
     Parameters
     ----------
@@ -444,128 +581,210 @@ def _registration_reference_candidates(
         The target running spectroscopy.
     catalog_access : `Any`
         Provides the queries on `stellar_catalog`.
+    identification : `StackIdentification`
+        The identification of the stack that gives the solution.
+    identification_stack_path : `str`
+        That stack.
     field_center : `tuple` [`float`, `float`], optional
         Where the spectral frame points, `(ra, dec)` in decimal degrees.
-        Only stars within `REGISTRATION_REFERENCE_FIELD_RADIUS_DEG` of it
-        are kept.
-    extra_stack_paths : `tuple` [`str`, ...], optional
-        Other solved stacks whose named stars come first (see
-        `_solved_stack_stars`).
 
     Returns
     -------
     candidates : `list` [`StellarObject`]
-        The reference stars, each id once.
+        The reference stars, each star once.
     """
-    solved = [
-        star
-        for star in _solved_stack_stars(target, extra_stack_paths)
-        if _can_be_a_reference_star(star) and _within_field(star, field_center)
-    ]
+    target_center = resolve_target_center_hint(target)
+    maximum_target_distance = float(resolve(MAXIMUM_TARGET_DISTANCE_ARCSEC).value)
+    keep_near = (
+        None
+        if target_center[0] is None or target_center[1] is None
+        else (float(target_center[0]), float(target_center[1]), maximum_target_distance)
+    )
+    listed = reference_stars_from_identification(
+        identification,
+        faint_limit_g=float(resolve(REFERENCE_FAINT_LIMIT_G).value),
+        always_keep_near=keep_near,
+    )
+    _warn_if_catalog_only_list_is_short(identification, target.id)
     saved = _saved_reference_candidates(target, catalog_access, field_center)
-    if not solved:
-        return saved
-    candidates = {star.id: star for star in solved}
-    for star in saved:
-        if target.id in star.target_ids:
-            candidates.setdefault(star.id, star)
-    return list(candidates.values())
+    _merge_saved_target_star(listed, saved, target, target_center)
+    _carry_saved_catalog_facts(listed, saved)
+    candidates, removed_count = remove_repeated_stars([
+        *[star for star in listed if _within_field(star, field_center)],
+        *_saved_stars_to_add(saved, target, identification, identification_stack_path, target_center),
+    ])
+    logger.info(
+        "[%s] %s reference stars: %s from the stack's identification (G %.1f or brighter), the rest saved "
+        "stars outside its footprint, the target's own, or with a spectrum it lacks (%s repeats removed).",
+        target.id,
+        len(candidates),
+        len(listed),
+        float(resolve(REFERENCE_FAINT_LIMIT_G).value),
+        removed_count,
+    )
+    return candidates
+
+
+def _merge_saved_target_star(
+    listed: list,
+    saved: list,
+    target: Target,
+    target_center: tuple[float | None, float | None],
+) -> None:
+    """Let the saved target star and the identification's one be one star.
+
+    The target's own star is the star nearest the target's catalog position
+    (see `_target_star_ids`). The identification lists it under its Gaia name
+    (a bright star is catalog-only, and SIMBAD does not name it), and the
+    library holds it under its SIMBAD name with a SIMBAD position that can lie
+    more than `SAME_STAR_TOLERANCE_WITHOUT_GAIA_NUMBER_ARCSEC` from the Gaia
+    one (for gamma Cas, 5.8 arcseconds). `remove_repeated_stars` then keeps
+    both, they land on the same zero order, and one drops the other out. The
+    listed star takes the saved star's id and name, so the result is saved on
+    the record the library holds, and keeps its own position, magnitude and
+    Gaia number. The Gaia name becomes an alias. Nothing changes when either
+    list has no target star, when the two are already the same record, or
+    when both carry different Gaia numbers.
+
+    Parameters
+    ----------
+    listed : `list` [`StellarObject`]
+        The reference stars from the identification. Changed in place.
+    saved : `list` [`StellarObject`]
+        The target's saved catalog stars.
+    target : `Target`
+        The target running spectroscopy.
+    target_center : `tuple` [`float` or `None`, `float` or `None`]
+        The target's catalog right ascension and declination in degrees.
+    """
+    listed_ids = _target_star_ids(target, listed, target_center)
+    saved_ids = _target_star_ids(target, saved, target_center)
+    if not listed_ids or not saved_ids or listed_ids[0] == saved_ids[0]:
+        return
+    star = next(star for star in listed if star.id == listed_ids[0])
+    record = next(star for star in saved if star.id == saved_ids[0])
+    number, record_number = gaia_dr3_source_id_of(star), gaia_dr3_source_id_of(record)
+    if number is not None and record_number is not None and number != record_number:
+        return
+    star.aliases = list(dict.fromkeys([*star.aliases, star.name, *record.aliases]))
+    star.id, star.name = record.id, record.name
+
+
+def _carry_saved_catalog_facts(listed: list, saved: list) -> None:
+    """Give a listed star the spectral type and color the library holds.
+
+    The identification names a star but carries no spectral type or color. A
+    star the library already holds (the target's saved stars, read once for
+    `_saved_stars_to_add`) has them from SIMBAD, and the spectrum analysis
+    reads the catalog type as a prior for the lines it expects, and compares
+    the measured type with it. So a listed star takes the facts of the saved
+    record with the same id or the same Gaia number, where the listed star has
+    none. A star with no saved record keeps none.
+
+    Parameters
+    ----------
+    listed : `list` [`StellarObject`]
+        The reference stars from the identification. Changed in place.
+    saved : `list` [`StellarObject`]
+        The target's saved catalog stars in the field.
+    """
+    by_id = {star.id: star for star in saved}
+    by_number = {number: star for star in saved if (number := gaia_dr3_source_id_of(star)) is not None}
+    for star in listed:
+        record = by_id.get(star.id) or by_number.get(star.gaia_dr3_source_id)
+        if record is None:
+            continue
+        for fact in ("spectral_type", "stellar_spectral_type", "b_minus_v"):
+            if getattr(star, fact) in (None, "") and getattr(record, fact) not in (None, ""):
+                setattr(star, fact, getattr(record, fact))
+
+
+def _warn_if_catalog_only_list_is_short(identification: Any, target_id: str) -> None:
+    """Warn when the catalog-only list ends brighter than the limit.
+
+    The identification lists at most `CATALOG_ONLY_LIMIT` catalog-only stars,
+    brightest first (a display limit). When the list is full and its faintest
+    star is brighter than `REFERENCE_FAINT_LIMIT_G`, stars between the two
+    magnitudes that have no detection are missing from the reference list.
+
+    Parameters
+    ----------
+    identification : `StackIdentification`
+        The identification of the stack that gives the solution.
+    target_id : `str`
+        The target, for the message.
+    """
+    magnitudes = [
+        float(star.g_mag)
+        for star in identification.stars
+        if star.kind == "catalog_only" and star.g_mag is not None
+    ]
+    limit = float(resolve(REFERENCE_FAINT_LIMIT_G).value)
+    if len(magnitudes) >= CATALOG_ONLY_LIMIT and max(magnitudes) < limit:
+        logger.warning(
+            "[%s] The identification lists only its %s brightest catalog-only stars, down to G %.1f, so "
+            "undetected stars between G %.1f and G %.1f are not references.",
+            target_id,
+            len(magnitudes),
+            max(magnitudes),
+            max(magnitudes),
+            limit,
+        )
 
 
 def _saved_reference_candidates(
     target: Target, catalog_access: Any, field_center: tuple[float, float] | None = None
 ) -> list:
-    """Collect the saved catalog stars a spectral field can register against.
+    """Collect this target's saved catalog stars that can name spectral stars.
 
-    `identify_spectral_stars_via_registration` needs a reference set of
-    stars with known identities and pixel positions to match a
-    spectroscopy image's blind detections against. Prefer this target's
-    own catalog-identified stars: the measured stars (photometry or
-    spectra) saved with this exact target's id.
-
-    A SPEC-only target (no standard frames of its own) never produces
-    catalog-identified stars for its own id, and there is no field
-    recording which imaging target's frames its exposures were taken
-    alongside, so there is nothing narrower to filter to in that case --
-    fall back to every catalog-identified star on record, regardless of
-    which target found it.
-
-    That fallback is safe against unrelated targets:
-    `identify_spectral_stars_via_registration` requires several points
-    to agree on one consistent pixel offset (see `_MIN_CONTROL_POINTS`
-    there) before accepting a match, so a field with no real geometric
-    relationship to this one just fails to register, exactly as an
-    empty candidate list would have.
+    These are the measured stars (photometry or spectra) saved with this
+    exact target's id, and they supply the stars the stack's identification
+    does not cover (see `_saved_stars_to_add`).
 
     Parameters
     ----------
     target : `Target`
-        The target running spectroscopy; scopes the preferred candidate
-        set to the measured stars saved for this target.
+        The target running spectroscopy; scopes the stars to those saved
+        for this target.
     catalog_access : `Any`
         Provides the queries on `stellar_catalog`: `list_stars_in_region`,
-        `list_star_summaries`, `list_star_ids` and `get_by_ids`.
+        `list_star_summaries` and `get_by_ids`.
     field_center : `tuple` [`float`, `float`], optional
         Where the spectral frame points, `(ra, dec)` in decimal degrees.
         Only stars within `REGISTRATION_REFERENCE_FIELD_RADIUS_DEG` of it
-        are kept, from both the own-target set and the fallback set: a
-        target's recorded stars can include ones an earlier bad run
-        attached to it, and registration matches by pixel geometry alone,
-        so a star from another part of the sky can be handed to a spectral
-        star that is really something else.
+        are kept: a target's recorded stars can include ones an earlier bad
+        run attached to it, and registration matches by pixel geometry
+        alone, so a star from another part of the sky can be handed to a
+        spectral star that is really something else.
 
     Returns
     -------
     candidates : `list` [`StellarObject`]
-        This target's own catalog-identified stars in the field if any
-        exist, otherwise every catalog-identified star in the field. A star
-        with no normal-image pixel position is skipped later by the
-        registration itself.
+        This target's saved, named stars. A star with no normal-image pixel
+        position is skipped later by the registration itself.
     """
-    registration_reference_field_radius_deg = resolve(REGISTRATION_REFERENCE_FIELD_RADIUS_DEG).value
     if field_center is not None:
         # Read only the stars in this field, straight from the database's
         # sky-position index. This used to read every star in the catalog
         # (about 270,000) just to keep the few hundred in the field, which
         # cost gigabytes of memory in every analysis worker.
-        field_star_ids = _named_star_ids([
+        radius_deg = resolve(REGISTRATION_REFERENCE_FIELD_RADIUS_DEG).value
+        star_ids = _named_star_ids([
             summary.id
-            for summary in catalog_access.list_stars_in_region(
-                field_center[0], field_center[1], registration_reference_field_radius_deg
-            )
+            for summary in catalog_access.list_stars_in_region(field_center[0], field_center[1], radius_deg)
         ])
-        catalog_identified = [
-            stellar_object
-            for stellar_object in catalog_access.get_by_ids("stellar_catalog", field_star_ids)
-            if _can_be_a_reference_star(stellar_object) and _within_field(stellar_object, field_center)
-        ]
-        own_target_stars = [
-            stellar_object for stellar_object in catalog_identified if target.id in stellar_object.target_ids
-        ]
-        return own_target_stars if own_target_stars else catalog_identified
-
-    # The frame's position is unknown, so no part of the sky can be ruled
-    # out. This target's own stars are read first, from the target index.
-    own_star_ids = _named_star_ids([
-        summary.id for summary in catalog_access.list_star_summaries(target_id=target.id)
-    ])
-    own_target_stars = [
-        stellar_object
-        for stellar_object in catalog_access.get_by_ids("stellar_catalog", own_star_ids)
-        if _can_be_a_reference_star(stellar_object) and target.id in stellar_object.target_ids
-    ]
-    if own_target_stars:
-        return own_target_stars
-    # Nothing of its own: fall back to every catalog-identified star, read a
-    # slice of the catalog at a time so only the identified ones are kept.
-    all_star_ids = _named_star_ids(catalog_access.list_star_ids())
+    else:
+        # The frame's position is unknown, so no part of the sky can be ruled
+        # out. This target's own stars are read from the target index.
+        star_ids = _named_star_ids([
+            summary.id for summary in catalog_access.list_star_summaries(target_id=target.id)
+        ])
     return [
         stellar_object
-        for start in range(0, len(all_star_ids), _CATALOG_SLICE_SIZE)
-        for stellar_object in catalog_access.get_by_ids(
-            "stellar_catalog", all_star_ids[start : start + _CATALOG_SLICE_SIZE]
-        )
+        for stellar_object in catalog_access.get_by_ids("stellar_catalog", star_ids)
         if _can_be_a_reference_star(stellar_object)
+        and target.id in stellar_object.target_ids
+        and _within_field(stellar_object, field_center)
     ]
 
 
@@ -584,18 +803,40 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         return "spectroscopy"
 
     def process_input(self, request: PipelineRequest) -> Result:
-        """Spectroscopy has no "nothing to do" case left to check.
+        """Read the solution and the identification the stars are named with.
 
-        `analyze_target` already raises before dispatch if no image path
-        can be resolved for this target, so by the time a request
-        reaches here, `request.path` is always usable.
+        The solution is the one of `resolve_spectral_stack_solution`, and the
+        identification is the one of the same stack (the one stack the
+        stage runner checks, see `tasks.missing_astrometry_reason`). As
+        photometry does, the adapter refuses when it has none: the stage
+        runner skips the stage first with the same reason.
 
         Returns
         -------
         result : `Result`
-            Always `has_work=True`.
+            Always `has_work=True`, with the solution and the identification
+            in the payload.
+
+        Raises
+        ------
+        ProcessingError
+            If there is no plate solution, or the identification of its stack
+            is missing or older than the stack.
         """
-        return Result()
+        solution = resolve_spectral_stack_solution(request.target, request.path)
+        if solution is None:
+            raise ProcessingError(
+                "needs astrometry: no imaging stack of the same camera and optic has a plate solution, "
+                "and the spectral image has none of its own; "
+                "run processing.astrometry.run(target, stack) first"
+            )
+        identification = read_stack_identification(solution.stack_path)
+        if identification is None:
+            raise ProcessingError(
+                "needs astrometry on the current stack: the stack's star identification is missing or "
+                "older than the stack; run processing.astrometry.run(target, stack) first"
+            )
+        return Result(payload={"solution": solution, "identification": identification})
 
     def run(self, request: PipelineRequest, result: Result) -> Result:
         """Place stars, register against any known field, and extract spectra.
@@ -629,9 +870,10 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
 
         # The plate solution the stars are named with: the solved imaging
         # stack's of the same camera and optic, else the spectral stack's
-        # own (see `resolve_spectral_stack_solution`). The stage runner skips
-        # spectroscopy when there is neither, and never runs astrometry.
-        solution = resolve_spectral_stack_solution(target, request.path)
+        # own (see `resolve_spectral_stack_solution`), and the identification
+        # of that stack. `process_input` has read both.
+        solution = result.payload["solution"]
+        identification = result.payload["identification"]
         own_solution = solution if solution is not None and not solution.borrowed else None
 
         # Use the AstrometryPipeline to identify the stars in the field
@@ -684,11 +926,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         # spectrum extracted.
         field_center = _field_center_for_registration(request.path, hint_ra, hint_dec)
         spectral_image_wcs = None
-        reference_stellar_objects = _registration_reference_candidates(
-            target,
-            catalog_access,
-            field_center,
-            (request.path,) if own_solution is not None else (),
+        reference_stellar_objects = _identification_reference_stars(
+            target, catalog_access, identification, solution.stack_path, field_center
         )
         if reference_stellar_objects and own_solution is not None:
             from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
@@ -777,13 +1016,16 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             set_sky_positions_of_unnamed_detections(context.stellar_objects, spectral_image_wcs)
 
         limit = spectrum_star_limit(request.options)
+        extracted_stars = spectroscopy.process(
+            context,
+            limit=limit,
+            target_star_ids=_target_star_ids(target, context.stellar_objects, target_center),
+        )
+        # Stamped before the save, so the stored spectrum row names this job.
+        stamp_generated_by_job_id("spectroscopy", extracted_stars, request.options.get("job_id"))
         stellar_objects, star_id_breakdown, flagged_spectral_classifications = (
             record_and_flag_spectroscopy_stars(
-                spectroscopy.process(
-                    context,
-                    limit=limit,
-                    target_star_ids=_target_star_ids(target, context.stellar_objects, target_center),
-                ),
+                extracted_stars,
                 catalog_access=catalog_access,
                 target_id=target.id,
             )

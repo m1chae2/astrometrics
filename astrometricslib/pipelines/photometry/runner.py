@@ -83,6 +83,7 @@ from astrometricslib.pipelines.pipeline_base import (
     run_pipeline,
 )
 from astrometricslib.pipelines.shared.frame_orientation import read_stack_orientation
+from astrometricslib.pipelines.shared.provenance_recording import stamp_generated_by_job_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.shared.star_recording import (
@@ -791,6 +792,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             )
             stars_to_store = []
         else:
+            # Stamped before the save, so the light curve names this job.
+            stamp_generated_by_job_id("photometry", stars_to_store, request.options.get("job_id"))
             stars_to_store, star_id_breakdown = record_pipeline_stars(
                 stars_to_store,
                 catalog_access=catalog_access,

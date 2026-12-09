@@ -14,10 +14,12 @@ from typing import Any
 import numpy as np
 import pytest
 from astropy.io import fits
+from astropy.wcs import WCS
 
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
+from astrometricslib.pipelines.shared.target_center_hint import SpectralStackSolution
 from astrometricslib.pipelines.spectroscopy import pipeline as spectroscopy_pipeline
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.pre_processing import zero_order_placement
@@ -84,12 +86,29 @@ def built_pipelines(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setattr(spectroscopy_pipeline, "SpectroscopyPipeline", _RecordingPipeline)
     monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: [])
     monkeypatch.setattr(zero_order_placement, "place_zero_orders", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(runner, "_registration_reference_candidates", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(runner, "_identification_reference_stars", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(runner, "_recover_extended_source_hint", lambda *_args: None)
     monkeypatch.setattr(
         runner, "record_and_flag_spectroscopy_stars", lambda *_args, **_kwargs: ([], None, [])
     )
     return built
+
+
+def _result_with_a_solution(stack_path: str) -> Result:
+    """Build what `process_input` hands `run`.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack the stand-in solution belongs to.
+
+    Returns
+    -------
+    result : `Result`
+        A result whose payload holds a stand-in solution and no stars.
+    """
+    solution = SpectralStackSolution(wcs=WCS(naxis=2), stack_path=stack_path, borrowed=True)
+    return Result(payload={"solution": solution, "identification": None})
 
 
 def _assert_camera_settings_loaded(pipeline: Any) -> None:
@@ -123,7 +142,7 @@ def test_the_spectral_stack_names_the_camera_with_no_default(tmp_path: Path, bui
     )
 
     request = PipelineRequest(target=target, catalog_access=None, path=spectral, options={})
-    runner.SpectroscopyPipelineAdapter().run(request, Result())
+    runner.SpectroscopyPipelineAdapter().run(request, _result_with_a_solution(spectral))
 
     assert len(built_pipelines) == 1
     _assert_camera_settings_loaded(built_pipelines[0])
@@ -145,6 +164,6 @@ def test_the_stack_entry_names_the_camera_when_the_header_does_not(
     )
 
     request = PipelineRequest(target=target, catalog_access=None, path=str(path), options={})
-    runner.SpectroscopyPipelineAdapter().run(request, Result())
+    runner.SpectroscopyPipelineAdapter().run(request, _result_with_a_solution(str(path)))
 
     _assert_camera_settings_loaded(built_pipelines[0])

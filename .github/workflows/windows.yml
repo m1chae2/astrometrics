@@ -49,6 +49,7 @@ on:
       - 'mcp_servers/**'
       - 'build/mcp/**'
       - 'build/windows/**'
+      - 'build/packaging/build_extractor_c.py'
       - 'electron/**'
       - 'ui/common/fitsViewer/**'
       - 'ui/tests/test_platformAdapters.test.ts'
@@ -100,6 +101,7 @@ jobs:
               - 'mcp_servers/**'
               - 'build/mcp/**'
               - 'build/windows/**'
+              - 'build/packaging/build_extractor_c.py'
               - 'electron/**'
               - 'conftest.py'
               - 'pyproject.toml'
@@ -139,6 +141,12 @@ jobs:
           python -m pip install --upgrade pip hatchling editables setuptools_scm Cython numpy
           python -m pip install --no-build-isolation --prefer-binary -e ".[mcp,dev]"
 
+      # The spectrum trail fit has no Python fallback, so the C module must be
+      # built (with the Visual C++ compiler on the runner) before any test
+      # that extracts a spectrum. A failed compile stops the job.
+      - name: Build the compiled spectrum fit
+        run: python build/packaging/build_extractor_c.py
+
       # A pull request runs only the Windows-sensitive tests (see the
       # header), with one worker per processor core.
       - name: Run the Windows-sensitive tests
@@ -147,6 +155,7 @@ jobs:
         env:
           PYTHONPATH: .
           ASTROMETRICS_TESTING: "1"
+          ASTROMETRICS_REQUIRE_C_EXTENSION: "1"
         run: python -m pytest -n auto -q -p no:cacheprovider -o addopts="" -m "windows_sensitive and not trio and not spawns_processes" -rfE --durations=25
 
       # Every other start (push to main, by hand, the weekly schedule) runs
@@ -157,6 +166,7 @@ jobs:
         env:
           PYTHONPATH: .
           ASTROMETRICS_TESTING: "1"
+          ASTROMETRICS_REQUIRE_C_EXTENSION: "1"
         run: python -m pytest -n auto -q -p no:cacheprovider -o addopts="" -m "not trio" -rfE --durations=25
 
   frontend:

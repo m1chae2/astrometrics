@@ -472,7 +472,12 @@ class GaiaFieldMatching:
                     continue
                 index, separation_arcsec = nearest.get(id(stellar_object), (0, math.inf))
                 if separation_arcsec < match_radius_arcsec:
-                    self._apply_gaia_match(stellar_object, gaia_table[index], ra, dec)
+                    self._apply_gaia_match(
+                        stellar_object,
+                        gaia_table[index],
+                        float(gaia_coords[index].ra.deg),
+                        float(gaia_coords[index].dec.deg),
+                    )
                     # Same reason as the SIMBAD match above: the residual
                     # RMS must cover every catalog match, not just
                     # whichever catalog happened to resolve a star first.
@@ -654,7 +659,11 @@ class GaiaFieldMatching:
                 stellar_object.declination = dec
 
     def _apply_gaia_match(self, stellar_object: StellarObject, match: Any, ra: float, dec: float) -> None:
-        """Copy the star details from Gaia into our star object."""
+        """Copy the star details from Gaia into our star object.
+
+        The star takes Gaia's position (at the image's date), not the
+        position measured on the image.
+        """
         source_id = None
         for col in ["DESIGNATION", "designation", "source_id", "SOURCE_ID"]:
             if col in match.colnames:

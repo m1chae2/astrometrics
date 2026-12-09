@@ -163,9 +163,7 @@ def test_the_batch_entry_sends_the_time_to_every_worker(monkeypatch: pytest.Monk
     """The batch entry puts `measured_at` in the worker arguments."""
     run = MagicMock()
     monkeypatch.setattr(target_batch.parallel_batch, "run_parallel_batch", run)
-    config = SimpleNamespace(
-        get_target_workers=lambda: 1, get_photometry_workers=lambda: 1, get_worker_niceness=lambda: 0
-    )
+    config = SimpleNamespace(get_workers_per_job=lambda: 1, get_worker_niceness=lambda: 0)
 
     target_batch.process_targets_in_parallel(config, ["M 99"], camera_id="Cam", measured_at=MEASURED_AT)
 

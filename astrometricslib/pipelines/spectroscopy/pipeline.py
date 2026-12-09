@@ -384,7 +384,21 @@ DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA = TunedParameter(
 # moves 0.13 with 20 on M 27, and 0.4 with the single clearest trail on
 # Navi). See register entry SPE-43. Chosen by judgement from those four
 # stacks; a list with fewer than 30 usable stars uses all of them.
-DISPERSION_ANGLE_TRAIL_COUNT = 30
+DISPERSION_ANGLE_TRAIL_COUNT = TunedParameter(
+    name="spectroscopy.dispersion_angle_trail_count",
+    default=30,
+    unit="count",
+    description="How many of the clearest trails the batch-wide dispersion angle is the median of.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.EQUIPMENT_PROFILE,
+    equipment=frozenset({
+        EquipmentKind.MOUNT,
+        EquipmentKind.TELESCOPE,
+        EquipmentKind.CAMERA,
+        EquipmentKind.FILTER_OR_GRATING,
+    }),
+    register_entry="SPE-43",
+)
 
 # The most the batch-wide angle may move when one star is added to or removed
 # from the list, in degrees (see `DISPERSION_ANGLE_TRAIL_COUNT`). 0.03 degree
@@ -1841,7 +1855,7 @@ class SpectroscopyPipeline:
         minimum_contrast_sigma = resolve(DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA).value
         clear_measurements = sorted(
             (m for m in measurements if m[0] >= minimum_contrast_sigma), reverse=True
-        )[:DISPERSION_ANGLE_TRAIL_COUNT]
+        )[: resolve(DISPERSION_ANGLE_TRAIL_COUNT).value]
         if not clear_measurements:
             logger.warning(
                 "No star showed a clear dispersion streak (best contrast %.1f sigma < %.1f); "

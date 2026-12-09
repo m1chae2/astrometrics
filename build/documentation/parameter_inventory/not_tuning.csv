@@ -28,7 +28,8 @@ astrometricslib/_internal/drivers/frame_prefetch.py,PROGRESS_MINIMUM_FILES,"Plum
 astrometricslib/_internal/drivers/gaia_cone_driver.py,_OUTLINE_OFFSETS,Sample points around a tile; structure
 astrometricslib/_internal/drivers/gaia_cone_driver.py,_TILE_CIRCLE_PADDING,Geometry margin so the cone circle covers the whole tile; only widens the download
 astrometricslib/_internal/drivers/gaia_xp_driver.py,ANGSTROM_PER_NANOMETRE,unit or physical constant
-astrometricslib/_internal/drivers/gaia_xp_driver.py,DOWNLOAD_TIMEOUT_SECONDS,"Plumbing: backups, geometry margin, progress, timeouts"
+astrometricslib/_internal/drivers/gaia_xp_driver.py,BATCH_SIZE,"Request size of the Gaia XP download; speed and failure cost only, a design choice not a measured limit"
+astrometricslib/_internal/drivers/gaia_xp_driver.py,_MINIMUM_SOURCE_ID_DIGITS,"Shortest run of digits read as a Gaia source id in a file name; parsing, not tuning"
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/library_tables.py,LIBRARY_SCHEMA_VERSION,Storage format version of the library database
@@ -188,7 +189,6 @@ astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_DEPTH_TOLER
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ROW_LIMIT,Plumbing: query size
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_VIZIER_TIMEOUT_SECONDS,Network timeout; affects only failure handling
-astrometricslib/pipelines/astrometry/processing/point_source_test.py,_AUTOMATIC_MAXIMUM_WORKERS,Most processes the "auto" worker setting starts; speed only
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CACHE_SIZE,How many images' star shapes are kept in memory; speed only
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CFIT_FLOOR_WINDOW_DEX,"Structure of the point-source test (AST-26), not a tuned value"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CONCENTRATION_INNER_FWHM,"Structure of the point-source test (AST-26), not a tuned value"
@@ -291,6 +291,7 @@ astrometricslib/pipelines/shared/frame_star_match.py,_refused.matched_count,Defa
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_LIFETIME_DAYS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_TILE_LEVEL,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ROW_LIMIT,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/shared/identified_reference_stars.py,_ARCSEC_PER_DEGREE,unit or physical constant
 astrometricslib/pipelines/shared/image_conversions.py,DEFAULT_MAX_DIMENSIONS,Display size cap for an image; not used in results
 astrometricslib/pipelines/shared/image_conversions.py,LARGEST_MAX_DIMENSIONS,Display size cap for an image; not used in results
 astrometricslib/pipelines/shared/image_conversions.py,SMALLEST_CROP_SIDE_PX,Smallest zoomed piece of a picture; display only
@@ -321,7 +322,7 @@ astrometricslib/pipelines/shared/quality/raw_frame_check.py,SKY_GRID_CLIP_PASSES
 astrometricslib/pipelines/shared/quality/raw_frame_check.py,TRAIL_ANGLE_STEP_DEGREES,Search resolution of line angles
 astrometricslib/pipelines/shared/quality/raw_frame_check.py,TRAIL_CANDIDATE_LINES,Search structure: lines checked in full
 astrometricslib/pipelines/shared/quality/record_measurements.py,UNKNOWN_DEFINITION_VERSION,software plumbing
-astrometricslib/pipelines/shared/quality/saturation.py,NORMALISED_STACK_MAXIMUM,Format fact: Siril stacks top out at 1.0
+astrometricslib/pipelines/shared/quality/saturation.py,FLOAT_STACK_BITPIX,FITS format code
 astrometricslib/pipelines/shared/quality/star_profile.py,MINIMUM_RADIUS_PX,Fewest pixels the four-number Moffat fit needs; refuses a smaller request
 astrometricslib/pipelines/shared/quality/star_profile.py,_BETA_LIMITS,Bounds that keep the Moffat fit from running off to a flat or a spiked curve
 astrometricslib/pipelines/shared/quality/star_profile.py,_CURVE_POINT_COUNT,Number of points drawn for the fitted curve; does not change a measured value
@@ -352,6 +353,7 @@ astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_QUERY_TIMEOUT_S
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_RADIUS_DEGREES,Request size only; stars are matched the same way whatever the grouping
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_ROW_LIMIT,Safety limit; an answer that reaches it is refused rather than used
 astrometricslib/pipelines/spectroscopy/metrics.py,GAIA_XP_BAND_EDGES_ANGSTROM,Band definitions of the comparison; method choice
+astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES,"Acceptance limit of the SPE-43 tests, not read by the pipeline"
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_MAXIMUM_REFIT_COUNT,Iteration cap; result settled before cap on tested stars
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_REFIT_TOLERANCE,"Convergence tolerance, below measured scatter"
 astrometricslib/pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py,COMPARISON_BANDS_ANGSTROM,Band definitions of the comparison; method choice
@@ -387,7 +389,6 @@ astrometricslib/pipelines/spectroscopy/pre_processing/differential_refraction.py
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_LINES_TO_SKIP_ANGSTROM,Rest wavelengths of strong lines; line choice is fixed
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_WAVELENGTH_CENTER_ANGSTROM,Variable scaling for numerical stability
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_WAVELENGTH_SCALE_ANGSTROM,Variable scaling for numerical stability
-astrometricslib/pipelines/spectroscopy/pre_processing/intensity_scale.py,FLOAT_STACK_BITPIX,FITS format code
 astrometricslib/pipelines/spectroscopy/pre_processing/measured_line_spread.py,HALPHA_ANGSTROM,unit or physical constant
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_FINE_SAMPLES_PER_PIXEL,Numerical sampling finer than blur
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_MAXIMUM_CACHED_STAR_SHAPES,software plumbing
@@ -420,9 +421,9 @@ astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_X_
 astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_X_OPTICAL_TO_ULTRAVIOLET,Published CCM89 constant
 astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_X_ULTRAVIOLET_BUMP_END,Published CCM89 constant
 astrometricslib/pipelines/spectroscopy/processing/second_order_risk.py,MAXIMUM_STORED_RATIO,Numerical cap on stored ratio
+astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DIP_BATCH_SAMPLES,Memory batch size of the dip measurements; never changes a result
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_MINIMUM_NOISE_WIDTH,"1.0 is the unit of the depth uncertainty, not a choice"
 astrometricslib/pipelines/spectroscopy/processing/synthetic_colour.py,DWARF_B_MINUS_V,Published dwarf intrinsic colours
-astrometricslib/pipelines/spectroscopy/runner.py,_CATALOG_SLICE_SIZE,Database read batch size
 astrometricslib/pipelines/spectroscopy/spectrum_tuning_data.py,_LOAD_CHUNK_SIZE,Batch size for reading stored stars in a tuning run; affects only memory use
 astrometricslib/pipelines/spectroscopy/utilities/calibration_tuner.py,_FRACTIONAL_PROMINENCE_STEP,Search step size
 astrometricslib/pipelines/spectroscopy/utilities/registration_quality.py,_UNBOUNDED_SIGMA,Unbounded sigma sentinel

@@ -53,17 +53,15 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
 )
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import is_second_order_risky
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    _CONTINUUM_NOT_MEASURABLE_REASON,
+    _TOO_FEW_CONTROLS_REASON,
     VERDICT_DETECTED,
+    VERDICT_INCONCLUSIVE,
     VERDICT_POSSIBLE,
     count_shared_dips_once,
 )
 
 STAGE = "processing"
-
-# What the feature detector calls a p-value that fell back to a Gaussian
-# because too few control windows were available (see
-# `spectral_feature_detector.MINIMUM_CONTROL_POSITIONS`).
-_UNCALIBRATED_P_VALUE_METHOD = "gaussian"
 
 # The spectral types that mean no classification was made.
 _UNCLASSIFIED_TYPES = ("", "Unknown")
@@ -85,6 +83,44 @@ def _optional_float(value: object) -> float | None:
     return float(value) if isinstance(value, int | float | np.integer | np.floating) else None
 
 
+def _inconclusive_feature_metric(features: Sequence[Mapping[str, object]]) -> StageQualityMetric:
+    """Count the named features the detector could give no verdict.
+
+    A named feature gets no verdict when too few control positions fit to
+    measure the noise, or when the spectrum beside the line is too faint to
+    measure a depth. Both are "cannot tell", not "absent", and both are
+    expected on a thin spectrum, so the metric has no limit and fails nothing.
+
+    Parameters
+    ----------
+    features : `Sequence` [`Mapping`]
+        The results of `detect_named_features`.
+
+    Returns
+    -------
+    metric : `StageQualityMetric`
+        ``inconclusive_feature_count``, with the split by reason in its note.
+        `None`-valued when `features` is empty.
+    """
+    if not features:
+        return metric("inconclusive_feature_count", None, "features")
+    reasons = [
+        feature.get("reason") for feature in features if feature.get("verdict") == VERDICT_INCONCLUSIVE
+    ]
+    too_few_controls = sum(reason == _TOO_FEW_CONTROLS_REASON for reason in reasons)
+    continuum_not_measurable = sum(reason == _CONTINUUM_NOT_MEASURABLE_REASON for reason in reasons)
+    return metric(
+        "inconclusive_feature_count",
+        float(too_few_controls + continuum_not_measurable),
+        "features",
+        note=(
+            "report-only; named features with no verdict: "
+            f"{too_few_controls} with too few control positions, "
+            f"{continuum_not_measurable} with a continuum too faint to measure"
+        ),
+    )
+
+
 def _feature_metrics(features: Sequence[Mapping[str, object]]) -> list[StageQualityMetric]:
     """Build the metrics that describe the absorption-feature tests.
 
@@ -97,24 +133,24 @@ def _feature_metrics(features: Sequence[Mapping[str, object]]) -> list[StageQual
     -------
     metrics : `list` [`StageQualityMetric`]
         The significant-feature count, the best p-value and the number of
-        p-values that could not be calibrated. All three are `None`-valued
-        when no feature was tested (for example for an extended target).
+        named features with no verdict (inconclusive). The first two are
+        `None`-valued when no feature was tested (for example for an
+        extended target); the third is `None`-valued when no named feature
+        was looked at.
     """
+    inconclusive_metric = _inconclusive_feature_metric(features)
     tested = [feature for feature in features if _optional_float(feature.get("p_value")) is not None]
     if not tested:
         return [
             metric("significant_feature_count", None, "features"),
             metric("best_feature_p_value", None, "probability"),
-            metric("uncalibrated_feature_count", None, "features"),
+            inconclusive_metric,
         ]
     # Two names sharing one dip both keep their verdicts; count it once.
     significant = count_shared_dips_once([
         feature for feature in tested if feature.get("verdict") in (VERDICT_DETECTED, VERDICT_POSSIBLE)
     ])
     p_values = [value for feature in tested if (value := _optional_float(feature.get("p_value"))) is not None]
-    uncalibrated = [
-        feature for feature in tested if feature.get("p_value_method") == _UNCALIBRATED_P_VALUE_METHOD
-    ]
     return [
         metric(
             "significant_feature_count",
@@ -128,14 +164,7 @@ def _feature_metrics(features: Sequence[Mapping[str, object]]) -> list[StageQual
             "probability",
             note="chance that noise like this spectrum's gives a feature this strong; lower is stronger",
         ),
-        metric(
-            "uncalibrated_feature_count",
-            float(len(uncalibrated)),
-            "features",
-            limit=0.0,
-            higher_is_better=False,
-            note="p-values that assumed Gaussian noise because too few control windows were available",
-        ),
+        inconclusive_metric,
     ]
 
 

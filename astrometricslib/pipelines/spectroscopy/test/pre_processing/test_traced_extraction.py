@@ -3,9 +3,11 @@
 Description: Verifies the per-position Gaussian cross-section fit and
 trail-centerline polynomial smoothing on a synthetic tilted, width-varying
 trace; the per-position fallback to fixed-box extraction on an unfittable
-cross-section; and that calibration is unaffected by the extraction method,
-confirming the shape-agnostic calibration claim empirically rather than
-just by reading the code.
+cross-section; that a column the fit rejects on a faint, off-nominal trail is
+still read at the smoothed centerline with the median-width box and still
+counts as not fitted (width 0); and that calibration is unaffected by the
+extraction method, confirming the shape-agnostic calibration claim
+empirically rather than just by reading the code.
 """
 
 from typing import Any
@@ -110,6 +112,40 @@ def test_traced_extraction_falls_back_on_unfittable_cross_section() -> None:
     # every step fell back
     assert all(width == pytest.approx(0.0) for width in widths)
     assert all(np.isfinite(profile))
+
+
+def test_traced_extraction_reads_rejected_columns_on_the_centerline() -> None:
+    """Verify rejected columns on a faint, off-line trail use the centerline.
+
+    The trail sits 1.5 px from the nominal line and is faint, so the
+    cross-section fit rejects about 40% of its columns. Those columns must be
+    read at the smoothed centerline with the median-width box, not in a box
+    the full search radius wide on the nominal line. The check is the error of
+    the rejected columns against the true flux of a column: with the wide
+    box it is about 270 ADU averaged over these seeds, with the fix about
+    195 ADU (a 7-pixel box instead of 33 pixels of noise). The limit sits
+    between them. A rejected column must still be recorded with width 0.
+    """
+    amplitude, sigma, offset, noise = 25.0, 1.2, 1.5, 25.0
+    true_column_flux = amplitude * sigma * np.sqrt(2.0 * np.pi)
+    height, length = 100, 220
+    rows = np.arange(height)[:, None]
+    errors = []
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        centers = 50.0 + offset + 0.004 * (np.arange(260)[None, :] - 20)
+        data = 500.0 + amplitude * np.exp(-0.5 * ((rows - centers) / sigma) ** 2)
+        data = data + rng.normal(0.0, noise, data.shape)
+        extractor = SpectrumExtractor(radius=16)
+        profile, _centerline, widths = extractor.extract_line_traced(
+            MockAstrometricsImage(data=data), (20.0, 50.0), np.array([1.0, 0.0]), length, 2
+        )
+        widths = np.asarray(widths)
+        rejected = widths <= 0.0
+        assert 0.25 < rejected.mean() < 0.6  # most of the point: many rejected, some fitted
+        assert np.all(widths[~rejected] > 0.0)
+        errors.append(np.sqrt(np.mean((profile[rejected] - true_column_flux) ** 2)))
+    assert np.mean(errors) < 235.0
 
 
 def test_calibration_shape_unaffected_by_extraction_method() -> None:

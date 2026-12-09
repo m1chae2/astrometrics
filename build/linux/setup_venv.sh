@@ -215,7 +215,8 @@ if [ -f "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extrac
   gcc -O3 -shared -fPIC -I"$PYTHON_INC" -I"$NUMPY_INC" \
       "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.c" \
       -o "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.so" || {
-        log "WARNING: C extension compilation failed; pure-Python fallback will be used."
+        log "ERROR: compiling _extractor_c.c failed. The spectrum fit needs this module, so gcc and the Python headers (python3-dev) must be installed."
+        exit 1
       }
 fi
 

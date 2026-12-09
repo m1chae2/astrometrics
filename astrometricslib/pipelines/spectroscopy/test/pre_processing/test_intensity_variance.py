@@ -225,7 +225,7 @@ def test_a_missing_gain_is_assumed_and_recorded() -> None:
 def test_a_normalised_stack_is_converted_to_adu_and_averaged() -> None:
     """A Siril stack in fractions of full scale has 65535 ADU per unit."""
     data = np.full((4, 4), 0.5)
-    model = build_pixel_noise_model(None, {"EGAIN": 2.0, "STACKCNT": 10}, data)
+    model = build_pixel_noise_model(None, {"EGAIN": 2.0, "STACKCNT": 10, "BITPIX": -32}, data)
 
     assert model.adu_per_stored_unit == pytest.approx(65535.0)
     assert model.frames_averaged == 10
@@ -238,10 +238,33 @@ def test_a_normalised_stack_is_converted_to_adu_and_averaged() -> None:
 
 def test_a_stack_without_a_frame_count_assumes_one_frame() -> None:
     """The model records that the frame count was assumed."""
-    model = build_pixel_noise_model(None, {}, np.full((4, 4), 0.5))
+    model = build_pixel_noise_model(None, {"BITPIX": -32}, np.full((4, 4), 0.5))
 
     assert model.frames_averaged == 1
     assert model.frames_are_assumed
+
+
+def test_a_stack_with_a_pixel_above_one_still_has_the_full_scale_unit() -> None:
+    """A bright star can push a stack's peak above 1.0; the scale stays 65535.
+
+    Navi's spectral stack peaks at 1.22 and Alcor's at 3.5. Judging the scale
+    from the brightest pixel read them as raw ADU and made every stated error
+    65535 times too large.
+    """
+    data = np.full((4, 4), 0.2)
+    data[0, 0] = 1.22
+    model = build_pixel_noise_model(None, {"STACKCNT": 80, "BITPIX": -32}, data)
+
+    assert model.adu_per_stored_unit == pytest.approx(65535.0)
+    assert model.frames_averaged == 80
+
+
+def test_a_raw_frame_with_small_pixels_is_not_a_stack() -> None:
+    """An integer frame with values below 1.0 keeps one ADU per stored unit."""
+    model = build_pixel_noise_model(None, {"BITPIX": 16}, np.zeros((4, 4)))
+
+    assert model.adu_per_stored_unit == pytest.approx(1.0)
+    assert model.frames_averaged == 1
 
 
 # -------------------------------------------------------- the sky variance
@@ -691,8 +714,8 @@ def test_a_rejection_map_gives_the_model_a_variance_scale_only_for_a_matching_st
     rejected = np.zeros((6, 6))
     rejected[:, 2] = 0.5
 
-    used = build_pixel_noise_model(None, {"STACKCNT": 10}, stack, rejected)
-    wrong_shape = build_pixel_noise_model(None, {"STACKCNT": 10}, stack, np.zeros((3, 3)))
+    used = build_pixel_noise_model(None, {"STACKCNT": 10, "BITPIX": -32}, stack, rejected)
+    wrong_shape = build_pixel_noise_model(None, {"STACKCNT": 10, "BITPIX": -32}, stack, np.zeros((3, 3)))
     raw_frame = build_pixel_noise_model(None, {}, np.full((6, 6), 1000.0), rejected)
 
     assert used.rejection_map_used

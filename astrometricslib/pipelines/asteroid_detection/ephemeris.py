@@ -136,8 +136,16 @@ class EphemerisCrossMatcher:
             return None
         except (RuntimeError, ExternalServiceError, *ONLINE_QUERY_ERRORS) as query_error:
             # astroquery raises RuntimeError when the service reports an error.
-            logger.warning("SkyBoT cone-search query failed: %s", query_error)
+            # One warning per run: the gateway pauses SkyBoT after trouble,
+            # so later questions fail the same way and only add noise.
             self.queries_failed += 1
+            if self.queries_failed == 1:
+                logger.warning(
+                    "SkyBoT cone-search query failed: %s. Later failures in this run are not logged.",
+                    query_error,
+                )
+            else:
+                logger.debug("SkyBoT cone-search query failed: %s", query_error)
             return None
 
         if field_table is None or len(field_table) == 0:

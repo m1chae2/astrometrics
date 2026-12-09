@@ -17,22 +17,32 @@ has no XP spectrum is cached too, as a file with empty arrays, so it is not
 asked about again.
 
 A source with no XP spectrum gives `None`. A failed download (no network, a
-server error, a reply that cannot be read, or no answer inside
-`DOWNLOAD_TIMEOUT_SECONDS`) raises `GaiaXpDownloadError`, so the caller can
-tell it from a missing spectrum. A failed download is logged once per driver.
-It is not cached. Repeated failures make the outside-service gateway pause
-the Gaia archive (``outside_services``), and the driver then raises at once
-during that pause, so a run with the network down does not wait for a timeout
-on every star of every frame.
+server error, a reply that cannot be read, or no answer inside the Gaia XP
+service's time limit, see ``outside_services``) raises `GaiaXpDownloadError`,
+so the caller can tell it from a missing spectrum. A failed download is
+logged once per driver, at the debug level: the pipeline that asked says so
+once per run. It is not cached. The time limit is kept inside the gateway
+call, so one timeout, or repeated server errors, make the outside-service
+gateway pause the Gaia archive, and the driver then raises at once during that
+pause. A run with the network down does not wait for a timeout on every star
+of every frame.
+
+`prefetch_spectra` asks for many sources in one request (the archive's data
+link service takes a list of ids), `BATCH_SIZE` at a time, and caches each
+answer. A pipeline calls it once, before its per-star loop, so a crowded field
+is a few requests and not one per star.
 """
 
 import logging
 import os
+import re
 import tempfile
 import threading
 import zipfile
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -56,13 +66,18 @@ logger = logging.getLogger(__name__)
 # The sub-folder of the cache's ``catalogs`` folder that holds the cache.
 CACHE_FOLDER_NAME = "gaia_xp"
 
-# How long to wait for one download, in seconds. astroquery's Gaia client has
-# no timeout setting for a spectrum download, so the call runs in a helper
-# thread and is abandoned after this long. 60 s is a guess: a spectrum is a
-# few tens of kilobytes, and the archive answered in a few seconds when this
-# driver was written. The abandoned thread ends on its own when the archive
-# answers or the connection drops.
-DOWNLOAD_TIMEOUT_SECONDS = 60.0
+# How many sources one batch download asks for. The archive's data link
+# service takes a list of ids, so a crowded field (about 160 stars in M 13) is
+# a few requests instead of one for each star. A spectrum file is a few tens of
+# kilobytes, so 50 sources is a reply of about 1 to 2 MB, small enough to come
+# back inside the service's time limit, and a failed batch costs one request.
+# A design choice, not a measured limit.
+BATCH_SIZE = 50
+
+# The longest run of digits that cannot be a source id is shorter than this.
+# Gaia DR3 source ids have 9 to 19 digits; a file name with fewer digits in a
+# row is not read as a source id.
+_MINIMUM_SOURCE_ID_DIGITS = 6
 
 # Gaia's sampled XP spectra are in nanometres; the library works in Angstroms.
 ANGSTROM_PER_NANOMETRE = 10.0
@@ -178,6 +193,23 @@ class AstroqueryGaiaXpDriver(GaiaXpDriver):
         except OSError, ValueError, KeyError, zipfile.BadZipFile:
             return None
 
+    def has_cached_spectrum(self, source_id: int) -> bool:
+        """Say whether a source is in the disk cache. Sends no request.
+
+        A source cached as having no XP spectrum counts as cached.
+
+        Parameters
+        ----------
+        source_id : `int`
+            The Gaia DR3 source id.
+
+        Returns
+        -------
+        cached : `bool`
+            `True` when `sampled_spectrum` would read the cache.
+        """
+        return self._read_cache(int(source_id)) is not None
+
     def sampled_spectrum(self, source_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """Give the sampled XP spectrum of one Gaia DR3 source.
 
@@ -224,6 +256,55 @@ class AstroqueryGaiaXpDriver(GaiaXpDriver):
                 ) from download_error
             self._write_cache(source_id, spectrum)
         return spectrum
+
+    def prefetch_spectra(self, source_ids: Iterable[int]) -> None:
+        """Download many sources' spectra in as few requests as possible.
+
+        The sources already cached are left out. The others are asked for
+        `BATCH_SIZE` at a time and every answer is cached, a source the
+        archive has no spectrum for as "none". Later `sampled_spectrum` calls
+        for these sources read the cache and send nothing.
+
+        Parameters
+        ----------
+        source_ids : `Iterable` [`int`]
+            The Gaia DR3 source ids the run will ask for.
+
+        Raises
+        ------
+        GaiaXpDownloadError
+            If a download failed or Gaia is paused. The prefetch stops at
+            that batch, so a failure costs one request. Batches already
+            answered stay cached.
+        """
+        wanted = sorted({int(source_id) for source_id in source_ids})
+        missing = [source_id for source_id in wanted if self._read_cache(source_id) is None]
+        if not missing:
+            return
+        try:
+            require_online("the Gaia archive")
+        except OfflineModeError as offline_error:
+            raise GaiaXpDownloadError(str(offline_error)) from offline_error
+        with self._download_lock:
+            for start in range(0, len(missing), BATCH_SIZE):
+                # A second caller may have cached some while this one waited.
+                batch = [
+                    source_id
+                    for source_id in missing[start : start + BATCH_SIZE]
+                    if self._read_cache(source_id) is None
+                ]
+                if not batch:
+                    continue
+                try:
+                    spectra = _spectra_from_files(self._load(batch), batch)
+                except _DOWNLOAD_ERRORS as download_error:
+                    self._note_failure(batch[0], download_error)
+                    raise GaiaXpDownloadError(
+                        f"the Gaia XP spectra of {len(batch)} sources could not be downloaded: "
+                        f"{download_error}"
+                    ) from download_error
+                for source_id in batch:
+                    self._write_cache(source_id, spectra.get(source_id))
 
     def _read_cache(self, source_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """Read one source from the cache.
@@ -288,7 +369,10 @@ class AstroqueryGaiaXpDriver(GaiaXpDriver):
             logger.warning("Could not cache the Gaia XP spectrum of %s: %s", source_id, write_error)
 
     def _note_failure(self, source_id: int, download_error: Exception) -> None:
-        """Record a failed download: log it once.
+        """Record a failed download: log it once, at the debug level.
+
+        The pipeline that asked for the spectra writes the one warning of the
+        run (a service that is down is a status, not an error).
 
         Parameters
         ----------
@@ -299,8 +383,8 @@ class AstroqueryGaiaXpDriver(GaiaXpDriver):
         """
         if not self._failure_logged:
             self._failure_logged = True
-            logger.warning(
-                "Gaia XP download failed for source %s (%s); repeated failures pause the Gaia archive.",
+            logger.debug(
+                "Gaia XP download failed for source %s (%s); a failure pauses the Gaia archive.",
                 source_id,
                 download_error,
             )
@@ -322,19 +406,32 @@ class AstroqueryGaiaXpDriver(GaiaXpDriver):
         Notes
         -----
         A `ServiceTimeoutError` comes if the archive does not answer within
-        `DOWNLOAD_TIMEOUT_SECONDS`. Other errors come straight from astroquery.
+        the Gaia XP service's time limit. Other errors come straight from
+        astroquery.
         """
-        files = outside_services.run_with_deadline(
-            lambda: outside_services.gaia_archive_load_data(
-                ids=[source_id],
-                data_release="Gaia DR3",
-                retrieval_type="XP_SAMPLED",
-                data_structure="DATAMODEL_STANDARD",
-                format="csv",
-            ),
-            DOWNLOAD_TIMEOUT_SECONDS,
+        return _spectrum_from_files(self._load([source_id]))
+
+    def _load(self, source_ids: list[int]) -> object:
+        """Send one download request for one or more sources.
+
+        Parameters
+        ----------
+        source_ids : `list` [`int`]
+            The Gaia DR3 source ids, all in the one request.
+
+        Returns
+        -------
+        files : `object`
+            The archive's reply: a dictionary from file name to a list of
+            tables.
+        """
+        return outside_services.gaia_archive_load_data(
+            ids=source_ids,
+            data_release="Gaia DR3",
+            retrieval_type="XP_SAMPLED",
+            data_structure="DATAMODEL_STANDARD",
+            format="csv",
         )
-        return _spectrum_from_files(files)
 
 
 def _spectrum_from_files(files: object) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
@@ -363,8 +460,29 @@ def _spectrum_from_files(files: object) -> tuple[np.ndarray, np.ndarray, np.ndar
         raise ValueError("the Gaia archive reply is not a dictionary of files")
     if not files:
         return None
-    tables = next(iter(files.values()))
-    table = tables[0]
+    return _spectrum_from_table(next(iter(files.values()))[0])
+
+
+def _spectrum_from_table(table: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Turn one reply table into three arrays.
+
+    Parameters
+    ----------
+    table : `astropy.table.Table`
+        One source's table, with the columns ``wavelength`` (nm), ``flux`` and
+        ``flux_error``.
+
+    Returns
+    -------
+    spectrum : `tuple`
+        The wavelengths in Angstroms (increasing), the flux and its error,
+        with samples that are not finite dropped.
+
+    Raises
+    ------
+    ValueError
+        If the table lacks a column or has too few usable samples.
+    """
     try:
         wavelength = np.asarray(table["wavelength"], dtype=float) * ANGSTROM_PER_NANOMETRE
         flux = np.asarray(table["flux"], dtype=float)
@@ -376,3 +494,68 @@ def _spectrum_from_files(files: object) -> tuple[np.ndarray, np.ndarray, np.ndar
         raise ValueError("the Gaia XP table has too few usable samples")
     order = np.argsort(wavelength[usable])
     return wavelength[usable][order], flux[usable][order], flux_error[usable][order]
+
+
+def _source_id_of_file(name: str, tables: Any) -> int | None:
+    """Find which source a file of a batch reply belongs to.
+
+    Parameters
+    ----------
+    name : `str`
+        The file name, which holds the source id (for example
+        ``XP_SAMPLED-Gaia DR3 4295806720.csv``).
+    tables : `list`
+        The file's tables. The first one's ``source_id`` column is read when
+        it has one.
+
+    Returns
+    -------
+    source_id : `int` or `None`
+        The id from the ``source_id`` column, else the last long run of digits
+        in the file name, else `None`.
+    """
+    table = tables[0]
+    if "source_id" in table.colnames and len(table):
+        return int(table["source_id"][0])
+    digit_runs = re.findall(rf"\d{{{_MINIMUM_SOURCE_ID_DIGITS},}}", name)
+    return int(digit_runs[-1]) if digit_runs else None
+
+
+def _spectra_from_files(
+    files: object, wanted_ids: list[int]
+) -> dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Turn a batch reply into one spectrum for each source that has one.
+
+    Parameters
+    ----------
+    files : `object`
+        The reply of ``Gaia.load_data`` for several sources: a dictionary from
+        file name to a list of tables, one file for each source that has a
+        spectrum. A source with none has no file.
+    wanted_ids : `list` [`int`]
+        The sources asked for. A file for any other source is ignored.
+
+    Returns
+    -------
+    spectra : `dict` [`int`, `tuple`]
+        The wavelengths in Angstroms, the flux and its error of each source
+        that has a spectrum. A wanted source missing from it has none.
+
+    Raises
+    ------
+    ValueError
+        If the reply is not a dictionary, if it holds files but none can be
+        matched to a wanted source (so an unreadable reply is not mistaken for
+        "no spectra"), or if a table cannot be read.
+    """
+    if not isinstance(files, dict):
+        raise ValueError("the Gaia archive reply is not a dictionary of files")
+    wanted = set(wanted_ids)
+    spectra: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    for name, tables in files.items():
+        source_id = _source_id_of_file(str(name), tables)
+        if source_id in wanted:
+            spectra[source_id] = _spectrum_from_table(tables[0])
+    if files and not spectra:
+        raise ValueError("no file of the Gaia archive reply matches a source that was asked for")
+    return spectra

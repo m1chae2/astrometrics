@@ -196,6 +196,61 @@ def test_a_simbad_name_wins_over_the_gaia_number(tmp_path: Path, monkeypatch: py
     assert result.notes == []
 
 
+def test_a_simbad_only_star_takes_simbads_position_not_its_centroid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A SIMBAD-only star (saturated) gets SIMBAD's position."""
+    path = _stack(tmp_path)
+    ra, dec = _sky(150, 150)
+    catalog_ra, catalog_dec = ra + 1.0 / 3600.0, dec  # 1 arcsecond from the detection
+    _setup(
+        monkeypatch,
+        path,
+        (
+            SkyCoord([catalog_ra] * u.deg, [catalog_dec] * u.deg),
+            [SimbadStarNames("* gam Cas", "* gam Cas", None, [])],
+            "",
+        ),
+    )
+
+    result = module.identify_stack_stars(path, config=None)
+
+    assert result.stars[2].name_source == "simbad"
+    assert result.stars[2].ra_deg == pytest.approx(catalog_ra)
+    assert result.stars[2].dec_deg == pytest.approx(catalog_dec)
+
+
+def test_a_simbad_neighbor_with_another_gaia_number_does_not_name_the_star(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SIMBAD's nearest star lists a different Gaia number, so Gaia names it.
+
+    This is the M 27 case: the Gaia match is 1827049542664196608 but SIMBAD's
+    star by position is Gaia DR3 1827049542677545856, another star.
+    """
+    path = _stack(tmp_path)
+    ra, dec = _sky(50, 50)
+    _setup(
+        monkeypatch,
+        path,
+        (
+            SkyCoord([ra] * u.deg, [dec] * u.deg),
+            [
+                SimbadStarNames(
+                    "Gaia DR3 1827049542677545856", "Gaia DR3 1827049542677545856", 1827049542677545856, []
+                )
+            ],
+            "",
+        ),
+    )
+
+    result = module.identify_stack_stars(path, config=None)
+
+    star = result.stars[0]
+    assert (star.name, star.name_source, star.library_id) == ("Gaia DR3 11", "gaia", "Gaia DR3 11")
+    assert star.aliases == []
+
+
 def test_the_result_is_saved_and_read_back_until_the_stack_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

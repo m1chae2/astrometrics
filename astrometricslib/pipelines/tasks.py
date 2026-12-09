@@ -613,10 +613,10 @@ not work from a lone solved image.
 Spectroscopy names its zero-order stars with the solution of the solved
 imaging stack of the same camera and optic, or with the spectral stack's own
 solution (`shared/target_center_hint.resolve_spectral_stack_solution`), and
-with the star list astrometry keeps next to a solved stack
-(`shared/solved_star_list.py`). When the solution is missing or out of date
-the stage is skipped, with the reason from `missing_astrometry_reason`, one
-job warning and one INFO log line (see `report_needs_astrometry`).
+with the identification of that same stack (`read_stack_identification`), as
+photometry does. When the solution or the identification is missing or out of
+date the stage is skipped, with the reason from `missing_astrometry_reason`,
+one job warning and one INFO log line (see `report_needs_astrometry`).
 """
 
 _PIPELINE_VERSIONS = {
@@ -848,8 +848,10 @@ def _spectroscopy_staleness_reason(target: Target, stack_path: str | None) -> st
     made from the stack, and the summary is no older than that stack (its
     stacking summary's time, or the file's modification time only when it has
     none). A summary built from raw frames (an older run that followed the
-    frames only) is not a stack result, so it is out of date. An image that
-    is no spectral stack of the target is never current.
+    frames only) is not a stack result, so it is out of date. So is a summary
+    older than the identification its stars were named with (see
+    `_identification_time`): a new astrometry run changes the star names. An
+    image that is no spectral stack of the target is never current.
 
     Parameters
     ----------
@@ -875,7 +877,46 @@ def _spectroscopy_staleness_reason(target: Target, stack_path: str | None) -> st
         return "the target has no spectral stack to compare it with"
     if _as_utc(summary.created_at) < _stack_time(entry):
         return "its result is older than the spectral stack"
+    if _as_utc(summary.created_at) < _identification_time(target, entry):
+        return "its result is older than the star identification it was read with"
     return None
+
+
+def _identification_time(target: Target, entry: Any) -> datetime:
+    """Give the time of the identification a spectral stack is read with.
+
+    The stack that gives the plate solution gives the identification
+    (`resolve_spectral_stack_solution`): an imaging stack of the same camera
+    and optic, else the spectral stack itself. The time is the modification
+    time of the saved identification file.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    entry : `StackConfigurationResult`
+        The spectral stack, whose file exists.
+
+    Returns
+    -------
+    made_at : `datetime`
+        When the identification file was last written, or the earliest
+        possible time when the stack has no solution or no file, so that
+        nothing newer is found.
+    """
+    from astrometricslib.pipelines.astrometry.processing.stack_identification import (
+        IDENTIFICATION_SIDECAR_SUFFIX,
+    )
+    from astrometricslib.pipelines.shared.stack_sidecar import sidecar_path
+
+    solution = resolve_spectral_stack_solution(target, str(entry.stacked_image))
+    if solution is None:
+        return datetime.min.replace(tzinfo=UTC)
+    try:
+        modified = os.path.getmtime(sidecar_path(solution.stack_path, IDENTIFICATION_SIDECAR_SUFFIX))
+    except OSError:
+        return datetime.min.replace(tzinfo=UTC)
+    return datetime.fromtimestamp(modified, UTC)
 
 
 def _prerequisite_blocker(target: Target, stage: str, options: dict[str, Any]) -> str | None:
@@ -1013,7 +1054,11 @@ def missing_astrometry_reason(
       stack of the target, the stage is skipped.
     - Spectroscopy reads the solution of the solved imaging stack of the
       same camera and optic, else the spectral stack's own solution (see
-      `resolve_spectral_stack_solution`).
+      `resolve_spectral_stack_solution`), and the identification of that same
+      stack. The check is as strict as photometry's: that stack's own
+      astrometry result must be current, say the stack was solved and have a
+      current identification file. A stack plate-solved without an astrometry
+      run is skipped.
 
     Parameters
     ----------
@@ -1034,8 +1079,11 @@ def missing_astrometry_reason(
         astrometry: <why>; run processing.astrometry.run(target, stack) on a
         stack first`` when there is no stack to read. For spectroscopy it is
         ``needs astrometry: <why>; run processing.astrometry.run(target,
-        stack) first``, and when the solution must come from a named image the
-        sentence names it in the call.
+        stack) first`` when there is no solution, and ``needs astrometry on
+        the current stack: <why>; run processing.astrometry.run(target,
+        stack) first`` when the stack the solution is read from has no
+        current astrometry result or identification. When the solution must
+        come from a named image the sentence names it in the call.
 
     Raises
     ------
@@ -1065,8 +1113,18 @@ def missing_astrometry_reason(
         )
     if stage == "spectroscopy":
         image_path = _spectroscopy_image_path(target, dict(stage_options.get("spectroscopy") or {}))
-        if image_path and resolve_spectral_stack_solution(target, image_path) is not None:
-            return None
+        solution = resolve_spectral_stack_solution(target, image_path) if image_path else None
+        if solution is not None:
+            # One stack gives the solution, the up-to-date check and the
+            # identification the stage reads (`SpectroscopyPipelineAdapter`).
+            identification_problem = _imaging_stack_solution_problem(target, solution.stack_path)
+            if identification_problem is None:
+                return None
+            named_stack = "stack" if solution.borrowed else repr(solution.stack_path)
+            return (
+                f"needs astrometry on the current stack: {identification_problem}; "
+                f"run processing.astrometry.run(target, {named_stack}) first"
+            )
         problem = (
             "no imaging stack of the same camera and optic has a plate solution, "
             "and the spectral image has none of its own"

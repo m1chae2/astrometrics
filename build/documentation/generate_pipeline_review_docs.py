@@ -1704,6 +1704,12 @@ star of flux 1 would have. Each SIMBAD-named star with a catalog V magnitude giv
 point. With it, the flux of the faintest detection gives the faintest magnitude the Gaia search
 needs. Stars neither catalog knows get a position-based name such as `FIELD_J123.4+45.6`.
 
+A star that a catalog named keeps the catalog position when a later run only measures it: a
+measured center can be several arcseconds off, most of all for a saturated star (measured; see
+[AST-27](../validation/astrometry.md#ast-27)). Each run puts its job id on the stars before they
+are saved, so a stored row names the job that made it (measured; see
+[AST-28](../validation/astrometry.md#ast-28)).
+
 Separations are great-circle distances (the shortest angle between two points on the sky) from
 `SkyCoord.separation`. The catalog match separation is the typical distance between a detected
 star and its catalog match:
@@ -2648,7 +2654,10 @@ the zero-point shift (Section 3.1); QE, instrument response, airmass extinction 
 (Section 3.3); and the Pickles and Gaia XP comparisons (Sections 3.4 and 3.5). The normal image
 is the target's solved standard stack of the same camera and optic, whose WCS (pixel-to-sky map)
 names the stars; without one, the spectral stack's own WCS names them when the astrometry pipeline
-has solved that stack. Spectroscopy never runs astrometry: with neither, the stage is skipped
+has solved that stack. The reference stars are the identification of the stack that gives the
+solution, the same list photometry reads, down to a brightness limit
+([SPE-36](../validation/spectroscopy.md#spe-36)). Spectroscopy never runs astrometry: with no
+solution, or with an identification that is missing or older than the stack, the stage is skipped
 (Section 6). The quality summary is a `SpectroscopyQualitySummary` (Section 7).
 
 <<heading_2>>
@@ -2793,8 +2802,11 @@ together.
 - **Stage 1 (`process_input`).** A no-op that returns an empty `Result`.
 - **Stage 2 (`run`).** Finds the bright zero orders (`find_zero_order_seeds`), lines up the
   target's solved stack with them (`resolve_spectral_stack_solution`: the standard stack's WCS
-  shifted onto the spectral stack, else the spectral stack's own WCS), places each catalog star at
-  its zero order (`place_zero_orders`, Section 4.2), and runs `SpectroscopyPipeline.process`.
+  shifted onto the spectral stack, else the spectral stack's own WCS), places each reference star at
+  its zero order (`place_zero_orders`, Section 4.2), and runs `SpectroscopyPipeline.process`, which
+  reads the trails of the stars in a pool of `workers_per_job` processes and keeps the results in
+  star order, so the spectra equal those of one process
+  ([SPE-37](../validation/spectroscopy.md#spe-37)).
   Each spectrum carries four quality checkpoints, in order: `raw_frame`, `pre_processing`,
   `processing` and `post_processing`. Each checkpoint is a set of measured values (metrics), some
   with a limit. The `processing` checkpoint judges the classification: a poor match, an ambiguous
@@ -2836,8 +2848,10 @@ come from a direct image's catalog instead, as in the slitless pipelines aXe and
    similarity transform (shift, rotation and scale; astroalign) of the seeds onto the mapped stars
    gives the map (`solution_rotated_onto_spectral_image`). With neither, stored pixel positions are
    matched by geometry and a map is fitted from the stars that agree.
-3. **Placement.** `place_zero_orders` puts each catalog star of the direct image through the map,
-   brightest magnitude first. It centers the star with the trail-subtracted centroid of the
+3. **Placement.** `place_zero_orders` puts each reference star (the identification's stars, the
+   target's own star and its saved stars outside the identification's footprint or with a
+   spectrum the identification lacks) through the map, brightest magnitude first. It centers the
+   star with the trail-subtracted centroid of the
    extractor (SPE-D57) and keeps it only if the light in a small circle is at least
    `PLACEMENT_MINIMUM_SIGNAL_TO_NOISE` times the noise of the sky ring around it and the
    centroid moved at most `PLACEMENT_MAXIMUM_SHIFT_PX` from the mapped position. A catalog star
@@ -2888,6 +2902,8 @@ companion can sit there (Albireo's, 17 px from its primary).
 6. **No sky map for the spectral stack.** Only the bright zero orders (seeds) and the star at the
    center of the frame remain; no catalog star is placed, and an unnamed seed gets no sky position,
    so it is not stored (Section 4.2).
+7. **Giants and supergiants.** The reference ladder holds dwarf stars only, so a G or K giant reads
+   about 3 to 8 subtypes late and an early F giant 2 to 5 early (<<SPE-16>>).
 
 <<quality_section>>"""
     values["analysis_note"] = ANALYSIS_STAGES_NOTE

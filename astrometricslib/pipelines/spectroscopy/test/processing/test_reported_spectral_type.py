@@ -115,22 +115,56 @@ def test_the_checkpoint_distance_uses_the_letter() -> None:
 
 
 @pytest.mark.parametrize(
-    ("verdict", "depth", "expected"),
+    ("verdict", "depth", "detector_verdict", "expected"),
     [
-        ("detected", 0.02, True),
-        ("possible", 0.29, True),
-        ("possible", 0.03, False),
-        ("inconclusive", 0.5, False),
+        ("detected", 0.02, "detected", True),
+        ("possible", 0.29, "detected", True),
+        ("possible", 0.03, "detected", False),
+        ("inconclusive", 0.5, "detected", False),
+        ("possible", 0.29, "not_seen", False),
+        ("detected", 0.33, "unclear", False),
     ],
 )
-def test_only_a_deep_enough_emission_feature_counts_for_the_e(
-    verdict: str, depth: float, expected: bool
+def test_the_e_needs_the_feature_test_and_the_emission_line_detector(
+    verdict: str, depth: float, detector_verdict: str, expected: bool
 ) -> None:
-    """Gamma Cas (possible, 0.29) counts; a shallow possible bump does not."""
+    """Gamma Cas counts; a bump the detector misses does not."""
     from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
 
-    emission = {"kind": "emission", "verdict": verdict, "depth": depth}
-    absorption = {"kind": "absorption", "verdict": "detected", "depth": 0.5}
+    emission = {
+        "feature": "Hydrogen Balmer series (H-alpha)",
+        "kind": "emission",
+        "verdict": verdict,
+        "depth": depth,
+    }
+    absorption = {
+        "feature": "Hydrogen Balmer series (H-alpha)",
+        "kind": "absorption",
+        "verdict": "detected",
+        "depth": 0.5,
+    }
+    line = {"line": "H-alpha + [N II]", "members": ["H-alpha + [N II]"], "verdict": detector_verdict}
 
-    assert _shows_emission([emission]) is expected
-    assert _shows_emission([absorption]) is False
+    assert _shows_emission([emission], [line]) is expected
+    assert _shows_emission([absorption], [line]) is False
+
+
+def test_a_detected_line_elsewhere_does_not_confirm_a_bump() -> None:
+    """A detected H-alpha does not confirm an H-beta bump."""
+    from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
+
+    bump = {
+        "feature": "Hydrogen Balmer series (H-beta)",
+        "kind": "emission",
+        "verdict": "detected",
+        "depth": 0.3,
+    }
+    other_line = {"line": "H-alpha + [N II]", "members": ["H-alpha + [N II]"], "verdict": "detected"}
+    same_line = {
+        "line": "H-beta / [O III] 4959+5007",
+        "members": ["H-beta", "[O III] 4959+5007"],
+        "verdict": "detected",
+    }
+
+    assert _shows_emission([bump], [other_line]) is False
+    assert _shows_emission([bump], [same_line]) is True

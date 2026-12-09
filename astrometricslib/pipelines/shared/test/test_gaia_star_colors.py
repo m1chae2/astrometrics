@@ -4,6 +4,8 @@ The Gaia archive is replaced by a stand-in, so no test touches the network.
 Stored answers go to a folder the test owns.
 """
 
+from typing import NoReturn
+
 import numpy as np
 import pytest
 from astropy.table import Table
@@ -58,7 +60,7 @@ def install_archive(monkeypatch: pytest.MonkeyPatch, answer: Table | Exception) 
     """
     asked: list[str] = []
 
-    def query(adql_query: str, *, asynchronous: bool = False) -> Table:
+    def query(adql_query: str, *, asynchronous: bool = False, deadline_seconds: float | None = None) -> Table:
         """Answer one question.
 
         Returns
@@ -142,3 +144,51 @@ def test_an_answer_at_the_row_limit_is_refused(monkeypatch: pytest.MonkeyPatch) 
 
     with pytest.raises(ExternalServiceError):
         gaia_star_colors_in_footprint(FOOTPRINT, 0.01)
+
+
+def test_a_hung_archive_tile_query_pauses_the_archive_so_the_next_tile_waits_for_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tile query that hits its deadline pauses the archive at once.
+
+    The Gaia client is a stand-in that hangs, and the archive's time limit is
+    made short. The first question times out inside the gateway. The second
+    gets the "paused" answer without reaching the client, so a run with the
+    archive down waits once, not once for each tile.
+    """
+    import dataclasses
+    import sys
+    import threading
+    import types
+
+    from astrometricslib._internal.drivers.outside_services import ServicePausedError, ServiceTimeoutError
+
+    release = threading.Event()
+    sent: list[str] = []
+
+    def hung_launch_job(query: str, **_keywords: object) -> NoReturn:
+        """Wait until the test lets go, as a stalled connection would.
+
+        Raises
+        ------
+        OSError
+
+            Once released.
+        """
+        sent.append(query)
+        release.wait(5.0)
+        raise OSError("released")
+
+    gaia = types.SimpleNamespace(launch_job=hung_launch_job, launch_job_async=hung_launch_job)
+    monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
+    monkeypatch.setattr(
+        outside_services, "ESA_GAIA", dataclasses.replace(outside_services.ESA_GAIA, timeout_seconds=0.2)
+    )
+    try:
+        with pytest.raises(ServiceTimeoutError):
+            gaia_star_colors._ask_archive_tile(1)
+        with pytest.raises(ServicePausedError):
+            gaia_star_colors._ask_archive_tile(2)
+    finally:
+        release.set()
+    assert len(sent) == 1

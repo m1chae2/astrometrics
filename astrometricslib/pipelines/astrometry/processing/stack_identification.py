@@ -902,6 +902,31 @@ def _keep_closest(claims: list[tuple[str, ...]], separations: list[float]) -> li
     return keep
 
 
+def _is_other_gaia_star(simbad_star: SimbadStarNames, gaia_source_id: str | None) -> bool:
+    """Tell whether a SIMBAD star by position is a neighbor of the Gaia match.
+
+    SIMBAD's star nearest a detection can be a close neighbor of the Gaia
+    star the detection matched. SIMBAD lists a Gaia DR3 number for it, and
+    the number differs from the matched one, so its name belongs to another
+    star. No new question is asked: the number is already in the answer.
+
+    Parameters
+    ----------
+    simbad_star : `SimbadStarNames`
+        The SIMBAD star nearest the detection.
+    gaia_source_id : `str` or `None`
+        The Gaia DR3 number the detection matched, if any.
+
+    Returns
+    -------
+    other : `bool`
+        True when both numbers are known and differ.
+    """
+    if gaia_source_id is None or simbad_star.gaia_source_id is None:
+        return False
+    return str(simbad_star.gaia_source_id) != str(gaia_source_id)
+
+
 def _match(
     detections: list[Any],
     wcs: WCS,
@@ -914,11 +939,12 @@ def _match(
 
     A detection whose Gaia star SIMBAD lists by Gaia number takes that
     SIMBAD star's name; otherwise it takes the nearest SIMBAD star within the
-    match radius, and otherwise the Gaia number. A catalog star names only
-    its closest detection (`_keep_closest`); a farther detection that picked
-    the same star is ``Unnamed star`` with no library id. The detections are
-    placed on the sky through the full plate solution, distortion terms
-    included (`catalog_matching.pixels_to_sky`).
+    match radius, unless that star lists a different Gaia number (it is a
+    neighbor, `_is_other_gaia_star`), and otherwise the Gaia number. A
+    catalog star names only its closest detection (`_keep_closest`); a
+    farther detection that picked the same star is ``Unnamed star`` with no
+    library id. The detections are placed on the sky through the full plate
+    solution, distortion terms included (`catalog_matching.pixels_to_sky`).
 
     Parameters
     ----------
@@ -966,7 +992,9 @@ def _match(
             separation = float(gaia_separation[number])
         if source_id is not None and source_id in simbad_by_gaia:
             simbad_choice = simbad_by_gaia[source_id]
-        elif simbad_separation[number] < radius:
+        elif simbad_separation[number] < radius and not _is_other_gaia_star(
+            simbad_names[int(simbad_index[number])], source_id
+        ):
             simbad_choice = int(simbad_index[number])
             separation = min(separation, float(simbad_separation[number]))
         candidates.append((source_id, simbad_choice, separation))
@@ -997,6 +1025,11 @@ def _match(
             g_mag = magnitude if math.isfinite(magnitude) else None
             star_ra = float(gaia_coords[int(gaia_index[number])].ra.deg)
             star_dec = float(gaia_coords[int(gaia_index[number])].dec.deg)
+        elif simbad_choice is not None and simbad_coords is not None:
+            # No Gaia star (a saturated star often has none): SIMBAD's own
+            # position, not the centroid, which is off by several arcseconds.
+            star_ra = float(simbad_coords[simbad_choice].ra.deg)
+            star_dec = float(simbad_coords[simbad_choice].dec.deg)
         chosen = simbad_names[simbad_choice] if simbad_choice is not None else None
         if chosen is not None:
             name, name_source, aliases = chosen.name, "simbad", list(chosen.aliases)

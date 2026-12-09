@@ -392,6 +392,9 @@ REASON_NO_SPECTRUM = (
 )
 REASON_NO_XP = "Gaia DR3 has no XP spectrum for this source"
 REASON_XP_DOWNLOAD_FAILED = "the Gaia XP spectrum could not be downloaded"
+REASON_XP_DOWNLOAD_OFF = (
+    "the Gaia XP download is turned off and this star's spectrum is not in the Gaia XP cache"
+)
 
 
 def xp_resolution_fwhm_angstrom(wavelength_angstrom: np.ndarray) -> np.ndarray:
@@ -428,6 +431,26 @@ def _not_checked(reason: str, source_id: int | None) -> GaiaXpComparison:
         A ``not_checked`` record with the reason and no numbers.
     """
     return GaiaXpComparison(status="not_checked", not_checked_reason=reason, gaia_source_id=source_id)
+
+
+def gaia_xp_unavailable_record(gaia_source_id: int | None) -> GaiaXpComparison:
+    """Build the record for a star whose XP spectrum is not asked for this run.
+
+    The Gaia XP download is turned off, so a star whose spectrum is not
+    already in the driver's disk cache is not checked, and the archive is not
+    asked.
+
+    Parameters
+    ----------
+    gaia_source_id : `int` or `None`
+        The star's Gaia id, when known.
+
+    Returns
+    -------
+    comparison : `GaiaXpComparison`
+        A ``not_checked`` record with `REASON_XP_DOWNLOAD_OFF`.
+    """
+    return _not_checked(REASON_XP_DOWNLOAD_OFF, gaia_source_id)
 
 
 def _blur_by_kernel(

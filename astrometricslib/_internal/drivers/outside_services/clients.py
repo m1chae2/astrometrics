@@ -29,7 +29,7 @@ import astropy.units as u
 from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
-from astrometricslib._internal.drivers.outside_services.gateway import call_service
+from astrometricslib._internal.drivers.outside_services.gateway import call_service, run_with_deadline
 from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
@@ -312,7 +312,9 @@ def _reply_was_not_a_table(error: ValueError) -> bool:
     return bool(_NOT_A_TABLE_REPLY.match(str(error).strip()))
 
 
-def gaia_archive_query(adql_query: str, *, asynchronous: bool = False) -> Table:
+def gaia_archive_query(
+    adql_query: str, *, asynchronous: bool = False, deadline_seconds: float | None = None
+) -> Table:
     """Run one ADQL query on the ESA Gaia archive and wait for the rows.
 
     Parameters
@@ -322,6 +324,11 @@ def gaia_archive_query(adql_query: str, *, asynchronous: bool = False) -> Table:
     asynchronous : `bool`, optional
         Run it as an asynchronous job, which may return more than 2000 rows.
         By default it is a synchronous job.
+    deadline_seconds : `float`, optional
+        Stop waiting after this long. The deadline is kept inside the gateway
+        call, so a hang counts as a timeout: the gateway pauses the archive
+        at once, and the next query fails with no network use. Without it the
+        query waits as long as astroquery does.
 
     Returns
     -------
@@ -349,8 +356,19 @@ def gaia_archive_query(adql_query: str, *, asynchronous: bool = False) -> Table:
         from astroquery.gaia import Gaia
 
         launch = Gaia.launch_job_async if asynchronous else Gaia.launch_job
-        try:
+
+        def fetch() -> Table:
+            """Run the job and read its rows.
+
+            Returns
+            -------
+            table : `astropy.table.Table`
+                The rows.
+            """
             return launch(adql_query, dump_to_file=False).get_results()
+
+        try:
+            return fetch() if deadline_seconds is None else run_with_deadline(fetch, deadline_seconds)
         except ValueError as error:
             if not _reply_was_not_a_table(error):
                 raise
@@ -451,12 +469,19 @@ def gaia_archive_load_data(**arguments: Any) -> Any:
     Parameters
     ----------
     **arguments
-        Passed to ``Gaia.load_data``.
+        Passed to ``Gaia.load_data``. ``ids`` may list many sources: they
+        are one request.
 
     Returns
     -------
     files : `dict`
         The reply of ``Gaia.load_data``.
+
+    Notes
+    -----
+    A `ServiceTimeoutError` is raised if the archive does not answer within
+    the service's time limit. The gateway then pauses the archive, so the next
+    call fails at once.
     """
 
     def ask(host: str) -> Any:
@@ -469,7 +494,11 @@ def gaia_archive_load_data(**arguments: Any) -> Any:
         """
         from astroquery.gaia import Gaia
 
-        return Gaia.load_data(**arguments)
+        # astroquery's download has no timeout of its own, so the deadline is
+        # kept here, inside the gateway call: the gateway then sees a timeout
+        # as trouble with the host and pauses it at once. A deadline kept
+        # outside the call would leave every later request to wait for it.
+        return run_with_deadline(lambda: Gaia.load_data(**arguments), GAIA_XP.timeout_seconds)
 
     # A 404 here means this source has no such product.
     return call_service(GAIA_XP, ask, not_found_is_answer=True)

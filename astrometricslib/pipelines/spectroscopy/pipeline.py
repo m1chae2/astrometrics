@@ -5,8 +5,12 @@ of stars, and returns the final, cleaned-up color data (spectra) for each star.
 """
 
 import logging
+import os
+import pickle  # ruff: ignore[suspicious-pickle-import] -- the pool's scratch files are written by this run
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -16,8 +20,14 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_data
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib._internal.drivers.interfaces.gaia_xp_driver import GaiaXpDriver
+from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.observatory_site import ObservatorySite
+from astrometricslib.foundation.parameter_context import (
+    current_equipment_key,
+    current_parameter_context,
+    worker_item_parameter_context,
+)
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
@@ -41,6 +51,7 @@ from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_sour
 from astrometricslib.pipelines.shared.quality.saturation import (
     compute_saturated_pixel_fraction,
     compute_stack_saturated_pixel_fraction,
+    find_saturation_plateau_ceiling,
     is_normalised_stack_scale,
 )
 from astrometricslib.pipelines.shared.star_kinds import position_only_star_id
@@ -49,9 +60,9 @@ from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_qualit
     output_quality_checkpoint,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
-    REASON_XP_DOWNLOAD_FAILED,
     compare_to_gaia_xp,
     gaia_xp_precheck,
+    gaia_xp_unavailable_record,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing import neighbor_wing_correction
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
@@ -125,6 +136,8 @@ from astrometricslib.pipelines.spectroscopy.processing.detection_label_limits im
     build_detection_label_limits,
 )
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import (
+    SECOND_ORDER_MAXIMUM_PLAUSIBLE_FRACTION,
+    SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS,
     compute_second_order_blue_to_red_ratio,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_line_indices import (
@@ -143,7 +156,9 @@ from astrometricslib.pipelines.spectroscopy.processing.star_reddening import (
     prefetch_star_reddening,
 )
 from astrometricslib.utilities import SpectroscopyConfig
+from astrometricslib.utilities.concurrency import resolve_worker_counts
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.parallel_batch import run_parallel_batch
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 logger = logging.getLogger(__name__)
@@ -356,6 +371,26 @@ DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA = TunedParameter(
     }),
     register_entry="SPE-D33",
 )
+
+# How many of the clearest trails the batch-wide dispersion angle is the
+# median of. One star's angle scatters by about 0.1 degree around the field's
+# angle (robust spread of the 20 clearest trails on Navi, M 27, M 13: 0.07 to
+# 0.11 degree), and the very clearest trail is sometimes two trails blended
+# (Navi: a "24,000 sigma" trail that read 0.4 degree off). A median ignores
+# such outliers. The count was chosen on the two angle passes of Navi, M 27,
+# M 13 and Vega (eight star lists): with 30, removing any one star moved the
+# median by at most 0.015 degree, where 20 gave 0.029 and 50 gave 0.034, and
+# the median of the second pass stayed within 0.09 degree of the first (it
+# moves 0.13 with 20 on M 27, and 0.4 with the single clearest trail on
+# Navi). See register entry SPE-43. Chosen by judgement from those four
+# stacks; a list with fewer than 30 usable stars uses all of them.
+DISPERSION_ANGLE_TRAIL_COUNT = 30
+
+# The most the batch-wide angle may move when one star is added to or removed
+# from the list, in degrees (see `DISPERSION_ANGLE_TRAIL_COUNT`). 0.03 degree
+# is 0.3 px across a 630 px trail, a tenth of the 3 px aperture half-width,
+# and twice the largest shift measured (0.015). Tests check it.
+DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES = 0.03
 
 
 # The smallest extraction radius a star's aperture is ever shrunk to when a
@@ -679,6 +714,67 @@ def _star_brightness_for_comparison(star: Any) -> float | None:
     return float(mean_flux) if mean_flux is not None else _star_flux(star)
 
 
+def _neighbor_second_order_window(
+    along_trail: float,
+    flux_ratio: float | None,
+    offset_px: float,
+    length_px: float,
+    instrument: Any,
+) -> dict[str, Any] | None:
+    """Find where a bright neighbour's second-order light lands in this box.
+
+    A star on the same dispersion line as a much brighter one sits inside the
+    brighter star's spectra. The grating's weak second diffraction order
+    lands where the first order of twice the wavelength would, so it starts
+    where the neighbour's trail starts and runs on along the line. It can
+    outshine a faint star's whole spectrum: on Vega's stack, GAT 1160
+    (magnitude 9.5, 558 px along Vega's line and 1 px across it) read 30 times
+    its catalog brightness, and its extracted spectrum matched Vega's own at
+    half the wavelength to within 20% at every sample, a constant 0.57% of it.
+
+    Parameters
+    ----------
+    along_trail : `float`
+        How far the neighbour's zero order is from this star's, along the
+        dispersion direction, in pixels. Negative means before this star.
+    flux_ratio : `float` or `None`
+        The neighbour's brightness over this star's. `None` when either is
+        unknown; nothing is flagged then, since the share cannot be judged.
+    offset_px : `float`
+        How far a trail starts from its star's zero order.
+    length_px : `float`
+        How long this star's trail runs.
+    instrument : `SpectroscopyInstrument`
+        Used to turn a pixel offset into a wavelength.
+
+    Returns
+    -------
+    window : `dict` or `None`
+        The part of this star's box the neighbour's second order reaches, with
+        the keys of `find_neighbor_contamination_windows`, or `None` when it
+        does not reach the box or the neighbour is too faint. The neighbour
+        counts as bright enough when `SECOND_ORDER_MAXIMUM_PLAUSIBLE_FRACTION`
+        of its brightness is at least `SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS`
+        of this star's.
+    """
+    if flux_ratio is None:
+        return None
+    risky_share = resolve(SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS).value
+    if resolve(SECOND_ORDER_MAXIMUM_PLAUSIBLE_FRACTION).value * flux_ratio < risky_share:
+        return None
+    low_px = max(offset_px, along_trail + offset_px)
+    high_px = offset_px + length_px
+    if low_px >= high_px:
+        return None
+    low_nm = instrument.wavelength_at_pixel_offset(low_px)
+    high_nm = instrument.wavelength_at_pixel_offset(high_px)
+    return {
+        "wavelength_low_angstrom": min(low_nm, high_nm) * 10.0,
+        "wavelength_high_angstrom": max(low_nm, high_nm) * 10.0,
+        "neighbor_flux_ratio": flux_ratio,
+    }
+
+
 def find_neighbor_contamination_windows(
     star_pos: tuple[float, float],
     star_flux: float | None,
@@ -734,32 +830,54 @@ def find_neighbor_contamination_windows(
     Returns
     -------
     windows : `list` [`dict`]
-        One entry per neighbour whose position falls inside this box:
+        One entry per neighbour whose position falls inside this box, and
+        one per neighbour whose second-order light reaches it
+        (`_neighbor_second_order_window`):
         ``"wavelength_low_angstrom"``, ``"wavelength_high_angstrom"``
         (the window a neighbour's own image width could reach),
         ``"neighbor_flux_ratio"`` (neighbour flux / this star's flux, or
         `None` when either flux is unknown).
     """
     windows: list[dict[str, Any]] = []
+    # A frame can hold hundreds of neighbors and almost all of them lie far
+    # across the line. One pass over every position sets those aside; only
+    # the few near the line are measured one by one below. The pass leaves a
+    # little room (a millionth of a pixel) so that rounding can never set
+    # aside a neighbor the exact measurement below would keep.
+    located_neighbors: list[tuple[Any, tuple[float, float]]] = []
     for neighbor in neighbor_stars:
         _, neighbor_pos = _star_pixel_position(neighbor)
         if neighbor_pos[0] is None or neighbor_pos[1] is None:
             continue
-        neighbor_pos = (float(neighbor_pos[0]), float(neighbor_pos[1]))
+        located_neighbors.append((neighbor, (float(neighbor_pos[0]), float(neighbor_pos[1]))))
+    if not located_neighbors:
+        return windows
+    offsets = np.array([pos for _, pos in located_neighbors]) - np.asarray(star_pos, dtype=float)
+    along_axis = offsets @ dispersion_vector
+    off_axis = np.linalg.norm(offsets - along_axis[:, None] * dispersion_vector, axis=1)
+    # `not (off > limit)` rather than `off <= limit`, so a position that is
+    # not a number is kept for the exact measurement, as it always was.
+    near_the_line = ~(off_axis > perpendicular_tolerance_px + 1e-6)
+    for index in np.flatnonzero(near_the_line):
+        neighbor, neighbor_pos = located_neighbors[int(index)]
         along_trail, off_trail = _project_onto_dispersion_axis(neighbor_pos, star_pos, dispersion_vector)
-        if not (offset_px <= along_trail <= offset_px + length_px):
-            continue
         if off_trail > perpendicular_tolerance_px:
+            continue
+        neighbor_flux = _star_brightness_for_comparison(neighbor)
+        flux_ratio = neighbor_flux / star_flux if neighbor_flux is not None and star_flux else None
+        second_order_window = _neighbor_second_order_window(
+            along_trail, flux_ratio, offset_px, length_px, instrument
+        )
+        if second_order_window is not None:
+            windows.append(second_order_window)
+        if not (offset_px <= along_trail <= offset_px + length_px):
             continue
         low_wavelength_nm = instrument.wavelength_at_pixel_offset(along_trail - perpendicular_tolerance_px)
         high_wavelength_nm = instrument.wavelength_at_pixel_offset(along_trail + perpendicular_tolerance_px)
-        neighbor_flux = _star_brightness_for_comparison(neighbor)
         windows.append({
             "wavelength_low_angstrom": min(low_wavelength_nm, high_wavelength_nm) * 10.0,
             "wavelength_high_angstrom": max(low_wavelength_nm, high_wavelength_nm) * 10.0,
-            "neighbor_flux_ratio": (
-                neighbor_flux / star_flux if neighbor_flux is not None and star_flux else None
-            ),
+            "neighbor_flux_ratio": flux_ratio,
         })
     return windows
 
@@ -1030,6 +1148,153 @@ def _frame_airmass(image: Any) -> float | None:
         return None
 
 
+# The files of a pooled extraction run, in its scratch folder (see
+# `SpectroscopyPipeline._extract_stars`).
+_EXTRACTION_IMAGE_FILE = "image.npy"
+_EXTRACTION_INPUTS_FILE = "inputs.pkl"
+
+
+@dataclass(frozen=True)
+class _StarExtractionJob:
+    """Where one star is read, and with which aperture.
+
+    Attributes
+    ----------
+    position : `tuple` [`float`, `float`]
+        The star's zero order, `(x, y)`.
+    extraction_radius : `int`
+        This star's aperture radius, in pixels.
+    reject_narrow_contaminants : `bool` or `None`
+        The star's own setting for rejecting narrow contaminants, or `None`
+        to use the configured one.
+    """
+
+    position: tuple[float, float]
+    extraction_radius: int
+    reject_narrow_contaminants: bool | None
+
+
+@dataclass(frozen=True)
+class _StarExtractionRun:
+    """Everything a worker needs to read the stars of one run.
+
+    It is written once to the run's scratch folder and read once by each
+    worker. The image itself is written next to it.
+
+    Attributes
+    ----------
+    config : `SpectroscopyConfig`
+        The camera and grating settings, with the dispersion angle the run
+        resolved.
+    noise_model : `PixelNoiseModel`
+        The camera noise of the image.
+    saturation_is_normalised : `bool`
+        Whether the image is a normalised stack.
+    saturation_ceiling : `float` or `None`
+        The stack's saturation plateau ceiling, if it has one.
+    run_bases : `dict` [`RunBasis`, `float`]
+        The bases the run had measured when the stars were handed out.
+    jobs : `list` [`_StarExtractionJob`]
+        The stars, in the order of the run.
+    """
+
+    config: SpectroscopyConfig
+    noise_model: PixelNoiseModel
+    saturation_is_normalised: bool
+    saturation_ceiling: float | None
+    run_bases: dict[RunBasis, float]
+    jobs: list[_StarExtractionJob]
+
+
+# What a worker process keeps between stars: the pipeline it built, the
+# image it read and the run's inputs, for the run folder it was started for.
+_EXTRACTION_WORKER_STATE: dict[str, tuple[SpectroscopyPipeline, Any, _StarExtractionRun]] = {}
+
+
+def _extraction_worker_state(run_directory: str) -> tuple[SpectroscopyPipeline, Any, _StarExtractionRun]:
+    """Give a worker its pipeline, image and inputs, reading them once.
+
+    Parameters
+    ----------
+    run_directory : `str`
+        The run's scratch folder (see `SpectroscopyPipeline._extract_stars`).
+
+    Returns
+    -------
+    pipeline, image, run_inputs : `tuple`
+        A pipeline built from the run's configuration, a stand-in for the
+        image that offers its pixels (the only part a reading uses), and the
+        run's inputs. The camera noise and the saturation levels of the
+        run are set on the pipeline, so they are not found again.
+    """
+    if run_directory not in _EXTRACTION_WORKER_STATE:
+        with open(os.path.join(run_directory, _EXTRACTION_INPUTS_FILE), "rb") as inputs_file:
+            run_inputs = pickle.load(inputs_file)  # ruff: ignore[suspicious-pickle-usage] -- written by the parent
+        image = SimpleNamespace(data=np.load(os.path.join(run_directory, _EXTRACTION_IMAGE_FILE)))
+        # A worker only reads spectra (`_process_single_star`). The Gaia XP
+        # check and the reddening lookup run in the parent process, which
+        # holds the caller's drivers, so a worker needs none and sends no
+        # network request.
+        pipeline = SpectroscopyPipeline(config=run_inputs.config, drivers=None)
+        pipeline._noise_model_cache = (image, run_inputs.noise_model)
+        pipeline._saturation_levels_cache = (
+            image,
+            run_inputs.saturation_is_normalised,
+            run_inputs.saturation_ceiling,
+        )
+        _EXTRACTION_WORKER_STATE.clear()
+        _EXTRACTION_WORKER_STATE[run_directory] = (pipeline, image, run_inputs)
+    return _EXTRACTION_WORKER_STATE[run_directory]
+
+
+def _read_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
+    """Read one star of a pooled run, in a worker process.
+
+    It runs in the worker the same code as a run in one process
+    (`SpectroscopyPipeline._process_single_star`), in a parameter context for
+    the run's equipment that holds the bases the run had measured.
+
+    Parameters
+    ----------
+    item_id : `str`
+        The index of the star in the run's jobs, as text.
+    run_directory : `str`
+        The run's scratch folder.
+
+    Returns
+    -------
+    outcome : `dict`
+        ``status`` is ``"success"`` with the extraction ``result``, or
+        ``"skipped"`` with the ``error`` message when the star has no usable
+        spectrum. ``notices`` lists the default-value notices the reading
+        recorded, so the parent run can record them too.
+    """
+    pipeline, image, run_inputs = _extraction_worker_state(run_directory)
+    job = run_inputs.jobs[int(item_id)]
+    with worker_item_parameter_context() as context:
+        if context is not None:
+            context.bases.update(run_inputs.run_bases)
+        try:
+            result = pipeline._process_single_star(
+                image,
+                job.position,
+                auto_detect_angle=False,
+                extraction_radius=job.extraction_radius,
+                reject_narrow_contaminants=job.reject_narrow_contaminants,
+            )
+        except ProcessingError as error:
+            return {
+                "status": "skipped",
+                "error": str(error),
+                "notices": list(context.notices) if context is not None else [],
+            }
+        return {
+            "status": "success",
+            "result": result,
+            "notices": list(context.notices) if context is not None else [],
+        }
+
+
 class SpectroscopyPipeline:
     """The master controller for processing spectra.
 
@@ -1155,10 +1420,17 @@ class SpectroscopyPipeline:
         self.calibrator = SpectrumCalibrator(self.instrument)
         self._drivers = drivers or Drivers()
         self._gaia_xp_driver: GaiaXpDriver | None = None
+        # How many stars the latest run compared with Gaia XP from the cache.
+        self._gaia_xp_cached_comparison_count = 0
         # The camera noise for the latest image, found once per image because
         # telling a stack from a raw frame scans every pixel. Holds the image
         # itself so a new image is never mistaken for the old one.
         self._noise_model_cache: tuple[Any, PixelNoiseModel] | None = None
+        # What the zero-order saturation check needs from the whole image,
+        # found once per image: whether it is a normalised stack, and the
+        # stack's saturation plateau ceiling. Holds the image itself so a
+        # new image is never mistaken for the old one.
+        self._saturation_levels_cache: tuple[Any, bool, float | None] | None = None
         # Keeps track of how many stars were too bright (saturated) in the
         # center. We save this list so other parts of the program can check
         # the overall image quality later.
@@ -1172,7 +1444,8 @@ class SpectroscopyPipeline:
         # How many candidate stars the latest run left out before extraction,
         # how many spectra were dropped for a signal-to-noise below the
         # feature-analysis limit, and
-        # how many stars had no Gaia XP comparison because the download failed.
+        # how many stars had no Gaia XP comparison because the download failed
+        # (always 0 while the Gaia XP download is turned off).
         # Read by the runner for the run's quality metrics.
         self.last_run_skipped_no_trail_count = 0
         self.last_run_skipped_unidentified_count = 0
@@ -1471,12 +1744,18 @@ class SpectroscopyPipeline:
 
         Measures the streak angle from every target star whose full
         dispersion box fits inside the image (or from the first star if
-        none do) and keeps the measurement with the clearest streak, then
-        updates `self.config` / `self.instrument.config` in place so every
-        star in this batch uses the same angle. Choosing by streak
-        contrast, not list order, matters: the first star in a list can
-        have no visible trail at all (a real Albireo run picked such a
-        star, fitted noise, and drew every box tilted the wrong way).
+        none do), keeps the `DISPERSION_ANGLE_TRAIL_COUNT` clearest
+        streaks and takes the median of their angles, then updates
+        `self.config` / `self.instrument.config` in place so every star in
+        this batch uses the same angle. Choosing by streak contrast, not
+        list order, matters: the first star in a list can have no visible
+        trail at all (a real Albireo run picked such a star, fitted noise,
+        and drew every box tilted the wrong way). Taking the median, not
+        the single clearest streak, matters too: one star's angle scatters
+        by about 0.1 degree and the clearest streak can be two trails
+        blended, so a single star moved the angle by 0.15 to 0.4 degree
+        whenever the star list changed. Adding or removing one star moves
+        the median by less than `DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES`.
         If no candidate shows a streak clearer than
         `DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA`, the configured
         angle is left unchanged instead of adopting a noise fit.
@@ -1547,36 +1826,40 @@ class SpectroscopyPipeline:
             if fallback_pos[0] is not None and fallback_pos[1] is not None:
                 candidate_positions.append((float(fallback_pos[0]), float(fallback_pos[1])))
 
-        best_measurement: tuple[float, float, tuple[float, float], float] | None = None
+        measurements: list[tuple[float, float]] = []
         for candidate_pos in candidate_positions:
             neighbor_positions = [pos for pos in all_positions if pos != candidate_pos]
             roi_half_width_px = _safe_dispersion_angle_roi_half_width_px(
                 candidate_pos, neighbor_positions, orient, length_px
             )
             angle, contrast_sigma = self.measure_dispersion_trail(image, candidate_pos, roi_half_width_px)
-            if best_measurement is None or contrast_sigma > best_measurement[1]:
-                best_measurement = (angle, contrast_sigma, candidate_pos, roi_half_width_px)
+            measurements.append((contrast_sigma, angle))
 
-        if best_measurement is None:
+        if not measurements:
             return
 
-        global_angle, contrast_sigma, best_star_pos, roi_half_width_px = best_measurement
-        if contrast_sigma < resolve(DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA).value:
+        minimum_contrast_sigma = resolve(DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA).value
+        clear_measurements = sorted(
+            (m for m in measurements if m[0] >= minimum_contrast_sigma), reverse=True
+        )[:DISPERSION_ANGLE_TRAIL_COUNT]
+        if not clear_measurements:
             logger.warning(
                 "No star showed a clear dispersion streak (best contrast %.1f sigma < %.1f); "
                 "keeping the configured angle %.2f degrees",
-                contrast_sigma,
-                resolve(DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA).value,
+                max(contrast for contrast, _ in measurements),
+                minimum_contrast_sigma,
                 self.config.dispersion_angle_degrees,
             )
             return
+        clear_angles = np.array([angle for _, angle in clear_measurements])
+        global_angle = float(np.median(clear_angles))
         logger.info(
-            "Globally resolved grating dispersion angle: %.2f degrees (from the star at %s, "
-            "contrast %.1f sigma, angle-detection half-width %.1fpx)",
+            "Globally resolved grating dispersion angle: %.2f degrees (median of the %d clearest "
+            "trails, spread %.2f degrees, clearest contrast %.1f sigma)",
             global_angle,
-            best_star_pos,
-            contrast_sigma,
-            roi_half_width_px,
+            clear_angles.size,
+            float(clear_angles.max() - clear_angles.min()),
+            clear_measurements[0][0],
         )
         self.config.dispersion_angle_degrees = global_angle
         self.instrument.config.dispersion_angle_degrees = global_angle
@@ -1615,11 +1898,13 @@ class SpectroscopyPipeline:
         self.last_run_below_feature_limit_count = 0
         self.last_run_gaia_xp_download_failed_count = 0
         self.last_run_reddening_lookup_failed_count = 0
+        self._gaia_xp_cached_comparison_count = 0
         neighbor_only_ids = {id(star) for star in (neighbor_only_stars or [])}
         extracted: list[tuple[Any, bool, dict[str, Any]]] = []
         batch = target_stars if limit is None else target_stars[:limit]
         batch_positions = [_star_pixel_position(star)[1] for star in batch]
         dispersion_vector = self.instrument.get_dispersion_vector()
+        jobs: list[_StarExtractionJob] = []
         for star_index, star in enumerate(batch):
             is_stellar_obj, pos = _star_pixel_position(star)
 
@@ -1650,38 +1935,44 @@ class SpectroscopyPipeline:
                     self.instrument.expected_length_px,
                     int(self.config.extraction_radius),
                 )
-            try:
-                result = self._process_single_star(
-                    image,
-                    pos,
-                    auto_detect_angle=auto_detect_angle,
+            jobs.append(
+                _StarExtractionJob(
+                    position=pos,
                     extraction_radius=extraction_radius,
                     reject_narrow_contaminants=True if is_extended else None,
                 )
-            except ProcessingError as error:
+            )
+
+        # Each star is read on its own, so the readings may be made by a pool
+        # of worker processes. Either way they come back in the order of
+        # `batch`, and the steps that need every trace run after this loop.
+        readings = self._extract_stars(image, jobs, auto_detect_angle)
+        for star_index, (star, reading) in enumerate(zip(batch, readings, strict=True)):
+            is_stellar_obj, pos = _star_pixel_position(star)
+            extraction_radius = jobs[star_index].extraction_radius
+            if isinstance(reading, str):
                 # One star without a usable spectrum does not stop the rest.
-                logger.info("Skipped the star at %s: %s", pos, error)
-            else:
-                # Attach the original star object if possible for reference
-                result["star_source"] = star
-                if id(star) in neighbor_only_ids:
-                    result["is_neighbor_only"] = True
-                    extracted.append((star, is_stellar_obj, result))
-                    continue
-                neighbor_stars = [
-                    other for other_index, other in enumerate(batch) if other_index != star_index
-                ]
-                result["possible_neighbor_contamination"] = find_neighbor_contamination_windows(
-                    (float(pos[0]), float(pos[1])),
-                    _star_brightness_for_comparison(star),
-                    neighbor_stars,
-                    dispersion_vector,
-                    self.instrument.zero_order_offset_px,
-                    self.instrument.expected_length_px,
-                    extraction_radius,
-                    self.instrument,
-                )
+                logger.info("Skipped the star at %s: %s", pos, reading)
+                continue
+            result = reading
+            # Attach the original star object if possible for reference
+            result["star_source"] = star
+            if id(star) in neighbor_only_ids:
+                result["is_neighbor_only"] = True
                 extracted.append((star, is_stellar_obj, result))
+                continue
+            neighbor_stars = [other for other_index, other in enumerate(batch) if other_index != star_index]
+            result["possible_neighbor_contamination"] = find_neighbor_contamination_windows(
+                (float(pos[0]), float(pos[1])),
+                _star_brightness_for_comparison(star),
+                neighbor_stars,
+                dispersion_vector,
+                self.instrument.zero_order_offset_px,
+                self.instrument.expected_length_px,
+                extraction_radius,
+                self.instrument,
+            )
+            extracted.append((star, is_stellar_obj, result))
 
         # The run's typical trail width, dispersion and line spread are
         # measured from the spectra just read, before any star is applied,
@@ -1716,6 +2007,10 @@ class SpectroscopyPipeline:
                 self.last_run_below_feature_limit_count += 1
                 continue
             kept.append((star, is_stellar_obj, result))
+        # The Gaia XP download (`GaiaXpDriver.prefetch_spectra`) used to be
+        # called here. It is turned off until the download is fixed: the
+        # Gaia archive builds each spectrum slowly, so a request for a whole
+        # field always timed out. `_gaia_xp_comparison` uses the cache only.
         # One Gaia query for the whole run's reddening, for the stars that
         # stay. A failure costs one bounded wait and never stops the run.
         prefetch_star_reddening(
@@ -1739,7 +2034,136 @@ class SpectroscopyPipeline:
                 self._apply_result_to_stellar_object(star, result, image)
             results.append(result)
 
+        logger.info(
+            "Gaia XP downloads are turned off; %d star(s) were compared with Gaia XP from the cache.",
+            self._gaia_xp_cached_comparison_count,
+        )
         return results
+
+    def _extract_stars(
+        self,
+        image: AstrometricsImage,
+        jobs: list[_StarExtractionJob],
+        auto_detect_angle: bool,
+    ) -> list[dict[str, Any] | str]:
+        """Read the spectrum of every star, in this process or in a pool.
+
+        With one worker, or one star, the stars are read here one after
+        another. With more, the stars are shared among worker processes
+        (`run_parallel_batch`). A star is read the same way in both cases
+        (`_process_single_star`), so the results are equal, and they are
+        returned in the order of `jobs`.
+
+        A run that measures the tilt of the trail for every star stays in
+        this process: that measurement changes the shared settings, so a
+        star would read the tilt the star before it set.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The picture to read from.
+        jobs : `list` [`_StarExtractionJob`]
+            Where each star is, with its own aperture.
+        auto_detect_angle : `bool`
+            Whether to measure the camera tilt for each star.
+
+        Returns
+        -------
+        readings : `list` [`dict` or `str`]
+            For each job, its extraction result, or the reason the star has
+            no usable spectrum (a `ProcessingError` message).
+
+        Raises
+        ------
+        ProcessingError
+            A worker failed with an error other than a star having no
+            usable spectrum, or a worker process crashed.
+        """
+        worker_count = self._extraction_worker_count(len(jobs), auto_detect_angle)
+        if worker_count <= 1:
+            readings: list[dict[str, Any] | str] = []
+            for job in jobs:
+                try:
+                    readings.append(
+                        self._process_single_star(
+                            image,
+                            job.position,
+                            auto_detect_angle=auto_detect_angle,
+                            extraction_radius=job.extraction_radius,
+                            reject_narrow_contaminants=job.reject_narrow_contaminants,
+                        )
+                    )
+                except ProcessingError as error:
+                    readings.append(str(error))
+            return readings
+
+        saturation_is_normalised, saturation_ceiling = self._saturation_levels_for(image)
+        parameter_context = current_parameter_context()
+        run_inputs = _StarExtractionRun(
+            config=self.config,
+            noise_model=self._noise_model_for(image),
+            saturation_is_normalised=saturation_is_normalised,
+            saturation_ceiling=saturation_ceiling,
+            run_bases=dict(parameter_context.bases) if parameter_context is not None else {},
+            jobs=jobs,
+        )
+        with tempfile.TemporaryDirectory(prefix="spectroscopy_stars_") as run_directory:
+            # The image and the run's inputs are written once; each worker
+            # reads them once and then serves star after star.
+            np.save(os.path.join(run_directory, _EXTRACTION_IMAGE_FILE), np.asarray(image.data))
+            with open(os.path.join(run_directory, _EXTRACTION_INPUTS_FILE), "wb") as inputs_file:
+                pickle.dump(run_inputs, inputs_file, protocol=pickle.HIGHEST_PROTOCOL)
+            summary = run_parallel_batch(
+                [str(index) for index in range(len(jobs))],
+                _read_star_in_worker,
+                (run_directory,),
+                max_workers=worker_count,
+                niceness=get_configuration().get_worker_niceness(),
+                # One process serves every star; a new one would import the
+                # libraries and read the image again.
+                max_tasks_per_child=len(jobs) + 1,
+            )
+        if summary.failed:
+            first_item, first_error = summary.failed[0]
+            raise ProcessingError(
+                f"Reading the spectra of {len(summary.failed)} star(s) failed; the first, star "
+                f"{first_item} of this run, with: {first_error}"
+            )
+        readings = []
+        for index in range(len(jobs)):
+            outcome = summary.results[str(index)]
+            if parameter_context is not None:
+                for notice in outcome["notices"]:
+                    parameter_context.note(notice)
+            readings.append(outcome["error"] if outcome["status"] == "skipped" else outcome["result"])
+        return readings
+
+    def _extraction_worker_count(self, star_count: int, auto_detect_angle: bool) -> int:
+        """Give how many worker processes may read the stars of this run.
+
+        Parameters
+        ----------
+        star_count : `int`
+            How many stars are to be read.
+        auto_detect_angle : `bool`
+            Whether the camera tilt is measured for each star, which keeps
+            the run in this process (see `_extract_stars`).
+
+        Returns
+        -------
+        worker_count : `int`
+            The configured number of workers per job, checked against this
+            computer's CPUs and free memory (`resolve_worker_counts`), and
+            never more than the stars. 1 when the stars are read here: a
+            parameter context that a worker cannot rebuild from its
+            equipment also keeps the run in this process.
+        """
+        if auto_detect_angle or star_count < 2:
+            return 1
+        if current_parameter_context() is not None and current_equipment_key() is None:
+            return 1
+        counts = resolve_worker_counts("1", get_configuration().get_workers_per_job())
+        return min(counts.inner_worker_count, star_count)
 
     def _keep_strong_unidentified_star(
         self, star: StellarObject, result: dict[str, Any], image: AstrometricsImage
@@ -1886,8 +2310,8 @@ class SpectroscopyPipeline:
     ) -> GaiaXpComparison:
         """Check one star's response-corrected spectrum against Gaia XP.
 
-        The Gaia XP driver is built, and the network used, only for a star
-        that has a Gaia DR3 id and a response-corrected spectrum.
+        The Gaia XP download is turned off: only a spectrum already in the
+        driver's disk cache is used, and the network is never used.
 
         Parameters
         ----------
@@ -1906,9 +2330,8 @@ class SpectroscopyPipeline:
         Returns
         -------
         comparison : `GaiaXpComparison`
-            The comparison, or a ``not_checked`` record that says why not.
-            A failed download is also added to
-            `last_run_gaia_xp_download_failed_count`.
+            The comparison, or a ``not_checked`` record that says why not
+            (a star not in the cache gets `REASON_XP_DOWNLOAD_OFF`).
         """
         source_id = gaia_dr3_source_id_of(star)
         response_corrected = analysis.response_corrected_intensity
@@ -1917,6 +2340,11 @@ class SpectroscopyPipeline:
             return not_checked
         if self._gaia_xp_driver is None:
             self._gaia_xp_driver = self._drivers.gaia_xp_or_default()
+        # The Gaia XP download is turned off until it is fixed (the archive
+        # builds each spectrum too slowly): only a spectrum already in the
+        # driver's disk cache is compared, and nothing is requested.
+        if not self._gaia_xp_driver.has_cached_spectrum(source_id):
+            return gaia_xp_unavailable_record(source_id)
         comparison = compare_to_gaia_xp(
             self._gaia_xp_driver,
             source_id,
@@ -1926,8 +2354,7 @@ class SpectroscopyPipeline:
             line_spread=self.line_spread_profile,
             fallback_resolution_angstrom=analysis.resolution_element_angstrom,
         )
-        if comparison.not_checked_reason == REASON_XP_DOWNLOAD_FAILED:
-            self.last_run_gaia_xp_download_failed_count += 1
+        self._gaia_xp_cached_comparison_count += 1
         return comparison
 
     def _count_reddening_failure(self, failure: Exception) -> None:
@@ -2822,12 +3249,44 @@ class SpectroscopyPipeline:
         y_start, y_end = max(0, y_center - aperture_radius), min(height, y_center + aperture_radius + 1)
         x_start, x_end = max(0, x_center - aperture_radius), min(width, x_center + aperture_radius + 1)
         zero_order_cutout = np.asarray(data[y_start:y_end, x_start:x_end], dtype=float)
-        if is_normalised_stack_scale(data):
-            # Siril stacks run 0 to 1, below any ADU level.
-            return compute_stack_saturated_pixel_fraction(data, zero_order_cutout)
+        is_normalised, plateau_ceiling = self._saturation_levels_for(image)
+        if is_normalised:
+            # Siril stacks run 0 to 1, below any ADU level. A stack with no
+            # saturation plateau has no saturated pixels.
+            if plateau_ceiling is None:
+                return 0.0
+            return compute_stack_saturated_pixel_fraction(data, zero_order_cutout, plateau_ceiling)
         return compute_saturated_pixel_fraction(
             zero_order_cutout, self.camera_profile.pixel_saturation_level_adu.value
         )
+
+    def _saturation_levels_for(self, image: Any) -> tuple[bool, float | None]:
+        """Give what the saturation check needs from the whole image.
+
+        Both answers are properties of the image, not of a star, and finding
+        them reads every pixel, so they are found once per image.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The frame being read.
+
+        Returns
+        -------
+        is_normalised : `bool`
+            Whether the image is a Siril stack with values from 0 to 1
+            (`is_normalised_stack_scale`).
+        plateau_ceiling : `float` or `None`
+            The stack's saturation plateau ceiling
+            (`find_saturation_plateau_ceiling`), or `None` when it has none.
+            Always `None` for an image that is not a normalised stack.
+        """
+        if self._saturation_levels_cache is not None and self._saturation_levels_cache[0] is image:
+            return self._saturation_levels_cache[1], self._saturation_levels_cache[2]
+        is_normalised = is_normalised_stack_scale(getattr(image, "header", None))
+        plateau_ceiling = find_saturation_plateau_ceiling(image.data) if is_normalised else None
+        self._saturation_levels_cache = (image, is_normalised, plateau_ceiling)
+        return is_normalised, plateau_ceiling
 
     def _dispersion_overlay_geometry(
         self,

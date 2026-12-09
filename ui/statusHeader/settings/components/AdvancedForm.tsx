@@ -82,20 +82,15 @@ export const AdvancedForm: React.FC<AdvancedFormProps> = ({
             <div className="settings__divider">
                 <h4>Parallelism</h4>
                 <label className="settings__field">
-                    <span className="settings__label">Target Workers</span>
+                    <span className="settings__label">Workers per Job</span>
                     <TextInput
-                        value={String(configData[PARALLELISM_SECTION]?.['target_workers'] ?? '')}
-                        onChange={(e) => handleConfigChange(PARALLELISM_SECTION, 'target_workers', e.target.value)}
+                        value={String(configData[PARALLELISM_SECTION]?.['workers_per_job'] ?? '')}
+                        onChange={(e) => handleConfigChange(PARALLELISM_SECTION, 'workers_per_job', e.target.value)}
                         disabled={loadingConfig}
                     />
-                </label>
-                <label className="settings__field">
-                    <span className="settings__label">Photometry Workers</span>
-                    <TextInput
-                        value={String(configData[PARALLELISM_SECTION]?.['photometry_workers'] ?? '')}
-                        onChange={(e) => handleConfigChange(PARALLELISM_SECTION, 'photometry_workers', e.target.value)}
-                        disabled={loadingConfig}
-                    />
+                    <div className="settings__help">
+                        How many processes one job may use at a time. Type a number, or auto to let the app choose from your processor cores and free memory. A job is one run of stacking, astrometry, photometry or spectroscopy.
+                    </div>
                 </label>
                 <label className="settings__field">
                     <span className="settings__label">Worker Niceness</span>
@@ -113,7 +108,7 @@ export const AdvancedForm: React.FC<AdvancedFormProps> = ({
                         disabled={loadingConfig}
                     />
                     <div className="settings__help">
-                        Max concurrent heavy jobs, shared by stacking and photometry/spectroscopy analysis.
+                        How many heavy jobs can run at the same time. Stacking and analysis share this limit.
                     </div>
                 </label>
             </div>

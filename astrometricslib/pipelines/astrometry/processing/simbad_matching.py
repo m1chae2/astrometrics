@@ -473,7 +473,12 @@ class SimbadMatching(GaiaFieldMatching):
                 star_coord = SkyCoord(ra * u.deg, dec * u.deg)
                 is_ambiguous = _is_unresolved_match(star_coord, simbad_coords)
                 index = brightest_unresolved_entry_index(star_coord, index, simbad_coords, result_table)
-                self._apply_simbad_match(stellar_object, result_table[index], ra, dec)
+                self._apply_simbad_match(
+                    stellar_object,
+                    result_table[index],
+                    float(simbad_coords[index].ra.deg),
+                    float(simbad_coords[index].dec.deg),
+                )
                 # The separation between where the solved WCS put this star
                 # and where the catalog says it is, which is the only direct
                 # measure of how good the solution is.
@@ -550,6 +555,8 @@ class SimbadMatching(GaiaFieldMatching):
 
         The id, name and aliases come from the naming step both
         identification paths share (`catalog_star_identity.name_simbad_star`).
+        The star takes SIMBAD's position, not the position measured on the
+        image: a centroid is off by several arcseconds for a saturated star.
         """
         main_id, identifiers = simbad_row_identifiers(match)
         names = name_simbad_star(main_id or "Unknown", identifiers)

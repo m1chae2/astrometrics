@@ -525,11 +525,12 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
     ),
     (
         "processing",
-        "uncalibrated_feature_count",
+        "inconclusive_feature_count",
         "count",
-        Direction.LOWER,
-        "How many feature p-values assumed Gaussian noise.",
-        "Features whose p-value could not be calibrated on the spectrum's own control windows.",
+        Direction.NONE,
+        "How many named features got no verdict.",
+        "Named features with no verdict: too few control positions to measure the noise, or a "
+        "continuum too faint to measure a depth. The note gives the split.",
         "SPE-24",
     ),
     (
@@ -1257,9 +1258,10 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
     _gate_metric(
         SPECTROSCOPY_GATE_FEATURE_SIGNIFICANCE,
         "count",
-        "Whether the feature p-values were calibrated on each spectrum's own noise.",
-        "The value is the number of stars with a feature p-value that fell back to Gaussian noise. The "
-        "limit is 0. The check fails above 0 and is not checked when no star had its features tested. "
+        "Whether any named feature got no verdict.",
+        "The value is the number of stars with at least one named feature that got no verdict (too few "
+        "control positions, or a continuum too faint to measure). The limit is 0. The check warns above 0, "
+        "which is expected on a thin spectrum, and is not checked when no star had its features tested. "
         "A star skipped for too few usable samples (`MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION`) was not "
         "tested, so it does not count.",
         "The stars whose absorption features were tested.",

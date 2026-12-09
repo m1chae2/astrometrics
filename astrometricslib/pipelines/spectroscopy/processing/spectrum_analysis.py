@@ -32,6 +32,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     resolve_resolution_element_angstrom,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    VERDICT_DETECTED as EMISSION_LINE_DETECTED,
+)
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
     detect_emission_lines,
     is_emission_line_source,
     line_half_width_angstrom,
@@ -208,20 +211,55 @@ def _emission_windows(
     return windows, names
 
 
-def _shows_emission(features: list[dict[str, object]]) -> bool:
-    """Say whether the feature test found an emission line worth an "e".
+def _emission_line_detector_confirms(
+    feature: dict[str, object], emission_lines: list[dict[str, object]]
+) -> bool:
+    """Say whether the emission-line detector detected the line a bump sits on.
 
-    A detected emission feature counts. A possible one counts only when its
-    bump is at least `INCONCLUSIVE_MINIMUM_DEPTH` deep, the same floor below
-    which a dip is not called a line at all. On the stored library this keeps
-    gamma Cassiopeiae (H-alpha, depth 0.29) and leaves out four shallow
-    "possible" bumps of 0.01 to 0.05 that sit at the noise (validation
+    Parameters
+    ----------
+    feature : `dict`
+        One result of `detect_named_features`, for example the
+        "Hydrogen Balmer series (H-alpha)" feature.
+    emission_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`.
+
+    Returns
+    -------
+    is_confirmed : `bool`
+        `True` when an entry that holds the feature's Balmer line (alone or
+        blended, as in "H-alpha + [N II]") has the verdict detected.
+    """
+    balmer_line = str(feature["feature"]).split("(")[-1].strip(")")
+    return any(
+        entry["verdict"] == EMISSION_LINE_DETECTED
+        and any(balmer_line in str(member) for member in entry["members"])  # type: ignore[attr-defined]
+        for entry in emission_lines
+    )
+
+
+def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict[str, object]]) -> bool:
+    """Say whether the star shows an emission line worth an "e".
+
+    The feature test must find the emission (detected, or possible with a
+    bump at least `INCONCLUSIVE_MINIMUM_DEPTH` deep), and the emission-line
+    detector must also detect that Balmer line. The feature test alone is not
+    enough: it makes two bump tests per spectrum, so noise alone gives about
+    2.5% of them a "possible" or better verdict, and the real library
+    shows more such bumps than that in K and M stars, where bands of the
+    star's own spectrum stand up against the local continuum. The detector
+    fits the line and its blur together and needs 5 sigma, a separate test
+    with a separate failure mode. On the stored library this keeps gamma
+    Cassiopeiae (H-alpha, depth 0.27; detector 8.6 sigma) and drops the
+    other "e" marks that the detector does not support (validation
     register SPE-16).
 
     Parameters
     ----------
     features : `list` [`dict`]
         The results of `detect_named_features`.
+    emission_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`.
 
     Returns
     -------
@@ -232,14 +270,13 @@ def _shows_emission(features: list[dict[str, object]]) -> bool:
     for feature in features:
         if feature.get("kind") != KIND_EMISSION:
             continue
-        if feature["verdict"] == VERDICT_DETECTED:
-            return True
         depth = feature.get("depth")
-        if (
+        found_by_feature_test = feature["verdict"] == VERDICT_DETECTED or (
             feature["verdict"] == VERDICT_POSSIBLE
             and isinstance(depth, int | float)
             and depth >= minimum_depth
-        ):
+        )
+        if found_by_feature_test and _emission_line_detector_confirms(feature, emission_lines):
             return True
     return False
 
@@ -573,7 +610,7 @@ def analyze_spectrum(
     # image or out of the camera's range) leaves too few control windows to
     # calibrate the feature p-values (see
     # `MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION`). It is skipped the same way
-    # as a faint one, so no star is tested with Gaussian p-values.
+    # as a faint one, so no star is judged on a p-value without controls.
     if (
         valid_fraction is not None
         and valid_fraction < resolve(MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION).value
@@ -794,7 +831,7 @@ def analyze_spectrum(
     # The reference label stays in `ranked_types`. The reported type is the
     # class letter, with a subtype only when decisive and an "e" for emission
     # (see `reported_spectral_type`).
-    has_emission_feature = _shows_emission(features)
+    has_emission_feature = _shows_emission(features, emission_lines)
     classification["spectral_type"] = reported_spectral_type(classification, has_emission_feature)
     return SpectrumAnalysis(
         classification,

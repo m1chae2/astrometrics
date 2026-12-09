@@ -20,6 +20,9 @@ from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATI
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality as rg
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    _TOO_FEW_CONTROLS_REASON,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
@@ -32,6 +35,7 @@ def make_star(
     methods: tuple[str, ...] = ("control_calibrated",),
     resolution: float | None = 12.0,
     processing_failed: bool = False,
+    inconclusive_features: int = 0,
 ) -> SimpleNamespace:
     """Build a stand-in star with the spectrum fields the gates read.
 
@@ -48,6 +52,8 @@ def make_star(
         The measured resolution element, or `None`.
     processing_failed : `bool`, optional
         Whether the star's processing checkpoint has a failed metric.
+    inconclusive_features : `int`, optional
+        How many named features have no verdict (too few control positions).
 
     Returns
     -------
@@ -62,7 +68,11 @@ def make_star(
         spectroscopy=SimpleNamespace(
             self_determined_spectral_type=spectral_type,
             rms_gap_to_second_best=None,
-            probable_spectral_features=[{"p_value_method": method} for method in methods],
+            probable_spectral_features=[{"p_value_method": method} for method in methods]
+            + [
+                {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON}
+                for _ in range(inconclusive_features)
+            ],
             resolution_element_angstrom=resolution,
             dispersion_angle=0.0,
             trail_width_px=[3.0, 3.2],
@@ -219,13 +229,27 @@ def test_catalog_gate_goes_red_on_disagreement_and_is_unchecked_without_a_catalo
     assert unchecked.status is GateStatus.NOT_CHECKED
 
 
-def test_feature_gate_goes_red_when_a_p_value_fell_back_to_gaussian() -> None:
-    """A Gaussian fallback fails; no tested features is not checked."""
-    failed = run_gates([make_star(methods=("control_calibrated", "gaussian"))])[rg.FEATURE_GATE_NAME]
+def test_feature_gate_warns_when_a_named_feature_has_no_verdict() -> None:
+    """One inconclusive feature fails the gate; none tested is unchecked."""
+    failed = run_gates([make_star(inconclusive_features=1), make_star()])[rg.FEATURE_GATE_NAME]
     assert failed.status is GateStatus.FAILED
+    assert failed.measured_value == pytest.approx(1.0)
+    assert "no verdict" in failed.detail
+    assert "Gaussian" not in failed.detail
+
+    only_inconclusive = run_gates([make_star(methods=(), inconclusive_features=2)])[rg.FEATURE_GATE_NAME]
+    assert only_inconclusive.status is GateStatus.FAILED
 
     unchecked = run_gates([make_star(methods=())])[rg.FEATURE_GATE_NAME]
     assert unchecked.status is GateStatus.NOT_CHECKED
+
+
+def test_spectrum_facts_counts_stars_with_an_inconclusive_feature_once() -> None:
+    """Two inconclusive features on one star count that star once."""
+    facts = rg.spectrum_facts([make_star(inconclusive_features=2), make_star()])
+
+    assert facts["feature_stars_tested"] == 2
+    assert facts["feature_stars_inconclusive"] == 1
 
 
 def test_a_thin_spectrum_skipped_for_feature_tests_does_not_turn_the_feature_gate_red() -> None:

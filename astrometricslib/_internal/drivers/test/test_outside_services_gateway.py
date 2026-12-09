@@ -648,3 +648,107 @@ def test_any_other_gaia_value_error_is_raised_unchanged(monkeypatch: pytest.Monk
     _use_gaia_stand_in(monkeypatch, ValueError("bad column name"))
     with pytest.raises(ValueError, match="bad column name"):
         clients.gaia_archive_query("SELECT TOP 1 * FROM gaiadr3.gaia_source")
+
+
+def test_a_hung_gaia_query_with_a_deadline_pauses_the_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A query that hits its deadline pauses the archive.
+
+    The deadline is kept inside the gateway call, so the gateway sees the
+    timeout. A deadline kept outside it would let every later query wait the
+    full time again.
+    """
+    import threading
+
+    from astrometricslib._internal.drivers.outside_services import (
+        ServicePausedError,
+        ServiceTimeoutError,
+        clients,
+    )
+
+    release = threading.Event()
+    sent: list[str] = []
+
+    def hung_launch_job(query: str, **_keywords: object) -> object:
+        """Wait until the test lets go, as a stalled connection would.
+
+        Returns
+        -------
+        job : `object`
+            Never reached before the test ends.
+        """
+        sent.append(query)
+        release.wait(5.0)
+        return _JobRaising(ValueError("released"))
+
+    gaia = types.SimpleNamespace(launch_job=hung_launch_job, launch_job_async=hung_launch_job)
+    monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
+    try:
+        with pytest.raises(ServiceTimeoutError):
+            clients.gaia_archive_query("SELECT 1", deadline_seconds=0.2)
+        with pytest.raises(ServicePausedError):
+            clients.gaia_archive_query("SELECT 2", deadline_seconds=0.2)
+    finally:
+        release.set()
+    assert sent == ["SELECT 1"]
+
+
+def test_a_hung_xp_download_does_not_pause_the_archive_query_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Gaia XP timeout pauses only the XP endpoint, not TAP queries.
+
+    The XP download and the TAP query live on one machine, but they are
+    separate endpoints. The reddening query, which sets spectral types, must
+    still be sent after an optional XP check hangs, and XP itself must stay
+    paused after that one failure.
+    """
+    import dataclasses
+    import threading
+
+    from astrometricslib._internal.drivers.outside_services import (
+        ESA_GAIA,
+        GAIA_XP,
+        ServicePausedError,
+        ServiceTimeoutError,
+        clients,
+    )
+
+    release = threading.Event()
+    xp_requests: list[object] = []
+    queries: list[str] = []
+
+    def hung_load_data(**keywords: object) -> object:
+        """Wait until the test lets go, as a stalled download would.
+
+        Returns
+        -------
+        files : `dict`
+            An empty reply, reached only after the test ends.
+        """
+        xp_requests.append(keywords["ids"])
+        release.wait(5.0)
+        return {}
+
+    def launch_job(query: str, **_keywords: object) -> object:
+        """Answer a TAP query at once.
+
+        Returns
+        -------
+        job : `object`
+            A job whose results are an empty table.
+        """
+        queries.append(query)
+        return types.SimpleNamespace(get_results=Table)
+
+    gaia = types.SimpleNamespace(load_data=hung_load_data, launch_job=launch_job, launch_job_async=launch_job)
+    monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
+    monkeypatch.setattr(clients, "GAIA_XP", dataclasses.replace(GAIA_XP, timeout_seconds=0.2))
+    try:
+        with pytest.raises(ServiceTimeoutError):
+            clients.gaia_archive_load_data(ids=[1])
+        with pytest.raises(ServicePausedError):
+            clients.gaia_archive_load_data(ids=[2])
+        clients.gaia_archive_query("SELECT 1")
+    finally:
+        release.set()
+    assert xp_requests == [[1]]
+    assert queries == ["SELECT 1"]
+    assert host_state.pause_remaining(ESA_GAIA.hosts[0]) == 0

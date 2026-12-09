@@ -17,9 +17,10 @@ Description: Four objects, one per analysis pipeline, each reached from
 There is no call that runs every pipeline: a script, and the app's Analyze
 Target button, call each pipeline in turn. Astrometry is the core layer:
 photometry and spectroscopy only read its plate solution and never run it.
-Without a current solution on the stack they are skipped, with the reason
-``needs astrometry: ...`` (photometry: ``needs astrometry on the current
-stack: ...``), so run ``processing.astrometry.run(target, stack)`` first.
+Without a current solution and star identification on the stack they are
+skipped, with the reason ``needs astrometry on the current stack: ...`` (and
+``needs astrometry: ...`` for a spectral stack with no solution at all), so
+run ``processing.astrometry.run(target, stack)`` first.
 Every run names its stack: ``stack`` has no default. (Until issue 182 they
 ran astrometry themselves when its result was missing or out of date.) Every
 run records a job. Each method is a thin wrapper of one
@@ -219,16 +220,21 @@ class SpectroscopyPipeline(_Pipeline):
         """Extract and classify the spectra of a target's spectral stack.
 
         Spectroscopy takes its field center and star names from a plate
-        solution and never runs astrometry. The solution is the target's
-        solved imaging stack's of the same camera and optic, else the
-        spectral stack's own when ``processing.astrometry.run(target,
-        spectral_stack)`` has solved it. The summary is kept on the spectral
-        stack (``stack.quality.spectroscopy``). With neither, spectroscopy is
-        skipped, not failed: ``stages_skipped["spectroscopy"]`` holds the
-        reason ``needs astrometry: <why>; run ... first``, which the job
-        also lists as a warning. (Until issue 182 this call ran astrometry
-        on the imaging stack first.) A target with no spectral data is
-        skipped, with a ``{"status": "skipped", ...}`` entry, not an error.
+        solution and the star identification of the same stack, and never
+        runs astrometry. The stack is the target's solved imaging stack of
+        the same camera and optic, else the spectral stack itself when
+        ``processing.astrometry.run(target, spectral_stack)`` has solved it.
+        The summary is kept on the spectral stack
+        (``stack.quality.spectroscopy``). When that stack has no solution, or
+        its astrometry result or identification is missing or older than the
+        stack, spectroscopy is skipped, not failed:
+        ``stages_skipped["spectroscopy"]`` holds the reason ``needs
+        astrometry on the current stack: <why>; run ... first`` (``needs
+        astrometry: <why>; run ... first`` when there is no solution at
+        all), which the job also lists as a warning. (Until issue 182 this
+        call ran astrometry on the imaging stack first.) A target with no
+        spectral data is skipped, with a ``{"status": "skipped", ...}``
+        entry, not an error.
         Save the target afterwards with ``targets.update(target)``.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_spectroscopy

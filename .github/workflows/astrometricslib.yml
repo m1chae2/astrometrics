@@ -98,10 +98,9 @@ jobs:
           PYTEST_WORKERS: auto
           PYTEST_TARGETS: ${{ matrix.targets }}
           COVERAGE_FILE: .coverage.${{ matrix.group }}
-          # setup_venv.sh treats a failed _extractor_c.c compile as a
-          # non-fatal warning (some dev machines lack a C toolchain), so
-          # without this a broken build would just silently skip
-          # test_extractor_c_equivalence.py instead of failing CI.
+          # setup_venv.sh stops when the _extractor_c.c compile fails. This
+          # variable also makes test_extractor_c_equivalence.py fail instead
+          # of skip if the compiled module is still missing.
           ASTROMETRICS_REQUIRE_C_EXTENSION: "1"
         run: |
           # shellcheck disable=SC2086 -- the extra arguments are meant to split.

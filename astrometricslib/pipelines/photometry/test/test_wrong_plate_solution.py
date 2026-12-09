@@ -95,8 +95,24 @@ def _fake_analyzer(session_id: str, map_problem: str | None) -> SimpleNamespace:
     )
 
 
-def _run(monkeypatch: pytest.MonkeyPatch, solutions_wrong: list[bool]) -> tuple[list, list, list]:
+def _run(
+    monkeypatch: pytest.MonkeyPatch,
+    solutions_wrong: list[bool],
+    job_id: str | None = None,
+    saved_job_ids: list | None = None,
+) -> tuple[list, list, list]:
     """Run the runner on stand-in sessions, each with a right or wrong map.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Replaces the measuring, merging and saving steps.
+    solutions_wrong : `list` [`bool`]
+        One flag per session, true when its map is wrong.
+    job_id : `str`, optional
+        The job id in the run's options.
+    saved_job_ids : `list`, optional
+        When given, receives the job id each star holds when it is saved.
 
     Returns
     -------
@@ -151,6 +167,8 @@ def _run(monkeypatch: pytest.MonkeyPatch, solutions_wrong: list[bool]) -> tuple[
             The stars and no breakdown.
         """
         saved_calls.append([star.id for star in stars])
+        if saved_job_ids is not None:
+            saved_job_ids.extend(star.photometry.generated_by_job_id for star in stars)
         return stars, None
 
     period_calls: list[str] = []
@@ -165,7 +183,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, solutions_wrong: list[bool]) -> tuple[
     request = PipelineRequest(
         target=SimpleNamespace(id="M 31", frames=[]),
         catalog_access=None,
-        options={"max_workers": 1},
+        options={"max_workers": 1, "job_id": job_id},
     )
     start = Result(
         payload={
@@ -188,6 +206,17 @@ def test_a_session_with_a_wrong_solution_is_left_out_of_the_merge(monkeypatch: p
     assert merged_session_ids == [["night-1"]]
     assert len(saved_calls) == 1
     assert all(star_id.startswith("Gaia DR3 night-1") for star_id in saved_calls[0])
+
+
+def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each saved star reaches the save already naming the job that made it."""
+    saved_job_ids: list = []
+
+    _run(monkeypatch, [False], job_id="job-7", saved_job_ids=saved_job_ids)
+
+    assert saved_job_ids == ["job-7"] * 3
 
 
 def test_no_star_is_saved_when_the_only_solution_is_wrong(

@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
-    "chrome-devtools-mcp": "^1.14.0",
+    "chrome-devtools-mcp": "^1.15.0",
     "typescript": "^7.0.2"
   }
 }

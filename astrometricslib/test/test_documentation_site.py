@@ -38,7 +38,7 @@ TOCTREE_CAPTION = re.compile(r"^\.\. toctree::\n(?:[ \t]+:[a-z]+:.*\n)*?[ \t]+:c
 GENERATED_PAGES: tuple[str, ...] = ()
 # Folders Sphinx does not build into the website, plus the API pages
 # sphinx-automodapi generates and links itself.
-SKIPPED = ("_build/", "api/generated/", ".venv/")
+SKIPPED = ("_build/", "_pdf/", "api/generated/", ".venv/")
 SUFFIXES = (".md", ".rst", ".ipynb")
 RST_TOCTREE = re.compile(r"^\.\. toctree::\n((?:[ \t]+.*\n|\n)*)", re.MULTILINE)
 MYST_TOCTREE = re.compile(r"^```\{toctree\}\n(.*?)^```", re.MULTILINE | re.DOTALL)
@@ -167,6 +167,18 @@ def test_root_groups_the_navigation() -> None:
         f"index.rst should hold captioned toctrees {NAV_GROUPS}, found {captions}. "
         "Add a page to the toctree of its group."
     )
+
+
+def test_home_page_links_one_pdf_per_group() -> None:
+    """The home page links the PDF of each navigation group.
+
+    build/linux/build_pdfs.sh names each PDF after its group caption, so a
+    renamed or added group needs a new link.
+    """
+    index = (SOURCE / "index.rst").read_text(encoding="utf-8")
+    linked = re.findall(r"<pdf/astrometrics_([a-z_]+)\.pdf>", index)
+    expected = [re.sub(r"[^a-z0-9]+", "_", group.lower()).strip("_") for group in NAV_GROUPS]
+    assert linked == expected, f"index.rst should link the PDFs {expected}, found {linked}."
 
 
 def test_every_page_has_one_place_in_the_navigation() -> None:

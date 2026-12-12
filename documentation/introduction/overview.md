@@ -1,52 +1,48 @@
 # Overview
 
-Astrometrics covers imaging from plan to finished image, with the measurements behind it. It consists of a desktop app and two Python libraries that perform the processing. The app can be used alone, or the libraries can be scripted.
+Astrometrics turns the frames from a night at the telescope into results: a clean image of each object, the names and positions of the stars in it, how the brightness of those stars changes, and their spectra. It consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and runs the processing. The libraries perform the same processing from Python scripts.
 
-It replaces separate programs for planning, camera and mount control, stacking and tracking. It also keeps every frame in one image library, sorted by target, so each image can be traced to its source frames.
+## Organization by target
 
-## Workflow
+All data is organized by target. A target is one object in the sky, such as a galaxy or a star cluster. Each frame belongs to a target, and every result made from those frames is stored with that target:
 
-1. **Plan.** Select a target, choose exposures and filters, and build the observing session, which is the ordered list of observation packages for one night.
-2. **Capture.** Point the telescope, focus, guide and take frames. The app monitors the equipment and copies new frames into the image library.
-3. **Process.** Calibrate, stack and measure the frames.
-4. **Review.** Inspect the results and the course of the session, then plan the next one.
+- the frames, sorted by the equipment that took them
+- the stacks, one for each camera, telescope and filter, each with its plate solution
+- the asteroid candidates found in its frames
 
-For example, with a 75 mm refractor, a mono camera, a filter wheel and a guide camera, an observing session is planned on a galaxy, frames are captured through a Luminance filter and the frames are stacked. The guiding record is then checked to decide whether to add more exposure time.
+The stars found in a target's images are stored as stars, each linked to the targets whose fields contain it. A star holds its brightness measurements, its light curve and its spectrum. Each result records the frames and equipment it came from, so it can be traced to its source. [Stored data](stored_data.md) describes both objects.
 
-## Processing functions
+## Pipelines
 
-- **Calibrate and check frames.** Removes sensor noise and flags bad frames. See [Stacking](../pipelines/stacking.md).
-- **Stack.** Combines many frames into one image. See [Stacking](../pipelines/stacking.md).
-- **Plate solve.** Finds where in the sky each image points. See [Astrometry](../pipelines/astrometry.md).
-- **Measure star brightness.** Tracks star brightness over time. See [Photometry](../pipelines/photometry.md).
-- **Record spectra.** With a grating such as the Star Analyzer 200, measures the colors of a star's light. See [Spectroscopy](../pipelines/spectroscopy.md).
-- **Find asteroids.** Detects point sources that move against the fixed stars. See [Asteroid detection](../pipelines/asteroid_detection.md).
+A pipeline is a fixed series of processing steps. Each pipeline reads the result of the one before it and adds a new result to the target or to its stars.
 
-The app checks the quality of every step and shows a warning when a result may be weak. See [Quality checks](judging_quality.md).
+| Pipeline | Input | Result |
+| --- | --- | --- |
+| [Stacking](../pipelines/stacking.md) | The frames of a target | A stack, many frames combined into one cleaner image |
+| [Astrometry](../pipelines/astrometry.md) | A stack | A plate solution, which gives the sky position of each pixel, and the names of the stars |
+| [Photometry](../pipelines/photometry.md) | The stars of a plate-solved stack and its frames | A light curve for each star, and a list of stars that vary |
+| [Spectroscopy](../pipelines/spectroscopy.md) | The stars of a stack taken through a grating | A spectrum and a spectral type for each star |
+| [Asteroid detection](../pipelines/asteroid_detection.md) | The frames and the plate-solved stack | Moving objects, each matched to a known asteroid or marked unidentified |
 
-## Views
+Each pipeline measures the quality of its input and of its result, and marks a result that may be weak. [Quality checks](judging_quality.md) explains these marks.
 
-The mode button in the status header switches views. The [Window and views](../user_interface/manual/window.md) page lists all of them.
+## Observing
 
-- The [Observation Manager](../user_interface/manual/observation_manager.md) stores observation packages and tracks the observing session.
-- The [Planetarium](../user_interface/manual/planetarium.md) shows the sky from the observing site and sends the telescope to objects.
-- The [Observatory Manager](../user_interface/manual/observatory_manager.md) sets up and monitors the equipment.
-- [Image Processing](../user_interface/manual/image_processing.md) checks frames, stacks them and runs star analysis.
-- The [Image Viewer](../user_interface/manual/image_viewer.md) displays the finished image of a target.
-- The [Astronomy Manager](../user_interface/manual/astronomy_manager.md) shows the brightness history and spectrum of each star.
-- The [Command Console](../user_interface/manual/command_console.md) runs Python commands and scripts.
+The app also covers the night itself. It selects targets that are well placed, builds an ordered list of exposures for the night, points and focuses the telescope, guides, and copies each new frame to its target. Frames from earlier nights or other software can be imported instead, so the pipelines also run without a telescope.
 
-The Observation Manager, Planetarium and Observatory Manager serve planning and capture. Image Processing, Image Viewer and Astronomy Manager serve processing and review.
+## Documentation sections
 
-## Operation without a telescope
-
-Existing frames can be imported into the image library and processed without a telescope. The app can also run a simulated telescope, so that every step runs without physical equipment. The simulation requires INDI, an open standard that lets software control astronomy equipment, and is not available on Windows. See [First session](../Getting_Started.md) and [Installation](../Installation.md).
+- **Astronomy basics** explains the concepts the pipelines rely on: calibration frames, sky coordinates, brightness and spectra.
+- **Pipelines** describes the steps of each pipeline and the tools it uses.
+- **Observatory** covers planning a night, controlling the equipment and reviewing the session.
+- **Desktop user guide** describes installation, a first session and each view of the app.
+- **Tutorials** lead through each pipeline on sample data, in the app and in Python notebooks.
+- **Python libraries** shows how to call the pipelines from Python, with the full reference.
 
 ## Related pages
 
-- [First session](../Getting_Started.md)
-- [Window and views](../user_interface/manual/window.md)
-- [Images and calibration](../basics/images_and_calibration.md)
-- [Stacking](../pipelines/stacking.md)
 - [Stored data](stored_data.md)
+- [Quality checks](judging_quality.md)
+- [First session](../Getting_Started.md)
+- [Images and calibration](../basics/images_and_calibration.md)
 - [Glossary](../Glossary.md)

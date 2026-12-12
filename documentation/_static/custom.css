@@ -38,3 +38,23 @@ html[data-theme="dark"] .rst-content .admonition.python-call .admonition-title {
 .wy-table-responsive table th {
   white-space: normal !important;
 }
+
+/* Printing: leave out the theme button and the navigation, and use the full
+   page width. print_light.js switches the colors to light mode. */
+@media print {
+  .theme-switcher,
+  .wy-nav-side,
+  .wy-nav-top,
+  .rst-versions,
+  .rst-footer-buttons {
+    display: none !important;
+  }
+
+  .wy-nav-content-wrap {
+    margin-left: 0 !important;
+  }
+
+  .wy-nav-content {
+    max-width: none !important;
+  }
+}

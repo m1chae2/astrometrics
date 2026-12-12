@@ -58,6 +58,17 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
 
         The Python entry points of both libraries, with examples.
 
+.. only:: html
+
+   Each section is also available as a PDF:
+   `Introduction <pdf/astrometrics_introduction.pdf>`__,
+   `Astronomy basics <pdf/astrometrics_astronomy_basics.pdf>`__,
+   `Pipelines <pdf/astrometrics_pipelines.pdf>`__,
+   `Observatory <pdf/astrometrics_observatory.pdf>`__,
+   `Desktop user guide <pdf/astrometrics_desktop_user_guide.pdf>`__,
+   `Tutorials <pdf/astrometrics_tutorials.pdf>`__ and
+   `Python libraries <pdf/astrometrics_python_libraries.pdf>`__.
+
 .. toctree::
    :caption: Introduction
    :hidden:

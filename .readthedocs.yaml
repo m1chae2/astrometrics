@@ -25,6 +25,10 @@ build:
       # Unshallow so any version-derivation and "last updated" metadata sees
       # real history rather than a single grafted commit.
       - git fetch --unshallow || true
+    post_build:
+      # One PDF for each navigation group, served next to the HTML pages at
+      # pdf/<name>.pdf and linked from the home page.
+      - bash build/linux/build_pdfs.sh "$READTHEDOCS_OUTPUT/html/pdf"
 
 conda:
   environment: documentation/rtd_environment.yaml
@@ -43,6 +47,7 @@ sphinx:
   # autosummary stubs from silently returning.
   fail_on_warning: true
 
-# The site is also offered as a zipped HTML download.
+# The site is also offered as a zipped HTML download. The PDFs are built in
+# the post_build job above, one for each navigation group.
 formats:
   - htmlzip

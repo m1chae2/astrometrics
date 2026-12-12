@@ -8,6 +8,7 @@ last changed, a sitemap and a 404 page.
 """
 
 import os
+import re
 import sys
 import tomllib
 from importlib.metadata import PackageNotFoundError
@@ -17,6 +18,7 @@ from pathlib import Path
 from docutils import nodes
 from sphinx import addnodes
 from sphinx.application import Sphinx
+from sphinx.writers.latex import LaTeXTranslator
 
 # Insert root project path into sys.path to enable Sphinx autodoc reflection
 sys.path.insert(0, os.path.abspath(".."))
@@ -74,8 +76,101 @@ source_suffix = {
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", ".venv"]
 
+# PDF downloads: one PDF for each navigation group of index.rst. A build
+# with ASTROMETRICS_PDF_BUILD=1 (build/linux/build_pdfs.sh) writes a root
+# page for each group into _pdf/ and builds them with the LaTeX builder.
+# Other builds leave _pdf/ out.
+_DOCS_DIR = Path(__file__).resolve().parent
+_PDF_DIR = _DOCS_DIR / "_pdf"
+
+
+def _navigation_groups() -> list[tuple[str, list[str]]]:
+    """Read the captioned toctrees of index.rst.
+
+    Returns
+    -------
+    list of tuple of (str, list of str)
+        The caption and the page names of each group, in page order.
+    """
+    groups: list[tuple[str, list[str]]] = []
+    lines = (_DOCS_DIR / "index.rst").read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines):
+        if line.strip() != ".. toctree::":
+            continue
+        caption = ""
+        pages: list[str] = []
+        for entry in lines[number + 1 :]:
+            if entry and not entry.startswith(" "):
+                break
+            text = entry.strip()
+            if text.startswith(":caption:"):
+                caption = text.removeprefix(":caption:").strip()
+            elif text and not text.startswith(":"):
+                pages.append(text)
+        if caption:
+            groups.append((caption, pages))
+    return groups
+
+
+def _pdf_slug(caption: str) -> str:
+    """Turn a group caption into a file name, for example "python_libraries".
+
+    Parameters
+    ----------
+    caption : str
+        The caption of the group.
+
+    Returns
+    -------
+    str
+        The caption in lowercase, with runs of other characters replaced by
+        underscores.
+    """
+    return re.sub(r"[^a-z0-9]+", "_", caption.lower()).strip("_")
+
+
+latex_documents = []
+if os.environ.get("ASTROMETRICS_PDF_BUILD") == "1":
+    _PDF_DIR.mkdir(exist_ok=True)
+    for _caption, _pages in _navigation_groups():
+        _slug = _pdf_slug(_caption)
+        _entries = "\n".join(f"   /{page}" for page in _pages)
+        (_PDF_DIR / f"{_slug}.rst").write_text(
+            f":orphan:\n\n{_caption}\n{'=' * len(_caption)}\n\n.. toctree::\n   :maxdepth: 2\n\n{_entries}\n",
+            encoding="utf-8",
+        )
+        latex_documents.append((
+            f"_pdf/{_slug}",
+            f"astrometrics_{_slug}.tex",
+            f"Astrometrics: {_caption}",
+            author,
+            "manual",
+        ))
+else:
+    exclude_patterns.append("_pdf")
+
+# XeLaTeX handles the minus sign, Greek letters and symbols such as the warning
+# sign, which pdfLaTeX rejects.
+latex_engine = "xelatex"
+latex_show_urls = "no"
+latex_elements = {
+    "papersize": "letterpaper",
+    "pointsize": "11pt",
+    # On a screen or e-reader, a chapter starts on the next page, with no
+    # blank page before it.
+    "extraclassoptions": "openany,oneside",
+    # The green "In Python" box. The translator below gives it the hint style.
+    "sphinxsetup": (
+        "div.hint_border-TeXcolor={RGB}{46,139,87},"
+        "div.hint_background-TeXcolor={RGB}{231,246,236},"
+        "div.hint_title-background-TeXcolor={RGB}{198,236,210},"
+    ),
+}
+
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
+# Prints in light mode, whatever theme the reader chose.
+html_js_files = ["print_light.js"]
 
 # Read the Docs theme: a fixed left navigation panel lists every page under
 # its section caption (the captioned toctrees in index.rst) and expands the
@@ -189,6 +284,54 @@ def _builtin_type_xrefs(app: Sphinx, doctree: nodes.document) -> None:
             node["py:class"] = None
 
 
+def _two_column_table_widths(app: Sphinx, doctree: nodes.document, docname: str) -> None:
+    """Give two-column tables a fixed 1:3 column split in the PDFs.
+
+    LaTeX sizes table columns from their content. In the Control and Action
+    tables of the user guide, this makes the first column too narrow for
+    names such as ``clear('workspace')``. A table whose widths are already
+    given is left as it is.
+
+    Parameters
+    ----------
+    app : `sphinx.application.Sphinx`
+        The running Sphinx application.
+    doctree : `docutils.nodes.document`
+        The resolved document.
+    docname : str
+        The name of the document.
+    """
+    if app.builder.format != "latex":
+        return
+    for table in doctree.findall(nodes.table):
+        if "colwidths-given" in table["classes"]:
+            continue
+        colspecs = list(table.findall(nodes.colspec))
+        if len(colspecs) != 2:
+            continue
+        colspecs[0]["colwidth"] = 1
+        colspecs[1]["colwidth"] = 3
+        table["classes"].append("colwidths-given")
+
+
+class _AstrometricsLaTeXTranslator(LaTeXTranslator):
+    """LaTeX writer that gives the "In Python" box its own color."""
+
+    def visit_admonition(self, node: nodes.Element) -> None:
+        """Open a box, using the hint style for an "In Python" box.
+
+        Parameters
+        ----------
+        node : `docutils.nodes.Element`
+            The admonition being written.
+        """
+        if "python-call" in node.get("classes", []):
+            self.body.append("\n\\begin{sphinxadmonition}{hint}")
+            self.no_latex_floats += 1
+        else:
+            super().visit_admonition(node)
+
+
 def setup(app: Sphinx) -> None:
     """Register the project's Sphinx event handlers.
 
@@ -198,3 +341,5 @@ def setup(app: Sphinx) -> None:
         The running Sphinx application.
     """
     app.connect("doctree-read", _builtin_type_xrefs)
+    app.connect("doctree-resolved", _two_column_table_widths)
+    app.set_translator("latex", _AstrometricsLaTeXTranslator, override=True)

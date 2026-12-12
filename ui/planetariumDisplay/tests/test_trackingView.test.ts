@@ -104,4 +104,35 @@ describe('trackingCameraStep', () => {
     expect(result.moving).toBe(false);
     expect(state.lockedAnchor).toEqual(moved);
   });
+
+  /** At 0.1 degrees across the sky moves 0.4 px a frame; the camera must still catch it and lock. */
+  it('locks on a moving point at a tight zoom', () => {
+    const tightPpd = pixelsPerDegree(WIDTH, HEIGHT, 0.1);
+    const state: TrackingState = { lockedAnchor: null };
+    let lst = 120;
+    let camera = getAltAz(ANCHOR.ra, ANCHOR.dec, lst, LATITUDE);
+    camera = { alt: camera.alt + 0.01, az: camera.az + 0.01 };
+    let result = { altitude: camera.alt, azimuth: camera.az, moving: true };
+    for (let frame = 0; frame < 300 && result.moving; frame += 1) {
+      lst += 0.00007; // one frame of sidereal rotation
+      result = trackingCameraStep(ANCHOR, lst, LATITUDE, { altitude: result.altitude, azimuth: result.azimuth }, tightPpd, state);
+    }
+    expect(result.moving).toBe(false);
+    expect(state.lockedAnchor).toEqual(ANCHOR);
+  });
+
+  /** Tracking that stops and starts again must not carry the camera along by the sky motion in between. */
+  it('does not jump when tracking restarts after a pause', () => {
+    const state: TrackingState = { lockedAnchor: null };
+    const settled = settle(state, 50);
+    // The caller clears the memory while tracking is off.
+    state.lockedAnchor = null;
+    state.previousTarget = undefined;
+    const later = settled.lst + 5;
+    const target = getAltAz(ANCHOR.ra, ANCHOR.dec, later, LATITUDE);
+    const restart = trackingCameraStep(ANCHOR, later, LATITUDE, settled.camera, PPD, state);
+    const gapBefore = Math.abs(target.alt - settled.camera.altitude);
+    expect(restart.moving).toBe(true);
+    expect(Math.abs(restart.altitude - settled.camera.altitude)).toBeLessThanOrEqual(gapBefore * 0.15 + 1e-9);
+  });
 });

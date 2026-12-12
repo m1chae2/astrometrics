@@ -8,7 +8,9 @@
 
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { PlanetariumSource, PlanetariumTarget, ObserverLocation, ConstellationLineSegment } from '../../common/types/planetariumTypes';
-import { getAltAz, getRaDec, projectAltAz, pixelsPerDegree } from '../utils/projectionMath';
+import { getAltAz, getRaDec, createAltAzProjector, pixelsPerDegree } from '../utils/projectionMath';
+import { AltAzCache } from '../utils/altAzCache';
+import { UnitVectorCache, unitVectorFromRaDec, viewCullCosine } from '../utils/viewCull';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import { safeParse } from '../utils/coordinateUtils';
 import { calculateLST } from '../utils/siderealTime';
@@ -36,9 +38,9 @@ import { perfEnd, perfStart } from '../utils/perfMarks';
 import { useTimeController } from '../hooks/useTimeController';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { useSkyMapInput } from '../hooks/useSkyMapInput';
-import { skyMovedEnoughToDraw } from '../utils/skyMotion';
+import { skyMovedEnoughToDraw, horizonCouldBeOnScreen, SKY_MOTION_REDRAW_PIXELS, SIDEREAL_DEGREES_PER_SECOND } from '../utils/skyMotion';
 import { easePanStep } from '../utils/panEasing';
-import { trackingCameraStep, TrackingState } from '../utils/trackingView';
+import { trackingCameraStep, isLockedOn, TrackingState } from '../utils/trackingView';
 import { FovNotifyGate, easeFovTowardTarget } from '../utils/zoomEasing';
 import { Button } from '../../common/components/Button';
 import { Slider } from '../../common/components/Slider';
@@ -122,6 +124,37 @@ interface Props {
   /** Goes up when a stack picture finishes loading, so the map draws again. */
   stackPicturesVersion?: number;
 }
+
+/**
+ * The parent hears about the view center at most this often (milliseconds) while the camera moves,
+ * and once more when it stops. The parent only uses the center to decide when to ask for new
+ * catalog stars (after the view moves 15 percent of its width), so 5 times a second keeps the
+ * stars arriving about as fast as a person pans, without a React update on every frame.
+ */
+const CENTER_NOTIFY_INTERVAL_MS = 200;
+
+/**
+ * While nothing on screen is changing, the render loop sleeps on a timer. The timer does a few
+ * cheap checks itself (has the sky turned enough, is anything still easing) and asks for an
+ * animation frame only when a draw is due, so a still map causes no frames, no layout reads and
+ * no compositor work. Mouse and key events, new props and a canvas resize wake it at once.
+ *
+ * The wait is how long the sky needs to turn SKY_MOTION_REDRAW_PIXELS at the current zoom, but
+ * never less than IDLE_WAIT_MIN_MS and never more than IDLE_WAIT_MAX_MS.
+ *
+ * The lower bound is one tenth of a second. A shorter wait is a view where the sky turns a
+ * quarter pixel in under 100 ms (about 1.5 degrees across or tighter), and that view keeps
+ * drawing every animation frame so the drift stays smooth.
+ *
+ * The upper bound is one second. Nothing the map shows needs a faster clock than that, and a
+ * wide view or a view held by tracking would otherwise sleep for many seconds, which would
+ * delay changes that arrive without an event (such as a hand-off that only changes refs).
+ */
+const IDLE_WAIT_MIN_MS = 100;
+const IDLE_WAIT_MAX_MS = 1000;
+
+/** What projectObject returns for an object too far from the view to be drawn. */
+const OFF_SCREEN = Object.freeze({ x: Number.NaN, y: Number.NaN, visible: false, alt: Number.NaN });
 
 /** The speeds the time controller offers for the accelerated sky rotation. */
 const TIME_SPEED_OPTIONS = [1, 5, 25, 100, 1000].map((speed) => ({ id: String(speed), label: `${speed}x` }));
@@ -252,6 +285,20 @@ export const CelestialSkyMap: React.FC<Props> = ({
   const targetFovRef = useRef<number>(fov);
   const fovNotifyGateRef = useRef<FovNotifyGate>(new FovNotifyGate(fov));
   const currentLSTRef = useRef<number>(0.0);
+  // The sidereal time the sky is drawn at. It moves forward only when the sky has turned enough
+  // to show (see utils/skyMotion.ts), so a pan or zoom reuses the same time and the remembered
+  // altitudes and azimuths. Clicks use it too, so they hit what is drawn.
+  const skyLstRef = useRef<number | null>(null);
+  const altAzCacheRef = useRef<AltAzCache>(new AltAzCache());
+  const unitVectorCacheRef = useRef<UnitVectorCache>(new UnitVectorCache());
+  // True when the last drawn frame was drawn while panning or zooming (with the coarse picture
+  // mesh), so one more frame is drawn at full detail once the view stops.
+  const lastDrawnInMotionRef = useRef<boolean>(false);
+  // Set by the canvas's ResizeObserver; the loop clears it when it next reads the size.
+  const canvasResizedRef = useRef<boolean>(false);
+  // Wakes the sleeping render loop; set by the loop effect. Called when a prop-driven effect
+  // changes the camera refs, since no mouse or key event comes with that.
+  const wakeLoopRef = useRef<(() => void) | null>(null);
   const sensorFovWidthDegRef = useRef<number | undefined>(sensorFovWidthDeg);
   const sensorFovHeightDegRef = useRef<number | undefined>(sensorFovHeightDeg);
 
@@ -302,6 +349,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
   useEffect(() => {
     if (center) {
       trackedCoords.current = { ra: safeParse(center.ra), dec: safeParse(center.dec) };
+      wakeLoopRef.current?.();
     }
   }, [center]);
 
@@ -401,6 +449,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
       if (trackOnSlew) {
         setTrackingMode(true);
       }
+      wakeLoopRef.current?.();
     }
     previousSlewRequestIdRef.current = slewRequestId;
     // trackOnSlew is read only when slewRequestId changes; the parent sets both
@@ -410,17 +459,22 @@ export const CelestialSkyMap: React.FC<Props> = ({
 
   // Throttled notification handler for coordinate changes
   const parentCenterNotifyTimeout = useRef<number | null>(null);
+  // The newest camera position, so the timer reports where the camera is when it fires.
+  const pendingCenterRef = useRef<{ alt: number; az: number } | null>(null);
   const throttledNotifyParentCenter = useCallback((alt: number, az: number) => {
-    if (parentCenterNotifyTimeout.current !== null) {
-      window.clearTimeout(parentCenterNotifyTimeout.current);
-    }
-    // Debounce that restarts on every pan step, kept short because catalogSourceCache
-    // makes settling cheap.
+    pendingCenterRef.current = { alt, az };
+    // A throttle: the first move starts a timer and later moves only update the position.
+    // The timer fires after CENTER_NOTIFY_INTERVAL_MS with the newest position, so the parent
+    // also hears the final position once the camera stops.
+    if (parentCenterNotifyTimeout.current !== null) return;
     parentCenterNotifyTimeout.current = window.setTimeout(() => {
-      const raDec = getRaDec(alt, az, currentLSTRef.current, observerLat);
-      onCenterChange(raDec.ra, raDec.dec);
       parentCenterNotifyTimeout.current = null;
-    }, 16);
+      const pending = pendingCenterRef.current;
+      if (!pending) return;
+      pendingCenterRef.current = null;
+      const raDec = getRaDec(pending.alt, pending.az, skyLstRef.current ?? currentLSTRef.current, observerLat);
+      onCenterChange(raDec.ra, raDec.dec);
+    }, CENTER_NOTIFY_INTERVAL_MS);
   }, [observerLat, onCenterChange]);
 
   useEffect(() => {
@@ -440,6 +494,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     fovNotifyGateRef.current.adoptExternal(fov);
     localFOVRef.current = fov;
     targetFovRef.current = fov;
+    wakeLoopRef.current?.();
   }, [fov]);
 
   const onFOVChangeRef = useRef(onFOVChange);
@@ -473,28 +528,103 @@ export const CelestialSkyMap: React.FC<Props> = ({
     overlayInputsChangedRef.current = true;
 
     let animFrameId: number;
+    let idleTimer: number | undefined;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const context = canvas.getContext('2d');
     if (!context) return;
 
+    // True when the camera is locked on the tracked point and the horizon is far outside the
+    // view, so the sky time may wait (see the render loop below). Uses no layout reads.
+    const holdsSkyTime = (scale: number): boolean =>
+      trackingMode && trackedCoords.current !== null && isLockedOn(trackedCoords.current, trackingStateRef.current) &&
+      !showTrackingRisk &&
+      !horizonCouldBeOnScreen(centerAltRef.current, canvas.width, canvas.height, scale);
+
+    // The cheap test the idle timer runs: is a draw, or any easing, due? It reads only refs and
+    // the clock, never the layout.
+    const isWorkDue = (): boolean => {
+      if (document.hidden) return false;
+      if (
+        overlayInputsChangedRef.current || canvasResizedRef.current || lastDrawnInMotionRef.current ||
+        !lastDrawnFrameStateRef.current || skyLstRef.current === null
+      ) return true;
+      if (
+        targetAltRef.current !== centerAltRef.current || targetAzRef.current !== centerAzRef.current ||
+        targetFovRef.current !== localFOVRef.current
+      ) return true;
+      if (trackingMode && trackedCoords.current !== null && !isLockedOn(trackedCoords.current, trackingStateRef.current)) return true;
+      const scale = pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current);
+      if (holdsSkyTime(scale)) return false;
+      const clock = calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon);
+      return skyMovedEnoughToDraw(clock, skyLstRef.current, scale);
+    };
+
+    // Sleeps on a timer. When it fires it asks for an animation frame only if work is due.
+    const sleepUntilNextCheck = () => {
+      const scale = pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current);
+      const secondsToTurn = holdsSkyTime(scale)
+        ? Infinity
+        : SKY_MOTION_REDRAW_PIXELS / (scale * SIDEREAL_DEGREES_PER_SECOND);
+      const waitMs = Math.min(IDLE_WAIT_MAX_MS, Math.max(IDLE_WAIT_MIN_MS, secondsToTurn * 1000));
+      idleTimer = window.setTimeout(() => {
+        idleTimer = undefined;
+        if (isWorkDue()) animFrameId = requestAnimationFrame(renderLoop);
+        else sleepUntilNextCheck();
+      }, waitMs);
+    };
+    // Input wakes a sleeping loop right away, so a drag or a wheel tick is never delayed.
+    const wake = () => {
+      if (idleTimer === undefined) return;
+      window.clearTimeout(idleTimer);
+      idleTimer = undefined;
+      animFrameId = requestAnimationFrame(renderLoop);
+    };
+    wakeLoopRef.current = wake;
+    // A resize is flagged by the observer, so no timer has to read the layout to find out.
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      canvasResizedRef.current = true;
+      wake();
+    });
+    resizeObserver?.observe(canvas);
+    const wakeEvents = ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const;
+    wakeEvents.forEach((name) => canvas.addEventListener(name, wake, { passive: true }));
+    window.addEventListener('keydown', wake);
+
     const renderLoop = () => {
       // 0. Power efficiency: Pause render work if document is hidden or canvas is not visible
       if (document.hidden || canvas.offsetParent === null) {
-        animFrameId = requestAnimationFrame(renderLoop);
+        sleepUntilNextCheck();
         return;
       }
 
       // 1. Advance tracking target position for current sidereal time
       // The clock is read on every frame, so the sky turns smoothly. Playback offsets are carried
       // forward between steps (useTimeController). Drawing is gated below by how far the sky moved.
-      const currentFrameLST = calculateLST(
+      const clockLST = calculateLST(
         simulationDateRef.current ?? new Date(),
         getOffsetMinutesAt(performance.now()),
         observerLon,
       );
-      // Keeps click and key handlers on the current time when nothing re-renders.
+
+      // The sky is drawn at skyLST, which catches up with the clock only when the sky has turned
+      // enough to show. While the camera is locked on a tracked point and the horizon is far
+      // outside the view, nothing on screen moves, so skyLST waits.
+      const scaleBeforeEasing = pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current);
+      const lockedOnAnchor =
+        trackingMode && trackedCoords.current !== null && isLockedOn(trackedCoords.current, trackingStateRef.current);
+      const holdSkyTime = lockedOnAnchor && holdsSkyTime(scaleBeforeEasing);
+      if (
+        skyLstRef.current === null ||
+        (!holdSkyTime && skyMovedEnoughToDraw(clockLST, skyLstRef.current, scaleBeforeEasing))
+      ) {
+        skyLstRef.current = clockLST;
+      }
+      const currentFrameLST: number = skyLstRef.current ?? clockLST;
+      // Keeps click and key handlers on the time the sky is drawn at when nothing re-renders.
       currentLSTRef.current = currentFrameLST;
+      // Set below when the camera or zoom is moving, for the picture layer's coarse mesh.
+      let viewInMotion = false;
 
       // Tracking: the camera is anchored on an RA/Dec. Once it has arrived, it is set to that
       // point's alt/az for this frame's own clock reading, so the stars do not move at all. Easing
@@ -508,6 +638,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
           pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current),
           trackingStateRef.current,
         );
+        viewInMotion = viewInMotion || trackedCamera.moving;
         const cameraMoved =
           trackedCamera.altitude !== centerAltRef.current || trackedCamera.azimuth !== centerAzRef.current;
         centerAltRef.current = trackedCamera.altitude;
@@ -517,12 +648,16 @@ export const CelestialSkyMap: React.FC<Props> = ({
         targetAzRef.current = trackedCamera.azimuth;
       } else {
         trackingStateRef.current.lockedAnchor = null;
+        // Forget the point's last position, so tracking started later does not carry the camera
+        // along by all the sky motion since tracking stopped.
+        trackingStateRef.current.previousTarget = undefined;
       }
 
       // 1b. Ease the zoom toward its target. The parent hears about the FOV only when the
       // zoom settles, or every FOV_NOTIFY_INTERVAL_MS during a long gesture, so React state
       // and catalog requests do not run on every wheel tick.
       if (localFOVRef.current !== targetFovRef.current) {
+        viewInMotion = true;
         const zoomStep = easeFovTowardTarget(localFOVRef.current, targetFovRef.current);
         localFOVRef.current = zoomStep.fov;
         const fovToReport = fovNotifyGateRef.current.update(zoomStep.fov, zoomStep.settled, performance.now());
@@ -539,6 +674,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
       // Closes the gap in steps, then snaps onto the target (inside a fraction of a
       // pixel) so the easing ends and the map can stop redrawing.
       if (deltaAltitude !== 0 || deltaAzimuth !== 0) {
+        viewInMotion = true;
         const panStep = easePanStep(
           deltaAltitude,
           deltaAzimuth,
@@ -553,7 +689,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
 
       // 3. Resize canvas if container dimensions changed
       const rect = canvas.getBoundingClientRect();
-      const canvasSizeChanged = canvas.width !== rect.width || canvas.height !== rect.height;
+      const canvasSizeChanged = canvasResizedRef.current || canvas.width !== rect.width || canvas.height !== rect.height;
+      canvasResizedRef.current = false;
       if (canvasSizeChanged) {
         canvas.width = rect.width;
         canvas.height = rect.height;
@@ -561,30 +698,60 @@ export const CelestialSkyMap: React.FC<Props> = ({
 
       // 3b. Skip the redraw entirely if nothing that affects the picture has
       // changed since the last frame we actually drew: the camera (az/alt/fov),
-      // sidereal time (beyond LST_REDRAW_EPSILON_PIXELS at the current zoom), canvas size, and
-      // every overlay-relevant prop are all unchanged.
+      // the sky time (which moves only when the sky turned by SKY_MOTION_REDRAW_PIXELS at the
+      // current zoom, and is held while a locked camera sees no horizon), canvas size, and
+      // every overlay-relevant prop. A locked camera changes only together with the sky time,
+      // so no pixel tolerance is needed here. One more frame is drawn after a pan or zoom
+      // stops, to replace the coarse picture mesh with the full one.
       const lastDrawn = lastDrawnFrameStateRef.current;
-      const framePixelsPerDegree = pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current);
-      const skyMoved = skyMovedEnoughToDraw(currentFrameLST, lastDrawn ? lastDrawn.lst : null, framePixelsPerDegree);
-
-      // While the camera is locked on a tracked point it turns with the sky, so it needs the same
-      // pixel tolerance as the sky itself. Otherwise it would force a draw on every frame.
-      const cameraTolerance = trackingMode && trackingStateRef.current.lockedAnchor ? 0.25 / framePixelsPerDegree : 0;
       const cameraChanged =
         !lastDrawn ||
-        Math.abs(centerAzRef.current - lastDrawn.centerAz) > cameraTolerance ||
-        Math.abs(centerAltRef.current - lastDrawn.centerAlt) > cameraTolerance ||
+        centerAzRef.current !== lastDrawn.centerAz ||
+        centerAltRef.current !== lastDrawn.centerAlt ||
         localFOVRef.current !== lastDrawn.fov ||
-        skyMoved;
+        currentFrameLST !== lastDrawn.lst;
+      const detailPending = lastDrawnInMotionRef.current && !viewInMotion;
 
-      if (!overlayInputsChangedRef.current && !cameraChanged && !canvasSizeChanged) {
-        animFrameId = requestAnimationFrame(renderLoop);
+      if (!overlayInputsChangedRef.current && !cameraChanged && !canvasSizeChanged && !detailPending) {
+        // Nothing to draw. Sleep between checks unless the sky is turning fast enough that the
+        // next draw may be due within IDLE_WAIT_MIN_MS (a tight view that is not held by tracking),
+        // or something is moving or time is playing.
+        const skyDrawsWithinPoll =
+          !holdSkyTime &&
+          scaleBeforeEasing * SIDEREAL_DEGREES_PER_SECOND * (IDLE_WAIT_MIN_MS / 1000) >= SKY_MOTION_REDRAW_PIXELS;
+        if (viewInMotion || isTimePlaying || skyDrawsWithinPoll) animFrameId = requestAnimationFrame(renderLoop);
+        else sleepUntilNextCheck();
         return;
       }
 
+      // Says why this frame draws, for the performance runner (a no-op unless it is switched on).
+      const reasonMark = perfStart();
+      perfEnd(
+        `planetarium:draw_reason:${[
+          overlayInputsChangedRef.current ? 'inputs' : '',
+          canvasSizeChanged ? 'size' : '',
+          detailPending ? 'detail' : '',
+          cameraChanged ? (currentFrameLST !== lastDrawn?.lst ? 'skytime' : 'camera') : '',
+        ].filter(Boolean).join('+')}`,
+        reasonMark,
+      );
+
       context.clearRect(0, 0, canvas.width, canvas.height);
 
-      // 4. Build ProjectionContext for overlay pipeline
+      // 4. Build ProjectionContext for overlay pipeline. The camera's trig is worked out once
+      // here, not for every object, and each star's altitude and azimuth is remembered while
+      // the sky time stays the same.
+      const projectToScreen = createAltAzProjector(
+        centerAltRef.current, centerAzRef.current, localFOVRef.current, canvas.width, canvas.height,
+      );
+      const altAzCache = altAzCacheRef.current;
+      // Objects too far from the view center to be on screen are skipped before any alt/az math
+      // (see utils/viewCull.ts). The center's direction is worked out once per frame.
+      const unitVectors = unitVectorCacheRef.current;
+      const viewCenterSky = getRaDec(centerAltRef.current, centerAzRef.current, currentFrameLST, observerLat);
+      const viewCenterVector = unitVectorFromRaDec(viewCenterSky.ra, viewCenterSky.dec);
+      const cullCosine = viewCullCosine(canvas.width, canvas.height, localFOVRef.current);
+      const pictureLayerActive = !!stackPictures && stackPictures.show && stackPictures.pictures.length > 0;
       const projectionContext: ProjectionContext = {
         width: canvas.width,
         height: canvas.height,
@@ -619,10 +786,20 @@ export const CelestialSkyMap: React.FC<Props> = ({
         stackPictures,
         sensorFovWidthDeg: sensorFovWidthDegRef.current,
         sensorFovHeightDeg: sensorFovHeightDegRef.current,
+        viewInMotion: viewInMotion && pictureLayerActive,
         projectCoords: (ra: number, dec: number) => {
           const { alt, az } = getAltAz(ra, dec, currentFrameLST, observerLat);
-          const projection = projectAltAz(alt, az, centerAltRef.current, centerAzRef.current, localFOVRef.current, canvas.width, canvas.height);
-          return { ...projection, alt };
+          const projection = projectToScreen(alt, az);
+          return { x: projection.x, y: projection.y, visible: projection.visible, alt };
+        },
+        projectObject: (object: { ra: number; dec: number }) => {
+          const direction = unitVectors.lookup(object);
+          const cosineFromCenter =
+            direction.x * viewCenterVector.x + direction.y * viewCenterVector.y + direction.z * viewCenterVector.z;
+          if (cosineFromCenter < cullCosine) return OFF_SCREEN;
+          const { alt, az } = altAzCache.lookup(object, currentFrameLST, observerLat);
+          const projection = projectToScreen(alt, az);
+          return { x: projection.x, y: projection.y, visible: projection.visible, alt };
         },
         getAltAz: (ra: number, dec: number) => getAltAz(ra, dec, currentFrameLST, observerLat),
         getRaDec: (alt: number, az: number) => getRaDec(alt, az, currentFrameLST, observerLat)
@@ -657,12 +834,20 @@ export const CelestialSkyMap: React.FC<Props> = ({
         canvasHeight: canvas.height,
       };
       overlayInputsChangedRef.current = false;
+      lastDrawnInMotionRef.current = viewInMotion && pictureLayerActive;
 
       animFrameId = requestAnimationFrame(renderLoop);
     };
 
     animFrameId = requestAnimationFrame(renderLoop);
-    return () => cancelAnimationFrame(animFrameId);
+    return () => {
+      cancelAnimationFrame(animFrameId);
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      wakeEvents.forEach((name) => canvas.removeEventListener(name, wake));
+      resizeObserver?.disconnect();
+      wakeLoopRef.current = null;
+      window.removeEventListener('keydown', wake);
+    };
   }, [
     sources, targets, showStars, showFOV,
     showEnvironment, showGrid, showCatalog, showTelescope, selectedTargetId,
@@ -671,7 +856,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     framingPanels,
     stackPictures, stackPicturesVersion,
     simulationDate,
-    trackingMode, observerLat, observerLon, overlays, getOffsetMinutesAt, isDisplayActive
+    trackingMode, observerLat, observerLon, overlays, getOffsetMinutesAt, isDisplayActive, isTimePlaying
   ]);
 
   // Click handler to select sources.
@@ -688,7 +873,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
       fov: localFOVRef.current,
       centerAlt: centerAltRef.current,
       centerAz: centerAzRef.current,
-      lst: currentLSTRef.current,
+      lst: skyLstRef.current ?? currentLSTRef.current,
       observerLat,
     });
     if (nearest) {
@@ -712,7 +897,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
       fov: localFOVRef.current,
       centerAlt: centerAltRef.current,
       centerAz: centerAzRef.current,
-      lst: currentLSTRef.current,
+      lst: skyLstRef.current ?? currentLSTRef.current,
       observerLat,
     });
     if (nearest) {

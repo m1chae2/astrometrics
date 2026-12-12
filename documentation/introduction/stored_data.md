@@ -1,8 +1,8 @@
-# What the app keeps track of
+# Stored data
 
-A target has frames. Frames become a stack. A stack is solved against the sky and yields stars. Stars yield light curves and spectra. At every step the app also stores the quality of the result. For the functions that use these items, see [what Astrometrics does](what_astrometrics_does.md).
+A target has frames. Frames become a stack. A stack is solved against the sky and yields stars. Stars yield light curves and spectra. At every step the app also stores the quality of the result. For the functions that use these items, see [what Astrometrics does](overview.md).
 
-## The models
+## Models
 
 | Concept | What it holds | Made and used by | In the code |
 |---|---|---|---|
@@ -20,21 +20,11 @@ A target has frames. Frames become a stack. A stack is solved against the sky an
 | Observation plan | The intended capture: a field, framing and rows of exposures. Its status is planned, suggested or complete. | Made by planning. The night executes it. | `ObservationPackage` |
 | Observing session | One night at the telescope: the plan, target order, guiding, weather and frame count. | Made by observatory control. | `ObservationSession` |
 
-## Two kinds of session
+## Session types
 
 An observing session is the live night: equipment, guiding, weather and the queue of targets. It belongs to observatory control.
 
 An imaging night is a group of frames taken on the same date, read from their headers. Image processing uses it to sort and weigh frames. It does not require the telescope.
-
-## Evidence labels
-
-The app labels how well each limit is supported:
-
-- **Measured.** A test on real data chose or confirmed the value.
-- **Partly measured.** The test is incomplete, for example one target or a small sample.
-- **Design estimate.** A reasoned choice that has not been measured. The Observatory Manager displays this label as "Tentative."
-
-A value that could not be measured is marked as not measured, with the reason, and is never shown as a default number. See [how the app judges quality](judging_quality.md).
 
 ## Data flow
 
@@ -50,6 +40,6 @@ Each step keeps the results of the previous step. A star's record names its stac
 
 ## Related pages
 
-- [What Astrometrics does](what_astrometrics_does.md)
+- [Overview](overview.md)
 - [Quality checks](judging_quality.md)
 - [Glossary](../Glossary.md)

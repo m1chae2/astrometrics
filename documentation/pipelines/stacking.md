@@ -43,9 +43,9 @@ Each check is recorded as a gate with the state passed, failed or not checked. A
 - `flat_level` and `flat_noise` fail when the flats are too dim, too bright or too noisy.
 - The output gates compare the share of rejected pixels, the share of zero pixels and the star width in the stack with the width the input frames predict. A wider star points to poor alignment.
 
-The status of each limit (Measured, Partly measured or Design estimate) is listed on the [parameters](../api/parameters.md) page.
+Each limit is listed on the [parameters](../api/parameters.md) page.
 
-## Running it
+## Operation
 
 In the desktop app, open Image Processing, pick a target and click Stack Frames in the Image Controls panel. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is off when the frames come from more than one camera or optic. The stack summary lists the frames used, the frames set aside with reasons, the exposure groups and the warnings. The Calibration Library panel in the Observatory Manager shows the calibration sets and their health.
 

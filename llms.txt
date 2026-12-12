@@ -7,8 +7,8 @@ Paths are relative to the repository root. The documentation site has four secti
 ## Introduction
 
 - [Introduction](documentation/introduction/index.md): the list of introduction pages below.
-- [What Astrometrics does](documentation/introduction/what_astrometrics_does.md): the overview of the app and the libraries.
-- [What the app keeps track of](documentation/introduction/what_the_app_keeps_track_of.md): targets, frames, stacks, equipment and the other data the app stores.
+- [Overview](documentation/introduction/overview.md): the overview of the app and the libraries.
+- [Stored data](documentation/introduction/stored_data.md): targets, frames, stacks, equipment and the other data the app stores.
 - [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/analytics/result_quality/.
 - [Glossary](documentation/Glossary.md): definitions of the terms used everywhere.
 
@@ -26,7 +26,7 @@ Paths are relative to the repository root. The documentation site has four secti
 
 - [Desktop user guide](documentation/desktop_user_guide.md): the list of guides below.
 - [Installation](documentation/Installation.md): setting up the app and its environment.
-- [Getting started](documentation/Getting_Started.md): a first session with the app.
+- [First session](documentation/Getting_Started.md): a first session with the app.
 - [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
 - [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses.
@@ -41,7 +41,7 @@ Paths are relative to the repository root. The documentation site has four secti
 ## API
 
 - [API](documentation/api/index.rst): the list of API pages below.
-- [How the code fits together](documentation/api/how_the_code_fits_together.md): the layers of the repository and what each one may import.
+- [Code structure](documentation/api/code_structure.md): the layers of the repository and what each one may import.
 - API reference: documentation/api/index.rst. The fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
 - Parameters: the page documentation/api/parameters.md is generated at build time from the `TunedParameter` declarations in the code (public module `astrometricslib.parameters`). Each parameter has a status of Measured, Partly measured or Design estimate.
 - [Contributing](CONTRIBUTING.md): commit messages, issues, branches and pull requests.

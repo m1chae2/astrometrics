@@ -32,21 +32,13 @@ The app also forecasts the improvement a target would gain from additional frame
 
 To suggest a target for tonight, the app predicts the sky brightness at the site, including the Moon, and ranks targets by the expected benefit of one hour of imaging. A target with no frames is marked as new.
 
-## Locations in the app
+## Interface locations
 
 - **Stellar Analysis panel.** The first card is a quality card with a short statement, a label for its reliability, and an Evidence button that opens the supporting frames in the Image Viewer.
 - **Calibration Library** in the Observatory Manager. Each set of darks, biases and flats shows OK, Warning or Not checked, with the reason.
 - **Targets panel** in the Observatory Manager. For a past night, each target shows the number of warnings found in that night's review.
 
 The AI companion also provides night reviews and the target ranking.
-
-## Limit confidence labels
-
-Each limit carries a label, shown with each statement:
-
-- **Measured.** Checked on real data, with the targets named.
-- **Partly measured.** Checked on some real data, but not all the data it covers.
-- **Design estimate.** A reasoned starting value not yet checked on real data. Statements based on it are shown as tentative.
 
 ## Related pages
 

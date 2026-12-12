@@ -42,9 +42,9 @@ describe('DocViewer Component', () => {
       category: 'General',
     },
     {
-      id: 'introduction/stacking.md',
+      id: 'introduction/overview.md',
       title: 'Stacking',
-      path: 'introduction/stacking.md',
+      path: 'introduction/overview.md',
       category: 'introduction',
     },
     {

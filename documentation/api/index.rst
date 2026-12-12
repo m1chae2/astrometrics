@@ -9,7 +9,7 @@ API
 
 These pages describe the code. The code and its docstrings are the full reference.
 
-- :doc:`how_the_code_fits_together`
+- :doc:`code_structure`
 - :doc:`astrometricslib`
 - :doc:`wayfindinglib`
 - :doc:`parameters`
@@ -19,7 +19,7 @@ Contribution rules are in `CONTRIBUTING.md <https://github.com/m1chae2/astrometr
 .. toctree::
    :hidden:
 
-   how_the_code_fits_together
+   code_structure
    astrometricslib
    wayfindinglib
    parameters

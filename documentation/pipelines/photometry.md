@@ -40,9 +40,9 @@ A light curve is saved only when its signal-to-noise reaches 250 in at least one
 - **Time basis.** The `capture_timestamps` gate fails for a frame without a usable capture time and states whether times are BJD_TDB or UTC only.
 - **Candidate ranking.** The `variability_discrimination` gate checks whether the score ranks catalog-listed variables above other stars (an AUC of at least 0.7). The `detectable_amplitude` gate fails when the smallest variable the run could flag exceeds 0.3 mag peak to peak. A failure means the run cannot see most variables, not that its light curves are wrong.
 
-Each limit's status (Measured, Partly measured, Design estimate) is listed on the [parameters](../api/parameters.md) page. For how to read a result, see [quality checks](../introduction/judging_quality.md).
+Each limit is listed on the [parameters](../api/parameters.md) page. For how to read a result, see [quality checks](../introduction/judging_quality.md).
 
-## Running it
+## Operation
 
 **In the desktop app.** In the Image Processing view, click Analyze Target. Its arrow menu runs Photometry alone, using the ticked frames or, with none ticked, the final stack. Open the Astronomy Manager, select the target and a star with a P badge, and read the Photometry panel. After a period search, a Repeating Patterns section gives the period and its chance of noise. The Stellar Analysis panel has a Run period analysis button. See the [User Manual](../user_interface/user_guides/User_Manual.md) and the [processing tutorial](../user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md).
 

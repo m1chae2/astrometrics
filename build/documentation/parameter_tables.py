@@ -2,8 +2,7 @@
 
 Description: Each tuned value in ``astrometricslib`` and ``wayfindinglib`` is a
 ``TunedParameter`` declaration. It carries its name, default, unit,
-description and an evidence status (Measured, Partly measured or Design
-estimate) with the targets it was measured on. This Sphinx extension reads the
+and description. This Sphinx extension reads the
 declarations when the build starts and writes ``documentation/api/
 parameters.md``, one section per first segment of the parameter name and one
 table per section. The page is generated, so it is not tracked in git.
@@ -20,10 +19,9 @@ from astrometricslib.parameters import TunedParameter, collect_parameters
 
 LIBRARIES = ("astrometricslib", "wayfindinglib")
 PAGE = Path(__file__).resolve().parents[2] / "documentation" / "api" / "parameters.md"
-COLUMNS = ("Name", "Default", "Unit", "Description", "Status", "Measured on")
+COLUMNS = ("Name", "Default", "Unit", "Description")
 INTRO = (
-    "Each value below is declared in the code. Status tells how well a value was checked on real data: "
-    "Measured, Partly measured or Design estimate."
+    "Each value below is declared in the code, next to the code that uses it."
 )
 
 
@@ -62,8 +60,6 @@ def _row(parameter: TunedParameter) -> str:
         f"`{_cell(parameter.default)}`",
         _cell(parameter.unit),
         _cell(parameter.description),
-        _cell(parameter.status.value),
-        _cell(", ".join(parameter.measured_on)),
     )
     return "| " + " | ".join(cells) + " |"
 

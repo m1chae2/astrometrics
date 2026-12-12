@@ -4,9 +4,9 @@
 
 ## Abstract
 
-This guide shows how to install the `astrometricslib` Python package, set up its configuration file, and make a first call to the public API. It is for programmers who want to use the library without the desktop application. Section 4 shows how to write a Command Console script so that a useful function can move into the library, and how to move it. The calls in Section 3 were checked against the library's signatures with `inspect.signature`. They were not executed for this guide, because they need a frame library on disk and Siril installed.
+This guide shows how to install the `astrometricslib` Python package, set up its configuration file, and make a first call to the public API. It is for programmers who want to use the library without the desktop application. Section 4 shows how to write a Command Console script so that a useful function can move into the library, and how to move it.
 
-Terms are defined in the [glossary](../Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../Glossary.md).
 
 ## 1. Install
 
@@ -20,9 +20,9 @@ The script installs the package into `.venv` and copies the configuration templa
 
 ## 2. Configure
 
-The template is `astrometricslib/astrometrics.config.example.toml`. Edit the copy in `~/.config/astrometrics`, not the template. Set `frames_path` under `["Image Library"]` to the folder that holds your raw frames, and set the plate-solver and Siril entries described in [Installation](../Installation.md#configure-the-app). The environment variable `ASTROMETRICS_CONFIG_PATH` points the library at a different file.
+The template is `astrometricslib/astrometrics.config.example.toml`. Edit the copy in `~/.config/astrometrics`, not the template. Set `frames_path` under `["Image Library"]` to the folder that holds the raw frames, and set the plate-solver and Siril entries described in [Installation](../Installation.md#configure-the-app). The environment variable `ASTROMETRICS_CONFIG_PATH` points the library at a different file.
 
-## 3. Make a first call
+## 3. First call
 
 `get_configuration` loads the configuration once per process. The `Astrometrics` class takes it and exposes the sub-APIs `observatories`, `targets` (with `targets.frames`), `stars`, `calibration`, `processing` (one object per pipeline, such as `processing.stacking`), `quality`, `visualization` and `jobs`.
 
@@ -48,7 +48,7 @@ figure = astrometrics.visualization.plot_image(result.stacked_path, overlays=["d
 
 `targets.get` returns `None` when the target does not exist. Create it first with `astrometrics.targets.create("M 13")`. The `processing.stacking.run` and `processing.enhancement.run` calls run the two pipelines behind the Stack button in the app: the first returns a `StackResult`, the second makes the stack's picture. The `visualization.plot_image` call draws the stack as a Matplotlib figure with the app's stretch, with its axes counting pixels from 1. (`visualization.render` gives the same picture as PNG bytes.) Its `overlays` mark the stars the astrometry run detects and name the stars that have photometry, as Image Processing does. Without `overlays` it draws only the picture. A notebook shows the figure in the page. The app's Command Console already holds `astrometrics` and `wayfinder`, so the same lines run there without the first two.
 
-## 4. Promote a console function into the library
+## 4. Moving a console function into the library
 
 The Command Console is the place to try an analysis idea, by hand or with a script the AI companion writes. A function that proves useful then moves into `astrometricslib`, so the app, scripts and the AI tools share one copy. Two rules make the move a lookup rather than a rewrite.
 
@@ -85,12 +85,12 @@ The driver lines stay in the console. The steps:
 
 1. Write the prototype with public calls only, following the convention above. Besides the sub-APIs, `astrometrics.quality.blocks` offers small building blocks that take a FITS path, a frame record or a pixel array and give 1-based pixel positions: `measure_sky`, `measure_stars`, `measure_profile`, `measure_widths`, `measure_sky_gradient`, `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and `measure_clipped_values`. Do not copy library code into the script.
 2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.
-3. Make each number you chose a `TunedParameter` with a status and the targets it was measured on. List a plain constant in the parameter inventory.
+3. Make each number you chose a `TunedParameter`. List a plain constant in the parameter inventory.
 4. Write the tests and the docstrings: a description at the top of each file and a docstring on every function and test. Update the README of the package the function joins.
 5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`.
 6. Decide what the AI tools do with a new public method in `mcp_servers/inventory/tool_dispositions.py`. A public method with no decision fails a test. Then run `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` and `.venv/bin/python build/mcp/generate_client_configs.py`.
 
-## 5. Where to go next
+## 5. Related pages
 
 - The [tutorial notebooks](../notebooks/index.md) walk through each pipeline with real frames.
 - The [API reference](../api/index.rst) lists every public name.

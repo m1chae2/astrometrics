@@ -37,7 +37,7 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
         :link: api/index
         :link-type: doc
 
-        How the code fits together, the reference for both libraries, and the parameter tables.
+        Code structure, the reference for both libraries, and the parameter tables.
 
 .. toctree::
    :hidden:

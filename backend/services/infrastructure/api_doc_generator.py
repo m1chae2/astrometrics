@@ -1111,13 +1111,12 @@ def generate_user_interface_index() -> str:
         "",
         (
             "The Astrometrics desktop app captures and analyzes images of the night sky. "
-            "It gives you a visual way to control observatory equipment and to process "
-            "astronomy images."
+            "It controls observatory equipment and processes astronomy images."
         ),
         "",
         "## The desktop app's pages",
         "",
-        "- **[Getting started](../Getting_Started.md)**: a first session with the app.",
+        "- **[First session](../Getting_Started.md)**: a first session with the app.",
         (
             "- **[Image processing tutorial](user_guides/Image_Processing_and_Analysis_Tutorial.md)**: "
             "one guided path from raw frames to a measured result."
@@ -1127,10 +1126,6 @@ def generate_user_interface_index() -> str:
             "recipes for connecting and running the telescope."
         ),
         "- **[User manual](user_guides/User_Manual.md)**: every view and control of the app.",
-        (
-            "- **[Desktop app architecture](technical_reference/User_Interface_Architecture.md)**: "
-            "how the app is built."
-        ),
     ]
     return "\n".join(lines)
 

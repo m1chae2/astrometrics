@@ -41,9 +41,9 @@ The star catalog keeps only stars that have a light curve or a spectrum. Astrome
 - **Flags.** `gaia_tiles_missing` means some tiles were not available and the stars there keep position-only names. `gaia_depth_exceeded` means the image shows stars fainter than the search depth. `gaia_proper_motion_unknown` and `gaia_epoch_unknown` mean positions could not be moved to the image date. `gaia_match_skipped` means no Gaia RMS was measured. `extended_detections_dropped` records that the point-source test removed detections.
 - **Unreachable services.** An unreachable catalog is a status, not an error. The run falls back to stored answers and says so in the summary.
 
-The status of each limit (Measured, Partly measured, Design estimate) is listed on the [parameters](../api/parameters.md) page.
+Each limit is listed on the [parameters](../api/parameters.md) page.
 
-## Running it
+## Operation
 
 In the app, open the Image Processing view. The Astrometry button shows or hides star names over the image. The first click names the stars of the stack as a job and plate solves the stack first if it has no solution. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star the finder missed. Clicking a star opens its profile. Analyze Target runs astrometry, photometry and spectroscopy, and its arrow menu runs Astrometry alone. In the Observatory Manager, Start Alignment centers the selected target by plate solving.
 

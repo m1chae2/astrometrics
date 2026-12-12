@@ -1,6 +1,6 @@
 # Pipelines
 
-Each page describes one pipeline: its inputs, its stages in the order the code runs them, its outputs, its quality checks, and how to run it from the desktop app and from Python.
+Each page describes one pipeline: its inputs, its stages in the order the code runs them, its outputs, its quality checks, and its operation from the desktop app and from Python.
 
 - [Stacking](stacking.md)
 - [Astrometry](astrometry.md)

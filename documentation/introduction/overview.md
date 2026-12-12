@@ -1,10 +1,10 @@
-# What Astrometrics does
+# Overview
 
 Astrometrics covers an imaging night from plan to finished picture, with the measurements behind it. It consists of a desktop app and two Python libraries that perform the processing. The app can be used alone, or the libraries can be scripted.
 
 It replaces separate programs for planning, camera and mount control, stacking and tracking. It also keeps every frame in one library, sorted by target, so each picture can be traced to its source frames.
 
-## The nightly loop
+## Nightly workflow
 
 1. **Plan.** Select a target, choose exposures and filters, and build the list for the night.
 2. **Capture.** Point the telescope, focus, guide and take frames. The app monitors the equipment and copies new frames into the library.
@@ -24,9 +24,9 @@ Example: with a 75 mm refractor, a mono camera, a filter wheel and a guide camer
 
 The app checks the quality of every step and shows a warning when a result may be weak. See [quality checks](judging_quality.md).
 
-## The seven views
+## Views
 
-The mode button in the status header, which is visible in every view, switches views.
+The mode button in the status header switches views.
 
 | View | Purpose |
 | --- | --- |
@@ -40,12 +40,12 @@ The mode button in the status header, which is visible in every view, switches v
 
 The first three views serve planning and capture. The next three serve processing and review.
 
-## Use without a telescope
+## Operation without a telescope
 
-Existing frames can be imported into the library and processed without a telescope. The app can also run a simulated telescope, which allows the whole loop to run without physical equipment. Simulation requires INDI and is not available on Windows. See [Getting started](../Getting_Started.md) and [Installation](../Installation.md).
+Existing frames can be imported into the library and processed without a telescope. The app can also run a simulated telescope, which allows the whole loop to run without physical equipment. Simulation requires INDI and is not available on Windows. See [First session](../Getting_Started.md) and [Installation](../Installation.md).
 
 ## Related pages
 
-- [Getting started](../Getting_Started.md)
+- [First session](../Getting_Started.md)
 - [User manual](../user_interface/user_guides/User_Manual.md)
 - [Pipelines](../pipelines/index.md)

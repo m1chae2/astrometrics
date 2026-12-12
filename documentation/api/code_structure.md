@@ -1,8 +1,8 @@
-# How the code fits together
+# Code structure
 
-Astrometrics consists of two Python libraries, a backend service, a desktop app, a set of servers for AI agents and a simulator. Each part has one job, and each depends only on the parts below it. This page names the parts and the rules that connect them. For the user's view of the same system, see [What Astrometrics does](../introduction/what_astrometrics_does.md).
+Astrometrics consists of two Python libraries, a backend service, a desktop app, a set of servers for AI agents and a simulator. Each part has one job, and each depends only on the parts below it. This page names the parts and the rules that connect them. For the user's view of the same system, see [Overview](../introduction/overview.md).
 
-## The layers
+## Layers
 
 **astrometricslib** processes frames. It performs stacking, plate solving, photometry, spectroscopy and asteroid detection. It needs no telescope, so it can be used on archived frames. It never imports `wayfindinglib`, `backend` or `mcp_servers`.
 
@@ -20,7 +20,7 @@ Astrometrics consists of two Python libraries, a backend service, a desktop app,
 
 Dependencies run one way. The desktop app calls the backend over `/api/rpc` and WebSockets. The backend, the MCP servers and the simulator use the libraries. `wayfindinglib` uses `astrometricslib`. Neither library imports the backend, the MCP servers or the simulator. An import-linter contract checks the rule about the simulator, and ESLint checks the rules about the app.
 
-## Where to start reading
+## Package entry points
 
 Each library exposes its package root and a few public modules. Everything else is private and sits in `_internal`. Only the owning library and the tests may import `_internal`.
 
@@ -69,7 +69,7 @@ The entry class of `wayfindinglib` is `Wayfinder`. It holds an `Astrometrics` ob
 | `execution` | Runs an observing session, recovers it after a fault and reconciles it with the captured frames. |
 | `review` | Reports how past and current nights went, through `nights`, `targets`, `guiding`, `performance` and `alignment`. |
 
-### How results come back
+### Return values
 
 - A method that builds an answer returns a result object with typed fields. Read the fields by name. The result classes are private and are not imported.
 - A query returns a `Page` with the fields `items`, `total` and `next_offset`. It returns every match unless `limit` is given.
@@ -116,4 +116,4 @@ print(frames.total, result.stacked_path)
 
 ## Parameters
 
-Every tuned value is a `TunedParameter`. It is declared next to the code that uses it. Each declaration records a `status` (Measured, Partly measured or Design estimate) and `measured_on`, the targets on which the value was measured. The [parameters page](parameters.md) lists all declarations and is generated from the code.
+Every tuned value is a `TunedParameter`. It is declared next to the code that uses it. The [parameters page](parameters.md) lists all declarations and is generated from the code.

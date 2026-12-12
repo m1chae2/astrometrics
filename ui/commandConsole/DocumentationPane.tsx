@@ -46,19 +46,20 @@ export interface DocFocusEntry {
 }
 
 /** The order of the topic groups in the picker. Topic kinds not named here come after them. */
-const CATEGORY_ORDER = ['Introduction', 'Getting Started & Guides', 'Desktop Application', 'Interactive Notebooks', 'For Developers', 'Python API Reference'];
+const CATEGORY_ORDER = ['Introduction', 'Desktop user guide', 'Tutorials', 'API'];
 
-/** The group heading for each topic kind the backend reports. */
+/** The group heading for each topic kind the backend reports. Each heading is one section of the documentation site. */
 const CATEGORY_LABELS: Record<string, string> = {
-  'API Reference': 'Python API Reference',
-  General: 'Getting Started & Guides',
-  'Desktop Application': 'Desktop Application',
-  user_interface: 'Desktop Application',
-  'Interactive Notebooks': 'Interactive Notebooks',
-  notebooks: 'Interactive Notebooks',
   introduction: 'Introduction',
-  developers: 'For Developers',
-  how_to: 'For Developers',
+  pipelines: 'Introduction',
+  General: 'Desktop user guide',
+  'Desktop Application': 'Desktop user guide',
+  user_interface: 'Desktop user guide',
+  how_to: 'Tutorials',
+  notebooks: 'Tutorials',
+  'Interactive Notebooks': 'Tutorials',
+  api: 'API',
+  'API Reference': 'API',
 };
 
 /**

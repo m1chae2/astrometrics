@@ -1,6 +1,6 @@
 # Asteroid detection
 
-The asteroid detection pipeline searches a sequence of frames of one field for moving objects: asteroids and other small bodies that orbit the Sun. It tracks faint dots that shift position from frame to frame in a way a fixed star does not, then checks each confirmed mover against a list of known asteroids. The pipeline is experimental. The analysis orchestrator of the app leaves it out of the selectable stages (`SELECTABLE_STAGES` in `backend/services/analysis/analysis_orchestrator.py`), so no app view shows its results, and it runs only when a script asks for it. Its false-positive rate on real data is not measured, so a person should check every result.
+The asteroid detection pipeline searches a sequence of frames of one field for moving objects: asteroids and other small bodies that orbit the Sun. It tracks faint dots that shift position from frame to frame in a way a fixed star does not, then checks each confirmed mover against a list of known asteroids. The pipeline is experimental. The analysis orchestrator of the app leaves it out of the selectable stages (`SELECTABLE_STAGES` in `backend/services/analysis/analysis_orchestrator.py`), so no app view shows its results, and it runs only when a script asks for it. Every result requires a manual check.
 
 ## Inputs
 
@@ -51,9 +51,9 @@ The run records gates. Each gate is passed, failed or not checked, and a check t
 - `unmatched_movers` fails when a mover moved in a straight line but matched no known asteroid. This warning means the mover deserves a manual look.
 - `track_residuals` fails when a frame had no measured position error and an assumed default stood in for it.
 
-The run metrics also count SkyBoT queries attempted and failed, so a failed query is not mistaken for a field with no known asteroids. A clean run on a field far from the ecliptic (the band of sky around the plane of the Earth's orbit, where most asteroids appear) confirms only that nothing was found. The status of each limit (Measured, Partly measured, Design estimate) is listed on the [parameters](../api/parameters.md) page.
+The run metrics also count SkyBoT queries attempted and failed, so a failed query is not mistaken for a field with no known asteroids. A clean run on a field far from the ecliptic (the band of sky around the plane of the Earth's orbit, where most asteroids appear) confirms only that nothing was found. Each limit is listed on the [parameters](../api/parameters.md) page.
 
-## Running it
+## Operation
 
 In the desktop app, the Image Processing view does not show asteroid results, and the Analyze Target button does not run this pipeline. A script can run it in the Command Console (see the [User Manual](../user_interface/user_guides/User_Manual.md)), where `astrometrics` is already defined.
 

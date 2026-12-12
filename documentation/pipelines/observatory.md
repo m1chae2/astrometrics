@@ -55,9 +55,9 @@ Review judges how the night went and what to do next (`wayfindinglib/session_ana
 
 ## Quality checks
 
-The app compares each measurement with a limit built from the equipment, and shows the finding, the measurements behind it and the limit. Each statement carries a label: Measured, Partly measured or Design estimate (shown as Tentative in the app). The status of each limit is listed on the [parameters](../api/parameters.md) page. The concept is described on [quality checks](../introduction/judging_quality.md).
+The app compares each measurement with a limit built from the equipment, and shows the finding, the measurements behind it and the limit. Each limit is listed on the [parameters](../api/parameters.md) page. The concept is described on [quality checks](../introduction/judging_quality.md).
 
-## Running it
+## Operation
 
 In the desktop app, the Observatory Manager holds the Session night menu, the Targets panel, Telescope Control, Manual Guide, Guiding Trends and the Calibration Library. The Observation Manager holds the Observation Packages library, the package editor, the Execution Queue and Visible Targets. Safe Mode (monitor mode) is on until Allow Telescope Commands is ticked in Settings. Stellar Analysis shows quality statements for a star. See the [user manual](../user_interface/user_guides/User_Manual.md) and the [observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md).
 

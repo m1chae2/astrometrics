@@ -39,9 +39,9 @@ A separate tool, the calibration tuner (`astrometricslib/pipelines/spectroscopy/
 
 Each star carries checkpoints with numbers against limits. Examples are refraction along the trail, zero-order saturation, signal-to-noise, the wavelength correction, the match score, the gap to the next class and the Gaia XP residual. The classifier always names a closest reference, so a match score above 0.15 means no reference fits well, and a gap below 0.02 between the best and the best other class means the data cannot choose between them.
 
-The run gates summarize these across the field: spectra extracted, zero-order saturation, classification, catalog agreement, feature significance, processing quality, Gaia XP agreement and wavelength scale. A gate that could not look is recorded as not checked and never as passed. A catalog disagreement can mean a bright neighbor's trail leaked into the star's own. Known limits are that the reference ladder holds dwarfs only, so giants read several subtypes late, and that the emission-line detector finds strong lines and passes faint emitters. Each limit's status (Measured, Partly measured, Design estimate) is listed on the [parameters](../api/parameters.md) page.
+The run gates summarize these across the field: spectra extracted, zero-order saturation, classification, catalog agreement, feature significance, processing quality, Gaia XP agreement and wavelength scale. A gate that could not look is recorded as not checked and never as passed. A catalog disagreement can mean a bright neighbor's trail leaked into the star's own. Known limits are that the reference ladder holds dwarfs only, so giants read several subtypes late, and that the emission-line detector finds strong lines and passes faint emitters. Each limit is listed on the [parameters](../api/parameters.md) page.
 
-## Running it
+## Operation
 
 In the desktop app, open Image Processing and use Analyze Target. When the target has frames taken through the grating, it builds a spectral stack and extracts spectra. The arrow beside the button runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. Its Spectrum panel plots light against wavelength with the feature lines, the star summary card shows the spectral type, and the Stellar Analysis panel lists the features.
 

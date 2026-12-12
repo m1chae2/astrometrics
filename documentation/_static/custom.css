@@ -32,3 +32,9 @@ html[data-theme="dark"] .rst-content .admonition.python-call {
 html[data-theme="dark"] .rst-content .admonition.python-call .admonition-title {
   background: #1f6b43 !important;
 }
+
+/* Let table cells wrap, so wide tables fit the page instead of scrolling. */
+.wy-table-responsive table td,
+.wy-table-responsive table th {
+  white-space: normal !important;
+}

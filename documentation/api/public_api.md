@@ -21,6 +21,7 @@ A query returns a page with the fields `items` and `total`. The call `targets.ge
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: [Getting started](../Getting_Started.md) and the [window guide](../user_interface/manual/window.md).
 - Worked example: the [targets and images notebook](../notebooks/astrometrics/user_guide/01_targets_and_images.ipynb).
 - How it works: [Stored data](../introduction/stored_data.md).
@@ -44,6 +45,7 @@ figure = astrometrics.visualization.plot_image(frames.items[0].path)
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: [Getting started](../Getting_Started.md) and the [window guide](../user_interface/manual/window.md).
 - Worked example: the [targets and images notebook](../notebooks/astrometrics/user_guide/01_targets_and_images.ipynb).
 - How it works: [Stored data](../introduction/stored_data.md).
@@ -63,6 +65,7 @@ Pass a page from `frames.query` as the second argument to stack only some frames
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: the [Stacking images](../tutorials/stacking_images.md) tutorial and the [Image Processing](../user_interface/manual/image_processing.md) controls.
 - Worked example: the [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb).
 - How it works: the [Stacking pipeline](../pipelines/stacking.md).
@@ -82,6 +85,7 @@ The call returns `None` when the image has too few stars to try a solve. It rais
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: the [Identifying stars](../tutorials/identifying_stars.md) tutorial and the [Image Processing](../user_interface/manual/image_processing.md) controls.
 - Worked example: the [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb).
 - How it works: the [Astrometry pipeline](../pipelines/astrometry.md).
@@ -105,6 +109,7 @@ Without `include=["light_curves"]`, a star carries its summaries but no light cu
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: the [Measuring a variable star](../tutorials/measuring_a_variable_star.md) tutorial and the [Astronomy Manager](../user_interface/manual/astronomy_manager.md) controls.
 - Worked example: the [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb).
 - How it works: the [Photometry pipeline](../pipelines/photometry.md).
@@ -129,6 +134,7 @@ A target with no spectral data is skipped, not reported as an error.
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: the [Recording a spectrum](../tutorials/recording_a_spectrum.md) tutorial and the [Astronomy Manager](../user_interface/manual/astronomy_manager.md) controls.
 - Worked example: the [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb).
 - How it works: the [Spectroscopy pipeline](../pipelines/spectroscopy.md).
@@ -151,6 +157,7 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In the app: the [Capture sequence planning](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md#capture-sequence-planning) guide and the [Observation Manager](../user_interface/manual/observation_manager.md) controls.
 - Worked example: the [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb).
 - How it works: [Planning, control and night review](../observatory/planning_control_review.md).

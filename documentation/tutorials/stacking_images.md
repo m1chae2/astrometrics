@@ -6,6 +6,7 @@ This tutorial turns the raw frames of one target into a single stacked image. A 
 
 :::{admonition} Same task elsewhere
 :class: seealso
+
 - In Python: [Public API: Stacking](../api/public_api.md#stacking) and the [notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb).
 - How it works: the [Stacking pipeline](../pipelines/stacking.md).
 :::

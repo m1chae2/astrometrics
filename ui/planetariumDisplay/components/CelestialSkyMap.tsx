@@ -39,7 +39,7 @@ import { useTimeController } from '../hooks/useTimeController';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { useSkyMapInput } from '../hooks/useSkyMapInput';
 import { skyMovedEnoughToDraw, horizonCouldBeOnScreen, SKY_MOTION_REDRAW_PIXELS, SIDEREAL_DEGREES_PER_SECOND } from '../utils/skyMotion';
-import { easePanStep } from '../utils/panEasing';
+import { easePanStep, azimuthGapDegrees, normalizeAzimuth } from '../utils/panEasing';
 import { trackingCameraStep, isLockedOn, TrackingState } from '../utils/trackingView';
 import { FovNotifyGate, easeFovTowardTarget } from '../utils/zoomEasing';
 import { Button } from '../../common/components/Button';
@@ -550,7 +550,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
         !lastDrawnFrameStateRef.current || skyLstRef.current === null
       ) return true;
       if (
-        targetAltRef.current !== centerAltRef.current || targetAzRef.current !== centerAzRef.current ||
+        targetAltRef.current !== centerAltRef.current ||
+        azimuthGapDegrees(targetAzRef.current, centerAzRef.current) !== 0 ||
         targetFovRef.current !== localFOVRef.current
       ) return true;
       if (trackingMode && trackedCoords.current !== null && !isLockedOn(trackedCoords.current, trackingStateRef.current)) return true;
@@ -666,22 +667,26 @@ export const CelestialSkyMap: React.FC<Props> = ({
 
       // 2. Apply linear damping to smooth viewport pan transitions
       // 0.15 damping factor gives ~5 frames to cover 50% of remaining distance at 60fps
-      let deltaAltitude = targetAltRef.current - centerAltRef.current;
-      let deltaAzimuth = targetAzRef.current - centerAzRef.current;
-      if (deltaAzimuth > 180) deltaAzimuth -= 360;
-      if (deltaAzimuth < -180) deltaAzimuth += 360;
+      const deltaAltitude = targetAltRef.current - centerAltRef.current;
+      const deltaAzimuth = azimuthGapDegrees(targetAzRef.current, centerAzRef.current);
 
-      // Closes the gap in steps, then snaps onto the target (inside a fraction of a
-      // pixel) so the easing ends and the map can stop redrawing.
+      // Closes the gap in steps, then puts the camera exactly on the target (inside a fraction of
+      // a pixel). Adding the last step could leave the camera one rounding error off, and the
+      // loop would then see a gap forever, so the final step assigns the target itself.
       if (deltaAltitude !== 0 || deltaAzimuth !== 0) {
-        viewInMotion = true;
         const panStep = easePanStep(
           deltaAltitude,
           deltaAzimuth,
           pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current),
         );
-        centerAltRef.current += panStep.altitudeStep;
-        centerAzRef.current = (centerAzRef.current + panStep.azimuthStep + 360) % 360;
+        if (panStep.moving) {
+          viewInMotion = true;
+          centerAltRef.current += panStep.altitudeStep;
+          centerAzRef.current = normalizeAzimuth(centerAzRef.current + panStep.azimuthStep);
+        } else {
+          centerAltRef.current = targetAltRef.current;
+          centerAzRef.current = normalizeAzimuth(targetAzRef.current);
+        }
 
         // Throttled notification back to parent React component coordinates state
         throttledNotifyParentCenter(centerAltRef.current, centerAzRef.current);

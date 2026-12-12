@@ -197,6 +197,26 @@ describe('sky map is cheap while still', () => {
     expect(frameRequests).toBeGreaterThanOrEqual(1);
   });
 
+  /** After a slew ends, a still untracked map must go back to its timer, wherever the target lies in azimuth. */
+  for (const [label, hourAngleDegrees, declination] of [
+    ['just west of north (azimuth near 360)', 0.01, LATITUDE + 10],
+    ['just east of north (azimuth near 0)', -0.01, LATITUDE + 10],
+    ['due south (azimuth near 180)', 0, LATITUDE - 30],
+  ] as const) {
+    it(`stops requesting animation frames after a slew to a target ${label}`, () => {
+      const target = { ra: calculateLST(NOW, 0, LONGITUDE) - hourAngleDegrees, dec: declination };
+      const { view, props } = renderMap({ center: null, selectedTargetId: '', fov: 60 });
+      runFrames(10);
+      view.rerender(<CelestialSkyMap {...(props as any)} center={target} selectedTargetId="target" slewRequestId={1} />);
+      // The slew finishes in about a second. The window after it is short enough that the sky
+      // (a quarter pixel per 6 seconds at this zoom) has not turned enough for a real draw.
+      runFrames(120);
+      frameRequests = 0;
+      runFrames(60 * 2);
+      expect(frameRequests).toBe(0);
+    });
+  }
+
   /** The picture layer is told the view is moving during a zoom, and gets a full-detail frame after. */
   it('draws the picture layer coarse during a zoom and in full once it settles', () => {
     const picture = { id: 'p', width: 100, height: 100, gridSize: 3, grid: Array(9).fill([0, 0]) };

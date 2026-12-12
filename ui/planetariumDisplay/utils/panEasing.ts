@@ -38,3 +38,33 @@ export function easePanStep(
     moving: true,
   };
 }
+
+/**
+ * The signed azimuth gap from the camera to its target, wrapped to -180..180 so a target at
+ * 359.9 degrees and a camera at 0.1 degrees are 0.2 degrees apart, not 359.8.
+ *
+ * @param {number} targetAzimuth - Target azimuth in degrees (any range).
+ * @param {number} centerAzimuth - Camera azimuth in degrees (any range).
+ * @returns {number} The gap in degrees, -180 to 180.
+ */
+export function azimuthGapDegrees(targetAzimuth: number, centerAzimuth: number): number {
+  let gap = targetAzimuth - centerAzimuth;
+  if (gap > 180) gap -= 360;
+  if (gap < -180) gap += 360;
+  return gap;
+}
+
+/**
+ * Puts an azimuth in the range 0 to 360 (not including 360).
+ *
+ * @param {number} azimuth - Azimuth in degrees, any range.
+ * @returns {number} The same direction, 0 to 360.
+ */
+export function normalizeAzimuth(azimuth: number): number {
+  // A value already in range is returned untouched. Adding 360 and taking the remainder again
+  // would round away the last digits of a value just under 360 and move it by a rounding error.
+  const remainder = azimuth % 360;
+  if (remainder >= 0) return remainder;
+  const wrapped = remainder + 360;
+  return wrapped >= 360 ? 0 : wrapped;
+}

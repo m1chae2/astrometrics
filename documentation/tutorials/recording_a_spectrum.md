@@ -1,10 +1,10 @@
 # Recording a spectrum
 
-This tutorial turns frames taken through a Star Analyzer 200 grating into a spectrum and a star class. A spectrum shows how much light a star gives at each wavelength, which is each color. The pattern of the spectrum tells the temperature of the star.
+This tutorial turns frames taken through a Star Analyzer 200 grating into a spectrum and a star class. A [spectrum](../basics/spectra.md) tells the temperature of the star.
 
 ## Requirements
 
-- Frames of the target taken through the Star Analyzer 200. The grating is a clear plate that spreads the light of each star into a short band of colors. The frames must be in the image library, with the filter listed as Star Analyzer 200.
+- Frames of the target taken through the Star Analyzer 200. The [grating](../basics/spectra.md#grating) spreads the light of each star into a spectrum. The frames must be in the image library, with the filter listed as Star Analyzer 200.
 - A plate-solved stack of the same target from the same camera and optic, made without the grating. See [Stacking images](stacking_images.md) and [Identifying stars](identifying_stars.md). The grating image is matched to this plate solution.
 - Matching dark frames in the library.
 - Siril, set in Settings > Processing > Siril Executable.

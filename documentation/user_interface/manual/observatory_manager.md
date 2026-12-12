@@ -2,7 +2,7 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. INDI is the open standard for communication between software and astronomy hardware.
+The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. The [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md) explains INDI, Ekos and Safe Mode.
 
 ## Layout
 
@@ -10,7 +10,7 @@ The left column holds the Session, Targets and Controls panels. The center colum
 
 ## Equipment control
 
-Ekos, the imaging module of KStars, captures the frames, and the app only monitors. While Ekos is in control, controls that send a command to a device are grayed out. Panels with such controls show a Why unavailable? button in the title bar that gives the reason.
+While Ekos is in control, as the [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md) describes, controls that send a command to a device are grayed out. Panels with such controls show a Why unavailable? button.
 
 ## Past night view
 

@@ -4,7 +4,7 @@
 
 The Observation Manager plans imaging. It holds a library of observation packages, edits one package at a time, places packages in tonight's session and shows the progress of the night.
 
-An observation package is the plan for one target: a list of exposure rows, the dither setting and the framing sent from the [Planetarium](planetarium.md). An observation session is the ordered list of packages for one night. Sessions are set up by hand, here and in Ekos, the imaging module of KStars. The app does not copy anything into Ekos.
+An observation package is the plan for one target: a list of exposure rows, the dither setting and the framing sent from the [Planetarium](planetarium.md). An observation session is the ordered list of packages for one night. Sessions are set up by hand, here and in [Ekos](../user_guides/Observatory_Control_and_Automation_Guide.md). The app does not copy anything into Ekos.
 
 ## Layout
 

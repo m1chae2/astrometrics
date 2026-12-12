@@ -8,7 +8,7 @@ This tutorial turns the frames of one target into a single stacked image. A stac
 
 - Astrometrics is running. See [First session](../Getting_Started.md).
 - One target with light frames in the image library. A light frame is one camera exposure of the sky. More frames give a better result.
-- Matching dark frames in the library. A dark frame is an exposure with the camera covered. It records the thermal noise of the sensor.
+- Matching dark frames in the library. See [calibration frames](../basics/images_and_calibration.md).
 - Siril, the outside program that stacks the frames. Settings > Processing > Siril Executable names it.
 
 ## Steps

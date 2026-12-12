@@ -23,12 +23,12 @@ The dialog has five tabs on the left: General, Observatory, Equipment, Processin
 | Control | Action |
 | --- | --- |
 | Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. The simulator does not run on Windows |
-| Mount Hostname | The computer name or address where the INDI server runs |
+| Mount Hostname | The computer name or address where the INDI server runs, as the [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md) describes |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
 | Minimum Altitude (deg) and Maximum Altitude (deg) | Altitude limits for observing |
 | Available Filters | Filter names separated by commas. They should match the filters in the wheel |
-| Allow Telescope Commands (Disable Safe Mode) | Permits the app to command the telescope. Safe Mode is on while the box is cleared: the app only monitors and computes. The change takes effect when the box is ticked, without Save. A message lists any part that is not yet eligible |
+| Allow Telescope Commands (Disable Safe Mode) | Permits the app to command the telescope. Safe Mode is on while the box is cleared. See [Telescope command permission](../user_guides/Observatory_Control_and_Automation_Guide.md#telescope-command-permission). The change takes effect when the box is ticked, without Save. A message lists any part that is not yet eligible |
 
 ## Equipment tab
 

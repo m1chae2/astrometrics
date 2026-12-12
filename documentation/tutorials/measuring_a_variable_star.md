@@ -1,6 +1,6 @@
 # Measuring a variable star
 
-This tutorial measures the brightness of a star in every frame of a target and plots it as a light curve. A light curve is a plot of brightness over time. A variable star is a star whose brightness changes.
+This tutorial measures the brightness of a star in every frame of a target and plots it as a [light curve](../basics/brightness.md#light-curves) and checks whether the star varies.
 
 ## Requirements
 

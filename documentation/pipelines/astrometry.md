@@ -1,6 +1,6 @@
 # Astrometry
 
-Astrometry works out where an image points on the sky and which stars it contains. The pipeline finds the stars, matches their pattern to a star catalog, and saves the result as a plate solution, a mapping from pixel positions to sky positions. It then names the stars. It produces the plate solution and a list of named stars for a stack. The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines read these results, so astrometry runs first.
+Astrometry works out where an image points on the sky and which stars it contains. The pipeline finds the stars, matches their pattern to a star catalog, and saves the result as a [plate solution](../basics/sky_positions.md#plate-solving). It then names the stars and produces a list of named stars for a stack. The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines read these results, so astrometry runs first.
 
 ## Process
 
@@ -24,7 +24,7 @@ Astrometry works out where an image points on the sky and which stars it contain
    - Star shape model: [`photutils.psf.EPSFBuilder`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.EPSFBuilder.html).
    - Fit of each detection: [`photutils.psf.IterativePSFPhotometry`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.IterativePSFPhotometry.html).
    :::
-3. **Solve the plate.** Plate solving matches the pattern of detected stars to a reference catalog and returns the center, rotation and scale of the image. Siril solves locally when a starting position is known. Otherwise the online astrometry.net service is used.
+3. **Solve the plate.** The solver returns the center, rotation and scale of the image. Siril solves locally when a starting position is known. Otherwise the online astrometry.net service is used.
 
    :::{admonition} Tools used
    :class: tip

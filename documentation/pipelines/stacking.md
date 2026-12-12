@@ -12,7 +12,7 @@ A single frame of a faint object is noisy and carries camera flaws. Stacking com
 - {py:meth}`astrometrics.processing.stacking.run(target) <astrometricslib.StackingPipeline.run>` runs every step below. A page of frames from {py:meth}`astrometrics.targets.frames.query <astrometricslib.TargetFrames.query>`, given as `frames=`, limits the stack to those frames.
 :::
 
-1. **Match calibration frames.** A dark frame records the signal that heat adds, a bias frame the fixed electronic offset of each pixel, and a flat frame how sensitive each pixel is. Combining many frames of one kind gives a master. The pipeline picks the best-fitting calibration frames and flags any substitution.
+1. **Match calibration frames.** The [dark, bias and flat frames](../basics/images_and_calibration.md) are combined, many of one kind, into masters. The pipeline picks the best-fitting calibration frames and flags any substitution.
 2. **Check the calibration frames.** Calibration frames with satellite streaks or overexposed pixels are left out of the masters.
 3. **Calibrate the light frames.** The program Siril builds the masters. The pipeline subtracts the bias and dark signal from each light frame and divides by the flat.
 

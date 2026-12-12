@@ -8,7 +8,7 @@ The Image Processing view checks the frames of a target, stacks them and runs st
 
 The view has three columns. The left column is the [target list](window.md#target-list) with Save Target and Delete Target buttons. The center column holds the FITS Viewer above the File Browser. The right column holds the Frame Analysis panel above the Image Controls panel.
 
-Clicking the Filter Targets title hides the left column. Clicking the Frame Analysis title hides the right column, including Image Controls. Clicking the remaining thin strip restores it.
+Clicking the Frame Analysis title hides the right column, including Image Controls. Clicking the remaining thin strip restores a column. The left column hides as in the [Image Viewer](image_viewer.md#layout).
 
 ## FITS Viewer
 

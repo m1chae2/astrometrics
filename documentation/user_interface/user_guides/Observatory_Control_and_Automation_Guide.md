@@ -1,6 +1,8 @@
 # Observatory control guide
 
-This guide gives independent procedures for operating a telescope from the app. A dedicated INDI client such as [KStars/Ekos](https://kstars-docs.kde.org/en/user_manual/) suits a full automated night. INDI is the open standard for communication between software and astronomy hardware. The [Observatory Manager](../manual/observatory_manager.md) page describes every control.
+This guide gives independent procedures for operating a telescope from the app. The [Observatory Manager](../manual/observatory_manager.md) page describes every control.
+
+INDI is the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos suits a full automated night and, when it captures the frames, the app only monitors. While Ekos is in control, controls that send a command to a device are grayed out, and a Why unavailable? button in the title bar of the panel gives the reason.
 
 ![Observatory Manager](assets/observatory_manager.png)
 
@@ -19,7 +21,7 @@ If the Devices panel reads No INDI devices connected., check the host name, the 
 
 ## Telescope command permission
 
-The app starts in Safe Mode, which only watches. Turn it off so that the app may move the mount and run the camera.
+The app starts in Safe Mode, in which it only monitors and computes. Turn Safe Mode off so that the app may move the mount and run the camera.
 
 1. Open the Observatory tab of the settings.
 2. Under Safety, tick Allow Telescope Commands (Disable Safe Mode).
@@ -53,7 +55,7 @@ To park, click PARK on the Controls tab. To halt a move at once, click STOP in t
 
 ## Centering by plate solving
 
-Plate solving matches the stars of an image to a catalog to find where the mount points. Safe Mode must be off and the camera connected. In Settings > Processing, enter an astrometry.net API Key, or install a local solver.
+Plate solving matches the stars of an image to a catalog to find where the mount points. Safe Mode must be off and the camera connected. The solver is set up in the [Processing tab](../manual/settings.md#processing-tab) of Settings.
 
 1. Select the target in the Target List and click Start Alignment in the Telescope Control panel.
 2. Read the Alignment Status table. Each row is one round, marked as solving, aligned, in warning or failed. dRA and dDEC show the pointing error in arcsec.
@@ -62,7 +64,7 @@ Plate solving matches the stars of an image to a catalog to find where the mount
 
 ## Guiding check
 
-Guiding measures small tracking errors and corrects them. To start it, open the Guiding tab of the Telescope Control panel, type an Exposure (s) and a Gain, and click Start Guiding. While Ekos is in control, these buttons are grayed out.
+Guiding measures small tracking errors and corrects them. To start it, open the Guiding tab of the Telescope Control panel, type an Exposure (s) and a Gain, and click Start Guiding.
 
 1. In the Guiding Trends panel, tick or clear dRA, dDEC, SNR, RMS and Pulses to choose the lines.
 2. Read the Guiding Target panel, which plots dRA against dDEC.
@@ -86,7 +88,7 @@ The package moves to the Complete tab when enough good frames have arrived.
 
 ## Queue execution
 
-Use the sequencer of the app only when Ekos is not capturing. While Ekos controls the equipment, Start Imaging Session and Test Image are grayed out, and the Why unavailable? button gives the reason. The mount and camera must be connected and unparked.
+Use the sequencer of the app only when Ekos is not capturing. While Ekos controls the equipment, Start Imaging Session and Test Image are grayed out. The mount and camera must be connected and unparked.
 
 1. Add the packages as in [Capture sequence planning](#capture-sequence-planning).
 2. To test first, set Type to Light in the Image Planner and click Test Image.

@@ -1,6 +1,6 @@
 # Spectroscopy
 
-A spectrum is starlight spread into its colors. The spectroscopy pipeline turns an image taken through a diffraction grating, a clear plate that bends each color by a different amount, into a calibrated spectrum for every star in the field. It then suggests a spectral type, a letter class that describes the temperature of a star, finds dark and bright features, and compares the result with star catalogs. The grating spreads each star into a short spectrum trail beside an undeflected image of the star. The resolution is low, so the pipeline recovers the broad shape of a spectrum and its strongest features, not fine detail.
+A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spectroscopy pipeline turns an image taken through a [grating](../basics/spectra.md#grating) into a calibrated spectrum for every star in the field. It then suggests a spectral type (a letter class for the temperature of a star), finds dark and bright features, and compares the result with star catalogs. The resolution is low, so the pipeline recovers the broad shape of a spectrum and its strongest features, not fine detail.
 
 ## Process
 

@@ -34,28 +34,28 @@ This notebook stacks the M 13 Luminance frames into one image, then reviews the 
 :link: /notebooks/astrometrics/user_guide/03_star_identification
 :link-type: doc
 
-This notebook identifies the stars in a stacked image of M 13 by plate solving, then reads the identified stars from the star database. Plate solving matches the stars in an image to a star catalog, so that every pixel has a position on the sky.
+This notebook identifies the stars in a stacked image of M 13 by plate solving, then reads the identified stars from the star database.
 :::
 
 :::{grid-item-card} Variable star light curve
 :link: /notebooks/astrometrics/user_guide/04_variable_star_light_curve
 :link-type: doc
 
-This notebook measures the brightness of the stars in M 13 across many frames, lists candidate variable stars and plots the light curve of one star. A light curve is a graph of the brightness of a star over time. A variable star is a star whose brightness changes.
+This notebook measures the brightness of the stars in M 13 across many frames, lists candidate variable stars and plots the light curve of one star.
 :::
 
 :::{grid-item-card} Spectrum
 :link: /notebooks/astrometrics/user_guide/05_spectrum
 :link-type: doc
 
-This notebook extracts spectra from a stacked image of M 13 taken through the Star Analyzer 200 grating and lists the spectral type found for each star. A spectrum is starlight spread into its colors, and the spectral type is a letter class that describes the temperature of a star.
+This notebook extracts spectra from a stacked image of M 13 taken through the Star Analyzer 200 grating and lists the spectral type found for each star.
 :::
 
 :::{grid-item-card} Full run on M 13
 :link: /notebooks/astrometrics/user_guide/06_full_run_m13
 :link-type: doc
 
-This notebook runs the sample images of M 13 through stacking, plate solving, photometry and spectroscopy, then draws a dashboard of the results. The output of each step feeds the next. Plate solving matches the star pattern of an image against a catalog to find which part of the sky the image shows.
+This notebook runs the sample images of M 13 through stacking, plate solving, photometry and spectroscopy, then draws a dashboard of the results. The output of each step feeds the next.
 :::
 
 ::::

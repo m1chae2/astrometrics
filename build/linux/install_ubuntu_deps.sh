@@ -3,7 +3,7 @@ set -euo pipefail
 
 # install_ubuntu_deps.sh
 # Installs the system-level dependencies required for Astrometrics on Ubuntu:
-# Python 3.14, Node.js 24 with npm, the INDI telescope-control libraries
+# Python 3.15, Node.js 24 with npm, the INDI telescope-control libraries
 # (version 2 or newer), Siril, and optionally a local plate solver.
 #
 # Third-party package archives (PPAs) often lag behind a new Ubuntu release.
@@ -121,16 +121,16 @@ sudo apt-get update
 sudo apt-get install -y software-properties-common curl ca-certificates adduser
 
 echo "=== Adding package repositories ==="
-# Python 3.14: Ubuntu 26.04 and later ship it themselves. Only older releases
+# Python 3.15: Ubuntu 26.04 and later ship it themselves. Only older releases
 # need the deadsnakes PPA.
-PYTHON_CANDIDATE="$(apt_candidate python3.14)"
+PYTHON_CANDIDATE="$(apt_candidate python3.15)"
 if [ -n "$PYTHON_CANDIDATE" ]; then
-  echo "python3.14 ($PYTHON_CANDIDATE) is in Ubuntu's own archive; not adding deadsnakes."
+  echo "python3.15 ($PYTHON_CANDIDATE) is in Ubuntu's own archive; not adding deadsnakes."
 elif ppa_publishes_series deadsnakes/ppa "$UBUNTU_CODENAME"; then
   sudo add-apt-repository -y -n ppa:deadsnakes/ppa
 else
-  echo "Python 3.14 is not in Ubuntu's archive for '$UBUNTU_CODENAME', and the" >&2
-  echo "deadsnakes PPA has no build for it either. Install Python 3.14 another" >&2
+  echo "Python 3.15 is not in Ubuntu's archive for '$UBUNTU_CODENAME', and the" >&2
+  echo "deadsnakes PPA has no build for it either. Install Python 3.15 another" >&2
   echo "way (for example from source), then run this script again." >&2
   exit 1
 fi
@@ -168,8 +168,8 @@ sudo apt-get update
 
 echo "=== Installing dependencies ==="
 sudo apt-get install -y \
-  python3.14 \
-  python3.14-venv \
+  python3.15 \
+  python3.15-venv \
   build-essential \
   swig \
   libcfitsio-dev \

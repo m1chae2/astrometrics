@@ -347,7 +347,19 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
             return ["M 31", "M 81"]
         return None
 
+    async def no_wait() -> bool:
+        """Stand in for the wait for a quiet lane.
+
+        Returns
+        -------
+        was_quiet : `bool`
+            Always `True`.
+        """
+        await asyncio.sleep(0)
+        return True
+
     monkeypatch.setattr(main_backend, "run_heavy", fake_run_heavy)
+    monkeypatch.setattr(main_backend, "wait_for_quiet_heavy_lane", no_wait)
     fake_container = MagicMock()
 
     async def idle_loop() -> None:
@@ -456,3 +468,53 @@ def test_binding_helper_programs_joins_a_job_on_windows() -> None:
     # A launcher's job may forbid nesting; then this logs and returns False.
     first = startup.bind_helper_programs_to_backend_lifetime()
     assert startup.bind_helper_programs_to_backend_lifetime() is first
+
+
+def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The splash step runs at once; the later steps each wait first."""
+    events: list[str] = []
+
+    async def fake_run_heavy(function: object, *args: object, **kwargs: object) -> object:
+        """Note the step.
+
+        Returns
+        -------
+        answer : `object`
+            Two targets for the depth goal step, else `None`.
+        """
+        await asyncio.sleep(0)
+        events.append(function.__name__)
+        return ["M 31", "M 81"] if function.__name__ == "warm_depth_goals" else None
+
+    async def fake_wait() -> bool:
+        """Note a wait for a quiet lane.
+
+        Returns
+        -------
+        was_quiet : `bool`
+            Always `True`.
+        """
+        await asyncio.sleep(0)
+        events.append("wait")
+        return True
+
+    monkeypatch.setattr(main_backend, "run_heavy", fake_run_heavy)
+    monkeypatch.setattr(main_backend, "wait_for_quiet_heavy_lane", fake_wait)
+    monkeypatch.setattr(main_backend, "note_lane_ready", lambda: events.append("ready"))
+
+    asyncio.run(main_backend._warm_up_in_order())
+
+    assert events == [
+        "warm_start_up_caches",
+        "ready",
+        "wait",
+        "warm_depth_goals",
+        "wait",
+        "warm_target_reviews",
+        "wait",
+        "warm_target_reviews",
+        "wait",
+        "warm_night_reviews",
+    ]

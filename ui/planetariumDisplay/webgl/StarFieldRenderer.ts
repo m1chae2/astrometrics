@@ -28,7 +28,7 @@ import {
   limitStarDensity,
   type DrawableStar,
 } from '../layers/StarOverlay';
-import { viewportDipsBelowHorizon } from '../layers/overlayShared';
+import { projectObject, viewportDipsBelowHorizon } from '../layers/overlayShared';
 import { starColorRgb } from '../utils/starColor';
 import { compileShader, linkProgram, createBuffer, resizeCanvasToDisplaySize } from '../../common/webgl/glUtils';
 import { perfEnd, perfStart } from '../utils/perfMarks';
@@ -217,7 +217,7 @@ export class StarFieldRenderer {
       )
         continue;
 
-      const point = projectionContext.projectCoords(source.ra, source.dec);
+      const point = projectObject(projectionContext, source);
       if (!point.visible) continue;
       if (shouldDiscardBelowHorizon && point.alt < 0) continue;
       onScreen.push({ source, x: point.x, y: point.y });

@@ -5,7 +5,7 @@
 This page shows how to install the Astrometrics desktop app from source on Linux, check that it works, update it, and remove it. Windows 11 has its own setup, described in the note below. It is for people who want to run the app. To use only the Python library, see the [library quick start](how_to/library_quick_start.md).
 
 :::{note}
-Ubuntu is the main supported system, and the rest of this page is written for it. Windows 11 runs the app from source for work on frames that are already on disk: viewing, stacking with Siril and the quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Python 3.14, Node.js and the Visual Studio C++ Build Tools (for one small compiled module), sets up a Python environment and the Node packages, and downloads Siril (stacking) and GraXpert (removes the sky's gradient from the preview picture) from their own projects, each checked against a pinned checksum, with no administrator rights needed. Then start the app with `build\windows\run_astrometrics.ps1`, or from the shortcut that `build\windows\install_desktop_icon.ps1` makes. That script also adds Astrometrics to the **Open with** menu of `.fits` and `.fit` files. Opening a file that way starts the app, but the app does not yet show the file it is given.
+Ubuntu is the main supported system, and the rest of this page is written for it. Windows 11 runs the app from source for work on frames that are already on disk: viewing, stacking with Siril and the quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Python 3.15, Node.js and the Visual Studio C++ Build Tools (for one small compiled module), sets up a Python environment and the Node packages, and downloads Siril (stacking) and GraXpert (removes the sky's gradient from the preview picture) from their own projects, each checked against a pinned checksum, with no administrator rights needed. Then start the app with `build\windows\run_astrometrics.ps1`, or from the shortcut that `build\windows\install_desktop_icon.ps1` makes. That script also adds Astrometrics to the **Open with** menu of `.fits` and `.fit` files. Opening a file that way starts the app, but the app does not yet show the file it is given.
 
 These parts do not work on Windows yet:
 
@@ -31,7 +31,7 @@ Each item is the work of others, under its own license, and you accept that lice
 | Software | Why the app needs it | How you get it |
 | --- | --- | --- |
 | Git | Downloads the code | Your package manager |
-| Python 3.14 or newer | Runs the backend, the Python program that does the real work | `install_ubuntu_deps.sh` adds it from the deadsnakes package archive |
+| Python 3.15 or newer | Runs the backend, the Python program that does the real work | `install_ubuntu_deps.sh` adds it from the deadsnakes package archive |
 | Node.js 24 and npm | Runs the app window (built with Electron, a toolkit for desktop apps) | You install it yourself. `install_ubuntu_deps.sh` does not add it |
 | Siril | Stacks frames. Stacking combines many frames into one image | `install_ubuntu_deps.sh` |
 | INDI and `swig`, `build-essential` and other build tools | Controls the telescope hardware | `install_ubuntu_deps.sh` |
@@ -242,7 +242,7 @@ Your frames, and any database copies in `backup_path`, are in folders that the s
 
 ## Troubleshooting
 
-**`No Python 3.14+ interpreter found`.** `setup_venv.sh` accepts only Python 3.14 or newer, because the code uses syntax that older versions reject. Install `python3.14`, or set `PYTHON_BIN` to the path of a 3.14 interpreter, and run the script again.
+**`No Python 3.15+ interpreter found`.** `setup_venv.sh` accepts only Python 3.15 or newer, because the code uses syntax that older versions reject. Install `python3.15`, or set `PYTHON_BIN` to the path of a 3.15 interpreter, and run the script again.
 
 **`Virtual environment ... appears broken`.** Run `./build/linux/setup_venv.sh --force`. It deletes `.venv` and builds it again.
 

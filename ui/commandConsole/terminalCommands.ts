@@ -21,7 +21,7 @@ export type TerminalCommand =
 export const CLEAR_USAGE = "Type clear to clear the screen, or clear('workspace') to clear your variables.";
 
 /** The one dim line at the top of the terminal. */
-export const TERMINAL_INTRO = "Python 3.14 · type help for the preloaded names · clear clears the screen · doc name opens its documentation";
+export const TERMINAL_INTRO = "Python 3.15 · type help for the preloaded names · clear clears the screen · doc name opens its documentation";
 
 /** `clear` or `clear()`. */
 const CLEAR_SCREEN = /^clear\s*(\(\s*\))?$/;

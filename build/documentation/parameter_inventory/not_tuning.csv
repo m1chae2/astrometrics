@@ -760,9 +760,12 @@ wayfindinglib/drivers/ssh_port_forward.py,_STDERR_LINES_KEPT,Error lines kept
 wayfindinglib/drivers/ssh_port_forward.py,_TERMINATE_WAIT_SECONDS,Terminate wait
 wayfindinglib/drivers/stellarmate_interface.py,StellarMateInterface._remote_kstars_log_sizes.days,Age limit of remote logs to list; plumbing
 wayfindinglib/drivers/stellarmate_interface.py,_COMMAND_TIMEOUT_SECONDS,ssh command timeout; failure reporting
+wayfindinglib/drivers/stellarmate_interface.py,_OFFLINE_LOOKUP_SECONDS,Name lookup wait once the host is known offline; failure handling
 wayfindinglib/drivers/stellarmate_interface.py,_OFFLINE_REPROBE_SECONDS,Offline reprobe interval
+wayfindinglib/drivers/stellarmate_interface.py,_RECENT_OFFLINE_ANSWER_SECONDS,Reuse window for a fresh offline answer; failure handling
 wayfindinglib/drivers/stellarmate_interface.py,_RSYNC_OVERALL_LIMIT_SECONDS,Transfer safety limit
 wayfindinglib/drivers/stellarmate_interface.py,_RSYNC_STALL_TIMEOUT_SECONDS,Transfer stall timeout; failure reporting
+wayfindinglib/drivers/stellarmate_interface.py,_SSH_CONFIG_TIMEOUT_SECONDS,ssh -G config read timeout; failure handling
 wayfindinglib/drivers/stellarmate_interface.py,_SSH_PORT,software plumbing
 wayfindinglib/models/equipment_and_site/equipment_fingerprint.py,_FOCAL_LENGTH_DECIMALS,software plumbing
 wayfindinglib/models/equipment_and_site/equipment_fingerprint.py,_PIXEL_SCALE_DECIMALS,software plumbing

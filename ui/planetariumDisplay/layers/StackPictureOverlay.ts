@@ -50,6 +50,30 @@ const SEAM_OVERLAP_PX = 1.0;
 const USABLE_POINT_CANVAS_SIZES = 20;
 
 /**
+ * While the user pans or zooms, each picture is drawn with about this many cells along each
+ * side, not the full grid. A 4 by 4 mesh (32 triangles) is a fraction of the full mesh, and
+ * a picture that moves for a fraction of a second shows no flaw from its slightly straighter
+ * edges. The full grid is drawn again as soon as the view stops.
+ */
+export const COARSE_MESH_CELLS_PER_SIDE = 4;
+
+/**
+ * Picks how many grid cells to merge into one while the view is moving.
+ *
+ * The step must divide the cell count, so the coarse cells still end exactly on the picture's
+ * far edge. It is the smallest divisor that leaves at most COARSE_MESH_CELLS_PER_SIDE cells.
+ *
+ * @param {number} cellsPerSide The picture's grid cells along one side.
+ * @returns {number} The step, 1 when the grid is already coarse.
+ */
+export function coarseMeshStride(cellsPerSide: number): number {
+  for (let stride = 1; stride < cellsPerSide; stride += 1) {
+    if (cellsPerSide % stride === 0 && cellsPerSide / stride <= COARSE_MESH_CELLS_PER_SIDE) return stride;
+  }
+  return Math.max(1, cellsPerSide);
+}
+
+/**
  * Projects every grid point of a picture.
  *
  * @param {StackSkyPicture} picture The picture and its sky grid.
@@ -98,24 +122,26 @@ export function isTriangleOffCanvas(corners: MeshTriangle['target'], width: numb
  *
  * @param {StackSkyPicture} picture The picture and its grid size.
  * @param {ScreenPoint[]} screen The projected grid points (see projectGrid).
+ * @param {number} [stride] Grid cells merged into one mesh cell; 1 uses every grid point. It
+ *   must divide the number of cells along a side (see coarseMeshStride).
  * @returns {MeshTriangle[]} The triangles to draw.
  */
-export function buildMesh(picture: StackSkyPicture, screen: ScreenPoint[]): MeshTriangle[] {
+export function buildMesh(picture: StackSkyPicture, screen: ScreenPoint[], stride: number = 1): MeshTriangle[] {
   const size = picture.gridSize;
   const cell = size - 1;
   const pictureX = (column: number) => (column / cell) * picture.width;
   const pictureY = (row: number) => (row / cell) * picture.height;
   const triangles: MeshTriangle[] = [];
-  for (let row = 0; row < cell; row += 1) {
-    for (let column = 0; column < cell; column += 1) {
+  for (let row = 0; row < cell; row += stride) {
+    for (let column = 0; column < cell; column += stride) {
       const topLeft = screen[row * size + column];
-      const topRight = screen[row * size + column + 1];
-      const bottomLeft = screen[(row + 1) * size + column];
-      const bottomRight = screen[(row + 1) * size + column + 1];
+      const topRight = screen[row * size + column + stride];
+      const bottomLeft = screen[(row + stride) * size + column];
+      const bottomRight = screen[(row + stride) * size + column + stride];
       const sourceTopLeft: [number, number] = [pictureX(column), pictureY(row)];
-      const sourceTopRight: [number, number] = [pictureX(column + 1), pictureY(row)];
-      const sourceBottomLeft: [number, number] = [pictureX(column), pictureY(row + 1)];
-      const sourceBottomRight: [number, number] = [pictureX(column + 1), pictureY(row + 1)];
+      const sourceTopRight: [number, number] = [pictureX(column + stride), pictureY(row)];
+      const sourceBottomLeft: [number, number] = [pictureX(column), pictureY(row + stride)];
+      const sourceBottomRight: [number, number] = [pictureX(column + stride), pictureY(row + stride)];
       if (topLeft && topRight && bottomLeft) {
         triangles.push({
           source: [sourceTopLeft, sourceTopRight, sourceBottomLeft],
@@ -312,7 +338,8 @@ export class StackPictureOverlay implements PlanetariumOverlay {
       const drawable = layer.getDrawable(picture, wantFull);
       if (!drawable) continue;
       const scale = drawableWidth(drawable) / picture.width;
-      for (const triangle of buildMesh(picture, screen)) {
+      const stride = projectionContext.viewInMotion ? coarseMeshStride(picture.gridSize - 1) : 1;
+      for (const triangle of buildMesh(picture, screen, stride)) {
         if (isTriangleOffCanvas(triangle.target, projectionContext.width, projectionContext.height)) continue;
         drawTriangle(context, drawable, scale, triangle);
       }

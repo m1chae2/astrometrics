@@ -29,8 +29,7 @@ be judged for lengths the user never tried. The guiding record is read by the
 caller and passed in; nothing is read or stored here. Missing guide data is
 said as a reason, never turned into a number.
 
-The numbers are design estimates (register rows WAY-D78 to WAY-D80, entry
-WAY-75).
+The numbers are design estimates.
 """
 
 from __future__ import annotations
@@ -55,7 +54,7 @@ from wayfindinglib.analytics.result_quality.guiding_join import (
 )
 
 GUIDING_EXPOSURE_ENTRY = "WAY-75"
-"""The register entry behind the rule."""
+"""The register entry ID behind the rule."""
 
 GAUSSIAN_FWHM_PER_SIGMA = 2.0 * math.sqrt(2.0 * math.log(2.0))
 """The full width at half maximum of a Gaussian, in standard deviations
@@ -72,8 +71,8 @@ STAR_WIDTH_BUDGET_FRACTION = TunedParameter(
     register_entry="WAY-D78",
 )
 """The most guiding may widen a star: 10%. Squared widths add, so 10% of width
-takes a guide blur of 0.46 of the star width. Design estimate, register row
-WAY-D78. A star that is 10% wider is about 1 dB less peak signal."""
+takes a guide blur of 0.46 of the star width. Design estimate. A star that is
+10% wider is about 1 dB less peak signal."""
 
 STAR_WIDTH_QUANTILE = TunedParameter(
     name="wayfinding.star_width_quantile",
@@ -90,8 +89,7 @@ STAR_WIDTH_QUANTILE = TunedParameter(
 )
 """The star width used as "what the stars look like when guiding is not the
 limit": the lower quartile of the setting's frame widths. The median already
-includes the guiding blur and would allow too much. Design estimate, register
-row WAY-D78."""
+includes the guiding blur and would allow too much. Design estimate."""
 
 TARGET_SHARP_FRACTION = TunedParameter(
     name="wayfinding.target_sharp_fraction",
@@ -108,7 +106,7 @@ TARGET_SHARP_FRACTION = TunedParameter(
 )
 """The share of windows that must stay sharp for an exposure to be called
 supported by the guiding: 80%. The rule fires when the exposure the setting
-used falls below it. Design estimate, register row WAY-D79."""
+used falls below it. Design estimate."""
 
 MINIMUM_WINDOW_SAMPLES = TunedParameter(
     name="wayfinding.minimum_window_samples",
@@ -122,7 +120,7 @@ MINIMUM_WINDOW_SAMPLES = TunedParameter(
 )
 """Fewest guide samples a window must hold to be judged. Guide samples come
 every 1 to 5 seconds, so three samples is the least that gives an error
-spread. Design estimate, register row WAY-D80."""
+spread. Design estimate."""
 
 MINIMUM_WINDOW_COVERAGE = TunedParameter(
     name="wayfinding.minimum_window_coverage",
@@ -136,7 +134,7 @@ MINIMUM_WINDOW_COVERAGE = TunedParameter(
 )
 """Least share of a window the samples must cover (`window_statistics`
 ``coverage_fraction``). A window with a big gap in the log is not judged.
-Design estimate, register row WAY-D80."""
+Design estimate."""
 
 MINIMUM_WINDOWS_PER_EXPOSURE = TunedParameter(
     name="wayfinding.minimum_windows_per_exposure",
@@ -150,7 +148,7 @@ MINIMUM_WINDOWS_PER_EXPOSURE = TunedParameter(
 )
 """Fewest judged windows for an exposure to be given a share. Ten windows
 gives a share to about 15 percentage points (binomial, 1 / sqrt(10) at its
-widest is 16%). Design estimate, register row WAY-D80."""
+widest is 16%). Design estimate."""
 
 EXPOSURE_LADDER_SECONDS = TunedParameter(
     name="wayfinding.exposure_ladder_seconds",
@@ -163,8 +161,7 @@ EXPOSURE_LADDER_SECONDS = TunedParameter(
     register_entry="WAY-D80",
 )
 """The exposures tried besides the one the setting used. A familiar ladder of
-imaging exposures (steps of about 1.4 to 1.5). Design estimate, register row
-WAY-D80."""
+imaging exposures (steps of about 1.4 to 1.5). Design estimate."""
 
 
 MAXIMUM_GAP_WITHIN_IMAGING_SECONDS = TunedParameter(
@@ -181,8 +178,7 @@ MAXIMUM_GAP_WITHIN_IMAGING_SECONDS = TunedParameter(
 imaging; a longer gap (another target, a meridian flip, a stop) ends the
 stretch, so windows are not cut across time that was not imaging with this
 setting. Ten minutes is the longest gap a dither, a download and an autofocus
-run add up to in the user's Ekos records. Design estimate, register row
-WAY-D80."""
+run add up to in the user's Ekos records. Design estimate."""
 
 
 def imaging_spans(

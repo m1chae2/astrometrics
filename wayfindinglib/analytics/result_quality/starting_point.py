@@ -10,7 +10,7 @@ always labeled as one. The exposure comes from two limits:
   dominates when ``B t >= k RN^2``, that is ``t >= k RN^2 / B``. The
   constant ``k`` is `SKY_LIMITED_VARIANCE_RATIO` (9): at that ratio the read
   noise adds one ninth to the variance, which is 5.4 percent to the noise
-  (the same ratio as the underexposure rule, register row WAY-D24).
+  (the same ratio as the underexposure rule).
 * **Clipping cap.** Short enough that the brightest star does not clip. The
   cap needs the star's peak rate in ADU per second, which comes from a
   catalog magnitude and a photometric zero point. The library has no zero
@@ -79,7 +79,7 @@ def clipping_cap_s(peak_rate_adu_per_s: float, room_adu: float) -> float:
 
     The star's peak grows in proportion to the exposure. The cap aims the peak
     at `TARGET_PEAK_FRACTION` of the room between the sky and the ceiling (the
-    same aim as the overexposure rule, register row WAY-D05).
+    same aim as the overexposure rule).
 
     Parameters
     ----------

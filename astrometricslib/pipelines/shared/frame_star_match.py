@@ -17,8 +17,8 @@ a small fit RMS (root mean square), a scale near one with no shear, and
 matches spread over at least three quadrants of the frame.
 
 The study that set the limits (issue #230, M 27: ZWO ASI533MM Pro on a 405 mm
-refractor, 12 frames) is in register entry PHO-30. This module touches no
-file; it works on arrays only.
+refractor, 12 frames) set them. This module touches no file; it works on
+arrays only.
 """
 
 from dataclasses import dataclass

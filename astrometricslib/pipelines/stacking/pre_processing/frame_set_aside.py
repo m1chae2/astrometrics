@@ -218,7 +218,7 @@ the x and y widths alone (`frame.set_aside_roundness`). It missed trails at
 an angle to the pixel axes: NGC 7331 L_037 (elongation 1.58, by eye a
 trail) read 0.93.
 
-On 21 sessions of the ZWO ASI 533MM Pro (675 frames, STK-01) the middle of
+On 21 sessions of the ZWO ASI 533MM Pro (675 frames) the middle of
 all frames is 1.096 and the spread of a frame about its own session's median
 is 0.045 (robust standard deviation). The limit sits five of those spreads
 above the library median, 1.32 (the repository's usual cut for an outlier,
@@ -259,7 +259,7 @@ the same 675 frames as the fixed limit). It was 0.22 (five spreads) until
 the contact sheets of 2026-11-20 showed visibly elongated stars from about
 +0.12 in sessions whose median is above 1.2 (M 27 of 2026-09-24 frames 057
 and 059, NGC 2903 frame 015), while frames up to +0.11 looked like the
-rest of their session (STK-01).
+rest of their session.
 """
 
 COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN = TunedParameter(
@@ -294,8 +294,7 @@ bad, so it is not known whether the scatter is trailing or measurement noise
 in a sparse field. Pooling all three sessions gives 0.17. Until more colour
 sessions are stored, the colour value stays at 0.22. The contact sheets of
 2026-11-20 support it: NGC 6888 frame 113 (+0.20) has round stars, while
-M 106 frame 021 (+0.21) is trailed, so no lower value separates them
-(STK-02).
+M 106 frame 021 (+0.21) is trailed, so no lower value separates them.
 """
 
 WIDTH_OUTLIER_RATIO = TunedParameter(
@@ -323,8 +322,7 @@ no frame.
 On the stored widths of the library (32 targets, 3,172 frames, 2026-11-29)
 the limit sets aside 6 of the 8 blurry frames of the M 81 night of 2026-01-14
 (widths 3.6 to 4.7 px against a typical 2.2 px), about 1% of the frames of
-single sessions, and, for the Nikon D5300, whole nights shot out of focus
-(STK-65).
+single sessions, and, for the Nikon D5300, whole nights shot out of focus.
 """
 
 STRETCHED_STAR_WARNING_ELONGATION = TunedParameter(
@@ -367,7 +365,7 @@ Five is the repository's usual cut for an outlier against the spread of its
 own run (see `stacking.step_jump_sigmas`). The unevenness of the 95 clear
 frames of NGC 7331 (before the sky began to change at frame 99) has a
 median of 0.0023 and a robust spread of 0.0009, so the cut falls at 0.0068
-before the floor below applies (STK-D72).
+before the floor below applies.
 """
 
 UNEVEN_SKY_MINIMUM = TunedParameter(
@@ -391,7 +389,7 @@ is about twice as large). On the clear frames of NGC 7331 it is 0.0005 to
 0.0027, almost all of it the noise of the box medians. A session with an
 unusually steady sky would give a tiny spread and a cut inside that noise,
 so the cut never goes below four times the clear frames' largest value,
-rounded to 0.01 (STK-D72).
+rounded to 0.01.
 """
 
 OFF_FIELD_POINTING_FRACTION = TunedParameter(
@@ -418,7 +416,7 @@ slow drift of up to 75 pixels), the 12 frames after the flip that missed
 the field sit at 0.243, and the 0.10 limit lies between them. A frame this
 far off cuts the stack's overlap, so the stack is trimmed to its common area
 (a 42% crop on NGC 7331). The M 31 session (shifts of 25 pixels or less)
-sets nothing aside (STK-D73).
+sets nothing aside.
 """
 
 UNEVEN_SKY_TRANSPARENCY_FRACTION = TunedParameter(
@@ -446,7 +444,7 @@ aside as cloud; above it, the frame is kept and flagged "uneven sky
 On the read-only run of 2026-11-20 (37 targets, 102 sessions), the 3,557
 frames with an even sky and a normal star count have a median transparency
 of 1.001 and a robust spread of 0.035. The value is five spreads below,
-0.83, the repository's usual cut for an outlier (STK-D72). Either number
+0.83, the repository's usual cut for an outlier. Either number
 alone does not separate the cases: NGC 6888 frames 068 to 079 (a steady
 tilt) have 0.94 to 1.22 of the star count but 0.80 to 1.04 of the flux.
 """
@@ -470,8 +468,7 @@ the ASI camera: 12 frames at five pointings). A pointing chosen on purpose
 is held for more than one exposure; a single frame away from every other is
 a stray (a failed centring or a bump). Both are set aside, but the reason
 differs: "Other field" for a second field, "Pointing off the main field" for
-a stray. See `POINTING_FIELD_MINIMUM_SHARE` for the second condition
-(STK-D73).
+a stray. See `POINTING_FIELD_MINIMUM_SHARE` for the second condition.
 """
 
 POINTING_FIELD_MINIMUM_SHARE = TunedParameter(
@@ -492,7 +489,7 @@ A run of frames that missed the field is not a field of its own when the
 rest of the session points elsewhere: on NGC 7331 the 12 frames after the
 flip that missed the field are 0.098 of the 123, and they cost the stack 42%
 of its area. The smallest pointing of the M 45 session holds 2 of 12 frames
-(0.17). The value lies between them (STK-D73).
+(0.17). The value lies between them.
 """
 
 SESSION_GAP_SECONDS = TunedParameter(

@@ -9,7 +9,7 @@
   `faint_source_distance`), so a patch is chosen by a pixel mask made before
   placement, never by its own sum. The mask is not perfect: a 3.5-sigma noise
   peak near a patch can exclude it, so the noise is biased low by a small
-  amount that was measured (validation entry STK-36).
+  amount that was measured.
 
 The set itself is described in `empty_apertures.py` and kept in
 `aperture_storage.py`.
@@ -170,7 +170,7 @@ def star_clearance_px() -> float:
 # with the median, which would pull the scale down), which stars cover too
 # little of to move it, and which keeps the correlation of the stacked noise
 # that smoothing does not remove. A crowded field raises the scale and so the
-# effective threshold (validation entry STK-36 gives the measured rise).
+# effective threshold.
 # On the reference setup this stands for 12.0 pixels; the code scales it as a
 # multiple of the star width, so it follows the star width the run measures.
 FAINT_SOURCE_HIGH_PASS_SIGMA_PX = TunedParameter(
@@ -205,7 +205,7 @@ FAINT_SOURCE_SMOOTHING_SIGMAS_PX = TunedParameter(
 # A smoothed pixel is flagged above this many robust sigmas. For pure noise a
 # bell curve passes 3.5 sigma in 2.3e-4 of its pixels, so a few apertures in a
 # hundred lose a position to noise alone; the measured loss in the noise
-# (a downward bias) is in validation entry STK-36. A design choice, checked
+# (a downward bias) was measured. A design choice, checked
 # on a synthetic noise field and on the M 57 stack.
 FAINT_SOURCE_THRESHOLD_SIGMAS = TunedParameter(
     name="stacking.faint_source_threshold_sigmas",
@@ -596,7 +596,7 @@ def analyze_faint_sources(plane: np.ndarray) -> FaintSourceAnalysis:
     source, and they are left out of each noise scale, so the filled edge does
     not pull the scale down. The working arrays are 32-bit and freed as soon
     as they are used, which keeps the peak memory near five copies of the
-    image (see validation entry STK-36).
+    image.
 
     Parameters
     ----------

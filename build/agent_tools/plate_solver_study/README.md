@@ -1,8 +1,8 @@
 # Plate-solver study
 
-These scripts compare two local plate solvers, astrometry.net's `solve-field` and Siril's own plate solver, on the same frames. A plate solver works out which part of the sky a frame shows: its center, pixel scale (arcseconds per pixel), rotation and parity (whether the image is mirrored). The scripts run both solvers, then judge every solution with the project's own measuring code against Gaia DR3 star positions. They are measurement tools, not part of the app. The results and the choice of solver they led to are in register entry AST-23 (partly measured; see [AST-23](../../../documentation/library_design/validation/astrometry.md#ast-23)).
+These scripts compare two local plate solvers, astrometry.net's `solve-field` and Siril's own plate solver, on the same frames. A plate solver works out which part of the sky a frame shows: its center, pixel scale (arcseconds per pixel), rotation and parity (whether the image is mirrored). The scripts run both solvers, then judge every solution with the project's own measuring code against Gaia DR3 star positions. They are measurement tools, not part of the app. The study led to the choice of Siril alone (partly measured).
 
-**solve-field is no longer in the app.** The app plate-solves with Siril alone (see register entry AST-23), and the code that ran `solve-field` and read its `.corr` table was removed. These scripts stay as the evidence for AST-23. `run_solvers.py` and `judge.py` import removed code (`read_corr_fit_statistics` and the Gaia refit's `refine_wcs_with_gaia`), so to rerun them check out commit `62906cee`, the last one that has it.
+**solve-field is no longer in the app.** The app plate-solves with Siril alone, and the code that ran `solve-field` and read its `.corr` table was removed. These scripts stay as the evidence for that choice. `run_solvers.py` and `judge.py` import removed code (`read_corr_fit_statistics` and the Gaia refit's `refine_wcs_with_gaia`), so to rerun them check out commit `62906cee`, the last one that has it.
 
 Terms are defined in the [glossary](../../../documentation/Glossary.md). This document also defines each term the first time it appears.
 
@@ -10,10 +10,10 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md). This do
 
 1. `prep_frames.py` copies the sample frames out of the library and removes their old plate solutions, so each solver starts from the pointing hint alone. The hint is the header's position (`RA`, `DEC`) and scale (`FOCALLEN`, `XPIXSZ`).
 2. `run_solvers.py` runs each solver once per frame in four modes: the header hint, no hint (blind), and a position 2 or 5 degrees north of the header position. solve-field gets the command line the app's driver builds. Siril runs headless (`siril-cli`) in offline mode with `platesolve <ra,dec> -focal= -pixelsize= -force -noflip` and its local Gaia catalog.
-3. `judge.py` measures each saved solution against Gaia DR3 stars brighter than G = 16, moved to the frame's date by their proper motion. It reports the constant shift and scatter of the matched stars (the check of register entry AST-01), the residual before and after the project's own Gaia refit, and that residual as a fraction of the star width (the limit of register entry AST-04). It also records the Siril minus solve-field differences of center, scale, rotation and parity.
+3. `judge.py` measures each saved solution against Gaia DR3 stars brighter than G = 16, moved to the frame's date by their proper motion. It reports the constant shift and scatter of the matched stars, the residual before and after the project's own Gaia refit, and that residual as a fraction of the star width. It also records the Siril minus solve-field differences of center, scale, rotation and parity.
 4. `centering_timing.py` times ten hinted solves in a row, as mount centering runs them: Siril in one open session, Siril in ten separate runs, and solve-field in ten separate runs.
 5. `extras.py` runs Siril with a wrong focal length, with the near search turned off at a wrong position, with a far position and a wide near search, with `-downscale`, and twice with the same command to check that a repeat gives the same solution.
-6. `summarize.py` joins the runs and judgements into `results.csv` and `results.json` and prints the numbers the register entry quotes.
+6. `summarize.py` joins the runs and judgements into `results.csv` and `results.json` and prints the numbers of the study.
 7. `corner_check.py` (optional) prints, for chosen frames, how far each solver puts the stars from Gaia near the center and near the edge of the field. It writes no file.
 
 `study_common.py` holds the folder layout and the safety checks every script shares.
@@ -54,7 +54,7 @@ All in `<study>/out/`:
 | `runs.jsonl` | One line per solver run: success, wall-clock and CPU seconds, the solver's own fit numbers |
 | `wcs/<solver>/<id>__<mode>.hdr` | Each saved solution |
 | `logs/` | Each run's full output |
-| `judge.jsonl` | One line per solution: geometry, the AST-01 numbers, the refit numbers and the star-width fractions |
+| `judge.jsonl` | One line per solution: geometry, the match numbers, the refit numbers and the star-width fractions |
 | `compare.jsonl` | Siril minus solve-field differences per frame and mode |
 | `centering_timing.json`, `extras.json` | The timing and extra Siril cases |
 | `results.csv`, `results.json` | The joined table |

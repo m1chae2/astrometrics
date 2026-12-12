@@ -4,25 +4,19 @@ Includes PyData Sphinx Theme, numpydoc, sphinx-automodapi,
 MyST-NB notebook execution, and InterSphinx mappings to
 Astropy, NumPy, SciPy, and Matplotlib. It also sets up the site features a
 reader expects on Read the Docs: an "Edit on GitHub" button, the date each page
-last changed, a sitemap, a 404 page, and a PDF of the five papers.
+last changed, a sitemap and a 404 page.
 """
 
-import json
 import os
-import re
 import sys
 import tomllib
-from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
 from pathlib import Path
-from typing import ClassVar
 
 from docutils import nodes
 from sphinx import addnodes
 from sphinx.application import Sphinx
-from sphinx.environment import BuildEnvironment
-from sphinx.util.docutils import SphinxDirective
 
 # Insert root project path into sys.path to enable Sphinx autodoc reflection
 sys.path.insert(0, os.path.abspath(".."))
@@ -64,8 +58,8 @@ extensions = [
     "sphinx_last_updated_by_git",
     "ui_autodoc",
     "tutorial_indexer",
-    "generate_pipeline_review_docs",
     "library_result_fields",
+    "parameter_tables",
 ]
 
 
@@ -78,9 +72,7 @@ source_suffix = {
 
 # Template and static paths
 templates_path = ["_templates"]
-# evidence/ holds raw measurement records that code comments cite, so Sphinx
-# does not build it.
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", ".venv", "evidence"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", ".venv"]
 
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
@@ -97,10 +89,10 @@ html_context = {
     "github_version": "main",
     "doc_path": "documentation",
 }
-# The root toctree lists the seven section pages (index.rst), so all seven
+# The root toctree lists the three section pages (index.rst), so all three
 # fit in the navigation bar without a "More" menu.
 html_theme_options = {
-    "header_links_before_dropdown": 7,
+    "header_links_before_dropdown": 3,
     "navbar_align": "left",
     "logo": {
         "image_light": "_static/logo.png",
@@ -134,15 +126,6 @@ git_untracked_show_sourcelink = False
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "https://astrometrics.readthedocs.io/en/latest/")
 sitemap_url_scheme = "{link}"
 
-# PDF. XeLaTeX handles the Greek letters and symbols (σ, Å, ≤) used throughout.
-latex_engine = "xelatex"
-# makeindex builds the index everywhere; xindy needs language modules that not
-# every TeX installation ships.
-latex_use_xindy = False
-# The PDF holds the five papers only (papers.rst), not the whole site: the API
-# reference, the register and the guides are meant to be searched online.
-latex_documents = [("papers", "astrometrics-papers.tex", "Astrometrics papers", author, "manual")]
-
 # Intersphinx mapping for external scientific library links
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
@@ -175,14 +158,6 @@ myst_enable_extensions = [
     "html_admonition",
     "fieldlist",
 ]
-
-# Draw equations with the MathJax release the CI equation check uses
-# (build/documentation/math_check/), so a page draws exactly what the check
-# passed. The version is read from the check's package.json, so the two cannot
-# drift apart. Sphinx's default follows the latest 4.x release instead.
-_MATH_CHECK_PACKAGE = Path(__file__).resolve().parent.parent / "build/documentation/math_check/package.json"
-_MATHJAX_VERSION = json.loads(_MATH_CHECK_PACKAGE.read_text(encoding="utf-8"))["dependencies"]["@mathjax/src"]
-mathjax_path = f"https://cdn.jsdelivr.net/npm/mathjax@{_MATHJAX_VERSION}/tex-mml-chtml.js"
 
 # Route ```mermaid fences to sphinxcontrib-mermaid's directive. Without this
 # MyST hands them to Pygments as an ordinary code block, and since there is no
@@ -227,128 +202,6 @@ def _builtin_type_xrefs(app: Sphinx, doctree: nodes.document) -> None:
             node["py:class"] = None
 
 
-class _MermaidAsSource(SphinxDirective):
-    """Show a Mermaid diagram as its source text, for print builders.
-
-    The HTML site draws Mermaid diagrams in the reader's browser. A PDF has
-    no browser, and drawing them ahead of time needs the Mermaid command-line
-    tool, which Read the Docs does not have. The PDF shows each diagram's
-    source as a captioned code block instead, and points to the web version.
-    """
-
-    has_content = True
-    optional_arguments = 1
-    final_argument_whitespace = True
-    option_spec: ClassVar[dict[str, Callable[[str], str]]] = {
-        "caption": str,
-        "align": str,
-        "alt": str,
-        "name": str,
-        "zoom": str,
-        "config": str,
-    }
-
-    def run(self) -> list[nodes.Node]:
-        """Turn the diagram into a literal block with a short note.
-
-        Returns
-        -------
-        result : `list` [`docutils.nodes.Node`]
-            A paragraph naming the diagram and the code block of its source.
-        """
-        caption = self.options.get("caption", "Diagram")
-        note = nodes.paragraph(text=f"{caption} (drawn as a diagram in the web version of this page):")
-        source = nodes.literal_block("\n".join(self.content), "\n".join(self.content))
-        return [note, source]
-
-
-def _plain_mermaid_for_print(app: Sphinx) -> None:
-    """Swap in `_MermaidAsSource` when the builder writes a PDF or plain text.
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    """
-    if app.builder.format != "html":
-        app.add_directive("mermaid", _MermaidAsSource, override=True)
-
-
-def _plain_equation_numbers_for_print(app: Sphinx, docname: str, source: list[str]) -> None:
-    r"""Write ``\tag{n}`` as a plain ``(n)`` in the PDF.
-
-    The papers number their display equations with ``\tag{n}``. The web
-    version draws these with MathJax, but the LaTeX writer puts each display
-    equation inside a ``split`` block, where LaTeX forbids ``\tag``. For the
-    PDF the number is set at the right of the line instead.
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    docname : `str`
-        The document being read.
-    source : `list` [`str`]
-        The document's text, changed in place.
-    """
-    if app.builder.format == "latex":
-        source[0] = re.sub(r"\\tag\{([^}]*)\}", r"\\qquad(\1)", source[0])
-
-
-def _numbered_equations_unwrapped(app: Sphinx, doctree: nodes.document, docname: str) -> None:
-    r"""Let MathJax draw numbered equations that span several lines.
-
-    The papers number their display equations with ``\tag{n}``. For the web,
-    Sphinx wraps every equation with a line break (``\\``) in a ``split``
-    block, and MathJax refuses a ``\tag`` there: the page shows "\tag not
-    allowed in split environment" instead of the equation. This handler
-    passes each numbered equation to MathJax as written, inside the display
-    delimiters only. The source stays plain Markdown math, so GitHub draws
-    it too. The PDF handles ``\tag`` separately
-    (`_plain_equation_numbers_for_print`).
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    doctree : `docutils.nodes.document`
-        The resolved document, changed in place.
-    docname : `str`
-        The document's name.
-    """
-    if app.builder.format != "html":
-        return
-    opening, closing = app.config.mathjax_display
-    for node in doctree.findall(nodes.math_block):
-        text = node.astext()
-        if r"\tag{" not in text or node.get("nowrap"):
-            continue
-        node["nowrap"] = True
-        node.children = [nodes.Text(f"{opening}{text.strip()}{closing}")]
-
-
-def _papers_page_for_print_only(app: Sphinx, env: BuildEnvironment, docnames: list[str]) -> None:
-    """Leave the PDF's starting page out of every build except the PDF.
-
-    ``papers.rst`` lists the five papers so the PDF holds only them. The
-    website already lists the papers in its sections, so it must not read
-    this page.
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    env : `sphinx.environment.BuildEnvironment`
-        The build environment.
-    docnames : `list` [`str`]
-        The documents about to be read, changed in place.
-    """
-    if app.builder.format != "latex":
-        env.found_docs.discard("papers")
-        if "papers" in docnames:
-            docnames.remove("papers")
-
-
 def setup(app: Sphinx) -> None:
     """Register the project's Sphinx event handlers.
 
@@ -358,7 +211,3 @@ def setup(app: Sphinx) -> None:
         The running Sphinx application.
     """
     app.connect("doctree-read", _builtin_type_xrefs)
-    app.connect("builder-inited", _plain_mermaid_for_print)
-    app.connect("source-read", _plain_equation_numbers_for_print)
-    app.connect("doctree-resolved", _numbered_equations_unwrapped)
-    app.connect("env-before-read-docs", _papers_page_for_print_only)

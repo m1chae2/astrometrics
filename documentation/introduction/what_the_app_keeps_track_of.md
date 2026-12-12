@@ -73,5 +73,5 @@ Each step keeps the results of the previous step. A star's record names its stac
 ## Related pages
 
 - [What Astrometrics does](what_astrometrics_does.md)
-- [How the app judges quality](judging_quality.md)
+- [Quality checks](judging_quality.md)
 - [Glossary](../Glossary.md)

@@ -93,7 +93,7 @@ TYPICAL_TRAIL_WIDTH_PX = TunedParameter(
 # the reference value exactly. The plate scale, image size, field of view and
 # dispersion follow from those numbers; the star and trail widths equal the
 # defaults of `TYPICAL_STAR_WIDTH_PX` and `TYPICAL_TRAIL_WIDTH_PX`; the
-# spectral resolution is the 43.3 Å resolution element of SPE-01. The guide
+# spectral resolution is the 43.3 Å resolution element. The guide
 # cycle is the median time between the reference mount's 46,658 stored guide
 # samples (3.1 s); the periodic-error period is the 600 s the guiding code
 # assumed, since no guiding spectrum has been stored yet.
@@ -130,7 +130,7 @@ def _ratio(name: str, value: float, description: str) -> TunedParameter:
     Returns
     -------
     parameter : `TunedParameter`
-        A hardcoded ratio with the AST-17 evidence.
+        A hardcoded ratio.
     """
     return TunedParameter(
         name=f"foundation.star_width_scale_{name}",

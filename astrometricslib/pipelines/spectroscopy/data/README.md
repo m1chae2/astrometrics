@@ -47,7 +47,7 @@ The full Pickles library also includes metal-weak and metal-rich variants (stars
 
 Fifty-six standard-abundance spectra of luminosity classes I, II and III from the same catalog. The download happened on 2026-09-24 (58 files of about 30 KB each, 1.7 MB total, from <https://cdsarc.cds.unistra.fr/ftp/J/PASP/110/863/>); the conversion followed the same three steps described under [Processing](#processing) above.
 
-These references let the classifier match a giant against a giant template instead of against the dwarf template that happens to look most similar. Without them, a catalog giant matches a cool dwarf template instead (partly measured; see [SPE-20](../../../../documentation/library_design/validation/spectroscopy.md#spe-20)).
+These references let the classifier match a giant against a giant template instead of against the dwarf template that happens to look most similar. Without them, a catalog giant matches a cool dwarf template instead (partly measured).
 
 Labels follow the library's own naming: `b12iii` is B1-2 III, `k01ii` is K0-1 II, `k34ii` is K3-4 II. This directory omits two of the 58 downloaded files, `m9iii` and `m10iii`, because their source data contains small negative flux values near 4700 to 4800 Å (down to -0.13). The well-formed template test used elsewhere in this pipeline rejects negative flux, and the project's policy of keeping source data as given, described above, rules out replacing those values with an estimate. No spectrum in this project's star catalog has a type as late as M9 or M10, so this omission does not currently limit classification.
 
@@ -57,7 +57,7 @@ Coverage across luminosity classes is uneven: 30 class III, 18 class I, and 8 cl
 
 `instrument_response_zwo_asi_533mm_pro.json` records the smooth tilt that this instrument (the ZWO ASI 533MM Pro camera, grating, and telescope) applies to every spectrum it captures. This file does not come from the Pickles library; the project derives it from an observation.
 
-**Why it is needed.** Correcting for this tilt is necessary for the reference comparison to be meaningful. Without this correction, every reference spectrum looks alike to every observed star, and the classifier gives a wrong type even for Vega (partly measured; see [SPE-13](../../../../documentation/library_design/validation/spectroscopy.md#spe-13)).
+**Why it is needed.** Correcting for this tilt is necessary for the reference comparison to be meaningful. Without this correction, every reference spectrum looks alike to every observed star, and the classifier gives a wrong type even for Vega (partly measured).
 
 ### Derivation
 
@@ -71,13 +71,13 @@ The resulting JSON file stores the polynomial's coefficients (highest power firs
 
 **The stored values.** The stored file records `reference_airmass` 1.15. That value is the airmass that `cross_trail_blur_zwo_asi_533mm_pro.json` logs for the 40 Vega frames of 0.25 s taken on 2026-09-25. The response's own `source` note describes the same set of frames.
 
-**Known error in the stored coefficients.** The shipped file still holds these coefficients (its `source` note dates them 2026-09-25); re-deriving replaces them. They came from a fit that blurred the reference to one width and skipped a fixed 60 Å band around every line, so they carry some of Vega's line wings. The size of that error depends on the single width used, and the wavelength-dependent blur removes it (partly measured; see [SPE-13](../../../../documentation/library_design/validation/spectroscopy.md#spe-13)).
+**Known error in the stored coefficients.** The shipped file still holds these coefficients (its `source` note dates them 2026-09-25); re-deriving replaces them. They came from a fit that blurred the reference to one width and skipped a fixed 60 Å band around every line, so they carry some of Vega's line wings. The size of that error depends on the single width used, and the wavelength-dependent blur removes it (partly measured).
 
 **Re-deriving.** Re-running the derivation script on Vega's stack replaces the coefficients. The script writes `reference_airmass` into the JSON. It reads the value from the stack's `AIRMASS` header card, or from the `--reference-airmass` option when the stack has no such card. With neither, it stores `null`, and the pipeline skips the airmass correction (see `pre_processing/README.md`). The script refuses a value outside 1 to 10.
 
 ### Validity
 
-This response is specific to one instrument setup. Re-derive it after any change to the camera, grating, or telescope. Two stars with an independently known catalog type check the response (partly measured; see [SPE-13](../../../../documentation/library_design/validation/spectroscopy.md#spe-13)). `validate_spectral_and_period_analysis.py` reports the current numbers for the full catalog.
+This response is specific to one instrument setup. Re-derive it after any change to the camera, grating, or telescope. Two stars with an independently known catalog type check the response (partly measured). `validate_spectral_and_period_analysis.py` reports the current numbers for the full catalog.
 
 ### Which range is compared
 
@@ -87,7 +87,7 @@ The reference spectra cover the camera's entire sensitive range, but the classif
 - water and oxygen absorption bands from Earth's atmosphere appear;
 - blue light begins arriving in second order. (The grating sends light of wavelength L to a second position on the sensor that overlaps first-order light of wavelength 2 x L. Because extraction starts at 3800 Å, second-order light from that wavelength reaches 7600 Å and beyond.)
 
-**Evidence.** Extending the comparison range to 10,000 Å and re-fitting the response leaves some stars about the same but makes the match residual (the relative RMS difference from the best reference; 0 is perfect) much worse for stars bright in the blue. Weighting each wavelength by the sensor's sensitivity does not correct this (partly measured; see [SPE-14](../../../../documentation/library_design/validation/spectroscopy.md#spe-14)). 8000 Å therefore remains the default upper limit for comparison.
+**Evidence.** Extending the comparison range to 10,000 Å and re-fitting the response leaves some stars about the same but makes the match residual (the relative RMS difference from the best reference; 0 is perfect) much worse for stars bright in the blue. Weighting each wavelength by the sensor's sensitivity does not correct this (partly measured). 8000 Å therefore remains the default upper limit for comparison.
 
 A setup where extending the range would help, for example one that adds a blocking filter to remove second-order light, can request the full range:
 
@@ -95,7 +95,7 @@ A setup where extending the range would help, for example one that adds a blocki
 
 ## Line spread
 
-`line_spread_zwo_asi_533mm_pro.json` records the resolution element (the full width at half maximum, FWHM, of the instrument's blur along the spectrum, in ångströms; the FWHM is the width where the blur profile drops to half its peak) at a few wavelengths: `wavelength_angstrom` and `resolution_element_angstrom`. The blur grows from 42 Å at 4200 Å to 148 Å at H-alpha (6563 Å), and the file holds that value out to 9000 Å (partly measured; see [SPE-06](../../../../documentation/library_design/validation/spectroscopy.md#spe-06)). The `source` field says how it was measured: the Gaussian blur that makes each catalog-type reference match the observed line depths of three stars, with the trail width used below 4400 Å. It describes one focus setup.
+`line_spread_zwo_asi_533mm_pro.json` records the resolution element (the full width at half maximum, FWHM, of the instrument's blur along the spectrum, in ångströms; the FWHM is the width where the blur profile drops to half its peak) at a few wavelengths: `wavelength_angstrom` and `resolution_element_angstrom`. The blur grows from 42 Å at 4200 Å to 148 Å at H-alpha (6563 Å), and the file holds that value out to 9000 Å (partly measured). The `source` field says how it was measured: the Gaussian blur that makes each catalog-type reference match the observed line depths of three stars, with the trail width used below 4400 Å. It describes one focus setup.
 
 `load_line_spread_profile` in `pre_processing/spectral_resolution.py` reads it. The classifier blurs its references with it, and the wavelength zero-point fit, the equivalent widths, the measured-line-spread comparison, the Gaia XP comparison and `derive_instrument_response.py` use the same profile. For a camera with no file, they use one width for the whole spectrum: the resolution element measured from the trail, or a fixed fallback.
 
@@ -103,7 +103,7 @@ A setup where extending the range would help, for example one that adds a blocki
 
 `cross_trail_blur_zwo_asi_533mm_pro.json` records the shape of an isolated bright star's trail across the dispersion direction. It comes from 40 short Vega frames, aligned on the zero order (the star's undispersed, point-like image) and averaged (the `source` field gives the date, the airmass and the focuser state). It holds `offsets_px`, the distance from the trail's center in pixels (-75 to +75), `band_edges_px`, eight bands along the trail from 340 to 680 pixels beyond the zero order (about 3800 to 7700 Å), and one normalized profile per band in `profiles`.
 
-`load_cross_trail_blur` in `pre_processing/neighbor_wing_correction.py` reads it. The neighbor-share estimate uses this stored shape to work out roughly how much of a bright neighbor's light falls in a star's box. The correction that fits it to a crowded star's trail is turned off (partly measured; see [SPE-34](../../../../documentation/library_design/validation/spectroscopy.md#spe-34)). The instrument response section above also takes its reference airmass from this file's log.
+`load_cross_trail_blur` in `pre_processing/neighbor_wing_correction.py` reads it. The neighbor-share estimate uses this stored shape to work out roughly how much of a bright neighbor's light falls in a star's box. The correction that fits it to a crowded star's trail is turned off (partly measured). The instrument response section above also takes its reference airmass from this file's log.
 
 ## Atmospheric extinction
 
@@ -119,6 +119,6 @@ Kitt Peak is a dry site at 2 km altitude. A site at lower altitude has somewhat 
 
 ## Class gap table
 
-`class_gap_against_snr_zwo_asi_533mm_pro.json` holds the table that `class_gap_for_snr` reads. There is one file for each camera, and the name carries the camera. It is made from the library's own spectra, not downloaded. The script `scripts/calibrate_class_gap_against_snr.py --apply` builds it: it takes stored spectra with a catalog type and a signal-to-noise of at least 30, degrades each with white noise to each value of a grid from 3 to 30, and classifies each copy with the project's classifier. Each row gives the median gap to the next class and to the second-best reference with a range, the share of cases at or above the ambiguity limit, the share whose class letter matches the catalog, and the share that keeps the spectrum's own undegraded class, each share with a 16 to 84 percent interval. The file also names the camera, the definition version, the ambiguity threshold, the signal-to-noise estimator, the fields used, the number of draws and resamples, and the random seed. When no level separates the subtype, the verdict reads "confidence-limited at this resolution" (`CONFIDENCE_LIMITED`). `class_gap_for_snr` gives `None` and a reason when the file is missing, does not read, or does not match the code's camera, version, threshold or estimator. The signal-to-noise is the estimate from the spectrum's own scatter. Rebuild the file after a change of classifier, reference spectra or instrument response (partly measured; see [SPE-30](../../../../documentation/library_design/validation/spectroscopy.md#spe-30)).
+`class_gap_against_snr_zwo_asi_533mm_pro.json` holds the table that `class_gap_for_snr` reads. There is one file for each camera, and the name carries the camera. It is made from the library's own spectra, not downloaded. The script `scripts/calibrate_class_gap_against_snr.py --apply` builds it: it takes stored spectra with a catalog type and a signal-to-noise of at least 30, degrades each with white noise to each value of a grid from 3 to 30, and classifies each copy with the project's classifier. Each row gives the median gap to the next class and to the second-best reference with a range, the share of cases at or above the ambiguity limit, the share whose class letter matches the catalog, and the share that keeps the spectrum's own undegraded class, each share with a 16 to 84 percent interval. The file also names the camera, the definition version, the ambiguity threshold, the signal-to-noise estimator, the fields used, the number of draws and resamples, and the random seed. When no level separates the subtype, the verdict reads "confidence-limited at this resolution" (`CONFIDENCE_LIMITED`). `class_gap_for_snr` gives `None` and a reason when the file is missing, does not read, or does not match the code's camera, version, threshold or estimator. The signal-to-noise is the estimate from the spectrum's own scatter. Rebuild the file after a change of classifier, reference spectra or instrument response (partly measured).
 
 For exact behavior, read the code.

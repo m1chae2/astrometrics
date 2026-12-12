@@ -34,8 +34,8 @@ from astrometricslib.pipelines.shared.quality.star_profile_fitting import BAYER_
 # green and blue pixels were mixed. Level 2 (this file) takes the clipped
 # median of 2 x 2 super-pixels for a raw mosaic and is the same as level 1 for
 # any other frame. A level of one method must never be compared with a level
-# of the other: on real D5300 frames the new level is 0.6 to 8.7 percent lower
-# (STK-04). Raise this number when the estimator changes again, so frames
+# of the other: on real D5300 frames the new level is 0.6 to 8.7 percent lower.
+# Raise this number when the estimator changes again, so frames
 # measured earlier are measured again.
 BACKGROUND_LEVEL_METHOD = 2
 
@@ -69,7 +69,7 @@ def measure_background_of_pixels(plane: np.ndarray, color_mosaic: bool) -> float
     brightness of the sky averaged over the colors instead of a median of
     three differently bright sets of pixels, and the clipping runs over a
     quarter of the pixels, which makes it about 2.5 times faster on a 24
-    megapixel frame (STK-04).
+    megapixel frame.
 
     Parameters
     ----------

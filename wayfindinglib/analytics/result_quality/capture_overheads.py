@@ -58,7 +58,7 @@ DEFAULT_DOWNLOAD_SECONDS = TunedParameter(
 )
 """Download time per frame when none is recorded, in seconds. A USB 3 astronomy
 camera reads out in 1 to 2 s and the file is saved in about as long; a DSLR
-takes 5 to 10 s. Design estimate, register row WAY-D33."""
+takes 5 to 10 s. Design estimate."""
 
 DEFAULT_DITHER_SETTLE_SECONDS = TunedParameter(
     name="wayfinding.default_dither_settle_seconds",
@@ -72,8 +72,8 @@ DEFAULT_DITHER_SETTLE_SECONDS = TunedParameter(
 )
 """Dither settle time when none is recorded, in seconds. The guider must move
 the
-star and settle within its tolerance; 15 to 30 s is typical. Design estimate,
-register row WAY-D33."""
+star and settle within its tolerance; 15 to 30 s is typical. Design
+estimate."""
 
 DEFAULT_AUTOFOCUS_SECONDS = TunedParameter(
     name="wayfinding.default_autofocus_seconds",
@@ -86,8 +86,7 @@ DEFAULT_AUTOFOCUS_SECONDS = TunedParameter(
     register_entry="WAY-D33",
 )
 """Autofocus run time when none is recorded, in seconds. A V-curve of about 9
-points of 3 to 5 s frames and moves takes 1.5 to 3 minutes. Design estimate,
-register row WAY-D33."""
+points of 3 to 5 s frames and moves takes 1.5 to 3 minutes. Design estimate."""
 
 DITHER_EVERY_FRAMES = TunedParameter(
     name="wayfinding.dither_every_frames",
@@ -102,8 +101,7 @@ DITHER_EVERY_FRAMES = TunedParameter(
 """Frames between dithers, when a run of frames is priced and the sequence says
 nothing else. It is the cadence of the wall-clock example (60 frames of
 30 s with a dither every 3 frames). The target report and tonight's ranking
-both use it, so they price the same hour. Design estimate, register row
-WAY-D71."""
+both use it, so they price the same hour. Design estimate."""
 
 AUTOFOCUS_RUNS_PER_HOUR = TunedParameter(
     name="wayfinding.autofocus_runs_per_hour",
@@ -120,7 +118,7 @@ AUTOFOCUS_RUNS_PER_HOUR = TunedParameter(
 """Autofocus runs per hour of imaging, when a run of frames is priced and the
 plan says nothing else. Ekos refocuses on a filter change or a temperature
 change, about once an hour on a cooling night. The target report and tonight's
-ranking both use it. Design estimate, register row WAY-D71."""
+ranking both use it. Design estimate."""
 
 DOWNLOAD_PERCENTILE = TunedParameter(
     name="wayfinding.download_percentile",
@@ -134,7 +132,7 @@ DOWNLOAD_PERCENTILE = TunedParameter(
 )
 """The download time is this percentile of the plain gaps: the quickest gaps
 hold
-no dither. Design estimate, register row WAY-D33."""
+no dither. Design estimate."""
 
 DITHER_DETECTION_SECONDS = TunedParameter(
     name="wayfinding.dither_detection_seconds",
@@ -148,7 +146,7 @@ DITHER_DETECTION_SECONDS = TunedParameter(
 )
 """A gap this much longer than the download counts as holding a dither. The
 download time varies by about a second, so 3 s separates a dither from that
-scatter. Design estimate, register row WAY-D33."""
+scatter. Design estimate."""
 
 PAUSE_SECONDS = TunedParameter(
     name="wayfinding.pause_seconds",
@@ -165,8 +163,7 @@ PAUSE_SECONDS = TunedParameter(
 )
 """A gap longer than this (10 minutes) is a pause, a meridian flip or a stop,
 not
-an overhead of the sequence. It is left out. Design estimate, register row
-WAY-D33."""
+an overhead of the sequence. It is left out. Design estimate."""
 
 MINIMUM_GAPS = TunedParameter(
     name="wayfinding.minimum_gaps",
@@ -180,7 +177,7 @@ MINIMUM_GAPS = TunedParameter(
 )
 """Fewest gaps that make the download estimate. With fewer, the 10th percentile
 is
-just the smallest gap. Design estimate, register row WAY-D33."""
+just the smallest gap. Design estimate."""
 
 EXPOSURE_MATCH_SECONDS = TunedParameter(
     name="wayfinding.exposure_match_seconds",
@@ -193,7 +190,7 @@ EXPOSURE_MATCH_SECONDS = TunedParameter(
     register_entry="WAY-D33",
 )
 """Exposures within this many seconds count as the same setting. Ekos rounds
-exposures to the displayed precision. Design choice, register row WAY-D33."""
+exposures to the displayed precision. Design choice."""
 
 CAPTURE_OVERHEADS_ENTRY = "WAY-D33"
 """Register row behind the defaults and the thresholds."""
@@ -220,7 +217,7 @@ class CaptureOverheads(BaseModel):
     gaps_used : `int`
         How many frame gaps the estimates rest on.
     register_entry : `str`
-        The register row behind the defaults.
+        The register entry ID behind the defaults.
     """
 
     model_config = _MODEL_CONFIG

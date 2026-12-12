@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 # How close two stars from different sessions must be on the sky to count as
 # the same star. It is an angle on the sky, so it follows the plate scale: the
 # value is a factor times the plate scale the run measured. The 5 arcsec
-# limit was chosen as a sanity check (PHO-14, partly measured: the radius was
+# limit was chosen as a sanity check (partly measured: the radius was
 # not varied) and is 2.6 pixels of the reference camera, wide enough for the
 # plate-solution error between nights and far below the spacing of the
 # brightest field stars.
@@ -332,7 +332,7 @@ def measure_sessions(
     # A star the reference frame refused to re-center (its own centroid lay
     # past the shift limit, as a blended pair's does) is measured at its
     # mapped position in every frame, so its level follows each night's
-    # seeing, and the between-night search leaves it out (PHO-D18). The
+    # seeing, and the between-night search leaves it out. The
     # decisions are final once every session is prepared; each analyzer
     # carries the run's set, and nothing is stored on the star.
     uncentered_ids = _not_recentered_ids(star_list.library_ids, centroid_decisions.state)

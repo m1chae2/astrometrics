@@ -130,7 +130,7 @@ _SPEC_BY_NAME = {spec.name: spec for spec in STACKING_METRICS}
 # largest ZWO dither median is 2.5 px) and found DSLR groups carrying 5,000 to
 # 7,400 px "shifts" that come from the debayered, differently sized frames and
 # not from pointing. 50 px sits between the two with a wide margin on both
-# sides. Pairs above it are counted, not used. Register entry STK-44.
+# sides. Pairs above it are counted, not used.
 MAXIMUM_PLAUSIBLE_STEP_PX = TunedParameter(
     name="stacking.maximum_plausible_step_px",
     default=50.0,
@@ -148,7 +148,7 @@ MAXIMUM_PLAUSIBLE_STEP_PX = TunedParameter(
 )
 
 # The step rows are not measured when more than this share of the pairs of one
-# night is degenerate. The survey (register entry STK-44) found 0 to 2 of 120
+# night is degenerate. The survey found 0 to 2 of 120
 # pairs degenerate in every ZWO night but one (M 27 on 2026-10-02: 3 of 18,
 # a run Siril left with no single reference) and 11% to 24% in the DSLR groups
 # whose medians were not pointings (NGC 1499 9 of 80, IC 1805 14 of 80, M 31
@@ -201,7 +201,7 @@ IDENTITY_TOLERANCE_PX = 1e-9
 # robust deviations is 5.5 times the jitter of one coordinate, which a step
 # passes with probability about 3e-7 when the deviation is known. It is
 # estimated from the steps of one run, and a simulation of 200 runs of 60
-# frames of jitter alone (register entry STK-44) gave 2 false jumps in 11,800
+# frames of jitter alone gave 2 false jumps in 11,800
 # steps, about one run in a hundred.
 STEP_JUMP_SIGMAS = TunedParameter(
     name="stacking.step_jump_sigmas",

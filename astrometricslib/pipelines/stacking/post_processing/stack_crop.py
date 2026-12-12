@@ -132,7 +132,7 @@ MAXIMUM_EDGE_NOISE_RATIO = TunedParameter(
 # frames cover it. Below it the registration leaves part-empty borders, where
 # a pixel has only a few samples. Above it the stack keeps all its real data,
 # so photometry, astrometry and the star-shape measurements can use stars near
-# the edges. Validation STK-23 showed the noise of an edge follows one over
+# the edges. Measurement showed the noise of an edge follows one over
 # the square root of its coverage, so an edge kept at 50% is at most 1.41
 # times as noisy as the interior, and the picture people look at is cropped
 # more tightly (`PROCESSED_MINIMUM_COVERAGE_FRACTION`).
@@ -150,7 +150,7 @@ STACK_MINIMUM_COVERAGE_FRACTION = TunedParameter(
 )
 
 # The processed picture is cropped to the area covered by at least this
-# fraction of the included frames. Measured on 15 stacks (validation STK-23),
+# fraction of the included frames. Measured on 15 stacks,
 # the mean edge noise was 1.001, 1.014, 1.036 and 1.070 times the interior's
 # for coverage of at least 0.99, 0.95 to 0.99, 0.90 to 0.95 and 0.80 to 0.90.
 # At 0.85 the edge noise is at most 1/sqrt(0.85) = 1.085 times the interior's,

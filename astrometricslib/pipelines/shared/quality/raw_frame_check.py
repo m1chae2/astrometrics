@@ -266,7 +266,7 @@ whose offsets fall in one 12-pixel window. On a 3008 x 3008 frame chance
 alone puts about 0.4 pairs in such a window, and the raw-frame check's own
 limit for a lost match is 5. Frames of NGC 7331 that point at the same field
 gave 40 to 140 agreeing pairs; 15 keeps a wide margin over chance and below
-the genuine matches (see STK-D73).
+the genuine matches.
 """
 
 SHIFT_FRACTION_OF_WIDTH = TunedParameter(

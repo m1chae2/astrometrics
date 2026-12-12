@@ -6,7 +6,7 @@ read noise change with the camera's gain setting, offset and binning. The
 camera profile in the configuration keeps one entry per setting, each with
 a note on where the number came from. These models carry those entries to
 the user interface with a status word for each number, so the screen can
-say how far to trust it. The words match the validation register:
+say how far to trust it. The words are the evidence status labels:
 Measured, Partly measured and Design estimate.
 """
 

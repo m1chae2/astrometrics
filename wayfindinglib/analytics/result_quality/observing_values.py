@@ -51,7 +51,7 @@ KASTEN_YOUNG_POWER = -1.6364
 """Constants of the Kasten and Young (1989, Applied Optics 28, 4735) airmass
 formula ``X = 1 / (sin(h) + 0.50572 (h + 6.07995)^-1.6364)`` with the altitude
 h in degrees. It stays accurate to the horizon, unlike the plain ``1 /
-sin(h)``. Published values, register row WAY-D26."""
+sin(h)``. Published values."""
 
 DEW_SPREAD_LIMIT_C = TunedParameter(
     name="wayfinding.dew_spread_limit_c",
@@ -69,7 +69,7 @@ DEW_SPREAD_LIMIT_C = TunedParameter(
 """The dew risk is raised when the ambient temperature is within this many
 degrees Celsius of the dew point. Optics cool below the air by a few degrees
 on a clear night, so dew can form before the air reaches its dew point. A
-common rule of thumb for dew heaters; design estimate, register row WAY-D27.
+common rule of thumb for dew heaters; design estimate.
 Hardcoded: no session records a dew point or when dew formed, so it cannot
 be tuned."""
 
@@ -92,7 +92,7 @@ frames of a guiding run cover at least this span of hour angle (45 degrees is 3
 hours). A shorter span gives a lower bound only. Derivation: the two parts
 differ in how they depend on cos(H) and sin(H), and over a short arc these two
 look alike; at 45 degrees the condition number of the design matrix stays below
-about 10 for mid-sky fields. Design estimate, register row WAY-D28."""
+about 10 for mid-sky fields. Design estimate."""
 
 MINIMUM_POLAR_SAMPLES_PER_RUN = TunedParameter(
     name="wayfinding.minimum_polar_samples_per_run",
@@ -107,7 +107,7 @@ MINIMUM_POLAR_SAMPLES_PER_RUN = TunedParameter(
 """Fewest rotation samples in one guiding run for the polar-alignment fit. The
 fit
 of a run needs its own offset and a slope; five samples leave three degrees of
-freedom to judge the scatter. Design estimate, register row WAY-D28."""
+freedom to judge the scatter. Design estimate."""
 
 MINIMUM_COS_DECLINATION = TunedParameter(
     name="wayfinding.minimum_cos_declination",
@@ -127,7 +127,7 @@ MINIMUM_COS_DECLINATION = TunedParameter(
 there to save signal. Below cos = 0.17 (about 80 degrees of declination) the
 rate grows without bound, the small-angle model no longer holds, and the
 rotation that plate solving reports is poorly defined because every star is
-close to the pole. Design estimate, register row WAY-D28."""
+close to the pole. Design estimate."""
 
 ARCMIN_PER_RADIAN = 180.0 * 60.0 / math.pi
 """Arcminutes in one radian."""

@@ -65,8 +65,7 @@ MINIMUM_ERROR_CONTRAST = TunedParameter(
 """The held-out error must fall by this share from the worse limit of k to the
 best k. A smaller fall means the sky rates do not tell one k from another, and
 a value picked from them would be noise. One percent of the error is about the
-night-to-night scatter of a median over a few nights. Register entry
-WAY-D29."""
+night-to-night scatter of a median over a few nights."""
 
 
 def weighted_mean_error(errors: Sequence[float], weights: Sequence[float]) -> float:

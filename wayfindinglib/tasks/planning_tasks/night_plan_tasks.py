@@ -1,7 +1,7 @@
 """Purpose: The steps that change a stored night plan.
 
-Description: The night plan is an `ObservationSession` (register entry
-WAY-50). The queue verbs of `ObservationPlanning` and `tick_checklist_item`
+Description: The night plan is an `ObservationSession`. The queue verbs of
+`ObservationPlanning` and `tick_checklist_item`
 hand their work to the functions here. They do four jobs:
 
 * Merge or refuse repeated exposure requests, so the app never has to.

@@ -22,7 +22,7 @@ They were written during issue #94. The full test suites are left to continuous 
 | `dbq.sh "<select ...>"` | Read-only SQL on the copy database |
 | `validate_plate_solution_check.py` | Runs the plate-solution check on real frames with shifted solutions (run a copy of it through `realrun.sh`) |
 | `benchmark_star_query.py [--stars N] [--points P]` | Builds a made-up star library in a temporary folder and times `stars.query()` with and without light curves |
-| `plate_solver_study/` | Evidence for AST-23: compares solve-field (no longer in the app) with Siril's own plate solver on copies of library frames and judges each solution against Gaia DR3; writes only into a study folder given with `--study` (see its README) |
+| `plate_solver_study/` | Compares solve-field (no longer in the app) with Siril's own plate solver on copies of library frames and judges each solution against Gaia DR3; writes only into a study folder given with `--study` (see its README) |
 | `centering_exposure_study/` | Measures how few stars Siril's plate solver needs on weakened copies of library frames, and checks the centering exposure calculator against real frames and Siril; writes only into a study folder given with `--study` (see its README) |
 
 `<checkout>` is the folder name of a checkout that sits beside this one, such as `astrometrics` or
@@ -79,7 +79,7 @@ paths under the real data folder to the copy library folder. It edits only datab
 
 ## Checking the plate-solution check on real frames
 
-`validate_plate_solution_check.py` measures how the plate-solution check (`plate_solution_problem`, register entry AST-D19) behaves on real data. The check calls a solution wrong when too few stars have their nearest catalog entry inside the match radius R, compared with the share that chance neighbors give at the field's catalog density.
+`validate_plate_solution_check.py` measures how the plate-solution check (`plate_solution_problem`) behaves on real data. The check calls a solution wrong when too few stars have their nearest catalog entry inside the match radius R, compared with the share that chance neighbors give at the field's catalog density.
 
 1. The script picks plate-solved light frames from the copy library: by default 2 per target and camera, 12 in all (`--target`, `--frames-per-setup`, `--max-frames`).
 2. For each frame it moves the solution's reference sky position (`CRVAL1`, `CRVAL2`) diagonally by 0, 0.5, 1, 2 and 5 match radii (`--shifts`), on an in-memory copy of the frame's sky map.

@@ -1081,9 +1081,8 @@ class PhotometryRunInputs:
 #
 # A count that must be zero, a missing time or a missing plate solve follows
 # from the geometry of the run (a frame without a time cannot be placed in a
-# session). Every other limit is a designed value that the validation register
-# lists in its design-estimates table, so each is a design estimate and cites
-# its row (PHO-D06, PHO-D09, PHO-D13 to PHO-D16). The frame-rejection share
+# session). Every other limit is a designed value, so each is a design
+# estimate. The frame-rejection share
 # was set above the 7 percent that earlier runs showed, but it is a chosen
 # threshold, not a measured baseline. The flux-uncertainty gate has no limit
 # (it reports the size of the errors); its source line is the error formula,

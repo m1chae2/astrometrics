@@ -66,7 +66,7 @@ NO_FIXED_POSITION_TYPES = (
 # field 1.60 degrees (96 arcminutes) across. 15 arcminutes is about one sixth
 # of that: the object is still well inside the frame, yet the framing is
 # visibly off. It is also well under the 38 arcminute error that led to this
-# check. Evidence: validation register entry AST-20.
+# check.
 POSITION_TOLERANCE_FLOOR_ARCMIN = TunedParameter(
     name="shared.position_tolerance_floor_arcmin",
     default=15.0,

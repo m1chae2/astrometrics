@@ -269,7 +269,7 @@ _REDUCED_SHUFFLE_COUNT = 150
 # share the light curve and need no copies. Measured on this computer (12
 # cores) with 24 noise-only versions of two real light curves (a 53-point,
 # 756-day one on 20,000-point grids and a 40-point, 3-day one on 14,500-point
-# grids), the time fell as follows (design estimate; see PHO-D39):
+# grids), the time fell as follows (design estimate):
 #
 #   threads          1     2     4     8     11
 #   box search     1.0x  1.5x  2.4x  3.3x  3.2x
@@ -289,7 +289,7 @@ _MAXIMUM_CYCLE_SEARCH_THREADS = 4
 # noise-only version of a 40-point, 14,500-point-grid search (580,000) took
 # 21 ms and one of a 40-point, 140-point-grid search (5,600) took 0.5 ms, so
 # 100,000 is about 3 ms per version, several times the cost of starting a
-# thread (a design estimate; see PHO-D39).
+# thread (a design estimate).
 _THREADED_WORK_LIMIT = 100_000
 
 # How many noise-only versions are searched in one round, per thread. The

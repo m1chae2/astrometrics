@@ -48,7 +48,7 @@ TIE_STATUS_UNTIED = "untied"
 # change the between-session search flags (0.02 mag). With fewer stars the
 # factor would hide a change that size. 20 is also the size of one
 # comparison ensemble, so it asks for as many stars as the ensemble itself
-# has. Design estimate (PHO-D37): not yet checked on a real target with
+# has. Design estimate: not yet checked on a real target with
 # known constant stars.
 MINIMUM_TIE_STARS = TunedParameter(
     name="photometry.minimum_tie_stars",
@@ -65,7 +65,7 @@ MINIMUM_TIE_STARS = TunedParameter(
 # deviations from the median ratio is left out of the factor. For normally
 # distributed ratios 3 sigma keeps 99.7% of the stars, so clipping costs
 # almost nothing, and it removes the few stars that really changed (a
-# variable, a blend, a bad match). Design estimate (PHO-D37).
+# variable, a blend, a bad match). Design estimate.
 TIE_CLIP_SIGMA = TunedParameter(
     name="photometry.tie_clip_sigma",
     default=3.0,

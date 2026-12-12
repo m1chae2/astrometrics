@@ -144,9 +144,8 @@ def _method_choice(
 ) -> TunedParameter:
     """Declare one value of the point-source test that is a method choice.
 
-    Every value below was chosen from the NGC 4438 and M 81 studies in the
-    validation register (AST-26); none is derived from the equipment, so each
-    is a hardcoded method choice with that entry.
+    Every value below was chosen from the NGC 4438 and M 81 studies; none is
+    derived from the equipment, so each is a hardcoded method choice.
 
     Parameters
     ----------
@@ -1306,7 +1305,7 @@ def _fit(
     detections, so a close neighbor does not leave its light in a detection's
     ``qfit``. These extra sources only help the fit; they are not returned,
     and no detection is added to the list. Both settings were chosen on the
-    crowded M 13 field (AST-26).
+    crowded M 13 field.
 
     A list of two blocks' worth of detections or more is cut into blocks
     (`_split_into_blocks`), each fitted on its own part of the image; the
@@ -1675,8 +1674,7 @@ def _local_gaussian(snr: np.ndarray, qfit: np.ndarray, cfit: np.ndarray) -> tupl
         means.append(mean)
         # The two variables are treated as independent: the correlation the
         # simulations show between them is not kept, because it made a source
-        # that is far from both descriptions fall to whichever one is flatter
-        # (AST-26).
+        # that is far from both descriptions fall to whichever one is flatter.
         covariances.append(np.diag(np.diag((residual * weight[:, None]).T @ residual)))
     return np.array(means), np.array(covariances)
 

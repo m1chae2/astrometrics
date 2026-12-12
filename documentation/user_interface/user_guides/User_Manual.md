@@ -213,7 +213,7 @@ The Image Controls panel has these buttons.
 
 **Related settings.** In Settings > Processing, set the astrometry.net API Key and the Siril Executable. In Settings > Advanced, set the local solver, the Siril Stack Weight and the Parallelism limits. See [Processing tab](#processing-tab) and [Advanced tab](#advanced-tab).
 
-**Related guides.** Follow the [image processing tutorial](Image_Processing_and_Analysis_Tutorial.md). The pipeline steps are in the [pipeline review guides](../../library_design/pipelines/index.md).
+**Related guides.** Follow the [image processing tutorial](Image_Processing_and_Analysis_Tutorial.md). The pipeline steps are in the [introduction pages](../../introduction/index.md).
 
 ## Command Console
 
@@ -263,7 +263,7 @@ The top line of the terminal gives the Python version and these commands. Type `
 
 **Related settings.** The Displays box for Command Console in Settings > General turns this view on or off.
 
-**Related guides.** The [pipeline review guides](../../library_design/pipelines/index.md) and the library documentation open from the Documentation tab.
+**Related guides.** The [introduction pages](../../introduction/index.md) and the library documentation open from the Documentation tab.
 
 ## Astronomy Manager
 
@@ -295,7 +295,7 @@ A plot that has no data collapses to a one-line note. The notes read No spectrum
 
 **Related settings.** None. Results come from the analysis you ran in Image Processing.
 
-**Related guides.** The [image processing tutorial](Image_Processing_and_Analysis_Tutorial.md) ends in this view. The method behind each result is in the [pipeline review guides](../../library_design/pipelines/index.md).
+**Related guides.** The [image processing tutorial](Image_Processing_and_Analysis_Tutorial.md) ends in this view. The method behind each result is in the [introduction pages](../../introduction/index.md).
 
 ## Planetarium
 
@@ -405,7 +405,7 @@ You work on one thing at a time. Picking a package in the library, or a card in 
 | Queue cards | One card for each package in tonight's session, in order. A card shows the target name and total run time (such as 3 min) on one line, and the run state and frame progress on the next. It does not repeat the exposure rows. Click a card, or its pencil, to load the package into the editor, where the Image List shows the rows. Drag cards to reorder them. The × removes a card after you confirm. The row of cards scrolls sideways only when there are more cards than fit the window. Move earlier and Move later buttons on each card change its place from the keyboard |
 | Run state | A chip on each card: Imaging now, Not imaging, Done, Partly done, Not run or Progress unknown. The card of the package being imaged is marked as the current step. A progress bar reads, for example, 12 of 20 frames. A short note can follow. The library counts the frames. The view only shows the counts |
 | as of | The time of the last progress read. The view reads again each minute, because frames arrive without any message |
-| Imaging now | A package counts as imaging now when a frame for it arrived in the last few minutes. This is read from the frames, because Ekos runs the queue (see the [validation register](../../library_design/validation/wayfinding.md), WAY-D84, Design estimate) |
+| Imaging now | A package counts as imaging now when a frame for it arrived in the last few minutes. This is read from the frames, because Ekos runs the queue (Design estimate) |
 | Checklist (N) | Opens a list of things to do before or during the night, such as taking flat frames. The library adds the items. Tick an item when it is done. Ticks are saved |
 | Start Imaging Session | Runs the queue with the app's own sequencer. It is a device command, so it is greyed while Ekos controls the equipment, and a Why unavailable? button beside it gives the reason. It is also off when the queue is empty. Run the night in Ekos for now |
 | Pause Session | Stops the queue after the package now being imaged and keeps the rest. Start Imaging Session continues it. It stays available while Ekos controls the equipment, because it only ends the app's own queue loop |
@@ -514,4 +514,4 @@ These are install-time and speed settings. Most users do not change them.
 - [Image processing tutorial](Image_Processing_and_Analysis_Tutorial.md)
 - [Observatory control guide](Observatory_Control_and_Automation_Guide.md)
 - [Getting started](../../Getting_Started.md)
-- [Pipeline review guides](../../library_design/pipelines/index.md)
+- [Introduction to the pipelines](../../introduction/index.md)

@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 # be bleeding into the spectrum, and flare-masked extraction is turned on.
 # A share of the cutout, so it does not depend on the camera. Hardcoded: no
 # stored data records this share (about ten spectral targets so far), so it
-# cannot be tuned; design estimate, register row SPE-D54.
+# cannot be tuned; design estimate.
 _FLARE_CONTAMINATION_FRACTION_THRESHOLD = TunedParameter(
     name="spectroscopy.flare_contamination_fraction_threshold",
     default=0.1,

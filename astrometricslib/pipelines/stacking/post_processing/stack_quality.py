@@ -24,7 +24,7 @@ from astrometricslib.models.tuned_parameter import (
 # with `measure_image_fwhm`. Re-measured on 2026-11-21 with the weighted
 # prediction over every frame, on fifteen ASI533MM Pro stacks of the library
 # copy: 0.76 (NGC 2244) to 1.13 (M 31, NGC 1893), so the flag does not fire
-# on a normal stack (STK-25). The first check (plain RMS of at most 15
+# on a normal stack. The first check (plain RMS of at most 15
 # frames, six stacks, 2026-10-03) gave 0.77 to 1.16. Against the median of
 # the inputs those stacks ranged up to 1.34 (M 81), which is why the RMS is
 # used. True-positive sensitivity -- whether 1.2x catches a *genuine*

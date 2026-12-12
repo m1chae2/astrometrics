@@ -100,15 +100,13 @@ __all__ = [
 # model): fine enough
 # that a bowl or tilt spans many bins, coarse enough that the median of each
 # bin (over about 2,000 to 8,000 pixels of a typical stack) is smooth, because
-# a sky is smooth on that scale. Not tuned on other stacks
-# (register entry STK-D74).
+# a sky is smooth on that scale. Not tuned on other stacks.
 BACKGROUND_BIN_COUNT = 64
 
 # The spread is the distance between these two percentiles of the binned
 # bins, in percent. The 5th and 95th ignore the few bins at the extreme
 # corners, which an edge effect can pull away from the rest. Chosen by
-# reasoning; the M 52 trial gave 0.82% against a full range of 1.25%
-# (STK-D74).
+# reasoning; the M 52 trial gave 0.82% against a full range of 1.25%.
 SPREAD_LOW_PERCENTILE = 5.0
 SPREAD_HIGH_PERCENTILE = 95.0
 
@@ -119,7 +117,7 @@ SPREAD_HIGH_PERCENTILE = 95.0
 # `sky_plane.MINIMUM_SKY_BIN_SHARE`, the least share of the measurable bins
 # the sky selection keeps, so every stack the selection accepts is measured.
 # It was 0.5 until 2026-11-28, which left seven library stacks with 43 to 49%
-# sky bins not measured; not tuned (STK-D74).
+# sky bins not measured; not tuned.
 MINIMUM_FINITE_BIN_FRACTION = 0.3
 
 # The distance, in pixels, used to turn a direction in the array into a

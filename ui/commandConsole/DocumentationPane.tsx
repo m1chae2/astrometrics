@@ -46,7 +46,7 @@ export interface DocFocusEntry {
 }
 
 /** The order of the topic groups in the picker. Topic kinds not named here come after them. */
-const CATEGORY_ORDER = ['Python API Reference', 'Getting Started & Guides', 'Interactive Notebooks', 'Desktop Application', 'Architecture & Design'];
+const CATEGORY_ORDER = ['Introduction', 'Getting Started & Guides', 'Desktop Application', 'Interactive Notebooks', 'For Developers', 'Python API Reference'];
 
 /** The group heading for each topic kind the backend reports. */
 const CATEGORY_LABELS: Record<string, string> = {
@@ -56,8 +56,9 @@ const CATEGORY_LABELS: Record<string, string> = {
   user_interface: 'Desktop Application',
   'Interactive Notebooks': 'Interactive Notebooks',
   notebooks: 'Interactive Notebooks',
-  'Architecture & Design': 'Architecture & Design',
-  library_design: 'Architecture & Design',
+  introduction: 'Introduction',
+  developers: 'For Developers',
+  how_to: 'For Developers',
 };
 
 /**

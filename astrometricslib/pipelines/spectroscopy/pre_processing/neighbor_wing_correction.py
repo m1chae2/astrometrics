@@ -5,8 +5,7 @@ spectrum (`NEIGHBOR_WING_CORRECTION_IS_ON` is `False`). The correction code
 stays in this file and in `neighbor_trail_deblending`, so it is easy to switch
 back on. What the pipeline uses now is `estimate_neighbor_shares`, which
 reports for every star with a neighbor a rough estimate of the neighbor's
-share of the star's box light (`neighbor_share_estimate`). See validation
-entry SPE-34 for the evidence.
+share of the star's box light (`neighbor_share_estimate`).
 
 This is the part of the neighbour-wing stage that knows about the pipeline. The
 maths of the blur is in `neighbor_trail_deblending`, which works on plain
@@ -80,8 +79,7 @@ _DATA_DIR = Path(__file__).parent.parent / "data"
 # (`MAXIMUM_TRUSTED_RELATIVE_RESIDUAL`) had a median flux error of 0.725 with
 # the correction and 0.694 without it on M 13 (0.518 and 0.462 on the held-out
 # set), and the correction was better than none for only about a third of the
-# injections. Validation entry SPE-34 has the tables and the limits of the
-# test. Setting this to `True` (and the configuration option
+# injections. Setting this to `True` (and the configuration option
 # `subtract_neighbor_wings` to `True`) brings the correction back.
 NEIGHBOR_WING_CORRECTION_IS_ON = False
 
@@ -111,7 +109,7 @@ MAXIMUM_NEIGHBOR_DISTANCE_PX = TunedParameter(
 # covers all of them. The fit's cost grows steeply with the number of fitted
 # positions, and a faint neighbor adds almost nothing to the fit. Derivation:
 # the neighbors are ranked by median box flux and the 8 brightest kept (the
-# `cap8` run in validation entry SPE-D27). On M 13 and Albireo (two images
+# `cap8` run). On M 13 and Albireo (two images
 # only), the set of stars with a reliable fit did not change, and no feature
 # verdict flipped. Design estimate until more targets are measured.
 MAXIMUM_FITTED_NEIGHBORS = TunedParameter(
@@ -170,8 +168,7 @@ STATUS_NOT_APPLIED_TURNED_OFF = "not applied: the correction is turned off"
 # How far along and across the image, in pixels, the scatter of the sky is
 # measured around a star for the neighbor-share estimate. The window is wide
 # enough to hold many sky pixels and narrow enough to stay near the star. The
-# blur reaches 75 px either side, so the cross window matches it. Used as in
-# the SPE-34 test; not varied there.
+# blur reaches 75 px either side, so the cross window matches it. Not varied.
 _SKY_SCATTER_HALF_LENGTH_PX = TunedParameter(
     name="spectroscopy.sky_scatter_half_length_px",
     default=100,

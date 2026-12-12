@@ -72,7 +72,7 @@ reference setup keeps the 3.0 s pulse the library used before. That setup is
 the Apertura 32 mm guide scope (focal length 121.05 mm) with the ZWO ASI120MC-S
 guide camera (3.75 micrometer pixels), which has a plate scale of 6.39
 arcsec/px, on a mount that guides at 7.52 arcsec/s: 3.0 s * 7.52 arcsec/s /
-6.39 arcsec/px = 3.53 px. Design estimate, register row WAY-D145; the move has
+6.39 arcsec/px = 3.53 px. Design estimate; the move has
 not been checked against the position noise of the guide camera.
 """
 
@@ -89,7 +89,7 @@ BACKLASH_SETTLE_PULSE_SECONDS = TunedParameter(
 """Length of the pulse that sets a known direction of travel before the probe.
 
 A method choice: one second is long enough to take up the slack in the gears in
-one direction. Design estimate, register row WAY-D146.
+one direction. Design estimate.
 """
 
 BACKLASH_REVERSAL_TEST_PULSE_SECONDS = TunedParameter(
@@ -105,7 +105,7 @@ BACKLASH_REVERSAL_TEST_PULSE_SECONDS = TunedParameter(
 """Length of each small reversed Dec pulse of the backlash probe.
 
 A method choice. It sets the resolution of the measured delay: 50 ms, so the
-delay is found to the nearest 50 ms. Design estimate, register row WAY-D146.
+delay is found to the nearest 50 ms. Design estimate.
 """
 
 BACKLASH_MAX_TEST_PULSES = TunedParameter(
@@ -121,7 +121,7 @@ BACKLASH_MAX_TEST_PULSES = TunedParameter(
 """Most small reversed pulses the backlash probe sends before it gives up.
 
 A method choice: 40 pulses of 50 ms make a 2 s probing budget, which bounds a
-stuck axis to a fixed run time. Design estimate, register row WAY-D146.
+stuck axis to a fixed run time. Design estimate.
 """
 
 BACKLASH_MOTION_THRESHOLD_PX = TunedParameter(
@@ -138,7 +138,7 @@ BACKLASH_MOTION_THRESHOLD_PX = TunedParameter(
 
 It must be several times the noise in the guide star's measured position, or
 noise alone would end the probe early. Half a pixel is that for a guide star of
-normal brightness. Design estimate, register row WAY-D146; not yet checked
+normal brightness. Design estimate; not yet checked
 against the measured position noise of the guide camera.
 """
 

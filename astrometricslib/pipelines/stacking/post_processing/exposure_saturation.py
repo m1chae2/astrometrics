@@ -107,7 +107,7 @@ MAXIMUM_RELIABLE_PEAK_TO_ROOM_RATIO = TunedParameter(
     register_entry="STK-40",
 )
 
-# What the quality rows state about an estimated peak (register entry STK-41).
+# What the quality rows state about an estimated peak.
 # Two exposure lengths of one field were compared, star by star: the peak of
 # the same star should grow in proportion to the exposure. The check counts a
 # pair as good when the ratio of the two estimated peaks is within this

@@ -98,7 +98,7 @@ logger = logging.getLogger(__name__)
 # square root of the pixels in the circle). 5 is the detection threshold the
 # star finder used on spectral images before this module, so placement does
 # not admit a zero order that the finder would have missed. It is a design
-# estimate, not yet measured on real spectral stacks (SPE-D60).
+# estimate, not yet measured on real spectral stacks.
 PLACEMENT_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
     name="spectroscopy.placement_minimum_signal_to_noise",
     default=5.0,
@@ -132,7 +132,7 @@ PLACEMENT_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
 # below the weakest usable spectrum that has a trail of its own, 23.3, with a
 # margin: 15 keeps 44 of the 45 and skips 181 of the 275 unusable ones. The
 # one it loses lies on the trail of Alcor, a much brighter star, so its
-# "spectrum" is the neighbor's light (SPE-D60).
+# "spectrum" is the neighbor's light.
 PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE = TunedParameter(
     name="spectroscopy.placement_minimum_trail_signal_to_noise",
     default=15.0,
@@ -169,7 +169,7 @@ _TRAIL_ESTIMATE_MINIMUM_BOXES = 3
 # removal corrects. A larger move means the centroid has left the star: it
 # is following a neighbor or noise. It scales with the star width, so a
 # coarser or finer camera gets the same fraction of a star. A design
-# estimate (SPE-D60).
+# estimate.
 PLACEMENT_MAXIMUM_SHIFT_PX = TunedParameter(
     name="spectroscopy.placement_maximum_shift_px",
     default=factor_for(3.0, RunBasis.STAR_WIDTH_PX),
@@ -189,7 +189,7 @@ PLACEMENT_MAXIMUM_SHIFT_PX = TunedParameter(
 # widths (3.5 px on the reference setup) holds most of a round star's light
 # and, for a faint one, little more sky than star. The sky ring starts where
 # the centroid window ends (`CENTROID_WINDOW_HALF_WIDTH_PX`). A design
-# estimate (SPE-D60).
+# estimate.
 PLACEMENT_APERTURE_RADIUS_PX = TunedParameter(
     name="spectroscopy.placement_aperture_radius_px",
     default=factor_for(3.5, RunBasis.STAR_WIDTH_PX),
@@ -391,8 +391,8 @@ def _measure_zero_order(
 ) -> _ZeroOrderMeasurement | None:
     """Center a zero order and decide whether it is really there.
 
-    The position is centered with the trail removed (the SPE-D57
-    centroid), then measured. The result is `None` when the dot is fainter
+    The position is centered with the trail removed,
+    then measured. The result is `None` when the dot is fainter
     than `PLACEMENT_MINIMUM_SIGNAL_TO_NOISE` or the centering moved farther
     than `PLACEMENT_MAXIMUM_SHIFT_PX`.
 

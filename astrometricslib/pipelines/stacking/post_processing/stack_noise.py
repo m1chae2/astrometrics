@@ -10,14 +10,13 @@ frames, three things must be the same:
    (`faint_source_distance`) before any patch is drawn, so a patch is chosen
    by a pixel mask made before placement, not by its own sum. The mask is not
    perfect: a 3.5-sigma noise peak near a patch can exclude it, so the
-   noise is biased low by a small amount that was measured (validation entry
-   STK-36). Different patches can have
-   different noise (vignetting, a faint nebula), so every stack of a target
-   uses the same patches. The patches are chosen once, stored as sky positions
-   (right ascension and declination, not pixels) in a small file beside the
-   target's stacks, and found again in each later stack through that stack's
-   coordinate solution (WCS). No two patches overlap, so their sky rings share
-   no pixels and the sums are independent.
+   noise is biased low by a small amount that was measured. Different
+   patches can have different noise (vignetting, a faint nebula), so every
+   stack of a target uses the same patches. The patches are chosen once, stored
+   as sky positions (right ascension and declination, not pixels) in a small
+   file beside the target's stacks, and found again in each later stack through
+   that stack's coordinate solution (WCS). No two patches overlap, so their sky
+   rings share no pixels and the sums are independent.
 2. The way the noise is measured. Each aperture's value is the sum of its
    pixels minus the sky level taken from a ring around it (the same sum a
    star's brightness uses). The noise is the robust spread of those sums over

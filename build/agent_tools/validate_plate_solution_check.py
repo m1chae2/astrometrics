@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 r"""Purpose: Try the plate-solution check on real frames with shifted maps.
 
-Description: The plate-solution check (`plate_solution_problem`, register
-entry AST-D19) says a solution is wrong when too few of the stars' nearest
-catalog entries lie within the match radius R, compared with what chance
+Description: The plate-solution check (`plate_solution_problem`) says a
+solution is wrong when too few of the
+stars' nearest catalog entries lie within the match radius R, compared with
+what chance
 neighbors give at the field's catalog density. This script measures how it
 behaves on real data. It takes plate-solved light frames from a copy of the
 library, and for each frame moves the solution's reference sky position

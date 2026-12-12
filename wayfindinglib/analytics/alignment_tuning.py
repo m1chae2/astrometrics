@@ -77,7 +77,7 @@ ALIGNMENT_COVERAGE_PERCENT = TunedParameter(
 
 A limit at the 99th percentile leaves one case in a hundred outside it, which
 is the rate at which a stray solve (a mistyped target name, a pause for
-clouds) may be called unusual. Register entry WAY-D123."""
+clouds) may be called unusual."""
 
 MINIMUM_SOLVES_PER_RUN_FOR_SETTLING = TunedParameter(
     name="wayfinding.minimum_solves_per_run_for_settling",
@@ -91,7 +91,7 @@ MINIMUM_SOLVES_PER_RUN_FOR_SETTLING = TunedParameter(
 )
 """A run of at least this many solves loses its first solve as the settling
 slew. It is the rule `alignment_sessions` uses for its jitter, so the slew
-limit is measured on the same solves the jitter is. Register entry WAY-D123."""
+limit is measured on the same solves the jitter is."""
 
 
 def _timed_named_rows(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:

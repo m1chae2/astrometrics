@@ -60,8 +60,7 @@ logger = logging.getLogger(__name__)
 # between STAR_GAIN_SKY_INNER_PIXELS and STAR_GAIN_SKY_OUTER_PIXELS, from the
 # same isolated stars in both groups. A circle that large keeps the same
 # fraction of a star's light whether the star is a pixel wider or narrower in
-# one group, which the pixel ratio cannot (see
-# documentation/library_design/validation/stacking.md, STK-19).
+# one group, which the pixel ratio cannot.
 STAR_GAIN_APERTURE_RADIUS_PIXELS = TunedParameter(
     name="stacking.star_gain_aperture_radius_pixels",
     default=14.0,
@@ -154,8 +153,7 @@ STAR_GAIN_CLIP_FRACTION_OF_CEILING = TunedParameter(
 # quarter look too bright. On M 106 (10 frames of 120 s against 51 frames of
 # 182 s) the faintest quarter of 1,600 stars read 1.62 against an overall
 # 1.137, and in the faintest octiles half the stars' ratios spread over 0.9
-# to 2.8. Dropping stars below 10 times the noise removes that bias (see
-# documentation/library_design/validation/stacking.md, STK-19).
+# to 2.8. Dropping stars below 10 times the noise removes that bias.
 STAR_GAIN_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
     name="stacking.star_gain_minimum_signal_to_noise",
     default=10.0,
@@ -203,7 +201,7 @@ STAR_GAIN_EMPTY_APERTURE_SEED = 20261013
 # the star gain to be used, and STAR_GAIN_MINIMUM_STARS_PER_QUARTILE the fewest
 # in the faint quarter and the bright quarter for the linearity test. A group
 # below either count falls back to the pixel method. The counts are design
-# choices (see documentation/library_design/validation/stacking.md, STK-19).
+# choices.
 STAR_GAIN_MINIMUM_STARS = TunedParameter(
     name="stacking.star_gain_minimum_stars",
     default=16,

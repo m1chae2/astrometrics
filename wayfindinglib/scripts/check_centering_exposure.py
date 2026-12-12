@@ -24,8 +24,7 @@ Run it on the data copy only (see `build/agent_tools/README.md`)::
 
 with ``check_centering_exposure.py`` a copy of this file, placed in
 ``ASTROMETRICS_SCRATCH``, and the two variables of that README set. It reads
-frames and writes nothing. Enter the result in the validation register (row
-WAY-D122).
+frames and writes nothing.
 """
 
 from __future__ import annotations

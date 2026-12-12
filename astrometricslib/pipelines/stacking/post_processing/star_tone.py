@@ -195,7 +195,7 @@ _BACKGROUND_SMOOTHING_PIXELS = TunedParameter(
 # this stands for 6 pixels, about 2.5 star widths (the width of the faint
 # wing of a star that is still above the noise); the code scales it as a
 # multiple of the star width, so it follows the star width the run measures.
-# Fixed by eye on NGC 6992 and M 81 stand-ins (STK-D55): at 4 pixels the
+# Fixed by eye on NGC 6992 and M 81 stand-ins: at 4 pixels the
 # wings of bright stars were still dimmed less than their cores.
 _DIMMING_SPREAD_PIXELS = TunedParameter(
     name="stacking.dimming_spread_pixels",

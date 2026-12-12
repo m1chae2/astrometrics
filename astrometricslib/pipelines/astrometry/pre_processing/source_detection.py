@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 # The roundness window of the detector. Real stars are round and nebular
 # filaments are not, so a source outside (-0.6, 0.6) is dropped. Tightened from
-# DAOStarFinder's (-1, 1) default on the Veil Nebula frame (AST-16). The frame
+# DAOStarFinder's (-1, 1) default on the Veil Nebula frame. The frame
 # measurement passes no window, because it must keep trailed stars.
 SOURCE_DETECTOR_ROUNDNESS_RANGE = TunedParameter(
     name="astrometry.source_detector_roundness_range",
@@ -53,7 +53,7 @@ SOURCE_DETECTOR_ROUNDNESS_RANGE = TunedParameter(
 # The astrometry stage sizes the kernel from the measured blob width of the
 # frame (`fwhm.measure_blob_width_from_data`), the spread of all the light
 # around the brightest stars. That reads about twice the star's FWHM and was
-# validated (AST-D01: on the Bubble Nebula stack, 335 catalog matches and a
+# validated (on the Bubble Nebula stack, 335 catalog matches and a
 # 1.04 arcsec residual, against 181 and 5.0 arcsec with a FWHM-sized kernel).
 # On the M 31 ASI 533MM stack of 2026-11-15 it read 4.04 px. This fallback
 # (color frames, or when the blob width cannot be measured) keeps the old
@@ -94,11 +94,11 @@ SOURCE_DETECTOR_MERGE_KERNEL_WIDTHS = TunedParameter(
 # stars, not for plate solving, in kernel widths (about one star width). The
 # solving list keeps the finder's 2.5 kernel widths, which drops the fainter
 # star of a close pair; that is right for a plate solve (a pair is a poor
-# anchor, AST-D01) but the viewer and the star naming must show both stars.
+# anchor) but the viewer and the star naming must show both stars.
 # One star width is also what the photometry neighbor list uses. Two stars
 # nearer than about one width are not resolved by the finder's template.
 # Validation: NGC 7331 stack, close companions next to brighter stars that
-# Gaia confirms (AST-D23).
+# Gaia confirms.
 VIEWING_SEPARATION_KERNEL_WIDTHS = TunedParameter(
     name="astrometry.viewing_separation_kernel_widths",
     default=1.0,
@@ -118,7 +118,7 @@ VIEWING_SEPARATION_KERNEL_WIDTHS = TunedParameter(
 # reads its flat, wide top as lopsided. On the Aldebaran spectral stack of
 # 2026-11-28 the zero order (peak 0.9, half of its peak out to about 6 px)
 # had roundness 0.64 and 0.56 at the 4 px kernel, outside the window of
-# +-0.6, and passed at 8 px (AST-25). So a second look is taken at this many
+# +-0.6, and passed at 8 px. So a second look is taken at this many
 # times the kernel width, for the brightest sources only. Same finder, same
 # sharpness and roundness windows.
 WIDE_SOURCE_KERNEL_FACTOR = TunedParameter(
@@ -135,7 +135,7 @@ WIDE_SOURCE_KERNEL_FACTOR = TunedParameter(
 # The second look keeps a source only when its peak reaches this fraction of
 # the frame's brightest pixel. It must be a bright source, because at the
 # wider kernel the finder also finds clusters, nebula knots and galaxy cores.
-# On the 28 stacks of AST-25 the sources that this look added with a peak of
+# On the 28 test stacks the sources that this look added with a peak of
 # 0.5 or more of the frame's brightest pixel were all bright stars; the
 # globular cluster core of M 13 reached 0.10. 0.3 lies between the two.
 WIDE_SOURCE_MINIMUM_PEAK_FRACTION = TunedParameter(

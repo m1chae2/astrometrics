@@ -24,7 +24,7 @@ The template is `astrometricslib/astrometrics.config.example.toml`. Edit the cop
 
 ## 3. Make a first call
 
-`get_configuration` loads the configuration once per process. The `Astrometrics` class takes it and exposes the sub-APIs `observatories`, `targets` (with `targets.frames`), `stars`, `calibration`, `processing` (one object per pipeline, such as `processing.stacking`), `quality`, `visualization` and `jobs`. The [public API design guide](../library_design/Public_API_Design_Guide.md) gives the rules they follow.
+`get_configuration` loads the configuration once per process. The `Astrometrics` class takes it and exposes the sub-APIs `observatories`, `targets` (with `targets.frames`), `stars`, `calibration`, `processing` (one object per pipeline, such as `processing.stacking`), `quality`, `visualization` and `jobs`.
 
 ```python
 from astrometricslib import Astrometrics, get_configuration
@@ -85,7 +85,7 @@ The driver lines stay in the console. The steps:
 
 1. Write the prototype with public calls only, following the convention above. Besides the sub-APIs, `astrometrics.quality.blocks` offers small building blocks that take a FITS path, a frame record or a pixel array and give 1-based pixel positions: `measure_sky`, `measure_stars`, `measure_profile`, `measure_widths`, `measure_sky_gradient`, `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and `measure_clipped_values`. Do not copy library code into the script.
 2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.
-3. Make each number you chose a `TunedParameter` with a validation-register entry (see [Add a register entry](add_a_register_entry.md) and [Change a tuned value](change_a_tuned_value.md)). List a plain constant in the parameter inventory.
+3. Make each number you chose a `TunedParameter` with a status and the targets it was measured on. List a plain constant in the parameter inventory.
 4. Write the tests and the docstrings: a description at the top of each file and a docstring on every function and test. Update the README of the package the function joins.
 5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`.
 6. Decide what the AI tools do with a new public method in `mcp_servers/inventory/tool_dispositions.py`. A public method with no decision fails a test. Then run `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` and `.venv/bin/python build/mcp/generate_client_configs.py`.
@@ -93,5 +93,5 @@ The driver lines stay in the console. The steps:
 ## 5. Where to go next
 
 - The [tutorial notebooks](../notebooks/index.md) walk through each pipeline with real frames.
-- The [API reference](../api/astrometricslib.rst) lists every public name.
-- [Tune for your setup](tune_for_your_setup.md) explains how to adapt the tuned values to your camera.
+- The [API reference](../api/index.rst) lists every public name.
+- The [developer pages](../developers/index.md) explain how the code fits together.

@@ -11,8 +11,6 @@ frames: an entry is being imaged when its newest counted frame arrived within
 `IMAGING_NOW_WINDOW_SECONDS`, or when the entry is marked running. A night is
 over once the current observing night is a later one (the observing night
 changes at local noon, see `astrometricslib.observing_night_id`).
-
-Register row WAY-D84 holds the window.
 """
 
 from datetime import UTC, date, datetime
@@ -43,7 +41,7 @@ IMAGING_NOW_WINDOW_SECONDS = 600.0
 600 s covers the longest sub-exposure the library plans for (300 s) plus the
 download, dither settle and autofocus time that follows it (about 150 s, see
 `wayfindinglib.analytics.result_quality.capture_overheads`), with a margin of
-about one frame. Design estimate, register row WAY-D84.
+about one frame. Design estimate.
 """
 
 

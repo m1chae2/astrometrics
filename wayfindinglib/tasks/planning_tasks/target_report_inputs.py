@@ -85,8 +85,7 @@ GROUP_EXPOSURE_METRIC = "stacking.group_exposure_s"
 
 NOISE_HISTORY_CACHE_MAXIMUM_ENTRIES = 4
 """How many libraries' noise histories the cache keeps. An app works on one
-library; a few more cover tests and a library switch. Design estimate,
-register row WAY-D107."""
+library; a few more cover tests and a library switch. Design estimate."""
 
 _NOISE_HISTORY_CACHE = VersionedCache(maximum_entries=NOISE_HISTORY_CACHE_MAXIMUM_ENTRIES)
 """The pooled noise history of each library, kept until its stack-level data

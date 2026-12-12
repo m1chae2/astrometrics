@@ -83,7 +83,7 @@ __all__ = [
 
 # How many frames of the set go into the reference. The median of seven frames
 # ignores a hit that lies on the same pixel in up to three of them, and a
-# particle hit happens about once in a frame (register entry STK-D77), so a
+# particle hit happens about once in a frame, so a
 # shared hit is very unlikely. Seven also keeps the memory of the biggest
 # sensor (6000 x 4000, 2 bytes a pixel) near 340 MB while the reference is
 # built.
@@ -117,7 +117,7 @@ DARK_DEFECT_MINIMUM_SET_FRAMES = TunedParameter(
 # pixels, because the pixels cut off at zero have a heavy upper tail; at 16
 # widths (78 ADU) it holds 47; the pixels of the one cosmic ray track
 # (100 to 700 ADU) are all above 20 widths. 16 sits above the tail and below
-# the track (register entry STK-D77, a design estimate).
+# the track. Design estimate.
 DARK_DEFECT_OUTLIER_NOISE_WIDTHS = TunedParameter(
     name="shared.dark_defect_outlier_noise_widths",
     default=16.0,
@@ -147,8 +147,7 @@ DARK_DEFECT_GROUP_BRIDGE_PX = TunedParameter(
 # A group at least this long (the longer side of its box) is a long track, not
 # an ordinary hit. Over the library's 2,011 darks the longest group that is not
 # a track was 23 pixels (a 300 s dark); the three tracks were 60, 100 and 153
-# pixels. 30 lies in the gap, the length the first scan of the library used
-# (register entry STK-D77).
+# pixels. 30 lies in the gap, the length the first scan of the library used.
 DARK_DEFECT_LONG_TRACK_PX = TunedParameter(
     name="shared.dark_defect_long_track_px",
     default=30,

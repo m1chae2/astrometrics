@@ -6,8 +6,8 @@ and missing data) in priority order, how many warnings need attention, a
 starting point when the target has no frames yet, and whether the earlier
 forecasts of "take N more" came true.
 
-The report is recomputed on each read and never stored
-(`Wayfinding_Quality_Judgment.md` Section 2). The shared statement shapes live
+The report is recomputed on each read and never stored. The shared statement
+shapes live
 in
 `wayfindinglib.models.quality`.
 """

@@ -195,7 +195,7 @@ UNCLEAR_SIGNIFICANCE = TunedParameter(
 # continuum is no longer a quadratic: it bends on a scale of thousands of
 # Angstroms, so over a region 400 A wide (about 15 resolution elements of
 # 27 A) the misfit stays far below the noise of a good spectrum. 6 is the
-# smallest tested value that passes the first test. Design estimate (SPE-25).
+# smallest tested value that passes the first test. Design estimate.
 REGION_SHOULDER_RESOLUTION_ELEMENTS = TunedParameter(
     name="spectroscopy.emission_region_shoulder_resolution_elements",
     default=6.0,

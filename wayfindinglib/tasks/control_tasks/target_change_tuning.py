@@ -52,7 +52,7 @@ MINIMUM_SEPARATION_GAP_RATIO = TunedParameter(
 
 Centering steps end within arcminutes and moves to a new target end degrees
 away, a ratio of tens. A ratio of 3 is the smallest gap that is plainly wider
-than the spread inside either kind. Register entry WAY-D56."""
+than the spread inside either kind."""
 
 
 def consecutive_separations_deg(positions: Sequence[tuple[float, float]]) -> list[float]:

@@ -113,4 +113,4 @@ The [user manual](User_Manual.md) describes every control you used here. The [As
 - [User manual](User_Manual.md)
 - [Observatory control guide](Observatory_Control_and_Automation_Guide.md)
 - [Getting started](../../Getting_Started.md)
-- [Pipeline review guides](../../library_design/pipelines/index.md)
+- [Introduction to the pipelines](../../introduction/index.md)

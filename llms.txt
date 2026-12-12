@@ -2,66 +2,67 @@
 
 > A desktop app and two Python libraries for astrophotography, photometry, spectroscopy and observatory control. astrometricslib turns telescope frames into measurements; wayfindinglib plans, runs and protects an observing night. This file maps each topic to the documents that explain it and the code that implements it. Read the documents first to learn what something is meant to do and where it lives, then confirm in the code. When a document and the code disagree, the code is the current behavior: say so and treat the document as needing a fix.
 
-Paths are relative to the repository root. Theory is in the architecture papers, code names and tuned values in the implementation papers, and evidence in the validation register (.claude/skills/documentation-style/CONVENTIONS.md, Section 1). Terms are in documentation/Glossary.md.
+Paths are relative to the repository root. The documentation site has three sections: the introduction (concepts), using the app, and the developer pages. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
 
-## Start here
+## Introduction (concepts)
 
-- [Application overview](documentation/explanation.md): how the application fits together, seen as data models, algorithms and workflows.
-- [About these docs](documentation/About_These_Docs.md): the map of every document, its kind and what checks it.
-- [Documentation conventions](.claude/skills/documentation-style/CONVENTIONS.md): where each kind of content lives and the rules the documents follow.
+- [Introduction](documentation/introduction/index.md): the list of concept pages below.
+- [What Astrometrics does](documentation/introduction/what_astrometrics_does.md): the overview of the app and the libraries.
+- [What the app keeps track of](documentation/introduction/what_the_app_keeps_track_of.md): targets, frames, stacks, equipment and the other data the app stores.
+- [Frames and calibration](documentation/introduction/frames_and_calibration.md): bias, dark and flat frames and how they are applied.
+- [Stacking](documentation/introduction/stacking.md): aligning and combining frames. Code: astrometricslib/pipelines/stacking/.
+- [Plate solving and star catalogs](documentation/introduction/plate_solving.md): star detection, plate solving and the check against Gaia. Code: astrometricslib/pipelines/astrometry/.
+- [Photometry and light curves](documentation/introduction/photometry.md): aperture photometry, the comparison ensemble and variability. Code: astrometricslib/pipelines/photometry/.
+- [Spectroscopy with a grating](documentation/introduction/spectroscopy.md): slitless extraction, wavelength and flux calibration, classification. Code: astrometricslib/pipelines/spectroscopy/.
+- [Finding asteroids](documentation/introduction/asteroids.md): chaining detections and straight-line motion tests. Code: astrometricslib/pipelines/asteroid_detection/.
+- [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/analytics/result_quality/.
 - [Glossary](documentation/Glossary.md): definitions of the terms used everywhere.
+
+## Using the app
+
+- [Using the app](documentation/using_the_app.md): the list of guides below.
 - [Installation](documentation/Installation.md): setting up the app and its environment.
-- [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses, and the acknowledgements they ask for.
-- [Library quick start](documentation/how_to/library_quick_start.md): a first call to the Python library, and how to promote a function tried in the Command Console into the library (Section 4).
+- [Getting started](documentation/Getting_Started.md): a first session with the app.
+- [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
+- [Image processing tutorial](documentation/user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md): one guided path from raw frames to a result.
+- [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
+- [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses.
+
+## For developers
+
+- [For developers](documentation/developers/index.md): the list of developer pages below.
+- [How the code fits together](documentation/developers/how_the_code_fits_together.md): the layers of the repository and what each one may import.
+- [Library quick start](documentation/how_to/library_quick_start.md): a first call to the Python library, and how to promote a function tried in the Command Console into the library.
+- API reference: documentation/api/index.rst. The fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
+- Parameters: the page documentation/developers/parameters.md is generated at build time from the `TunedParameter` declarations in the code (public module `astrometricslib.parameters`). Each parameter has a status of Measured, Partly measured or Design estimate.
+- [Contributing](CONTRIBUTING.md): commit messages, issues, branches and pull requests.
 
 ## Image processing (astrometricslib)
 
-- [Astrometrics library architecture](documentation/library_design/Astrometrics_Library_Architecture.md): the theory of every pipeline, with the equations. Code: astrometricslib/.
-- [Astrometrics library implementation](documentation/library_design/Astrometrics_Library_Implementation.md): the modules, classes and tuned values behind each section of the architecture paper.
-- [Data models](documentation/library_design/Astrometrics_Library_Architecture.md#2-observational-data-models): targets, frames, camera profiles and provenance. Code: astrometricslib/models/.
-- [Stacking](documentation/library_design/Astrometrics_Library_Architecture.md#3-image-stacking-pipeline): calibration and stacking. Guide: documentation/library_design/pipelines/stacking.md. README: astrometricslib/pipelines/stacking/README.md. Evidence: documentation/library_design/validation/stacking.md.
-- [A target's stacks](astrometricslib/models/README.md): `target.stacks` holds every stack of a target, each with its own `quality` (stacking, astrometry, spectroscopy); there is no main stack, and every run names its stack. README: astrometricslib/api/README.md ("Renamed and removed").
-- [Color from another stack](documentation/library_design/Astrometrics_Library_Architecture.md#331-color-from-another-stack): the LRGB color picture of a monochrome stack, with color from a color stack of another camera or optic. README: astrometricslib/pipelines/stacking/README.md. Evidence: documentation/library_design/validation/stacking.md (STK-62).
-- [Empty-sky noise and depth](documentation/library_design/Astrometrics_Library_Architecture.md#343-noise-in-empty-sky): the noise components of a stack, the odd–even difference, noise against aperture size, and depth in magnitudes. Evidence: documentation/library_design/validation/stacking.md (STK-36, STK-39, STK-42).
-- [Astrometry](documentation/library_design/Astrometrics_Library_Architecture.md#4-astrometry-pipeline): star detection, plate solving and the check against Gaia. Guide: documentation/library_design/pipelines/astrometry.md. README: astrometricslib/pipelines/astrometry/README.md. Evidence: documentation/library_design/validation/astrometry.md.
-- [Photometry](documentation/library_design/Astrometrics_Library_Architecture.md#5-stellar-photometry-pipeline): aperture photometry, the comparison ensemble, variability and period search. Guide: documentation/library_design/pipelines/photometry.md. README: astrometricslib/pipelines/photometry/README.md. Evidence: documentation/library_design/validation/photometry.md.
-- [Spectroscopy](documentation/library_design/Astrometrics_Library_Architecture.md#6-stellar-spectroscopy-pipeline): slitless extraction, wavelength and flux calibration, classification. Guide: documentation/library_design/pipelines/spectroscopy.md. README: astrometricslib/pipelines/spectroscopy/README.md. Evidence: documentation/library_design/validation/spectroscopy.md.
-- [Asteroid detection](documentation/library_design/Astrometrics_Library_Architecture.md#7-asteroid-detection-pipeline): chaining detections and straight-line motion tests. Guide: documentation/library_design/pipelines/asteroid_detection.md. README: astrometricslib/pipelines/asteroid_detection/README.md. Evidence: documentation/library_design/validation/asteroid_detection.md.
+- [Public API](astrometricslib/api/README.md): the Astrometrics entry point, its catalogs, and the public modules (`exceptions`, `reports`, `jobs`, `drivers`, `parameters`). Everything else is private (`_internal`).
+- [Data models](astrometricslib/models/README.md): targets, frames, camera profiles and provenance. A target's `stacks` hold every stack of the target, each with its own `quality`.
+- [Pipelines](astrometricslib/pipelines/README.md): how the pipelines are organized.
+- [Stacking](astrometricslib/pipelines/stacking/README.md), [Astrometry](astrometricslib/pipelines/astrometry/README.md), [Photometry](astrometricslib/pipelines/photometry/README.md), [Spectroscopy](astrometricslib/pipelines/spectroscopy/README.md) and [Asteroid detection](astrometricslib/pipelines/asteroid_detection/README.md): what each pipeline does, in order, with its settings and quality outputs.
 - [Shared pipeline code](astrometricslib/pipelines/shared/README.md): helpers used by several pipelines.
-- [Public API design guide](documentation/library_design/Public_API_Design_Guide.md): the rules for the public methods of both libraries (signature, verbs, names, queries, returns and errors, shape, owner), frame choice, host modules and how a console script is promoted. Checked by astrometricslib/test/test_public_surface.py and wayfindinglib/test/test_public_surface.py.
-- [Public API](astrometricslib/api/README.md): the Astrometrics entry point, its catalogs, and the public modules (`exceptions`, `reports`, `jobs`, `drivers`, `parameters`). Everything else is private (`_internal`). Reference, with the fields of each result: documentation/api/astrometricslib.rst.
-- [Validation register](documentation/library_design/validation/index.md): how each tuned value was checked, with the library calls to repeat the check.
+- [Foundation](astrometricslib/foundation/README.md): parameters, jobs, storage and other shared services.
 
 ## Observatory control (wayfindinglib)
 
-- [Wayfinding library architecture](documentation/library_design/Wayfinding_Library_Architecture.md): the theory of planning, execution and control. Code: wayfindinglib/.
-- [Wayfinding library implementation](documentation/library_design/Wayfinding_Library_Implementation.md): the modules, classes and settings behind each section of the architecture paper.
-- [System architecture and delegation](documentation/library_design/Wayfinding_Library_Architecture.md#2-system-architecture): the three functions and how work moves from the incumbent software to this system.
-- [Foundation](documentation/library_design/Wayfinding_Library_Architecture.md#3-foundation-equipment-site-and-session-domain): equipment, site and session records. Code: wayfindinglib/models/.
-- [Observation planning](documentation/library_design/Wayfinding_Library_Architecture.md#4-observation-planning): placing imaging requests in a night. Code: wayfindinglib/api/planning/, wayfindinglib/tasks/planning_tasks/.
-- [Observation execution](documentation/library_design/Wayfinding_Library_Architecture.md#5-observation-execution): running a planned night and recovering from faults. Code: wayfindinglib/tasks/execution_tasks/.
-- [Observatory control](documentation/library_design/Wayfinding_Library_Architecture.md#6-observatory-control): device control, safety and the safe state. Code: wayfindinglib/tasks/control_tasks/, wayfindinglib/drivers/.
+- [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its four sub-APIs and the public modules (`exceptions`, `reports`, `logs`). Code: wayfindinglib/.
+- [Wayfinding models](wayfindinglib/models/README.md): packages, framing, the suggestion log, session progress and camera noise.
+- Observation planning. Code: wayfindinglib/api/planning/, wayfindinglib/tasks/planning_tasks/.
+- Observation execution. Code: wayfindinglib/tasks/execution_tasks/.
+- Observatory control, safety and the safe state. Code: wayfindinglib/tasks/control_tasks/, wayfindinglib/drivers/.
 - [Session analysis](wayfindinglib/session_analysis/README.md): guiding and image-quality analysis of past nights.
-- [Wayfinding quality judgment](documentation/library_design/Wayfinding_Quality_Judgment.md): the theory of how the library judges quality and recommends the next observation. Scope: documentation/library_design/Wayfinding_Library_Architecture.md#611-judging-quality-and-recommending-the-next-observation. Statements, action classes, efficiency, the loss account, marginal value (fixed-pattern noise, where it sits, recommended additional frames and their status) and the forecast check, tonight's ranking, the stored night plan and monitor mode. Code names: documentation/library_design/Wayfinding_Library_Implementation.md. Evidence: documentation/library_design/validation/wayfinding.md.
-- [Wayfinding quality use cases](documentation/library_design/Wayfinding_Quality_Use_Cases.md): fourteen use cases (UC1 to UC14) for how the observer uses the quality displays, with the settled points and what is out of scope.
 - [Result-quality judgment](wayfindinglib/analytics/result_quality/README.md): the rule tables, efficiency, noise growth, sky model and plan helpers that Planning and Control share.
 - [Quality models](wayfindinglib/models/quality/README.md): the shapes of a statement, a rule, efficiency and the loss account.
 - [Wayfinding analytics](wayfindinglib/analytics/README.md): frame counting, session progress and package suggestions for the observation packages.
-- [Wayfinding models](wayfindinglib/models/README.md): packages, framing, the suggestion log, session progress and camera noise.
 - [Wayfinding data access](wayfindinglib/data_access/README.md): the readers of equipment, policy and site, and the writer of safety limits.
-- [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its four sub-APIs and the public modules (`exceptions`, `reports`, `logs`). Reference, with the fields of each result: documentation/api/wayfindinglib.rst.
 
-## Desktop app
+## Desktop app code
 
-- [Desktop app architecture](documentation/user_interface/technical_reference/User_Interface_Architecture.md): Electron, React and how the app talks to the backend. Code: ui/, electron/, backend/, and the interface in backend/public_interface.py.
-- [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
+- Electron, React and how the app talks to the backend. Code: ui/, electron/, backend/, and the interface in backend/public_interface.py.
 - [Observation Manager](ui/observationManager/README.md), [Observatory Manager](ui/observatoryManager/README.md) and [Planetarium](ui/planetariumDisplay/README.md): how each display is built and where its data comes from.
-- [Shared UI components](ui/common/components/README.md): Card, Tabs, InfoButton, StatusChip, ProgressBar, FormRow and the style rule.
+- [Shared UI components](ui/common/components/README.md): the controls every screen is built from, and the style rule.
 - [Backend services](backend/services/README.md): the services, the suggestion refresh worker and the heavy read limiter.
-- [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
-- [Image processing tutorial](documentation/user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md): one guided path from raw frames to a result.
-- [Getting started](documentation/Getting_Started.md): a first session with the app.
-
-## How-to guides
-
-- [How-to guides](documentation/how_to/index.md): tuning for your setup, validating on your data, changing a tuned value, adding a register entry or a quality gate.
+- [MCP servers](mcp_servers/README.md): the tools an AI agent can use.

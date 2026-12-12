@@ -5,7 +5,7 @@ the rules about a target's captured data (`rules.py`). `STAR_RESULT_RULES`
 holds the rules about whether one star's science result can be trusted
 (`star_result_rules.py`). `SESSION_RULES` holds the rules of the per-night
 analyses (`session_rules.py`). `ALL_RULES` joins them, so a check that must
-hold for every rule (a register entry that exists, a confidence that matches
+hold for every rule (a confidence that matches
 its status, a unique name, an action class that fits the statement kind) walks
 one list and cannot miss a table.
 

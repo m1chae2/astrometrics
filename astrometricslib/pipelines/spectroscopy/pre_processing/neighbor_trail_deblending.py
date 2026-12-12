@@ -71,7 +71,7 @@ What this module does NOT do:
 The pipeline does not use the correction. It is turned off (see
 `NEIGHBOR_WING_CORRECTION_IS_ON` in `neighbor_wing_correction`), because the
 fit's own residual limit did not tell good corrections from bad ones when
-model neighbors were injected into real images (validation entry SPE-34).
+model neighbors were injected into real images.
 The code stays so it is easy to switch back on. `sky_aware_neighbor_wing_flux`
 is used for the rough neighbor-share estimate that replaces it.
 """
@@ -173,8 +173,8 @@ _MAXIMUM_CENTRE_SHIFT_PX = TunedParameter(
 # How many places along the streak `sky_aware_neighbor_wing_flux` works out
 # the sky strips at. The light in the strips changes slowly along the streak,
 # and the values between these places are read off a straight line, so 20
-# places keep the cost small. Chosen with the estimate tested in validation
-# entry SPE-34; it was not varied there.
+# places keep the cost small. Chosen with the estimate tested there; it was not
+# varied.
 _SKY_AWARE_PLACE_COUNT = 20
 
 # How much the measured blur may be stretched or squeezed to match the crowded
@@ -210,7 +210,7 @@ MAXIMUM_DILATION = TunedParameter(
 # in a way the profile cannot show.
 # The correction is now turned off. When model neighbors were injected into
 # real images, fits within this limit did not give smaller flux errors than
-# no correction (validation entry SPE-34), so the limit does not tell good
+# no correction, so the limit does not tell good
 # corrections from bad ones. It is kept for the day the correction is
 # switched back on.
 MAXIMUM_TRUSTED_RELATIVE_RESIDUAL = TunedParameter(

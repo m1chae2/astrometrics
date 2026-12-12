@@ -142,8 +142,7 @@ DEFAULT_SNR_GRID: TunedParameter = TunedParameter(
 
 # A level (class or subtype) counts as reached at a signal-to-noise when at
 # least this share of the spectra reach a gap of `AMBIGUOUS_RMS_GAP` or more.
-# One half means the typical spectrum separates; chosen by judgment, not tuned
-# (SPE-D25 in the validation register).
+# One half means the typical spectrum separates; chosen by judgment, not tuned.
 REACHED_SHARE = TunedParameter(
     name="spectroscopy.reached_share",
     default=0.5,
@@ -160,7 +159,7 @@ REACHED_SHARE = TunedParameter(
 # the sky, so the percentile range is built from the field resamples below,
 # not from these draws. Five gives each spectrum a few noise realizations
 # without making the table slow to build (6 grid values × spectra × 5
-# classifier runs). It was chosen by judgment, not tuned (SPE-D25).
+# classifier runs). It was chosen by judgment, not tuned.
 DRAWS_PER_SPECTRUM = TunedParameter(
     name="spectroscopy.class_gap_draws_per_spectrum",
     default=5,
@@ -174,8 +173,7 @@ DRAWS_PER_SPECTRUM = TunedParameter(
 
 # The number of field resamples (a bootstrap) that give the 16 to 84 percent
 # range of each share. 400 is a usual size for a percentile range; it was
-# not tuned, and no check was made of how much the range moves between runs
-# (SPE-D25).
+# not tuned, and no check was made of how much the range moves between runs.
 BOOTSTRAP_COUNT = TunedParameter(
     name="spectroscopy.class_gap_bootstrap_count",
     default=400,

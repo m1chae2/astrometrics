@@ -62,12 +62,11 @@ registry). A test compares the two."""
 
 REPLY_HEADROOM_FRACTION = 0.10
 """Share of the limit kept free, because the registry may add a note and the
-two measures can differ by a few characters. Design estimate, register row
-WAY-D77."""
+two measures can differ by a few characters. Design estimate."""
 
 EVIDENCE_STEPS = (20, 5, 1)
 """References one statement keeps, tried in turn, when a reply is too long.
-Design estimate, register row WAY-D77."""
+Design estimate."""
 
 
 def reply_budget(limit: int = MAXIMUM_REPLY_CHARACTERS) -> int:

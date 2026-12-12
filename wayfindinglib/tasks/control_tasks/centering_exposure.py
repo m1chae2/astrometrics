@@ -93,7 +93,7 @@ magnitude each (2.5 log10 of the ratio), small enough that the chosen step is
 at most one step longer than needed. The last, 30 s, is a trailing limit:
 centering is unguided, and at an assumed drift of a few arcseconds over 30 s a
 star stays within a few pixels at 1.9 arcsec per pixel (the drift is not yet
-measured for this mount). Design estimate, register row WAY-D122."""
+measured for this mount). Design estimate."""
 
 TARGET_STAR_COUNT = TunedParameter(
     name="wayfinding.target_star_count",
@@ -108,7 +108,7 @@ TARGET_STAR_COUNT = TunedParameter(
     measured_on=("M 13", "M 31", "M 81", "NGC 2403", "M 101"),
 )
 """Catalog stars, counted by the model inside the field's largest inscribed
-circle, that the exposure should reach (register entry WAY-77). Measured on
+circle, that the exposure should reach. Measured on
 real ZWO ASI533MM frames of four fields (M 13, M 31, M 81, NGC 2403), each
 made into shorter exposures and solved with Siril from the header position.
 Siril solved a copy when the model counted 472 stars or more in the circle
@@ -150,7 +150,7 @@ ZERO_POINT_LOOKBACK_DAYS = TunedParameter(
 )
 """How far back frames count. About one observing season: long enough to hold
 several nights of a part-time observatory, short enough that a cleaned mirror
-or a new filter shows. Design estimate, register row WAY-D122."""
+or a new filter shows. Design estimate."""
 
 MAXIMUM_FRAMES_USED = TunedParameter(
     name="wayfinding.maximum_frames_used",
@@ -164,7 +164,7 @@ MAXIMUM_FRAMES_USED = TunedParameter(
 )
 """The most recent frames whose zero point and star width are medians. A night
 has 20 to 100 frames, so this is a few nights, and the median shrugs off the
-cloudy frames among them. Design estimate, register row WAY-D122."""
+cloudy frames among them. Design estimate."""
 
 MINIMUM_FRAMES_USED = TunedParameter(
     name="wayfinding.minimum_frames_used",
@@ -177,7 +177,7 @@ MINIMUM_FRAMES_USED = TunedParameter(
     register_entry="WAY-D122",
 )
 """Fewest frames that make the median trustworthy. With fewer, the fixed
-setting is used. Design estimate, register row WAY-D122."""
+setting is used. Design estimate."""
 
 FWHM_PER_SIGMA = 2.0 * math.sqrt(2.0 * math.log(2.0))
 """Full width at half maximum of a Gaussian, in sigmas (2.3548)."""
@@ -197,8 +197,7 @@ GAIA_COLLECTING_AREA_M2 = 0.7278
 ZERO_POINT_CEILING_MARGIN_MAG = 0.5
 """How far above its physical ceiling a stored zero point may sit before the
 calculator refuses it. Half a magnitude covers a gain, an aperture and a
-catalog band that differ a little from the ones assumed. Judgment, register
-entry WAY-77."""
+catalog band that differ a little from the ones assumed. Judgment."""
 
 
 @dataclass(frozen=True)

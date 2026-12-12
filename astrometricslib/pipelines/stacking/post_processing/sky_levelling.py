@@ -70,7 +70,7 @@ __all__ = [
 
 # The largest offset, in stretched units (0 to 1), that is added to a channel.
 # The tints seen on the stretched Nikon previews were 2 to 4 levels of 255
-# (0.008 to 0.016; NGC 6992, STK-D86). 0.05 is 13 levels, three times the
+# (0.008 to 0.016; NGC 6992). 0.05 is 13 levels, three times the
 # largest of them: a bigger difference between the channels' skies is more
 # likely real color (a nebula that fills the frame) than a leftover of the
 # calibration, so it is left alone.
@@ -93,7 +93,7 @@ SKY_LEVELLING_MAXIMUM_OFFSET = TunedParameter(
 # found at three noise widths, so 12 px clears it with a margin. Two spreads
 # and 6 px are the values the color picture of a monochrome stack uses for
 # its own sky sample (`stacking.color_preview_sky_noise_multiple` and the
-# last number of `stacking.color_preview_color_fade`, STK-62), where they
+# last number of `stacking.color_preview_color_fade`), where they
 # kept the faint disk of M 31 out of the sky.
 SKY_LEVELLING_SKY_SAMPLE = TunedParameter(
     name="stacking.sky_levelling_sky_sample",

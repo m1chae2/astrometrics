@@ -96,7 +96,7 @@ __all__ = [
 # times that level. Three noise widths keeps the sky noise out of the
 # footprints on the M 27 picture and still reaches into the faint wing of a
 # bright star; a peak 2.5 times higher (7.5 noise widths) is a star and not a
-# noise bump (STK-62).
+# noise bump.
 STAR_FOOTPRINT_NOISE_MULTIPLES = TunedParameter(
     name="stacking.color_preview_footprint_noise_multiples",
     default=(3.0, 2.5),
@@ -114,7 +114,7 @@ STAR_FOOTPRINT_NOISE_MULTIPLES = TunedParameter(
 # (FWHM, measured from the second moments of bright isolated stars on the
 # linear color stack). The Nikon D5300's red star is about 5.3 pixels wide on
 # the M 27 grid, which gives 8 pixels; 1.6 widths holds nearly all the light
-# of a Gaussian star (STK-62).
+# of a Gaussian star.
 STAR_APERTURE_FWHM_MULTIPLE = TunedParameter(
     name="stacking.color_preview_aperture_fwhm_multiple",
     default=1.6,
@@ -131,7 +131,7 @@ STAR_APERTURE_FWHM_MULTIPLE = TunedParameter(
 # The smallest and largest circle radius, in pixels. Below 6 pixels the
 # circle cuts the red wing, which is wider than the green, so the star reads
 # too blue; above 12 the ring holds more neighbors than sky on
-# a crowded field such as M 27's (STK-62).
+# a crowded field such as M 27's.
 STAR_APERTURE_RADIUS_RANGE_PIXELS = TunedParameter(
     name="stacking.color_preview_aperture_radius_range_pixels",
     default=(6.0, 12.0),
@@ -148,7 +148,7 @@ STAR_APERTURE_RADIUS_RANGE_PIXELS = TunedParameter(
 # The radius used when a bright neighbor is near. A 5 pixel circle holds about
 # 89% of a Nikon star's light on the M 27 grid and changes its color by about
 # 1.5% (the red wing is a little wider). On M 27 it let 2,126 of 5,081
-# measured stars be measured that the full circle would have refused (STK-62).
+# measured stars be measured that the full circle would have refused.
 STAR_CROWDED_APERTURE_PIXELS = TunedParameter(
     name="stacking.color_preview_crowded_aperture_pixels",
     default=5.0,
@@ -198,7 +198,7 @@ STAR_BLEND_FRACTION = TunedParameter(
 # A star's measured color is used only when its color index (blue minus red,
 # in magnitudes) is known to better than this. 0.10 magnitude is about the
 # robust scatter of the measured index around Gaia's on M 27 (0.12), so a
-# noisier star would add more noise than color (STK-62).
+# noisier star would add more noise than color.
 STAR_COLOR_INDEX_ERROR_LIMIT = TunedParameter(
     name="stacking.color_preview_color_index_error_limit",
     default=0.10,
@@ -240,8 +240,7 @@ STAR_SATURATION_SHARES = TunedParameter(
 # at 300 mm 0.97 to 0.99 (M 13, M 81), 1.14 (M 101), 1.22 (M 45) and 1.25
 # (M 42). On M 45 the bright Pleiades, hot blue-white stars, came out red
 # and magenta. 0.15 keeps both 405 mm pairs on the wing color and moves the
-# two worst 300 mm pairs to catalog colors; M 31 (1.14) is close to the limit
-# (STK-62).
+# two worst 300 mm pairs to catalog colors; M 31 (1.14) is close to the limit.
 STAR_RED_WIDE_TOLERANCE = TunedParameter(
     name="stacking.color_preview_red_wide_tolerance",
     default=0.15,
@@ -259,8 +258,7 @@ STAR_RED_WIDE_TOLERANCE = TunedParameter(
 # measures the sky around it, in pixels. The wing ring starts outside the
 # saturated core of the brightest M 27 stars and stays inside the sky ring.
 # The wing-to-total offset measured on 459 bright unsaturated M 27 stars
-# scattered by 0.26 magnitude, so a wing color is rougher than a full one
-# (STK-62).
+# scattered by 0.26 magnitude, so a wing color is rougher than a full one.
 STAR_WING_RADII_PIXELS = TunedParameter(
     name="stacking.color_preview_wing_radii_pixels",
     default=(6.0, 16.0, 22.0, 30.0),
@@ -277,7 +275,7 @@ STAR_WING_RADII_PIXELS = TunedParameter(
 # The wing-to-total color offset is calibrated on stars whose core is
 # brighter than the first number (a percentile of all star cores) and whose
 # full color index is known to better than the second (in magnitudes). On
-# M 27 this gave 459 calibration stars (STK-62).
+# M 27 this gave 459 calibration stars.
 STAR_WING_CALIBRATION = TunedParameter(
     name="stacking.color_preview_wing_calibration",
     default=(97.0, 0.03),

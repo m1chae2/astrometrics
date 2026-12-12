@@ -47,7 +47,6 @@ from astrometricslib.models.quality.metric_spec import (
     UncertaintyKind,
 )
 from astrometricslib.models.tuned_parameter import (
-    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -465,8 +464,6 @@ def _zero_point_metric(name: str, band_name: str, filter_text: str) -> MetricSpe
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method=_ZERO_POINT_UNCERTAINTY,
         register_entry="PHO-15",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
         purpose=MetricPurpose.EXPLORATORY,
         exploratory_question=_ZERO_POINT_QUESTION,
         review_date=_ZERO_POINT_REVIEW_DATE,
@@ -513,8 +510,6 @@ def _star_sample_error_metric(name: str, band_name: str, zero_point_name: str) -
         uncertainty_kind=UncertaintyKind.NONE,
         uncertainty_method=_NO_UNCERTAINTY_MEASURED,
         register_entry="PHO-15",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
         purpose=MetricPurpose.CONTEXT,
         purpose_reason=(
             "A reader comparing the absolute zero point of two sessions or two fields needs the error of "
@@ -600,8 +595,6 @@ def _noise_model_metric(part: str, magnitude: int) -> MetricSpec:
         uncertainty_kind=UncertaintyKind.MODEL_DERIVED,
         uncertainty_method=_NOISE_MODEL_UNCERTAINTY,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
         purpose=MetricPurpose.CONTEXT,
         purpose_reason=(
             "A reader who sees more scatter than the saved flux errors predict needs to know which "
@@ -650,8 +643,6 @@ _NOISE_MODEL_METRICS: tuple[MetricSpec, ...] = (
         uncertainty_kind=UncertaintyKind.MODEL_DERIVED,
         uncertainty_method=_NOISE_MODEL_UNCERTAINTY,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
         purpose=MetricPurpose.CONTEXT,
         purpose_reason=(
             "Scintillation does not shrink with a brighter star, so it is the noise floor of a bright "
@@ -951,8 +942,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "A thin sample makes the noise model unreliable, and the scatter-population check reads it.",
         better=Direction.HIGHER,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
     ),
     _count_metric(
         PHOTOMETRY_SATURATED_POINTS_REMOVED_COUNT,
@@ -965,8 +954,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "The count shows how much that cost, so the removal is not silent.",
         better=Direction.LOWER,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
     ),
     _count_metric(
         PHOTOMETRY_STARS_WITH_SATURATED_POINTS_COUNT,
@@ -978,8 +965,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "It shows how many stars the saturation removal touched, next to the count of points removed.",
         better=Direction.LOWER,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
     ),
     _count_metric(
         PHOTOMETRY_SESSIONS_TIED_COUNT,
@@ -990,8 +975,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "A tied session's level can be compared with the others; the count shows how many were.",
         better=Direction.HIGHER,
         register_entry="PHO-14",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 81", "M 57"),
     ),
     _count_metric(
         PHOTOMETRY_SESSIONS_UNTIED_COUNT,
@@ -1004,8 +987,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "reported as comparable. The count keeps that visible.",
         better=Direction.LOWER,
         register_entry="PHO-14",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 81", "M 57"),
     ),
     _measurement_metric(
         PHOTOMETRY_SESSION_TIE_SPREAD_FRACTION,
@@ -1019,8 +1000,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "sessions differ by more than one common factor.",
         "pipelines.photometry.session_tie.measure_session_tie",
         register_entry="PHO-14",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 81", "M 57"),
     ),
     _measurement_metric(
         PHOTOMETRY_SCINTILLATION_COEFFICIENT,
@@ -1037,8 +1016,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "pipelines.photometry.processing.scintillation_term.build_scintillation_term",
         better=Direction.NONE,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
     ),
     _measurement_metric(
         PHOTOMETRY_SCINTILLATION_TERM_MEDIAN_MAG,
@@ -1053,8 +1030,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "pipelines.photometry.processing.scintillation_term.build_scintillation_term",
         better=Direction.NONE,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
     ),
     _count_metric(
         PHOTOMETRY_SCINTILLATION_NOT_MEASURED_COUNT,
@@ -1067,8 +1042,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "count shows how many sessions have a term that is only a published estimate.",
         better=Direction.LOWER,
         register_entry="PHO-17",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
     ),
     _measurement_metric(
         PHOTOMETRY_LIGHT_CURVE_SCATTER_RMS_MEDIAN_MAG,
@@ -1096,8 +1069,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "fails above 5.",
         "pipelines.photometry.post_processing.record_quality.worst_comparison_scatter_ratio",
         register_entry="PHO-02",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _measurement_metric(
         PHOTOMETRY_CORNER_DISPLACEMENT_P95_PX,
@@ -1111,8 +1082,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "frame to frame, and the registration check fails above 1 px.",
         "pipelines.photometry.pre_processing.frame_photometry.summarize_centroid_shifts",
         register_entry="PHO-04",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _measurement_metric(
         PHOTOMETRY_CENTROID_FALLBACK_FRACTION,
@@ -1125,8 +1094,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "registration check fails there.",
         "pipelines.photometry.pre_processing.frame_photometry.summarize_centroid_shifts",
         register_entry="PHO-04",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _gate_metric(
         PHOTOMETRY_GATE_ENSEMBLE_FRAME_REJECTION,
@@ -1179,8 +1146,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "is stored by the comparison-scatter metric. It is not checked when no session was normalized.",
         "The comparison set of every session that was normalized.",
         register_entry="PHO-02",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _gate_metric(
         PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT,
@@ -1194,8 +1159,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "from the first frame, limit 20 px) is no longer written; its stored rows stay as history.",
         "The frame mappings of every session.",
         register_entry="PHO-04",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _gate_metric(
         PHOTOMETRY_GATE_SCATTER_POPULATION,
@@ -1216,8 +1179,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "level, and is not checked with fewer than 10 cataloged variables or 30 unlisted stars.",
         "The stars with a light curve that a catalog lists as variable, against those no catalog lists.",
         register_entry="PHO-08",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13",),
     ),
     _gate_metric(
         PHOTOMETRY_GATE_DETECTABLE_AMPLITUDE,
@@ -1228,8 +1189,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "when the run has neither a noise model nor a cutoff.",
         "The stars of the run, through the noise model or the cutoff.",
         register_entry="PHO-09",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13",),
     ),
     _gate_metric(
         PHOTOMETRY_GATE_FLUX_UNCERTAINTY,
@@ -1241,8 +1200,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "so it is only a guide.",
         "Every point of every normalized light curve that carries an error.",
         register_entry="PHO-02",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _gate_metric(
         PHOTOMETRY_GATE_TARGET_CROWDING,
@@ -1254,8 +1211,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "single target star with a recorded crowding.",
         "The target star of the run, measured on the reference frame.",
         register_entry="PHO-02",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 13", "M 81", "NGC 2403"),
     ),
     _zero_point_metric(
         PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG,
@@ -1292,8 +1247,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         uncertainty_kind=UncertaintyKind.NONE,
         uncertainty_method="No uncertainty is reported.",
         register_entry="PHO-15",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("M 57",),
         purpose=MetricPurpose.EXPLORATORY,
         exploratory_question=(
             "Does a star's color move its offset enough to matter for the zero point, and is the slope "

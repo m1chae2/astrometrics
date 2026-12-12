@@ -1,21 +1,21 @@
 """Purpose: Keep the documentation site's navigation simple and consistent.
 
 Description: The Sphinx site under ``documentation/`` is organized into seven
-sections (``.claude/skills/documentation-style/CONVENTIONS.md``,
-Section 1.1). The
+three sections: the introduction, using the app and the developer pages. The
 root page lists only the section pages, and each section page lists its own
 pages. These tests check, from the source files alone:
 
 - the root toctree lists exactly the section pages;
 - every page of the site is in exactly one toctree, so it has one place in the
-  navigation, except pages marked ``:orphan:`` and generated API pages;
+  navigation, except pages marked ``:orphan:`` and generated API pages
+  (``developers/parameters.md`` is written at build time and is skipped when
+  the build has not run yet);
 - no toctree entry carries its own label, so the navigation always shows each
   page's own title;
 - each link on a section page uses the exact title of the page it links to,
   so a document has one name everywhere;
 - every link and anchor in ``llms.txt``, the topic map for AI agents at the
-  repository root, resolves, and the map covers the four papers and the
-  site's start pages.
+  repository root, resolves, and the map covers the site's key pages.
 """
 
 import json
@@ -29,11 +29,13 @@ from astrometricslib.test.test_documentation_style import _anchors
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "documentation"
-SECTION_PAGES = ("get_started", "tutorials", "how_to/index", "explanation", "reference", "evidence", "about")
-# Folders and files Sphinx does not build into the website (conf.py
-# exclude_patterns; papers.rst starts the PDF only), plus the API pages
+SECTION_PAGES = ("introduction/index", "using_the_app", "developers/index")
+# Pages the Sphinx build writes (build/documentation/parameter_tables.py). They
+# are absent from a fresh checkout, so a toctree entry for one is not an error.
+GENERATED_PAGES = ("developers/parameters",)
+# Folders Sphinx does not build into the website, plus the API pages
 # sphinx-automodapi generates and links itself.
-SKIPPED = ("_build/", "evidence/", "api/generated/", ".venv/", "papers.rst")
+SKIPPED = ("_build/", "api/generated/", ".venv/")
 SUFFIXES = (".md", ".rst", ".ipynb")
 RST_TOCTREE = re.compile(r"^\.\. toctree::\n((?:[ \t]+.*\n|\n)*)", re.MULTILINE)
 MYST_TOCTREE = re.compile(r"^```\{toctree\}\n(.*?)^```", re.MULTILINE | re.DOTALL)
@@ -44,14 +46,11 @@ LLMS_PATH = re.compile(
     r"(?<![\w/.])((?:astrometricslib|wayfindinglib|documentation|backend|ui|electron)/[\w./-]*)"
 )
 LLMS_REQUIRED = (
-    "documentation/About_These_Docs.md",
     "documentation/Glossary.md",
-    "documentation/library_design/Astrometrics_Library_Architecture.md",
-    "documentation/library_design/Astrometrics_Library_Implementation.md",
-    "documentation/library_design/Wayfinding_Library_Architecture.md",
-    "documentation/library_design/Wayfinding_Library_Implementation.md",
-    "documentation/library_design/Wayfinding_Quality_Judgment.md",
-    "documentation/library_design/validation/index.md",
+    "documentation/introduction/index.md",
+    "documentation/using_the_app.md",
+    "documentation/developers/index.md",
+    "documentation/how_to/library_quick_start.md",
 )
 
 
@@ -97,7 +96,7 @@ def _source_of(docname: str) -> Path | None:
     Parameters
     ----------
     docname : `str`
-        A Sphinx document name, such as ``library_design/validation/index``.
+        A Sphinx document name, such as ``developers/index``.
 
     Returns
     -------
@@ -168,6 +167,22 @@ def _title(path: Path) -> str:
     return match.group(1).strip()
 
 
+def _docname_of_link(destination: Path) -> str:
+    """Return the document name of a link target.
+
+    Parameters
+    ----------
+    destination : `pathlib.Path`
+        The resolved path a link points to.
+
+    Returns
+    -------
+    name : `str`
+        The path relative to the source folder, without its suffix.
+    """
+    return destination.relative_to(SOURCE.resolve()).with_suffix("").as_posix()
+
+
 def _is_orphan(path: Path) -> bool:
     """Say whether a page is marked as outside the navigation.
 
@@ -187,7 +202,7 @@ def _is_orphan(path: Path) -> bool:
 
 
 def test_root_lists_exactly_the_section_pages() -> None:
-    """The root toctree holds the seven section pages, in order."""
+    """The root toctree holds the three section pages, in order."""
     entries = [docname for _, docname in _toctree_entries(SOURCE / "index.rst")]
     assert entries == list(SECTION_PAGES), (
         f"index.rst's toctree should list the section pages {SECTION_PAGES}, found {entries}. "
@@ -207,7 +222,7 @@ def test_every_page_has_one_place_in_the_navigation() -> None:
             continue
         if counts[name] != 1:
             problems.append(f"{name}: in {counts[name]} toctrees")
-    missing = sorted(name for name in counts if _source_of(name) is None)
+    missing = sorted(name for name in counts if _source_of(name) is None and name not in GENERATED_PAGES)
     assert not problems and not missing, (
         "Each page belongs in exactly one section's toctree (mark a page ':orphan:' only when it is "
         f"reached by links alone). Problems: {problems}. Toctree entries with no page: {missing}"
@@ -237,6 +252,8 @@ def test_section_links_use_page_titles(section: str) -> None:
     problems = []
     for text, target in BULLET_LINK.findall(path.read_text(encoding="utf-8")):
         destination = (path.parent / target).resolve()
+        if _docname_of_link(destination) in GENERATED_PAGES and not destination.exists():
+            continue
         assert destination.exists(), f"{section}: link to missing {target}"
         title = _title(destination)
         if text != title:
@@ -256,13 +273,14 @@ def test_llms_txt_links_resolve() -> None:
         elif anchor and anchor not in _anchors(destination):
             problems.append(f"no anchor #{anchor} in {file_part}")
     for path in LLMS_PATH.findall(text):
-        if not (REPO_ROOT / path.rstrip(".,")).exists():
+        generated = any(path.rstrip(".,") == f"documentation/{name}.md" for name in GENERATED_PAGES)
+        if not generated and not (REPO_ROOT / path.rstrip(".,")).exists():
             problems.append(f"missing path {path}")
     assert not problems, f"Fix llms.txt so it matches the repository: {problems}"
 
 
-def test_llms_txt_covers_the_papers() -> None:
-    """``llms.txt`` keeps the llmstxt.org layout and links the papers."""
+def test_llms_txt_covers_the_key_pages() -> None:
+    """``llms.txt`` keeps the llmstxt.org layout and links the key pages."""
     text = LLMS_TXT.read_text(encoding="utf-8")
     assert text.startswith("# Astrometrics\n\n> "), "llms.txt starts with an H1 title, then a summary quote"
     linked = {target.partition("#")[0] for target in LLMS_LINK.findall(text)}

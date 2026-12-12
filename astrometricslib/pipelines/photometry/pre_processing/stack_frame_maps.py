@@ -74,9 +74,9 @@ logger = logging.getLogger(__name__)
 
 # How many of a frame's brightest stars the star-match fit uses, and how many
 # of the stack's brightest stars it matches them with. The study on M 27
-# (issue 230, register entry PHO-30) used 400 and 1,500: the fit needs about
+# (issue 230) used 400 and 1,500: the fit needs about
 # a hundred pairs, and the bright end of both lists is the part that pairs
-# with few false matches. Not varied (register entry PHO-D40).
+# with few false matches. Not varied.
 STAR_MATCH_FRAME_STAR_COUNT = TunedParameter(
     name="photometry.star_match_frame_star_count",
     default=400,
@@ -106,7 +106,7 @@ STAR_MATCH_STACK_STAR_COUNT = TunedParameter(
 # percent of the frame's maximum, and moves each to the center of mass of the
 # 7 by 7 pixel box around it (half width 3 px, about one star width). On M 27
 # this fits frames 032 and 034 at 0.29 and 0.25 px where the raw list gave
-# 0.70 and 0.74 px (register entry PHO-30).
+# 0.70 and 0.74 px.
 _ISOLATION_PX = 3.0
 _BOX_HALF_WIDTH_PX = 3
 _SATURATED_FRACTION_OF_MAXIMUM = 0.95

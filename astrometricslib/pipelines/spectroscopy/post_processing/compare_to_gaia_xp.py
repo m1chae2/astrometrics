@@ -173,7 +173,7 @@ COMPARISON_BANDS_ANGSTROM = (
 # between them are linear, and beyond them constant. It is a property of the
 # Gaia XP spectra, not of our setup. Measured on 2026-10-10 on 12 A0V stars
 # against the Pickles A0V template (medians; the spread between stars is 20
-# to 40%, see SPE-28); see the module description.
+# to 40%); see the module description.
 XP_RESOLUTION_WAVELENGTHS_ANGSTROM = TunedParameter(
     name="spectroscopy.xp_resolution_wavelengths_angstrom",
     default=(4340.0, 4861.0, 6563.0, 8800.0),

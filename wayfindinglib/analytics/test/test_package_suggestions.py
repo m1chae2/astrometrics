@@ -75,8 +75,8 @@ def _row(
     )
 
 
-def test_the_default_goal_and_the_ranking_count_are_the_registered_values() -> None:
-    """The tuned values are those of register rows WAY-D83 and WAY-D85."""
+def test_the_default_goal_and_the_ranking_count_are_the_declared_values() -> None:
+    """The default goal and the ranking count are the declared tuned values."""
     assert DEFAULT_NOISE_GOAL.default == pytest.approx(1.9e-4)
     assert RANKING_SUGGESTIONS_PER_USE.default == 3
 

@@ -233,4 +233,4 @@ The Observatory Manager has no Filter Wheel or Focuser panel. Ekos moves both. C
 - [User manual](User_Manual.md)
 - [Image processing tutorial](Image_Processing_and_Analysis_Tutorial.md)
 - [Getting started](../../Getting_Started.md)
-- [Pipeline review guides](../../library_design/pipelines/index.md)
+- [Introduction to the pipelines](../../introduction/index.md)

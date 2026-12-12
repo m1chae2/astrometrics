@@ -5,7 +5,7 @@ brightest stars, a Moffat fit to many stars, a Gaussian fit on a stack, and a
 few others. The numbers differ for the same stars, so a width is only useful
 with the name of the way it was measured. `StarWidthEstimator` lists the
 estimators that have a measured ratio to the one star-width scale (the
-per-frame Gaussian of the brightest stars, validation register AST-17); a
+per-frame Gaussian of the brightest stars); a
 width from one of them can be put on that scale. The other estimators named
 here have no measured ratio, so their widths are compared only with widths
 from the same estimator.
@@ -55,7 +55,7 @@ _ESTIMATOR_BY_METRIC: dict[str, str] = {
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC: StarWidthEstimator.FRAME_MOFFAT.value,
     # The region widths are the same per-star Moffat widths, for the stars of
     # one region of the field, so they take the frame Moffat ratio too. That
-    # ratio was measured on whole-frame medians (AST-17); off-axis star
+    # ratio was measured on whole-frame medians; off-axis star
     # profiles can differ a little, so a corner's scale value is rougher.
     **dict.fromkeys(FRAME_STAR_WIDTH_REGION_PX.values(), StarWidthEstimator.FRAME_MOFFAT.value),
     FRAME_STAR_WIDTH_EFFECTIVE_PX: EFFECTIVE_WIDTH_ESTIMATOR,

@@ -29,7 +29,7 @@ Per frame, the steps are:
    record's position is probably wrong, and counting clipped pixels over empty
    sky would report "no clipping" for a target that was never looked at. In a
    crowded field any star passes, so this finds a position on blank sky and
-   not a wrong star (validation register entry AST-19).
+   not a wrong star.
 3. Move that pixel onto the frame. The stack sits on the registration
    reference frame's grid (less the rows and columns trimmed from its edges).
    Siril saves, for every frame, the transform that moves the frame onto the
@@ -131,7 +131,7 @@ __all__ = [
 # `disc_radius_arcsec`); the Ring Nebula is 86 by 62 arcseconds.
 TARGET_REGION_RADIUS_ARCSEC = 30.0
 
-# The most frames read in one run. One real run (AST-19, 61 frames of
+# The most frames read in one run. One real run (61 frames of
 # 3008 x 3008 px on a local disk) took 0.014 s a frame, so 200 frames take
 # about 3 s on a local disk. The cap keeps a night of several hundred frames
 # from reading all of them; the frames are spread evenly, so every part of the
@@ -140,7 +140,7 @@ MAXIMUM_FRAMES_READ = 200
 
 # The wall-clock time the frame reads may take. The raw frames usually sit on
 # a network mount or a synced drive, which can be 10 to 100 times slower than
-# the local disk of the AST-19 run. 120 seconds allows 0.6 s for each of 200
+# the local disk of that run. 120 seconds allows 0.6 s for each of 200
 # frames, which is 40 times the local-disk time. Frames not reached get a
 # not-measured row that names the limit.
 MAXIMUM_READ_SECONDS = 120.0
@@ -167,7 +167,7 @@ MINIMUM_DISC_SHARE_INSIDE = TunedParameter(
 # 800 pixels of a 30 arcsecond disc at 1.9 arcsec/px blank sky passes with
 # probability about 2e-4. The ring's own scatter is the sigma, which includes
 # the slight correlation the registration's resampling puts into a stack's
-# noise. AST-19 measured it on the M 57 stack: of 2,000 random discs, the
+# noise. It was measured on the M 57 stack: of 2,000 random discs, the
 # blank ones sat between 1.5 and 4.5 sigma (the 1st percentile of all discs
 # is 3.7), so 5 sigma lies above blank sky. The same measurement shows the
 # limit of the check: 97.8 percent of random discs passed, because the field

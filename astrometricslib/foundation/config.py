@@ -714,7 +714,7 @@ class AppConfiguration:
                 "trim_noisy_stack_edges_enabled": "true",
                 "skip_unchanged_stacks_enabled": "true",
                 # Five minutes: the flat-to-light match read 16 flats and 24
-                # lights in 6 to 30 s from local disk (STK-46), so this is
+                # lights in 6 to 30 s from local disk, so this is
                 # ten times the slowest local run, for a slow network mount.
                 "flat_match_time_limit_seconds": "300",
                 "auto_open_gui": "false",
@@ -869,7 +869,7 @@ class AppConfiguration:
             unreadable setting gives 0.5. On the NGC 7331 and M 31 stacks,
             0.5 halved the sky noise without widening stars; 0.7 smeared
             the diffuse galaxy NGC 7320 more. Strength 0.9 smeared Stephan's
-            Quintet. The denoise runs after the stretch (STK-30).
+            Quintet. The denoise runs after the stretch.
         """
         raw = self.get_value(
             "Processing.CosmicClarity",
@@ -893,7 +893,7 @@ class AppConfiguration:
             The configured strength, kept between 0 and 1. A missing or
             unreadable setting gives 0.3. On one Nikon stack, 0.3 more than
             halved the red-minus-blue speckle in the sky and kept about 85
-            percent of the stars' color; 0.5 turned the stars gray (STK-D81).
+            percent of the stars' color; 0.5 turned the stars gray.
         """
         raw = self.get_value(
             "Processing.CosmicClarity",

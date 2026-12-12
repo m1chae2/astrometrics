@@ -1,6 +1,6 @@
 # Centering exposure study
 
-These scripts measure how few stars Siril's plate solver needs to solve a short centering frame, and check the centering exposure calculator against real frames. They are measurement tools, not part of the app. The results are in register entry WAY-77 (see [WAY-77](../../../documentation/library_design/validation/wayfinding.md#way-77)).
+These scripts measure how few stars Siril's plate solver needs to solve a short centering frame, and check the centering exposure calculator against real frames. They are measurement tools, not part of the app.
 
 Terms are defined in the [glossary](../../../documentation/Glossary.md). A plate solver works out which part of the sky a frame shows. Centering starts it from the header position (`RA`, `DEC`) and scale (`FOCALLEN`, `XPIXSZ`), and calls the app's own Siril solve (`solve_image`).
 

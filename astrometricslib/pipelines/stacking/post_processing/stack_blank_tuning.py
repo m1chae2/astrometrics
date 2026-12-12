@@ -2,11 +2,11 @@
 
 A stack that had more subtracted than the sky it held is mostly exact zeros,
 and Siril prints a warning about negative pixels after the dark is taken off.
-`stack_quality.py` flags a stack above three limits (register entry STK-26):
+`stack_quality.py` flags a stack above three limits:
 the share of zero pixels in an imaging stack, the share in a spectral stack
 (which is much lower for a clean one), and the percent of negative pixels.
 
-The register entry places each limit in the gap between the clean stacks and
+Each limit sits in the gap between the clean stacks and
 the broken ones of the library. This module does the same on the stored rows
 of the setup's camera: it sorts the stored values, finds the widest empty
 stretch between neighboring values, and puts the limit in the middle of it.
@@ -39,7 +39,7 @@ from astrometricslib.pipelines.stacking.post_processing.stack_quality import (
 
 # The clean stacks and the broken ones must be at least this far apart, as a
 # share of the pixels, for the gap between them to count as a gap. The evidence
-# (STK-26) has gaps of 0.32 (spectral, 0.004 to 0.32) and 0.59 (imaging, 0.39
+# has gaps of 0.32 (spectral, 0.004 to 0.32) and 0.59 (imaging, 0.39
 # to 0.98); the scatter of clean stacks is a few percent. A tenth keeps the
 # scatter of the clean stacks from being read as a gap.
 MINIMUM_BLANK_STACK_GAP = TunedParameter(

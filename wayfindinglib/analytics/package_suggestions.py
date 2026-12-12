@@ -10,9 +10,6 @@ lasts until the evidence changes), and the reading of a target's noise.
 
 The refresh itself, which creates, updates and deletes the packages, is
 `wayfindinglib.tasks.planning_tasks.suggestion_tasks`.
-
-Register rows WAY-D83 (the noise goal) and WAY-D85 (the ranking suggestions)
-list the tuned values.
 """
 
 import hashlib
@@ -52,10 +49,10 @@ DEFAULT_NOISE_GOAL = TunedParameter(
 The noise is the library stack's empty-aperture noise as a fraction of the
 reference stars' brightness (`stacking.empty_aperture_noise_normalized`; it
 has no unit). The one stack measured so far, M 57 with 61 frames, gave
-2.65e-4 (STK-36). The goal is that value divided by sqrt(2) (1.9e-4): one
+2.65e-4. The goal is that value divided by sqrt(2) (1.9e-4): one
 more doubling of the effective time, the same step the "take N more" rule
-uses (WAY-D30). A target below the goal gets no "more frames" suggestion.
-Design estimate, register row WAY-D83.
+uses. A target below the goal gets no "more frames" suggestion.
+Design estimate.
 """
 
 NOISE_GOAL_ENTRY = "WAY-D83"
@@ -74,7 +71,7 @@ RANKING_SUGGESTIONS_PER_USE = TunedParameter(
 """How many targets of each use tonight's ranking turns into suggestions.
 
 Three is about the number of targets one night's session holds (a target
-needs a few hours for a useful gain). Design estimate, register row WAY-D85.
+needs a few hours for a useful gain). Design estimate.
 """
 
 RANKING_ENTRY = "WAY-D85"

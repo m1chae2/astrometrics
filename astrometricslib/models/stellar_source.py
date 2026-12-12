@@ -1040,7 +1040,7 @@ class SpectroscopyResult(BaseModel):
     # Named emission lines (or blends of lines) found in this spectrum, most
     # convincing first -- see emission_line_detector.detect_emission_lines.
     emission_lines: list[dict[str, Any]] = Field(default_factory=list, alias="emissionLines")
-    # The limits and register entries that turned the statistics above into
+    # The limits that turned the statistics above into
     # labels, stored once for the whole spectrum instead of on each feature
     # or line. `None` on rows saved before this record existed.
     detection_label_limits: DetectionLabelLimits | None = Field(default=None, alias="detectionLabelLimits")
@@ -1109,7 +1109,7 @@ class SpectroscopyResult(BaseModel):
     # neighbor_trail_deblending). For each sample of the spectrum above, the
     # share of this star's box light that came from a neighbouring star's
     # blur and was taken out, from 0 to 1. `None` unless the correction was
-    # run. The correction is turned off (validation entry SPE-34), so this is
+    # run. The correction is turned off, so this is
     # `None` for new spectra; an older spectrum may hold it.
     neighbor_wing_fraction: list[float] | None = Field(default=None, alias="neighborWingFraction")
     # What the neighbour-wing correction did for this star, in words:
@@ -1122,7 +1122,7 @@ class SpectroscopyResult(BaseModel):
     # light (see `neighbor_share_estimate`). An estimated ratio, not a true
     # fraction: it can be above 1 or below 0. `None` when the star has no
     # neighbor within reach, or the camera has no stored blur. Changes
-    # nothing in the spectrum. Not validated near the image edge (SPE-34).
+    # nothing in the spectrum. Not validated near the image edge.
     neighbor_share_estimate: float | None = Field(default=None, alias="neighborShareEstimate")
     # How many neighbors have a streak running alongside this star's, close
     # enough to count for `neighbor_share_estimate`. 0 when there is none.

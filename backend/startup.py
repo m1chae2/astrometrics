@@ -183,8 +183,8 @@ def warm_start_up_caches() -> None:
 NIGHT_REVIEW_WARMUP_COUNT = 3
 """How many of the most recent nights `warm_night_reviews` builds.
 
-Design estimate WAY-D103 (see ``validation/wayfinding.md``):
-the Observatory Manager opens on the latest night, and a user looking back
+Design estimate: the Observatory Manager opens on the latest night, and a user
+looking back
 usually looks at the night or two before. One build takes about 4 s on the
 real library (the first one more), so three nights keep the background work
 to about ten seconds.
@@ -227,7 +227,7 @@ def warm_night_reviews(night_count: int = NIGHT_REVIEW_WARMUP_COUNT) -> None:
 DEPTH_GOAL_WARMUP_COUNT = 3
 """How many targets `warm_depth_goals` prepares.
 
-Design estimate WAY-D108 (see ``validation/wayfinding.md``): the target the
+Design estimate: the target the
 telescope points at, plus the most recently imaged targets. The Image
 Processing screen opens on the most recently imaged target that has a
 picture, and the user usually looks at that one or the one before. One cold

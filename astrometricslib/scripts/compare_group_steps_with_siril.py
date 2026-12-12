@@ -3,7 +3,7 @@ r"""Compare Siril with our own steps for lining up and combining group stacks.
 Stacking by exposure length makes one stack per group, then lines the group
 stacks up and combines them (`combine_exposure_group_images` in
 `group_combination.py`). Imaging stacks are lined up by Siril's plate
-solutions (`siril_group_alignment.py`, register entry STK-64). This script
+solutions (`siril_group_alignment.py`). This script
 still compares Siril's star-matching registration (`register -transf=shift`)
 with the shift alignment the library keeps for spectral groups Siril cannot
 solve and for the Moon (`group_alignment.py`), and Siril's stacking with the

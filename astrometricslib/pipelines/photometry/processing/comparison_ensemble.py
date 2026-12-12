@@ -175,7 +175,7 @@ MAXIMUM_VETTING_CANDIDATES = TunedParameter(
 # so S = 50 is 2 percent (0.022 mag) for a single star, and the weighted mean
 # of several such stars is lower. The errors come from the CCD equation with
 # the camera's gain, plus the scintillation term once it is added. Checked on
-# the raw frames of NGC 7331, M 31, M 57 and M 52 (2026-11-22, PHO-21): the
+# the raw frames of NGC 7331, M 31, M 57 and M 52 (2026-11-22): the
 # stars this rule turns away have a median signal-to-noise under 50 and
 # measure at or below zero in some frames; the comparison sets it builds
 # have an ensemble error and member scatter equal to or lower than the old
@@ -198,7 +198,7 @@ MINIMUM_COMPARISON_SIGNAL_TO_NOISE = TunedParameter(
 # frame edge when the field shifts) can still serve: the frames it is missing
 # from give it no weight. Below 95 percent the star is missing from so many
 # frames that the signal there would rest on too few stars. A design choice,
-# checked against the missing shares of the four fields of PHO-21.
+# checked against the missing shares of the four fields.
 MINIMUM_MEASURED_FRAME_SHARE = TunedParameter(
     name="photometry.minimum_measured_frame_share",
     default=0.95,
@@ -221,7 +221,7 @@ MINIMUM_MEASURED_FRAME_SHARE = TunedParameter(
 # (`MINIMUM_MEASURED_FRAME_SHARE`), so each frame that stays in would shrink
 # the pool to the stars it still holds. The count uses stars with a positive
 # flux, so a frame where noise hides the faint stars is still set aside.
-# Derivation and check (see PHO-D07): the real frame worker was run on every
+# Derivation and check: the real frame worker was run on every
 # frame and the share of each frame counted (2026-11-22). M 31 (121 frames of
 # 2026-11-05, the 30 s frames are the low ones): shares 0.68 to 1.05, and the
 # pool of stars positive in all frames grows from 5 at 0.5 to 89 at 0.8 and

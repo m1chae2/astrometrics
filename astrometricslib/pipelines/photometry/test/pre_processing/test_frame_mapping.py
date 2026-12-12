@@ -4,7 +4,7 @@ On 2026-10-11, the registration gate failed on M 13, M 81 and NGC 2403.
 Replaying the gate on the raw frames showed two causes: centroid noise
 on faint and crowded stars (M 13 and M 81), and a real field rotation of
 0.05 degrees over the night (NGC 2403, 1.8 px at the corner). Each frame's
-own plate solution now places the stars (register entry PHO-24). These tests
+own plate solution now places the stars. These tests
 check, on synthetic frames whose true solutions are known, that:
 
 * `FrameMapping` recovers a known shift, rotation and scale change, and

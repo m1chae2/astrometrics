@@ -1,8 +1,7 @@
 """Purpose: Review the quality of one observing night.
 
 Description: `build_night_quality` is the work behind
-`review.nights.get(night)`
-(use case UC1 in `Wayfinding_Quality_Use_Cases.md`). For each target imaged
+`review.nights.get(night)`. For each target imaged
 that night it states where the time went: frames set aside, and the efficiency
 lost in the frames kept, against the user's own best nights with the same
 equipment (the baseline) or, when there are too few nights, against the

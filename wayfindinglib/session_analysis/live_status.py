@@ -99,7 +99,7 @@ SETTLE_PERCENTILE = TunedParameter(
 
 The 95th percentile of the session's measured settles covers all but the
 slowest one dither in twenty, so a dither that settled slowly is still
-linked to the exposure that followed it. Register entry WAY-D136."""
+linked to the exposure that followed it."""
 
 EXCURSION_MEDIAN_MULTIPLE = TunedParameter(
     name="wayfinding.excursion_median_multiple",
@@ -267,8 +267,7 @@ LIVE_STATUS_WINDOW_SECONDS = TunedParameter(
 A method choice, not a fitted value. At a 3 s guide cycle, ten minutes
 holds about 200 guide samples, enough for a steady root-mean-square (RMS)
 error, and it is short enough to follow a change in guiding within a few
-minutes. A caller may ask for another length. Design estimate, register
-entry WAY-D136.
+minutes. A caller may ask for another length. Design estimate.
 """
 
 RECENT_EXPOSURE_COUNT = 10

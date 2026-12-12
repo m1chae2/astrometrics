@@ -53,7 +53,7 @@ REFUSE_NOISE_GAIN = TunedParameter(
 """A fit is refused when some term would move by more than this many arcseconds
 for one arcsecond of scatter in the solves (see `_term_noise_gain`).
 
-Design estimate, register row WAY-D149."""
+Design estimate."""
 
 LOW_NOISE_GAIN = TunedParameter(
     name="wayfinding.pointing_low_noise_gain",
@@ -68,7 +68,7 @@ LOW_NOISE_GAIN = TunedParameter(
 """A fit is marked low confidence when some term would move by more than this
 many arcseconds for one arcsecond of scatter in the solves.
 
-Design estimate, register row WAY-D149."""
+Design estimate."""
 
 HIGH_NOISE_GAIN = TunedParameter(
     name="wayfinding.pointing_high_noise_gain",
@@ -82,7 +82,7 @@ HIGH_NOISE_GAIN = TunedParameter(
 )
 """The largest noise gain a high confidence fit may have.
 
-Design estimate, register row WAY-D149."""
+Design estimate."""
 
 LOW_POINT_COUNT = TunedParameter(
     name="wayfinding.pointing_low_point_count",
@@ -96,7 +96,7 @@ LOW_POINT_COUNT = TunedParameter(
 )
 """A fit from fewer points than this is low confidence.
 
-Design estimate, register row WAY-D149."""
+Design estimate."""
 
 HIGH_POINT_COUNT = TunedParameter(
     name="wayfinding.pointing_high_point_count",
@@ -110,7 +110,7 @@ HIGH_POINT_COUNT = TunedParameter(
 )
 """A fit needs at least this many points to be high confidence.
 
-Design estimate, register row WAY-D149."""
+Design estimate."""
 
 _TERM_COUNT = 6
 """Number of fitted terms: IH, ID, ME, MA, CH, TF."""

@@ -2,8 +2,8 @@
 
 GraXpert's AI model of the sky background can take the faint outer glow of a
 large nebula for sky. It then subtracts a hump around the nebula and leaves a
-dark moat in the picture (measured on NGC 2244; see `STK-61` in the
-validation register). Most stacks do not need such a model. Their sky is
+dark moat in the picture (measured on NGC 2244). Most stacks do not need such
+a model. Their sky is
 flat, or tilted by a small amount that a plane describes completely, and a
 plane cannot make a ring.
 
@@ -44,7 +44,7 @@ This module decides, before GraXpert runs, which of the two the stack gets.
    frame agree that the corners are not brighter, and when its size at the
    corners is no larger than `RADIAL_FALLOFF_LIMIT`. Otherwise it is left
    out, and the plane is subtracted alone. Measured on 13 library stacks
-   (`STK-61`): the falloff at the corners is 0.34% to 0.94% of the sky level
+: the falloff at the corners is 0.34% to 0.94% of the sky level
    on the galaxy and cluster fields, and 1.5% to 5.1% on the three fields
    where a nebula or a big galaxy fills the frame and the "sky" bins are
    really its glow.
@@ -112,7 +112,7 @@ __all__ = [
 # where GraXpert took the target for sky (NGC 2244, M 27, M 57, NGC 2903)
 # also read 0.5% to 1.7%, so no stack needed more than a plane to be flat.
 # Stacks with a strong tilt, from a bright star in the frame or a town's glow,
-# read 3.5% and more (register entry STK-61). 3% is above the flat stacks and
+# read 3.5% and more. 3% is above the flat stacks and
 # below the glowing ones, so a stack with a real gradient still gets GraXpert.
 SKY_PLANE_GRADIENT_LIMIT = TunedParameter(
     name="stacking.sky_plane_gradient_limit",
@@ -130,7 +130,7 @@ SKY_PLANE_GRADIENT_LIMIT = TunedParameter(
 # The largest radial falloff the preview will take as vignetting, as a share
 # of the sky level. It is the size of the fitted radial part, d2 * r^2 +
 # d4 * r^4, at the frame corners (r^2 = 2), where it is largest. Measured on
-# the 13 stacks of STK-61 (2026-11-23): galaxy, cluster and small-nebula
+# 13 stacks (2026-11-23): galaxy, cluster and small-nebula
 # fields read 0.34% to 0.94% (M 81 0.34, M 101 0.40, M 13 0.40, NGC 4438
 # 0.52, NGC 7331 0.52, NGC 1893 0.54, NGC 2903 0.56, M 52 0.64, NGC 2403
 # 0.74, M 45 0.94). The fields where a nebula or a large galaxy fills the
@@ -153,37 +153,36 @@ RADIAL_FALLOFF_LIMIT = TunedParameter(
 
 # A fitted falloff smaller than this share of the sky level, at the corners,
 # is left out: the bin medians scatter by about 0.1% to 0.3% (the rms of the
-# 13 stacks of STK-61 about their fits), so a smaller falloff cannot be told
+# 13 stacks about their fits), so a smaller falloff cannot be told
 # from noise, and leaving it out keeps a flat sky exactly as the plane left
-# it. The smallest falloff measured is 0.34%. Not tuned (STK-61).
+# it. The smallest falloff measured is 0.34%. Not tuned.
 MINIMUM_RADIAL_FALLOFF = 0.002
 
 # Each of the two outer rings of bins (r^2 from 0.64 to 1, and from 1 to 2,
 # with r in half-widths) must be at least this share sky, among the bins that
 # hold pixels. The falloff is read mostly from those rings, so a frame whose
-# outer rings are nebula or galaxy cannot give it. The 13 stacks of STK-61
+# outer rings are nebula or galaxy cannot give it. The 13 stacks
 # read 0.70 to 1.00 in both rings (lowest: M 31 0.70, M 45 0.71, M 42 0.79).
-# 0.6 is a plain majority with a little margin; not tuned (STK-61).
+# 0.6 is a plain majority with a little margin; not tuned.
 MINIMUM_RING_SKY_SHARE = 0.6
 
 # The two outer rings used by `MINIMUM_RING_SKY_SHARE`, as ranges of r^2.
 _OUTER_RING_RANGES = ((0.64, 1.0), (1.0, 2.0))
 
 # Each quarter of the frame must hold at least this many sky bins (of 1024)
-# for its own check of the falloff's sign. Plain sample-size guard (STK-61).
+# for its own check of the falloff's sign. Plain sample-size guard.
 MINIMUM_QUARTER_SKY_BINS = 100
 
 # A quarter of the frame may show its own ``r^2`` term this much above zero
 # (rising toward its corner), as a share of the sky level, before the radial
 # part is refused. Noise alone gives about 0.1% on the library stacks (the
-# quarter values of the 13 stacks ranged from -1.24% to +0.06%). Not tuned
-# (STK-61).
+# quarter values of the 13 stacks ranged from -1.24% to +0.06%). Not tuned.
 QUARTER_RISE_TOLERANCE = 0.001
 
 # Bins more than this many spreads above the fitted plane are not sky. The
 # spread is measured on the bins below the plane, so a nebula cannot widen
 # it. 2 keeps about 98% of a clean Gaussian sky and drops a bright object's
-# bins (STK-61).
+# bins.
 SKY_CLIP_SPREADS = 2.0
 
 # The fit and the drop of bright bins are repeated at most this many times.
@@ -192,7 +191,7 @@ SKY_CLIP_ROUNDS = 8
 
 # At least this share of the measurable bins must stay as sky. Below it the
 # clip is treated as having gone wrong (a stack that is nearly all object) and
-# the last good set is kept. A plain minority guard; not tuned (STK-61).
+# the last good set is kept. A plain minority guard; not tuned.
 MINIMUM_SKY_BIN_SHARE = 0.3
 
 

@@ -4,10 +4,8 @@ Description: Verifies `validate_altitude_limits` prefers the active
 per-rig `Telescope`'s configured altitude envelope over the global
 `[Observatory.Constraints]` section when one is configured, falls back
 to the global section when none is, and respects a per-rig
-`altitude_limits_enabled=False` override -- per
-`Wayfinding_Library_Implementation.md` Section 6.2 and
-`Wayfinding_Library_Architecture.md` Section 6.10 ("Configured envelope
-respected"). Uses a real, isolated `AppConfiguration` (not a
+`altitude_limits_enabled=False` override (the configured envelope is
+respected). Uses a real, isolated `AppConfiguration` (not a
 mock) against a fake INDI telescope device, matching this codebase's
 established real-config testing discipline.
 

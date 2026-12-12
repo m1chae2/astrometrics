@@ -52,7 +52,7 @@ __all__ = [
 # The folded curve is cut into this many equal bins of phase. Ten bins resolve
 # a sine and a typical eclipse shape without leaving the bins empty; a sharp
 # eclipse narrower than a tenth of the period is smoothed away, and the
-# amplitude then reads too small (PHO-19).
+# amplitude then reads too small.
 PHASE_BIN_COUNT = TunedParameter(
     name="photometry.phase_bin_count",
     default=10,
@@ -80,7 +80,7 @@ MINIMUM_POINTS_PER_BIN = TunedParameter(
 # The share of the phase bins that must hold enough points for the amplitude
 # to count as covered. Eight of ten leaves room for at most one empty bin
 # beside the one that the minimum or maximum might be hiding in. Chosen by
-# judgment; not tuned (PHO-D28 in the validation register).
+# judgment; not tuned.
 MINIMUM_FILLED_BIN_FRACTION = TunedParameter(
     name="photometry.minimum_filled_bin_fraction",
     default=0.8,

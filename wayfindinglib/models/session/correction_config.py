@@ -33,10 +33,10 @@ class CorrectionConfig(BaseModel):
     # that has no stored zero point yet (the Nikon D5300). 5 s: with Siril's
     # plate solver a 5 s frame of the 75 mm f/5.4 telescope with the
     # ASI533MM Pro shows hundreds of stars, far above the 25 the solver
-    # needs (register entry WAY-77); the Nikon needs 40 to 100, which 5 s
+    # needs; the Nikon needs 40 to 100, which 5 s
     # also gives.
     alignment_exposure_s: float = Field(default=5.0, gt=0.0)
-    # On since the model passed its real-data check (WAY-77, issue #182):
+    # On since the model passed its real-data check (issue #182):
     # centering takes the exposure from the equipment's measurements and falls
     # back to `alignment_exposure_s` when an input is missing.
     alignment_exposure_from_equipment: bool = True

@@ -1,10 +1,8 @@
 """Tests for the once-per-spectrum record of detection label limits.
 
-The record must repeat the detectors' own constants and the register ids, and
+The record must repeat the detectors' own constants, and
 a spectrum stored before the record existed must still load.
 """
-
-from pathlib import Path
 
 from astrometricslib.models.stellar_source import SpectroscopyResult
 from astrometricslib.pipelines.spectroscopy.processing import (
@@ -14,8 +12,6 @@ from astrometricslib.pipelines.spectroscopy.processing import (
 from astrometricslib.pipelines.spectroscopy.processing.detection_label_limits import (
     build_detection_label_limits,
 )
-
-REGISTER_FILE = "documentation/library_design/validation/spectroscopy.md"
 
 
 def test_the_record_repeats_the_detector_constants() -> None:
@@ -39,17 +35,6 @@ def test_the_record_repeats_the_detector_constants() -> None:
         lines.minimum_detected_for_emission_source
         == emission_line_detector.MINIMUM_DETECTED_FOR_EMISSION_SOURCE.default
     )
-
-
-def test_the_register_ids_are_headings_in_the_validation_register() -> None:
-    """Each stored register id names an entry in the register."""
-    register = Path(__file__).resolve().parents[5] / REGISTER_FILE
-    text = register.read_text(encoding="utf-8")
-    limits = build_detection_label_limits()
-    assert f"### {limits.absorption_features.register_entry}\n" in text
-    assert f"### {limits.emission_lines.register_entry}\n" in text
-    assert limits.absorption_features.register_entry == "SPE-24"
-    assert limits.emission_lines.register_entry == "SPE-25"
 
 
 def test_the_record_round_trips_through_the_stored_form() -> None:

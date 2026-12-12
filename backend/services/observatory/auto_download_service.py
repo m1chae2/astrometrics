@@ -27,26 +27,24 @@ from wayfindinglib.logs import FrameEndDetector
 logger = logging.getLogger(__name__)
 
 # Seconds to wait after a frame ends before syncing. Ekos writes the FITS
-# file to disk a moment after the camera download finishes. A design estimate
-# (validation register WAY-D96).
+# file to disk a moment after the camera download finishes. A design estimate.
 FILE_WRITE_DELAY_SECONDS = 5.0
 
 # Fewest seconds between two automatic sync starts for one target. Autofocus
 # takes many short frames in a row, and one sync after the burst is enough.
-# A design estimate (validation register WAY-D97).
+# A design estimate.
 MINIMUM_INTERVAL_SECONDS = 30.0
 
 # Fewest seconds between two guide log sync starts. The logs grow all night,
 # so a copy every few minutes keeps the past-night view close to current
-# without a copy after every frame. A design estimate (validation register
-# WAY-D99).
+# without a copy after every frame. A design estimate.
 GUIDE_LOG_MINIMUM_INTERVAL_SECONDS = 300.0
 
 # Seconds the camera must stay quiet after a frame before the last guide log
 # sync of the night. It is longer than the interval above, so the last
 # frame's guiding is in the logs, and shorter than a long exposure plus its
 # download, so a slow frame is not taken for the end of imaging. A design
-# estimate (validation register WAY-D100).
+# estimate.
 IDLE_FINAL_LOG_SYNC_SECONDS = 600.0
 
 # Seconds to wait before trying again when a sync of the target still runs.

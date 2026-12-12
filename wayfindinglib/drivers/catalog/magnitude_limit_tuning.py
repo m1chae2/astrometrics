@@ -64,7 +64,7 @@ MAGNITUDE_LIMIT_PERCENTILE = TunedParameter(
 The faintest few percent of the measured stars are the noisiest and include
 stars whose catalog magnitude is wrong, so a limit set by the faintest one
 would follow outliers. The 95th percentile keeps nineteen of every twenty
-measured stars inside the download. Register entry WAY-D132."""
+measured stars inside the download."""
 
 MAGNITUDE_LIMIT_STEP = TunedParameter(
     name="wayfinding.magnitude_limit_step",
@@ -81,7 +81,7 @@ MAGNITUDE_LIMIT_STEP = TunedParameter(
 The 95th percentile of a few thousand stars is known to a few hundredths of a
 magnitude, but the catalog is downloaded once and its depth is shown to the
 user, so a half magnitude is a round, readable depth that is finer than the
-half-magnitude uncertainty of the design estimate. Register entry WAY-D132."""
+half-magnitude uncertainty of the design estimate."""
 
 
 def gaia_magnitudes_of(rows: Iterable[Mapping[str, Any]]) -> list[float]:

@@ -37,8 +37,7 @@ stars: their spectra overlap, and the glow around each one adds up. That
 light is under our star's box as well, so subtracting it is right. On the
 M 13 stack it was large: for stars of magnitude 8.5-9, 50-90% of the raw
 spectrum was this background, growing toward the red, and K stars looked
-like M stars until it was removed (see
-documentation/evidence/k_star_sky_investigation_20260919.json). The Vega
+like M stars until it was removed. The Vega
 frame, by contrast,
 is a bright star in a sparse field, and only 0.6% of its spectrum was sky.
 Check a fainter star in a busier field before trusting a change to this
@@ -240,17 +239,15 @@ _MINIMUM_FIT_SIGMA_PX = TunedParameter(
 # The gap keeps the sky bands away from the star's own faint outer glow (its
 # "wings"), which stretches past the reading box. If a band touches the
 # wings, we would subtract some of the star's real light and call it sky.
-# gap = 6 px: swept on a real frame (Vega, ASI533MM Pro + 405 mm, 2026-09-19,
-# see documentation/evidence/sky_band_sweep_vega_20260919.json). Moving the
-# bands out from a
-# 2 px gap to a 6 px gap dropped the amount "removed" from 2.05% to 0.57% of
+# gap = 6 px: swept on a real frame (Vega, ASI533MM Pro + 405 mm, 2026-09-19).
+# Moving the bands out from a 2 px gap to a 6 px gap dropped the amount
+# "removed" from 2.05% to 0.57% of
 # the total flux, which is the wings leaving the band. Past 6 px the drop is
 # slower (0.46% at 8 px, 0.17% at 30 px), so the extra distance gains little
 # but risks reaching a neighbouring star's spectrum. That sweep is a
 # one-frame result on a sparse field. The same 6 px gap was later used on the
 # crowded M 13 stack, where it gave K0V for a K0 star and correct-side types
-# for most of the others (see
-# documentation/evidence/k_star_sky_investigation_20260919.json),
+# for most of the others),
 # but no sweep of the gap was run there.
 # It stands for a gap of about one and a half trail widths (6 on the
 # reference setup, 1.5 × the trail width), so it follows the trail width the
@@ -356,7 +353,7 @@ def fit_cross_section_gaussian(
     # A column the C fit rejects stays rejected: a second try with
     # astropy found a fit in 0.8% of the C fit's rejections on M 13
     # (1,323 of 162,782 columns) and cost about half of the run time
-    # (issue #236, register entry SPE-43).
+    # (issue #236).
     c_input = np.ascontiguousarray(data, dtype=np.float64)
     return _fit_cross_section_c(c_input, center, perpendicular_vector, float(search_radius))
 

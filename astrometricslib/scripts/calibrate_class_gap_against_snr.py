@@ -7,8 +7,7 @@ and than the nearest other class. This script finds how those gaps shrink as a
 spectrum gets noisier. It takes the stored spectra that already have a high
 signal-to-noise and a catalog type, adds white noise until each reads a stated
 signal-to-noise, classifies each copy with the project's own classifier and
-records the gaps. The method, its limits and the results are in validation
-register entry SPE-30.
+records the gaps.
 
 Check first, then store the table::
 

@@ -279,7 +279,7 @@ def line_window_signal_to_noise(
     the scatter the spectrum shows between neighbouring resolution elements,
     not the error the extractor reported for each sample. The extractor's
     per-sample errors read about five times higher in signal-to-noise on the
-    stored spectra (SPE-09), because neighbouring samples are not
+    stored spectra, because neighbouring samples are not
     independent.
 
     For each index of `LINE_INDICES` whose core can be measured (it does not

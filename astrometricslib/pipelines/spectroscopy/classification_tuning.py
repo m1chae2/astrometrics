@@ -1,8 +1,7 @@
 """Purpose: Derive the spectral classifier's limits from stored spectra.
 
 Description: Issue #175 Phase D. Three tuners for the values that decide when
-a spectrum's best reference match is believed (validation entries SPE-16,
-SPE-17, SPE-18 and SPE-D47):
+a spectrum's best reference match is believed:
 
 * ``spectroscopy.match_limits``: the poor-match and no-match limits, from
   the stored spectra of stars with a catalog type.
@@ -211,7 +210,7 @@ def classify_with_limits_open(spectrum: StoredStarSpectrum) -> ClassifiedSpectru
     )
 
 
-# --- Match limits (SPE-16, SPE-17) ------------------------------------------
+# --- Match limits ------------------------------------------
 
 
 def separating_limit(right_rms: Sequence[float], wrong_rms: Sequence[float]) -> float | None:
@@ -351,7 +350,7 @@ MATCH_LIMITS_TUNER = Tuner(
 )
 
 
-# --- Ambiguity gap (SPE-18) --------------------------------------------------
+# --- Ambiguity gap --------------------------------------------------
 
 
 def smallest_neighbour_distance(
@@ -443,7 +442,7 @@ AMBIGUITY_GAP_TUNER = Tuner(
 )
 
 
-# --- Classification limits (SPE-D47) ----------------------------------------
+# --- Classification limits ----------------------------------------
 
 
 def coverage_levels(full_coverage: float, step: float, lowest: float) -> list[float]:

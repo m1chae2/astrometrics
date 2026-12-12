@@ -63,7 +63,7 @@ MINIMUM_MATCHED_STARS = TunedParameter(
 # It must be larger than the solution's error and small enough that a
 # neighbouring star is rarely mistaken for the right one. It was 4.0 for the
 # solve-field solutions, which were off by up to 2 pixels; Siril's solutions
-# are off by a fraction of a pixel (AST-23), so 4.0 is generous.
+# are off by a fraction of a pixel, so 4.0 is generous.
 # Stands for the match radius, in pixels of the solution's scale. It follows
 # the star width: the value is a factor times the star width the run measured
 # (4.0 on the reference setup).

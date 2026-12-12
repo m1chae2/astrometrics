@@ -219,7 +219,7 @@ MINIMUM_LINE_SIGNIFICANCE = TunedParameter(
 # one is left out of the joint fit (see `fit_balmer_lines`). It keeps one noise
 # bump, or one misidentified feature, from carrying the whole fit. The joint
 # total itself is held to `MINIMUM_LINE_SIGNIFICANCE`. Set from noise-only
-# spectra and faint real A-star lines: see register entry SPE-11.
+# spectra and faint real A-star lines.
 JOINT_REST_MINIMUM_SIGNIFICANCE = TunedParameter(
     name="spectroscopy.joint_rest_minimum_significance",
     default=4.0,

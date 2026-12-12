@@ -136,8 +136,7 @@ the test that found the fixed-pattern noise use one width. Four shapes are
 tested, so on a stack with no pattern the chance that some shape passes by
 luck is about 4 times 2.3 percent (about 9 percent) one-sided, a little more
 for the two-sided radial test; the advice is a recommendation to look, not an
-order. Design estimate (issue #134, 2026-10-26); not tuned on data, register
-row to be added."""
+order. Design estimate (issue #134, 2026-10-26); not tuned on data."""
 
 STRIPE_SIGMAS = resolve_parameter(SHAPE_SIGMAS).value
 """Banding needs the log of the row ratio and the log of the column ratio

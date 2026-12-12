@@ -59,8 +59,7 @@ logger = logging.getLogger(__name__)
 
 # Structure wider than this many pixels (background gradients, nebulosity) is
 # removed before the offset is measured, so stars decide it. Stars in these
-# stacks have a FWHM of about 3 px (2.8-3.8 px, see
-# `documentation/evidence/stack_exposure_groups_20260920.json`); 8 px is a
+# stacks have a FWHM of about 3 px (2.8-3.8 px); 8 px is a
 # little under three
 # FWHM, wide enough to leave a star's profile alone.
 #
@@ -122,7 +121,7 @@ NEGLIGIBLE_SHIFT_PIXELS = TunedParameter(
 # The spline order used when a group stack is moved or turned onto the
 # reference: 3 (cubic), the sharpest order that keeps the star shape. A map
 # of counts that must not overshoot passes order 1 by itself. A method
-# choice, not tied to the equipment (STK-13).
+# choice, not tied to the equipment.
 #
 # A group stack moved here has already been resampled once, when Siril
 # aligned its frames, so this is a second resample. The measurement of

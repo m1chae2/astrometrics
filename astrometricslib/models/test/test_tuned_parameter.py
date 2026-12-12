@@ -85,7 +85,7 @@ def test_bad_register_entry_is_rejected() -> None:
 
 
 def test_status_defaults_to_design_estimate_with_no_targets() -> None:
-    """A parameter with no status given is a design estimate with no targets."""
+    """A parameter with no status is a design estimate with no targets."""
     parameter = _build()
     assert parameter.status is EvidenceStatus.DESIGN_ESTIMATE
     assert parameter.measured_on == ()
@@ -93,7 +93,7 @@ def test_status_defaults_to_design_estimate_with_no_targets() -> None:
 
 @pytest.mark.parametrize("status", [EvidenceStatus.MEASURED, EvidenceStatus.PARTLY_MEASURED])
 def test_measured_status_needs_targets(status: EvidenceStatus) -> None:
-    """A measured or partly measured value must name what it was measured on."""
+    """A measured or partly measured value must name its targets."""
     assert _build(status=status, measured_on=("M 81", "NGC 2403")).measured_on == ("M 81", "NGC 2403")
     with pytest.raises(ValidationError):
         _build(status=status)

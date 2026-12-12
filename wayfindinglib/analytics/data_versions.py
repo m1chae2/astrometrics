@@ -112,7 +112,7 @@ REPORT_COARSE_TABLE = "guiding_samples"
 REPORT_COARSE_STEP = 2000
 """Rows of `REPORT_COARSE_TABLE` that must be added to change the version.
 
-Design estimate WAY-D105 (see ``validation/wayfinding.md``). At the
+Design estimate. At the
 measured guiding cadence of about 6.7 seconds a sample (the performance
 envelope's ``guide_cadence_seconds``), 2000 samples are about 3.7 hours of
 live guiding. A live night therefore changes the version about once. A
@@ -324,7 +324,7 @@ def depth_goal_data_version(
 
     The camera part counts only the measurements of finished nights (the
     camera-wide estimate describes the camera's usual performance, and a
-    night in progress is not representative; WAY-D107). A frame of the same
+    night in progress is not representative). A frame of the same
     camera taken tonight leaves it as it is, and it changes once when the
     night rolls over. The target's own part still sees tonight's frames.
 

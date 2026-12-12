@@ -80,7 +80,7 @@ PLATE_SOLVE_MINIMUM_SIRIL_VERSION = "1.4.0"
 # whole solve (all its focal-length attempts) gets when the caller names no
 # limit. Siril's own search limit is 30 s (its default), and it starts in
 # about a second, so a run that is still going after 60 s has hung. The study
-# (AST-23) solved in 0.5 to 1.6 s.
+# solved in 0.5 to 1.6 s.
 SOLVE_TIMEOUT_SECONDS = 60
 
 # The focal lengths the retries try, each as a fraction of the header's.
@@ -89,12 +89,12 @@ SOLVE_TIMEOUT_SECONDS = 60
 # The header of a zoom lens often holds its longest focal length, so the true
 # one lies lower; that is the case seen most, so a shorter value goes first.
 # A header that is too short is rarer but real: a header 26% too short failed
-# in the app check (AST-23). Each shorter factor has its longer twin (0.8 and
+# in the app check. Each shorter factor has its longer twin (0.8 and
 # 1.25 are inverses, 0.64 and 1.5625 too), and each twin follows its shorter
 # partner, so the order is 0.8, 1.25, 0.64, 1.5625 and the nearer guesses are
 # tried first.
 #
-# In the study (AST-23) a focal length 10% too long solved and 20% too long
+# In the study a focal length 10% too long solved and 20% too long
 # failed, and 20% too short solved. An attempt therefore solves a true focal
 # length from about 0.91 times the attempt up to 1.25 times it. The attempts
 # at 0.64, 0.8, 1.0, 1.25 and 1.5625 of the header's value leave no gap and

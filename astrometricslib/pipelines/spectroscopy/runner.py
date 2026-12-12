@@ -136,7 +136,7 @@ REGISTRATION_REFERENCE_FIELD_RADIUS_DEG = TunedParameter(
 # (`PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE`), plus a margin: a fainter star is
 # dropped by the trail check, or has no usable spectrum. On M 27 the estimate
 # of the stars from G 8 to G 13 falls by 0.187 dex a magnitude and crosses 15
-# at G 13.95 (M 13 crosses at 14.58, M 57 at 13.21; SPE-36, Partly measured).
+# at G 13.95 (M 13 crosses at 14.58, M 57 at 13.21; partly measured).
 # The faintest saved spectrum on the three stacks is G 14.80, 0.85 mag past
 # the M 27 crossing, so the limit is that crossing plus 1.0 mag, 15.0. It
 # stays far brighter than the identification's catalog-only limit (G 16.8 to
@@ -167,7 +167,7 @@ REFERENCE_FAINT_LIMIT_G = TunedParameter(
 # stack is trimmed to the part every frame shares, so a star there may be
 # missing from the identification. Those stars come from the saved catalog
 # stars too. The same 20 px that photometry keeps from a frame's edge for the
-# stars outside its stack (`OUTSIDE_STAR_EDGE_MARGIN_PX`, PHO-D40): the sky
+# stars outside its stack (`OUTSIDE_STAR_EDGE_MARGIN_PX`): the sky
 # ring of an aperture needs 13 px on the reference setup, and 20 px leaves
 # room for the map's error near the edge.
 REFERENCE_FOOTPRINT_MARGIN_PX = TunedParameter(

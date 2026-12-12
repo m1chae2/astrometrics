@@ -109,7 +109,7 @@ CALIBRATION_SUBJECT_PREFIX = "calibration"
 
 # The block range grid. Every third pixel is kept in both directions, and the
 # result is cut into 12 x 12 cells. These are the settings of the validation
-# run on 2,367 real frames (register entry STK-50); a smaller step makes the
+# run on 2,367 real frames; a smaller step makes the
 # grid cost more with no gain, because the range is dominated by smooth
 # patterns that are many cells wide.
 BLOCK_RANGE_PIXEL_STEP = TunedParameter(
@@ -135,7 +135,7 @@ BLOCK_RANGE_GRID_CELLS = TunedParameter(
 
 # The noise estimate compares each pixel with the one two columns away. Two
 # keeps pixels of one color together on a color sensor and does no harm on a
-# mono one (register entry STK-49).
+# mono one.
 NEIGHBOR_NOISE_COLUMN_STEP = 2
 
 # The part of the frame used to find the value step: a block of this many

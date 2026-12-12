@@ -14,7 +14,7 @@ from astrometricslib.models.tuned_parameter import (
 # The width a star or asteroid is expected to have when the moving-object
 # search finds dots, in pixels. A processing setting, so a person can change
 # it in ``[Processing.MovingObject]``. 4 px is 1.7 times the reference star
-# width (2.33 px); the grid of MOV-01 used it and did not vary it (a sanity
+# width (2.33 px); the completeness grid used it and did not vary it (a sanity
 # check, partly measured).
 DETECTION_FWHM_PX = TunedParameter(
     name="asteroid_detection.detection_fwhm_px",
@@ -30,9 +30,9 @@ DETECTION_FWHM_PX = TunedParameter(
 )
 
 # How far above the background noise a dot must be to be noticed, in
-# standard deviations. The MOV-01 completeness grid ran it at 5 and showed
+# standard deviations. The completeness grid ran it at 5 and showed
 # the fainter limit it gives; lowering it finds fainter movers and more false
-# dots, which the MOV-03 mover-free fields check.
+# dots, which the mover-free fields check.
 DETECTION_THRESHOLD_SIGMA = TunedParameter(
     name="asteroid_detection.detection_threshold_sigma",
     default=5.0,
@@ -50,8 +50,9 @@ DETECTION_THRESHOLD_SIGMA = TunedParameter(
 # line, on each sky axis, is below this many times the error of one position.
 # Twice the error keeps a real straight mover (its residuals scatter by about
 # one error) and rejects a star whose measured center jumps between two
-# points. Confirmed by MOV-03: 0 false tracks in 40 mover-free synthetic
-# fields (partly measured; the limit is not validated on real fields).
+# points. Confirmed on synthetic data: 0 false tracks in 40
+# mover-free synthetic fields (partly measured; the limit is not validated on
+# real fields).
 RESIDUAL_RMS_MAX_MULTIPLE = TunedParameter(
     name="asteroid_detection.residual_rms_max_multiple",
     default=2.0,

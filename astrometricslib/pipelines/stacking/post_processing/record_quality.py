@@ -192,33 +192,31 @@ __all__ = [
 
 _SPEC_BY_NAME: dict[str, MetricSpec] = {spec.name: spec for spec in STACKING_METRICS}
 
-# How each gate's limit was obtained; `GATE_LIMIT_SOURCES`
-# below joins it with the metric that stores each gate. A limit that the
-# validation register marks as measured is a validated-dataset limit, and its
-# register entry goes with it. A limit derived from physics is a physical
-# budget. A limit that is a designed value nobody has measured yet, even when
-# a register entry holds the evidence so far, is a design estimate; the entry
-# is cited where one exists. A rule that follows from how the data are used
-# (a mismatch count, a dropped group) is geometry. The saturation level that
-# the saturated-pixel check counts comes from the camera profile, but the
-# share of saturated pixels that flags a stack does not, so that gate is a
-# design estimate too.
+# How each gate's limit was obtained; `GATE_LIMIT_SOURCES` below joins it with
+# the metric that stores each gate. A limit that was measured on a validated
+# data set is a validated-dataset limit. A limit derived from physics is a
+# physical budget. A limit that is a designed value nobody has measured yet,
+# even when some evidence exists so far, is a design estimate. A rule that
+# follows from how the data are used (a mismatch count, a dropped group) is
+# geometry. The saturation level that the saturated-pixel check counts comes
+# from the camera profile, but the share of saturated pixels that flags a stack
+# does not, so that gate is a design estimate too.
 _GATE_TIERS: dict[str, tuple[LimitTier, str | None]] = {
     # No limit at all: setting a minority gain aside corrects the stack.
     "gain_homogeneity": (LimitTier.GEOMETRY, None),
-    # STK-03: the 25% warning threshold (13% is the largest normal share).
+    # The 25% warning threshold (13% is the largest normal share).
     "frame_set_aside": (LimitTier.DESIGN_ESTIMATE, "STK-03"),
-    # STK-04: the gap ratio of 4 rests on unit tests with made-up sky levels.
+    # The gap ratio of 4 rests on unit tests with made-up sky levels.
     "background_homogeneity": (LimitTier.DESIGN_ESTIMATE, "STK-04"),
     # The 10% and 90% of full scale are common practice, "design estimates"
     # in the code, with no validation on this observatory's data.
     "flat_level": (LimitTier.DESIGN_ESTIMATE, None),
-    # STK-05: 0.5% adds under 3% to the stack's noise variance (arithmetic on
+    # 0.5% adds under 3% to the stack's noise variance (arithmetic on
     # measured noise levels), so it is a budget derived from physics.
     "flat_noise": (LimitTier.PHYSICAL_BUDGET, "STK-05"),
     "calibration_metadata": (LimitTier.GEOMETRY, None),
     "calibration_frame_count": (LimitTier.GEOMETRY, None),
-    # STK-48 to STK-51, STK-55: the dark and bias limits are partly measured
+    # The dark and bias limits are partly measured
     # on one library and not tested on held-out data, so they are design
     # estimates.
     "dark_level": (LimitTier.DESIGN_ESTIMATE, "STK-51"),
@@ -226,7 +224,7 @@ _GATE_TIERS: dict[str, tuple[LimitTier, str | None]] = {
     "dark_light_leak": (LimitTier.DESIGN_ESTIMATE, "STK-50"),
     "bias_level": (LimitTier.DESIGN_ESTIMATE, "STK-48"),
     "bias_noise": (LimitTier.DESIGN_ESTIMATE, "STK-49"),
-    # STK-47: no calibration frame in the library has a zero share between 0
+    # No calibration frame in the library has a zero share between 0
     # and 72%, so any limit in that gap separates the two groups; the 0.1%
     # figure follows the 2026-10-02 offset test.
     "dark_zero_pixel_fraction": (LimitTier.VALIDATED_DATASET, "STK-47"),
@@ -235,14 +233,14 @@ _GATE_TIERS: dict[str, tuple[LimitTier, str | None]] = {
     # 0.1 s.
     "dark_missing": (LimitTier.GEOMETRY, None),
     "light_temperature_spread": (LimitTier.DESIGN_ESTIMATE, "STK-55"),
-    # STK-20: the 5% value is a design choice inside a measured range.
+    # The 5% value is a design choice inside a measured range.
     "exposure_group_linearity": (LimitTier.DESIGN_ESTIMATE, "STK-20"),
     "exposure_groups_combined": (LimitTier.GEOMETRY, None),
-    # STK-22: the 20% zero share was placed between two groups of one session.
+    # The 20% zero share was placed between two groups of one session.
     "raw_frame_clipping": (LimitTier.DESIGN_ESTIMATE, "STK-22"),
-    # STK-24: the normal range is measured, the detection side is not.
+    # The normal range is measured, the detection side is not.
     "rejected_pixel_fraction": (LimitTier.DESIGN_ESTIMATE, "STK-24"),
-    # STK-25: the false-positive side is measured, the detection side is not.
+    # The false-positive side is measured, the detection side is not.
     "stack_sharpness": (LimitTier.DESIGN_ESTIMATE, "STK-25"),
     "spectral_registration": (LimitTier.GEOMETRY, None),
     # The 0.1% share is "a guess so far" in the code.

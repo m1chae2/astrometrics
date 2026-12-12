@@ -22,8 +22,8 @@ session recorded (`Wayfinding_Library_Architecture.md` Section 3.3,
 enter the queue, so no entry could ever hold it -- infeasibility is
 reported on `unplaced_package_diagnostics`, a separate channel.
 
-The session is also the stored night plan (issue #95, register entry
-WAY-50). It carries a checklist of fixes the user means to try, the
+The session is also the stored night plan (issue #95). It carries a checklist
+of fixes the user means to try, the
 framing of the field (center, camera rotation and mosaic panels), and a
 revision number. Every plan write adds 1 to the revision, and a write that
 names an older revision is refused, so two windows cannot overwrite each

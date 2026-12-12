@@ -3,10 +3,9 @@
 Description: Photometry puts a measuring circle on every star of every frame.
 The circle's starting position comes from the frame's own sky map: the sky
 position of a star, read from the reference frame's map, is turned back into a
-pixel position in the other frame with that frame's map (the photometry
-register entry PHO-24). A run builds each frame's map from the stack's
-registration (see `stack_frame_maps.py`); this module only reads the maps it
-is given.
+pixel position in the other frame with that frame's map. A run builds each
+frame's map from the stack's registration (see `stack_frame_maps.py`); this
+module only reads the maps it is given.
 
 `FrameMapping` is the map from one frame's pixels to another's. It also keeps
 the three numbers the `registration_corner_displacement` gate reads: how

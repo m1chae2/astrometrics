@@ -331,8 +331,7 @@ class PlanningPackages:
         """Say how close a target's image is to its chosen depth level.
 
         The levels are Quick look, Good (the default) and Deep, each a depth
-        in magnitudes that depends on the kind of object (register row
-        WAY-D94).
+        in magnitudes that depends on the kind of object.
 
         Owner:
             wayfindinglib.tasks.planning_tasks.package_records.get_depth_goal

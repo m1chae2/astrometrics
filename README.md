@@ -71,14 +71,11 @@ Observatory control, sequence planning, and safety execution engine:
 
 ## Documentation Guide
 
-The full documentation is published at **[astrometrics.readthedocs.io](https://astrometrics.readthedocs.io/)**. It is rendered, searchable and the recommended way to read it. The source files are in the [`documentation/`](documentation/) directory. [About these docs](documentation/About_These_Docs.md) maps every document. The site has these sections:
+The full documentation is published at **[astrometrics.readthedocs.io](https://astrometrics.readthedocs.io/)**. It is rendered, searchable and the recommended way to read it. The source files are in the [`documentation/`](documentation/) directory. The site has three sections:
 
-* **Get started.** [Installation](documentation/Installation.md), [Getting started](documentation/Getting_Started.md) and the [library quick start](documentation/how_to/library_quick_start.md).
-* **Tutorials.** The [desktop application guides](documentation/user_interface/user_guides/User_Manual.md) and the interactive notebook tutorials.
-* **How-to guides.** Task recipes in [`documentation/how_to/`](documentation/how_to/tune_for_your_setup.md), such as tuning the tool for your setup.
-* **Explanation.** The [Astrometrics library architecture](documentation/library_design/Astrometrics_Library_Architecture.md) and [Wayfinding library architecture](documentation/library_design/Wayfinding_Library_Architecture.md) papers, and the [pipeline review guides](documentation/library_design/pipelines/index.md).
-* **Reference.** The Python API reference and the [Astrometrics](documentation/library_design/Astrometrics_Library_Implementation.md) and [Wayfinding](documentation/library_design/Wayfinding_Library_Implementation.md) implementation papers.
-* **Evidence.** The [validation register](documentation/library_design/validation/index.md).
+* **Introduction.** [What Astrometrics does](documentation/introduction/index.md): the concepts of the processing pipelines and the data the app keeps, in plain language.
+* **Using the app.** [Installation](documentation/Installation.md), [Getting started](documentation/Getting_Started.md), the [desktop application guides](documentation/user_interface/user_guides/User_Manual.md) and the interactive notebook tutorials.
+* **For developers.** The [library quick start](documentation/how_to/library_quick_start.md) and the Python API reference. The code and its docstrings are the reference for detail.
 
 To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
 

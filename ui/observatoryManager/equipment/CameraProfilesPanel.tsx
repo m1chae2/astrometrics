@@ -55,7 +55,7 @@ function formatNumber(value: number | null | undefined, digits: number): string 
     return typeof value === 'number' ? value.toFixed(digits) : '—';
 }
 
-/** The words for each evidence status, as the validation register spells them. */
+/** The words for each evidence status, as the evidence status labels spell them. */
 const EVIDENCE_WORDS: Record<NoiseEvidenceStatus, string> = {
     [NoiseEvidenceStatus.MEASURED]: 'Measured',
     [NoiseEvidenceStatus.PARTLY_MEASURED]: 'Partly measured',

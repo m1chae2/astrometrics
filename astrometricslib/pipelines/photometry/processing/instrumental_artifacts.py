@@ -27,7 +27,7 @@ its light curve and its numbers, and is marked "not judged" with the reason
   light curves are less reliable than the rest (see `coverage_reason` and
   `edge_reason`).
 
-M 52 is one field and the register entry says so (PHO-20). The shifts of the
+M 52 is one field. The shifts of the
 frames are not stored with the light curves, so the step check runs only while
 the analyzer still holds them, which is during the photometry run.
 """
@@ -74,7 +74,7 @@ __all__ = [
 # frame in ten is the most we accept before the star's light curve is judged
 # by a different star's rules. On M 52 the three flagged stars with a
 # saturated share over 10 percent lost 17, 41 and 52 percent of their frames;
-# every cataloged variable had none. Partly measured (PHO-20): one field.
+# every cataloged variable had none. Partly measured: one field.
 MINIMUM_UNSATURATED_FRACTION = TunedParameter(
     name="photometry.minimum_unsaturated_fraction",
     default=0.9,
@@ -174,7 +174,7 @@ STEP_MINIMUM_BLOCK_VARIANCE_FRACTION = TunedParameter(
 # star's own error cannot be the only yardstick. Five spreads is the same
 # distance used for the field-noise cutoff of the variability rule, and is
 # far enough above chance that no star of a field of a few hundred passes by
-# noise. A statistics choice. Partly measured (PHO-20): checked against the
+# noise. A statistics choice. Partly measured: checked against the
 # M 52 stars; the M 31 shifts are not stored.
 STEP_FIELD_MINIMUM_SPREADS = TunedParameter(
     name="photometry.step_field_minimum_spreads",

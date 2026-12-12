@@ -82,7 +82,7 @@ MINIMUM_NIGHTS_FOR_SKY_MODEL = TunedParameter(
 )
 """Fewest nights that make a sky model. The fit has three coefficients, and
 leaving one night out for the check must leave several nights to fit. Five
-nights leave four. Design estimate, register row WAY-D29."""
+nights leave four. Design estimate."""
 
 MINIMUM_FRAMES_FOR_SKY_MODEL = TunedParameter(
     name="wayfinding.minimum_frames_for_sky_model",
@@ -97,7 +97,7 @@ MINIMUM_FRAMES_FOR_SKY_MODEL = TunedParameter(
     register_entry="WAY-D29",
 )
 """Fewest frames that make a sky model, so that the airmass term has a range of
-airmasses to fit. Design estimate, register row WAY-D29."""
+airmasses to fit. Design estimate."""
 
 MINIMUM_MOON_NIGHTS = TunedParameter(
     name="wayfinding.minimum_moon_nights",
@@ -116,7 +116,7 @@ MINIMUM_MOON_NIGHTS = TunedParameter(
 Moon
 term above `MOON_TERM_MINIMUM`. With fewer, the coefficient would rest on one
 night and could copy that night's other conditions. The coefficient is then
-held at 0 and the model says so. Design estimate, register row WAY-D29."""
+held at 0 and the model says so. Design estimate."""
 
 MOON_TERM_MINIMUM = TunedParameter(
     name="wayfinding.moon_term_minimum",
@@ -131,14 +131,14 @@ MOON_TERM_MINIMUM = TunedParameter(
 """A frame counts as moonlit for the check above when its Moon term is at least
 this. The term runs up to about 3 for a full Moon high in the sky, 30 degrees
 from the target, and 0.02 is about 0.7 percent of that: a thin crescent or a
-Moon near the horizon. Design estimate, register row WAY-D29."""
+Moon near the horizon. Design estimate."""
 
 MOON_PHASE_MAGNITUDE_OFFSET = 3.84
 MOON_PHASE_LINEAR_COEFFICIENT = 0.026
 MOON_PHASE_QUARTIC_COEFFICIENT = 4.0e-9
 """Constants of the Krisciunas and Schaefer (1991) lunar phase function,
 ``10^(-0.4 (3.84 + 0.026 |alpha| + 4e-9 alpha^4))`` with the phase angle alpha
-in degrees. Published values; register row WAY-D29."""
+in degrees. Published values."""
 
 MOON_EXTINCTION_PER_AIRMASS = TunedParameter(
     name="wayfinding.moon_extinction_per_airmass",
@@ -158,15 +158,14 @@ MOON_EXTINCTION_PER_AIRMASS = TunedParameter(
 """The extinction coefficient k, in magnitudes per airmass, used for the Moon's
 own light on its way to the air above the target. A typical V-band value for a
 dry mountain site (0.15 to 0.25). Design estimate; the true value changes from
-night to night. Register row WAY-D29."""
+night to night."""
 
 MIE_EXPONENT_OFFSET = 0.79
 MIE_ANGLE_SCALE_DEG = 40.0
 RAYLEIGH_OFFSET = 1.06
 """Constants of the Krisciunas and Schaefer (1991) scattering shape. 0.79 is
 log10(10^6.15 / 10^5.36), the ratio of their Mie and Rayleigh amplitudes; the
-offset 1.06 is the Rayleigh part's constant. Published values; register row
-WAY-D29."""
+offset 1.06 is the Rayleigh part's constant. Published values."""
 
 
 class SkyRateSample(BaseModel):

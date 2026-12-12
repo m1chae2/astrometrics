@@ -2,8 +2,7 @@
 
 Description: `review.targets.get_result(star)` tells the user how far to
 trust a spectrum's classification or a variable star's
-period (use case UC5 in `Wayfinding_Quality_Use_Cases.md`; confidence in
-`Wayfinding_Quality_Judgment.md` Section 3.3). The
+period. The
 numbers sit in the star's record, not in the measurement store, so a per-star
 result has no row id. A statement points at it by star, run and statistic
 (`StarResultReference`).
@@ -15,9 +14,9 @@ measurement and no new limit of their own beyond one design estimate:
   gaps to the second-best match and to the next class. These rules compare the
   stored numbers with the limits themselves; they do not read the spectrum
   result's yes-or-no properties. The match is poor when the best RMS is above
-  the poor-match limit (SPE-16). The subtype is ambiguous when the gap to the
+  the poor-match limit. The subtype is ambiguous when the gap to the
   second-best match is below the ambiguity limit, and the class is ambiguous
-  when the gap to the next class is below it (SPE-18). A copy of each limit is
+  when the gap to the next class is below it. A copy of each limit is
   kept here for the static rule table, and a test compares the copy with the
   spectroscopy pipeline. The answer "more time will not
   separate these classes at this resolution" needs a calibration of the class
@@ -43,7 +42,6 @@ from typing import Any
 from astrometricslib.parameters import (
     AMBIGUOUS_RMS_GAP,
     NO_GOOD_MATCH_RMS,
-    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -81,7 +79,7 @@ MINIMUM_CYCLES_FOR_PERIOD = TunedParameter(
 )
 """The fewest full cycles of a period that the data should cover. One cycle
 shows a pattern once; two show that it repeats. This is the usual minimum
-for a period claim. Design estimate, register row WAY-D73."""
+for a period claim. Design estimate."""
 
 NO_RUN_ID = "not recorded"
 """The run id given to a result saved before its job was recorded."""
@@ -148,8 +146,6 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
         severity=Severity.WARNING,
         limits=[_POOR_MATCH_LIMIT],
         register_entry="SPE-16",
-        status=EvidenceStatus.PARTLY_MEASURED,
-        measured_on=("14 stars incl. Vega, Alcor pair stars", "95 stored spectra with SIMBAD types"),
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "The best reference differs from this spectrum by {rms:.2f} (relative RMS), above {limit:.2f}."
@@ -168,8 +164,6 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
         severity=Severity.ADVICE,
         limits=[_AMBIGUOUS_GAP_LIMIT],
         register_entry="SPE-18",
-        status=EvidenceStatus.MEASURED,
-        measured_on=("bundled reference spectra",),
         confidence=Confidence.MEASURED,
         wording="Another class fits within {gap:.3f} (relative RMS) of the best one.",
         plain_wording=(
@@ -187,8 +181,6 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
         severity=Severity.ADVICE,
         limits=[_AMBIGUOUS_GAP_LIMIT],
         register_entry="SPE-18",
-        status=EvidenceStatus.MEASURED,
-        measured_on=("bundled reference spectra",),
         confidence=Confidence.MEASURED,
         wording="The second-best reference fits within {gap:.3f} (relative RMS) of the best one.",
         plain_wording=(

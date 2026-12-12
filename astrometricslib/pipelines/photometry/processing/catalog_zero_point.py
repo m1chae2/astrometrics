@@ -66,8 +66,7 @@ What the zero point is, in this library:
   sensor no longer answers in proportion to the light there. Without a limit
   in the profile nothing is measured.
 
-Every number here is exploratory. The cuts below are design estimates, and
-the register entry for the zero point says what the real-data check showed.
+Every number here is exploratory. The cuts below are design estimates.
 """
 
 import logging
@@ -104,8 +103,7 @@ logger = logging.getLogger(__name__)
 # at the corner has not been measured on these frames, so 0.5 is a design
 # estimate. A circle of this radius covers pi/8, about 39 percent, of a
 # square frame's area, and is about 34 arcminutes across on the 3008 px ASI
-# 533MM field. The real-data check in the register (PHO-15) compares the
-# offsets of the inner and outer stars of one frame.
+# 533MM field.
 CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION = TunedParameter(
     name="photometry.central_radius_half_diagonal_fraction",
     default=0.5,
@@ -139,7 +137,7 @@ MINIMUM_STARS_FOR_ZERO_POINT = TunedParameter(
 # A star joins the session's fixed set when it passes the cuts in at least
 # this share of the session's frames. 80 percent tolerates the share of
 # frames a night loses to passing cloud or a bad exposure (8 of 61 frames,
-# 13 percent, on the M 57 night of PHO-15) and still asks a star to be bright
+# 13 percent, on the M 57 night) and still asks a star to be bright
 # enough to be seen in nearly every frame. A design estimate.
 SESSION_STAR_FRAME_SHARE = TunedParameter(
     name="photometry.session_star_frame_share",
@@ -221,7 +219,7 @@ MINIMUM_COLOR_RANGE_MAG = TunedParameter(
 # times the standard deviation over the square root of the sample size
 # (it is sqrt(pi / 2)). The standard deviation is the robust one from the
 # median absolute deviation (`astropy.stats.mad_std`), so a blended star does
-# not inflate it. PHO-15 compares this with a bootstrap on the M 57 stars.
+# not inflate it. A bootstrap on the M 57 stars was compared with this.
 STANDARD_ERROR_OF_MEDIAN_FACTOR = 1.2533
 
 

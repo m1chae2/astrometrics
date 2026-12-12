@@ -11,4 +11,3 @@ Each page describes one pipeline: its inputs, its stages in the order the code r
 - [Photometry](photometry.md)
 - [Spectroscopy](spectroscopy.md)
 - [Asteroid detection](asteroid_detection.md)
-- [Observatory: planning, control and night review](observatory.md)

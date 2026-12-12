@@ -112,7 +112,7 @@ print(frames.total, result.stacked_path)
 - [Photometry](../pipelines/photometry.md): measures star brightness and light curves.
 - [Spectroscopy](../pipelines/spectroscopy.md): extracts and classifies star spectra.
 - [Asteroid detection](../pipelines/asteroid_detection.md): finds moving objects across frames.
-- [Observatory](../pipelines/observatory.md): plans, runs and reviews a night.
+- [Observatory](../observatory/planning_control_review.md): plans, runs and reviews a night.
 
 ## Parameters
 

@@ -14,20 +14,23 @@ Paths are relative to the repository root. The documentation site has four secti
 
 ## Pipelines
 
-- [Pipelines](documentation/pipelines/index.md): one page per pipeline: inputs, stages, outputs, quality checks, and how to run it.
+- [Pipelines](documentation/pipelines/index.md): one page per pipeline: inputs, stages, outputs, quality checks and operation.
 - [Stacking](documentation/pipelines/stacking.md): calibration, frame checks, registration, rejection and combination. Code: astrometricslib/pipelines/stacking/.
 - [Astrometry](documentation/pipelines/astrometry.md): star detection, plate solving, and matching to Gaia and SIMBAD. Code: astrometricslib/pipelines/astrometry/.
 - [Photometry](documentation/pipelines/photometry.md): aperture photometry, the comparison ensemble, light curves and variability. Code: astrometricslib/pipelines/photometry/.
 - [Spectroscopy](documentation/pipelines/spectroscopy.md): slitless extraction, wavelength and flux calibration, classification. Code: astrometricslib/pipelines/spectroscopy/.
 - [Asteroid detection](documentation/pipelines/asteroid_detection.md): moving-object search and known-object matching. Code: astrometricslib/pipelines/asteroid_detection/.
-- [Observatory: planning, control and night review](documentation/pipelines/observatory.md): the wayfindinglib library. Code: wayfindinglib/.
+
+## Observatory
+
+- [Planning, control and night review](documentation/observatory/planning_control_review.md): the wayfindinglib library. Code: wayfindinglib/.
+- [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
 
 ## Desktop user guide
 
 - [Desktop user guide](documentation/desktop_user_guide.md): the list of guides below.
 - [Installation](documentation/Installation.md): setting up the app and its environment.
 - [First session](documentation/Getting_Started.md): a first session with the app.
-- [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
 - [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses.
 

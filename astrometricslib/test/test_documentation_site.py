@@ -32,7 +32,7 @@ from astrometricslib.test.test_documentation_style import _anchors
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "documentation"
 SECTION_PAGES = ("introduction/index", "desktop_user_guide", "tutorials", "api/index")
-NAV_GROUPS = ("Introduction", "Pipelines", "Desktop user guide", "Tutorials", "API")
+NAV_GROUPS = ("Introduction", "Pipelines", "Observatory", "Desktop user guide", "Tutorials", "API")
 TOCTREE_CAPTION = re.compile(r"^\.\. toctree::\n(?:[ \t]+:[a-z]+:.*\n)*?[ \t]+:caption: (.+)$", re.MULTILINE)
 # Pages the Sphinx build writes (build/documentation/parameter_tables.py). They
 # are absent from a fresh checkout, so a toctree entry for one is not an error.

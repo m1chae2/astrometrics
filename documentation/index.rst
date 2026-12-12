@@ -1,7 +1,7 @@
 .. ==============================================================================
 .. Purpose: Main entry point of the Astrometrics Sphinx documentation portal.
 .. The root page holds one captioned toctree per section (Introduction,
-.. Pipelines, Desktop user guide, Tutorials, API), so the left navigation panel
+.. Pipelines, Observatory, Desktop user guide, Tutorials, API), so the left navigation panel
 .. lists every page under its section heading. The section pages linked from
 .. the cards are orphans. Every page must be in exactly one toctree
 .. (sphinx-build -W and astrometricslib/test/test_documentation_site.py).
@@ -25,7 +25,7 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
         :link: desktop_user_guide
         :link-type: doc
 
-        Installation, a first session, observatory control and the user manual.
+        Installation, a first session and the user manual.
 
     .. grid-item-card:: Tutorials
         :link: tutorials
@@ -57,7 +57,13 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
    pipelines/photometry
    pipelines/spectroscopy
    pipelines/asteroid_detection
-   pipelines/observatory
+
+.. toctree::
+   :caption: Observatory
+   :hidden:
+
+   observatory/planning_control_review
+   user_interface/user_guides/Observatory_Control_and_Automation_Guide
 
 .. toctree::
    :caption: Desktop user guide
@@ -65,7 +71,6 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
 
    Installation
    Getting_Started
-   user_interface/user_guides/Observatory_Control_and_Automation_Guide
    user_interface/user_guides/User_Manual
 
 .. toctree::

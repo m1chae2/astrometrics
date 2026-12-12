@@ -52,6 +52,7 @@ extensions = [
     "myst_nb",
     "sphinx_copybutton",
     "sphinx_design",
+    "sphinx_rtd_dark_mode",
     "sphinxcontrib.mermaid",
     "sphinx_sitemap",
     "notfound.extension",
@@ -92,6 +93,9 @@ html_context = {
     "github_version": "main",
     "conf_py_path": "/documentation/",
 }
+# A button at the top right switches between dark and light; the reader's
+# choice is kept by the browser. Pages open dark by default.
+default_dark_mode = True
 html_theme_options = {
     "collapse_navigation": True,
     "navigation_depth": 3,

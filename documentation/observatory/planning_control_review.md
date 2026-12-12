@@ -1,4 +1,4 @@
-# Observatory: planning, control and night review
+# Planning, control and night review
 
 The `wayfindinglib` library plans an observing night, commands the equipment during it, and reviews it afterward. It is not one pipeline but three parts in the order of a night. The reference equipment is a ZWO ASI 533MM Pro camera, an EFW Mini filter wheel, an EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera, run through KStars/Ekos and INDI (the open protocol that lets software talk to astronomy hardware).
 
@@ -78,4 +78,4 @@ night = wayfinder.review.guiding.get_night("2026-10-02")
 - [Quality checks](../introduction/judging_quality.md)
 - [Observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md)
 - [Parameters](../api/parameters.md)
-- [Stacking](stacking.md)
+- [Stacking](../pipelines/stacking.md)

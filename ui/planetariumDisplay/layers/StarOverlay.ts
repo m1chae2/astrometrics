@@ -4,6 +4,7 @@
  */
 
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
+import { projectObject } from './overlayShared';
 import { starColorRgb } from '../utils/starColor';
 
 /**
@@ -435,7 +436,7 @@ export class StarOverlay implements PlanetariumOverlay {
 
     const onScreen: DrawableStar[] = [];
     for (const source of stars) {
-      const point = projectionContext.projectCoords(source.ra, source.dec);
+      const point = projectObject(projectionContext, source);
       if (point.visible) onScreen.push({ source, x: point.x, y: point.y });
     }
     const drawn = limitStarDensity(onScreen, projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);

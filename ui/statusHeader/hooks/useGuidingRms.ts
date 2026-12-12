@@ -54,17 +54,28 @@ export function computeGuidingRms(
 /**
  * React hook that returns the current guiding RMS and re-checks the sample's
  * age on a timer, so the value turns into a dash even if no new data arrives.
+ * The timer runs only while a value is shown. With a dash on screen there is
+ * nothing to expire, and the next sample arrives as a new `history`, which
+ * renders again by itself.
  *
  * @param history - Guiding samples from `telescope.guidingHistory`.
  * @returns The RMS values, or null when there is nothing fresh to show.
  */
 export function useGuidingRms(history: Record<string, any>[] | undefined): GuidingRms | null {
   const [nowMilliseconds, setNowMilliseconds] = useState<number>(() => Date.now());
+  const rms = computeGuidingRms(history, nowMilliseconds);
+  const hasFreshSample = rms !== null;
+
+  // New samples were just sent, so read the clock again before judging their age.
+  useEffect(() => {
+    setNowMilliseconds(Date.now());
+  }, [history]);
 
   useEffect(() => {
+    if (!hasFreshSample) return undefined;
     const timer = setInterval(() => setNowMilliseconds(Date.now()), STALENESS_CHECK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [hasFreshSample]);
 
-  return computeGuidingRms(history, nowMilliseconds);
+  return rms;
 }

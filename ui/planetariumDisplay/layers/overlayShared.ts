@@ -4,6 +4,7 @@
  */
 
 import { PlanetariumTarget } from '../../common/types/planetariumTypes';
+import type { ProjectionContext } from './overlayTypes';
 
 /** Default target field-of-view used when the metadata string is absent, in arcminutes. */
 export const TARGET_DEFAULT_FOV_ARCMIN = 18;
@@ -72,4 +73,21 @@ export function shouldOccludeBelowHorizon(
   alt: number,
 ): boolean {
   return showEnvironment && viewportDipsBelowHorizon(centerAlt, fov) && alt < 0;
+}
+
+/**
+ * Projects a star or target to the screen. It uses the map's remembered altitude and azimuth
+ * when the map offers them, and works them out from RA/Dec otherwise.
+ *
+ * @param {ProjectionContext} projectionContext - The projection.
+ * @param {{ ra: number; dec: number }} object - The star or target.
+ * @returns {{ x: number; y: number; visible: boolean; alt: number }} Screen position, visibility and altitude.
+ */
+export function projectObject(
+  projectionContext: ProjectionContext,
+  object: { ra: number; dec: number },
+): { x: number; y: number; visible: boolean; alt: number } {
+  return projectionContext.projectObject
+    ? projectionContext.projectObject(object)
+    : projectionContext.projectCoords(object.ra, object.dec);
 }

@@ -1,7 +1,8 @@
-"""Purpose: The event and terminal WebSockets.
+"""Purpose: The event, terminal and app-request WebSockets.
 
 Description: ``/ws/events`` streams live events and telemetry to every app
-window. ``/ws/terminal`` runs the plain Python terminal. Both check the
+window. ``/ws/terminal`` runs the plain Python terminal. ``/ws/rpc`` carries
+app requests (see `backend.routers.rpc_socket`). All check the
 caller's origin and session token first (`authorize_websocket`), because
 browsers do not apply CORS to a WebSocket handshake.
 """
@@ -13,6 +14,7 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.container import container
+from backend.routers.rpc_socket import serve_rpc_socket
 from backend.services.infrastructure import session_auth
 
 logger = logging.getLogger(__name__)
@@ -114,3 +116,17 @@ async def events_websocket(websocket: WebSocket) -> None:
             await websocket.receive_text()
     except WebSocketDisconnect:
         container.socket_manager.disconnect(websocket)
+
+
+@router.websocket("/ws/rpc")
+async def rpc_websocket(websocket: WebSocket) -> None:
+    """Carry app requests over one connection, past the browser's limit of 6.
+
+    Parameters
+    ----------
+    websocket : `~fastapi.WebSocket`
+        The client connection.
+    """
+    if not await authorize_websocket(websocket):
+        return
+    await serve_rpc_socket(websocket)

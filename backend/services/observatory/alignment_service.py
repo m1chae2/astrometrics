@@ -14,6 +14,7 @@ program (such as Ekos) sends to the mount
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -45,6 +46,33 @@ SOLVING_ATTEMPT = {
 """The placeholder row shown while a centering run waits for a solve."""
 
 
+#: Seconds after which the kept attempt list is read again even when nothing
+#: is known to have changed. Every way the list changes is already caught
+#: (a stored sync from another program, a centering run starting, running
+#: or ending), so this is only a safety net, for example for a record
+#: another program wrote straight into the shared library. The app polls
+#: every 2 s, so 60 s is 30 polls: long enough to save almost all of the
+#: reads of an idle night (measured 2026-12-11: 50 attempts and 23 targets
+#: rebuilt every 2 s), short enough that a missed change shows within a minute.
+ATTEMPTS_REREAD_SECONDS = 60.0
+
+
+class _KeptRead:
+    """The last answer of one read, and when it was made.
+
+    `AlignmentService` keeps one of these for each read it repeats on every
+    poll, and `AlignmentService._reread_if_stale` decides when to read again.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing read yet."""
+        self.value: Any = None
+        self.has_value = False
+        self.change_count = 0
+        self.while_active = False
+        self.read_at = 0.0
+
+
 class AlignmentService:
     """Run mount centering in the background and report alignment records."""
 
@@ -72,6 +100,12 @@ class AlignmentService:
         self._targets = targets
         self._alignment_thread: threading.Thread | None = None
         self._run_started_at: float | None = None
+        # The last reads of the recorded attempts and of the polar alignment.
+        # `_change_count` goes up whenever something new may have been
+        # stored; a kept read made at an older count is read again.
+        self._change_count = 1
+        self._kept_attempts = _KeptRead()
+        self._kept_polar_alignment = _KeptRead()
 
     def get_attempts(self) -> dict[str, list[dict]]:
         """List the live alignment attempts, and the same grouped by target.
@@ -87,6 +121,66 @@ class AlignmentService:
             ``alignmentTargets``: the same attempts grouped into one
             session per target, with jitter and drift rates, worked out by
             the library.
+
+        Notes
+        -----
+        The recorded attempts are read again only when they can have
+        changed: a program other than this one stored a sync
+        (`poll_external_syncs`), a centering run started, is running or has
+        just ended, or `ATTEMPTS_REREAD_SECONDS` have passed. Otherwise the
+        last read is reused. The ``solving`` entry is added on every call,
+        so it appears and disappears at once.
+        """
+        active = self.is_active()
+        kept = self._reread_if_stale(self._kept_attempts, self._read_attempts, active)
+        attempts = list(kept["alignmentAttempts"])
+        if active:
+            attempts.append(dict(SOLVING_ATTEMPT))
+        return {"alignmentAttempts": attempts, "alignmentTargets": kept["alignmentTargets"]}
+
+    def _reread_if_stale(self, kept: _KeptRead, read: Callable[[], Any], active: bool) -> Any:
+        """Return a kept read, reading again only when it can have changed.
+
+        Parameters
+        ----------
+        kept : `_KeptRead`
+            The last answer of this read.
+        read : `~collections.abc.Callable`
+            Makes a fresh read.
+        active : `bool`
+            Whether a centering run is active now.
+
+        Returns
+        -------
+        value : `Any`
+            The kept answer, or the fresh one when it was stale. It is stale
+            when nothing was read yet, something may have been stored since
+            (`poll_external_syncs`, a run starting), a run is active or was
+            at the last read, or `ATTEMPTS_REREAD_SECONDS` have passed.
+        """
+        stale = (
+            not kept.has_value
+            or kept.change_count != self._change_count
+            or active
+            or kept.while_active
+            or time.monotonic() - kept.read_at >= ATTEMPTS_REREAD_SECONDS
+        )
+        if stale:
+            kept.change_count = self._change_count
+            kept.value = read()
+            kept.has_value = True
+            kept.while_active = active
+            kept.read_at = time.monotonic()
+        return kept.value
+
+    def _read_attempts(self) -> dict[str, list[dict]]:
+        """Read the recorded attempts from the review.
+
+        Returns
+        -------
+        recorded : `dict` [`str`, `list` [`dict`]]
+            ``alignmentAttempts`` and ``alignmentTargets``, as in
+            `get_attempts` but without the ``solving`` entry.
         """
         started = self._run_started_at
         records = self._require_review().alignment.query(
@@ -98,8 +192,6 @@ class AlignmentService:
             {**attempt.model_dump(mode="json", by_alias=True), "sessionId": None}
             for attempt in records.attempts
         ]
-        if self.is_active():
-            attempts.append(dict(SOLVING_ATTEMPT))
         return {
             "alignmentAttempts": attempts,
             "alignmentTargets": [target.model_dump(mode="json", by_alias=True) for target in records.targets],
@@ -125,12 +217,25 @@ class AlignmentService:
     def get_polar_alignment(self) -> dict[str, Any]:
         """Get current or latest polar alignment assistant status.
 
+        The answer is kept and read again only when it can have changed, by
+        the same rules as `get_attempts`.
+
         Returns
         -------
         status : `dict` [`str`, `Any`]
             Polar alignment metrics and coordinates, camelCase keys. The
             library reads a run in progress first, then the last stored
             run.
+        """
+        return self._reread_if_stale(self._kept_polar_alignment, self._read_polar_alignment, self.is_active())
+
+    def _read_polar_alignment(self) -> dict[str, Any]:
+        """Read the polar alignment status from the review.
+
+        Returns
+        -------
+        status : `dict` [`str`, `Any`]
+            As in `get_polar_alignment`.
         """
         return self._require_review().alignment.get_polar_alignment().model_dump(by_alias=True)
 
@@ -203,7 +308,10 @@ class AlignmentService:
         The library drains what the INDI session queued and stores it as
         alignment records (``review.alignment.record_external``).
         """
-        self._require_review().alignment.record_external()
+        poll = self._require_review().alignment.record_external()
+        # Anything but a clear "stored nothing" counts as a change.
+        if not (poll.sync_count == 0 and poll.polar_alignment_recorded is False):
+            self._change_count += 1
 
     def start_alignment(self, target_ra: str, target_dec: str) -> bool:
         """Start centering the mount on a sky position, in the background.
@@ -229,6 +337,7 @@ class AlignmentService:
             return False
         position = SkyPosition(ra_deg=ra_deg % 360.0, dec_deg=dec_deg)
         self._run_started_at = time.time()
+        self._change_count += 1
 
         def run() -> None:
             """Center the mount; the top of a background thread."""

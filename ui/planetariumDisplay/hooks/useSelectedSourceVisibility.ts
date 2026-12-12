@@ -7,6 +7,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { callBackend } from '../../common/services/backendApi';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
 // How often, in milliseconds, the position is asked for again while the planning time is Now.
@@ -17,7 +18,8 @@ const LIVE_REFRESH_MS = 10000;
  *
  * A chosen planning time gives the same answer every time, so the backend is asked once. While
  * the planning time is Now, it is asked again every 10 seconds. An alignment point is not asked
- * about.
+ * about. The 10-second asking stops while the Planetarium is hidden, and one answer is asked for
+ * when it is shown again.
  *
  * @param selectedSource The selected object, or null.
  * @param setSelectedSource Updates the selected object; the answer is merged into it.
@@ -33,8 +35,10 @@ export const useSelectedSourceVisibility = (
   isLiveTime: boolean,
 ): string | null => {
   const [visibilityPendingId, setVisibilityPendingId] = useState<string | null>(null);
+  const isDisplayActive = useIsDisplayActive();
 
   useEffect(() => {
+    if (!isDisplayActive) return;
     if (!selectedSource || selectedSource.type === 'alignment') return;
     let active = true;
     const controller = new AbortController();
@@ -89,7 +93,7 @@ export const useSelectedSourceVisibility = (
     };
     // Only a new object or a new time asks again; the object's own updates (this answer) do not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSource?.id, targetTimeIso, isLiveTime]);
+  }, [selectedSource?.id, targetTimeIso, isLiveTime, isDisplayActive]);
 
   return visibilityPendingId;
 };

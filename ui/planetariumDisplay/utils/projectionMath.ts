@@ -81,6 +81,67 @@ export function pixelsPerDegree(width: number, height: number, fov: number): num
   return Math.min(width, height) / fov;
 }
 
+/** The screen position of a point, and whether it is on the visible side of the sky and near the canvas. */
+export interface ScreenProjection {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+/**
+ * Builds a function that projects Alt/Az points for one fixed camera and canvas. The numbers
+ * that depend only on the camera (the sines and cosines of its altitude, the scale and the
+ * canvas center) are worked out once here, not again for every star. The results are the same
+ * as calling {@link projectAltAz} for each point.
+ *
+ * @param {number} centerAlt - Viewport center altitude in degrees.
+ * @param {number} centerAz - Viewport center azimuth in degrees.
+ * @param {number} fov - Field of view in degrees.
+ * @param {number} width - Viewport canvas width in pixels.
+ * @param {number} height - Viewport canvas height in pixels.
+ * @returns {(alt: number, az: number) => ScreenProjection} The projection for this camera.
+ */
+export function createAltAzProjector(
+  centerAlt: number,
+  centerAz: number,
+  fov: number,
+  width: number,
+  height: number,
+): (alt: number, az: number) => ScreenProjection {
+  const scale = pixelsPerDegree(width, height, fov);
+  const alt0Rad = (centerAlt * Math.PI) / 180.0;
+  const sinAlt0 = Math.sin(alt0Rad);
+  const cosAlt0 = Math.cos(alt0Rad);
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const radToDeg = 180.0 / Math.PI;
+  const margin = 100;
+
+  return (alt: number, az: number): ScreenProjection => {
+    let deltaAzimuth = az - centerAz;
+    if (deltaAzimuth > 180) deltaAzimuth -= 360;
+    if (deltaAzimuth < -180) deltaAzimuth += 360;
+
+    const altRad = (alt * Math.PI) / 180.0;
+    const deltaAzimuthRad = (deltaAzimuth * Math.PI) / 180.0;
+    const sinAlt = Math.sin(altRad);
+    const cosAlt = Math.cos(altRad);
+    const cosDeltaAzimuth = Math.cos(deltaAzimuthRad);
+
+    // Angular separation cos(A) in Alt/Az space
+    const cosA = sinAlt * sinAlt0 + cosAlt * cosAlt0 * cosDeltaAzimuth;
+
+    // Stereographic projection formulas
+    const denom = 1 + cosA;
+    const x = centerX + scale * radToDeg * (2 * cosAlt * Math.sin(deltaAzimuthRad)) / denom;
+    const y = centerY - scale * radToDeg * (2 * (sinAlt * cosAlt0 - cosAlt * sinAlt0 * cosDeltaAzimuth)) / denom;
+
+    const inBounds = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
+    const visible = cosA > -0.1 && inBounds;
+    return { x, y, visible };
+  };
+}
+
 /**
  * Projects Alt/Az coordinates into 2D screen space using stereographic projection.
  *
@@ -101,32 +162,6 @@ export function projectAltAz(
   fov: number,
   width: number,
   height: number
-) {
-  let deltaAzimuth = az - centerAz;
-  if (deltaAzimuth > 180) deltaAzimuth -= 360;
-  if (deltaAzimuth < -180) deltaAzimuth += 360;
-
-  const scale = pixelsPerDegree(width, height, fov);
-
-  const altRad = (alt * Math.PI) / 180.0;
-  const alt0Rad = (centerAlt * Math.PI) / 180.0;
-  const deltaAzimuthRad = (deltaAzimuth * Math.PI) / 180.0;
-
-  // Angular separation cos(A) in Alt/Az space
-  const cosA = Math.sin(altRad) * Math.sin(alt0Rad) + Math.cos(altRad) * Math.cos(alt0Rad) * Math.cos(deltaAzimuthRad);
-
-  const centerX = width / 2;
-  const centerY = height / 2;
-
-  // Stereographic projection formulas
-  const denom = 1 + cosA;
-  const radToDeg = 180.0 / Math.PI;
-  const x = centerX + scale * radToDeg * (2 * Math.cos(altRad) * Math.sin(deltaAzimuthRad)) / denom;
-  const y = centerY - scale * radToDeg * (2 * (Math.sin(altRad) * Math.cos(alt0Rad) - Math.cos(altRad) * Math.sin(alt0Rad) * Math.cos(deltaAzimuthRad))) / denom;
-
-  const margin = 100;
-  const inBounds = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
-  const visible = cosA > -0.1 && inBounds;
-
-  return { x, y, visible };
+): ScreenProjection {
+  return createAltAzProjector(centerAlt, centerAz, fov, width, height)(alt, az);
 }

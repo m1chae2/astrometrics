@@ -10,7 +10,7 @@ preset = "basic"
 # is inferred. The previous second entry pointed at "astrometrics", a directory
 # that has not existed since the package was renamed to astrometricslib.
 search-path = [
-    ".venv/lib/python3.14/site-packages",
+    ".venv/lib/python3.15/site-packages",
     # The TPM harness scripts are plain modules next to each other; their tests
     # import them by name (build/tpm/test adds build/tpm to sys.path).
     "build/tpm",

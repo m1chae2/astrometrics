@@ -3,7 +3,7 @@
 # ==============================================================================
 #
 # Modeled on astropy's own .readthedocs.yaml. The notable choice is miniforge
-# rather than `build.tools.python`: this project requires Python 3.14 (see
+# rather than `build.tools.python`: this project requires Python 3.15 (see
 # pyproject.toml's requires-python -- the codebase uses PEP 758 parenthesis-less
 # `except A, B:`, a SyntaxError on 3.13 and earlier), and RTD's prebuilt CPython
 # list is not guaranteed to carry it. Resolving the interpreter through

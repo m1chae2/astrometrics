@@ -340,18 +340,20 @@ async def test_every_service_command_rpc_is_refused_in_monitor_mode(
     monitor_mode: support.RecordingDrivers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """RPC methods that go through a backend service are refused too."""
-    from sys import modules
+    from importlib import import_module
 
     from astrometricslib import SkyPosition, Target
 
     # The capture RPC checks the capture before its thread starts, so the
     # refusal is the reply itself. The target lookup and its coordinates
-    # are stand-ins, so the slew reaches the guard.
+    # are stand-ins, so the slew reaches the guard. The module that resolves
+    # the destination is imported explicitly: with lazy imports it may not be
+    # loaded yet, so it cannot be looked up in sys.modules.
     monkeypatch.setattr(
         container.wayfinder.astrometrics.targets, "get", lambda *args, **kwargs: Target(id="M 81")
     )
     monkeypatch.setattr(
-        modules["wayfindinglib.tasks.control_tasks.hardware_operations"],
+        import_module("wayfindinglib.tasks.control_tasks.hardware_operations"),
         "resolve_destination",
         lambda context, destination: SkyPosition(ra_deg=10.0, dec_deg=20.0),
     )

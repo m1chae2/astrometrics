@@ -24,6 +24,8 @@ export interface SkyAnchor {
 export interface TrackingState {
   /** The point the camera was last locked on, or null if it is not locked. */
   lockedAnchor: SkyAnchor | null;
+  /** Where the followed point stood in altitude and azimuth on the previous frame, with its RA/Dec. */
+  previousTarget?: { anchor: SkyAnchor; altitude: number; azimuth: number };
 }
 
 /** The camera direction after one tracking frame. */
@@ -36,8 +38,13 @@ export interface TrackingCamera {
   moving: boolean;
 }
 
-/** Two anchors closer than this many degrees count as the same point (far below one pixel). */
-const SAME_ANCHOR_DEGREES = 1e-9;
+/**
+ * Two anchors closer than this many degrees count as the same point. One millionth of a degree
+ * is 0.0036 arcseconds: under a hundredth of a pixel even at the tightest zoom (0.05 degrees
+ * across), but far above the rounding noise of a point that is parsed or recomputed each render.
+ * A tighter limit let that noise drop the lock.
+ */
+const SAME_ANCHOR_DEGREES = 1e-6;
 
 /**
  * Tells whether two sky points are the same point.
@@ -53,6 +60,17 @@ function sameAnchor(first: SkyAnchor | null, second: SkyAnchor | null): boolean 
     Math.abs(first.ra - second.ra) < SAME_ANCHOR_DEGREES &&
     Math.abs(first.dec - second.dec) < SAME_ANCHOR_DEGREES
   );
+}
+
+/**
+ * Tells whether the camera is locked on the given point, so the stars stand still on screen.
+ *
+ * @param {SkyAnchor} anchor - The point being followed.
+ * @param {TrackingState} state - Memory kept between frames.
+ * @returns {boolean} True when the camera finished travelling to this point and is locked on it.
+ */
+export function isLockedOn(anchor: SkyAnchor, state: TrackingState): boolean {
+  return sameAnchor(state.lockedAnchor, anchor);
 }
 
 /**
@@ -75,21 +93,36 @@ export function trackingCameraStep(
   state: TrackingState,
 ): TrackingCamera {
   const target = getAltAz(anchor.ra, anchor.dec, lst, observerLat);
+  // How far the point itself moved since the last frame (the sky turning). While travelling, the
+  // camera is carried along with it, and only the gap that is left is eased. Without this, the
+  // camera trails a moving point by a fixed lag. At a tight zoom that lag stays above a pixel,
+  // so the camera would never settle and lock on.
+  const previous = state.previousTarget;
+  const pointMoved = previous !== undefined && sameAnchor(previous.anchor, anchor);
+  let motionAltitude = 0;
+  let motionAzimuth = 0;
+  if (pointMoved) {
+    motionAltitude = target.alt - previous.altitude;
+    motionAzimuth = target.az - previous.azimuth;
+    if (motionAzimuth > 180) motionAzimuth -= 360;
+    if (motionAzimuth < -180) motionAzimuth += 360;
+  }
+  state.previousTarget = { anchor: { ra: anchor.ra, dec: anchor.dec }, altitude: target.alt, azimuth: target.az };
   if (sameAnchor(state.lockedAnchor, anchor)) {
     return { altitude: target.alt, azimuth: target.az, moving: false };
   }
   // A new point: travel there, then lock on.
-  let deltaAzimuth = target.az - camera.azimuth;
+  let deltaAzimuth = target.az - camera.azimuth - motionAzimuth;
   if (deltaAzimuth > 180) deltaAzimuth -= 360;
   if (deltaAzimuth < -180) deltaAzimuth += 360;
-  const step = easePanStep(target.alt - camera.altitude, deltaAzimuth, pixelsPerDegree);
+  const step = easePanStep(target.alt - camera.altitude - motionAltitude, deltaAzimuth, pixelsPerDegree);
   if (!step.moving) {
     state.lockedAnchor = { ra: anchor.ra, dec: anchor.dec };
     return { altitude: target.alt, azimuth: target.az, moving: false };
   }
   return {
-    altitude: camera.altitude + step.altitudeStep,
-    azimuth: (camera.azimuth + step.azimuthStep + 360) % 360,
+    altitude: camera.altitude + motionAltitude + step.altitudeStep,
+    azimuth: (camera.azimuth + motionAzimuth + step.azimuthStep + 360) % 360,
     moving: true,
   };
 }

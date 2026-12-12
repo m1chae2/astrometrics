@@ -9,6 +9,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
+import { useWindowVisible } from '../../common/hooks/useWindowVisible';
 import { callBackend } from '../../common/services/backendApi';
 import { emitToast } from '../../common/utils/emitToast';
 
@@ -42,6 +44,8 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
     const [position, setPosition] = useState<number | null>(null);
     const [step, setStep] = useState<number>(DEFAULT_FOCUSER_STEP);
     const [moving, setMoving] = useState(false);
+    const displayActive = useIsDisplayActive();
+    const windowVisible = useWindowVisible();
     const mountedRef = useRef(true);
     useEffect(() => {
         mountedRef.current = true;
@@ -58,13 +62,13 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
         }
     }, []);
 
-    // Read now and then on a timer, but only while the tab is visible and commands are allowed.
+    // Read now and then on a timer, but only while the tab and the display are visible and commands are allowed.
     useEffect(() => {
-        if (!active || disabled) return undefined;
+        if (!active || !displayActive || !windowVisible || disabled) return undefined;
         void refreshPosition();
         const timer = window.setInterval(() => { void refreshPosition(); }, FOCUSER_POLL_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [active, disabled, refreshPosition]);
+    }, [active, displayActive, windowVisible, disabled, refreshPosition]);
 
     /** Moves the focuser by the signed step count, then reads the new position. */
     const move = async (signedSteps: number): Promise<void> => {

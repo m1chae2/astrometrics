@@ -8,11 +8,24 @@ shares `HEAVY_LANE_SLOTS` places. The RPC router and the start-up warm-ups
 both use `run_heavy`, so a warm-up that is still running cannot add to the
 user's first heavy calls. Background work that can wait asks
 `heavy_lane_has_room` first, so it never queues in front of a user's call.
+
+The start-up warm-ups that follow the first one also wait for a quiet lane
+(`wait_for_quiet_heavy_lane`): the app asks for its first screens in bursts,
+and a warm-up that started in a gap between two bursts would hold a place
+while the next burst queued behind it. The router marks every user RPC
+call, light or heavy, with `user_call` (except the app's timer polls, see
+`backend.routers.rpc_router.POLLED_METHODS`), so the warm-ups themselves do
+not count. Light calls are the reliable sign that the app is loading: on a
+slow laptop (power-saver, about 1.3 GHz, measured 2026-12-11) the app's load
+took 21 s, its first requests were all light, and its heavy calls came more
+than 2 s apart.
 """
 
 import asyncio
+import contextlib
 import functools
-from collections.abc import Callable
+import time
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 import anyio
@@ -20,6 +33,27 @@ import anyio
 #: How many heavy calls may run at once. Two keeps the processor busy while
 #: leaving the lock mostly free for light calls.
 HEAVY_LANE_SLOTS = 2
+
+#: Seconds the lane must be free of user calls (light or heavy) before a
+#: later warm-up step starts. The app's first screens send their requests in
+#: bursts with gaps of about 0.3 to 2 s (measured 2026-12-11: about 6.4 s of
+#: requests on a fast machine). Counting light calls too, the gaps during the
+#: load stay under 2 s even on the slow laptop, so 2 s is kept: a warm-up
+#: step starts only after the app's load has really ended.
+QUIET_PERIOD_SECONDS = 2.0
+
+#: The most seconds a warm-up step waits for a quiet lane. The warm-up must
+#: still run when no app is connected (an AI tool used alone) or the app
+#: stays busy. 30 s is longer than the 21 s the app needed to load on the
+#: slow laptop (6.4 s on a fast one), and the same limit the review
+#: re-reader uses for a target that keeps changing (`LONGEST_WAIT_SECONDS`).
+QUIET_WAIT_LIMIT_SECONDS = 30.0
+
+_user_calls_running = 0
+"""How many user calls (light or heavy) are running or waiting now."""
+
+_last_user_call_time = float("-inf")
+"""Monotonic time of the last user call start or end, or `note_lane_ready`."""
 
 _heavy_lane_limiters: dict[Any, anyio.CapacityLimiter] = {}
 """One limiter per running event loop, made on first use."""
@@ -75,3 +109,90 @@ def heavy_lane_has_room() -> bool:
     """
     statistics = heavy_lane_limiter().statistics()
     return statistics.tasks_waiting == 0 and statistics.borrowed_tokens < statistics.total_tokens
+
+
+def note_lane_ready() -> None:
+    """Start counting the quiet period from now.
+
+    The start-up warm-up calls this when the backend is ready (the splash
+    leaves). The app's first request comes 0.3 to 1 s later (measured
+    2026-12-11: 0.16 s after the next warm-up step began). Without this mark
+    the lane would count as quiet before the app has sent anything, and the
+    next warm-up step would start at once and collide with the app's load.
+    With it, a warm-up step needs `QUIET_PERIOD_SECONDS` with no user call
+    after ready, so the app's load keeps pushing it back, and with no
+    app connected it starts that long after ready.
+    """
+    global _last_user_call_time
+    _last_user_call_time = time.monotonic()
+
+
+@contextlib.asynccontextmanager
+async def user_call() -> AsyncGenerator[None]:
+    """Mark an RPC call made for the user, so warm-ups stay clear.
+
+    Use it around every RPC call, in either lane, except the app's timer
+    polls. A running call keeps the lane busy, so a long light call (a
+    remote scan of about 6 s with the telescope computer offline) holds the
+    warm-up back while it runs. Warm-up steps do not use it, so they never
+    count as the user's calls. Call it on the event loop thread.
+
+    Yields
+    ------
+    None
+        Control, while the call runs.
+    """
+    global _user_calls_running, _last_user_call_time
+    _user_calls_running += 1
+    _last_user_call_time = time.monotonic()
+    try:
+        yield
+    finally:
+        _user_calls_running -= 1
+        _last_user_call_time = time.monotonic()
+
+
+def heavy_lane_is_quiet(quiet_seconds: float = QUIET_PERIOD_SECONDS) -> bool:
+    """Say whether no user call is running or has run lately.
+
+    Parameters
+    ----------
+    quiet_seconds : `float`, optional
+        How long ago the last user call started or ended, at the least.
+
+    Returns
+    -------
+    is_quiet : `bool`
+        `True` when no user call is running or waiting, and the last
+        one started or ended at least `quiet_seconds` ago.
+    """
+    return _user_calls_running == 0 and time.monotonic() - _last_user_call_time >= quiet_seconds
+
+
+async def wait_for_quiet_heavy_lane(
+    quiet_seconds: float = QUIET_PERIOD_SECONDS,
+    limit_seconds: float = QUIET_WAIT_LIMIT_SECONDS,
+    poll_seconds: float = 0.25,
+) -> bool:
+    """Wait until the heavy lane has had no user call for a while.
+
+    Parameters
+    ----------
+    quiet_seconds : `float`, optional
+        The quiet spell needed, in seconds.
+    limit_seconds : `float`, optional
+        The most seconds to wait. The caller then goes on anyway.
+    poll_seconds : `float`, optional
+        Seconds between looks at the lane.
+
+    Returns
+    -------
+    was_quiet : `bool`
+        `True` if the lane became quiet, `False` if the limit ended the wait.
+    """
+    deadline = time.monotonic() + limit_seconds
+    while not heavy_lane_is_quiet(quiet_seconds):
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(poll_seconds)
+    return True

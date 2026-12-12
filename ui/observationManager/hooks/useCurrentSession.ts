@@ -10,6 +10,7 @@
  */
 import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { callBackend } from '../../common/services/backendApi';
 import { CURRENT_SESSION_QUERY_KEY } from '../../common/queries/packageLibraryQueryKeys';
 import { ObservationSession } from '../../common/types/backendTypes';
@@ -24,10 +25,12 @@ const PROGRESS_REFRESH_MS = 60_000;
  */
 export const useCurrentSession = () => {
     const queryClient = useQueryClient();
+    // Hidden displays stay mounted, so the minute poll waits until the display is shown.
+    const isDisplayActive = useIsDisplayActive();
     const query = useQuery({
         queryKey: CURRENT_SESSION_QUERY_KEY,
         queryFn: () => callBackend('plan:current_session', {}, { silent: true }),
-        refetchInterval: PROGRESS_REFRESH_MS,
+        refetchInterval: isDisplayActive ? PROGRESS_REFRESH_MS : false,
     });
     const [tickError, setTickError] = useState<string | null>(null);
 

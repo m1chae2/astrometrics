@@ -78,6 +78,10 @@ class AstrometricsService:
     def update_telescope_state(self, updates: dict[str, Any]) -> None:
         """Update the telescope state and broadcast the change.
 
+        Nothing is sent when the merged state is the same as before, so the
+        telescope can be read every two seconds without sending the app the
+        same state again.
+
         Parameters
         ----------
         updates : `dict`
@@ -85,6 +89,9 @@ class AstrometricsService:
             existing telescope state.
         """
         with self._lock:
+            merged = {**self._state["telescope"], **updates}
+            if merged == self._state["telescope"]:
+                return
             self._state["telescope"].update(updates)
             state_to_send = dict(self._state)
 
@@ -113,13 +120,17 @@ class AstrometricsService:
     def update_health_metrics(self, category: str, updates: dict[str, Any]) -> None:
         """Update system health status metrics and broadcast the state update.
 
+        Nothing is sent when the merged metrics are the same as before.
+
         ### Parameters
         - category: Either 'resources' or 'indi'.
         - updates: Dict of health status metrics.
         """
         with self._lock:
-            if category in self._state["health"]:
-                self._state["health"][category].update(updates)
+            current = self._state["health"].get(category)
+            if current is None or {**current, **updates} == current:
+                return
+            current.update(updates)
             state_to_send = dict(self._state)
 
         self._broadcast_event("system_state_update", state_to_send)

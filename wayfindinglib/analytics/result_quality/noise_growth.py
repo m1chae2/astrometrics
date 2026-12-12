@@ -194,6 +194,7 @@ from pydantic.alias_generators import to_camel
 
 from astrometricslib import StackingPipeline
 from astrometricslib.parameters import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -302,6 +303,8 @@ APERTURE_NOISE_ERROR_FACTOR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """The error of the empty-aperture noise is 1.17 / sqrt(n) of the noise for n
 apertures. The noise is 1.4826 times the median absolute deviation, and the

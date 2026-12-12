@@ -109,6 +109,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -263,6 +264,8 @@ SKY_BAND_GAP_PX = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
     basis=RunBasis.TRAIL_WIDTH_PX,
     reference_value=6,
 )
@@ -617,6 +620,8 @@ SKY_POOLED_NOISE_FLOOR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-03",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega", "M 13", "M 27", "M 57"),
 )
 
 # The standard error of a median of normal data is this many times the

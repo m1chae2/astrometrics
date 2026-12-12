@@ -84,6 +84,7 @@ from pydantic.alias_generators import to_camel
 from scipy import stats
 
 from astrometricslib.parameters import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -110,6 +111,24 @@ SHAPE_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="WAY-D91",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "M 27",
+        "NGC 1893",
+        "M 52",
+        "M 42",
+        "M 57",
+        "M 81",
+        "NGC 2403",
+        "NGC 2903",
+        "NGC 7331",
+        "M 13",
+        "Albireo",
+        "Schedar",
+        "Mirfak",
+        "Mirach",
+        "Navi",
+    ),
 )
 """A shape is called found when its test is above 0 by this many standard
 errors. It equals `MODEL_AGREEMENT_SIGMAS` on purpose, so the shape tests and
@@ -142,6 +161,24 @@ STRIPE_MINIMUM_RATIO_OF_RATIOS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="WAY-D91",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "M 27",
+        "NGC 1893",
+        "M 52",
+        "M 42",
+        "M 57",
+        "M 81",
+        "NGC 2403",
+        "NGC 2903",
+        "NGC 7331",
+        "M 13",
+        "Albireo",
+        "Schedar",
+        "Mirfak",
+        "Mirach",
+        "Navi",
+    ),
 )
 """Banding also needs the larger axis's ratio to be at least this many times
 the smaller axis's ratio. Extended light that leaks past the star mask gave
@@ -160,6 +197,24 @@ MINIMUM_SHAPE_APERTURES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="WAY-D91",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "M 27",
+        "NGC 1893",
+        "M 52",
+        "M 42",
+        "M 57",
+        "M 81",
+        "NGC 2403",
+        "NGC 2903",
+        "NGC 7331",
+        "M 13",
+        "Albireo",
+        "Schedar",
+        "Mirfak",
+        "Mirach",
+        "Navi",
+    ),
 )
 """The aperture tests need at least this many apertures with both values. The
 rank correlation's standard error ``1 / sqrt(n - 1)`` is then 0.23, so a
@@ -179,6 +234,24 @@ COLLINEAR_DISTANCE_CORRELATION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="WAY-D91",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "M 27",
+        "NGC 1893",
+        "M 52",
+        "M 42",
+        "M 57",
+        "M 81",
+        "NGC 2403",
+        "NGC 2903",
+        "NGC 7331",
+        "M 13",
+        "Albireo",
+        "Schedar",
+        "Mirfak",
+        "Mirach",
+        "Navi",
+    ),
 )
 """The distance from the target and the distance from the center are called
 the same measurement when their rank correlation is at least this. Above it

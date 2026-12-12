@@ -104,6 +104,7 @@ from scipy.spatial import cKDTree
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.system import lower_process_priority
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -134,10 +135,12 @@ STATUS_UNTESTED = "untested"
 STATUS_DROPPED = "dropped"
 
 _REGISTER_ENTRY = "AST-26"
+# The targets the point-source test settings were partly measured on.
+_MEASURED_ON = ("NGC 4438", "M 81", "M 13")
 
 
 def _method_choice(
-    name: str, default: Any, unit: str, description: str, role: ParameterRole
+    name: str, default: Any, unit: str, description: str, role: ParameterRole, *, measured: bool = True
 ) -> TunedParameter:
     """Declare one value of the point-source test that is a method choice.
 
@@ -157,6 +160,10 @@ def _method_choice(
         One sentence saying what it does.
     role : `ParameterRole`
         What the value is used for.
+    measured : `bool`, optional
+        True when the studies set the value (partly measured on NGC 4438,
+        M 81 and M 13); False when they only sanity-checked it, which leaves
+        it a design estimate.
 
     Returns
     -------
@@ -172,6 +179,8 @@ def _method_choice(
         source=ParameterSource.HARDCODED,
         kind=HardcodedKind.METHOD_CHOICE,
         register_entry=_REGISTER_ENTRY,
+        status=EvidenceStatus.PARTLY_MEASURED if measured else EvidenceStatus.DESIGN_ESTIMATE,
+        measured_on=_MEASURED_ON if measured else (),
     )
 
 
@@ -181,6 +190,7 @@ POINT_SOURCE_STAR_WIDTH_STAR_COUNT = _method_choice(
     "stars",
     "How many of the brightest isolated, unsaturated detections give the star width.",
     ParameterRole.MEASUREMENT,
+    measured=False,
 )
 POINT_SOURCE_STAR_WIDTH_ISOLATION_KERNELS = _method_choice(
     "star_width_isolation_kernels",
@@ -188,6 +198,7 @@ POINT_SOURCE_STAR_WIDTH_ISOLATION_KERNELS = _method_choice(
     "× finder kernel width",
     "A star used to measure the star width has no other detection closer than this.",
     ParameterRole.EXCLUSION_CRITERIA,
+    measured=False,
 )
 POINT_SOURCE_DROP_PROBABILITY = _method_choice(
     "drop_probability",
@@ -244,6 +255,7 @@ POINT_SOURCE_CLEAN_MINIMUM_SIGNAL_TO_NOISE = _method_choice(
     "signal-to-noise",
     "Faintest detection (aperture signal-to-noise ratio) that counts as a clean star.",
     ParameterRole.EXCLUSION_CRITERIA,
+    measured=False,
 )
 POINT_SOURCE_CLEAN_ISOLATION_FWHM = _method_choice(
     "clean_isolation_fwhm",
@@ -251,6 +263,7 @@ POINT_SOURCE_CLEAN_ISOLATION_FWHM = _method_choice(
     "× star width",
     "A clean star has no other detection closer than this many star widths.",
     ParameterRole.EXCLUSION_CRITERIA,
+    measured=False,
 )
 POINT_SOURCE_CLEAN_MAXIMUM_PEAK_FRACTION = _method_choice(
     "clean_maximum_peak_fraction",
@@ -258,6 +271,7 @@ POINT_SOURCE_CLEAN_MAXIMUM_PEAK_FRACTION = _method_choice(
     "× saturation level",
     "A clean star's brightest pixel stays below this fraction of the saturation level.",
     ParameterRole.EXCLUSION_CRITERIA,
+    measured=False,
 )
 POINT_SOURCE_CLEAN_CONCENTRATION_SIGMA = _method_choice(
     "clean_concentration_sigma",
@@ -265,6 +279,7 @@ POINT_SOURCE_CLEAN_CONCENTRATION_SIGMA = _method_choice(
     "σ",
     "A clean star's light concentration lies within this many robust σ of the median of the bright stars.",
     ParameterRole.EXCLUSION_CRITERIA,
+    measured=False,
 )
 POINT_SOURCE_APERTURE_FWHM = _method_choice(
     "aperture_fwhm",
@@ -391,6 +406,7 @@ POINT_SOURCE_SATURATED_PLATEAU_FWHM_LIMIT = _method_choice(
     "× star width",
     "A saturated source is exempt only when its flat top has a radius at most this; a wider one is tested.",
     ParameterRole.EXCLUSION_CRITERIA,
+    measured=False,
 )
 
 POINT_SOURCE_STUDENT_DEGREES_OF_FREEDOM = _method_choice(

@@ -54,6 +54,7 @@ from pydantic.alias_generators import to_camel
 from astrometricslib import CaptureSetting, Telescope
 from astrometricslib.parameters import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -170,6 +171,8 @@ SEEING_EXPONENT_POINT_SOURCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """Faint point source: the time to reach a signal-to-noise ratio scales as the
 star's area, which scales as width squared (`Wayfinding_Quality_Judgment.md`
@@ -187,6 +190,8 @@ SEEING_EXPONENT_ASTROMETRY_SKY_LIMITED = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """Astrometric precision, sky-limited: the position error scales as the star
 width
@@ -302,6 +307,8 @@ DEPTH_MAGNITUDES_PER_LOG_TIME = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """Depth lost, in magnitudes, is 1.25 log10(1 / eta) for a sky-limited point
 source: the noise falls as the square root of time and a magnitude is 2.5 log10

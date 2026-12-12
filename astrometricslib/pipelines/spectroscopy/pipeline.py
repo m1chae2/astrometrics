@@ -41,6 +41,7 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -398,6 +399,8 @@ DISPERSION_ANGLE_TRAIL_COUNT = TunedParameter(
         EquipmentKind.FILTER_OR_GRATING,
     }),
     register_entry="SPE-43",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Navi", "M 27", "M 13", "M 57", "Vega"),
 )
 
 # The most the batch-wide angle may move when one star is added to or removed

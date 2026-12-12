@@ -33,6 +33,7 @@ from astrometricslib.foundation.paths import (
 from astrometricslib.models.observatory_configuration import Camera, GuideScope, Telescope
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     ParameterRole,
     ParameterSource,
     TunedParameter,
@@ -63,6 +64,8 @@ REJECTION_SIGMA_LOW = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="STK-09",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 81", "M 13", "NGC 2403"),
     config_key=("Processing.Siril", "rejection_sigma_low"),
 )
 REJECTION_SIGMA_HIGH = TunedParameter(
@@ -73,6 +76,8 @@ REJECTION_SIGMA_HIGH = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="STK-09",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 81", "M 13", "NGC 2403"),
     config_key=("Processing.Siril", "rejection_sigma_high"),
 )
 STACK_REJECTION_SIGMA_FLOOR = TunedParameter(
@@ -83,6 +88,8 @@ STACK_REJECTION_SIGMA_FLOOR = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="STK-08",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
     config_key=("Processing.Siril", "stack_rejection_sigma_floor"),
 )
 STACK_REJECTION_LOW_EXTRA_SIGMA = TunedParameter(
@@ -93,6 +100,8 @@ STACK_REJECTION_LOW_EXTRA_SIGMA = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="STK-08",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
     config_key=("Processing.Siril", "stack_rejection_low_extra_sigma"),
 )
 EXPOSURE_GROUP_GAIN_TOLERANCE = TunedParameter(
@@ -104,6 +113,8 @@ EXPOSURE_GROUP_GAIN_TOLERANCE = TunedParameter(
     source=ParameterSource.PROCESSING_SETTING,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 51", "M 27", "Vega", "Aldebaran", "Mirfak"),
     config_key=("Processing.Siril", "exposure_group_gain_tolerance"),
 )
 MINIMUM_CALIBRATION_FRAMES = TunedParameter(
@@ -125,6 +136,8 @@ COSMIC_CLARITY_DENOISE_STRENGTH = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="STK-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 13"),
     config_key=("Processing.CosmicClarity", "denoise_strength"),
 )
 PREVIEW_COLOR_DENOISE_STRENGTH = TunedParameter(
@@ -135,6 +148,8 @@ PREVIEW_COLOR_DENOISE_STRENGTH = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="STK-D81",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992",),
     config_key=("Processing.CosmicClarity", "color_denoise_strength"),
 )
 MAXIMUM_IDENTIFIED_STARS = TunedParameter(

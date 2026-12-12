@@ -37,6 +37,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import catalog_cache_directory
 from astrometricslib.foundation.storage.local_database import connect_db
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -69,6 +70,8 @@ GAIA_TILE_LEVEL = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D22",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "NGC 6888"),
 )
 
 # A tile counts as complete to a depth when its recorded depth is at least

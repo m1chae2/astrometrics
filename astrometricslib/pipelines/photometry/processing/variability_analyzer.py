@@ -70,6 +70,7 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -260,6 +261,8 @@ OUTLIER_TREND_WINDOW_FRAMES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-26",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 31", "M 13", "NGC 2403"),
 )
 
 
@@ -1209,6 +1212,8 @@ MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-27",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27", "M 13"),
 )
 
 # A session's sky map is judged on its reference frame: of the brightest stars

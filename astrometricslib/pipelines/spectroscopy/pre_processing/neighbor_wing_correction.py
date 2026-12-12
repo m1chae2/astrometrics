@@ -50,6 +50,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -122,6 +123,8 @@ MAXIMUM_FITTED_NEIGHBORS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-D27",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13", "Albireo"),
 )
 
 # Two streaks closer than this across the streak are treated as the same star

@@ -21,6 +21,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -107,6 +108,8 @@ VIEWING_SEPARATION_KERNEL_WIDTHS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="AST-D23",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 7331",),
 )
 
 # A bright, wide source (the zero order of a bright star in a spectral stack
@@ -144,6 +147,24 @@ WIDE_SOURCE_MINIMUM_PEAK_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="AST-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "Aldebaran",
+        "Alcor",
+        "Arcturus",
+        "M 57",
+        "Alnath",
+        "Mirach",
+        "M 13",
+        "M 27",
+        "Alhena",
+        "Navi",
+        "Deneb",
+        "Schedar",
+        "Mirfak",
+        "Albireo",
+        "Vega",
+    ),
 )
 
 # Below this pixel count, background stats are computed on the full
@@ -165,6 +186,8 @@ _BACKGROUND_STATS_SAMPLE_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-16",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "M 81"),
 )
 # Seed for the random subsample above. The sample feeds the detection
 # threshold, so an unseeded sample would nudge the threshold a little on

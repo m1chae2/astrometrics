@@ -75,6 +75,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -188,6 +189,8 @@ MINIMUM_COMPARISON_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="PHO-21",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 57", "M 52"),
 )
 
 # A comparison candidate must have a flux and an error in at least this share
@@ -205,6 +208,8 @@ MINIMUM_MEASURED_FRAME_SHARE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="PHO-21",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 57", "M 52"),
 )
 
 # A frame takes part in choosing the comparison set when at least this share

@@ -38,6 +38,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -119,6 +120,8 @@ NO_GOOD_MATCH_RMS = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-16",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("14 stars incl. Vega, Alcor pair stars", "95 stored spectra with SIMBAD types"),
     allowed_range=(0.08, 0.4),
     # A sample is a stored star spectrum.
     minimum_sample=10,
@@ -145,6 +148,8 @@ UNRELIABLE_MATCH_RMS = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-17",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("55 stars from one night's run",),
     allowed_range=(0.2, 1.0),
     # A sample is a stored star spectrum.
     minimum_sample=20,
@@ -164,6 +169,8 @@ AMBIGUOUS_RMS_GAP = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-18",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("bundled reference spectra",),
     allowed_range=(0.005, 0.1),
     # A sample is a neighbouring pair of bundled references.
     minimum_sample=10,
@@ -190,6 +197,8 @@ DIFFERS_FROM_CATALOG_SUBTYPES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-19",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("29 stars from one night's run",),
 )
 """Catalog-disagreement limit. Unit: subtype steps on the O-to-M ladder (ten
 steps to a letter class, so 20 is two whole classes, such as B to F). A
@@ -211,6 +220,8 @@ DIFFERS_FROM_CATALOG_LETTER_STEPS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-19",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("29 stars from one night's run",),
 )
 """Catalog-disagreement limit for the run gate. Unit: subtype steps on the
 O-to-M ladder, counted by class letter only (ten steps to a letter class).

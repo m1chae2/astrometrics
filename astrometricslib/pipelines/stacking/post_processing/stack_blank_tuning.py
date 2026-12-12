@@ -21,6 +21,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -50,6 +51,8 @@ MINIMUM_BLANK_STACK_GAP = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-26",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("59 library stacks", "17 spectral stacks"),
 )
 
 PERCENT_PER_FRACTION = 100

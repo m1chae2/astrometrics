@@ -57,6 +57,7 @@ from scipy import fft, ndimage, signal
 from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -109,6 +110,8 @@ STAR_WIDTH_MATCH_RATIO_LIMITS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # How the stars that are measured are chosen: the star finder's expected
@@ -133,6 +136,8 @@ STAR_WIDTH_MATCH_STAR_SELECTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # The radius of the circle in which a star's spread is measured, and the
@@ -150,6 +155,8 @@ STAR_WIDTH_MATCH_RADII_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # The fewest stars needed to measure the widths and build the average star.
@@ -166,6 +173,8 @@ STAR_WIDTH_MATCH_MINIMUM_STARS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # The Wiener filter's noise term, as a share of the average star's power at
@@ -184,6 +193,8 @@ STAR_WIDTH_MATCH_REGULARIZATION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # The number of rows and columns of the grid of regions that each get their
@@ -202,6 +213,8 @@ STAR_WIDTH_MATCH_GRID = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # Around a bright star the filter is not used: a saturated core is cut flat,
@@ -225,6 +238,8 @@ STAR_WIDTH_MATCH_BRIGHT_STAR_GUARD_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-63",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 45", "NGC 7023", "M 101", "M 81", "M 27"),
 )
 
 # The most stars measured. More add time and change the medians by less

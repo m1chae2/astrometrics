@@ -60,6 +60,7 @@ from astrometricslib.foundation.tuning import (
 from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -85,6 +86,7 @@ __all__ = [
     "ConfigurationValues",
     "EquipmentKind",
     "EquipmentValues",
+    "EvidenceStatus",
     "HardcodedKind",
     "ParameterContext",
     "ParameterRegistry",

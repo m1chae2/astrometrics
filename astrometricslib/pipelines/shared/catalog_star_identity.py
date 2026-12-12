@@ -30,6 +30,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -54,6 +55,8 @@ SAME_STAR_POSITION_TOLERANCE_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-11",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library star catalog",),
 )
 
 # Two rows from different catalogs, one of them without a Gaia DR3 number,
@@ -74,6 +77,8 @@ SAME_STAR_TOLERANCE_WITHOUT_GAIA_NUMBER_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-11",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library star catalog",),
 )
 
 # The maximum allowed distance between a detected star and a catalog entry
@@ -110,6 +115,8 @@ POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-22",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library star catalog and Gaia cache copy",),
 )
 
 # Names that beat every other catalog, best first. A name matching the

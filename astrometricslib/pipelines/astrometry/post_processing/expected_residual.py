@@ -51,6 +51,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -114,6 +115,8 @@ PIXEL_PHASE_FWHM_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="AST-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 PIXEL_PHASE_RMS_PX = TunedParameter(
@@ -125,6 +128,8 @@ PIXEL_PHASE_RMS_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="AST-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The widths and errors as pairs, the shape the reader below uses.

@@ -68,6 +68,7 @@ from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -97,6 +98,8 @@ CENTRAL_REGION_SHAPE_PIXELS = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-35",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("ASI 533MM Pro flat and bias pairs",),
 )
 
 # The fewest flat pairs a measurement may use. The result is the median of the
@@ -182,6 +185,8 @@ MAXIMUM_PAIR_GAP_SECONDS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-35",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("ASI 533MM Pro flat and bias pairs",),
 )
 
 # The factor between the standard deviation of a difference of two frames

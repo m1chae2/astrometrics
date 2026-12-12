@@ -28,6 +28,7 @@ from astrometricslib.foundation.errors import ExternalServiceError, InvalidArgum
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.target import TargetObjectType
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -75,6 +76,8 @@ POSITION_TOLERANCE_FLOOR_ARCMIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("56 targets of one library",),
 )
 
 # An extended object may be framed anywhere over its body, so the tolerance

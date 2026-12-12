@@ -63,6 +63,7 @@ from astrometricslib.models.known_variability import (
     VSX_UNCERTAIN_CONSTANT_TYPE,
 )
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -113,6 +114,8 @@ MATCH_RADIUS_ARCSEC = TunedParameter(
     basis=RunBasis.PLATE_SCALE_ARCSEC_PER_PX,
     reference_value=3.0,
     register_entry="AST-12",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Sirius", "Mira", "VZ Cet", "M 52"),
 )
 
 # The VSX type text that means "no type given".

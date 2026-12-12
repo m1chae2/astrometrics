@@ -176,6 +176,7 @@ EXPECTED_MODULE_NAMES = {
         "ConfigurationValues",
         "EquipmentKind",
         "EquipmentValues",
+        "EvidenceStatus",
         "HardcodedKind",
         "ParameterRegistry",
         "ParameterRole",

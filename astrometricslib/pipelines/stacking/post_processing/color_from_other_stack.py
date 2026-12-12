@@ -88,6 +88,7 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import siril_work_directory
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -170,6 +171,8 @@ COLOR_PREVIEW_MAXIMUM_ALIGNMENT_RMS_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The smallest share of the monochrome frame the color stack must cover. The
@@ -184,6 +187,8 @@ COLOR_PREVIEW_MINIMUM_COVERAGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The width of the blur of the color channels, in pixels: of the extended
@@ -199,6 +204,8 @@ COLOR_PREVIEW_CHROMA_BLUR_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The color stack's signal-to-noise ratio, after a blur of the third width,
@@ -214,6 +221,8 @@ COLOR_PREVIEW_COLOR_FADE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The gain on the color strength of the extended light. A stretched color
@@ -228,6 +237,8 @@ COLOR_PREVIEW_NEBULA_CHROMA_GAIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The color is scaled by the monochrome lightness over the color picture's
@@ -243,6 +254,8 @@ COLOR_PREVIEW_LIGHTNESS_RATIO_LIMITS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A star's color fades toward white in its brightest core: the color is
@@ -258,6 +271,8 @@ COLOR_PREVIEW_STAR_CORE_TAPER = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A pixel counts as sky for the color picture's sky tint only when it is away
@@ -278,6 +293,8 @@ COLOR_PREVIEW_SKY_NOISE_MULTIPLE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The sky tint, the largest red, green or blue offset from gray in the
@@ -295,6 +312,8 @@ COLOR_PREVIEW_SKY_TINT_LIMITS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The sky tint is not the same over the frame: GraXpert leaves a broad warm
@@ -324,6 +343,8 @@ COLOR_PREVIEW_SKY_TINT_SMOOTHING = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The fewest sky pixels needed to measure the sky tint, as a share of the
@@ -344,6 +365,8 @@ COLOR_PREVIEW_HALO_WIDTHS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # How far past the footprint of a saturated star whose wing color is not
@@ -364,6 +387,8 @@ COLOR_PREVIEW_SATURATED_HALO_RADII = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The wide halos of saturated stars are filled on a grid coarser by the

@@ -41,6 +41,7 @@ from astrometricslib.models.quality.quality_summary import (
 from astrometricslib.models.target import Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -154,6 +155,8 @@ REFERENCE_FAINT_LIMIT_G = TunedParameter(
         EquipmentKind.FILTER_OR_GRATING,
     }),
     register_entry="SPE-36",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13", "M 27", "M 57", "Vega"),
     allowed_range=(5.0, 21.0),
     minimum_sample=1,  # a sample is a spectral stack with an identified stack of the same field
 )

@@ -63,6 +63,7 @@ from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_d
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -104,6 +105,8 @@ STRIP_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-23",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
 )
 
 # Strips whose noise exceeds the interior's by more than this factor are
@@ -121,6 +124,8 @@ MAXIMUM_EDGE_NOISE_RATIO = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-23",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
 )
 
 # The linear stack is trimmed where fewer than this fraction of the included
@@ -140,6 +145,8 @@ STACK_MINIMUM_COVERAGE_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-23",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
 )
 
 # The processed picture is cropped to the area covered by at least this
@@ -158,6 +165,8 @@ PROCESSED_MINIMUM_COVERAGE_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-23",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
 )
 
 # Coverage is counted on every this-many-th pixel in each direction, which is
@@ -172,6 +181,8 @@ _COVERAGE_GRID_STEP = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-23",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
 )
 
 # When exposure groups are lined up with each other, a group's stack is

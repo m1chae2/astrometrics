@@ -44,6 +44,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -277,6 +278,8 @@ MAXIMUM_ENSEMBLE_SCATTER_OVER_PREDICTED = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="PHO-02",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13", "M 81", "NGC 2403"),
 )
 REGISTRATION_CORNER_DISPLACEMENT_GATE_NAME = "registration_corner_displacement"
 SCATTER_POPULATION_GATE_NAME = "scatter_population"

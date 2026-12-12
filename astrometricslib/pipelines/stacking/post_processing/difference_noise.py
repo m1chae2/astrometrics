@@ -30,6 +30,7 @@ import numpy as np
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -85,6 +86,8 @@ ODD_EVEN_DIFFERENCE_NOISE_BIAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D31",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("injection runs, target not recorded",),
 )
 
 # Two stacks measured in the same apertures can be compared aperture by
@@ -107,6 +110,8 @@ PAIRED_BOOTSTRAP_COUNT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D31",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("injection runs, target not recorded",),
 )
 PAIRED_BOOTSTRAP_SEED = 20261024
 

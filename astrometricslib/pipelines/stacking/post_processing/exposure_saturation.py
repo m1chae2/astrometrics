@@ -23,6 +23,7 @@ from scipy.ndimage import binary_dilation, label, minimum_filter
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -123,6 +124,8 @@ CHECKED_ESTIMATE_ERROR_FRACTION = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-40",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The share of cases within that fraction, over the ZWO ASI 533MM Pro cases
@@ -136,6 +139,8 @@ CHECKED_ESTIMATE_SHARE_WITHIN_ERROR = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-40",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The same cases measured against the truth: a star unclipped at the shorter
@@ -154,6 +159,8 @@ CHECKED_ESTIMATE_AGAINST_MEASURED_RATIOS = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-40",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The largest peak-to-room ratio of an estimate that was checked, for the
@@ -177,6 +184,8 @@ CHECKED_ESTIMATE_RANGE_ROOM_MULTIPLES = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-40",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 

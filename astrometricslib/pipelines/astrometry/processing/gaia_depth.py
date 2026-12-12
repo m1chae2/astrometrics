@@ -67,6 +67,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -100,6 +101,8 @@ GAIA_BAND_PHOTON_RATE_G0 = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The G band is taken as 400 to 850 nm, where the Gaia G response is above
@@ -115,6 +118,8 @@ GAIA_BAND_LOWER_NM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 GAIA_BAND_UPPER_NM = TunedParameter(
     name="astrometry.gaia_band_upper_nm",
@@ -125,6 +130,8 @@ GAIA_BAND_UPPER_NM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The share of the G-band light that gets through the lenses (or mirrors),
@@ -143,6 +150,8 @@ OPTICS_THROUGHPUT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The star width (FWHM) used when the image gives none. Measured: the ASI
@@ -157,6 +166,8 @@ DEFAULT_FWHM_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The sky brightness used when no sky rate is measured. Measured: the median
@@ -174,6 +185,8 @@ FALLBACK_SKY_MAG_PER_ARCSEC2 = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The query goes this far past the predicted limit, so stars at the edge of
@@ -189,6 +202,8 @@ GAIA_DEPTH_MARGIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # No query goes deeper than this. The Gaia catalog is complete only to about
@@ -203,6 +218,8 @@ GAIA_DEPTH_CAP = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The signal-to-noise a star must reach, in a circle of radius one FWHM, for
@@ -222,6 +239,8 @@ DETECTION_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # Number of wavelengths used to average the QE curve over the band.

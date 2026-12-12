@@ -22,6 +22,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -164,6 +165,8 @@ STAR_GAIN_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-19",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 6888", "M 51", "M 106"),
 )
 
 # How many empty apertures are measured to find the noise, how far from every

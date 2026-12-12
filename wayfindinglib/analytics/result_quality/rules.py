@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict
 
 from astrometricslib.parameters import (
     STRETCHED_STAR_WARNING_ELONGATION,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -203,6 +204,8 @@ REJECTED_PIXEL_FRACTION_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 81", "NGC 2403"),
 )
 
 # The most a stack's star width may exceed the width its input frames predict
@@ -223,6 +226,8 @@ STACK_SHARPNESS_RATIO_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
 )
 
 
@@ -401,6 +406,8 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         requires=[MetricRequirement(name=RAW_FRAME_CLIPPING_METRIC, definition_version=1)],
         limits=[],
         register_entry="STK-22",
+        status=EvidenceStatus.PARTLY_MEASURED,
+        measured_on=("Vega",),
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "Raise the offset: {zero_percent:.0f}% of the pixels read exactly zero in the worst frame group."
@@ -499,9 +506,13 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
                     "typical stack."
                 ),
                 register_entry="STK-05",
+                status=EvidenceStatus.PARTLY_MEASURED,
+                measured_on=("M 101", "40 Nikon D5300 flats, Apertura 75Q"),
             )
         ],
         register_entry="STK-05",
+        status=EvidenceStatus.PARTLY_MEASURED,
+        measured_on=("M 101", "40 Nikon D5300 flats, Apertura 75Q"),
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "The master flat's noise is {noise_percent:.2f}%, above the {limit_percent:.1f}% limit. "
@@ -535,9 +546,13 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
                 ),
                 sample_count=3,
                 register_entry="STK-24",
+                status=EvidenceStatus.PARTLY_MEASURED,
+                measured_on=("M 81", "NGC 2403"),
             )
         ],
         register_entry="STK-24",
+        status=EvidenceStatus.PARTLY_MEASURED,
+        measured_on=("M 81", "NGC 2403"),
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "The stacker rejected {rejected_percent:.1f}% of the pixel values, at or above the "
@@ -574,9 +589,13 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
                 ),
                 sample_count=15,
                 register_entry="STK-25",
+                status=EvidenceStatus.PARTLY_MEASURED,
+                measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
             )
         ],
         register_entry="STK-25",
+        status=EvidenceStatus.PARTLY_MEASURED,
+        measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "The stack's stars are {ratio:.2f} times as wide as its input frames predict "

@@ -97,6 +97,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -227,6 +228,8 @@ _FALSE_ALARM_FOR_DETECTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-12",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 81", "NGC 7331", "M 106", "M 57", "M 52"),
 )
 _FALSE_ALARM_FOR_POSSIBLE = TunedParameter(
     name="photometry.false_alarm_for_possible",
@@ -329,6 +332,8 @@ _BLOCK_LENGTH_IN_CORRELATION_LENGTHS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-11",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 
 # The longest block, as a fraction of the measurements. A block longer than

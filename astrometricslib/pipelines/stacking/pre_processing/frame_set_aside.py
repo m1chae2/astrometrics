@@ -80,6 +80,7 @@ from astrometricslib.models.quality.gate_result import GateResult, failed_gate, 
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -138,6 +139,8 @@ MINIMUM_FRAMES_TO_JUDGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
 )
 """A batch needs at least this many frames before any is judged.
 
@@ -199,6 +202,8 @@ TRAILED_ELONGATION_LIMIT = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT}),
     register_entry="STK-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
     allowed_range=(1.1, 2.0),
     # A sample is one session (target, night, capture setting).
     minimum_sample=5,
@@ -234,6 +239,8 @@ ELONGATION_RISE_ABOVE_MEDIAN = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT}),
     register_entry="STK-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
     allowed_range=(0.05, 0.6),
     # A sample is one session (target, night, capture setting).
     minimum_sample=5,
@@ -300,6 +307,8 @@ WIDTH_OUTLIER_RATIO = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-65",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("3,172 frames of 32 library targets",),
 )
 """A frame with stars this many times wider than typical is set aside.
 
@@ -349,6 +358,8 @@ UNEVEN_SKY_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D72",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "NGC 6888", "M 81", "37 targets, 102 sessions"),
 )
 """A frame is uneven when it lies this many robust spreads above the session.
 
@@ -368,6 +379,8 @@ UNEVEN_SKY_MINIMUM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D72",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "NGC 6888", "M 81", "37 targets, 102 sessions"),
 )
 """The sky must differ from the session pattern by 1% to count as uneven.
 
@@ -390,6 +403,8 @@ OFF_FIELD_POINTING_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D73",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 52", "M 31", "M 45"),
 )
 """A frame centred farther than this from the main field is set aside.
 
@@ -415,6 +430,8 @@ UNEVEN_SKY_TRANSPARENCY_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D72",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "NGC 6888", "M 81", "37 targets, 102 sessions"),
 )
 """An uneven frame is set aside as cloud only when its stars suffer too.
 
@@ -443,6 +460,8 @@ POINTING_FIELD_MINIMUM_FRAMES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D73",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 52", "M 31", "M 45"),
 )
 """A pointing held for this many frames is a second field, not a stray.
 
@@ -464,6 +483,8 @@ POINTING_FIELD_MINIMUM_SHARE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D73",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 52", "M 31", "M 45"),
 )
 """A pointing must also hold this share of the session to be a field.
 

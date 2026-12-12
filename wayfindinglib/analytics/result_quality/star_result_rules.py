@@ -43,6 +43,7 @@ from typing import Any
 from astrometricslib.parameters import (
     AMBIGUOUS_RMS_GAP,
     NO_GOOD_MATCH_RMS,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -147,6 +148,8 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
         severity=Severity.WARNING,
         limits=[_POOR_MATCH_LIMIT],
         register_entry="SPE-16",
+        status=EvidenceStatus.PARTLY_MEASURED,
+        measured_on=("14 stars incl. Vega, Alcor pair stars", "95 stored spectra with SIMBAD types"),
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "The best reference differs from this spectrum by {rms:.2f} (relative RMS), above {limit:.2f}."
@@ -165,6 +168,8 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
         severity=Severity.ADVICE,
         limits=[_AMBIGUOUS_GAP_LIMIT],
         register_entry="SPE-18",
+        status=EvidenceStatus.MEASURED,
+        measured_on=("bundled reference spectra",),
         confidence=Confidence.MEASURED,
         wording="Another class fits within {gap:.3f} (relative RMS) of the best one.",
         plain_wording=(
@@ -182,6 +187,8 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
         severity=Severity.ADVICE,
         limits=[_AMBIGUOUS_GAP_LIMIT],
         register_entry="SPE-18",
+        status=EvidenceStatus.MEASURED,
+        measured_on=("bundled reference spectra",),
         confidence=Confidence.MEASURED,
         wording="The second-best reference fits within {gap:.3f} (relative RMS) of the best one.",
         plain_wording=(

@@ -59,6 +59,7 @@ from skimage.segmentation import watershed
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -105,6 +106,8 @@ STAR_FOOTPRINT_NOISE_MULTIPLES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The circle that sums a star's light is this many times the red star width
@@ -121,6 +124,8 @@ STAR_APERTURE_FWHM_MULTIPLE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The smallest and largest circle radius, in pixels. Below 6 pixels the
@@ -136,6 +141,8 @@ STAR_APERTURE_RADIUS_RANGE_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The radius used when a bright neighbor is near. A 5 pixel circle holds about
@@ -151,6 +158,8 @@ STAR_CROWDED_APERTURE_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The gap between the circle and the inner edge of the sky ring, and between
@@ -165,6 +174,8 @@ STAR_SKY_RING_GAPS_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A neighbor within the inner edge of the sky ring (the circle plus 4 pixels)
@@ -180,6 +191,8 @@ STAR_BLEND_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A star's measured color is used only when its color index (blue minus red,
@@ -195,6 +208,8 @@ STAR_COLOR_INDEX_ERROR_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A star is saturated when a pixel of its circle exceeds this share of the
@@ -212,6 +227,8 @@ STAR_SATURATION_SHARES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A saturated star's wing color is not trusted when the color stack's red
@@ -234,6 +251,8 @@ STAR_RED_WIDE_TOLERANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The ring that reads the color of a saturated star's wing, and the ring that
@@ -251,6 +270,8 @@ STAR_WING_RADII_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The wing-to-total color offset is calibrated on stars whose core is
@@ -266,6 +287,8 @@ STAR_WING_CALIBRATION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The noise of a pixel on the moved linear stack is shared with its
@@ -282,6 +305,8 @@ STAR_RESAMPLING_NOISE_FACTOR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The distance within which a Gaia star is the partner of a monochrome star,
@@ -296,6 +321,8 @@ STAR_GAIA_MATCH_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The Johnson B - V color of the Sun (Ramirez et al. 2012 give 0.653). With

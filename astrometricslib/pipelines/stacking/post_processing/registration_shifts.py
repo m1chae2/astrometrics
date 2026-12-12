@@ -65,6 +65,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -139,6 +140,8 @@ MAXIMUM_PLAUSIBLE_STEP_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="STK-44",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "stored shifts of 40 library targets"),
     allowed_range=(10.0, 500.0),
     # A sample is one stack with measured step rows.
     minimum_sample=5,
@@ -160,6 +163,8 @@ MAXIMUM_DEGENERATE_SHARE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-44",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "stored shifts of 40 library targets"),
 )
 
 # The step rows are not measured when more than this share of the frames has
@@ -176,6 +181,8 @@ MAXIMUM_IDENTITY_SHARE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-44",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "stored shifts of 40 library targets"),
 )
 
 # A pointing of exactly zero is an identity transform. Siril writes the
@@ -205,6 +212,8 @@ STEP_JUMP_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-44",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "stored shifts of 40 library targets"),
 )
 
 # The floor of the robust deviation, in pixels. A pure drift has a median

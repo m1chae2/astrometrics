@@ -37,6 +37,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -165,6 +166,8 @@ FWHM_SATURATION_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="AST-07",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Bubble Nebula", "M 57"),
 )
 
 # A fit is kept only if it explains this fraction of the variance of the
@@ -268,6 +271,8 @@ FWHM_EXCLUDED_CORE_RADIUS_PX = TunedParameter(
     reference_value=3,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="AST-07",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Bubble Nebula", "M 57"),
 )
 
 

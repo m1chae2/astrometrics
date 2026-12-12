@@ -20,6 +20,7 @@ from typing import Any
 from astrometricslib.foundation.observatory_setups import SetupConfig
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -77,6 +78,8 @@ TYPICAL_TRAIL_WIDTH_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
     allowed_range=(1.0, 30.0),
     # A sample is one stored star spectrum (its tuner reads them all).
     minimum_sample=10,

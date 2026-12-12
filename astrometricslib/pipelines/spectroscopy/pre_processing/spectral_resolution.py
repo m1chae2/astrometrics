@@ -54,6 +54,7 @@ from astrometricslib.foundation.parameter_context import record_basis
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -93,6 +94,8 @@ FALLBACK_RESOLUTION_ELEMENT_ANGSTROM = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-05",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
 )
 
 # A gaussian's full width at half its height (FWHM) is this many times its

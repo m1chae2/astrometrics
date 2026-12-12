@@ -42,6 +42,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -131,6 +132,8 @@ NOISE_WIDTHS_ABOVE_THE_BACKGROUND = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-32",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 51", "M 106", "M 81", "M 101", "NGC 6992", "Bubble Nebula", "M 45", "NGC 2244"),
 )
 
 # The noise is measured on the picture minus a blurred copy of it, so the

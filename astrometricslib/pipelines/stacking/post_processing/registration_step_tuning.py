@@ -26,6 +26,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -56,6 +57,8 @@ STEP_LIMIT_SAFETY_FACTOR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-44",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "stored shifts of 40 library targets"),
 )
 
 

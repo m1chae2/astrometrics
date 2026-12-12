@@ -55,6 +55,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -111,6 +112,8 @@ PLACEMENT_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
         EquipmentKind.FILTER_OR_GRATING,
     }),
     register_entry="SPE-D60",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Alcor",),
     allowed_range=(3.0, 20.0),
     minimum_sample=5,  # a sample is a spectral stack with a plate-solved direct stack of the same field
 )
@@ -143,6 +146,8 @@ PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE = TunedParameter(
         EquipmentKind.FILTER_OR_GRATING,
     }),
     register_entry="SPE-D60",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Alcor",),
     allowed_range=(1.0, 200.0),
     minimum_sample=5,  # a sample is a spectral stack with a plate-solved direct stack of the same field
 )
@@ -174,6 +179,8 @@ PLACEMENT_MAXIMUM_SHIFT_PX = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D60",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Alcor",),
     basis=RunBasis.STAR_WIDTH_PX,
     reference_value=3.0,
 )
@@ -192,6 +199,8 @@ PLACEMENT_APERTURE_RADIUS_PX = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D60",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Alcor",),
     basis=RunBasis.STAR_WIDTH_PX,
     reference_value=3.5,
 )

@@ -4,7 +4,12 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from astrometricslib.models.tuned_parameter import ParameterRole, ParameterSource, TunedParameter
+from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 
 # The width a star or asteroid is expected to have when the moving-object
 # search finds dots, in pixels. A processing setting, so a person can change
@@ -19,6 +24,8 @@ DETECTION_FWHM_PX = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="MOV-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
     config_key=("Processing.MovingObject", "detection_fwhm_px"),
 )
 
@@ -34,6 +41,8 @@ DETECTION_THRESHOLD_SIGMA = TunedParameter(
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="MOV-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
     config_key=("Processing.MovingObject", "detection_threshold_sigma"),
 )
 
@@ -51,6 +60,8 @@ RESIDUAL_RMS_MAX_MULTIPLE = TunedParameter(
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.PROCESSING_SETTING,
     register_entry="MOV-03",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
     config_key=("Processing.MovingObject", "residual_rms_max_multiple"),
 )
 

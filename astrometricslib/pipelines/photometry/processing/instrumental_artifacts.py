@@ -39,6 +39,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -83,6 +84,8 @@ MINIMUM_UNSATURATED_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="PHO-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52",),
 )
 
 # A step in the field is a change in the frame-to-frame shift that is this
@@ -100,6 +103,8 @@ STEP_SHIFT_JITTER_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52",),
 )
 
 # The smallest shift change, in pixels, that counts as a step however steady
@@ -115,6 +120,8 @@ STEP_MINIMUM_SHIFT_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="PHO-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52",),
 )
 
 # How many times its expected error a star's jump across a step must be. The
@@ -132,6 +139,8 @@ STEP_MINIMUM_SIGNIFICANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52",),
 )
 
 # The share of a star's variance that must lie between the groups of frames
@@ -151,6 +160,8 @@ STEP_MINIMUM_BLOCK_VARIANCE_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="PHO-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52",),
 )
 
 # How many robust spreads a star's jump across a step must differ from the
@@ -174,6 +185,8 @@ STEP_FIELD_MINIMUM_SPREADS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52",),
 )
 
 # The fewest stars that give the field's jump at a step. A median and a

@@ -73,6 +73,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -122,6 +123,8 @@ SKY_PLANE_GRADIENT_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-61",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("35 imaging stacks of the library", "NGC 2244"),
 )
 
 # The largest radial falloff the preview will take as vignetting, as a share
@@ -144,6 +147,8 @@ RADIAL_FALLOFF_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-61",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("35 imaging stacks of the library", "NGC 2244"),
 )
 
 # A fitted falloff smaller than this share of the sky level, at the corners,

@@ -43,6 +43,7 @@ from astrometricslib.models.quality.gate_result import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -131,6 +132,8 @@ ZERO_PIXEL_FRACTION_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-47",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # A dark with this share of pixels at or above the camera's saturation level
@@ -148,6 +151,8 @@ CEILING_SHARE_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-52",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # Level, light leak and bias limits are written in value steps. Two steps is
@@ -165,6 +170,8 @@ VALUE_STEP_ALLOWANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-48",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # The noise of a frame must lie within this band around the read noise in the
@@ -181,6 +188,8 @@ NOISE_RATIO_LOW = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-49",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 NOISE_RATIO_HIGH = TunedParameter(
     name="stacking.noise_ratio_high",
@@ -193,6 +202,8 @@ NOISE_RATIO_HIGH = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-49",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # The dark current added to the allowed level difference, in ADU per second of
@@ -211,6 +222,8 @@ DARK_CURRENT_ALLOWANCE_ADU_PER_SECOND = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-54",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("ASI 533MM Pro dark frames, 8 exposure groups",),
     allowed_range=(0.0, 0.05),
     # A sample is one exposure group of dark frames used in the fit.
     minimum_sample=4,

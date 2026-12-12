@@ -134,6 +134,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.camera_profile import ProvenanceKind
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -327,6 +328,8 @@ ROTATION_STEP_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-36",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The rotation must also exceed this many times its own error to count.

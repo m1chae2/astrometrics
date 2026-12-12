@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -38,6 +39,8 @@ DEFAULT_FWHM_DEGRADATION_RATIO = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
 )
 
 # Validated against three real sessions (see stack_quality_validation_plan
@@ -55,6 +58,8 @@ DEFAULT_REJECTED_FRACTION_FLAG_THRESHOLD = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 81", "NGC 2403"),
 )
 
 
@@ -174,6 +179,8 @@ DEFAULT_ZERO_FRACTION_FLAG_THRESHOLD = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-26",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("59 library stacks", "17 spectral stacks"),
     allowed_range=(0.1, 0.95),
     # A sample is one stack of the camera.
     minimum_sample=10,
@@ -202,6 +209,8 @@ SPECTRAL_ZERO_FRACTION_FLAG_THRESHOLD = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-26",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("59 library stacks", "17 spectral stacks"),
     allowed_range=(0.005, 0.5),
     # A sample is one stack of the camera.
     minimum_sample=10,

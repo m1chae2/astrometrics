@@ -42,6 +42,7 @@ from astrometricslib import CaptureSetting, SkyPosition
 from astrometricslib.exceptions import AstrometricsError, ConfigurationError
 from astrometricslib.parameters import (
     EquipmentKind,
+    EvidenceStatus,
     ParameterRole,
     ParameterSource,
     TunedParameter,
@@ -103,6 +104,8 @@ TARGET_STAR_COUNT = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="WAY-77",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13", "M 31", "M 81", "NGC 2403", "M 101"),
 )
 """Catalog stars, counted by the model inside the field's largest inscribed
 circle, that the exposure should reach (register entry WAY-77). Measured on

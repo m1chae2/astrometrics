@@ -25,6 +25,7 @@ from astrometricslib.foundation.constants import FULL_SCALE_COUNTS
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -118,6 +119,8 @@ GAIN_MID_RANGE_PERCENTILES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 GAIN_MINIMUM_PIXELS = TunedParameter(
@@ -129,6 +132,8 @@ GAIN_MINIMUM_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # The ratio above is taken after each group's own sky level is subtracted,
@@ -152,6 +157,8 @@ GAIN_SOURCE_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # How far from the median a neighbour difference may be, in units of the
@@ -185,6 +192,8 @@ SKY_CLIP_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 SKY_CLIP_PASSES = TunedParameter(
@@ -196,6 +205,8 @@ SKY_CLIP_PASSES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # In the pixel method, the brightest pixels give a second, diagnostic ratio:
@@ -216,6 +227,8 @@ GAIN_BRIGHTEST_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # How far, in the pixel method, the bright-end ratio may differ from the
@@ -298,6 +311,8 @@ SKY_RATIO_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 51", "IC 1805", "Albireo", "Vega", "Alnath"),
 )
 
 

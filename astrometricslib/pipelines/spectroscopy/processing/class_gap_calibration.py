@@ -55,6 +55,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, ladder_steps_between
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -135,6 +136,8 @@ DEFAULT_SNR_GRID: TunedParameter = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-30",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("83 stored spectra", "53 spectra of 15 fields"),
 )
 
 # A level (class or subtype) counts as reached at a signal-to-noise when at

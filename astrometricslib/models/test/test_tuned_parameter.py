@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -81,6 +82,29 @@ def test_bad_register_entry_is_rejected() -> None:
     assert _build(register_entry="STK-D12").register_entry == "STK-D12"
     with pytest.raises(ValidationError):
         _build(register_entry="stk-12")
+
+
+def test_status_defaults_to_design_estimate_with_no_targets() -> None:
+    """A parameter with no status given is a design estimate with no targets."""
+    parameter = _build()
+    assert parameter.status is EvidenceStatus.DESIGN_ESTIMATE
+    assert parameter.measured_on == ()
+
+
+@pytest.mark.parametrize("status", [EvidenceStatus.MEASURED, EvidenceStatus.PARTLY_MEASURED])
+def test_measured_status_needs_targets(status: EvidenceStatus) -> None:
+    """A measured or partly measured value must name what it was measured on."""
+    assert _build(status=status, measured_on=("M 81", "NGC 2403")).measured_on == ("M 81", "NGC 2403")
+    with pytest.raises(ValidationError):
+        _build(status=status)
+    with pytest.raises(ValidationError):
+        _build(status=status, measured_on=(" ",))
+
+
+def test_design_estimate_has_no_targets() -> None:
+    """A design estimate was not measured, so it cannot name targets."""
+    with pytest.raises(ValidationError):
+        _build(status=EvidenceStatus.DESIGN_ESTIMATE, measured_on=("M 13",))
 
 
 def test_empty_unit_and_description_are_rejected() -> None:

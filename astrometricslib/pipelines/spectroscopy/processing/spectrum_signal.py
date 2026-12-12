@@ -15,6 +15,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -47,6 +48,8 @@ MINIMUM_SPECTRUM_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("170 stored spectra of a library",),
 )
 
 # A spectrum below this signal-to-noise per resolution element keeps its
@@ -79,6 +82,8 @@ MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-31",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("94 stored spectra of 17 targets",),
 )
 
 # Fewest usable samples, as a share of the trail, for the feature tests to be
@@ -109,6 +114,22 @@ MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-35",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "Alcor",
+        "Albireo",
+        "Aldebaran",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Sirius",
+        "Vega",
+    ),
 )
 
 # The scatter between neighbouring elements is measured from their second

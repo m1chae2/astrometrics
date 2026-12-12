@@ -146,6 +146,18 @@ _SSH_PORT = 22
 _OFFLINE_REPROBE_SECONDS = 10.0
 """While the host is offline, recheck in the background this often."""
 
+_RECENT_OFFLINE_ANSWER_SECONDS = 5.0
+"""How long `check_connection` trusts an offline answer that just came in.
+
+Measured 2026-12-11 with the host switched off: one failed ssh run takes
+5.1 s (the ``.local`` name lookup) plus up to 1 s for our own lookup, so about
+6 s. The ``ingestion:scan`` call lists folders (one failed run) and then asks
+`check_connection` (a second one) right after, which made the call take
+about 12 s. The second question follows the first within milliseconds, so
+5 s is long enough to cover it. It is short enough that a person who presses
+"check" again a few seconds later still gets a fresh probe.
+"""
+
 
 class StellarMateInterface(RemoteTransferDriver):
     """Interface driver for the remote StellarMate telescope controller.
@@ -177,6 +189,7 @@ class StellarMateInterface(RemoteTransferDriver):
         self.frames_path = frames_path
         self._last_connection_status = None  # None=Unknown, True=Online, False=Offline
         self._last_probe_time = 0.0
+        self._last_offline_answer_time = 0.0
         self._first_probe_lock = threading.Lock()
         self._background_probe_running = False
 
@@ -266,6 +279,8 @@ class StellarMateInterface(RemoteTransferDriver):
             Why the host is offline, such as ssh's error text. Only used
             for the offline message.
         """
+        if not is_online:
+            self._last_offline_answer_time = time.time()
         if self._last_connection_status != is_online:
             if is_online:
                 logger.info("Remote Host '%s' is now ONLINE.", self.host_alias)
@@ -451,14 +466,22 @@ class StellarMateInterface(RemoteTransferDriver):
         """Probe the host connection to check if the telescope is online.
 
         This is the explicit "is it reachable right now?" question, so it
-        always runs a real probe, even when the host is known to be
-        offline, and records the answer as the new status.
+        runs a real probe, even when the host is known to be offline, and
+        records the answer as the new status. The one exception: an
+        offline answer that came in less than
+        `_RECENT_OFFLINE_ANSWER_SECONDS` ago is reused, so a listing that
+        just failed and this check do not each wait for a name lookup.
 
         Returns
         -------
         is_online : `bool`
             `True` if the SSH probe succeeded; `False` otherwise.
         """
+        if (
+            self._last_connection_status is False
+            and (time.time() - self._last_offline_answer_time) < _RECENT_OFFLINE_ANSWER_SECONDS
+        ):
+            return False
         try:
             self._execute_command(["ssh", "--", self.host_alias, "echo", "connected"])
             return True

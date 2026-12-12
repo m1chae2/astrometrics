@@ -18,17 +18,17 @@
   text-decoration: underline;
 }
 
-/* "Same task elsewhere" boxes (class seealso) are green, so they read
+/* "In Python" boxes (class python-call) are green, so they read
    differently from the blue "Tools used" boxes (class tip). */
-.rst-content .admonition.seealso {
+.rst-content .admonition.python-call {
   background: #e7f6ec !important;
 }
-.rst-content .admonition.seealso .admonition-title {
+.rst-content .admonition.python-call .admonition-title {
   background: #2e8b57 !important;
 }
-html[data-theme="dark"] .rst-content .admonition.seealso {
+html[data-theme="dark"] .rst-content .admonition.python-call {
   background: #12301f !important;
 }
-html[data-theme="dark"] .rst-content .admonition.seealso .admonition-title {
+html[data-theme="dark"] .rst-content .admonition.python-call .admonition-title {
   background: #1f6b43 !important;
 }

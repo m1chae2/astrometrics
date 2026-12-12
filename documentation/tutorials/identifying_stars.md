@@ -2,13 +2,6 @@
 
 This tutorial plate solves a stacked image and labels the stars and objects in it. Plate solving matches the stars in an image to a star catalog, which gives the sky position of every pixel.
 
-:::{admonition} Same task elsewhere
-:class: seealso
-
-- In Python: [Using the libraries: Plate solving](../api/using_the_libraries.md#plate-solving) and the [notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb).
-- How it works: the [Astrometry pipeline](../pipelines/astrometry.md).
-:::
-
 ## Requirements
 
 - A finished stack of one target. See [Stacking images](stacking_images.md).

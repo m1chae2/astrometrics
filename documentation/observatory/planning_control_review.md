@@ -8,13 +8,37 @@ An observing night has three parts: deciding what to image, running the equipmen
 
 Planning decides what to image and when. A target name is looked up in an online database, and the library computes when the target is high enough in the sky. A package is the plan for one target: which filters, how long each exposure lasts, how many frames, and how the camera is framed. A session is the ordered list of packages for one night. The library suggests packages from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
 
+:::{admonition} In Python
+:class: python-call
+
+- `Wayfinder()` opens the observatory library.
+- {py:meth}`wayfinder.planning.sky.get_visibility([target], until=...) <wayfindinglib.api.planning.sky.PlanningSky.get_visibility>` reports when a target is above the horizon.
+- {py:meth}`wayfinder.planning.sky.get_tonight_advice() <wayfindinglib.api.planning.sky.PlanningSky.get_tonight_advice>` ranks the targets for the coming hour.
+- {py:attr}`wayfinder.planning.packages <wayfindinglib.ObservationPlanning.packages>` and {py:attr}`wayfinder.planning.sessions <wayfindinglib.ObservationPlanning.sessions>` create and edit packages and sessions.
+- The [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb) runs these calls.
+:::
+
 ### Control
 
 Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs a queue of packages, handles a meridian flip, which is the mount turning over as a target crosses the north-south line, and copies frames from the telescope computer into the library.
 
+:::{admonition} In Python
+:class: python-call
+
+- {py:class}`wayfinder.control <wayfindinglib.ObservatoryControl>` holds the mount, imaging, guiding, safety and remote parts.
+- {py:meth}`wayfinder.execution.run <wayfindinglib.ObservationExecution.run>` runs a session.
+- The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) shows these calls.
+:::
+
 ### Night review
 
 Review judges the night from the stored data. Guiding, capture and sky conditions are each analyzed, and the library measures how much light each frame lost to clouds, a bright sky or low altitude. Each finding is a statement with its evidence and limit, such as a warning about frames already taken or a recommendation for the next action. Findings are calculated on request and are not stored, so they never become out of date.
+
+:::{admonition} In Python
+:class: python-call
+
+{py:class}`wayfinder.review <wayfindinglib.ObservationReview>` reads the quality statements for past nights.
+:::
 
 ## Results
 
@@ -25,22 +49,6 @@ In the desktop app, the Observatory Manager holds the Session night menu, Target
 ## Safety
 
 The app starts in Safe Mode, which only watches the equipment. Commands are sent only after Allow Telescope Commands is ticked in Settings. Every device action is checked against this policy first. When PHD2 cannot be reached, guiding is estimated from the corrections sent to the mount, and the estimate is labeled. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass.
-
-## Python
-
-The same work runs from Python. Here `target` is a target from the library, as on the [Stacking](../pipelines/stacking.md#python) page.
-
-```python
-from wayfindinglib import Wayfinder
-
-wayfinder = Wayfinder()
-report = wayfinder.planning.sky.get_visibility([target], until="2026-12-13T12:00:00")
-ranking = wayfinder.planning.sky.get_tonight_advice()
-```
-
-The first call reports when a target is above the horizon. The second ranks the targets for the coming hour. The parts `wayfinder.control`, `wayfinder.execution` and `wayfinder.review` cover the devices, running a session and past nights.
-
-The [Using the libraries](../api/using_the_libraries.md#night-planning-and-visibility) page describes these calls, and the [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb) runs them on sample data.
 
 ## Related pages
 

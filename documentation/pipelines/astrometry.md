@@ -6,6 +6,12 @@ The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines re
 
 ## Process
 
+:::{admonition} In Python
+:class: python-call
+
+{py:attr}`astrometrics.processing.astrometry.run(target, stack) <astrometricslib.ProcessingPipelines.astrometry>` runs every step below on a stack, an entry of `target.stacks`.
+:::
+
 1. **Detect stars.** The pipeline subtracts the varying sky background and searches the image for star-shaped points of light. A second search recovers very bright, wide stars.
 
    :::{admonition} Tools used
@@ -26,6 +32,12 @@ The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines re
    :class: tip
    - Local solver: [Siril plate solving](https://siril.readthedocs.io/en/stable/astrometry/platesolving.html).
    - Online solver: [`astroquery.astrometry_net.AstrometryNet`](https://astroquery.readthedocs.io/en/latest/astrometry_net/astrometry_net.html), using the [astrometry.net](https://astrometry.net/use.html) service.
+   :::
+
+   :::{admonition} In Python
+   :class: python-call
+
+   {py:attr}`astrometrics.processing.astrometry.solve("image.fits") <astrometricslib.ProcessingPipelines.astrometry>` solves one image file and returns its center and scale, without the other steps. It returns `None` when the image has too few stars.
    :::
 4. **Prepare Gaia.** Gaia is a European Space Agency catalog of precise star positions. The pipeline downloads the sky tiles that cover the image if they are not stored. It then moves each star to the date of the image, because stars drift slowly across the sky.
 
@@ -52,27 +64,18 @@ The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines re
 - A plate solution and a named star list for the stack.
 - Quality measurements and warning flags for the run.
 
+:::{admonition} In Python
+:class: python-call
+
+- {py:meth}`astrometrics.visualization.plot_astrometry(target) <astrometricslib.Visualization.plot_astrometry>` draws the solved star field with its catalog stars.
+- The [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs these calls on sample data.
+:::
+
 In the desktop app, open the Image Processing view. The Astrometry button shows or hides star names over the image. The first click names the stars and, if the stack has no solution, solves it first. A circle marks a named star. A dashed circle marks a detection with no catalog star. A cross marks a catalog star that the pipeline did not detect. Click a star to open its profile. Analyze Target runs astrometry, photometry and spectroscopy, and its arrow menu runs Astrometry alone. In the Observatory Manager, Start Alignment centers the selected target by plate solving.
 
 ## Quality checks
 
 The pipeline checks that the image was solved, that stars were found, that enough stars match a catalog, and that the solution fits its stars closely. It also checks that the catalog lookups worked. A failed check appears as a warning with the run summary. Flags note missing Gaia tiles, stars fainter than the catalog search reaches, and positions that could not be moved to the image date. An unreachable catalog is shown as a status, and the run uses stored answers.
-
-## Python
-
-The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
-
-```python
-stack = target.stacks[0]
-astrometrics.processing.astrometry.run(target, stack)
-
-solution = astrometrics.processing.astrometry.solve("/path/to/image.fits")
-print(solution.ra_deg, solution.dec_deg)
-```
-
-The call `run` solves a stack and names its stars. The call `solve` only solves an image file and returns its center and scale.
-
-The [Using the libraries](../api/using_the_libraries.md#plate-solving) page describes these calls, and the [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs them on sample data.
 
 ## Related pages
 

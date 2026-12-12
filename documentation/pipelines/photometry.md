@@ -4,6 +4,12 @@ Photometry measures how bright stars are. A star whose brightness changes over t
 
 ## Process
 
+:::{admonition} In Python
+:class: python-call
+
+{py:attr}`astrometrics.processing.photometry.run(target, stack) <astrometricslib.ProcessingPipelines.photometry>` runs every step below. The stack is an entry of `target.stacks` and must have been through astrometry.
+:::
+
 1. **Group frames into sessions.** A session is the frames of one target taken on one night with the same camera settings. Each session is processed separately and joined at the end. Frames that stacking set aside are skipped.
 2. **Locate the stars in each frame.** The stack supplies the star list and the plate solution, which maps pixels to sky positions. The pipeline uses the registration record of the stack to find each star in each frame, so that drift and field rotation are followed.
 
@@ -44,6 +50,12 @@ Photometry measures how bright stars are. A star whose brightness changes over t
    - Repeating dip: [`astropy.timeseries.BoxLeastSquares`](https://docs.astropy.org/en/stable/api/astropy.timeseries.BoxLeastSquares.html).
    :::
 
+   :::{admonition} In Python
+   :class: python-call
+
+   {py:meth}`astrometrics.stars.measure_periodicity(star) <astrometricslib.StellarCatalog.measure_periodicity>` repeats the period search on one star and does not save the result.
+   :::
+
 A light curve is saved only for a star with a high enough signal-to-noise ratio, which compares the star signal with the noise. A rerun replaces the earlier light curves of the target.
 
 ## Results
@@ -51,27 +63,19 @@ A light curve is saved only for a star with a high enough signal-to-noise ratio,
 - A light curve for each saved star, with variability measures and period search results.
 - Warnings that list skipped frames and skipped stages.
 
+:::{admonition} In Python
+:class: python-call
+
+- {py:meth}`astrometrics.stars.get(star_id, include=["light_curves"]) <astrometricslib.StellarCatalog.get>` returns a star with its light curve points.
+- {py:meth}`astrometrics.visualization.plot_photometry(target, star=star) <astrometricslib.Visualization.plot_photometry>` plots the light curve.
+- The [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs these calls on sample data.
+:::
+
 In the desktop app, open the Image Processing view and click Analyze Target. Its arrow menu runs Photometry alone, using the ticked frames or, with none ticked, the final stack. Photometry needs a plate solution that is current for the stack, so run [astrometry](astrometry.md) first. Then open the Astronomy Manager, select the target and a star with a P badge, and read the Photometry panel. After a period search, a Repeating Patterns section gives the period and the chance that noise alone produced it. The Stellar Analysis panel has a Run period analysis button.
 
 ## Quality checks
 
 The pipeline checks that the comparison stars scatter as little as their error estimates predict, that enough comparison stars were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. A failure of the last check means that the run cannot see small variations, not that the light curves are wrong.
-
-## Python
-
-The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
-
-```python
-stack = target.stacks[0]
-astrometrics.processing.photometry.run(target, stack)
-
-star = astrometrics.stars.get("some star id", include=["light_curves"])
-figure = astrometrics.visualization.plot_photometry(target, star=star)
-```
-
-Photometry needs a stack that has been through astrometry. The call `astrometrics.stars.measure_periodicity(star)` searches a light curve for a repeating period.
-
-The [Using the libraries](../api/using_the_libraries.md#brightness-and-light-curves) page describes these calls, and the [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs them on sample data.
 
 ## Related pages
 

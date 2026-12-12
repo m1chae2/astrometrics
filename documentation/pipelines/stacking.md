@@ -6,6 +6,14 @@ A target has one stack for each camera, optic and filter, and one more for spect
 
 ## Process
 
+:::{admonition} In Python
+:class: python-call
+
+- `Astrometrics()` opens the library, and {py:meth}`astrometrics.targets.get("M 13") <astrometricslib.TargetCatalog.get>` reads a target.
+- {py:meth}`astrometrics.processing.stacking.run(target) <astrometricslib.StackingPipeline.run>` runs every step below on all frames of the target.
+- A page of frames from {py:meth}`astrometrics.targets.frames.query <astrometricslib.TargetFrames.query>`, given as a second argument, limits the stack to those frames.
+:::
+
 1. **Match calibration frames.** Calibration frames record the flaws of the camera. A dark frame records the signal that heat adds, a bias frame records the fixed electronic offset of each pixel, and a flat frame records how sensitive each pixel is, which shows dark corners and dust shadows. The pipeline picks the calibration frames that best fit the settings of the light frames. Any substitution is flagged.
 2. **Check the calibration frames.** Frames with satellite trails or with overexposed pixels are left out of the masters, the combined calibration frames.
 3. **Calibrate the light frames.** The external program Siril builds the masters. The pipeline subtracts the bias and dark signal from each light frame and divides by the flat.
@@ -15,6 +23,12 @@ A target has one stack for each camera, optic and filter, and one more for spect
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
 4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are moved aside with a recorded reason. No frame is deleted.
+
+   :::{admonition} In Python
+   :class: python-call
+
+   {py:meth}`astrometrics.processing.stacking.predict(target) <astrometricslib.StackingPipeline.predict>` reports which frames a stack would set aside, without stacking.
+   :::
 5. **Align and combine.** Frames of different exposure length are stacked in separate groups. Siril finds the stars in each frame, shifts and rotates the frame so that the stars coincide, and averages the frames. A pixel value far from the typical value for that pixel, such as a satellite trail or a cosmic ray hit, is rejected before averaging. Spectral frames are aligned by comparing the frames directly, because they have no usable star pattern.
 
    :::{admonition} Tools used
@@ -37,6 +51,12 @@ A target has one stack for each camera, optic and filter, and one more for spect
    - Noise reduction: [Cosmic Clarity](https://www.setiastro.com/).
    :::
 
+   :::{admonition} In Python
+   :class: python-call
+
+   {py:attr}`astrometrics.processing.enhancement.run(target, stack) <astrometricslib.ProcessingPipelines.enhancement>` makes the preview again for a stack, an entry of `target.stacks`.
+   :::
+
 An unchanged set of frames, calibration frames and settings does not rebuild the stack.
 
 ## Results
@@ -45,28 +65,19 @@ An unchanged set of frames, calibration frames and settings does not rebuild the
 - A stack summary that lists the frames used, the frames set aside with reasons, the exposure groups and warnings.
 - Quality measurements stored for the stack.
 
+:::{admonition} In Python
+:class: python-call
+
+- The result of `stacking.run` gives the stack file as `stacked_path` and the number of frames used as `frames_selected`.
+- {py:meth}`astrometrics.visualization.plot_image(path) <astrometricslib.Visualization.plot_image>` draws an image file.
+- The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
+:::
+
 In the desktop app, open Image Processing, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is off when the frames come from more than one camera or optic. The Calibration Library panel in the Observatory Manager shows the calibration sets and their health.
 
 ## Quality checks
 
 The pipeline checks that enough frames were kept, that each master was built from enough calibration frames, that the calibration frames fit the light frames, and that the stars in the stack are as sharp as the input frames predict. A failed check appears as a warning in the stack summary. The stack is still built.
-
-## Python
-
-The same pipeline runs from Python.
-
-```python
-from astrometricslib import Astrometrics
-
-astrometrics = Astrometrics()
-target = astrometrics.targets.get("M 13")
-result = astrometrics.processing.stacking.run(target)
-print(result.stacked_path, result.frames_selected)
-```
-
-The call stacks every frame of the target. A second argument, a page of frames from `astrometrics.targets.frames.query`, stacks only those frames.
-
-The [Using the libraries](../api/using_the_libraries.md#stacking) page describes these calls, and the [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs them on sample data.
 
 ## Related pages
 

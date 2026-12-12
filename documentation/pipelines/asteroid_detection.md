@@ -4,6 +4,12 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 
 ## Process
 
+:::{admonition} In Python
+:class: python-call
+
+{py:attr}`astrometrics.processing.asteroids.run(target, stack) <astrometricslib.ProcessingPipelines.asteroids>` runs every step below. The stack is an entry of `target.stacks` with a plate solution.
+:::
+
 1. **Gather inputs.** The search uses the individual frames, because a stack smears a moving object. It also needs a stack of the same field with a plate solution, the map from image position to sky position (see [astrometry](astrometry.md) and [stacking](stacking.md)).
 2. **Estimate each frame's pointing.** A single frame has no plate solution of its own. The pipeline builds one from the stack and the position the mount reported.
 3. **Find point sources.** Round dots are detected in every frame. Streaks from fast objects are dropped.
@@ -36,24 +42,17 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 
 The run returns the moving-object candidates with their detections, how far each progressed through the checks, and, for known asteroids, the separation from the predicted position. A summary counts frames searched, chains tested, and movers confirmed, matched and unmatched.
 
+:::{admonition} In Python
+:class: python-call
+
+{py:meth}`astrometrics.visualization.plot_asteroids(target) <astrometricslib.Visualization.plot_asteroids>` draws the stack with the detected tracks.
+:::
+
 The desktop app does not show these results, and Analyze Target does not run this pipeline. A script run in the Command Console starts it. A real asteroid seen on two nights appears as two separate candidates.
 
 ## Quality checks
 
 Each check is recorded as passed, failed or not checked. The run reports a failure when too few frames could be searched, when a frame lacks pointing information, when the SkyBoT service could not be reached, or when a mover matched no known asteroid and deserves a manual look. A search that finds nothing says little unless it could have found something, so a clean result confirms only that nothing was found.
-
-## Python
-
-The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
-
-```python
-result = astrometrics.processing.asteroids.run(target, target.stacks[0])
-figure = astrometrics.visualization.plot_asteroids(target)
-```
-
-The search reads the stack and its frames. Each result requires a manual check.
-
-The [Using the libraries](../api/using_the_libraries.md) page describes the library and its other calls.
 
 ## Related pages
 

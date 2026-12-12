@@ -4,6 +4,13 @@ A spectrum is starlight spread into its colors. The spectroscopy pipeline turns 
 
 ## Process
 
+:::{admonition} In Python
+:class: python-call
+
+- {py:attr}`astrometrics.processing.spectroscopy.run(target, stack) <astrometricslib.ProcessingPipelines.spectroscopy>` runs every step below on a spectral stack.
+- To build that stack, pass the frames from {py:meth}`astrometrics.targets.frames.query(target, filter_name="SPEC") <astrometricslib.TargetFrames.query>` to {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>`.
+:::
+
 1. **Prepare inputs.** The pipeline needs a stack of frames taken through the grating and a plate solution, the map from image position to sky position, from the [astrometry](astrometry.md) pipeline. Without a solution the stage is skipped and the job reports the reason.
 2. **Find each star.** The plate solution of a normal stack is shifted onto the spectral stack. Each catalog star is placed at its undeflected image and kept when a spectrum band is present.
 
@@ -38,28 +45,19 @@ A spectrum is starlight spread into its colors. The spectroscopy pipeline turns 
 
 Each star receives a calibrated spectrum with its uncertainty, a spectral type with match scores, a list of features, a color measured from the spectrum, and quality records.
 
+:::{admonition} In Python
+:class: python-call
+
+- {py:meth}`astrometrics.stars.get_spectrum(star) <astrometricslib.StellarCatalog.get_spectrum>` returns the spectrum of a star from {py:meth}`astrometrics.stars.get("star id") <astrometricslib.StellarCatalog.get>`.
+- {py:meth}`astrometrics.visualization.plot_spectroscopy(target, star=star) <astrometricslib.Visualization.plot_spectroscopy>` draws the spectral stack beside the spectrum.
+- The [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb) runs these calls on sample data.
+:::
+
 In the desktop app, open Image Processing and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow beside the button runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked, the star summary card shows the spectral type, and the Stellar Analysis panel lists the features.
 
 ## Quality checks
 
 Each star carries checks on the raw frame and after each major step, such as brightness of the undeflected image, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. A check that fails is marked failed in the quality summary of the stack, and a check that could not run is marked not checked. A spectrum with weak signal is dropped, except for the target star. A disagreement with the catalog can mean light from a bright neighbor overlapped the band.
-
-## Python
-
-The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
-
-```python
-spectral_frames = astrometrics.targets.frames.query(target, filter_name="SPEC")
-spectral = astrometrics.processing.stacking.run(target, spectral_frames)
-astrometrics.processing.spectroscopy.run(target, spectral.stacked_path)
-
-star = astrometrics.stars.get("some star id")
-spectrum = astrometrics.stars.get_spectrum(star)
-```
-
-The spectral stack must have a plate solution from a normal stack of the same target first.
-
-The [Using the libraries](../api/using_the_libraries.md#spectra) page describes these calls, and the [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb) runs them on sample data.
 
 ## Related pages
 

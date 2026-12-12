@@ -30,6 +30,8 @@ Rules:
 
 The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900). The root `index.rst` holds one captioned toctree per group.
 
+A pipeline step can carry two kinds of box directly below it. A blue "Tools used" box (`:class: tip`) names the external functions and services the step calls, each linked to its official documentation. A green "In Python" box (`:class: python-call`) names the call of the Python libraries that runs or repeats that step, linked to its reference entry. Pipeline pages have no separate Python section, and pages carry no other cross-link boxes.
+
 - Each page belongs to one section and appears in one toctree. A page reached only by links is marked `:orphan:`.
 - A page has one name. Toctree entries are bare paths, so the navigation shows the page's own title.
 - `llms.txt` lists each document with a one-line description. Keep it current.

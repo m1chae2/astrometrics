@@ -46,16 +46,18 @@ export interface DocFocusEntry {
 }
 
 /** The order of the topic groups in the picker. Topic kinds not named here come after them. */
-const CATEGORY_ORDER = ['Introduction', 'Desktop user guide', 'Tutorials', 'API'];
+const CATEGORY_ORDER = ['Introduction', 'Astronomy basics', 'Pipelines', 'Observatory', 'Desktop user guide', 'Tutorials', 'API'];
 
-/** The group heading for each topic kind the backend reports. Each heading is one section of the documentation site. */
+/** The group heading for each topic kind the backend reports. Each heading is one group of the documentation site. */
 const CATEGORY_LABELS: Record<string, string> = {
   introduction: 'Introduction',
-  pipelines: 'Introduction',
+  basics: 'Astronomy basics',
+  pipelines: 'Pipelines',
+  observatory: 'Observatory',
   General: 'Desktop user guide',
   'Desktop Application': 'Desktop user guide',
   user_interface: 'Desktop user guide',
-  how_to: 'Tutorials',
+  tutorials: 'Tutorials',
   notebooks: 'Tutorials',
   'Interactive Notebooks': 'Tutorials',
   api: 'API',

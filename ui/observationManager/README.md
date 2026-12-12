@@ -1,6 +1,6 @@
 # Observation Manager
 
-This folder holds the Observation Manager display. It is where you keep observation packages, plan tonight's session and follow how far the night got. The user manual describes every control: see [Observation Manager](../../documentation/user_interface/user_guides/User_Manual.md#observation-manager).
+This folder holds the Observation Manager display. It is where you keep observation packages, plan tonight's session and follow how far the night got. The user manual describes every control: see [Observation Manager](../../documentation/user_interface/manual/observation_manager.md).
 
 Terms are defined in the [glossary](../../documentation/Glossary.md). This file also explains each term when it first appears.
 

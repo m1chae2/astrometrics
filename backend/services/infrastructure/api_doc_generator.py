@@ -1117,15 +1117,12 @@ def generate_user_interface_index() -> str:
         "## The desktop app's pages",
         "",
         "- **[First session](../Getting_Started.md)**: a first session with the app.",
-        (
-            "- **[Image processing tutorial](user_guides/Image_Processing_and_Analysis_Tutorial.md)**: "
-            "one guided path from raw frames to a measured result."
-        ),
+        "- **[Stacking images](../tutorials/stacking_images.md)**: from raw frames to a stacked image.",
         (
             "- **[Observatory control guide](user_guides/Observatory_Control_and_Automation_Guide.md)**: "
             "recipes for connecting and running the telescope."
         ),
-        "- **[User manual](user_guides/User_Manual.md)**: every view and control of the app.",
+        "- **[Window and views](manual/window.md)**: the views of the app and one page for each.",
     ]
     return "\n".join(lines)
 

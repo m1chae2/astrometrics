@@ -1,71 +1,39 @@
 # Stacking
 
-The stacking pipeline turns the light frames of one target into one calibrated, aligned image with less noise, and then makes a stretched preview picture of it. It runs when the user clicks Stack Frames or when a script calls `processing.stacking.run`. A target has one stack for each camera, optic and filter, and one more for spectral frames. Imaging and spectral frames are never stacked together.
+A single astronomy frame of a faint object is noisy, and it carries flaws from the camera and the telescope. Stacking combines many frames of one target into one cleaner, sharper image. The pipeline first removes the known flaws from each frame, drops frames that are poor, lines the rest up, and averages them. It produces a calibrated stack and a stretched preview picture that shows faint detail.
 
-## Inputs
+A target has one stack for each camera, optic and filter, and one more for spectral frames. Imaging and spectral frames are never stacked together.
 
-- The target's light frames: the frame records and the FITS files they point to. A stack takes frames from one camera and one optic only. Frames from two cameras, or from one camera behind two optics, are refused with the count of each group.
-- The calibration library: dark, bias and flat frames, filed by camera, gain, offset, binning and, for darks, temperature and exposure length.
-- Earlier results: the stored measurements of each frame and the record saved beside the previous stack.
-- Settings in `[Processing.Siril]`, and Siril, the external program that builds the masters and stacks the frames.
+## Process
 
-## Stages
+1. **Match calibration frames.** Calibration frames record the flaws of the camera. A dark frame records the signal that heat adds, a bias frame records the fixed electronic offset of each pixel, and a flat frame records how sensitive each pixel is, which shows dark corners and dust shadows. The pipeline picks the calibration frames that best fit the settings of the light frames. Any substitution is flagged.
+2. **Check the calibration frames.** Frames with satellite trails or with overexposed pixels are left out of the masters, the combined calibration frames.
+3. **Calibrate the light frames.** The external program Siril builds the masters. The pipeline subtracts the bias and dark signal from each light frame and divides by the flat.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are moved aside with a recorded reason. No frame is deleted.
+5. **Align and combine.** Frames of different exposure length are stacked in separate groups. Siril finds the stars in each frame, shifts and rotates the frame so that the stars coincide, and averages the frames. A pixel value far from the typical value for that pixel, such as a satellite trail or a cosmic ray hit, is rejected before averaging. Spectral frames are aligned by comparing the frames directly, because they have no usable star pattern.
+6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Edges that fewer frames cover are trimmed.
+7. **Make the preview.** A stack is linear, so it looks almost black on a screen. The preview removes the sky gradient, balances color, stretches the brightness to lift faint detail and reduces noise. A restack keeps the earlier stack in a separate folder.
 
-Siril does the pixel work. The library decides which frames and which calibration frames go in, and it judges the result.
+An unchanged set of frames, calibration frames and settings does not rebuild the stack.
 
-1. **Dark, bias and flat matching** (`astrometricslib/pipelines/stacking/pre_processing/`). A dark frame records the signal that heat adds over an exposure. A bias frame records the fixed electronic offset of every pixel. A flat frame records how sensitive each pixel is, which shows vignetting (dark corners) and dust shadows. The pipeline sorts the lights into exposure groups and picks the darks, bias frames and flats from the calibration library for each group. A dark must match the lights in gain, offset, binning and temperature, and a flat must match the filter. When no frame fits exactly, the nearest frames are used where that is safe, and a mismatch in binning applies nothing of that kind. Each substitution is flagged.
-2. **Calibration checks**. A dark that holds a straight track from one edge to the other (a satellite or aircraft) is left out of the master. Frames of a flat set that are clipped at full scale are left out as well. The flat set is measured for count, brightness and noise. When the master flat would be noisier than its limit, a narrow Gaussian blur is added to the flat as a fallback, except for color sensors.
-3. **Master frames and calibration**. Siril combines the bias, dark and flat frames into master frames. The master dark is a median, so one cosmic-ray track cannot reach it. Each light is then calibrated: the master bias and dark are subtracted, and the result is divided by the master flat.
-4. **Frame checks** (`astrometricslib/pipelines/stacking/pre_processing/`, shared measurements in `astrometricslib/pipelines/shared/`). A gain check keeps the most common camera gain. A cloud and target alignment check compares each frame with the other frames of its session and moves frames with few stars, trailed or wide stars, a patchy sky together with weak stars, or a pointing off the field into an `_excluded` folder. A background check catches a sudden jump in sky level, as in cloud or twilight. Frames are moved, never deleted, and each has a recorded reason. Spectral frames skip the cloud check.
-5. **Unchanged-stack check**. The pipeline records the frames, the chosen calibration frames, the settings that change pixels and the code version, with a hash of them. When the hash matches the one saved beside the existing stack, the stack is kept and not rebuilt. `force=True` rebuilds anyway.
-6. **Exposure groups** (`astrometricslib/pipelines/stacking/processing/`). Frames of different exposure length, or of different ISO, are stacked in separate groups, because a longer exposure collects more light per pixel.
-7. **Registration and rejection**. Siril registers the frames of each group: it finds the stars in each frame and shifts and rotates the frame so that each star falls on the same pixel. Spectral frames have no usable star pattern, so they are aligned by phase correlation, which finds the shift between two images from their Fourier transforms. Siril then combines the frames with Winsorized sigma clipping: a pixel value far from the middle of that pixel's values in the other frames is thrown out before averaging. This removes satellite trails, cosmic ray hits and hot pixels.
-8. **Combining exposure groups**. Each group stack is lined up with the reference group, the heaviest group, by plate solving (matching stars to a catalog to find where the image points). Groups of the Moon or of spectra Siril cannot solve are lined up by correlation or by the zero-order star, the undispersed image of the star in a slitless spectrum frame. Every group is put on the reference group's brightness scale and weighted by its noise. A group whose brightness one scale factor cannot describe is left out, with its reason.
-9. **Edge trim**. Fewer frames cover the edges of a stack of several nights, so the edges are noisier. The linear stack is trimmed only where fewer than half the frames cover it. The preview picture is cropped where fewer than 85% do.
-10. **Quality measurement** (`astrometricslib/pipelines/stacking/post_processing/`). The pipeline measures the stack's star width, rejected share, noise in empty sky and the noise the frames predict, and stores each as a gate or a metric.
-11. **Preview picture** (`astrometricslib/pipelines/stacking/post_processing/`). A stack is linear, so it looks almost black on a screen. The preview removes the sky gradient, balances color, stretches the brightness to lift faint detail, removes noise and dims bright stars. Gradient removal and denoising use GraXpert and Cosmic Clarity when configured. The result is a stretched JPEG and a stretched FITS file. A restack keeps the old stack in a `_previous` folder.
+## Results
 
-## Outputs
+- A stack file and a stretched preview picture, shown in the Image Processing view.
+- A stack summary that lists the frames used, the frames set aside with reasons, the exposure groups and warnings.
+- Quality measurements stored for the stack.
 
-- `StackResult`: the stack's path (`stacked_path`), the number of frames used (`frames_selected`), the camera, the kind (imaging or spectral) and the `quality_summary`.
-- The stack file, with its rejection map, a registration record and the `_inputs.json` record, in `<stacks_path>/lights/<target>/`.
-- `<stack name>_preview.jpg` and `<stack name>_processed.fits`, the stretched picture.
-- `StackPrediction` from `stacking.predict`: the frames that would be set aside and the calibration frames that would be used, with no change made.
-- Quality measurements, readable through `quality.records.query`.
+In the desktop app, open Image Processing, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is off when the frames come from more than one camera or optic. The Calibration Library panel in the Observatory Manager shows the calibration sets and their health.
 
 ## Quality checks
 
-Each check is recorded as a gate with the state passed, failed or not checked. A gate only warns, and a stack is still built. The main ones follow.
-
-- `frame_set_aside` fails when more than a quarter of a session was set aside, which often means a poor night.
-- `calibration_frame_count` fails when a master was built from fewer than three frames, or a dark or bias master from fewer than ten different frames.
-- `calibration_metadata` fails when a calibration frame of another gain, offset or temperature was applied, or when binning excluded a kind.
-- `flat_level` and `flat_noise` fail when the flats are too dim, too bright or too noisy.
-- The output gates compare the share of rejected pixels, the share of zero pixels and the star width in the stack with the width the input frames predict. A wider star points to poor alignment.
-
-Each limit is listed on the [parameters](../api/parameters.md) page.
-
-## Operation
-
-In the desktop app, open Image Processing, pick a target and click Stack Frames in the Image Controls panel. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is off when the frames come from more than one camera or optic. The stack summary lists the frames used, the frames set aside with reasons, the exposure groups and the warnings. The Calibration Library panel in the Observatory Manager shows the calibration sets and their health.
-
-In Python:
-
-```python
-from astrometricslib import Astrometrics, get_configuration
-
-astrometrics = Astrometrics(get_configuration())
-target = astrometrics.targets.get("M 13")
-
-prediction = astrometrics.processing.stacking.predict(target)
-result = astrometrics.processing.stacking.run(target)
-astrometrics.processing.enhancement.run(target, result.stacked_path)
-print(result.stacked_path, result.frames_selected)
-```
+The pipeline checks that enough frames were kept, that each master was built from enough calibration frames, that the calibration frames fit the light frames, and that the stars in the stack are as sharp as the input frames predict. A failed check appears as a warning in the stack summary. The stack is still built.
 
 ## Related pages
 
-- [Glossary](../Glossary.md)
-- [Quality checks](../introduction/judging_quality.md)
-- [Image Processing and Analysis Tutorial](../user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md)
+- [Images and calibration](../basics/images_and_calibration.md)
 - [Astrometry](astrometry.md)
+- [Photometry](photometry.md)
+- [Quality checks](../introduction/judging_quality.md)
+- [Public Python API](../api/public_api.md)
+- [Stacking images](../tutorials/stacking_images.md)
+- [Image Processing](../user_interface/manual/image_processing.md)

@@ -35,7 +35,7 @@ The profile also offers the five tools that start a job in the app (see the next
 - puts a comment block at the top that says an AI client added the script, the date, and the description;
 - saves into the same folder as the console's My scripts list (the `scripts` folder at the repository root), through the `terminal:list_scripts` and `terminal:save_script` RPC methods and calls no method that runs code.
 
-Its description tells the AI how to write the script: public `astrometrics` and `wayfinder` calls only, the analysis in a function with explicit inputs, and the console helpers (`selection`, `show`, `doc`) and printing only in a few driver lines that call it, so a useful function can move into the library ([library quick start](../../documentation/how_to/library_quick_start.md), Section 4).
+Its description tells the AI how to write the script: public `astrometrics` and `wayfinder` calls only, the analysis in a function with explicit inputs, and the console helpers (`selection`, `show`, `doc`) and printing only in a few driver lines that call it, so a useful function can move into the library ([Contributing](../../CONTRIBUTING.md#moving-a-console-function-into-the-library)).
 
 The Command Console reads its script list when it opens. Saving a script also sends the `scripts:changed` event, so an open console reloads its My scripts list at once. Its class is `author`, which the profile offers.
 

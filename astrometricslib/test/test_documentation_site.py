@@ -1,49 +1,47 @@
 """Purpose: Keep the documentation site's navigation simple and consistent.
 
-Description: The Sphinx site under ``documentation/`` is organized into four
-sections: the introduction (with the pipelines), the desktop user guide, the
-tutorials and the API. The root page holds one captioned toctree per
-navigation group, so the left navigation panel lists every page under its
-group heading. The section pages are orphans reached from the cards on the
-root page. These tests check, from the source files alone:
+Description: The Sphinx site under ``documentation/`` is organized into
+navigation groups: introduction, astronomy basics, pipelines, observatory,
+desktop user guide, tutorials and API. The root page holds one captioned
+toctree per group, so the left navigation panel lists every page under its
+group heading. These tests check, from the source files alone:
 
 - the root page's toctree captions are exactly the navigation groups;
 - every page of the site is in exactly one toctree, so it has one place in the
-  navigation, except pages marked ``:orphan:`` and generated API pages
-  (``api/parameters.md`` is written at build time and is skipped when
-  the build has not run yet);
+  navigation, except pages marked ``:orphan:`` and generated API pages;
 - no toctree entry carries its own label, so the navigation always shows each
   page's own title;
-- each link on a section page uses the exact title of the page it links to,
-  so a document has one name everywhere;
 - every link and anchor in ``llms.txt``, the topic map for AI agents at the
   repository root, resolves, and the map covers the site's key pages.
 """
 
-import json
 import re
 from collections import Counter
 from pathlib import Path
-
-import pytest
 
 from astrometricslib.test.test_documentation_style import _anchors
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "documentation"
-SECTION_PAGES = ("introduction/index", "desktop_user_guide", "tutorials", "api/index")
-NAV_GROUPS = ("Introduction", "Pipelines", "Observatory", "Desktop user guide", "Tutorials", "API")
+NAV_GROUPS = (
+    "Introduction",
+    "Astronomy basics",
+    "Pipelines",
+    "Observatory",
+    "Desktop user guide",
+    "Tutorials",
+    "API",
+)
 TOCTREE_CAPTION = re.compile(r"^\.\. toctree::\n(?:[ \t]+:[a-z]+:.*\n)*?[ \t]+:caption: (.+)$", re.MULTILINE)
-# Pages the Sphinx build writes (build/documentation/parameter_tables.py). They
+# Pages the Sphinx build writes. The site has none at present. They
 # are absent from a fresh checkout, so a toctree entry for one is not an error.
-GENERATED_PAGES = ("api/parameters",)
+GENERATED_PAGES: tuple[str, ...] = ()
 # Folders Sphinx does not build into the website, plus the API pages
 # sphinx-automodapi generates and links itself.
 SKIPPED = ("_build/", "api/generated/", ".venv/")
 SUFFIXES = (".md", ".rst", ".ipynb")
 RST_TOCTREE = re.compile(r"^\.\. toctree::\n((?:[ \t]+.*\n|\n)*)", re.MULTILINE)
 MYST_TOCTREE = re.compile(r"^```\{toctree\}\n(.*?)^```", re.MULTILINE | re.DOTALL)
-BULLET_LINK = re.compile(r"^- \[([^\]]+)\]\(([^)#]+)\)", re.MULTILINE)
 LLMS_TXT = REPO_ROOT / "llms.txt"
 LLMS_LINK = re.compile(r"\]\(([^)]+)\)")
 LLMS_PATH = re.compile(
@@ -51,10 +49,9 @@ LLMS_PATH = re.compile(
 )
 LLMS_REQUIRED = (
     "documentation/Glossary.md",
-    "documentation/introduction/index.md",
-    "documentation/desktop_user_guide.md",
-    "documentation/api/index.rst",
-    "documentation/how_to/library_quick_start.md",
+    "documentation/introduction/overview.md",
+    "documentation/Installation.md",
+    "documentation/api/public_api.md",
 )
 
 
@@ -145,48 +142,6 @@ def _toctree_entries(path: Path) -> list[tuple[str, str]]:
     return entries
 
 
-def _title(path: Path) -> str:
-    """Return the title a page shows in the navigation.
-
-    Parameters
-    ----------
-    path : `pathlib.Path`
-        A page.
-
-    Returns
-    -------
-    title : `str`
-        The first level-one heading.
-    """
-    if path.suffix == ".ipynb":
-        cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
-        text = "\n".join("".join(cell["source"]) for cell in cells if cell["cell_type"] == "markdown")
-    else:
-        text = path.read_text(encoding="utf-8")
-    if path.suffix == ".rst":
-        match = re.search(r"^(\S.*)\n=+\s*$", text, re.MULTILINE)
-    else:
-        match = re.search(r"^# (.+)$", text, re.MULTILINE)
-    assert match, f"{path.relative_to(SOURCE)} has no title"
-    return match.group(1).strip()
-
-
-def _docname_of_link(destination: Path) -> str:
-    """Return the document name of a link target.
-
-    Parameters
-    ----------
-    destination : `pathlib.Path`
-        The resolved path a link points to.
-
-    Returns
-    -------
-    name : `str`
-        The path relative to the source folder, without its suffix.
-    """
-    return destination.relative_to(SOURCE.resolve()).with_suffix("").as_posix()
-
-
 def _is_orphan(path: Path) -> bool:
     """Say whether a page is marked as outside the navigation.
 
@@ -246,23 +201,6 @@ def test_toctree_entries_carry_no_labels() -> None:
         "Write toctree entries as bare paths; change the page's own title instead of labeling "
         f"the entry: {labelled}"
     )
-
-
-@pytest.mark.parametrize("section", SECTION_PAGES)
-def test_section_links_use_page_titles(section: str) -> None:
-    """Each link on a section page reads exactly as its target's title."""
-    path = _source_of(section)
-    assert path is not None, f"missing section page {section}"
-    problems = []
-    for text, target in BULLET_LINK.findall(path.read_text(encoding="utf-8")):
-        destination = (path.parent / target).resolve()
-        if _docname_of_link(destination) in GENERATED_PAGES and not destination.exists():
-            continue
-        assert destination.exists(), f"{section}: link to missing {target}"
-        title = _title(destination)
-        if text != title:
-            problems.append(f"'{text}' links to a page titled '{title}'")
-    assert not problems, f"{section}: use each page's own title as the link text: {problems}"
 
 
 def test_llms_txt_links_resolve() -> None:

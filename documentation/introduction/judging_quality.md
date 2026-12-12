@@ -42,6 +42,6 @@ The AI companion also provides night reviews and the target ranking.
 
 ## Related pages
 
-- [User manual](../user_interface/user_guides/User_Manual.md)
-- [Processing tutorial](../user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md)
+- [Window and views](../user_interface/manual/window.md)
+- [Stacking images](../tutorials/stacking_images.md)
 - [Stacking](../pipelines/stacking.md)

@@ -1,0 +1,58 @@
+# Planetarium
+
+![Planetarium](../user_guides/assets/planetarium.png)
+
+The Planetarium shows the sky from the observing site, locates objects and slews the telescope to them.
+
+## Layout
+
+The left column lists targets and stars. The center is the sky map, with a toolbar at the top right and a time bar at the bottom.
+
+## Map controls
+
+| Control | Function |
+| --- | --- |
+| By target and By spectral class | Work as in the [Astronomy Manager](astronomy_manager.md). Selecting a star centers the map on it |
+| Layers menu | Check boxes for Stars, Constellations, Coordinate Grid, Deep Catalog, Ground Horizon and Tracking Risk Heatmap. The heatmap colors the sky by the likelihood of star trailing in the mount's tracking |
+| Telescope and FOV Outline check boxes | Show the mount's pointing mark and the outline of the camera's field of view |
+| Session menu | No Session Selected, All Sessions (Cumulative), or one dated session. A session draws its alignment points on the map. A click on a point opens a card with the pointing error, frame count and exposure total |
+| Date & Time button | Opens the Date and Time dialog. The Date and Time tab has arrows for each part of the date and time. The Julian Day tab moves in steps of one day. Reset to Now returns to the live sky |
+| FOV readout | Field of view of the map in degrees |
+| Mouse drag and wheel | Drag moves the view. The wheel zooms |
+| Arrow keys | Move the view. Ctrl+Up and Ctrl+Down zoom |
+
+## Objects
+
+| Control | Function |
+| --- | --- |
+| Click on an object | Selects the object and opens an information card |
+| Right-click on an object | Opens a menu with the star ID and coordinates. Open in Astronomy Manager appears when the object has a spectrum or photometry. Slew Telescope Here appears when a mount is connected. It is greyed while Ekos controls the equipment, with a Why unavailable? button beside it |
+| Information card | Lists Magnitude and Spectral Type for stars, RA/Dec, Alt/Az, Hour Angle and Rise/Set. View in Astronomy Manager appears for stars with data |
+| Add to observation package | On the information card. Opens the target's package in the [Observation Manager](observation_manager.md) library, or creates an empty one |
+
+## Framing
+
+| Control | Function |
+| --- | --- |
+| Framing button and panel | Opens a panel for the selected target with Rows, Columns, Overlap (%) and a rotation. The panel lists the center and rotation of each panel, and the map outlines each panel. The rotation is in degrees east of north |
+| Send framing to package | Saves the center, rotation and panels in the target's package. It is off, with the reason shown, until a target is selected and the panel list has panels |
+
+## Time bar and equipment
+
+| Control | Function |
+| --- | --- |
+| Play button | Starts and pauses the motion of the sky. While playing, a menu sets the speed |
+| Slider | Sets the time from 12 hours before now to 12 hours after. The label reads Live Time or the offset in hours |
+| Equipment button | Shows the camera name and opens a panel with Telescope, Focal Length, Camera, Pixel Size, Sensor, Plate Scale and FOV. Only the camera can be changed there |
+| Deep catalog prompt | Appears when the Gaia DR3 star catalog is missing or incomplete on this computer. It shows a command to run in a terminal. Copy copies it. Not now and Don't remind me hide the prompt |
+
+## Related settings
+
+The Equipment tab in Settings holds the cameras and optics that the Equipment button lists. See [Settings](settings.md).
+
+## Related pages
+
+- [Window and views](window.md)
+- [Astronomy Manager](astronomy_manager.md)
+- [Observation Manager](observation_manager.md)
+- [Observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md)

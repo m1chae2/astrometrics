@@ -2,19 +2,25 @@
 
 > A desktop app and two Python libraries for astrophotography, photometry, spectroscopy and observatory control. astrometricslib turns telescope frames into measurements; wayfindinglib plans, runs and protects an observing night. This file maps each topic to the documents that explain it and the code that implements it. Read the documents first to learn what something is meant to do and where it lives, then confirm in the code. When a document and the code disagree, the code is the current behavior: say so and treat the document as needing a fix.
 
-Paths are relative to the repository root. The documentation site has four sections: the introduction (with the pipelines), the desktop user guide, the tutorials, and the API. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
+Paths are relative to the repository root. The documentation site has seven groups: introduction, astronomy basics, pipelines, observatory, desktop user guide, tutorials and API. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
 
 ## Introduction
 
-- [Introduction](documentation/introduction/index.md): the list of introduction pages below.
 - [Overview](documentation/introduction/overview.md): the overview of the app and the libraries.
 - [Stored data](documentation/introduction/stored_data.md): targets, frames, stacks, equipment and the other data the app stores.
 - [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/analytics/result_quality/.
 - [Glossary](documentation/Glossary.md): definitions of the terms used everywhere.
 
+## Astronomy basics
+
+- [Images and calibration](documentation/basics/images_and_calibration.md): light frames, noise, and dark, flat and bias frames.
+- [Sky positions](documentation/basics/sky_positions.md): sky coordinates, plate solving and star catalogs.
+- [Brightness and variable stars](documentation/basics/brightness.md): magnitudes, comparison stars and light curves.
+- [Spectra](documentation/basics/spectra.md): gratings, absorption lines and star classes.
+- [Moving objects](documentation/basics/moving_objects.md): asteroids and objects that look similar.
+
 ## Pipelines
 
-- [Pipelines](documentation/pipelines/index.md): one page per pipeline: inputs, stages, outputs, quality checks and operation.
 - [Stacking](documentation/pipelines/stacking.md): calibration, frame checks, registration, rejection and combination. Code: astrometricslib/pipelines/stacking/.
 - [Astrometry](documentation/pipelines/astrometry.md): star detection, plate solving, and matching to Gaia and SIMBAD. Code: astrometricslib/pipelines/astrometry/.
 - [Photometry](documentation/pipelines/photometry.md): aperture photometry, the comparison ensemble, light curves and variability. Code: astrometricslib/pipelines/photometry/.
@@ -28,25 +34,24 @@ Paths are relative to the repository root. The documentation site has four secti
 
 ## Desktop user guide
 
-- [Desktop user guide](documentation/desktop_user_guide.md): the list of guides below.
 - [Installation](documentation/Installation.md): setting up the app and its environment.
 - [First session](documentation/Getting_Started.md): a first session with the app.
-- [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
+- [Window and views](documentation/user_interface/manual/window.md): the views, the status header and the shared controls. One page per view follows in documentation/user_interface/manual/: image_viewer.md, image_processing.md, command_console.md, astronomy_manager.md, planetarium.md, observatory_manager.md, observation_manager.md and settings.md.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses.
 
 ## Tutorials
 
-- [Tutorials](documentation/tutorials.md): the list of tutorials below.
-- [Image processing tutorial](documentation/user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md): one guided path from raw frames to a result.
-- [Library quick start](documentation/how_to/library_quick_start.md): a first call to the Python library, and how to promote a function tried in the Command Console into the library.
+- [Stacking images](documentation/tutorials/stacking_images.md): from raw frames to a stacked image.
+- [Identifying stars](documentation/tutorials/identifying_stars.md): plate solving a stack and naming its stars.
+- [Measuring a variable star](documentation/tutorials/measuring_a_variable_star.md): photometry and a light curve.
+- [Recording a spectrum](documentation/tutorials/recording_a_spectrum.md): a grating image to a spectrum and a star class.
 - [Notebook tutorials](documentation/notebooks/index.md): runnable notebooks that call both libraries.
 
 ## API
 
-- [API](documentation/api/index.rst): the list of API pages below.
-- [Code structure](documentation/api/code_structure.md): the layers of the repository and what each one may import.
-- API reference: documentation/api/index.rst. The fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
-- Parameters: the page documentation/api/parameters.md is generated at build time from the `TunedParameter` declarations in the code (public module `astrometricslib.parameters`). Each parameter has a status of Measured, Partly measured or Design estimate.
+- [Public API](documentation/api/public_api.md): the public entry points of both libraries, with examples.
+- API reference: the fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
+- Parameters: each `TunedParameter` is declared in the code next to the calculation that uses it; `collect_parameters` in the public module `astrometricslib.parameters` lists them.
 - [Contributing](CONTRIBUTING.md): commit messages, issues, branches and pull requests.
 
 ## Image processing (astrometricslib)

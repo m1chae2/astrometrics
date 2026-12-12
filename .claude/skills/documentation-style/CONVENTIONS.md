@@ -10,10 +10,13 @@ This file, kept with the `documentation-style` skill for AI assistants, is the r
 
 | Content | Home |
 | --- | --- |
-| Concepts, in plain language, with no code names | `documentation/introduction/` |
+| The app and its stored data, in plain language | `documentation/introduction/` |
+| Astronomy concepts, in plain language, with no code names | `documentation/basics/` |
+| What each pipeline does and how it generally works | `documentation/pipelines/`, `documentation/observatory/` |
 | Definitions of terms | `documentation/Glossary.md` |
-| Installation, tutorials, the user manual | Using the app (`documentation/desktop_user_guide.md`) |
-| Library quick start, API reference, parameter tables | For developers (`documentation/api/index.rst`) |
+| Installation, a first session, one page per view | `documentation/Installation.md`, `documentation/Getting_Started.md`, `documentation/user_interface/manual/` |
+| Project tutorials | `documentation/tutorials/` |
+| Public API with examples, generated reference | `documentation/api/` |
 | Tuned values, their `status` and `measured_on` | The `TunedParameter` declarations in the code |
 | How a module or pipeline stage works | `README.md` next to the code |
 
@@ -21,11 +24,11 @@ Rules:
 
 - The code and its docstrings are the reference. A document does not repeat what the code states.
 - Each `TunedParameter` records its `status` (Measured, Partly measured or Design estimate) and `measured_on`. Changing a value or its method updates those fields.
-- Parameter tables are generated from the declarations. Never edit them by hand.
+- Tuned values do not appear on the site.
 
 ### 1.1 The site's sections
 
-The site has four sections: Introduction (which includes the Pipelines pages), Desktop user guide, Tutorials and API. Pipeline pages give semi-technical overviews of each pipeline (inputs, stages, outputs, quality checks, how to run it). The root `index.rst` lists only the section pages.
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and API. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the public Python API, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900). The root `index.rst` holds one captioned toctree per group.
 
 - Each page belongs to one section and appears in one toctree. A page reached only by links is marked `:orphan:`.
 - A page has one name. Toctree entries are bare paths, so the navigation shows the page's own title.

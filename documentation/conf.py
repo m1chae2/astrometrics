@@ -60,7 +60,6 @@ extensions = [
     "ui_autodoc",
     "tutorial_indexer",
     "library_result_fields",
-    "parameter_tables",
 ]
 
 

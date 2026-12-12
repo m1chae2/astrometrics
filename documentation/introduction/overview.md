@@ -47,5 +47,6 @@ Existing frames can be imported into the library and processed without a telesco
 ## Related pages
 
 - [First session](../Getting_Started.md)
-- [User manual](../user_interface/user_guides/User_Manual.md)
-- [Pipelines](../pipelines/index.md)
+- [Window and views](../user_interface/manual/window.md)
+- [Images and calibration](../basics/images_and_calibration.md)
+- [Stacking](../pipelines/stacking.md)

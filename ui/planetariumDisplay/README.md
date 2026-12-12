@@ -1,6 +1,6 @@
 # Planetarium
 
-This folder holds the Planetarium display. It draws the sky from your site, lets you find objects and send the telescope to them, and sends targets and framing to the observation packages. The user manual describes every control: see [Planetarium](../../documentation/user_interface/user_guides/User_Manual.md#planetarium).
+This folder holds the Planetarium display. It draws the sky from your site, lets you find objects and send the telescope to them, and sends targets and framing to the observation packages. The user manual describes every control: see [Planetarium](../../documentation/user_interface/manual/planetarium.md).
 
 Terms are defined in the [glossary](../../documentation/Glossary.md). This file also explains each term when it first appears.
 

@@ -166,3 +166,34 @@ def encode_rpc_success_body(result: Any, request_id: int | str | None) -> bytes:
     return json.dumps(
         envelope, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":")
     ).encode("utf-8")
+
+
+def encode_rpc_socket_reply(request_id: int, result: Any = None, error: dict[str, Any] | None = None) -> str:
+    """Turn a finished call into the text of a ``/ws/rpc`` reply.
+
+    A success reply is ``{"id", "result"}``, where ``result`` is the same data
+    that ``POST /api/rpc`` puts under ``result.data``. A failure reply is
+    ``{"id", "error"}``, where ``error`` is the `ErrorInfo` record. The
+    conversion can take a few hundred milliseconds for a large result, so the
+    caller runs this in a worker thread.
+
+    Parameters
+    ----------
+    request_id : `int`
+        The ``id`` the app sent with the call.
+    result : `~typing.Any`, optional
+        The raw value the handler returned. Unused when `error` is given.
+    error : `dict` [`str`, `~typing.Any`], optional
+        The `ErrorInfo` record, as JSON-safe data.
+
+    Returns
+    -------
+    text : `str`
+        The JSON text of the reply.
+    """
+    reply: dict[str, Any] = {"id": request_id}
+    if error is not None:
+        reply["error"] = error
+    else:
+        reply["result"] = serialize_rpc_result(result)
+    return json.dumps(reply, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

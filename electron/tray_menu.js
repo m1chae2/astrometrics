@@ -16,8 +16,22 @@
 import { callRpc } from './backend_client.js';
 import { emergencyPark } from './emergency_park.js';
 
-/** How often (ms) the status lines are refreshed. */
+/** How often (ms) the status lines are refreshed while the mount is connected. */
 export const TRAY_REFRESH_MS = 5000;
+
+/**
+ * How often (ms) the status lines are refreshed while the mount is not connected or the backend
+ * does not answer. Nothing moves then, so a slow check is enough: it only has to notice that the
+ * mount came back, and half a minute is short next to the minutes it takes to connect one.
+ */
+export const TRAY_IDLE_REFRESH_MS = 30000;
+
+/**
+ * How long (ms) the observatory name and the simulator flag are kept before they are read again.
+ * They change only when the user picks other equipment or restarts the app, so one read a minute
+ * is plenty. This keeps two of the three requests of each refresh off the backend.
+ */
+export const TRAY_DETAILS_TTL_MS = 60000;
 
 /** Longest time (ms) one status request may take before it counts as offline. */
 const STATUS_TIMEOUT_MS = 3000;
@@ -86,18 +100,32 @@ async function askBackend(method, options) {
  * Never throws. When the telescope status cannot be read, the result is the
  * offline status.
  *
- * @param {object} [options] Options passed on to `callRpc` (for tests).
+ * @param {object} [options] Options passed on to `callRpc` (for tests), plus an optional
+ *   `detailsCache` object. With a cache, the observatory name and the source are read again
+ *   only after `TRAY_DETAILS_TTL_MS`.
  * @returns {Promise<object>} The status used to build the menu.
  */
 export async function fetchTrayStatus(options = {}) {
-  const telescope = await askBackend('telescope:status', options);
+  const { detailsCache = null, ...rpcOptions } = options;
+  const telescope = await askBackend('telescope:status', rpcOptions);
   if (!telescope || typeof telescope !== 'object') return { ...OFFLINE_STATUS };
 
   const connected = telescope.connectionStatus === 'Connected';
-  const [source, equipment] = await Promise.all([
-    askBackend('observatory:get_source', options),
-    askBackend('observatory:get_active_telescope', options),
-  ]);
+  let details = detailsCache && detailsCache.value && Date.now() - detailsCache.at < TRAY_DETAILS_TTL_MS
+    ? detailsCache.value
+    : null;
+  if (!details) {
+    const [freshSource, freshEquipment] = await Promise.all([
+      askBackend('observatory:get_source', rpcOptions),
+      askBackend('observatory:get_active_telescope', rpcOptions),
+    ]);
+    details = { source: freshSource, equipment: freshEquipment };
+    if (detailsCache && freshSource) {
+      detailsCache.value = details;
+      detailsCache.at = Date.now();
+    }
+  }
+  const { source, equipment } = details;
   // The launch report says whether the app is off live hardware. A failed start is not shown as a simulator.
   const launch = source && source.launch;
   const simulator = Boolean(launch && launch.live_hardware === false) && !source.failed;
@@ -166,8 +194,10 @@ export function buildTrayMenuTemplate(status, actions) {
  */
 export function createTrayMenu({
   tray, Menu, getMainWindow, quit, notify, needsClickToOpenMenu, log = console,
-  fetchStatus = fetchTrayStatus, park = emergencyPark,
+  fetchStatus = null, park = emergencyPark,
 }) {
+  const detailsCache = { value: null, at: 0 };
+  const readStatus = fetchStatus || (() => fetchTrayStatus({ detailsCache }));
   let status = { ...OFFLINE_STATUS };
   let target = null;
   let menuOpen = false;
@@ -231,7 +261,7 @@ export function createTrayMenu({
   /** Reads the status from the backend and rebuilds the menu. Never throws. */
   const refresh = async () => {
     try {
-      status = await fetchStatus();
+      status = await readStatus();
     } catch {
       status = { ...OFFLINE_STATUS };
     }
@@ -246,15 +276,23 @@ export function createTrayMenu({
   }
 
   rebuild();
-  void refresh();
-  // An offline backend costs one quick failed request per tick: the extra
-  // detail requests are skipped until the telescope status answers again.
-  const timer = setInterval(() => { void refresh(); }, TRAY_REFRESH_MS);
-  if (typeof timer.unref === 'function') timer.unref();
+  // A connected mount is checked every 5 s. Without one, nothing moves, so the next check waits
+  // 30 s. Each check sets the delay for the next, so the pace follows the last answer.
+  let timer = null;
+  const scheduleNext = () => {
+    if (stopped) return;
+    const delay = status.mount === 'Disconnected' ? TRAY_IDLE_REFRESH_MS : TRAY_REFRESH_MS;
+    timer = setTimeout(async () => {
+      await refresh();
+      scheduleNext();
+    }, delay);
+    if (typeof timer.unref === 'function') timer.unref();
+  };
+  void refresh().then(scheduleNext);
 
   return {
     refresh,
     setTarget: (name) => { target = name || null; rebuild(); },
-    stop: () => { stopped = true; clearInterval(timer); },
+    stop: () => { stopped = true; clearTimeout(timer); },
   };
 }

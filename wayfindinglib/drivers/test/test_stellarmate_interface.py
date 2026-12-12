@@ -19,6 +19,23 @@ from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
 
 
+@pytest.fixture(autouse=True)
+def _skip_host_name_check() -> Any:
+    """Turn off the unresolvable-name shortcut.
+
+    The shortcut runs ``ssh -G`` and a name lookup, which the tests that
+    mock ``subprocess.run`` for the real ssh call do not expect. Its own
+    tests are in ``test_stellarmate_offline_name.py``.
+
+    Yields
+    ------
+    None
+        Runs the test with the shortcut off.
+    """
+    with patch.object(StellarMateInterface, "_ssh_config_host_name", return_value=None):
+        yield
+
+
 def test_resolve_remote_folder_name_matches_underscore_variant() -> None:
     """Verify a space-to-underscore variant resolves against the listing."""
     driver = StellarMateInterface(host_alias="test-host")
@@ -720,3 +737,27 @@ def test_refused_login_is_still_logged_as_an_error(
         driver.list_remote_targets()
     assert [record for record in caplog.records if record.levelno >= logging.ERROR]
     assert driver._last_connection_status is True
+
+
+def test_check_connection_reuses_an_offline_answer_that_just_came_in() -> None:
+    """A check right after a failed run does not run a second slow probe."""
+    driver = StellarMateInterface(host_alias="localhost")
+
+    with patch("subprocess.run", side_effect=_refused()) as mock_run:
+        with pytest.raises(ExternalServiceError):
+            driver._run_command(["ssh", "--", "localhost", "ls"])
+        assert driver.check_connection() is False
+
+    mock_run.assert_called_once()
+
+
+def test_check_connection_probes_again_once_the_offline_answer_is_old() -> None:
+    """An offline answer older than the reuse window is probed afresh."""
+    driver = StellarMateInterface(host_alias="localhost")
+    driver._last_connection_status = False
+    driver._last_offline_answer_time = time.time() - 60
+
+    with patch("subprocess.run", side_effect=_refused()) as mock_run:
+        assert driver.check_connection() is False
+
+    mock_run.assert_called_once()

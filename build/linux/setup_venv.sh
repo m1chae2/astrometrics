@@ -27,12 +27,13 @@ die()  { err "$*"; exit 1; }
 # Find a suitable Python 3 interpreter (not the venv itself)
 # ---------------------------------------------------------------------------
 
-# Accept only 3.14+. The codebase uses PEP 758 parenthesis-less
+# Accept only 3.15+. The codebase uses PEP 758 parenthesis-less
 # multi-exception `except A, B:`, which is a SyntaxError on 3.13 and
 # earlier, so an older interpreter builds a venv that cannot import the
 # package at all -- a confusing failure well after setup appears to succeed.
+# The backend also turns on lazy imports (PEP 810), which need 3.15.
 is_supported_python() {
-  "$1" -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" 2>/dev/null
+  "$1" -c "import sys; sys.exit(0 if sys.version_info >= (3, 15) else 1)" 2>/dev/null
 }
 
 find_python() {
@@ -44,7 +45,7 @@ find_python() {
     return 1
   fi
 
-  for candidate in python3.14 python3 python; do
+  for candidate in python3.15 python3 python; do
     if command -v "$candidate" >/dev/null 2>&1; then
       if is_supported_python "$candidate"; then
         echo "$(command -v "$candidate")"; return 0
@@ -106,7 +107,7 @@ if [ ! -f "$CONFIG_FILE" ] && [ ! -f "$LEGACY_CONFIG_FILE" ] && [ -f "$CONFIG_TE
 fi
 
 # Locate system Python.
-SYSTEM_PYTHON=$(find_python) || die "No Python 3.14+ interpreter found (required: PEP 758 except syntax). Install python3.14, or set PYTHON_BIN to one, and try again."
+SYSTEM_PYTHON=$(find_python) || die "No Python 3.15+ interpreter found (required: PEP 758 except syntax). Install python3.15, or set PYTHON_BIN to one, and try again."
 log "Using Python: $SYSTEM_PYTHON ($($SYSTEM_PYTHON --version 2>&1))"
 
 # Optionally blow away the existing venv.
@@ -183,6 +184,10 @@ log "Installing pyindi-client (real INDI hardware control)..."
 # for that agreement only in setup_siril_gpu.sh. CuPy then finds the CUDA
 # toolkit already on the machine (for example in /usr/local/cuda), and if there
 # is none the app uses the CPU.
+# As of 2026-12, CuPy has no wheel for Python 3.15 (its newest are for 3.14), so
+# the install below fails on 3.15 with the warning, and photometry measures on
+# the CPU. astrometricslib/_internal/drivers/gpu.py imports CuPy inside
+# try/except ImportError, which also keeps that import eager under lazy imports.
 if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   CUDA_MAJOR="$(nvidia-smi | sed -nE 's/.*CUDA (UMD )?Version: *([0-9]+)\..*/\2/p' | head -n 1)"
   case "$CUDA_MAJOR" in

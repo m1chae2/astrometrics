@@ -7,6 +7,15 @@ SIGUSR1 handler that dumps every thread's stack to the log. The routes live in
 `backend/routers/`, and the start-up work in `backend/startup.py`.
 """
 
+from backend import lazy_imports
+
+# Turn on lazy imports (Python 3.15) before the heavy imports below, so
+# start-up loads each library only when it is used. Only the program itself
+# does this; a worker process that re-imports this module, or a test, stays
+# eager.
+if __name__ == "__main__":
+    lazy_imports.enable()
+
 import asyncio
 import faulthandler
 import logging
@@ -40,7 +49,7 @@ from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_inter
 from backend import startup
 from backend.container import container
 from backend.routers import figures, rpc_router, startup_routes, static_files, websockets
-from backend.services.infrastructure.heavy_lane import run_heavy
+from backend.services.infrastructure.heavy_lane import note_lane_ready, run_heavy, wait_for_quiet_heavy_lane
 from backend.services.infrastructure.host_check import HostCheckMiddleware
 from backend.services.infrastructure.rpc_timing import VERBOSE, VERBOSE_LEVEL_NAME
 from backend.services.infrastructure.session_auth import ALLOWED_ORIGINS, LAN_ORIGIN_REGEX
@@ -177,13 +186,23 @@ async def _warm_up_in_order() -> None:
     Then the Image Processing reviews of the same targets, one target per
     step, newest first. The slower night reviews (about 6.6 s) come last.
     Each step runs in the heavy lane, the same limited set of places the
-    heavy RPC calls use, so the warm-up never adds to the user's first heavy
-    calls.
+    heavy RPC calls use. Before each step after the first, the warm-up
+    waits for a quiet lane (`wait_for_quiet_heavy_lane`): the app loads its
+    first screens just after the splash, and a warm-up step holding a place
+    then made those requests queue. The quiet period counts from the moment
+    the first step ends (`note_lane_ready`). The wait ends after
+    `QUIET_WAIT_LIMIT_SECONDS`, so the warm-up still runs with no app
+    connected.
     """
     await run_heavy(startup.warm_start_up_caches)
+    # The quiet period counts from the moment the app is ready.
+    note_lane_ready()
+    await wait_for_quiet_heavy_lane()
     targets = await run_heavy(startup.warm_depth_goals)
     for target_id in targets or []:
+        await wait_for_quiet_heavy_lane()
         await run_heavy(startup.warm_target_reviews, target_id)
+    await wait_for_quiet_heavy_lane()
     await run_heavy(startup.warm_night_reviews)
 
 

@@ -36,6 +36,13 @@ export interface ProjectionContext {
   /** When true, the viewport is locked to follow a fixed RA/Dec coordinate. */
   trackingMode: boolean;
   projectCoords: (ra: number, dec: number) => { x: number; y: number; visible: boolean; alt: number };
+  /**
+   * Like projectCoords, for a star or target. It remembers the object's altitude and azimuth
+   * while the sky has not turned, so a pan or zoom redoes only the screen projection. Overlays
+   * that draw many objects use this (see {@link projectObject} in overlayShared). An object too
+   * far from the view to be on screen comes back not visible, without any alt/az math.
+   */
+  projectObject?: (object: { ra: number; dec: number }) => { x: number; y: number; visible: boolean; alt: number };
   getAltAz: (ra: number, dec: number) => { alt: number; az: number };
   getRaDec: (alt: number, az: number) => { ra: number; dec: number };
   telescopeConnected?: boolean;
@@ -62,6 +69,11 @@ export interface ProjectionContext {
   framingPanels?: FramingPanelCorners[];
   /** The Images layer: each target's stack picture and where it lies on the sky. */
   stackPictures?: StackPictureLayerInput;
+  /**
+   * True while the user is panning or zooming. The picture layer then draws a coarser mesh,
+   * and draws full detail on the frame after the view stops.
+   */
+  viewInMotion?: boolean;
 }
 
 /** What the Images layer (StackPictureOverlay) draws from. */

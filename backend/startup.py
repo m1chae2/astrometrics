@@ -3,7 +3,8 @@
 Description: The app's lifespan in `backend.main_backend` calls these
 functions. They:
 
-* poll the telescope every two seconds so the app's telemetry stays fresh,
+* poll the telescope so the app's telemetry stays fresh (every two seconds,
+  or every ten seconds while it is offline),
   and send the app the running jobs of the shared job list when they change
   (`periodic_telemetry_loop`, `publish_running_jobs`), so a job another
   program started (an AI tool, a console script) shows up at once;
@@ -12,11 +13,16 @@ functions. They:
   `sky_catalog_warmup_finished`, and the desktop shell keeps its splash
   screen up until it is set;
 * build the depth goal status of the targets most likely to be opened first,
-  so the first Image Processing visit finds it kept (`warm_depth_goals`);
+  so the first Image Processing visit finds it kept (`warm_depth_goals`).
+  This and the two steps after it start only once the app has stopped asking
+  for heavy work for a short while (`wait_for_quiet_heavy_lane`), so they do
+  not make the app's first screens queue. They still run when no app is
+  connected;
 * read the star-shape review, the frame states and the grouped frame list of
   those same targets, so the Image Processing panels of the first target
   open from warm caches (`warm_target_reviews`);
-* build the three most recent night reviews once the screens are ready, so
+* build the three most recent night reviews once the screens have stopped
+  asking for heavy work, so
   the Observatory Manager opens at once (`warm_night_reviews`);
 * read those Image Processing reviews again in the background after a
   target's data changes during the night (`keep_target_reviews_warm`).
@@ -45,6 +51,14 @@ logger = logging.getLogger(__name__)
 sky_catalog_warmup_finished = threading.Event()
 
 
+JOBS_POLL_SECONDS = 2.0
+"""Seconds between reads of the running jobs (and the loop's wake-up).
+
+The job list is a local table, so a read is cheap, and a job another
+program started shows in the app within this time.
+"""
+
+
 def publish_running_jobs() -> None:
     """Send the app the jobs that are running now, read from the job list.
 
@@ -66,12 +80,17 @@ def publish_running_jobs() -> None:
 
 
 async def periodic_telemetry_loop() -> None:
-    """Poll the telescope status and the running jobs every two seconds.
+    """Poll the running jobs every 2 s, and the telescope on its own timer.
 
     Each poll updates the shared state, which sends the new telemetry and
-    any change in the running jobs to every connected app window. The loop
-    runs until it is cancelled.
+    any change in the running jobs to every connected app window. The jobs
+    are in the local job list and cheap to read, so they are read every two
+    seconds. The telescope is read every
+    `TelescopeService.poll_interval_seconds`: every two seconds while it
+    answers, and less often while it is offline, since a poll that cannot
+    succeed only costs time. The loop runs until it is cancelled.
     """
+    last_telescope_poll = float("-inf")
     while True:
         try:
             with background_log_context("telemetry"):
@@ -79,17 +98,22 @@ async def periodic_telemetry_loop() -> None:
         except Exception:
             logger.exception("Error while reading the running jobs")
         try:
-            if container.initialized and container.telescope_service:
+            telescope_service = container.telescope_service if container.initialized else None
+            if (
+                telescope_service
+                and time.monotonic() - last_telescope_poll >= telescope_service.poll_interval_seconds
+            ):
+                last_telescope_poll = time.monotonic()
                 # get_status() reaches async driver calls through
                 # asyncio.run(), which fails on a thread that already runs an
                 # event loop, like this one. A worker thread has no loop, and
                 # it also keeps a slow hardware query from blocking every
                 # other request.
                 with background_log_context("telemetry"):
-                    await asyncio.to_thread(container.telescope_service.get_status)
+                    await asyncio.to_thread(telescope_service.get_status)
         except Exception:
             logger.exception("Error in periodic telemetry loop")
-        await asyncio.sleep(2.0)
+        await asyncio.sleep(JOBS_POLL_SECONDS)
 
 
 def warm_start_up_caches() -> None:

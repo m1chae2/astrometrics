@@ -76,7 +76,7 @@ def test_token_is_generated_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("endpoint", ["/ws/terminal", "/ws/events"])
+@pytest.mark.parametrize("endpoint", ["/ws/terminal", "/ws/events", "/ws/rpc"])
 def test_handshake_from_hostile_origin_is_closed(client: TestClient, endpoint: str) -> None:
     """The original vulnerability: a foreign page must not connect.
 
@@ -90,7 +90,7 @@ def test_handshake_from_hostile_origin_is_closed(client: TestClient, endpoint: s
             connection.receive_text()
 
 
-@pytest.mark.parametrize("endpoint", ["/ws/terminal", "/ws/events"])
+@pytest.mark.parametrize("endpoint", ["/ws/terminal", "/ws/events", "/ws/rpc"])
 def test_handshake_without_token_is_closed(client: TestClient, endpoint: str) -> None:
     """An allowed origin still needs the session token."""
     with pytest.raises(WebSocketDisconnect):

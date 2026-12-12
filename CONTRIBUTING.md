@@ -4,7 +4,7 @@ Thank you for helping. This page covers how to set up, check and submit a change
 
 ## Set up
 
-Astrometrics needs Python 3.14 or newer. The [installation guide](documentation/Installation.md) lists the system packages. Then create the environment:
+Astrometrics needs Python 3.15 or newer. The [installation guide](documentation/Installation.md) lists the system packages. Then create the environment:
 
 ```bash
 ./build/linux/setup_venv.sh

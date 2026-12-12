@@ -32,15 +32,15 @@ SETUP_SCRIPT="$ROOT_DIR/build/linux/siril_gpu/siril_gpu_setup.py"
 err()  { echo "[setup_siril_gpu] ERROR: $*" >&2; }
 die()  { err "$*"; exit 1; }
 
-# The setup program uses Python 3.14 syntax, like the rest of the code.
+# The setup program uses Python 3.15 syntax, like the rest of the code.
 is_supported_python() {
-  "$1" -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" 2>/dev/null
+  "$1" -c "import sys; sys.exit(0 if sys.version_info >= (3, 15) else 1)" 2>/dev/null
 }
 
 # Prefer the project's virtual environment; it has pip, which the downloads
-# need. Fall back to a system Python 3.14.
+# need. Fall back to a system Python 3.15.
 find_python() {
-  for candidate in "$ROOT_DIR/.venv/bin/python" python3.14 python3; do
+  for candidate in "$ROOT_DIR/.venv/bin/python" python3.15 python3; do
     if command -v "$candidate" >/dev/null 2>&1 && is_supported_python "$candidate"; then
       command -v "$candidate"; return 0
     fi
@@ -58,7 +58,7 @@ fi
 
 [ "$(uname -s)" = "Linux" ] || die "This setup is for Linux. On Windows, Siril's installer needs none of it."
 
-PYTHON=$(find_python) || die "No Python 3.14+ found. Run ./build/linux/setup_venv.sh first."
+PYTHON=$(find_python) || die "No Python 3.15+ found. Run ./build/linux/setup_venv.sh first."
 
 # --help is passed through, so the Python program prints every option.
 exec "$PYTHON" "$SETUP_SCRIPT" "$@"

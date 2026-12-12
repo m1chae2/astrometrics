@@ -5,7 +5,8 @@
  * above the horizon" filter in the target list.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import type { ObserverLocation, PlanetariumTarget } from '../../common/types/planetariumTypes';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
@@ -68,7 +69,8 @@ export const findTargetsBelowHorizon = (
  * Keeps the horizon check up to date for the Planetarium's target list.
  *
  * With a fixed planning time, it checks once for that time. In live (Now)
- * mode, it checks again about once a minute.
+ * mode, it checks again about once a minute, but not while the Planetarium is hidden. It
+ * checks once as soon as the Planetarium is shown again.
  *
  * @param {PlanetariumTarget[]} targets - The library targets with coordinates.
  * @param {ObserverLocation | null | undefined} location - The observer's site. With no site the result is null.
@@ -85,11 +87,20 @@ export const useTargetsBelowHorizon = (
   // Bumped once a minute in live mode so the check runs again with the new clock time.
   const [liveTick, setLiveTick] = useState<number>(0);
 
+  const isDisplayActive = useIsDisplayActive();
+  const wasDisplayActive = useRef<boolean>(isDisplayActive);
+
+  // Coming back into view, the clock time is out of date, so check once at once.
   useEffect(() => {
-    if (planningTime !== null) return undefined;
+    if (isDisplayActive && !wasDisplayActive.current) setLiveTick((tick) => tick + 1);
+    wasDisplayActive.current = isDisplayActive;
+  }, [isDisplayActive]);
+
+  useEffect(() => {
+    if (planningTime !== null || !isDisplayActive) return undefined;
     const intervalId = window.setInterval(() => setLiveTick((tick) => tick + 1), LIVE_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(intervalId);
-  }, [planningTime]);
+  }, [planningTime, isDisplayActive]);
 
   const latitude = location?.latitude;
   const longitude = location?.longitude;

@@ -631,6 +631,7 @@ export async function parseResponseError(response: Response): Promise<string> {
 
 import { emitToast } from '../utils/emitToast';
 import { BackendError, presentBackendError } from './backendError';
+import { rpcSocket } from '../utils/socketClient';
 export { BackendError } from './backendError';
 
 /** Default timeout in milliseconds for standard RPC requests (45 seconds). */
@@ -774,6 +775,24 @@ async function executeRpcAttempt<A extends keyof ActionRegistry>(
     }
 
     try {
+        if (rpcSocket.isOpen()) {
+            // Over the socket, a timeout or cancel stops waiting for the reply.
+            const sent = rpcSocket.call(action, params);
+            const data = await new Promise<ActionRegistry[A]["response"]>((resolve, reject) => {
+                const onAbort = () => {
+                    sent.cancel();
+                    reject(controller.signal.reason);
+                };
+                if (controller.signal.aborted) return onAbort();
+                controller.signal.addEventListener('abort', onAbort, { once: true });
+                sent.promise.then(resolve as (value: unknown) => void, reject).finally(() => {
+                    controller.signal.removeEventListener('abort', onAbort);
+                });
+            });
+            backendReadySeen = true;
+            return data;
+        }
+
         const url = getBackendUrl(BACKEND_ROUTES.rpc);
         const requestId = Math.floor(Math.random() * 1000000).toString();
 

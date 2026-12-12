@@ -12,11 +12,16 @@ functions. They:
   `sky_catalog_warmup_finished`, and the desktop shell keeps its splash
   screen up until it is set;
 * build the depth goal status of the targets most likely to be opened first,
-  so the first Image Processing visit finds it kept (`warm_depth_goals`);
+  so the first Image Processing visit finds it kept (`warm_depth_goals`).
+  This and the two steps after it start only once the app has stopped asking
+  for heavy work for a short while (`wait_for_quiet_heavy_lane`), so they do
+  not make the app's first screens queue. They still run when no app is
+  connected;
 * read the star-shape review, the frame states and the grouped frame list of
   those same targets, so the Image Processing panels of the first target
   open from warm caches (`warm_target_reviews`);
-* build the three most recent night reviews once the screens are ready, so
+* build the three most recent night reviews once the screens have stopped
+  asking for heavy work, so
   the Observatory Manager opens at once (`warm_night_reviews`);
 * read those Image Processing reviews again in the background after a
   target's data changes during the night (`keep_target_reviews_warm`).

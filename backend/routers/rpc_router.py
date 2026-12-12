@@ -5,6 +5,7 @@ must be declared in `backend.public_interface.RPC_METHODS`; this module
 only says which container service method serves it.
 """
 
+import contextlib
 import inspect
 import logging
 from collections.abc import Callable
@@ -19,7 +20,7 @@ from astrometricslib.jobs import log_context, new_request_id
 from backend.container import container
 from backend.public_interface import RPC_METHODS
 from backend.services.infrastructure.frontend_log import log_frontend_message
-from backend.services.infrastructure.heavy_lane import run_heavy
+from backend.services.infrastructure.heavy_lane import run_heavy, user_call
 from backend.services.infrastructure.rpc_timing import RpcTiming
 from backend.services.rpc_protocol import (
     RPCMethodNotFoundError,
@@ -353,6 +354,18 @@ HEAVY_METHODS = frozenset({
 LIGHT_WHEN_NAMED = {"target:get": "target_id"}
 
 
+#: Methods the app calls on a timer while it is idle (telescope status and
+#: the observatory source and active telescope, every 5 s in the logs). They
+#: do not count as user activity for the start-up warm-ups
+#: (`heavy_lane.wait_for_quiet_heavy_lane`): an idle app would otherwise keep
+#: the warm-up waiting until its 30 s limit. Keep this list small.
+POLLED_METHODS = frozenset({
+    "telescope:status",
+    "observatory:get_source",
+    "observatory:get_active_telescope",
+})
+
+
 async def run_in_lane(method: str, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """Run blocking work in a worker thread, in the lane the method belongs to.
 
@@ -378,10 +391,13 @@ async def run_in_lane(method: str, function: Callable[..., Any], *args: Any, **k
     heavy = method in HEAVY_METHODS and not kwargs.get(LIGHT_WHEN_NAMED.get(method, ""))
     timing = RpcTiming(method, "heavy" if heavy else "light")
     timed = timing.wrap(function)
+    # Every call but the timer polls tells the warm-ups the app is busy.
+    activity = contextlib.nullcontext() if method in POLLED_METHODS else user_call()
     try:
-        if heavy:
-            return await run_heavy(timed, *args, **kwargs)
-        return await run_in_threadpool(timed, *args, **kwargs)
+        async with activity:
+            if heavy:
+                return await run_heavy(timed, *args, **kwargs)
+            return await run_in_threadpool(timed, *args, **kwargs)
     finally:
         timing.report()
 

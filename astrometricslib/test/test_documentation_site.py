@@ -2,9 +2,9 @@
 
 Description: The Sphinx site under ``documentation/`` is organized into
 navigation groups: introduction, astronomy basics, pipelines, observatory,
-desktop user guide, tutorials and Python libraries. The root page holds one captioned
-toctree per group, so the left navigation panel lists every page under its
-group heading. These tests check, from the source files alone:
+desktop user guide, tutorials and Python libraries. The root page holds one
+captioned toctree per group, so the left navigation panel lists every page
+under its group heading. These tests check, from the source files alone:
 
 - the root page's toctree captions are exactly the navigation groups;
 - every page of the site is in exactly one toctree, so it has one place in the

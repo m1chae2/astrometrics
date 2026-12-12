@@ -1,0 +1,51 @@
+# What Astrometrics does
+
+Astrometrics covers an imaging night from plan to finished picture, with the measurements behind it. It consists of a desktop app and two Python libraries that perform the processing. The app can be used alone, or the libraries can be scripted.
+
+It replaces separate programs for planning, camera and mount control, stacking and tracking. It also keeps every frame in one library, sorted by target, so each picture can be traced to its source frames.
+
+## The nightly loop
+
+1. **Plan.** Select a target, choose exposures and filters, and build the list for the night.
+2. **Capture.** Point the telescope, focus, guide and take frames. The app monitors the equipment and copies new frames into the library.
+3. **Process.** Calibrate, stack and measure the frames.
+4. **Review.** Inspect the result and the course of the night, then plan the next night.
+
+Example: with a 75 mm refractor, a mono camera, a filter wheel and a guide camera, a night is planned on a galaxy, frames are captured through a Luminance filter and the frames are stacked. The guiding record is then checked to decide whether to add more exposure time.
+
+## Processing functions
+
+- **Calibrate and check frames.** Removes sensor noise and flags bad frames. See [frames and calibration](frames_and_calibration.md).
+- **Stack.** Combines many frames into one image. See [stacking](stacking.md).
+- **Plate solve.** Finds where in the sky each image points. See [plate solving](plate_solving.md).
+- **Measure star brightness.** Tracks star brightness over time. See [photometry](photometry.md).
+- **Spectroscopy.** With a grating such as the Star Analyzer 200, measures the colors of a star's light. See [spectroscopy](spectroscopy.md).
+- **Find asteroids.** Detects dots that move against the fixed stars. See [asteroid detection](asteroids.md).
+
+The app checks the quality of every step and shows a warning when a result may be weak. See [judging quality](judging_quality.md).
+
+## The seven views
+
+The mode button in the status header, which is visible in every view, switches views.
+
+| View | Purpose |
+| --- | --- |
+| Observation Manager | Keeps a library of plans, sets up the session for the night and tracks its progress. |
+| Planetarium | Shows the sky from the observing site, locates objects and sends the telescope to them. |
+| Observatory Manager | Sets up and monitors equipment, including the mount, guiding and the calibration library. |
+| Image Processing | Checks frames, stacks them and runs star analysis. |
+| Image Viewer | Displays the finished image of a target. |
+| Astronomy Manager | Shows the brightness history and spectrum of each star. |
+| Command Console | Runs Python commands and scripts and displays the documentation. |
+
+The first three views serve planning and capture. The next three serve processing and review.
+
+## Use without a telescope
+
+Existing frames can be imported into the library and processed without a telescope. The app can also run a simulated telescope, which allows the whole loop to run without physical equipment. Simulation requires INDI and is not available on Windows. See [Getting started](../Getting_Started.md) and [Installation](../Installation.md).
+
+## Related pages
+
+- [Getting started](../Getting_Started.md)
+- [User manual](../user_interface/user_guides/User_Manual.md)
+- [Frames and calibration](frames_and_calibration.md)

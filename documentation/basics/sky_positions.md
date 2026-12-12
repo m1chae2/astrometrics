@@ -2,10 +2,10 @@
 
 ## Coordinates
 
-Positions on the sky are given as two angles, in the same way that places on Earth are given by longitude and latitude.
+Positions on the sky are given as two angles.
 
-- Right ascension (RA) is the angle along the sky from east to west. It is often written in hours, minutes and seconds.
-- Declination (Dec) is the angle north or south of the celestial equator, which is the Earth's equator projected onto the sky. It is written in degrees. The north celestial pole is at +90 degrees.
+- Right ascension (RA) is the angle around the sky, measured eastward from a fixed reference point on the celestial equator. It runs from 0° to 360° and is often written in hours, minutes and seconds.
+- Declination (Dec) is the angle north or south of the celestial equator, which is the Earth's equator projected onto the sky. It is written in degrees. The north celestial pole is at +90°.
 
 Because the stars are so far away, their coordinates change only slowly. The coordinates of an object are therefore the same from any place on Earth.
 
@@ -15,13 +15,13 @@ A star catalog is a list of stars with their positions, brightness and names. Ex
 
 ## Plate solving
 
-A telescope image does not state where it points. The camera only records pixels. Plate solving finds the pointing from the picture itself:
+A telescope image does not state where it points. The camera only records pixels. Plate solving finds the pointing from the image itself:
 
 1. The software finds the stars in the image.
 2. It compares the pattern of the stars, meaning their distances and angles to each other, with the pattern in a catalog.
 3. When a match is found, the position, rotation and scale of the image are known.
 
-The result is a map from every pixel to a position on the sky. This map is called a World Coordinate System (WCS).
+The result is the plate solution, a mapping from every pixel position to a position on the sky. It is also called a World Coordinate System (WCS).
 
 ## Uses
 
@@ -29,7 +29,7 @@ Once an image is solved, each star in it can be matched to a catalog entry. This
 
 ## Related pages
 
-- [Astrometry pipeline](../pipelines/astrometry.md)
+- [Astrometry](../pipelines/astrometry.md)
 - [Images and calibration](images_and_calibration.md)
 - [Brightness and variable stars](brightness.md)
 - [Glossary](../Glossary.md)

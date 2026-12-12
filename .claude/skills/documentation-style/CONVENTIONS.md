@@ -63,14 +63,17 @@ US spelling throughout: catalog, color, center, neighbor, behavior, gray, normal
 | stack | the combined image of many frames | |
 | spectrum trail | the star's spread-out spectrum in a slitless frame | streak (for spectra) |
 | streak | a line drawn by a satellite, meteor or fast mover | trail (for these) |
-| gate | a run-level pass/fail entry in a quality record | check (as a noun) |
-| checkpoint | a per-spectrum quality record in spectroscopy | gate (for these) |
+| quality check | a pass or fail test that a pipeline runs on its own result | gate, checkpoint, tier |
 | flag | a soft warning string | |
-| session | frames from one continuous run with the same setup | night, run (as synonyms) |
+| session | frames of one target from one continuous run with the same setup | night, run (as synonyms) |
+| observing session | the planned, ordered list of packages for one night (the app's Observation Manager term) | session (alone, in planning text) |
+| plate solution | the mapping from pixel positions to sky positions; WCS may follow in parentheses once | sky solution, sky map |
+| point source | a star-like dot in an image | dot |
 | night | calendar time only | |
 | pixel scale | arcseconds per pixel | plate scale (as a synonym) |
 | FWHM | full width at half maximum, defined once per document | |
-| grating | the transmission grating (Star Analyser) | grism |
+| grating | the transmission grating, written Star Analyzer 200 as the app shows it | grism, Star Analyser |
+| user interface label | plain text in the exact spelling of the app, no bold or quotes | |
 
 ## 6. Mechanics
 

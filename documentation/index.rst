@@ -11,7 +11,7 @@
 Astrometrics documentation
 ==========================
 
-Astrometrics is a desktop application and a pair of Python libraries for astrophotography. It plans observing nights, controls the telescope, and processes images into stacked pictures, star positions, brightness measurements and spectra.
+Astrometrics is a desktop application and a pair of Python libraries for astrophotography. It plans observing sessions, controls the telescope, and processes frames into stacked images, plate solutions, brightness measurements and spectra.
 
 .. grid:: 1 2 3 3
     :gutter: 3
@@ -20,31 +20,37 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
         :link: introduction/overview
         :link-type: doc
 
-        An overview of the app and the data it keeps.
+        The app, the data it stores and its quality checks.
 
     .. grid-item-card:: Astronomy basics
         :link: basics/images_and_calibration
         :link-type: doc
 
-        The astronomy terms used in the app, in plain language.
+        The astronomy concepts behind the app, in plain language.
 
     .. grid-item-card:: Pipelines
         :link: pipelines/stacking
         :link-type: doc
 
-        What each processing pipeline does and how it works.
+        What each processing pipeline does and how it works in general.
+
+    .. grid-item-card:: Observatory
+        :link: observatory/planning_control_review
+        :link-type: doc
+
+        Planning, controlling the telescope and reviewing the results.
 
     .. grid-item-card:: Desktop user guide
         :link: Installation
         :link-type: doc
 
-        Installation, a first session and every view of the app.
+        Installation, a first session and one page for each view of the app.
 
     .. grid-item-card:: Tutorials
         :link: tutorials/stacking_images
         :link-type: doc
 
-        Projects from raw frames to a stacked image, star names, a light curve and a spectrum.
+        Projects that lead from frames to a stacked image, star names, a light curve and a spectrum.
 
     .. grid-item-card:: Python libraries
         :link: api/using_the_libraries

@@ -12,7 +12,7 @@ Every frame contains noise, which is random variation in the value of each pixel
 
 Noise is different in every frame, but the real objects stay in the same place. Averaging many frames keeps the objects and reduces the noise. This is called stacking. Combining four times as many frames reduces the noise by half.
 
-Stacking also removes defects that appear in only one frame, such as a satellite trail or a cosmic ray hit.
+Stacking also removes defects that appear in only one frame, such as a satellite streak or a cosmic ray hit.
 
 ## Calibration frames
 
@@ -26,12 +26,13 @@ A light frame also contains fixed patterns that are not part of the sky. Calibra
 
 Many calibration frames of one kind are averaged into a master frame, which has much less noise than a single frame. The master frames are then applied to every light frame before stacking.
 
-## Result
+## Calibrated stack
 
-The result of calibration and stacking is one clean image. The later steps, such as finding the position of the image on the sky and measuring star brightness, start from this image.
+Calibration and stacking produce one clean image, the calibrated stack. The later steps, such as finding the position of the image on the sky and measuring star brightness, start from this image.
 
 ## Related pages
 
-- [Stacking pipeline](../pipelines/stacking.md)
+- [Stacking](../pipelines/stacking.md)
 - [Sky positions](sky_positions.md)
+- [Moving objects](moving_objects.md)
 - [Glossary](../Glossary.md)

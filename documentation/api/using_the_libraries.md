@@ -7,9 +7,9 @@ Astrometrics offers two Python libraries. The library `astrometricslib` works wi
 A target is one object in the sky, together with its frames. The `Astrometrics` object groups its calls into parts such as `targets`, `stars`, `processing` and `visualization`.
 
 ```python
-from astrometricslib import Astrometrics, get_configuration
+from astrometricslib import Astrometrics
 
-astrometrics = Astrometrics(get_configuration())
+astrometrics = Astrometrics()
 
 page = astrometrics.targets.query(include_empty=True)
 print(page.total, [target.name for target in page.items])
@@ -37,15 +37,16 @@ figure = astrometrics.visualization.plot_image(frames.items[0].path)
 
 ## Stacking
 
-Stacking combines many frames into one image with less noise. The Stack button in the app makes two calls, which are the same two calls shown here.
+Stacking combines many frames into one image with less noise. The Stack Frames button in the app makes two calls, which are the same two calls shown here.
 
 ```python
 result = astrometrics.processing.stacking.run(target)
-astrometrics.processing.enhancement.run(target)
+stack = target.stacks[-1]
+astrometrics.processing.enhancement.run(target, stack)
 print(result.stacked_path, result.frames_selected)
 ```
 
-Pass a page from `frames.query` as the second argument to stack only some frames.
+Pass a page from `frames.query` as the `frames` argument to stack only some frames.
 
 ## Plate solving
 
@@ -57,7 +58,7 @@ if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. The stack is the image that the plate solving works on.
 
 ## Brightness and light curves
 
@@ -77,14 +78,14 @@ Without `include=["light_curves"]`, a star carries its summaries but no light cu
 
 ## Spectra
 
-A spectrum is the light of a star spread by color. Stack spectroscopy frames first, which are chosen with `filter_name="SPEC"`.
+A spectrum is the light of a star spread by color. Stack the spectroscopy frames first. They are chosen with `filter_name="SPEC"`.
 
 ```python
 spectral_frames = astrometrics.targets.frames.query(target, filter_name="SPEC")
-spectral = astrometrics.processing.stacking.run(target, spectral_frames)
-spectral_stack = spectral.stacked_path
-astrometrics.processing.astrometry.run(target, spectral_stack)
-astrometrics.processing.spectroscopy.run(target, spectral_stack)
+astrometrics.processing.stacking.run(target, frames=spectral_frames)
+stack = target.stacks[-1]
+astrometrics.processing.astrometry.run(target, stack)
+astrometrics.processing.spectroscopy.run(target, stack)
 
 spectrum = astrometrics.stars.get_spectrum(star)
 figure = astrometrics.visualization.plot_spectroscopy(target)
@@ -105,7 +106,7 @@ report = wayfinder.planning.sky.get_visibility([target], until="2026-12-13T12:00
 ranking = wayfinder.planning.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. Nothing is stored. The other parts of `wayfinder` are `control` (the devices), `execution` (running a session) and `review` (how past nights went).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `control` (the devices), `execution` (running an observing session) and `review` (how past nights went).
 
 ## Results
 
@@ -133,6 +134,8 @@ The generated reference lists every public name with its arguments: [astrometric
 
 ## Related pages
 
-- [Tutorial notebooks](../notebooks/index.md)
-- [Stacking](../pipelines/stacking.md)
+- [Notebook tutorials](../notebooks/index.md)
+- [Stacking images tutorial](../tutorials/stacking_images.md)
+- [Stacking pipeline](../pipelines/stacking.md)
 - [Installation](../Installation.md)
+- [Glossary](../Glossary.md)

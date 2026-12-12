@@ -1,6 +1,6 @@
 # Command Console
 
-The Command Console runs the Python API by hand or with an AI. It writes and runs scripts, runs single lines and shows the documentation.
+The Command Console runs Python code against the two libraries of the project, `astrometricslib` and `wayfindinglib`. It writes and runs scripts, runs single lines and shows the documentation. An AI assistant can add scripts to the saved list for the user to review and run. The [library guide](../../api/using_the_libraries.md) describes the libraries.
 
 ## Layout
 
@@ -8,7 +8,7 @@ The left column lists the saved scripts and the examples. Clicking the Scripts t
 
 ## Controls
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | My scripts tab | Lists the saved scripts, newest first. Click one to open it in the editor |
 | Examples tab | Lists the tutorial notebooks and example scripts, grouped by library. Click one to open it in the editor as a script |
@@ -28,7 +28,7 @@ While code runs, a line at the bottom of the terminal shows how long it has run 
 
 Type each command alone on a line.
 
-| Command | Function |
+| Control | Action |
 | --- | --- |
 | `clear` or `clear()` | Clears the terminal screen. Variables stay |
 | `clear('workspace')` | Clears the variables. The preloaded names stay |
@@ -41,7 +41,7 @@ Type each command alone on a line.
 
 | Name | What it is |
 | --- | --- |
-| `astrometrics`, `wayfinder` | The two libraries: processing and quality, and telescope control and planning |
+| `astrometrics`, `wayfinder` | The objects for `astrometricslib` (processing and quality) and `wayfindinglib` (telescope control and planning) |
 | `np`, `plt`, `fits` | NumPy, Matplotlib and the FITS module of Astropy |
 | `selection` | What is picked in Image Processing now. It is read-only. It holds `target`, `path`, `kind` (*stack* or *frame*) and `star`. Fields are `None` when nothing is picked. Type `selection` for a short summary |
 | `show(...)` | Opens something in the app when the run ends. For example, `show(target="M 31")` opens the target in Image Processing, and `show(star="Vega")` opens the star in the Astronomy Manager |
@@ -49,14 +49,15 @@ Type each command alone on a line.
 
 ## Writing a script
 
-Put the work in a function that takes its inputs as parameters, such as `def measure_night(target, night):`. Use `selection`, `show`, `doc` and `print` only in the final lines that call the function. Such a function can move into the library almost unchanged.
+A script is ordinary Python. The names `selection`, `show` and `doc` exist only in the console, so a script that uses them does not run outside the app.
 
 ## Related settings
 
-The Displays box for Command Console in Settings > General turns this view on or off.
+- [Displays check boxes](settings.md#general-tab)
 
 ## Related pages
 
 - [Window and views](window.md)
 - [Image Processing](image_processing.md)
+- [Using the libraries](../../api/using_the_libraries.md)
 - [Stacking](../../pipelines/stacking.md)

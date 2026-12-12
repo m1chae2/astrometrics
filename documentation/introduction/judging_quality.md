@@ -2,46 +2,26 @@
 
 ## Principle
 
-Each frame has associated measurements: star width, sky brightness, guiding error, and the number of frames kept or set aside. The app compares each measurement with a limit. Limits differ between telescopes, because a star width that is acceptable for one setup may be poor for another. The app sets its limits from the equipment of the user.
+Each pipeline compares what it received with what it produced and runs quality checks on its result. A quality check is a pass or fail test, such as whether stars are as sharp as expected. The limits of a check depend on the equipment, because a star width that is acceptable for one telescope may be poor for another.
 
 ## Warnings
 
-When a measurement crosses its limit, the app shows a warning in plain words:
+A pipeline reports a failed quality check as a warning. A warning states:
 
-- The finding, such as "stars are wider than usual."
-- The measurements behind the finding, and the limit.
-- The kind of action that might help, such as refocusing or retaking flats.
+- The finding, such as "stars are wider than usual".
+- The measurements behind the finding and the limit that was crossed.
+- The kind of action that might help, such as refocusing or taking new flat frames.
 
-A warning covers frames already taken. A recommendation covers the next action. A limit note states that the equipment cannot do something. The app never recommends buying gear.
+The app shows the warning beside the result it concerns.
 
-When too few frames exist or a needed measurement is missing, the app reports "not enough data" and names the missing item. It does not estimate, and it does not count this result as a pass.
+## Missing data
 
-Examples: for guiding error, check polar alignment. If stars widen as the night gets colder, refocus more often.
-
-## Equipment baselines
-
-From the frames of the user, the app learns settings for each camera setup: the usual star width, the sky brightness at the site, and the guiding error that the exposures tolerate before stars blur.
-
-The app compares a night with two references: what the equipment could deliver in theory, and earlier nights. The second comparison requires history. Until history exists, the app reports that there is no history yet and uses the first comparison. The theory comparison also detects lasting problems: if focus is always slightly soft, every night appears normal against the others.
-
-## Night review and target selection
-
-After a night, the app shows where the time went: frames set aside for clouds or trailing, and kept frames weakened by bright sky or poor seeing. This identifies what to fix first.
-
-The app also forecasts the improvement a target would gain from additional frames. Each added hour helps less than the previous one. Eventually a fixed pattern, such as a flat-field residual, becomes the limit, and the app recommends fixing the cause.
-
-To suggest a target for tonight, the app predicts the sky brightness at the site, including the Moon, and ranks targets by the expected benefit of one hour of imaging. A target with no frames is marked as new.
-
-## Interface locations
-
-- **Stellar Analysis panel.** The first card is a quality card with a short statement, a label for its reliability, and an Evidence button that opens the supporting frames in the Image Viewer.
-- **Calibration Library** in the Observatory Manager. Each set of darks, biases and flats shows OK, Warning or Not checked, with the reason.
-- **Targets panel** in the Observatory Manager. For a past night, each target shows the number of warnings found in that night's review.
-
-The AI companion also provides night reviews and the target ranking.
+When too few frames exist or a needed measurement is missing, the pipeline reports "not enough data" and names the missing item. It does not estimate, and the app does not count the result as a pass.
 
 ## Related pages
 
-- [Window and views](../user_interface/manual/window.md)
-- [Stacking images](../tutorials/stacking_images.md)
+- [Stored data](stored_data.md)
+- [Overview](overview.md)
+- [Image Processing](../user_interface/manual/image_processing.md)
 - [Stacking](../pipelines/stacking.md)
+- [Glossary](../Glossary.md)

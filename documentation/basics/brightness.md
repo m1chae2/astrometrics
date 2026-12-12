@@ -24,11 +24,11 @@ A variable star changes in brightness. Some stars pulsate, swelling and shrinkin
 
 ## Exoplanet transits
 
-An exoplanet is a planet that orbits another star. When the planet passes in front of its star, it blocks a small part of the light. The light curve shows a shallow, flat-bottomed dip that repeats with each orbit. The dip is often only about 1 percent deep, so careful comparison with steady stars is needed.
+An exoplanet is a planet that orbits another star. When the planet passes in front of its star, it blocks a small part of the light. The light curve shows a shallow, flat-bottomed dip that repeats with each orbit. The dip is often only about 1% deep, so careful comparison with steady stars is needed.
 
 ## Related pages
 
-- [Photometry pipeline](../pipelines/photometry.md)
+- [Photometry](../pipelines/photometry.md)
 - [Sky positions](sky_positions.md)
 - [Spectra](spectra.md)
 - [Glossary](../Glossary.md)

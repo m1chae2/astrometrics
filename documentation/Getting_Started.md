@@ -14,7 +14,7 @@ The main window opens on the last view used. On a first run, this is the Image V
 
 ## Window layout
 
-The top bar holds the menu icon, the name of the current view and the mount status. Click the view name to open the list of seven views. See [Window and views](user_interface/manual/window.md) for the full layout.
+The status header holds the Open settings button, the name of the current view and the mount status. Click the view name to open the list of seven views. [Window and views](user_interface/manual/window.md) describes the layout.
 
 ## Target selection
 
@@ -22,23 +22,26 @@ The top bar holds the menu icon, the name of the current view and the mount stat
 2. Narrow the Targets list on the left with the filter box above it.
 3. Click a target. Its latest image appears in the center, and the Information panel on the right shows its details.
 
-When the Targets list reads "No targets in the catalog", the library has no frames. The next two sections add targets and frames.
+When the Targets list reads No targets in the catalog, the library has no frames. The next two sections add targets and frames.
 
-### Adding a target
+## Adding a target
 
 1. Choose Observation Manager from the view list.
 2. Click Add Target in the Observation Packages panel.
-3. In the "Add New Target" window, enter a Target Name, such as `M42`. The RA and DEC boxes are optional.
+3. In the Add New Target dialog, enter a Target Name, such as `M42`. The RA and DEC boxes are optional. They hold the target's right ascension (RA) and declination (DEC), its sky coordinates, which the [glossary](Glossary.md) defines.
 4. Click Add Target.
 
-### Importing frames
+The [Add New Target dialog](user_interface/manual/window.md#add-new-target-dialog) lists all fields.
+
+## Importing frames
 
 The app downloads frames from the telescope computer into the library. When auto-download is on, new frames download after each exposure. For a manual download:
 
 1. Choose Observatory Manager and click the target in the Target List.
-2. Click Download Frames at the bottom left. The "Ingest From Telescope" window opens.
-3. Check the Target Name and Telescope boxes, then select the files.
-4. Click Start Ingestion and wait for completion.
+2. Click Download Frames at the bottom left.
+3. In the Ingest From Telescope dialog, select the files and click Start Ingestion.
+
+The [Ingest From Telescope dialog](user_interface/manual/window.md#ingest-from-telescope-dialog) describes its controls.
 
 Once the frames are imported, continue with [Stacking images](tutorials/stacking_images.md).
 

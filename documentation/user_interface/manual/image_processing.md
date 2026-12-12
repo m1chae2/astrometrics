@@ -12,7 +12,7 @@ Clicking the Filter Targets title hides the left column. Clicking the Frame Anal
 
 ## FITS Viewer
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | FWHM and Rejected badge | Appears after analysis. FWHM is the width of a star's image at half its peak brightness, in pixels. The badge also shows how many frames were rejected |
 | Stretch or Linear | Switches between the auto-stretched view and the linear view. A stretch brightens faint detail |
@@ -25,7 +25,7 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 
 ## File Browser
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | Camera picker | Shows only the frames of one camera. All Cameras shows everything |
 | Optic picker | Appears when the target was imaged through more than one optic (a telescope or lens). Each choice shows the focal length in millimeters and its frame count. All optics shows everything |
@@ -42,7 +42,7 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 
 The panel has two tabs, Analysis and Data.
 
-| Item | What it shows or does |
+| Control | Action |
 | --- | --- |
 | Analysis tab, status box | Reads Idle, Processing Active, Processing Successful or Processing Complete. It streams the log of the running job. Cancel stops a running stack |
 | Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. Console opens the Command Console. × dismisses the job after confirmation |
@@ -53,7 +53,7 @@ The panel has two tabs, Analysis and Data.
 
 ## Image Controls
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | Analyze Target | Starts a star analysis. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. It uses the ticked frames. With none ticked, it uses the final stack, then the shown file, then every listed frame |
 | Cancel | Replaces Analyze Target while an analysis runs |
@@ -62,7 +62,7 @@ The panel has two tabs, Analysis and Data.
 
 ## Related settings
 
-In Settings > Processing, set the astrometry.net API Key and the Siril Executable. See [Settings](settings.md).
+- [astrometry.net API Key and Siril Executable](settings.md#processing-tab)
 
 ## Related pages
 

@@ -10,7 +10,7 @@ The view has three columns. The left column selects a star. The center column sh
 
 ## Star selection
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | By target and By spectral class | Browsing mode. By target lists targets. By spectral class lists star classes from O (hottest) to M (coolest) |
 | Targets or Spectral classes list | Selects a target or a class. Each has a search box |
@@ -20,19 +20,19 @@ The view has three columns. The left column selects a star. The center column sh
 
 ## Plots
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | Spectrum panel | Plots flux against wavelength. A click on the plot places a marker that shows the wavelength in Å (ångström; 1 Å is 0.1 nm). × removes a marker |
 | Hide Feature Lines | Shows or hides the labeled lines for spectral features |
 | Photometry panel | Plots brightness over time. Brighter is up when the data are magnitudes |
-| Time Series and Phase-Folded | Appear when a period is known. Phase-Folded overlays the cycles |
+| Time Series and Phase-Folded | Appear when a period is known. Phase-Folded overlays all cycles of the repeating change on one cycle |
 | Timeline panel | Two sliders set the start and end of the time range shown in the plots |
 
 A plot without data collapses to a one-line note.
 
 ## Stellar Analysis
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | Quality card | First card of the panel. It states how far the star's result can be trusted. Each statement has a kind word (Result, Warning, Recommendation, Limit or Not enough data), a confidence chip (Measured, Partly measured or Tentative) and one or two sentences. Show all lists more statements |
 | Evidence and Open image | A statement with cited frames has an Evidence button that lists those frames. Open image shows a frame in the [Image Viewer](image_viewer.md) |

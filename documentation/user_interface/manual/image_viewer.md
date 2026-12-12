@@ -12,7 +12,7 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 
 ## Controls
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | Image Viewer panel, center | Shows the processed image of the selected target. Drag to move the image. Scroll the mouse wheel to zoom |
 | Black and white / Color switch | Appears for a target with a color picture. Color is shown first |
@@ -21,13 +21,13 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 | 1:1 | Shows the image at actual size |
 | Image Processing button | Opens the same target in the [Image Processing](image_processing.md) view |
 | Information panel, right | Shows Catalog ID, Common Name, Coordinates, Exposure Time, the camera and telescope, and the frame count for each filter and exposure length. Catalog ID and Common Name can be edited |
-| Send to Phone | Sends the target's JPEG image to a phone through GSConnect. The phone must be paired and connected in KDE Connect |
+| Send to Phone | Sends the target's JPEG image to a paired phone. It requires GSConnect, the KDE Connect add-on for the Linux desktop, with the phone paired and connected |
 | Save Target | Saves edits to the Catalog ID and Common Name |
 | Delete Target | Deletes the target after confirmation in the Delete Target dialog |
 
 ## Related settings
 
-The Displays boxes in Settings > General turn this view on or off. See [Settings](settings.md).
+- [Displays check boxes](settings.md#general-tab)
 
 ## Related pages
 

@@ -2,6 +2,10 @@
 
 This manual is a reference for the controls of the Astrometrics desktop app. It does not teach tasks. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). For telescope operation, see the [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md). Button and label names use the spelling shown in the app.
 
+## Layout
+
+The window has an optional title bar at the top, the status header below it and the active view in the rest of the window. Dialogs open over the view. A tray menu in the system tray repeats the main actions.
+
 ## Views
 
 The app has seven views. The mode button in the status header switches between them.
@@ -16,7 +20,7 @@ The app has seven views. The mode button in the status header switches between t
 | [Observatory Manager](observatory_manager.md) | Configures the mount, camera profiles, safety limits and calibration library; shows guiding |
 | [Observation Manager](observation_manager.md) | Holds the library of observation packages; plans the session and shows its progress |
 
-A light frame is one camera exposure of the sky. A stack is the image made by combining many frames. FITS is the standard file format for astronomy images.
+The terms light frame, stack and FITS are defined in the [glossary](../../Glossary.md).
 
 ## Title bar
 
@@ -24,34 +28,34 @@ The title bar has the Minimize window, Maximize window (or Restore window) and C
 
 ## Status header
 
-The status header is visible in every view. It shows the mount state and switches views.
+The status header is visible in every view. It switches views and shows the mount state. The left half holds the Open settings button, the mode button and, with the simulated observatory, a SIMULATOR chip. The right half holds the status dot and the telemetry readouts.
 
-| Item | What it shows or does |
+| Control | Action |
 | --- | --- |
 | Open settings button (three lines, left side) | Opens the [Settings dialog](settings.md) |
 | Mode button | Shows the name of the current view. Click it to open a menu of the enabled views |
 | Pop-out button next to each view in the menu | Opens that view in a new window |
-| Colored dot and status text | The dot shows the mount connection. Green means connected. The text reads, for example, Tracking, Not Tracking or Parked |
+| Status dot and status text | The dot, at the left end of the right half, shows the mount connection. Green means connected and red means not connected. The text reads, for example, Tracking, Not Tracking or Parked |
 | TARGET | Name of the target the mount points at, when the mount reports one |
 | CAM | Camera state, such as Idle or an exposure countdown, and the camera temperature |
-| RA and DEC | Right ascension and declination: where the mount points on the sky |
+| RA and DEC | Right ascension and declination, the sky's longitude and latitude: where the mount points on the sky |
 | ALT and AZ | Altitude and azimuth: the same point as height above the horizon and compass direction |
 | Thermometer and drop readouts | Outside temperature and relative humidity |
 
 ## Tray menu
 
-The Astrometrics icon in the system tray opens a menu with the mount status and four kinds of item: view names that switch the main window, Park, Open App and Quit. Park sends the park command to the mount. On failure, an error message states that the mount must be parked by hand.
+The Astrometrics icon in the system tray opens a menu with the mount status and four kinds of item: view names that switch the main window, Park, Open App and Quit. Park sends the park command to the mount. When the command fails, an error message states that the mount must be parked by hand.
 
 ## Target list
 
 The Image Viewer, Image Processing and Observatory Manager each have a target list on the left. The three views share one selected target. A target selected in one view is selected in the others, and the selection is restored at the next start.
 
-| Control | Function |
+| Control | Action |
 | --- | --- |
 | Search box | Filters the list by name or ID |
 | By catalog tab in Filter Targets | Lists the catalog choices: All Targets, Messier Catalog, NGC IC Catalog, Stars, Planets and No Image |
 | By camera tab in Filter Targets | Lists the configured cameras with the number of targets each one imaged, plus All Cameras. The catalog and camera choices work together |
-| A–Z and Newest | Sorts the list by name or by the most recently imaged |
+| A to Z and Newest | Sorts the list by name or by the most recently imaged |
 | List rows | Click a row to select the target |
 
 In the Observatory Manager, the list and the filters are tabs of one Targets panel.
@@ -60,7 +64,7 @@ In the Observatory Manager, the list and the filters are tabs of one Targets pan
 
 The Observatory Manager and the Observation Manager open this dialog from their Add Target buttons.
 
-| Field | Content |
+| Control | Action |
 | --- | --- |
 | Target Name | Required. For example M42 |
 | RA (Optional) | Right ascension, for example 05h 35m 17s |

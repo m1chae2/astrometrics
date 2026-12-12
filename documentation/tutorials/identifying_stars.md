@@ -6,62 +6,30 @@ This tutorial plate solves a stacked image and labels the stars and objects in i
 
 - A finished stack of one target. See [Stacking images](stacking_images.md).
 - A plate solver. In Settings > Processing, enter an astrometry.net API Key, or install a local solver.
-- An internet connection is helpful for the most familiar star names. Without one, the app uses Gaia names.
+- An internet connection, for the star catalogs. Without one, the app names stars from the Gaia catalog only. Gaia is a European space telescope that measured the positions and brightnesses of over a billion stars.
 
-## 1. Target selection
+## Steps
 
-1. Click the mode button in the status header and choose Image Processing.
-2. Click the target in the Targets list.
-3. Click the Data tab in the Frame Analysis panel. In the Final Stack row, click View.
-
-The FITS Viewer shows the stack. When the target has stacks from more than one camera or lens, a Camera and lens selector on the Data tab chooses which stack to show.
-
-## 2. Plate solving
-
-1. Click the Astrometry button above the viewer.
-2. Wait while a line beside the button shows progress. Analyze Target shows the job as running. The stack is plate solved first if it has no solution.
-
-If the line states that the stack could not be plate solved, check the plate solver in Settings > Processing.
-
-To run the step with the log visible, open the arrow beside Analyze Target and choose Astrometry. Click the Analysis tab to read the log.
-
-## 3. Reading the labels
-
-Small labels appear on the image. Each label sits on a star and carries its most familiar name.
-
-- A circle marks a named star.
-- A dashed circle marks a detected star with no catalog name.
-- A cross marks a catalog star that was not detected.
-
-The line beside the button gives the counts of each kind.
-
-## 4. Star profile
-
-Click a label to open the star profile. The profile has the star name at the top and shows the shape of the star in the image.
-
-## 5. Nebulae and galaxies
-
-The Enhance row in the Final Stack block of the Data tab lists the nebulae and galaxies in the stack. The choice gives the selected object a gentler stretch the next time the target is post processed. Plate solving must be finished first.
-
-## 6. Star details
-
-1. Click the label of a bright star.
-2. A message states that the star is opening in the Astronomy Manager, and the view changes.
-3. Read the star summary card. It shows the name, spectral type, RA / Dec, Mag and the targets that contain the star.
-
-RA / Dec are the star's sky coordinates. Mag is the catalog magnitude, a brightness scale on which a smaller value is brighter. The Locate in Planetarium button centers the Planetarium on the star.
+1. **Target selection.** Choose the target in Image Processing. See [Window](../user_interface/manual/window.md) and [Image Processing](../user_interface/manual/image_processing.md).
+2. **Stack viewing.** On the Data tab of the Frame Analysis panel, click View in the Final Stack row. When the target has stacks from more than one camera or lens, the Camera and lens selector chooses which stack to show.
+3. **Plate solving.** Click the Astrometry button above the viewer. A line beside the button shows progress, and Analyze Target shows the job as running. The stack is plate solved first if it has no solution. If the line states that the stack could not be plate solved, check the plate solver in Settings > Processing. To run the step with the log visible, open the arrow beside Analyze Target, choose Astrometry and click the Analysis tab.
+4. **Label reading.** Each label sits on a star and carries its most familiar name. A circle marks a named star. A dashed circle marks a detected star with no catalog name. A cross marks a catalog star that was not detected. The line beside the button gives the count of each kind.
+5. **Star profile.** Click a label to open the star profile. The profile has the star name at the top and shows the shape of the star in the image.
+6. **Nebulae and galaxies.** The Enhance row in the Final Stack block of the Data tab lists the nebulae and galaxies in the stack. Choosing one gives that object a milder stretch the next time the target is post processed. Plate solving must be finished first.
+7. **Star details.** Click the label of a bright star. The app opens the star in the Astronomy Manager. The star summary card shows the name, spectral type, RA / Dec, Mag and the targets that contain the star. RA / Dec are the sky coordinates of the star. Mag is the catalog magnitude, a brightness scale on which a smaller value is brighter. The Locate in Planetarium button centers the Planetarium on the star.
 
 ## Result
 
-The image now carries the names of the stars in it. After plate solving, the Data tab shows the Plate Scale and Rotation of the stack, which give the size of one pixel on the sky and the tilt of the image. A catalog star marked with a cross is usually too faint to detect. A dashed circle is a detected star that has no catalog name.
+The image carries the names of the stars in it. After plate solving, the Data tab shows the Plate Scale and Rotation of the stack. The plate scale is the pixel scale, the size of one pixel on the sky, and the rotation is the tilt of the image. A catalog star marked with a cross is usually too faint to detect. A dashed circle is a detected star that has no catalog name.
 
-The same solution lets later steps find each star again. See [Measuring a variable star](measuring_a_variable_star.md).
+The same plate solution lets later steps find each star again. See [Measuring a variable star](measuring_a_variable_star.md).
 
 ## Related pages
 
 - [Astrometry pipeline](../pipelines/astrometry.md)
-- [Sky positions](../basics/sky_positions.md)
-- [Window](../user_interface/manual/window.md)
 - [Image Viewer](../user_interface/manual/image_viewer.md)
 - [Image Processing](../user_interface/manual/image_processing.md)
 - [Astronomy Manager](../user_interface/manual/astronomy_manager.md)
+- [Star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb)
+- [Using the libraries: plate solving](../api/using_the_libraries.md#plate-solving)
+- [Glossary](../Glossary.md)

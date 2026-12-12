@@ -486,15 +486,15 @@ def test_recipes_include_the_tutorial_notebooks_as_scripts() -> None:
     """Each tutorial notebook is a recipe, turned into a console script."""
     service = ScriptingService()
     recipes = {recipe["id"]: recipe for recipe in service.list_recipes()}
-    notebook = recipes["08_visualization"]
+    notebook = recipes["02_stacking"]
     assert notebook["kind"] == "notebook"
     assert notebook["category"] == "astrometrics"
-    assert notebook["name"] == "8. Visualization"
+    assert notebook["name"] == "Stacking"
     assert recipes["tune_parameters"]["kind"] == "script"
     assert recipes["remote_image_ingestion"]["category"] == "wayfinding"
 
-    recipe = service.get_recipe("08_visualization")
-    assert recipe["filename"] == "08_visualization.py"
+    recipe = service.get_recipe("02_stacking")
+    assert recipe["filename"] == "02_stacking.py"
     compile(recipe["code"], recipe["filename"], "exec")
     code_lines = [line.strip() for line in recipe["code"].splitlines()]
     assert "astrometrics = Astrometrics()" not in code_lines

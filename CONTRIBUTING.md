@@ -112,7 +112,7 @@ The driver lines stay in the console. The steps:
 
 ## Documentation
 
-The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and API. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the public Python API, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900). The code and its docstrings are the reference.
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900). The code and its docstrings are the reference.
 
 - **Tuned values.** Each `TunedParameter` records its `status` and `measured_on`. Changing a value or its method means updating those fields.
 - **Checks.** Run the documentation tests:

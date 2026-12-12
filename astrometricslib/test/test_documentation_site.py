@@ -2,7 +2,7 @@
 
 Description: The Sphinx site under ``documentation/`` is organized into
 navigation groups: introduction, astronomy basics, pipelines, observatory,
-desktop user guide, tutorials and API. The root page holds one captioned
+desktop user guide, tutorials and Python libraries. The root page holds one captioned
 toctree per group, so the left navigation panel lists every page under its
 group heading. These tests check, from the source files alone:
 
@@ -30,7 +30,7 @@ NAV_GROUPS = (
     "Observatory",
     "Desktop user guide",
     "Tutorials",
-    "API",
+    "Python libraries",
 )
 TOCTREE_CAPTION = re.compile(r"^\.\. toctree::\n(?:[ \t]+:[a-z]+:.*\n)*?[ \t]+:caption: (.+)$", re.MULTILINE)
 # Pages the Sphinx build writes. The site has none at present. They
@@ -51,7 +51,7 @@ LLMS_REQUIRED = (
     "documentation/Glossary.md",
     "documentation/introduction/overview.md",
     "documentation/Installation.md",
-    "documentation/api/public_api.md",
+    "documentation/api/using_the_libraries.md",
 )
 
 

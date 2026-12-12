@@ -59,7 +59,7 @@ The pipeline checks that the comparison stars scatter as little as their error e
 
 ## Python
 
-The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
 
 ```python
 stack = target.stacks[0]
@@ -71,7 +71,7 @@ figure = astrometrics.visualization.plot_photometry(target, star=star)
 
 Photometry needs a stack that has been through astrometry. The call `astrometrics.stars.measure_periodicity(star)` searches a light curve for a repeating period.
 
-The [Public API](../api/public_api.md#brightness-and-light-curves) page describes these calls, and the [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs them on sample data.
+The [Using the libraries](../api/using_the_libraries.md#brightness-and-light-curves) page describes these calls, and the [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs them on sample data.
 
 ## Related pages
 
@@ -80,6 +80,6 @@ The [Public API](../api/public_api.md#brightness-and-light-curves) page describe
 - [Astrometry](astrometry.md)
 - [Spectroscopy](spectroscopy.md)
 - [Quality checks](../introduction/judging_quality.md)
-- [Public Python API](../api/public_api.md)
+- [Using the libraries](../api/using_the_libraries.md)
 - [Astronomy Manager](../user_interface/manual/astronomy_manager.md)
 - [Measuring a variable star](../tutorials/measuring_a_variable_star.md)

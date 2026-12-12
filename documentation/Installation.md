@@ -1,6 +1,6 @@
 # Installation
 
-This page describes how to install the Astrometrics desktop app from source on Ubuntu Linux, check the installation, update the app and remove it. For the Python libraries, see the [public API](api/public_api.md).
+This page describes how to install the Astrometrics desktop app from source on Ubuntu Linux, check the installation, update the app and remove it. For the Python libraries, see [Using the libraries](api/using_the_libraries.md).
 
 :::{note}
 Ubuntu is the main supported system. Windows 11 runs the app from source for frames already on disk: viewing, stacking and quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell, then start the app with `build\windows\run_astrometrics.ps1`. The script needs Python 3.15, Node.js and the Visual Studio C++ Build Tools. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows. Frames must be on the same drive as `%LOCALAPPDATA%`, usually `C:`.
@@ -136,4 +136,4 @@ The frames stay in the `frames_path` folder. On Windows, also delete the Astrome
 ## Related pages
 
 - [First session](Getting_Started.md)
-- [Public API](api/public_api.md)
+- [Using the libraries](api/using_the_libraries.md)

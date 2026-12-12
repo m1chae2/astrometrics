@@ -60,7 +60,7 @@ The pipeline checks that the image was solved, that stars were found, that enoug
 
 ## Python
 
-The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
 
 ```python
 stack = target.stacks[0]
@@ -72,7 +72,7 @@ print(solution.ra_deg, solution.dec_deg)
 
 The call `run` solves a stack and names its stars. The call `solve` only solves an image file and returns its center and scale.
 
-The [Public API](../api/public_api.md#plate-solving) page describes these calls, and the [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs them on sample data.
+The [Using the libraries](../api/using_the_libraries.md#plate-solving) page describes these calls, and the [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs them on sample data.
 
 ## Related pages
 
@@ -81,6 +81,6 @@ The [Public API](../api/public_api.md#plate-solving) page describes these calls,
 - [Photometry](photometry.md)
 - [Spectroscopy](spectroscopy.md)
 - [Quality checks](../introduction/judging_quality.md)
-- [Public Python API](../api/public_api.md)
+- [Using the libraries](../api/using_the_libraries.md)
 - [Image Processing](../user_interface/manual/image_processing.md)
 - [Identifying stars](../tutorials/identifying_stars.md)

@@ -1,4 +1,4 @@
-# Public API
+# Using the libraries
 
 Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, solves where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope, and it uses `astrometricslib` for every image calculation. Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the two objects are created as shown below. A call that is not listed in the [reference](#reference) is private and can change without notice.
 

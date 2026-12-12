@@ -44,7 +44,7 @@ Each check is recorded as passed, failed or not checked. The run reports a failu
 
 ## Python
 
-The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+The same pipeline runs from Python. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
 
 ```python
 result = astrometrics.processing.asteroids.run(target, target.stacks[0])
@@ -53,7 +53,7 @@ figure = astrometrics.visualization.plot_asteroids(target)
 
 The search reads the stack and its frames. Each result requires a manual check.
 
-The [Public API](../api/public_api.md) page describes the library and its other calls.
+The [Using the libraries](../api/using_the_libraries.md) page describes the library and its other calls.
 
 ## Related pages
 
@@ -61,5 +61,5 @@ The [Public API](../api/public_api.md) page describes the library and its other 
 - [Astrometry](astrometry.md)
 - [Stacking](stacking.md)
 - [Photometry](photometry.md)
-- [Python API](../api/public_api.md)
+- [Using the libraries](../api/using_the_libraries.md)
 - [Quality checks](../introduction/judging_quality.md)

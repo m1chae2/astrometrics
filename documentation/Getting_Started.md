@@ -47,4 +47,4 @@ Once the frames are imported, continue with [Stacking images](tutorials/stacking
 - [Window and views](user_interface/manual/window.md)
 - [Stacking images](tutorials/stacking_images.md)
 - [Observatory control guide](user_interface/user_guides/Observatory_Control_and_Automation_Guide.md)
-- [Public API](api/public_api.md)
+- [Using the libraries](api/using_the_libraries.md)

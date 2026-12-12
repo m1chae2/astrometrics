@@ -5,7 +5,7 @@ This tutorial plate solves a stacked image and labels the stars and objects in i
 :::{admonition} Same task elsewhere
 :class: seealso
 
-- In Python: [Public API: Plate solving](../api/public_api.md#plate-solving) and the [notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb).
+- In Python: [Using the libraries: Plate solving](../api/using_the_libraries.md#plate-solving) and the [notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb).
 - How it works: the [Astrometry pipeline](../pipelines/astrometry.md).
 :::
 

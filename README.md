@@ -78,7 +78,7 @@ The full documentation is published at **[astrometrics.readthedocs.io](https://a
 * **Pipelines and Observatory.** What each pipeline does and how it works, starting with [Stacking](documentation/pipelines/stacking.md).
 * **Desktop user guide.** [Installation](documentation/Installation.md), [First session](documentation/Getting_Started.md) and one page per view, starting with [Window and views](documentation/user_interface/manual/window.md).
 * **Tutorials.** Projects such as [Stacking images](documentation/tutorials/stacking_images.md), plus the notebooks.
-* **API.** The [public API](documentation/api/public_api.md) with examples, and the generated reference. The code and its docstrings are the reference for detail.
+* **Python libraries.** [Using the libraries](documentation/api/using_the_libraries.md) with examples, and the generated reference. The code and its docstrings are the reference for detail.
 
 To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
 

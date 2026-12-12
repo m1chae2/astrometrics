@@ -5,7 +5,7 @@ This tutorial turns frames taken through a Star Analyzer 200 grating into a spec
 :::{admonition} Same task elsewhere
 :class: seealso
 
-- In Python: [Public API: Spectra](../api/public_api.md#spectra) and the [notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb).
+- In Python: [Using the libraries: Spectra](../api/using_the_libraries.md#spectra) and the [notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb).
 - How it works: the [Spectroscopy pipeline](../pipelines/spectroscopy.md).
 :::
 

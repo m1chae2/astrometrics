@@ -2,7 +2,7 @@
 .. Purpose: Main entry point of the Astrometrics Sphinx documentation portal.
 .. The root page holds one captioned toctree per section (Introduction,
 .. Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials,
-.. API), so the left navigation panel
+.. Python libraries), so the left navigation panel
 .. lists every page under its section heading. Each card links to the first
 .. page of a section. Every page must be in exactly one toctree
 .. (sphinx-build -W and astrometricslib/test/test_documentation_site.py).
@@ -46,11 +46,11 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
 
         Projects from raw frames to a stacked image, star names, a light curve and a spectrum.
 
-    .. grid-item-card:: API
-        :link: api/public_api
+    .. grid-item-card:: Python libraries
+        :link: api/using_the_libraries
         :link-type: doc
 
-        The public Python entry points, with examples.
+        The Python entry points of both libraries, with examples.
 
 .. toctree::
    :caption: Introduction
@@ -115,9 +115,9 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
    notebooks/index
 
 .. toctree::
-   :caption: API
+   :caption: Python libraries
    :hidden:
 
-   api/public_api
+   api/using_the_libraries
    api/astrometricslib
    api/wayfindinglib

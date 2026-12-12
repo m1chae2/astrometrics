@@ -53,7 +53,7 @@ The pipeline checks that enough frames were kept, that each master was built fro
 
 ## Python
 
-The same pipeline runs from Python through the public API.
+The same pipeline runs from Python.
 
 ```python
 from astrometricslib import Astrometrics
@@ -66,7 +66,7 @@ print(result.stacked_path, result.frames_selected)
 
 The call stacks every frame of the target. A second argument, a page of frames from `astrometrics.targets.frames.query`, stacks only those frames.
 
-The [Public API](../api/public_api.md#stacking) page describes these calls, and the [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs them on sample data.
+The [Using the libraries](../api/using_the_libraries.md#stacking) page describes these calls, and the [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs them on sample data.
 
 ## Related pages
 
@@ -74,6 +74,6 @@ The [Public API](../api/public_api.md#stacking) page describes these calls, and 
 - [Astrometry](astrometry.md)
 - [Photometry](photometry.md)
 - [Quality checks](../introduction/judging_quality.md)
-- [Public Python API](../api/public_api.md)
+- [Using the libraries](../api/using_the_libraries.md)
 - [Stacking images](../tutorials/stacking_images.md)
 - [Image Processing](../user_interface/manual/image_processing.md)

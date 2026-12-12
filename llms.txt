@@ -2,7 +2,7 @@
 
 > A desktop app and two Python libraries for astrophotography, photometry, spectroscopy and observatory control. astrometricslib turns telescope frames into measurements; wayfindinglib plans, runs and protects an observing night. This file maps each topic to the documents that explain it and the code that implements it. Read the documents first to learn what something is meant to do and where it lives, then confirm in the code. When a document and the code disagree, the code is the current behavior: say so and treat the document as needing a fix.
 
-Paths are relative to the repository root. The documentation site has seven groups: introduction, astronomy basics, pipelines, observatory, desktop user guide, tutorials and API. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
+Paths are relative to the repository root. The documentation site has seven groups: introduction, astronomy basics, pipelines, observatory, desktop user guide, tutorials and Python libraries. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
 
 ## Introduction
 
@@ -47,9 +47,9 @@ Paths are relative to the repository root. The documentation site has seven grou
 - [Recording a spectrum](documentation/tutorials/recording_a_spectrum.md): a grating image to a spectrum and a star class.
 - [Notebook tutorials](documentation/notebooks/index.md): runnable notebooks that call both libraries.
 
-## API
+## Python libraries
 
-- [Public API](documentation/api/public_api.md): the public entry points of both libraries, with examples.
+- [Using the libraries](documentation/api/using_the_libraries.md): the public entry points of both libraries, with examples.
 - API reference: the fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
 - Parameters: each `TunedParameter` is declared in the code next to the calculation that uses it; `collect_parameters` in the public module `astrometricslib.parameters` lists them.
 - [Contributing](CONTRIBUTING.md): commit messages, issues, branches and pull requests.

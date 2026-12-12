@@ -9,12 +9,12 @@ description: House documentation conventions for the Astrometrics documentation.
 
 ## Structure
 
-The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and API. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the public Python API, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900).
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900).
 
 - Introduction and Astronomy basics pages explain concepts in plain language and use no code names.
 - Pipeline pages explain what a pipeline produces and its general steps, in order.
 - The Desktop user guide holds installation, a first session and one manual page per view. Tutorials follow one project from start to finish.
-- The API section shows the public entry points with short examples. The code and its docstrings are the reference.
+- The Python libraries section shows the public entry points with short examples. The code and its docstrings are the reference.
 - Tuned values and their status (`status`, `measured_on`) live in the code, not on the site.
 
 ## Style

@@ -28,7 +28,7 @@ The app starts in Safe Mode, which only watches the equipment. Commands are sent
 
 ## Python
 
-The same work runs from Python through the public API. Here `target` is a target from the library, as on the [Stacking](../pipelines/stacking.md#python) page.
+The same work runs from Python. Here `target` is a target from the library, as on the [Stacking](../pipelines/stacking.md#python) page.
 
 ```python
 from wayfindinglib import Wayfinder
@@ -40,11 +40,11 @@ ranking = wayfinder.planning.sky.get_tonight_advice()
 
 The first call reports when a target is above the horizon. The second ranks the targets for the coming hour. The parts `wayfinder.control`, `wayfinder.execution` and `wayfinder.review` cover the devices, running a session and past nights.
 
-The [Public API](../api/public_api.md#night-planning-and-visibility) page describes these calls, and the [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb) runs them on sample data.
+The [Using the libraries](../api/using_the_libraries.md#night-planning-and-visibility) page describes these calls, and the [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb) runs them on sample data.
 
 ## Related pages
 
 - [Observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md)
 - [Quality checks](../introduction/judging_quality.md)
 - [Stacking](../pipelines/stacking.md)
-- [Python API](../api/public_api.md)
+- [Using the libraries](../api/using_the_libraries.md)

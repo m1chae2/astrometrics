@@ -5,7 +5,7 @@ This tutorial measures the brightness of a star in every frame of a target and p
 :::{admonition} Same task elsewhere
 :class: seealso
 
-- In Python: [Public API: Brightness and light curves](../api/public_api.md#brightness-and-light-curves) and the [notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb).
+- In Python: [Using the libraries: Brightness and light curves](../api/using_the_libraries.md#brightness-and-light-curves) and the [notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb).
 - How it works: the [Photometry pipeline](../pipelines/photometry.md).
 :::
 

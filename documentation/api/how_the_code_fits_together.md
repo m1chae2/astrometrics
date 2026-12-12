@@ -18,21 +18,7 @@ Astrometrics consists of two Python libraries, a backend service, a desktop app,
 
 ## Dependencies
 
-```{mermaid}
-flowchart TD
-    ui["Desktop app (ui, electron)"] -->|"/api/rpc, WebSockets"| backend
-    backend --> wayfindinglib
-    backend --> astrometricslib
-    mcp["MCP servers"] --> wayfindinglib
-    mcp --> astrometricslib
-    mcp -->|"/api/rpc"| backend
-    wayfindinglib --> astrometricslib
-    sim["Simulator"] -->|"starts"| backend
-    sim --> wayfindinglib
-    sim --> astrometricslib
-```
-
-An arrow means that the source uses the target. No arrow points up from a library to the backend, the MCP servers or the simulator. An import-linter contract checks the rule about the simulator, and ESLint checks the rules about the app.
+Dependencies run one way. The desktop app calls the backend over `/api/rpc` and WebSockets. The backend, the MCP servers and the simulator use the libraries. `wayfindinglib` uses `astrometricslib`. Neither library imports the backend, the MCP servers or the simulator. An import-linter contract checks the rule about the simulator, and ESLint checks the rules about the app.
 
 ## Where to start reading
 

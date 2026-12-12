@@ -2,28 +2,6 @@
 
 A target has frames. Frames become a stack. A stack is solved against the sky and yields stars. Stars yield light curves and spectra. At every step the app also stores the quality of the result. For the functions that use these items, see [what Astrometrics does](what_astrometrics_does.md).
 
-## Overview
-
-```{mermaid}
-flowchart LR
-    SETUP["Equipment setup"] --> FRAME["Frames"]
-    TARGET["Target"] --> FRAME
-    CAL["Calibration frames"] --> STACK
-    FRAME --> STACK["Stack"]
-    STACK --> SOLVE["Plate solution"]
-    SOLVE --> STAR["Stars"]
-    STAR --> LC["Light curves"]
-    STAR --> SPEC["Spectra"]
-    PLAN["Observation plan"] --> NIGHT["Observing session"]
-    NIGHT --> FRAME
-    STACK -.-> Q["Quality measurements and limits"]
-    SOLVE -.-> Q
-    LC -.-> Q
-    SPEC -.-> Q
-```
-
-Solid arrows show which item feeds which. Dotted arrows show where the app measures quality.
-
 ## The models
 
 | Concept | What it holds | Made and used by | In the code |

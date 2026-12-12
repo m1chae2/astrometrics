@@ -1,6 +1,6 @@
 # First session
 
-This page describes a first session with the Astrometrics desktop app: starting the app, the main views, opening a target and stacking its frames. It assumes [Installation](Installation.md) is complete. 
+This page describes a first session with the Astrometrics desktop app: starting the app, the main views, opening a target and stacking its frames. It assumes [Installation](Installation.md) is complete.
 
 A *frame* is one camera exposure saved as a file, usually in FITS format (the standard file type for astronomy images). A *target* is one sky object, such as the Orion Nebula, together with its frames. A *stack* is one image made by combining many frames, which lowers the noise.
 

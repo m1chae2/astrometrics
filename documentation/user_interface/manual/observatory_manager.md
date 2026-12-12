@@ -10,7 +10,8 @@ The left column holds the Session, Targets and Controls panels. The center colum
 
 ## Equipment control
 
-Ekos (the KStars imaging program) currently captures the frames, and the app only monitors. While Ekos is in control, controls that send a command to a device are greyed out. Panels with such controls show a Why unavailable? button in the title bar that gives the reason. 
+Ekos (the KStars imaging program) currently captures the frames, and the app only monitors. While Ekos is in control, controls that send a command to a device are greyed out. Panels with such controls show a Why unavailable? button in the title bar that gives the reason.
+
 ## Past night view
 
 The Night menu in the Session panel starts on Live. It also lists each night that has data. Selecting a night shows that night in the whole view. Selecting Live restores the live view.

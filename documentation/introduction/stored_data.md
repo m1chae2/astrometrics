@@ -1,32 +1,36 @@
 # Stored data
 
-The app stores results as a chain of objects. A target has frames. Frames become a stack. A stack receives a plate solution and yields stars. Stars yield light curves and spectra. At every step the app also stores the quality of the result. For the functions that use these objects, see the [Overview](overview.md).
+The app stores its results in two objects, the target and the star. Frames, stacks and plate solutions are properties of a target. Light curves and spectra are properties of a star. Quality measurements are stored beside both objects. For the functions that use these objects, see the [Overview](overview.md).
 
-## Objects
+## Target
 
-| Object | What it holds | Made by |
-| --- | --- | --- |
-| Target | One object in the sky, with its frames, stacks and results. | The user. |
-| Frame | One exposure and its header facts, such as time, exposure length, filter and camera. | The capture software writes the file. The app measures it. |
-| Stack | One combined image of a target for one equipment setup and one filter. | [Stacking](../pipelines/stacking.md). |
-| Plate solution | The mapping from pixel positions to sky positions. | [Astrometry](../pipelines/astrometry.md). |
-| Star | One star in the field of a target: names, sky position, catalog match and measurements. | Star matching, then [Photometry](../pipelines/photometry.md) and [Spectroscopy](../pipelines/spectroscopy.md). |
-| Light curve | A star's brightness over time, with an uncertainty for each point. | Photometry. |
-| Spectrum | A star's light by wavelength, with its best-matching star type. | Spectroscopy. |
-| Quality measurement | One measured fact about a frame, a stack or a pipeline run. See [Quality measurements](#quality-measurements). | Every pipeline. See [Quality checks](judging_quality.md). |
-| Equipment setup | The telescope, camera, filter wheel and mount used together. A grating counts as a filter. | The user, once. |
-| Observation package | The plan for one target: a field, framing and rows of exposures. | The user, in the Observation Manager. |
+A target is one object in the sky, such as a galaxy or a star cluster. It is made by the user, and every image result is a property of it.
 
-## Structure
+| Property | What it holds |
+| --- | --- |
+| Name and position | The name, the sky position, and whether the position was confirmed by a catalog. |
+| Description | The object type and size from the SIMBAD database, and the bright objects in the field. |
+| Equipment | The main camera, telescope and field of view used for the target. |
+| Frames | One record per frame: file, type (light, dark, bias or flat), filter, exposure, gain, offset, time, camera, telescope, pointing, sensor temperature and the frame's quality measurements. |
+| Stacks | One record per equipment setup and filter: the stack file, the number of frames stacked and the quality of the stack. The plate solution is written into the header of the stack file. |
+| Asteroid detection | The moving objects found in the frames, if the search was run. |
 
-The objects form a tree under each target:
+A target imaged with two filters and a grating has three stacks.
 
-- A *target* holds its frames, its stacks and its stars.
-- Each *frame* records its equipment setup and filter.
-- The frames of one equipment setup and one filter form one *stack*. A target imaged with two filters and a grating has three stacks.
-- Each *star* belongs to the target. Its *light curve* is a list of points, and each point refers to the frame it was measured on. Its *spectrum* comes from the grating stack.
+## Star
 
-Frames stay as files in the image library folder, sorted by target, telescope and camera. Each stack is a FITS file in the folder of its target under the stacks folder, and the arrays of each spectrum are kept in a FITS file in the same place. The library database holds everything else.
+A star is one point source found in a stack and matched to the catalogs. Light curves and spectra are properties of the star.
+
+| Property | What it holds |
+| --- | --- |
+| Name and position | The name, other names, and the sky position. |
+| Brightness and color | The measured flux, the magnitude and the B−V color. |
+| Catalog information | The Gaia source number, the SIMBAD object types, known variability from the VSX variable star catalog, and how well the star matched the catalogs. |
+| Targets and sessions | The targets whose fields contain the star, and the sessions in which it was detected. A star in the field of two targets is one star. |
+| Photometry | The light curve: time, brightness and uncertainty of each point, the frame each point came from, the variability measures and the period search. |
+| Spectroscopy | The spectrum: wavelength, intensity and uncertainty, the suggested spectral type, the features found and the comparison with catalogs. |
+
+Frames and stacks stay as FITS files in the image library folder. The arrays of each spectrum are kept in a FITS file beside the stacks of the target. The library database holds the rest of both objects.
 
 ## Quality measurements
 

@@ -26,9 +26,22 @@ A star is one point source found in a stack and matched to the catalogs. Light c
 | Name and position | The name, other names, and the sky position. |
 | Brightness and color | The measured flux, the magnitude and the B−V color. |
 | Catalog information | The Gaia source number, the SIMBAD object types, known variability from the VSX variable star catalog, and how well the star matched the catalogs. |
-| Targets and sessions | The targets whose fields contain the star, and the sessions in which it was detected. A star in the field of two targets is one star. |
+| Targets and sessions | The targets whose fields contain the star, and the sessions in which it was detected. |
 | Photometry | The light curve: time, brightness and uncertainty of each point, the frame each point came from, the variability measures and the period search. |
 | Spectroscopy | The spectrum: wavelength, intensity and uncertainty, the suggested spectral type, the features found and the comparison with catalogs. |
+
+## Link between targets and stars
+
+A star is linked to targets, not stored inside one. Each star lists the targets whose fields contain it, and the stars of a target are found through these lists. A star seen in the fields of two targets is stored once and lists both targets.
+
+:::{admonition} In Python
+:class: python-call
+
+- `star.target_ids` lists the targets of a star.
+- {py:meth}`astrometrics.stars.query(target=target) <astrometricslib.StellarCatalog.query>` lists the stars of a target.
+:::
+
+In the desktop app, the star summary card in the Astronomy Manager shows the targets of the selected star.
 
 Frames and stacks stay as FITS files in the image library folder. The arrays of each spectrum are kept in a FITS file beside the stacks of the target. The library database holds the rest of both objects.
 

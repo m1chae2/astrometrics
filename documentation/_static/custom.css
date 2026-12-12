@@ -10,3 +10,10 @@
 .wy-nav-content {
   max-width: 1000px;
 }
+
+/* Code inside a link reads as a link: link color and an underline. */
+.rst-content a code.literal,
+.rst-content a code.literal span {
+  color: #40a9ff;
+  text-decoration: underline;
+}

@@ -33,7 +33,7 @@ from astrometricslib.drivers import (
     stop_process_group,
 )
 from astrometricslib.exceptions import ConfigurationError, ExternalServiceError, OfflineModeError
-from wayfindinglib.drivers.host_resolver import KnownHostAddress
+from wayfindinglib.drivers.host_resolver import KnownHostAddress, is_address_literal
 from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
 
 logger = logging.getLogger(__name__)
@@ -158,6 +158,20 @@ about 12 s. The second question follows the first within milliseconds, so
 "check" again a few seconds later still gets a fresh probe.
 """
 
+_OFFLINE_LOOKUP_SECONDS = 0.5
+"""How long the name lookup waits for the host name while the host is offline.
+
+Measured 2026-12-11 with the host switched off: the lookup never answers
+(ssh itself needs 5.1 s to give up on the name), so every second the
+app waits here is lost. While the host is known to be offline, a name that
+resolves does so in a few tens of milliseconds on a home network, so 0.5 s is
+about ten times that and still half of the normal 1 s wait. A host that is
+back but slow to answer is found one background check (10 s) later.
+"""
+
+_SSH_CONFIG_TIMEOUT_SECONDS = 2
+"""Limit for ``ssh -G``, which reads only the ssh configuration."""
+
 
 class StellarMateInterface(RemoteTransferDriver):
     """Interface driver for the remote StellarMate telescope controller.
@@ -185,6 +199,8 @@ class StellarMateInterface(RemoteTransferDriver):
         """
         self.host_alias = host_alias
         self._known_address = KnownHostAddress(host_alias)
+        self._config_address = KnownHostAddress(host_alias)
+        self._config_host_name: tuple[str, str | None] | None = None
         self.remote_pictures_path = remote_pictures_path
         self.frames_path = frames_path
         self._last_connection_status = None  # None=Unknown, True=Online, False=Offline
@@ -265,6 +281,69 @@ class StellarMateInterface(RemoteTransferDriver):
         if address is None:
             return []
         return ["-o", f"HostName={address}", "-o", f"HostKeyAlias={self.host_alias}"]
+
+    def _ssh_config_host_name(self) -> str | None:
+        """Return the host name ssh will look up for the alias, if plain.
+
+        The ssh configuration can map the alias to another name
+        (``HostName``), so the name to look up is the one ``ssh -G`` reports.
+        The answer is kept for the alias. It is `None` when ssh would not look
+        the name up on this computer (a ``ProxyJump`` or ``ProxyCommand``), or
+        when ``ssh -G`` cannot tell.
+
+        Returns
+        -------
+        host_name : `str` or `None`
+            The name ssh connects to.
+        """
+        alias = self.host_alias
+        if self._config_host_name is not None and self._config_host_name[0] == alias:
+            return self._config_host_name[1]
+        host_name = None
+        config_command = ["ssh", "-G", "--", alias]
+        try:
+            result = subprocess.run(
+                config_command,
+                capture_output=True,
+                text=True,
+                check=True,
+                stdin=subprocess.DEVNULL,
+                timeout=_SSH_CONFIG_TIMEOUT_SECONDS,
+            )
+            settings = {}
+            for line in str(result.stdout).splitlines():
+                key, _, value = line.partition(" ")
+                settings.setdefault(key.lower(), value.strip())
+            if settings.get("proxyjump", "none") == "none" and settings.get("proxycommand", "none") == "none":
+                host_name = settings.get("hostname") or None
+        except subprocess.SubprocessError, OSError:
+            host_name = None
+        self._config_host_name = (alias, host_name)
+        return host_name
+
+    def _name_cannot_be_found(self) -> bool:
+        """Tell whether the host name has no address and none is remembered.
+
+        When this is `True`, ssh would only spend about 5 s failing the same
+        lookup, so the caller records the host as offline without starting
+        it. It is `False` whenever there is any doubt (an IP address, a
+        proxy, a name that resolves, or a remembered address), so ssh runs as
+        before.
+
+        Returns
+        -------
+        cannot_be_found : `bool`
+            `True` if the name does not resolve and no address is saved.
+        """
+        if not self.host_alias:
+            return False
+        host_name = self._ssh_config_host_name()
+        if host_name is None or is_address_literal(host_name):
+            return False
+        resolver = self._known_address if host_name == self.host_alias else self._config_address
+        resolver.set_hostname(host_name)
+        timeout = _OFFLINE_LOOKUP_SECONDS if self._last_connection_status is False else 1.0
+        return resolver.resolve(_SSH_PORT, timeout) is None
 
     def _update_connection_status(self, is_online: bool, reason: str = "") -> None:
         """Update the internal connection status and log state changes.
@@ -422,6 +501,10 @@ class StellarMateInterface(RemoteTransferDriver):
         if cmd_list and cmd_list[0] == "ssh":
             self._checked_host_alias()
             self._require_host_reachable_from_here()
+            if self._name_cannot_be_found():
+                reason = f"the host name '{self.host_alias}' cannot be found"
+                self._update_connection_status(False, reason)
+                raise ExternalServiceError(f"SSH/Command Failed: {reason}", report="status", log_level="INFO")
             cmd_list = cmd_list.copy()
             cmd_list.insert(1, "-o")
             cmd_list.insert(2, _SSH_CONNECT_TIMEOUT_OPTION)

@@ -14,6 +14,7 @@ program (such as Ekos) sends to the mount
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -56,6 +57,22 @@ SOLVING_ATTEMPT = {
 ATTEMPTS_REREAD_SECONDS = 60.0
 
 
+class _KeptRead:
+    """The last answer of one read, and when it was made.
+
+    `AlignmentService` keeps one of these for each read it repeats on every
+    poll, and `AlignmentService._reread_if_stale` decides when to read again.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing read yet."""
+        self.value: Any = None
+        self.has_value = False
+        self.change_count = 0
+        self.while_active = False
+        self.read_at = 0.0
+
+
 class AlignmentService:
     """Run mount centering in the background and report alignment records."""
 
@@ -83,13 +100,12 @@ class AlignmentService:
         self._targets = targets
         self._alignment_thread: threading.Thread | None = None
         self._run_started_at: float | None = None
-        # The last read of the recorded attempts, and what decides when to
-        # read again: whether something new was stored, whether a run was
-        # active at that read, and when it was made.
-        self._kept_attempts: dict[str, list[dict]] | None = None
-        self._kept_while_active = False
-        self._kept_at = 0.0
-        self._attempts_may_have_changed = True
+        # The last reads of the recorded attempts and of the polar alignment.
+        # `_change_count` goes up whenever something new may have been
+        # stored; a kept read made at an older count is read again.
+        self._change_count = 1
+        self._kept_attempts = _KeptRead()
+        self._kept_polar_alignment = _KeptRead()
 
     def get_attempts(self) -> dict[str, list[dict]]:
         """List the live alignment attempts, and the same grouped by target.
@@ -116,23 +132,46 @@ class AlignmentService:
         so it appears and disappears at once.
         """
         active = self.is_active()
-        stale = (
-            self._kept_attempts is None
-            or self._attempts_may_have_changed
-            or active
-            or self._kept_while_active
-            or time.monotonic() - self._kept_at >= ATTEMPTS_REREAD_SECONDS
-        )
-        if stale:
-            self._attempts_may_have_changed = False
-            self._kept_attempts = self._read_attempts()
-            self._kept_while_active = active
-            self._kept_at = time.monotonic()
-        kept = self._kept_attempts
+        kept = self._reread_if_stale(self._kept_attempts, self._read_attempts, active)
         attempts = list(kept["alignmentAttempts"])
         if active:
             attempts.append(dict(SOLVING_ATTEMPT))
         return {"alignmentAttempts": attempts, "alignmentTargets": kept["alignmentTargets"]}
+
+    def _reread_if_stale(self, kept: _KeptRead, read: Callable[[], Any], active: bool) -> Any:
+        """Return a kept read, reading again only when it can have changed.
+
+        Parameters
+        ----------
+        kept : `_KeptRead`
+            The last answer of this read.
+        read : `~collections.abc.Callable`
+            Makes a fresh read.
+        active : `bool`
+            Whether a centering run is active now.
+
+        Returns
+        -------
+        value : `Any`
+            The kept answer, or the fresh one when it was stale. It is stale
+            when nothing was read yet, something may have been stored since
+            (`poll_external_syncs`, a run starting), a run is active or was
+            at the last read, or `ATTEMPTS_REREAD_SECONDS` have passed.
+        """
+        stale = (
+            not kept.has_value
+            or kept.change_count != self._change_count
+            or active
+            or kept.while_active
+            or time.monotonic() - kept.read_at >= ATTEMPTS_REREAD_SECONDS
+        )
+        if stale:
+            kept.change_count = self._change_count
+            kept.value = read()
+            kept.has_value = True
+            kept.while_active = active
+            kept.read_at = time.monotonic()
+        return kept.value
 
     def _read_attempts(self) -> dict[str, list[dict]]:
         """Read the recorded attempts from the review.
@@ -178,12 +217,25 @@ class AlignmentService:
     def get_polar_alignment(self) -> dict[str, Any]:
         """Get current or latest polar alignment assistant status.
 
+        The answer is kept and read again only when it can have changed, by
+        the same rules as `get_attempts`.
+
         Returns
         -------
         status : `dict` [`str`, `Any`]
             Polar alignment metrics and coordinates, camelCase keys. The
             library reads a run in progress first, then the last stored
             run.
+        """
+        return self._reread_if_stale(self._kept_polar_alignment, self._read_polar_alignment, self.is_active())
+
+    def _read_polar_alignment(self) -> dict[str, Any]:
+        """Read the polar alignment status from the review.
+
+        Returns
+        -------
+        status : `dict` [`str`, `Any`]
+            As in `get_polar_alignment`.
         """
         return self._require_review().alignment.get_polar_alignment().model_dump(by_alias=True)
 
@@ -259,7 +311,7 @@ class AlignmentService:
         poll = self._require_review().alignment.record_external()
         # Anything but a clear "stored nothing" counts as a change.
         if not (poll.sync_count == 0 and poll.polar_alignment_recorded is False):
-            self._attempts_may_have_changed = True
+            self._change_count += 1
 
     def start_alignment(self, target_ra: str, target_dec: str) -> bool:
         """Start centering the mount on a sky position, in the background.
@@ -285,7 +337,7 @@ class AlignmentService:
             return False
         position = SkyPosition(ra_deg=ra_deg % 360.0, dec_deg=dec_deg)
         self._run_started_at = time.time()
-        self._attempts_may_have_changed = True
+        self._change_count += 1
 
         def run() -> None:
             """Center the mount; the top of a background thread."""

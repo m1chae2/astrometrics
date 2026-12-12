@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
+import { useWindowVisible } from '../common/hooks/useWindowVisible';
 import { IndiDevicePanel } from './panels/IndiDevicePanel';
 import { IndiPropertyInspector } from './panels/IndiPropertyInspector';
 import { fetchIndiDevices, fetchIndiProperties, setIndiProperty } from '../common/services/telescope/deviceService';
@@ -22,7 +23,9 @@ export const IndiStatusPanel: React.FC = () => {
     const [selectedDevice, setSelectedDevice] = useState<string>('');
     const [properties, setProperties] = useState<Record<string, IndiPropertyData>>({});
 
-    const isActive = useIsDisplayActive();
+    const displayActive = useIsDisplayActive();
+    const windowVisible = useWindowVisible();
+    const isActive = displayActive && windowVisible;
 
     useEffect(() => {
         if (!isActive) return;

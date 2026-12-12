@@ -34,6 +34,7 @@ import type { StackPictureLayerInput } from '../layers/overlayTypes';
 import { StarFieldRenderer } from '../webgl/StarFieldRenderer';
 import { perfEnd, perfStart } from '../utils/perfMarks';
 import { useTimeController } from '../hooks/useTimeController';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { useSkyMapInput } from '../hooks/useSkyMapInput';
 import { skyMovedEnoughToDraw } from '../utils/skyMotion';
 import { easePanStep } from '../utils/panEasing';
@@ -460,8 +461,12 @@ export const CelestialSkyMap: React.FC<Props> = ({
     setTrackingMode,
   });
 
-  // Main Fixed-Rate requestAnimationFrame render loop
+  // Main Fixed-Rate requestAnimationFrame render loop. It runs only while the Planetarium is
+  // shown: a hidden display draws nothing, so the loop would wake 60 times a second for no reason.
+  // Showing the display starts the loop again, and its first frame redraws everything.
+  const isDisplayActive = useIsDisplayActive();
   useEffect(() => {
+    if (!isDisplayActive) return;
     // A change to any of this effect's dependencies (overlay data, toggles,
     // tracking mode, etc.) forces the next frame to redraw even if the
     // camera itself hasn't moved since the last drawn frame.
@@ -666,7 +671,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     framingPanels,
     stackPictures, stackPicturesVersion,
     simulationDate,
-    trackingMode, observerLat, observerLon, overlays, getOffsetMinutesAt
+    trackingMode, observerLat, observerLon, overlays, getOffsetMinutesAt, isDisplayActive
   ]);
 
   // Click handler to select sources.

@@ -19,6 +19,23 @@ from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
 
 
+@pytest.fixture(autouse=True)
+def _skip_host_name_check() -> Any:
+    """Turn off the unresolvable-name shortcut.
+
+    The shortcut runs ``ssh -G`` and a name lookup, which the tests that
+    mock ``subprocess.run`` for the real ssh call do not expect. Its own
+    tests are in ``test_stellarmate_offline_name.py``.
+
+    Yields
+    ------
+    None
+        Runs the test with the shortcut off.
+    """
+    with patch.object(StellarMateInterface, "_ssh_config_host_name", return_value=None):
+        yield
+
+
 def test_resolve_remote_folder_name_matches_underscore_variant() -> None:
     """Verify a space-to-underscore variant resolves against the listing."""
     driver = StellarMateInterface(host_alias="test-host")

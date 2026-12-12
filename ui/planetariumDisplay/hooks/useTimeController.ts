@@ -9,6 +9,7 @@
  */
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 
 /** Return shape of useTimeController. */
 export interface TimeController {
@@ -32,6 +33,16 @@ export interface TimeController {
 
 /** Minutes of sky time that pass for each millisecond of real time at 1x playback. */
 export const MINUTES_PER_MILLISECOND_AT_1X = 0.001;
+
+/** How often (ms) playback steps while the Planetarium is shown: 10 steps a second, and the render loop fills in between. */
+export const PLAY_STEP_MS = 100;
+
+/**
+ * How often (ms) playback steps while the Planetarium is hidden. Nothing is drawn then, and each
+ * step adds the real time since the last one, so a slow step loses no time. One a second keeps the
+ * stored offset close to the true one.
+ */
+export const HIDDEN_PLAY_STEP_MS = 1000;
 
 /** The longest gap (ms) the offset is carried forward past the last step, if steps stop arriving. */
 const MAX_CARRY_FORWARD_MS = 250;
@@ -63,21 +74,32 @@ export const useTimeController = (): TimeController => {
     playbackRef.current = { playing: isTimePlaying, speed: timeSpeed };
   }, [isTimePlaying, timeSpeed]);
 
-  // Dynamic Sidereal Time play interval loop
+  // Dynamic Sidereal Time play interval loop. While the Planetarium is hidden nothing is drawn,
+  // so the steps come once a second instead of ten times a second. Each step adds the real time
+  // since the last one, so no time is lost, and the offset is right when the display returns.
+  const isDisplayActive = useIsDisplayActive();
+  const isSteppingRef = useRef<boolean>(false);
   useEffect(() => {
-    if (!isTimePlaying) return;
+    if (!isTimePlaying) {
+      isSteppingRef.current = false;
+      return;
+    }
     // Each step adds the real time since the last one, so the render loop can carry the offset
     // forward between steps and land exactly on the next one.
-    offsetSampleRef.current = { ...offsetSampleRef.current, at: performance.now() };
-    const interval = setInterval(() => {
+    const step = () => {
       const now = performance.now();
       const sample = offsetSampleRef.current;
       const nextMinutes = sample.minutes + (now - sample.at) * timeSpeed * MINUTES_PER_MILLISECOND_AT_1X;
       offsetSampleRef.current = { minutes: nextMinutes, at: now };
       setTimeOffsetMinutes(nextMinutes);
-    }, 100);
+    };
+    // A change of pace or speed while playing carries on from the last step; a fresh start stamps now.
+    if (isSteppingRef.current) step();
+    else offsetSampleRef.current = { ...offsetSampleRef.current, at: performance.now() };
+    isSteppingRef.current = true;
+    const interval = setInterval(step, isDisplayActive ? PLAY_STEP_MS : HIDDEN_PLAY_STEP_MS);
     return () => clearInterval(interval);
-  }, [isTimePlaying, timeSpeed]);
+  }, [isTimePlaying, timeSpeed, isDisplayActive]);
 
   const getOffsetMinutesAt = useCallback((nowMs: number): number => {
     const sample = offsetSampleRef.current;

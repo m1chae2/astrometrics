@@ -9,8 +9,10 @@ here answers `True` once it was accepted; the mount position comes in
 degrees and is written here as the text the status shows.
 """
 
+import copy
 import logging
 import sqlite3
+import time
 from typing import Any
 
 from astrometricslib import SkyPosition
@@ -26,6 +28,26 @@ logger = logging.getLogger(__name__)
 
 # Job states that mean the job is still running.
 _RUNNING_JOB_STATES = ("started", "running")
+
+
+ONLINE_POLL_SECONDS = 2.0
+"""Seconds between telescope polls while the telescope answers.
+
+The status chip and the guiding and alignment plots read this poll, so 2 s
+keeps them close to live.
+"""
+
+OFFLINE_POLL_SECONDS = 10.0
+"""Seconds between telescope polls while the telescope does not answer.
+
+Measured 2026-12-11 with the observatory computer off: one offline
+`TelescopeService.get_status` takes 3 ms to 1.2 s (the name lookup of the
+observatory computer waits up to 1 s), 0.6 s on average. Polling every 2 s
+kept the app busy about 30% of the time on a poll that cannot succeed.
+Every 10 s that falls to about 6%. A telescope that comes back shows in the
+status chip within 10 s, which is the same wait as the driver's own offline
+recheck (10 s), so a shorter poll would not find it sooner.
+"""
 
 
 class TelescopeService:
@@ -77,6 +99,12 @@ class TelescopeService:
         self._sync_service: Any = None
         self._job_service: Any = None
         self._status_unavailable_logged = False
+        # The last answer of `get_status`, when it was made, and whether the
+        # telescope answered. `poll_interval_seconds` and
+        # `get_recent_status` read them from other threads.
+        self._last_status: dict[str, Any] | None = None
+        self._last_status_at = 0.0
+        self._telescope_offline = False
 
     def set_auto_download_service(self, auto_download_service: Any) -> None:
         """Attach the service that copies finished frames into the library.
@@ -154,6 +182,36 @@ class TelescopeService:
             logger.debug("Could not read the frame copy status of %s", target_name, exc_info=True)
         return status
 
+    @property
+    def poll_interval_seconds(self) -> float:
+        """Seconds the background loop waits between telescope polls now.
+
+        Returns
+        -------
+        interval : `float`
+            `OFFLINE_POLL_SECONDS` while the last poll found the telescope
+            offline, otherwise `ONLINE_POLL_SECONDS`.
+        """
+        return OFFLINE_POLL_SECONDS if self._telescope_offline else ONLINE_POLL_SECONDS
+
+    def get_recent_status(self) -> dict[str, Any]:
+        """Return the last polled status when it is fresh, else poll now.
+
+        The background loop already polls the telescope. The desktop shell
+        asks for the status every 5 s as well, so this reuses the loop's
+        answer while it is younger than `poll_interval_seconds`. The answer
+        has the same fields as `get_status`.
+
+        Returns
+        -------
+        result : `dict`
+            The telescope status, as from `get_status`.
+        """
+        last_status = self._last_status
+        if last_status is not None and time.monotonic() - self._last_status_at < self.poll_interval_seconds:
+            return copy.deepcopy(last_status)
+        return self.get_status()
+
     def get_status(self) -> dict[str, Any]:
         """Retrieve current telescope status.
 
@@ -192,7 +250,9 @@ class TelescopeService:
             if self._status_unavailable_logged:
                 self._status_unavailable_logged = False
                 logger.info("The telescope status is available again.")
+            self._telescope_offline = data.get("connectionStatus") == "Disconnected"
         except (AstrometricsError, OSError, RuntimeError) as e:
+            self._telescope_offline = True
             # An offline telescope is a status, not an error: say so once per
             # change, not on every two-second poll.
             if not self._status_unavailable_logged:
@@ -248,6 +308,8 @@ class TelescopeService:
         if self._astrometrics_service:
             self._astrometrics_service.update_telescope_state(data)
 
+        self._last_status = copy.deepcopy(data)
+        self._last_status_at = time.monotonic()
         return data
 
     def _infer_target_at_coordinates(self, ra_str: str | None, dec_str: str | None) -> str | None:

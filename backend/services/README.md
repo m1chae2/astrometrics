@@ -79,7 +79,7 @@ After the app is ready, `backend/startup.py` fills caches in the background, one
 3. `warm_target_reviews` runs once for each target that `warm_depth_goals` chose, in the same order, each target as its own heavy-lane step. It makes the three calls Image Processing makes when it opens a target: the star-shape review (`advisory:star_shapes`: the roundness limit and the star-shape rows), the frame states (`target:get_frame_statuses`: the set-aside listing) and the grouped frames (`target:get_frames_grouped`: the dark-frame temperature cache). A failed call is logged at debug level and the others still run.
 4. `warm_night_reviews` builds the three newest night reviews.
 
-Each step runs in the heavy lane (`run_heavy`), so a warm-up never adds to the user's first heavy calls. Leaving the app cancels the warm-up before the next step starts. The target the telescope points at is looked up in the library first; a name that is not a library target is skipped.
+After the first step, each later step waits until the app has sent no request for a short quiet period (`wait_for_quiet_heavy_lane`). The period is counted from the moment the backend is ready, and the app's timed status polls do not count. The wait has an upper limit, so the warm-up still runs with no app connected. Then the step runs in the heavy lane (`run_heavy`). Leaving the app cancels the warm-up before the next step starts. The target the telescope points at is looked up in the library first; a name that is not a library target is skipped.
 
 A failed step only makes the first visit slower, so it is logged as a warning, not an error. The steps read and never write.
 

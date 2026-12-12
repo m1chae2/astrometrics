@@ -23,6 +23,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { IngestFramesModal } from '../../common/components/IngestFramesModal';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
@@ -111,10 +112,12 @@ export const CalibrationLibraryPanel: React.FC = () => {
     // The 10 second poll is not one of these, so its quiet reads draw no moving bar.
     const [requestedRefresh, setRequestedRefresh] = useState(false);
 
+    // Hidden displays stay mounted, so the poll waits until the Observatory Manager is shown.
+    const isDisplayActive = useIsDisplayActive();
     const query = useQuery({
         queryKey: ['calibrationLibrary'],
         queryFn: () => callBackend('calibration:query', { detail: 'counts' }),
-        refetchInterval: CALIBRATION_POLL_INTERVAL_MS,
+        refetchInterval: isDisplayActive ? CALIBRATION_POLL_INTERVAL_MS : false,
     });
 
     // Cameras and totals as the library returned them.

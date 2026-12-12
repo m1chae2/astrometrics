@@ -9,6 +9,7 @@ import {
   createTrayMenu,
   fetchTrayStatus,
   OFFLINE_STATUS,
+  TRAY_IDLE_REFRESH_MS,
   TRAY_REFRESH_MS,
   TRAY_WORKSPACES,
 } from '../../electron/tray_menu.js';
@@ -195,6 +196,42 @@ describe('createTrayMenu', () => {
     await vi.advanceTimersByTimeAsync(TRAY_REFRESH_MS);
     expect(lastItem(tray, 'Mount: Slewing')).toBeTruthy();
     controller.stop();
+  });
+
+  /** With no connected mount the status is read every 30 s, not every 5 s. */
+  it('slows the refresh timer while the mount is not connected', async () => {
+    vi.useFakeTimers();
+    const fetchStatus = vi.fn().mockResolvedValue({ ...OFFLINE_STATUS });
+    const { controller } = setup({ fetchStatus });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(TRAY_REFRESH_MS * 2);
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(TRAY_IDLE_REFRESH_MS);
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+    controller.stop();
+    vi.useRealTimers();
+  });
+
+  /** The observatory name and source are read once, then reused for a minute. */
+  it('reads the observatory details once while the cache is fresh', async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: { body: string }) => {
+      const { method } = JSON.parse(init.body);
+      calls.push(method);
+      const table: Record<string, unknown> = {
+        'telescope:status': { connectionStatus: 'Connected', trackingStatus: 'Tracking' },
+        'observatory:get_source': { launch: null },
+        'observatory:get_active_telescope': { name: 'Dome' },
+      };
+      return { ok: true, status: 200, statusText: 'OK', json: async () => ({ result: table[method] }) };
+    });
+    const detailsCache = { value: null, at: 0 };
+    await fetchTrayStatus({ fetchImpl, baseUrl: 'http://x', detailsCache } as never);
+    const second: any = await fetchTrayStatus({ fetchImpl, baseUrl: 'http://x', detailsCache } as never);
+    expect(calls.filter((method) => method === 'telescope:status')).toHaveLength(2);
+    expect(calls.filter((method) => method === 'observatory:get_source')).toHaveLength(1);
+    expect(second.observatoryName).toBe('Dome');
   });
 
   /** A failing fetch gives Disconnected and no throw. */

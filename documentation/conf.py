@@ -77,42 +77,26 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", ".venv"]
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 
-html_theme = "pydata_sphinx_theme"
+# Read the Docs theme: a fixed left navigation panel lists every page under
+# its section caption (the captioned toctrees in index.rst) and expands the
+# current page into its headings.
+html_theme = "sphinx_rtd_theme"
 html_logo = "_static/logo.png"
 html_favicon = "_static/logo.png"
 html_title = "Astrometrics documentation"
-# The light or dark theme follows the reader's system setting (the theme's
-# default). "github_*" and "doc_path" feed the "Edit on GitHub" button.
+# "display_github" and the "github_*" values feed the "Edit on GitHub" link.
 html_context = {
+    "display_github": True,
     "github_user": "m1chae2",
     "github_repo": "astrometrics",
     "github_version": "main",
-    "doc_path": "documentation",
+    "conf_py_path": "/documentation/",
 }
-# The root toctree lists the three section pages (index.rst), so all three
-# fit in the navigation bar without a "More" menu.
 html_theme_options = {
-    "header_links_before_dropdown": 4,
-    "navbar_align": "left",
-    "logo": {
-        "image_light": "_static/logo.png",
-        "image_dark": "_static/logo.png",
-        "text": "Astrometrics",
-    },
-    "icon_links": [
-        {
-            "name": "GitHub",
-            "url": "https://github.com/m1chae2/astrometrics",
-            "icon": "fa-brands fa-github",
-        },
-    ],
-    "show_toc_level": 2,
-    "navbar_start": ["navbar-logo"],
-    "navbar_center": ["navbar-nav"],
-    "navbar_end": ["search-button", "theme-switcher", "navbar-icon-links"],
-    "navbar_persistent": [],
-    "use_edit_page_button": True,
-    "article_footer_items": ["last-updated"],
+    "collapse_navigation": True,
+    "navigation_depth": 3,
+    "titles_only": False,
+    "style_external_links": False,
 }
 
 # Each page shows the date of the last commit that changed it

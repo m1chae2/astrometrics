@@ -126,7 +126,7 @@ notebooks = [
 ]
 docs = [
     "sphinx>=7.0.0",
-    "pydata-sphinx-theme>=0.15.0",
+    "sphinx-rtd-theme>=3.0.0",
     "sphinx-automodapi>=0.16.0",
     "numpydoc>=1.6.0",
     "myst-nb>=1.0.0",

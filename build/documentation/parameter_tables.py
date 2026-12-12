@@ -20,9 +20,7 @@ from astrometricslib.parameters import TunedParameter, collect_parameters
 LIBRARIES = ("astrometricslib", "wayfindinglib")
 PAGE = Path(__file__).resolve().parents[2] / "documentation" / "api" / "parameters.md"
 COLUMNS = ("Name", "Default", "Unit", "Description")
-INTRO = (
-    "Each value below is declared in the code, next to the code that uses it."
-)
+INTRO = "Each value below is declared in the code, next to the code that uses it."
 
 
 def _cell(value: object) -> str:

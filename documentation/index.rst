@@ -1,10 +1,10 @@
 .. ==============================================================================
 .. Purpose: Main entry point of the Astrometrics Sphinx documentation portal.
-.. The root toctree lists only the four section pages (introduction/index,
-.. desktop_user_guide, tutorials, api/index), so the top navigation bar shows
-.. the sections and each section page lists its own pages. Every page must be
-.. in exactly one toctree (sphinx-build -W and
-.. astrometricslib/test/test_documentation_site.py).
+.. The root page holds one captioned toctree per section (Introduction,
+.. Pipelines, Desktop user guide, Tutorials, API), so the left navigation panel
+.. lists every page under its section heading. The section pages linked from
+.. the cards are orphans. Every page must be in exactly one toctree
+.. (sphinx-build -W and astrometricslib/test/test_documentation_site.py).
 .. ==============================================================================
 
 Astrometrics documentation
@@ -40,9 +40,47 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
         Code structure, the reference for both libraries, and the parameter tables.
 
 .. toctree::
+   :caption: Introduction
    :hidden:
 
-   introduction/index
-   desktop_user_guide
-   tutorials
-   api/index
+   introduction/overview
+   introduction/stored_data
+   introduction/judging_quality
+   Glossary
+
+.. toctree::
+   :caption: Pipelines
+   :hidden:
+
+   pipelines/stacking
+   pipelines/astrometry
+   pipelines/photometry
+   pipelines/spectroscopy
+   pipelines/asteroid_detection
+   pipelines/observatory
+
+.. toctree::
+   :caption: Desktop user guide
+   :hidden:
+
+   Installation
+   Getting_Started
+   user_interface/user_guides/Observatory_Control_and_Automation_Guide
+   user_interface/user_guides/User_Manual
+
+.. toctree::
+   :caption: Tutorials
+   :hidden:
+
+   user_interface/user_guides/Image_Processing_and_Analysis_Tutorial
+   how_to/library_quick_start
+   notebooks/index
+
+.. toctree::
+   :caption: API
+   :hidden:
+
+   api/code_structure
+   api/astrometricslib
+   api/wayfindinglib
+   api/parameters

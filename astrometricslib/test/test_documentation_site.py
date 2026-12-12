@@ -2,11 +2,12 @@
 
 Description: The Sphinx site under ``documentation/`` is organized into four
 sections: the introduction (with the pipelines), the desktop user guide, the
-tutorials and the API. The
-root page lists only the section pages, and each section page lists its own
-pages. These tests check, from the source files alone:
+tutorials and the API. The root page holds one captioned toctree per
+navigation group, so the left navigation panel lists every page under its
+group heading. The section pages are orphans reached from the cards on the
+root page. These tests check, from the source files alone:
 
-- the root toctree lists exactly the section pages;
+- the root page's toctree captions are exactly the navigation groups;
 - every page of the site is in exactly one toctree, so it has one place in the
   navigation, except pages marked ``:orphan:`` and generated API pages
   (``api/parameters.md`` is written at build time and is skipped when
@@ -31,6 +32,8 @@ from astrometricslib.test.test_documentation_style import _anchors
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "documentation"
 SECTION_PAGES = ("introduction/index", "desktop_user_guide", "tutorials", "api/index")
+NAV_GROUPS = ("Introduction", "Pipelines", "Desktop user guide", "Tutorials", "API")
+TOCTREE_CAPTION = re.compile(r"^\.\. toctree::\n(?:[ \t]+:[a-z]+:.*\n)*?[ \t]+:caption: (.+)$", re.MULTILINE)
 # Pages the Sphinx build writes (build/documentation/parameter_tables.py). They
 # are absent from a fresh checkout, so a toctree entry for one is not an error.
 GENERATED_PAGES = ("api/parameters",)
@@ -202,12 +205,12 @@ def _is_orphan(path: Path) -> bool:
     return path.read_text(encoding="utf-8").lstrip().startswith((":orphan:", "---\norphan: true"))
 
 
-def test_root_lists_exactly_the_section_pages() -> None:
-    """The root toctree holds the four section pages, in order."""
-    entries = [docname for _, docname in _toctree_entries(SOURCE / "index.rst")]
-    assert entries == list(SECTION_PAGES), (
-        f"index.rst's toctree should list the section pages {SECTION_PAGES}, found {entries}. "
-        "Put other pages in the toctree of their section page."
+def test_root_groups_the_navigation() -> None:
+    """The root page holds one captioned toctree per group, in order."""
+    captions = TOCTREE_CAPTION.findall((SOURCE / "index.rst").read_text(encoding="utf-8"))
+    assert captions == list(NAV_GROUPS), (
+        f"index.rst should hold captioned toctrees {NAV_GROUPS}, found {captions}. "
+        "Add a page to the toctree of its group."
     )
 
 

@@ -12,8 +12,8 @@ This file, kept with the `documentation-style` skill for AI assistants, is the r
 | --- | --- |
 | Concepts, in plain language, with no code names | `documentation/introduction/` |
 | Definitions of terms | `documentation/Glossary.md` |
-| Installation, tutorials, the user manual | Using the app (`documentation/using_the_app.md`) |
-| Library quick start, API reference, parameter tables | For developers (`documentation/developers/index.md`) |
+| Installation, tutorials, the user manual | Using the app (`documentation/desktop_user_guide.md`) |
+| Library quick start, API reference, parameter tables | For developers (`documentation/api/index.rst`) |
 | Tuned values, their `status` and `measured_on` | The `TunedParameter` declarations in the code |
 | How a module or pipeline stage works | `README.md` next to the code |
 
@@ -25,7 +25,7 @@ Rules:
 
 ### 1.1 The site's sections
 
-The site has three sections: Introduction, Using the app and For developers. The root `index.rst` lists only the section pages.
+The site has four sections: Introduction (which includes the Pipelines pages), Desktop user guide, Tutorials and API. Pipeline pages give semi-technical overviews of each pipeline (inputs, stages, outputs, quality checks, how to run it). The root `index.rst` lists only the section pages.
 
 - Each page belongs to one section and appears in one toctree. A page reached only by links is marked `:orphan:`.
 - A page has one name. Toctree entries are bare paths, so the navigation shows the page's own title.

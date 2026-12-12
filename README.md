@@ -71,11 +71,12 @@ Observatory control, sequence planning, and safety execution engine:
 
 ## Documentation Guide
 
-The full documentation is published at **[astrometrics.readthedocs.io](https://astrometrics.readthedocs.io/)**. It is rendered, searchable and the recommended way to read it. The source files are in the [`documentation/`](documentation/) directory. The site has three sections:
+The full documentation is published at **[astrometrics.readthedocs.io](https://astrometrics.readthedocs.io/)**. It is rendered, searchable and the recommended way to read it. The source files are in the [`documentation/`](documentation/) directory. The site has four sections:
 
-* **Introduction.** [What Astrometrics does](documentation/introduction/index.md): the concepts of the processing pipelines and the data the app keeps, in plain language.
-* **Using the app.** [Installation](documentation/Installation.md), [Getting started](documentation/Getting_Started.md), the [desktop application guides](documentation/user_interface/user_guides/User_Manual.md) and the interactive notebook tutorials.
-* **For developers.** The [library quick start](documentation/how_to/library_quick_start.md) and the Python API reference. The code and its docstrings are the reference for detail.
+* **Introduction.** [An overview](documentation/introduction/index.md) of the app, the data it keeps, what each pipeline does, and how quality is checked.
+* **Desktop user guide.** [Installation](documentation/Installation.md), [Getting started](documentation/Getting_Started.md), the observatory control guide and the [user manual](documentation/user_interface/user_guides/User_Manual.md).
+* **Tutorials.** The image processing tutorial, the [library quick start](documentation/how_to/library_quick_start.md) and the notebooks.
+* **API.** How the code fits together, the reference for both libraries, and the parameter tables. The code and its docstrings are the reference for detail.
 
 To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
 

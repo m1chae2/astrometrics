@@ -48,5 +48,5 @@ The report prints the counts and any unlisted name, and exits with 1 when one is
 
 ## Reading the parameters
 
-The developer page `documentation/developers/parameters.md` lists every declared parameter. The
+The developer page `documentation/api/parameters.md` lists every declared parameter. The
 Sphinx extension `build/documentation/parameter_tables.py` writes it at build time.

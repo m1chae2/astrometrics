@@ -9,7 +9,7 @@ description: House documentation conventions for the Astrometrics documentation.
 
 ## Structure
 
-The site has three sections: Introduction, Using the app and For developers.
+The site has four sections: Introduction (which includes the Pipelines pages), Desktop user guide, Tutorials and API. Pipeline pages give semi-technical overviews of each pipeline (inputs, stages, outputs, quality checks, how to run it).
 
 - Introduction pages explain concepts in plain language and use no code names. They describe what the system does and why.
 - Using the app holds the installation guide, the tutorials and the user manual. Pair prose with examples.

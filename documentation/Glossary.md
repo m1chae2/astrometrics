@@ -97,4 +97,4 @@ These are the terms used in the introduction and the user pages, in alphabetical
 | Planetarium | The app view that shows targets and stack pictures on the sky. |
 | Quality check | A measurement that describes one processing run or one frame and, where a limit exists, whether the result passes it. See [Quality checks](introduction/judging_quality.md). |
 | Status Header | The bar at the top of the app that shows the state of the equipment and jobs. |
-| Tuned parameter | A setting of a calculation whose value was chosen from data or by design. The [parameters page](developers/parameters.md) lists each one with its status. |
+| Tuned parameter | A setting of a calculation whose value was chosen from data or by design. The [parameters page](api/parameters.md) lists each one with its status. |

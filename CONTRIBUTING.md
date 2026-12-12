@@ -70,7 +70,7 @@ Build every screen from the components in `ui/common/components/` (`Button`, `Te
 
 ## Documentation
 
-The site has three sections: Introduction, Using the app and For developers. Introduction pages explain concepts in plain language, with no code names. The code and its docstrings are the reference.
+The site has four sections: Introduction (which includes the Pipelines pages), Desktop user guide, Tutorials and API. Pipeline pages give semi-technical overviews of each pipeline (inputs, stages, outputs, quality checks, how to run it). Introduction pages explain concepts in plain language, with no code names. The code and its docstrings are the reference.
 
 - **Tuned values.** Each `TunedParameter` records its `status` and `measured_on`. Changing a value or its method means updating those fields.
 - **Generated tables.** The parameter tables are generated from the code. Never edit them by hand.

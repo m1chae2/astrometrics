@@ -2,39 +2,48 @@
 
 > A desktop app and two Python libraries for astrophotography, photometry, spectroscopy and observatory control. astrometricslib turns telescope frames into measurements; wayfindinglib plans, runs and protects an observing night. This file maps each topic to the documents that explain it and the code that implements it. Read the documents first to learn what something is meant to do and where it lives, then confirm in the code. When a document and the code disagree, the code is the current behavior: say so and treat the document as needing a fix.
 
-Paths are relative to the repository root. The documentation site has three sections: the introduction (concepts), using the app, and the developer pages. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
+Paths are relative to the repository root. The documentation site has four sections: the introduction (with the pipelines), the desktop user guide, the tutorials, and the API. Terms are in documentation/Glossary.md. The docstrings and the README next to each module are the detailed reference.
 
-## Introduction (concepts)
+## Introduction
 
-- [Introduction](documentation/introduction/index.md): the list of concept pages below.
+- [Introduction](documentation/introduction/index.md): the list of introduction pages below.
 - [What Astrometrics does](documentation/introduction/what_astrometrics_does.md): the overview of the app and the libraries.
 - [What the app keeps track of](documentation/introduction/what_the_app_keeps_track_of.md): targets, frames, stacks, equipment and the other data the app stores.
-- [Frames and calibration](documentation/introduction/frames_and_calibration.md): bias, dark and flat frames and how they are applied.
-- [Stacking](documentation/introduction/stacking.md): aligning and combining frames. Code: astrometricslib/pipelines/stacking/.
-- [Plate solving and star catalogs](documentation/introduction/plate_solving.md): star detection, plate solving and the check against Gaia. Code: astrometricslib/pipelines/astrometry/.
-- [Photometry and light curves](documentation/introduction/photometry.md): aperture photometry, the comparison ensemble and variability. Code: astrometricslib/pipelines/photometry/.
-- [Spectroscopy with a grating](documentation/introduction/spectroscopy.md): slitless extraction, wavelength and flux calibration, classification. Code: astrometricslib/pipelines/spectroscopy/.
-- [Finding asteroids](documentation/introduction/asteroids.md): chaining detections and straight-line motion tests. Code: astrometricslib/pipelines/asteroid_detection/.
 - [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/analytics/result_quality/.
 - [Glossary](documentation/Glossary.md): definitions of the terms used everywhere.
 
-## Using the app
+## Pipelines
 
-- [Using the app](documentation/using_the_app.md): the list of guides below.
+- [Pipelines](documentation/pipelines/index.md): one page per pipeline: inputs, stages, outputs, quality checks, and how to run it.
+- [Stacking](documentation/pipelines/stacking.md): calibration, frame checks, registration, rejection and combination. Code: astrometricslib/pipelines/stacking/.
+- [Astrometry](documentation/pipelines/astrometry.md): star detection, plate solving, and matching to Gaia and SIMBAD. Code: astrometricslib/pipelines/astrometry/.
+- [Photometry](documentation/pipelines/photometry.md): aperture photometry, the comparison ensemble, light curves and variability. Code: astrometricslib/pipelines/photometry/.
+- [Spectroscopy](documentation/pipelines/spectroscopy.md): slitless extraction, wavelength and flux calibration, classification. Code: astrometricslib/pipelines/spectroscopy/.
+- [Asteroid detection](documentation/pipelines/asteroid_detection.md): moving-object search and known-object matching. Code: astrometricslib/pipelines/asteroid_detection/.
+- [Observatory: planning, control and night review](documentation/pipelines/observatory.md): the wayfindinglib library. Code: wayfindinglib/.
+
+## Desktop user guide
+
+- [Desktop user guide](documentation/desktop_user_guide.md): the list of guides below.
 - [Installation](documentation/Installation.md): setting up the app and its environment.
 - [Getting started](documentation/Getting_Started.md): a first session with the app.
-- [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
-- [Image processing tutorial](documentation/user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md): one guided path from raw frames to a result.
 - [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
+- [User manual](documentation/user_interface/user_guides/User_Manual.md): every view and control.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses.
 
-## For developers
+## Tutorials
 
-- [For developers](documentation/developers/index.md): the list of developer pages below.
-- [How the code fits together](documentation/developers/how_the_code_fits_together.md): the layers of the repository and what each one may import.
+- [Tutorials](documentation/tutorials.md): the list of tutorials below.
+- [Image processing tutorial](documentation/user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md): one guided path from raw frames to a result.
 - [Library quick start](documentation/how_to/library_quick_start.md): a first call to the Python library, and how to promote a function tried in the Command Console into the library.
+- [Notebook tutorials](documentation/notebooks/index.md): runnable notebooks that call both libraries.
+
+## API
+
+- [API](documentation/api/index.rst): the list of API pages below.
+- [How the code fits together](documentation/api/how_the_code_fits_together.md): the layers of the repository and what each one may import.
 - API reference: documentation/api/index.rst. The fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
-- Parameters: the page documentation/developers/parameters.md is generated at build time from the `TunedParameter` declarations in the code (public module `astrometricslib.parameters`). Each parameter has a status of Measured, Partly measured or Design estimate.
+- Parameters: the page documentation/api/parameters.md is generated at build time from the `TunedParameter` declarations in the code (public module `astrometricslib.parameters`). Each parameter has a status of Measured, Partly measured or Design estimate.
 - [Contributing](CONTRIBUTING.md): commit messages, issues, branches and pull requests.
 
 ## Image processing (astrometricslib)

@@ -1,14 +1,15 @@
 """Purpose: Keep the documentation site's navigation simple and consistent.
 
-Description: The Sphinx site under ``documentation/`` is organized into seven
-three sections: the introduction, using the app and the developer pages. The
+Description: The Sphinx site under ``documentation/`` is organized into four
+sections: the introduction (with the pipelines), the desktop user guide, the
+tutorials and the API. The
 root page lists only the section pages, and each section page lists its own
 pages. These tests check, from the source files alone:
 
 - the root toctree lists exactly the section pages;
 - every page of the site is in exactly one toctree, so it has one place in the
   navigation, except pages marked ``:orphan:`` and generated API pages
-  (``developers/parameters.md`` is written at build time and is skipped when
+  (``api/parameters.md`` is written at build time and is skipped when
   the build has not run yet);
 - no toctree entry carries its own label, so the navigation always shows each
   page's own title;
@@ -29,10 +30,10 @@ from astrometricslib.test.test_documentation_style import _anchors
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "documentation"
-SECTION_PAGES = ("introduction/index", "using_the_app", "developers/index")
+SECTION_PAGES = ("introduction/index", "desktop_user_guide", "tutorials", "api/index")
 # Pages the Sphinx build writes (build/documentation/parameter_tables.py). They
 # are absent from a fresh checkout, so a toctree entry for one is not an error.
-GENERATED_PAGES = ("developers/parameters",)
+GENERATED_PAGES = ("api/parameters",)
 # Folders Sphinx does not build into the website, plus the API pages
 # sphinx-automodapi generates and links itself.
 SKIPPED = ("_build/", "api/generated/", ".venv/")
@@ -48,8 +49,8 @@ LLMS_PATH = re.compile(
 LLMS_REQUIRED = (
     "documentation/Glossary.md",
     "documentation/introduction/index.md",
-    "documentation/using_the_app.md",
-    "documentation/developers/index.md",
+    "documentation/desktop_user_guide.md",
+    "documentation/api/index.rst",
     "documentation/how_to/library_quick_start.md",
 )
 
@@ -96,7 +97,7 @@ def _source_of(docname: str) -> Path | None:
     Parameters
     ----------
     docname : `str`
-        A Sphinx document name, such as ``developers/index``.
+        A Sphinx document name, such as ``api/index``.
 
     Returns
     -------
@@ -202,7 +203,7 @@ def _is_orphan(path: Path) -> bool:
 
 
 def test_root_lists_exactly_the_section_pages() -> None:
-    """The root toctree holds the three section pages, in order."""
+    """The root toctree holds the four section pages, in order."""
     entries = [docname for _, docname in _toctree_entries(SOURCE / "index.rst")]
     assert entries == list(SECTION_PAGES), (
         f"index.rst's toctree should list the section pages {SECTION_PAGES}, found {entries}. "

@@ -150,7 +150,7 @@ docs/_build/
 documentation/_build/
 documentation/api/generated/
 # Written at build time by build/documentation/parameter_tables.py.
-documentation/developers/parameters.md
+documentation/api/parameters.md
 
 
 # PyBuilder

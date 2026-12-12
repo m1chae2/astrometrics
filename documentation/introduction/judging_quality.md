@@ -52,4 +52,4 @@ Each limit carries a label, shown with each statement:
 
 - [User manual](../user_interface/user_guides/User_Manual.md)
 - [Processing tutorial](../user_interface/user_guides/Image_Processing_and_Analysis_Tutorial.md)
-- [Stacking](stacking.md)
+- [Stacking](../pipelines/stacking.md)

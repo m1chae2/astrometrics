@@ -94,4 +94,4 @@ The driver lines stay in the console. The steps:
 
 - The [tutorial notebooks](../notebooks/index.md) walk through each pipeline with real frames.
 - The [API reference](../api/index.rst) lists every public name.
-- The [developer pages](../developers/index.md) explain how the code fits together.
+- The [developer pages](../api/index.rst) explain how the code fits together.

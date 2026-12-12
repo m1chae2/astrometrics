@@ -22,8 +22,10 @@
     "astrometricslib/**/README.md",
     "documentation/*.md",
     "documentation/introduction/*.md",
-    "documentation/developers/*.md",
-    "documentation/how_to/*.md"
+    "documentation/api/*.md",
+    "documentation/how_to/*.md",
+    "documentation/pipelines/*.md",
+    "documentation/user_interface/**/*.md"
   ],
-  "ignores": ["**/node_modules/**", "documentation/_build/**", "documentation/developers/parameters.md"]
+  "ignores": ["**/node_modules/**", "documentation/_build/**", "documentation/api/parameters.md"]
 }

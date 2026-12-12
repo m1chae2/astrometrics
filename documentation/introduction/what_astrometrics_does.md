@@ -15,14 +15,14 @@ Example: with a 75 mm refractor, a mono camera, a filter wheel and a guide camer
 
 ## Processing functions
 
-- **Calibrate and check frames.** Removes sensor noise and flags bad frames. See [frames and calibration](frames_and_calibration.md).
-- **Stack.** Combines many frames into one image. See [stacking](stacking.md).
-- **Plate solve.** Finds where in the sky each image points. See [plate solving](plate_solving.md).
-- **Measure star brightness.** Tracks star brightness over time. See [photometry](photometry.md).
-- **Spectroscopy.** With a grating such as the Star Analyzer 200, measures the colors of a star's light. See [spectroscopy](spectroscopy.md).
-- **Find asteroids.** Detects dots that move against the fixed stars. See [asteroid detection](asteroids.md).
+- **Calibrate and check frames.** Removes sensor noise and flags bad frames. See [stacking](../pipelines/stacking.md).
+- **Stack.** Combines many frames into one image. See [stacking](../pipelines/stacking.md).
+- **Plate solve.** Finds where in the sky each image points. See [plate solving](../pipelines/astrometry.md).
+- **Measure star brightness.** Tracks star brightness over time. See [photometry](../pipelines/photometry.md).
+- **Spectroscopy.** With a grating such as the Star Analyzer 200, measures the colors of a star's light. See [spectroscopy](../pipelines/spectroscopy.md).
+- **Find asteroids.** Detects dots that move against the fixed stars. See [asteroid detection](../pipelines/asteroid_detection.md).
 
-The app checks the quality of every step and shows a warning when a result may be weak. See [judging quality](judging_quality.md).
+The app checks the quality of every step and shows a warning when a result may be weak. See [quality checks](judging_quality.md).
 
 ## The seven views
 
@@ -48,4 +48,4 @@ Existing frames can be imported into the library and processed without a telesco
 
 - [Getting started](../Getting_Started.md)
 - [User manual](../user_interface/user_guides/User_Manual.md)
-- [Frames and calibration](frames_and_calibration.md)
+- [Pipelines](../pipelines/index.md)

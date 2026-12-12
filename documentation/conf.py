@@ -92,7 +92,7 @@ html_context = {
 # The root toctree lists the three section pages (index.rst), so all three
 # fit in the navigation bar without a "More" menu.
 html_theme_options = {
-    "header_links_before_dropdown": 3,
+    "header_links_before_dropdown": 4,
     "navbar_align": "left",
     "logo": {
         "image_light": "_static/logo.png",

@@ -4,7 +4,7 @@ Description: Each tuned value in ``astrometricslib`` and ``wayfindinglib`` is a
 ``TunedParameter`` declaration. It carries its name, default, unit,
 description and an evidence status (Measured, Partly measured or Design
 estimate) with the targets it was measured on. This Sphinx extension reads the
-declarations when the build starts and writes ``documentation/developers/
+declarations when the build starts and writes ``documentation/api/
 parameters.md``, one section per first segment of the parameter name and one
 table per section. The page is generated, so it is not tracked in git.
 """
@@ -19,7 +19,7 @@ from sphinx.application import Sphinx
 from astrometricslib.parameters import TunedParameter, collect_parameters
 
 LIBRARIES = ("astrometricslib", "wayfindinglib")
-PAGE = Path(__file__).resolve().parents[2] / "documentation" / "developers" / "parameters.md"
+PAGE = Path(__file__).resolve().parents[2] / "documentation" / "api" / "parameters.md"
 COLUMNS = ("Name", "Default", "Unit", "Description", "Status", "Measured on")
 INTRO = (
     "Each value below is declared in the code. Status tells how well a value was checked on real data: "
@@ -93,7 +93,7 @@ def render_page(parameters: list[TunedParameter]) -> str:
 
 
 def write_parameters_page(app: Sphinx) -> None:
-    """Write ``developers/parameters.md`` from the code's declarations.
+    """Write ``api/parameters.md`` from the code's declarations.
 
     Parameters
     ----------

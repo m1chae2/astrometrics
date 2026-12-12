@@ -24,8 +24,10 @@ mapfile -t FILES < <(git ls-files \
     'astrometricslib/**/README.md' \
     ':(glob)documentation/*.md' \
     ':(glob)documentation/introduction/*.md' \
-    ':(glob)documentation/developers/*.md' \
-    ':(glob)documentation/how_to/*.md')
+    ':(glob)documentation/api/*.md' \
+    ':(glob)documentation/how_to/*.md' \
+    ':(glob)documentation/pipelines/*.md' \
+    'documentation/user_interface/**/*.md')
 
 status=0
 echo "== markdownlint =="

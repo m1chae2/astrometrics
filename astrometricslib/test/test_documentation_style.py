@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 LIBRARY = REPO_ROOT / "astrometricslib"
 # Written by the Sphinx build (build/documentation/parameter_tables.py), so a
 # link to it is valid before the build has run.
-GENERATED_PAGES = (REPO_ROOT / "documentation" / "developers" / "parameters.md",)
+GENERATED_PAGES = (REPO_ROOT / "documentation" / "api" / "parameters.md",)
 
 GLOSSARY_SENTENCE = "This document also defines each term the first time it appears."
 CODE_POINTER = "For exact behavior, read the code."

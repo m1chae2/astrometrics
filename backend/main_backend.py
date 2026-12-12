@@ -7,6 +7,15 @@ SIGUSR1 handler that dumps every thread's stack to the log. The routes live in
 `backend/routers/`, and the start-up work in `backend/startup.py`.
 """
 
+from backend import lazy_imports
+
+# Turn on lazy imports (Python 3.15) before the heavy imports below, so
+# start-up loads each library only when it is used. Only the program itself
+# does this; a worker process that re-imports this module, or a test, stays
+# eager.
+if __name__ == "__main__":
+    lazy_imports.enable()
+
 import asyncio
 import faulthandler
 import logging

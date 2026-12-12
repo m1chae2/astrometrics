@@ -79,8 +79,12 @@ jobs:
           # conftest.py, and pytest-cov merges the workers' coverage into the
           # one .coverage file and coverage.xml that the comment step reads.
           PYTEST_WORKERS: auto
+        # The tests run with lazy imports on (-p backend.lazy_imports_plugin),
+        # the way the backend runs (Python 3.15). A package that breaks when
+        # its import is delayed fails here, and goes in EAGER_PACKAGES in
+        # backend/lazy_imports.py.
         run: |
-          COVERAGE=1 ./build/linux/run_tests.sh backend
+          COVERAGE=1 ./build/linux/run_tests.sh backend -p backend.lazy_imports_plugin
 
       - name: Comment PR with Code Coverage
         if: github.event_name == 'pull_request'

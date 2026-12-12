@@ -9,7 +9,7 @@
     against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
     same way), runs `npm install`, and builds the UI MCP server in ui\mcp.
     At the end it warns when Windows long paths are turned off, and says how to turn them on.
-    Astrometrics needs Python 3.14 or newer. Run it from anywhere:
+    Astrometrics needs Python 3.15 or newer. Run it from anywhere:
 
         powershell -ExecutionPolicy Bypass -File build\windows\setup_windows.ps1
 #>
@@ -22,15 +22,15 @@ $VenvDir = Join-Path $ProjectRoot ".venv-win"
 
 Write-Host "Setting up Astrometrics for Windows in $ProjectRoot" -ForegroundColor Cyan
 
-# 1. Find Python 3.14+ through the `py` launcher.
+# 1. Find Python 3.15+ through the `py` launcher.
 $PyVersion = $null
-foreach ($version in @("3.14", "3.15")) {
+foreach ($version in @("3.15", "3.16")) {
     & py "-$version" -c "import sys" 2>$null
     if ($LASTEXITCODE -eq 0) { $PyVersion = $version; break }
 }
 if (-not $PyVersion) {
-    Write-Host "Python 3.14+ was not found. Install it with:" -ForegroundColor Red
-    Write-Host "    winget install Python.Python.3.14" -ForegroundColor Yellow
+    Write-Host "Python 3.15+ was not found. Install it with:" -ForegroundColor Red
+    Write-Host "    winget install Python.Python.3.15" -ForegroundColor Yellow
     exit 1
 }
 

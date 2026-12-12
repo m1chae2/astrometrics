@@ -18,7 +18,7 @@ This folder contains small cross-cutting utilities used by the UI.
 - **displayHandoffStore.ts**: The one place where a "show this in that display" request waits until the display can act on it. See "Hidden displays and hand-offs" below.
 - **commandConsoleEvents.ts**: The name and shape of the events the Command Console receives through the hand-off store (what an AI agent ran in the terminal, a plot it made, an editor change).
 - **targetsUpdatedVersion.ts**: Counts the `targetsUpdated` events, so a display that was paused can tell that its cache is out of date.
-- **socketClient.ts**: The app's WebSocket connections to the backend. `socketClient` keeps the `/ws/events` connection open and turns its messages into events. `openTerminalSocket` opens the Python terminal's `/ws/terminal` connection.
+- **socketClient.ts**: The app's WebSocket connections to the backend. `socketClient` keeps the `/ws/events` connection open and turns its messages into events. `rpcSocket` keeps the `/ws/rpc` connection open; `callBackend` sends calls over it when it is open and over HTTP when it is not. `openTerminalSocket` opens the Python terminal's `/ws/terminal` connection.
 
 ## Hidden displays and hand-offs
 

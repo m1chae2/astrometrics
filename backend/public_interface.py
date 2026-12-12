@@ -466,6 +466,12 @@ ROUTES: tuple[Route, ...] = (
     Route("pairingInfo", "/api/pairing-info", "http", "Tells a companion phone how to connect."),
     Route("root", "/", "http", "Says the backend is running."),
     Route("eventsSocket", "/ws/events", "websocket", "Streams live events and telemetry to the app."),
+    Route(
+        "rpcSocket",
+        "/ws/rpc",
+        "websocket",
+        "Carries app requests without the browser's limit of 6 at a time.",
+    ),
     Route("terminalSocket", "/ws/terminal", "websocket", "Runs the plain Python terminal."),
     Route("figureSocket", "/ws/figure/{figure_id}", "websocket", "Drives one interactive Matplotlib figure."),
     Route("figureScript", "/figure/mpl.js", "http", "Serves the Matplotlib figure script."),

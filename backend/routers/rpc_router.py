@@ -9,6 +9,7 @@ import contextlib
 import inspect
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter
@@ -110,8 +111,9 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:slew_coordinates": ("telescope_service", "slew_coordinates"),
     "telescope:slew_target": ("telescope_service", "slew_target"),
     # The service writes the mount position as text and adds the guiding
-    # history and alignment state to `control.mount.get_status`.
-    "telescope:status": ("telescope_service", "get_status"),
+    # history and alignment state to `control.mount.get_status`. It reuses
+    # the background loop's last poll while that is fresh.
+    "telescope:status": ("telescope_service", "get_recent_status"),
     # Frame syncs and their running state belong to the backend's
     # SyncService, which takes the UI's `object_id`.
     "telescope:sync": ("sync_service", "start_sync"),
@@ -581,6 +583,75 @@ def _log_rpc_failure(method: str, exc: Exception, info: ErrorInfo) -> None:
     )
 
 
+@dataclass(frozen=True)
+class RpcOutcome:
+    """What one RPC call produced: a result or an error, never both.
+
+    Attributes
+    ----------
+    result : `~typing.Any`
+        The raw value the handler returned. Unused when `error` is set.
+    error : `ErrorInfo` or `None`
+        The error as reported to the caller, or `None` on success.
+    rpc_code : `int`
+        The JSON-RPC error code that goes with `error`.
+    body : `~typing.Any`
+        What the caller's encoder made of `result`, or `None`.
+    """
+
+    result: Any = None
+    body: Any = None
+    error: ErrorInfo | None = None
+    rpc_code: int = 0
+
+
+async def dispatch_rpc(
+    method: str, params: dict[str, Any], encode: Callable[[Any], Any] | None = None
+) -> RpcOutcome:
+    """Run one RPC call and turn every failure into an `ErrorInfo`.
+
+    Both the HTTP route and the ``/ws/rpc`` socket call this, so the lanes,
+    the user-activity marker, the timing log and the error mapping are the
+    same on both.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method name.
+    params : `dict` [`str`, `~typing.Any`]
+        The parameters of the call.
+    encode : callable, optional
+        Turns the result into the reply the caller sends. It runs in a worker
+        thread, so a large result does not stall the event loop, and it is
+        not heavy-lane work: a finished result must not wait behind queued
+        heavy builds. A failure in it becomes an error like any other.
+
+    Returns
+    -------
+    outcome : `RpcOutcome`
+        The handler's result and its encoded `body`, or the error to report.
+    """
+    request_id = new_request_id()
+    with log_context(
+        request_id=request_id,
+        method=method,
+        target_id=_text_param(params, "target_id") or _text_param(params, "target"),
+        session_id=_text_param(params, "session_id"),
+    ):
+        try:
+            result = await rpc_registry.execute(method, params)
+            body = await run_in_threadpool(encode, result) if encode is not None else None
+            return RpcOutcome(result=result, body=body)
+        except RPCMethodNotFoundError as exc:
+            logger.warning("RPC method not found: %s", method)
+            info = ErrorInfo(code="not_found", message=f"Method not found: {exc!s}", request_id=request_id)
+            return RpcOutcome(error=info, rpc_code=-32601)
+        except Exception as exc:  # ruff: ignore[blind-except] -- RPC boundary: every failure becomes an error reply
+            info = to_error_info(exc, request_id)
+            _log_rpc_failure(method, exc, info)
+            return RpcOutcome(error=info, rpc_code=info.rpc_code)
+
+
 @router.post("/rpc")
 async def handle_rpc(request: RPCRequest) -> Response:
     """Serve the unified entrypoint for all frontend JSON-RPC calls.
@@ -598,26 +669,12 @@ async def handle_rpc(request: RPCRequest) -> Response:
         A JSON-RPC success or error envelope. A success reply is encoded in
         a worker thread, so a large result does not stall the event loop.
     """
-    request_id = new_request_id()
-    with log_context(
-        request_id=request_id,
-        method=request.method,
-        target_id=_text_param(request.params, "target_id") or _text_param(request.params, "target"),
-        session_id=_text_param(request.params, "session_id"),
-    ):
-        try:
-            result = await rpc_registry.execute(request.method, request.params)
-            # Encoding is not heavy-lane work: a finished result must not wait
-            # behind queued heavy builds, so it uses the ordinary thread pool.
-            body = await run_in_threadpool(encode_rpc_success_body, result, request.id)
-            return Response(content=body, status_code=200, media_type="application/json")
-        except RPCMethodNotFoundError as exc:
-            logger.warning("RPC method not found: %s", request.method)
-            info = ErrorInfo(code="not_found", message=f"Method not found: {exc!s}", request_id=request_id)
-            return make_rpc_error_response(-32601, info.message, request.id, info.model_dump(by_alias=True))
-        except Exception as exc:  # ruff: ignore[blind-except] -- RPC boundary: every failure becomes an error reply
-            info = to_error_info(exc, request_id)
-            _log_rpc_failure(request.method, exc, info)
-            return make_rpc_error_response(
-                info.rpc_code, info.message, request.id, info.model_dump(by_alias=True)
-            )
+    outcome = await dispatch_rpc(
+        request.method, request.params, lambda result: encode_rpc_success_body(result, request.id)
+    )
+    if outcome.error is not None:
+        info = outcome.error
+        return make_rpc_error_response(
+            outcome.rpc_code, info.message, request.id, info.model_dump(by_alias=True)
+        )
+    return Response(content=outcome.body, status_code=200, media_type="application/json")

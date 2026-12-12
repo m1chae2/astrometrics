@@ -334,8 +334,10 @@ const AppContent: React.FC = () => {
     });
 
     // 2. Initialize Socket Control
-    import('./common/utils/socketClient').then(({ socketClient }) => {
+    import('./common/utils/socketClient').then(({ socketClient, rpcSocket }) => {
       socketClient.connect();
+      // App requests use this socket once it is open; until then they go over HTTP.
+      void rpcSocket.connect();
 
       const handleAction = (action: string, payload: any) => {
         if (action === UI_EVENTS['navigate-mode']) {

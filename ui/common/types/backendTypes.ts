@@ -7091,6 +7091,8 @@ export const BACKEND_ROUTES = {
   root: "/",
   /** Streams live events and telemetry to the app. */
   eventsSocket: "/ws/events",
+  /** Carries app requests without the browser's limit of 6 at a time. */
+  rpcSocket: "/ws/rpc",
   /** Runs the plain Python terminal. */
   terminalSocket: "/ws/terminal",
   /** Drives one interactive Matplotlib figure. */

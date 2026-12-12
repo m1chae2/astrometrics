@@ -161,3 +161,65 @@ def test_cancel_passes_on_the_librarys_refusal_in_monitor_mode() -> None:
 
     with pytest.raises(PermissionDeniedError):
         service.cancel_alignment()
+
+
+def _kept_read_service() -> tuple[AlignmentService, MagicMock]:
+    """Build a service over a review whose reads and polls can be counted.
+
+    Returns
+    -------
+    built : `tuple` [`AlignmentService`, `MagicMock`]
+        The service and the alignment part of its review.
+    """
+    alignment = MagicMock()
+    alignment.query.return_value = SimpleNamespace(attempts=[], targets=[])
+    alignment.record_external.return_value = SimpleNamespace(sync_count=0, polar_alignment_recorded=False)
+    service = AlignmentService(
+        observatory_api=_autospec_control(), review=SimpleNamespace(alignment=alignment)
+    )
+    return service, alignment
+
+
+def test_the_attempts_are_read_once_while_nothing_new_is_stored() -> None:
+    """Polling with nothing stored reuses the last read."""
+    service, alignment = _kept_read_service()
+
+    for _ in range(4):
+        service.poll_external_syncs()
+        service.get_attempts()
+
+    assert alignment.query.call_count == 1
+
+
+def test_the_attempts_are_read_again_after_a_stored_sync() -> None:
+    """A sync or polar alignment stored by another program forces a re-read."""
+    service, alignment = _kept_read_service()
+    service.get_attempts()
+    alignment.record_external.return_value = SimpleNamespace(sync_count=1, polar_alignment_recorded=False)
+    service.poll_external_syncs()
+    service.get_attempts()
+    service.get_attempts()
+
+    assert alignment.query.call_count == 2
+
+
+def test_the_attempts_are_read_again_when_a_run_starts_and_ends_and_solving_is_live() -> None:
+    """A run re-reads at start, while it runs and at its end."""
+    service, alignment = _kept_read_service()
+    observatory = service._observatory
+    released = threading.Event()
+    observatory.mount.slew.side_effect = lambda *args, **kwargs: released.wait(timeout=5.0)
+    service.get_attempts()
+
+    service.start_alignment(target_ra="0h 40m 00s", target_dec="+20d 00m 00s")
+    assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
+    assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
+    reads_while_running = alignment.query.call_count
+    assert reads_while_running == 3
+
+    released.set()
+    service._alignment_thread.join(timeout=5.0)
+    assert service.get_attempts()["alignmentAttempts"] == []
+    assert alignment.query.call_count == reads_while_running + 1
+    service.get_attempts()
+    assert alignment.query.call_count == reads_while_running + 1

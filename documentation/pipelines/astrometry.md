@@ -7,11 +7,44 @@ The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines re
 ## Process
 
 1. **Detect stars.** The pipeline subtracts the varying sky background and searches the image for star-shaped points of light. A second search recovers very bright, wide stars.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Sky background: [`photutils.background.Background2D`](https://photutils.readthedocs.io/en/stable/api/photutils.background.Background2D.html).
+   - Star search: [`photutils.detection.DAOStarFinder`](https://photutils.readthedocs.io/en/stable/api/photutils.detection.DAOStarFinder.html).
+   :::
 2. **Remove non-stellar detections.** Galaxy cores and small knots can look like stars. The pipeline compares each detection with the star shape of the image and drops those that do not fit. Dropped detections are listed with the reason.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Star shape model: [`photutils.psf.EPSFBuilder`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.EPSFBuilder.html).
+   - Fit of each detection: [`photutils.psf.IterativePSFPhotometry`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.IterativePSFPhotometry.html).
+   :::
 3. **Solve the plate.** Plate solving matches the pattern of detected stars to a reference catalog. It returns the center, rotation and scale of the image. The local solver in Siril is used when a starting position is known. Otherwise the online astrometry.net service is used.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Local solver: [Siril plate solving](https://siril.readthedocs.io/en/stable/astrometry/platesolving.html).
+   - Online solver: [`astroquery.astrometry_net.AstrometryNet`](https://astroquery.readthedocs.io/en/latest/astrometry_net/astrometry_net.html), using the [astrometry.net](https://astrometry.net/use.html) service.
+   :::
 4. **Prepare Gaia.** Gaia is a European Space Agency catalog of precise star positions. The pipeline downloads the sky tiles that cover the image if they are not stored. It then moves each star to the date of the image, because stars drift slowly across the sky.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Catalog download: [`astroquery.gaia.Gaia`](https://astroquery.readthedocs.io/en/latest/gaia/gaia.html), using the [Gaia archive](https://gea.esac.esa.int/archive/documentation/).
+   :::
 5. **Measure the solution.** Each detection is matched to the nearest Gaia star. Poor matches, such as blends, are discarded, and the average distance of the remaining matches measures how well the solution fits.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Nearest-star matching: [`astropy.coordinates.SkyCoord.match_to_catalog_sky`](https://docs.astropy.org/en/stable/api/astropy.coordinates.SkyCoord.html#astropy.coordinates.SkyCoord.match_to_catalog_sky).
+   :::
 6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position. The pipeline also looks up the type and size of the target.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Name lookup: [`astroquery.simbad.SimbadClass`](https://astroquery.readthedocs.io/en/latest/simbad/simbad.html), using the [SIMBAD database](https://simbad.cds.unistra.fr/guide/).
+   :::
 7. **Save the solution.** The solution is written into the image header, and the quality measurements are stored.
 
 ## Results

@@ -7,9 +7,30 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 1. **Gather inputs.** The search uses the individual frames, because a stack smears a moving object. It also needs a stack of the same field with a plate solution, the map from image position to sky position (see [astrometry](astrometry.md) and [stacking](stacking.md)).
 2. **Estimate each frame's pointing.** A single frame has no plate solution of its own. The pipeline builds one from the stack and the position the mount reported.
 3. **Find point sources.** Round dots are detected in every frame. Streaks from fast objects are dropped.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Star detection: [`photutils.detection.DAOStarFinder`](https://photutils.readthedocs.io/en/stable/api/photutils.detection.DAOStarFinder.html).
+   - Sky background: [`photutils.background.Background2D`](https://photutils.readthedocs.io/en/stable/api/photutils.background.Background2D.html).
+   :::
 4. **Correct the pointing.** Mount pointing is often slightly wrong, which would make every star seem to move. The pipeline finds the shift that lines the dots up with the reference stars of the stack and uses the remaining scatter as the position error.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Nearest-neighbor matching: [`scipy.spatial.cKDTree`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html).
+   :::
 5. **Link dots into tracks.** Dots from consecutive frames of one night are joined into chains. A chain stays only if it moves in a straight line, at a plausible speed, by more than the position error, and in one direction.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Nearest-neighbor search: [`scipy.spatial.cKDTree`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html).
+   :::
 6. **Check against known asteroids.** The pipeline asks the SkyBoT online service which known asteroids lay near the track at its start and end. A track that matches both is a known asteroid.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Known-asteroid lookup: [`astroquery.imcce.Skybot`](https://astroquery.readthedocs.io/en/latest/imcce/imcce.html), using the [SkyBoT service](https://ssp.imcce.fr/webservices/skybot/).
+   :::
 
 ## Results
 

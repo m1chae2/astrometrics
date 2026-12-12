@@ -1,8 +1,8 @@
 # First session
 
-This page describes a first session with the Astrometrics desktop app: starting the app, the main views, opening a target and stacking its frames. It assumes [Installation](Installation.md) is complete.
+This page describes a first session with the Astrometrics desktop app: starting the app, opening a target and importing its frames. It assumes [Installation](Installation.md) is complete.
 
-A *frame* is one camera exposure saved as a file, usually in FITS format (the standard file type for astronomy images). A *target* is one sky object, such as the Orion Nebula, together with its frames. A *stack* is one image made by combining many frames, which lowers the noise.
+A *frame* is one camera exposure saved as a file, usually in FITS format (the standard file type for astronomy images). A *target* is one sky object, such as the Orion Nebula, together with its frames.
 
 ## Starting the app
 
@@ -14,19 +14,7 @@ The main window opens on the last view used. On a first run, this is the Image V
 
 ## Window layout
 
-The top bar is visible in every view. It holds the menu icon (three lines), which opens the settings panel, and the name of the current view. Click the name to open the list of views. It also shows the telescope mount state with a status dot, which is green when a mount is connected and red when it is not.
-
-The view list holds seven views. Settings can turn individual views off.
-
-| View | Function |
-| --- | --- |
-| Image Viewer | Shows the latest image of a target and its details. |
-| Image Processing | Checks the frames of a target, stacks them and analyzes the result. |
-| Command Console | Runs Python commands and scripts inside the app. |
-| Astronomy Manager | Measures star brightness over time and works with star spectra. |
-| Planetarium | Shows an interactive sky map. |
-| Observatory Manager | Sets up the equipment and shows the mount, guiding and calibration frames. |
-| Observation Manager | Keeps observation packages for targets and plans the session. |
+The top bar holds the menu icon, the name of the current view and the mount status. Click the view name to open the list of seven views. See [Window and views](user_interface/manual/window.md) for the full layout.
 
 ## Target selection
 
@@ -52,16 +40,7 @@ The app downloads frames from the telescope computer into the library. When auto
 3. Check the Target Name and Telescope boxes, then select the files.
 4. Click Start Ingestion and wait for completion.
 
-## Stacking
-
-Stacking aligns the frames and combines them into one image.
-
-1. In Image Processing, click a target that has frames.
-2. In the Image Controls panel on the right, click Stack Frames.
-3. The panel above shows progress. The state reads "Processing Active" while the job runs and "Processing Successful" when it ends. Click Cancel to stop the job.
-4. The Data tab lists the stacked image. The FITS Viewer in the center displays it.
-
-The button reads "Stacking requires matching cameras" when the frames come from more than one camera, and "Pick one optic to stack" when they come from more than one telescope or lens. Stacking runs Siril, so the Siril settings must be correct. See [Installation](Installation.md#configure-the-app).
+Once the frames are imported, continue with [Stacking images](tutorials/stacking_images.md).
 
 ## Related pages
 

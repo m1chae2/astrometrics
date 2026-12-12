@@ -2,7 +2,7 @@
 
 Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, solves where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope, and it uses `astrometricslib` for every image calculation. Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the two objects are created as shown below. A call that is not listed in the [reference](#reference) is private and can change without notice.
 
-## Open the library and list targets
+## Targets
 
 A target is one object in the sky, together with its frames. The `Astrometrics` object groups its calls into parts such as `targets`, `stars`, `processing` and `visualization`.
 
@@ -19,7 +19,14 @@ target = astrometrics.targets.get("M 13")
 
 A query returns a page with the fields `items` and `total`. The call `targets.get` returns `None` when the target does not exist. Create the target first with `astrometrics.targets.create("M 13")`.
 
-## Load an image
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: [Getting started](../Getting_Started.md) and the [window guide](../user_interface/manual/window.md).
+- Worked example: the [targets and images notebook](../notebooks/astrometrics/user_guide/01_targets_and_images.ipynb).
+- How it works: [Stored data](../introduction/stored_data.md).
+:::
+
+## Images
 
 Frames are the files of a target. Add new files to the library, then list them.
 
@@ -35,7 +42,14 @@ The call `visualization.render` draws an image as PNG bytes with the app's stret
 figure = astrometrics.visualization.plot_image(frames.items[0].path)
 ```
 
-## Stack a target
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: [Getting started](../Getting_Started.md) and the [window guide](../user_interface/manual/window.md).
+- Worked example: the [targets and images notebook](../notebooks/astrometrics/user_guide/01_targets_and_images.ipynb).
+- How it works: [Stored data](../introduction/stored_data.md).
+:::
+
+## Stacking
 
 Stacking combines many frames into one image with less noise. The Stack button in the app makes two calls, which are the same two calls shown here.
 
@@ -47,7 +61,14 @@ print(result.stacked_path, result.frames_selected)
 
 Pass a page from `frames.query` as the second argument to stack only some frames.
 
-## Plate solve
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: the [Stacking images](../tutorials/stacking_images.md) tutorial and the [Image Processing](../user_interface/manual/image_processing.md) controls.
+- Worked example: the [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb).
+- How it works: the [Stacking pipeline](../pipelines/stacking.md).
+:::
+
+## Plate solving
 
 Plate solving finds where on the sky an image points by matching its stars against a star catalog.
 
@@ -59,7 +80,14 @@ if solution is not None:
 
 The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`.
 
-## Measure brightness and light curves
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: the [Identifying stars](../tutorials/identifying_stars.md) tutorial and the [Image Processing](../user_interface/manual/image_processing.md) controls.
+- Worked example: the [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb).
+- How it works: the [Astrometry pipeline](../pipelines/astrometry.md).
+:::
+
+## Brightness and light curves
 
 A light curve is the brightness of one star over time. Photometry needs a stack that has been through astrometry.
 
@@ -75,7 +103,14 @@ figure = astrometrics.visualization.plot_photometry(target, star=star)
 
 Without `include=["light_curves"]`, a star carries its summaries but no light curve points. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
 
-## Extract a spectrum
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: the [Measuring a variable star](../tutorials/measuring_a_variable_star.md) tutorial and the [Astronomy Manager](../user_interface/manual/astronomy_manager.md) controls.
+- Worked example: the [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb).
+- How it works: the [Photometry pipeline](../pipelines/photometry.md).
+:::
+
+## Spectra
 
 A spectrum is the light of a star spread by color. Stack spectroscopy frames first, which are chosen with `filter_name="SPEC"`.
 
@@ -92,7 +127,14 @@ figure = astrometrics.visualization.plot_spectroscopy(target)
 
 A target with no spectral data is skipped, not reported as an error.
 
-## Plan a night and check visibility
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: the [Recording a spectrum](../tutorials/recording_a_spectrum.md) tutorial and the [Astronomy Manager](../user_interface/manual/astronomy_manager.md) controls.
+- Worked example: the [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb).
+- How it works: the [Spectroscopy pipeline](../pipelines/spectroscopy.md).
+:::
+
+## Night planning and visibility
 
 The `Wayfinder` object holds an `Astrometrics` object as `wayfinder.astrometrics`. Its planning part answers questions about the sky.
 
@@ -107,7 +149,14 @@ ranking = wayfinder.planning.sky.get_tonight_advice()
 
 Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. Nothing is stored. The other parts of `wayfinder` are `control` (the devices), `execution` (running a session) and `review` (how past nights went).
 
-## Read a result
+:::{admonition} Same task elsewhere
+:class: seealso
+- In the app: the [Capture sequence planning](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md#capture-sequence-planning) guide and the [Observation Manager](../user_interface/manual/observation_manager.md) controls.
+- Worked example: the [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb).
+- How it works: [Planning, control and night review](../observatory/planning_control_review.md).
+:::
+
+## Results
 
 A call that builds an answer returns a result object with named fields. Read the fields by name. The result classes are private, so they are not imported.
 

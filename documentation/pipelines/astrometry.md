@@ -58,6 +58,22 @@ In the desktop app, open the Image Processing view. The Astrometry button shows 
 
 The pipeline checks that the image was solved, that stars were found, that enough stars match a catalog, and that the solution fits its stars closely. It also checks that the catalog lookups worked. A failed check appears as a warning with the run summary. Flags note missing Gaia tiles, stars fainter than the catalog search reaches, and positions that could not be moved to the image date. An unreachable catalog is shown as a status, and the run uses stored answers.
 
+## Python
+
+The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+
+```python
+stack = target.stacks[0]
+astrometrics.processing.astrometry.run(target, stack)
+
+solution = astrometrics.processing.astrometry.solve("/path/to/image.fits")
+print(solution.ra_deg, solution.dec_deg)
+```
+
+The call `run` solves a stack and names its stars. The call `solve` only solves an image file and returns its center and scale.
+
+The [Public API](../api/public_api.md#plate-solving) page describes these calls, and the [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs them on sample data.
+
 ## Related pages
 
 - [Sky positions](../basics/sky_positions.md)

@@ -2,6 +2,12 @@
 
 This tutorial turns frames taken through a Star Analyzer 200 grating into a spectrum and a star class. A spectrum shows how much light a star gives at each wavelength, which is each color. The pattern of the spectrum tells the temperature of the star.
 
+:::{admonition} Same task elsewhere
+:class: seealso
+- In Python: [Public API: Spectra](../api/public_api.md#spectra) and the [notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb).
+- How it works: the [Spectroscopy pipeline](../pipelines/spectroscopy.md).
+:::
+
 ## Requirements
 
 - Frames of the target taken through the Star Analyzer 200. The grating is a clear plate that spreads the light of each star into a short band of colors. The frames must be in the image library, with the filter listed as Star Analyzer 200.

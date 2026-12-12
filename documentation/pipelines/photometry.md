@@ -57,6 +57,22 @@ In the desktop app, open the Image Processing view and click Analyze Target. Its
 
 The pipeline checks that the comparison stars scatter as little as their error estimates predict, that enough comparison stars were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. A failure of the last check means that the run cannot see small variations, not that the light curves are wrong.
 
+## Python
+
+The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+
+```python
+stack = target.stacks[0]
+astrometrics.processing.photometry.run(target, stack)
+
+star = astrometrics.stars.get("some star id", include=["light_curves"])
+figure = astrometrics.visualization.plot_photometry(target, star=star)
+```
+
+Photometry needs a stack that has been through astrometry. The call `astrometrics.stars.measure_periodicity(star)` searches a light curve for a repeating period.
+
+The [Public API](../api/public_api.md#brightness-and-light-curves) page describes these calls, and the [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs them on sample data.
+
 ## Related pages
 
 - [Brightness](../basics/brightness.md)

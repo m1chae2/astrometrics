@@ -26,19 +26,17 @@ The app checks the quality of every step and shows a warning when a result may b
 
 ## Views
 
-The mode button in the status header switches views.
+The mode button in the status header switches views. The [window page](../user_interface/manual/window.md) lists all of them.
 
-| View | Purpose |
-| --- | --- |
-| Observation Manager | Keeps a library of plans, sets up the session for the night and tracks its progress. |
-| Planetarium | Shows the sky from the observing site, locates objects and sends the telescope to them. |
-| Observatory Manager | Sets up and monitors equipment, including the mount, guiding and the calibration library. |
-| Image Processing | Checks frames, stacks them and runs star analysis. |
-| Image Viewer | Displays the finished image of a target. |
-| Astronomy Manager | Shows the brightness history and spectrum of each star. |
-| Command Console | Runs Python commands and scripts and displays the documentation. |
+- The [Observation Manager](../user_interface/manual/observation_manager.md) keeps a library of plans and tracks the session for the night.
+- The [Planetarium](../user_interface/manual/planetarium.md) shows the sky from the observing site and sends the telescope to objects.
+- The [Observatory Manager](../user_interface/manual/observatory_manager.md) sets up and monitors the equipment.
+- The [Image Processing](../user_interface/manual/image_processing.md) view checks frames, stacks them and runs star analysis.
+- The [Image Viewer](../user_interface/manual/image_viewer.md) displays the finished image of a target.
+- The [Astronomy Manager](../user_interface/manual/astronomy_manager.md) shows the brightness history and spectrum of each star.
+- The [Command Console](../user_interface/manual/command_console.md) runs Python commands and scripts.
 
-The first three views serve planning and capture. The next three serve processing and review.
+The Observation Manager, Planetarium and Observatory Manager serve planning and capture. Image Processing, Image Viewer and Astronomy Manager serve processing and review.
 
 ## Operation without a telescope
 

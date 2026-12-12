@@ -51,6 +51,23 @@ In the desktop app, open Image Processing, pick a target and click Stack Frames.
 
 The pipeline checks that enough frames were kept, that each master was built from enough calibration frames, that the calibration frames fit the light frames, and that the stars in the stack are as sharp as the input frames predict. A failed check appears as a warning in the stack summary. The stack is still built.
 
+## Python
+
+The same pipeline runs from Python through the public API.
+
+```python
+from astrometricslib import Astrometrics
+
+astrometrics = Astrometrics()
+target = astrometrics.targets.get("M 13")
+result = astrometrics.processing.stacking.run(target)
+print(result.stacked_path, result.frames_selected)
+```
+
+The call stacks every frame of the target. A second argument, a page of frames from `astrometrics.targets.frames.query`, stacks only those frames.
+
+The [Public API](../api/public_api.md#stacking) page describes these calls, and the [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs them on sample data.
+
 ## Related pages
 
 - [Images and calibration](../basics/images_and_calibration.md)

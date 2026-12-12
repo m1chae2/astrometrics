@@ -44,6 +44,23 @@ In the desktop app, open Image Processing and click Analyze Target. When the tar
 
 Each star carries checks on the raw frame and after each major step, such as brightness of the undeflected image, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. A check that fails is marked failed in the quality summary of the stack, and a check that could not run is marked not checked. A spectrum with weak signal is dropped, except for the target star. A disagreement with the catalog can mean light from a bright neighbor overlapped the band.
 
+## Python
+
+The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+
+```python
+spectral_frames = astrometrics.targets.frames.query(target, filter_name="SPEC")
+spectral = astrometrics.processing.stacking.run(target, spectral_frames)
+astrometrics.processing.spectroscopy.run(target, spectral.stacked_path)
+
+star = astrometrics.stars.get("some star id")
+spectrum = astrometrics.stars.get_spectrum(star)
+```
+
+The spectral stack must have a plate solution from a normal stack of the same target first.
+
+The [Public API](../api/public_api.md#spectra) page describes these calls, and the [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb) runs them on sample data.
+
 ## Related pages
 
 - [Spectra](../basics/spectra.md)

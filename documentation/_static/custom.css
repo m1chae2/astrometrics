@@ -17,3 +17,18 @@
   color: #40a9ff;
   text-decoration: underline;
 }
+
+/* "Same task elsewhere" boxes (class seealso) are green, so they read
+   differently from the blue "Tools used" boxes (class tip). */
+.rst-content .admonition.seealso {
+  background: #e7f6ec !important;
+}
+.rst-content .admonition.seealso .admonition-title {
+  background: #2e8b57 !important;
+}
+html[data-theme="dark"] .rst-content .admonition.seealso {
+  background: #12301f !important;
+}
+html[data-theme="dark"] .rst-content .admonition.seealso .admonition-title {
+  background: #1f6b43 !important;
+}

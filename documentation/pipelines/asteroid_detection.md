@@ -42,6 +42,19 @@ The desktop app does not show these results, and Analyze Target does not run thi
 
 Each check is recorded as passed, failed or not checked. The run reports a failure when too few frames could be searched, when a frame lacks pointing information, when the SkyBoT service could not be reached, or when a mover matched no known asteroid and deserves a manual look. A search that finds nothing says little unless it could have found something, so a clean result confirms only that nothing was found.
 
+## Python
+
+The same pipeline runs from Python through the public API. The example continues from the one on the [Stacking](stacking.md#python) page, which creates `astrometrics` and `target`.
+
+```python
+result = astrometrics.processing.asteroids.run(target, target.stacks[0])
+figure = astrometrics.visualization.plot_asteroids(target)
+```
+
+The search reads the stack and its frames. Each result requires a manual check.
+
+The [Public API](../api/public_api.md) page describes the library and its other calls.
+
 ## Related pages
 
 - [Moving objects](../basics/moving_objects.md)

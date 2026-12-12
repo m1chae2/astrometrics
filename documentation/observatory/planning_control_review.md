@@ -26,6 +26,22 @@ In the desktop app, the Observatory Manager holds the Session night menu, Target
 
 The app starts in Safe Mode, which only watches the equipment. Commands are sent only after Allow Telescope Commands is ticked in Settings. Every device action is checked against this policy first. When PHD2 cannot be reached, guiding is estimated from the corrections sent to the mount, and the estimate is labeled. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass.
 
+## Python
+
+The same work runs from Python through the public API. Here `target` is a target from the library, as on the [Stacking](../pipelines/stacking.md#python) page.
+
+```python
+from wayfindinglib import Wayfinder
+
+wayfinder = Wayfinder()
+report = wayfinder.planning.sky.get_visibility([target], until="2026-12-13T12:00:00")
+ranking = wayfinder.planning.sky.get_tonight_advice()
+```
+
+The first call reports when a target is above the horizon. The second ranks the targets for the coming hour. The parts `wayfinder.control`, `wayfinder.execution` and `wayfinder.review` cover the devices, running a session and past nights.
+
+The [Public API](../api/public_api.md#night-planning-and-visibility) page describes these calls, and the [night planning notebook](../notebooks/wayfinding/planning/night_planning.ipynb) runs them on sample data.
+
 ## Related pages
 
 - [Observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md)

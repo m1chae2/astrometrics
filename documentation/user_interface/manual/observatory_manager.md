@@ -2,11 +2,11 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) explains INDI, Ekos and Safe Mode.
+The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) explains INDI, Ekos and Safe Mode. This page describes the layout of the Observatory Manager, equipment control, the past night view, the target and telescope controls, the camera profiles, the guiding panels, the calibration library, the devices and the related settings.
 
 ## Layout
 
-The left column holds the Session, Targets and Controls panels. The center column holds Telescope Control, Manual Guide, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels. A panel too small for its content scrolls inside itself.
+The left column holds the Session, Targets and Controls panels. The center column holds Telescope Control, Manual Guide, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels.
 
 ## Equipment control
 
@@ -62,6 +62,13 @@ The Devices panel has one button for each INDI device. It reads No INDI devices 
 
 - [Observatory tab](settings.md#observatory-tab)
 - [Equipment tab](settings.md#equipment-tab)
+
+## Summary
+
+- The Observatory Manager sets up and monitors the mount, camera profiles, guiding, calibration library and INDI devices.
+- Controls that send a command to a device are grayed out while Ekos is in control.
+- The Night menu shows the data of a past night in the whole view.
+- The Devices panel lists the INDI devices and their properties.
 
 ## Related pages
 

@@ -2,7 +2,7 @@
 
 ![Planetarium](../user_guides/assets/planetarium.png)
 
-The Planetarium shows the sky from the observing site, locates objects and slews the telescope to them.
+The Planetarium shows the sky from the observing site, locates objects and slews the telescope to them. This page describes the layout of the Planetarium, its map controls, the objects, the framing, the time bar and equipment, and the related settings.
 
 ## Layout
 
@@ -49,6 +49,12 @@ The left column lists targets and stars. The center is the sky map, with a toolb
 ## Related settings
 
 - [Equipment tab](settings.md#equipment-tab)
+
+## Summary
+
+- The Planetarium shows the sky map for the observing site and a list of targets and stars.
+- Map controls and the time bar change the view and the time.
+- The view locates objects, sets the framing and slews the telescope.
 
 ## Related pages
 

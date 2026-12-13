@@ -1,6 +1,6 @@
 # Asteroid detection
 
-Asteroids are small rocky bodies that orbit the Sun. Against the background stars they shift from one frame to the next. The asteroid detection pipeline searches a sequence of frames of one field for faint point sources that move in this way, then checks each confirmed mover against a list of known asteroids. It produces a list of moving-object candidates, each marked as a known asteroid or as an unidentified mover. The pipeline is experimental, and every result needs a manual check. It needs a stack of the same field with a plate solution (see [astrometry](astrometry.md) and [stacking](stacking.md)).
+Asteroids are small rocky bodies that orbit the Sun. Against the background stars they shift from one frame to the next. The asteroid detection pipeline searches a sequence of frames of one field for faint point sources that move in this way, then checks each confirmed mover against a list of known asteroids. It produces a list of moving-object candidates, each marked as a known asteroid or as an unidentified mover. The pipeline is experimental, and every result needs a manual check. It needs a stack of the same field with a plate solution (see [astrometry](astrometry.md) and [stacking](stacking.md)). This page explains the processing steps, the results and the quality checks of asteroid detection.
 
 ## Process
 
@@ -42,6 +42,7 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 
 - The moving-object candidates with their detections, how far each progressed through the checks, and, for known asteroids, the separation from the predicted position.
 - A summary that counts the frames searched, the chains tested, and the movers confirmed, matched and unmatched.
+- A real asteroid seen in two sessions appears as two separate candidates.
 
 :::{admonition} In Python
 :class: python-call
@@ -49,11 +50,17 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 - {py:meth}`astrometrics.visualization.plot_asteroids(target) <astrometricslib.Visualization.plot_asteroids>` draws the stack with the detected tracks.
 :::
 
-The desktop app does not show these results, and Analyze Target does not run this pipeline. A script run in the Command Console starts it (see the [Command Console](../user_interface/manual/command_console.md) page). A real asteroid seen in two sessions appears as two separate candidates.
+The desktop app does not show these results, and Analyze Target does not run this pipeline. A script run in the Command Console starts it (see the [Command Console](../user_interface/manual/command_console.md) page).
 
 ## Quality checks
 
-Each check is recorded as passed, failed or not checked. The run reports a failure when too few frames could be searched, when a frame lacks pointing information, when the SkyBoT service could not be reached, or when a mover matched no known asteroid and needs a manual check. A search that finds nothing says little unless it could have found something.
+Each check is recorded as passed, failed or not checked. The run reports a failure when too few frames could be searched, when a frame lacks pointing information, when the SkyBoT service could not be reached, or when a mover matched no known asteroid and needs a manual check.
+
+## Summary
+
+- The asteroid detection pipeline searches a sequence of frames for faint point sources that move against the stars.
+- It checks each confirmed mover against a list of known asteroids.
+- The pipeline is experimental, and every result needs a manual check.
 
 ## Related pages
 

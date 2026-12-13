@@ -4,7 +4,7 @@
 
 The Observation Manager plans imaging. It holds a library of observation packages, edits one package at a time, places packages in tonight's session and shows the progress of the night.
 
-An observation package is the plan for one target: a list of exposure rows, the dither setting and the framing sent from the [Planetarium](planetarium.md). An observation session is the ordered list of packages for one night. Sessions are set up by hand, here and in [Ekos](../../observatory/planning_control_review.md#equipment-connection). The app does not copy anything into Ekos.
+An observation package is the plan for one target: a list of exposure rows, the dither setting and the framing sent from the [Planetarium](planetarium.md). An observation session is the ordered list of packages for one night. Sessions are set up by hand, here and in [Ekos](../../observatory/planning_control_review.md#equipment-connection). The app does not copy anything into Ekos. This page describes the layout of the Observation Manager, the Execution Queue, the Observation Packages library, the package editor, the Visible Targets table and the related settings.
 
 ## Layout
 
@@ -46,8 +46,6 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 | Add to Sequence | In the Image List title bar. Adds the edited package to the end of the Execution Queue. |
 | Last Image | Shows the newest captured frame. A button switches between the linear and the stretched view |
 
-The editor has no framing controls. Framing comes from the Planetarium.
-
 ## Visible Targets
 
 A table with Target, Alt, Az and Until (UTC) for the targets now above the horizon. Until (UTC) is the time of day when the target sets, or Circumpolar. A click on a row opens the package of that target, as New package does.
@@ -55,6 +53,13 @@ A table with Target, Alt, Az and Until (UTC) for the targets now above the horiz
 ## Related settings
 
 - [Available Filters](settings.md#observatory-tab)
+
+## Summary
+
+- The Observation Manager plans imaging with observation packages and an observation session.
+- The library holds the packages, and the editor changes one package at a time.
+- The Execution Queue shows the progress of the night.
+- Visible Targets lists the targets now above the horizon.
 
 ## Related pages
 

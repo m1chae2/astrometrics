@@ -1,5 +1,7 @@
 # Spectra
 
+Spreading the light of a star into its colors shows what the star contains and how hot it is. This page explains the spectrum, the grating, absorption lines and star classes.
+
 ## Spectrum
 
 A spectrum shows how much light a star gives at each wavelength. Wavelength is the property of light that sets its color: blue light has a short wavelength and red light has a long one. Sunlight spread into a rainbow by a prism is a spectrum.
@@ -24,6 +26,13 @@ The outer layers of a star contain cooler gas. Atoms in that gas absorb light at
 The strength of the lines depends mainly on the temperature of the star. Stars are sorted into classes by this pattern. The classes are O, B, A, F, G, K and M, from the hottest, which are blue, to the coolest, which are red. The Sun is class G.
 
 The software compares the measured spectrum with reference spectra of each class. It reports the closest match.
+
+## Summary
+
+- A spectrum shows how much light a star gives at each wavelength.
+- A grating makes a spectrum for every star in the field at the same time.
+- Absorption lines show which atoms are in the star.
+- The line pattern sorts stars into classes from O to M, and the software reports the closest match.
 
 ## Related pages
 

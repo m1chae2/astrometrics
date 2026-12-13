@@ -1,6 +1,6 @@
 # Stored data
 
-The app stores its results in two objects, the target and the star. Frames, stacks and plate solutions are properties of a target. Light curves and spectra are properties of a star. Quality measurements are stored beside both objects. For the functions that use these objects, see the [Overview](overview.md).
+The app stores its results in two objects, the target and the star. Frames, stacks and plate solutions are properties of a target. Light curves and spectra are properties of a star. Quality measurements are stored beside both objects. Frames and stacks stay as FITS files in the image library folder. The arrays of each spectrum are kept in a FITS file beside the stacks of the target. The library database holds the rest of both objects. This page explains the target, the star, the link between them, quality measurements, sessions and the order of processing.
 
 ## Target
 
@@ -43,8 +43,6 @@ A star is linked to targets, not stored inside one. Each star lists the targets 
 
 In the desktop app, the star summary card in the Astronomy Manager shows the targets of the selected star.
 
-Frames and stacks stay as FITS files in the image library folder. The arrays of each spectrum are kept in a FITS file beside the stacks of the target. The library database holds the rest of both objects.
-
 ## Quality measurements
 
 Every pipeline stores what it measures as quality measurements. A measurement records what was measured and how well. For a quality check, it also records the result and the limit used at the time.
@@ -60,7 +58,7 @@ Every pipeline stores what it measures as quality measurements. A measurement re
 | Camera settings | The camera, telescope, filter, exposure, gain, offset and binning in use. |
 | Source | The pipeline run that made the measurement, the pipeline version and the time. |
 
-Measurements are never changed or replaced. A new run adds new measurements, and the app shows the newest value for each subject and metric. The earlier values remain, so the history of a frame or a stack can be compared over time.
+Measurements are never changed or replaced. A new run adds new measurements, and the app shows the newest value for each subject and metric. The earlier values remain, so the history of a frame or a stack can be compared.
 
 ## Sessions
 
@@ -76,6 +74,13 @@ An observing session is the planned, ordered list of observation packages for on
 4. Spectroscopy reads the stars of grating stacks and produces spectra.
 
 Each result names its source, so every light curve and spectrum can be traced back to its stack, its frames and its equipment setup.
+
+## Summary
+
+- The target holds frames, stacks and plate solutions, and the star holds light curves and spectra.
+- A star is linked to the targets whose fields contain it and is stored once.
+- Quality measurements are never changed, and a new run adds new values.
+- Each result names its source, so it can be traced back to its frames.
 
 ## Related pages
 

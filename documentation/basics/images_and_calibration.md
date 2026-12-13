@@ -1,5 +1,7 @@
 # Images and calibration
 
+Raw camera frames contain noise and fixed patterns that must be reduced before the stars can be measured. This page explains frames, noise, combining frames, calibration frames and the calibrated stack.
+
 ## Frames
 
 A camera frame is one image saved as one file. A light frame is a frame of the sky target itself. The exposure is the length of time the camera collects light for one frame. A long exposure records fainter objects than a short one.
@@ -29,6 +31,13 @@ Many calibration frames of one kind are averaged into a master frame, which has 
 ## Calibrated stack
 
 Calibration and stacking produce one clean image, the calibrated stack. The later steps, such as finding the position of the image on the sky and measuring star brightness, start from this image.
+
+## Summary
+
+- A frame is one image, and noise limits how faint an object can be seen.
+- Stacking many frames reduces noise and removes defects that appear in only one frame.
+- Bias, dark and flat frames correct fixed patterns in the light frames.
+- Calibration and stacking produce the calibrated stack, the start of all later steps.
 
 ## Related pages
 

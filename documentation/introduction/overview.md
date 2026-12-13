@@ -1,6 +1,6 @@
 # Overview
 
-Astrometrics turns the frames from a night at the telescope into results: a clean image of each object, the names and positions of the stars in it, how the brightness of those stars changes, and their spectra. It consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and runs the processing. The libraries perform the same processing from Python scripts.
+Astrometrics turns the frames from a night at the telescope into results: a clean image of each object, the names and positions of the stars in it, how the brightness of those stars changes, and their spectra. It consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and runs the processing. The libraries perform the same processing from Python scripts. This page explains how the data is organized by target, the pipelines, observing and the sections of the documentation.
 
 ## Organization by target
 
@@ -38,6 +38,13 @@ The app also covers the night itself. It selects targets that are well placed, b
 - **Desktop user guide** describes installation, a first session and each view of the app.
 - **Tutorials** lead through each pipeline on sample data, in the app and in Python notebooks.
 - **Python libraries** shows how to call the pipelines from Python, with the full reference.
+
+## Summary
+
+- Data is organized by target, and each result is stored with its target or its stars.
+- A pipeline is a fixed series of steps, and each one builds on the result of the one before.
+- The app also plans and runs the night, and the pipelines work on imported frames as well.
+- The documentation has six sections, from astronomy basics to the Python libraries.
 
 ## Related pages
 

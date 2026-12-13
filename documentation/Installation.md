@@ -1,6 +1,6 @@
 # Installation
 
-This page describes how to install the Astrometrics desktop app from source on Ubuntu Linux, check the installation, update the app and remove it. For the Python libraries, see [Using the libraries](api/using_the_libraries.md).
+This page covers the installation of the Astrometrics desktop app from source on Ubuntu Linux. For the Python libraries, see [Using the libraries](api/using_the_libraries.md). This page explains the requirements, the installation steps, the configuration, the check of the installation, updates, removal and troubleshooting.
 
 :::{note}
 Ubuntu is the main supported system. Windows 11 runs the app from source for frames already on disk: viewing, stacking and quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
@@ -19,8 +19,6 @@ The system packages need `sudo` rights and an internet connection. Processing fr
 | INDI and build tools | Control the telescope hardware |
 
 The setup script installs uv and Python 3.15 for the current user, without `sudo`. Node.js is installed separately. On Ubuntu under WSL (Windows Subsystem for Linux), `sudo ./build/linux/setup_wsl.sh` installs it.
-
-[Third-party notices](https://github.com/m1chae2/astrometrics/blob/main/THIRD_PARTY_NOTICES.md) lists the licenses of this software.
 
 ## Install
 
@@ -47,7 +45,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ./build/linux/setup_venv.sh
    ```
 
-   The script installs uv in `~/.local/bin` if it is missing, then Python 3.15, and creates the `.venv` folder in the repository. The package versions come from `uv.lock`, a file in the repository that pins each package, so every computer receives the same versions. Python 3.15 is kept in `~/.local/share/uv/python`, and Ubuntu updates do not change it. Three packages depend on the computer and are optional: telescope control, a faster period search and support for an NVIDIA graphics card. A failed install of one of them is a warning, not an error. The script also creates a default configuration when none exists, and running it again is safe.
+   The script installs uv in `~/.local/bin` if it is missing, then Python 3.15, and creates the `.venv` folder in the repository. The package versions come from `uv.lock`, a file in the repository that pins each package, so every computer receives the same versions. Three packages depend on the computer and are optional: telescope control, a faster period search and support for an NVIDIA graphics card. A failed install of one of them is a warning, not an error. The script also creates a default configuration when none exists, and running it again is safe.
 
 5. Download Siril's star catalog, which its plate solver needs. Plate solving finds where on the sky an image points. The download is about 1.5 GB. Run the script without `sudo`.
 
@@ -63,7 +61,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ./astrometrics.sh start
    ```
 
-   The first start installs missing frontend packages with `npm ci`. A splash screen shows while the backend loads.
+   The first start installs missing frontend packages with `npm ci`.
 
 ## Configure the app
 
@@ -79,8 +77,6 @@ Open Settings with the Open settings button in the status header. Four settings 
 :::{warning}
 Stacking must use the `-cli` command of Siril, because the plain `siril` command starts the graphical build. The Ubuntu package does not support weighted stacking, which fails with `Unexpected argument to stacking`.
 :::
-
-The setup script never overwrites an existing configuration file.
 
 ### Graphics card
 
@@ -108,7 +104,7 @@ Stop the app with `./astrometrics.sh stop`.
 
 1. Stop the app with `./astrometrics.sh stop`.
 2. Run `git pull`.
-3. Run `./build/linux/setup_venv.sh` again, then `npm ci`. An environment made before the project used uv is replaced on this run.
+3. Run `./build/linux/setup_venv.sh` again, then `npm ci`.
 4. Start the app with `./astrometrics.sh start`.
 
 On Windows, close the app, run `git pull` and run `build\windows\setup_windows.ps1` again.
@@ -139,7 +135,16 @@ The frames stay in the library folder set as Library Path.
 
 **Plate solving fails.** Siril 1.4 or newer and its star catalog are required. Run `./build/linux/setup_siril_catalog.sh --check` to see whether the catalog is present. An image with no position in its header also needs the astrometry.net API Key in Settings.
 
+## Summary
+
+- The app needs Git, uv with Python, Node.js, Siril and, for hardware control, INDI.
+- The setup scripts install the packages, create the Python environment and download the Siril star catalog.
+- Four settings need a check before use: Library Path, astrometry.net API Key, Siril Executable and Stack Weight.
+- The status command and the status dot in the status header confirm that the app runs.
+- Updating repeats the setup script after `git pull`, and uninstalling removes the repository folder.
+
 ## Related pages
 
 - [First session](Getting_Started.md)
 - [Using the libraries](api/using_the_libraries.md)
+- [Third-party notices](https://github.com/m1chae2/astrometrics/blob/main/THIRD_PARTY_NOTICES.md), the licenses of this software

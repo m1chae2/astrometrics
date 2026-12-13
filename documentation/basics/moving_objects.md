@@ -1,5 +1,7 @@
 # Moving objects
 
+Asteroids move against the fixed stars, and this motion is how the software finds them. This page explains asteroids, their motion between frames, known asteroids and features that look like asteroids.
+
 ## Asteroids
 
 An asteroid is a small rocky body that orbits the Sun. Most lie in a belt between Mars and Jupiter. An asteroid is too small to show a disk in a small telescope, so it looks like a faint star.
@@ -30,6 +32,13 @@ These also appear in frames and are not asteroids:
 - Cosmic rays and hot pixels make single bright points in one frame only.
 
 Because these can look like an asteroid, each result needs a manual check.
+
+## Summary
+
+- An asteroid looks like a faint star but moves against the background stars.
+- The software looks for a point source that moves in a straight line at a steady speed.
+- A mover is a known asteroid if it matches a listed position and is otherwise not identified.
+- Satellites, aircraft, comets and cosmic rays can look like asteroids, so each result needs a manual check.
 
 ## Related pages
 

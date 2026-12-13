@@ -1,10 +1,10 @@
 # Planning, control and night review
 
-An observing night has three parts: deciding what to image, running the equipment, and judging how the night went. The observatory library covers all three. It plans the night, commands the telescope and cameras, and reviews the result so that the next night can be better. The reference equipment is a ZWO ASI 533MM Pro camera, an EFW Mini filter wheel, an EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera.
+An observing night has three parts: deciding what to image, running the equipment, and judging how the night went. The observatory library plans the night, commands the telescope and cameras, and reviews the result so that the next night can be better. This page explains the equipment connection, the permission for telescope commands, and planning, control and review of a night.
 
 ## Equipment connection
 
-The app reaches the equipment through INDI, the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos can run a full automated night. When Ekos captures the frames, the app only monitors, and controls that send a command to a device are grayed out. A Why unavailable? button in the title bar of the panel gives the reason.
+The reference equipment is a ZWO ASI 533MM Pro camera, an EFW Mini filter wheel, an EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera. The app reaches the equipment through INDI, the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos can run a full automated night. When Ekos captures the frames, the app only monitors, and controls that send a command to a device are grayed out. A Why unavailable? button in the title bar of the panel gives the reason.
 
 1. Open Settings, then the Observatory tab.
 2. Under Telescope Connection, enter the computer name or address of the INDI server in Mount Hostname and its port in INDI Port. INDI servers often use 7624.
@@ -64,7 +64,13 @@ Review judges the night from the stored data. The library analyzes guiding, capt
 
 ## Results
 
-Planning produces packages, sessions, visibility reports and the ranking for tonight. Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Review produces quality statements for guiding, capture and sky. The Stellar Analysis panel of the Astronomy Manager shows the quality statements for a star.
+Planning produces packages, sessions, visibility reports and the ranking for tonight. Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Review produces quality statements for guiding, capture and sky.
+
+## Summary
+
+- The observatory library plans the night, controls the equipment and reviews the result.
+- The app connects to equipment through INDI and starts in Safe Mode until telescope commands are allowed.
+- Review judges a night only against earlier nights, and missing data is reported as not enough data.
 
 ## Related pages
 

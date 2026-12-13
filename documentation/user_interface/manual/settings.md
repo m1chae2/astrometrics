@@ -1,6 +1,6 @@
 # Settings
 
-The Open settings button in the status header opens the System Configuration dialog. It holds the app's configuration.
+The Open settings button in the status header opens the System Configuration dialog. This page describes the layout of the dialog and its General, Observatory, Equipment, Processing and Advanced tabs.
 
 ## Layout
 
@@ -62,6 +62,13 @@ These settings are rarely changed.
 | Workers per Job | Maximum processes for one job. A number, or auto |
 | Max Concurrent Jobs | Maximum number of heavy jobs at once |
 | Worker Niceness | How much worker processes yield to other programs. A higher value leaves more computer time for them |
+
+## Summary
+
+- The System Configuration dialog has five tabs.
+- Save writes the changes and closes the dialog, and Revert reloads the saved values.
+- Closing the dialog without Save discards the changes.
+- The Advanced tab holds settings that are rarely changed.
 
 ## Related pages
 

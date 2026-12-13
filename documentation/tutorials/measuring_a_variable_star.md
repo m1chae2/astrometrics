@@ -1,26 +1,32 @@
 # Measuring a variable star
 
-This tutorial measures the brightness of a star in every frame of a target and plots it as a [light curve](../basics/brightness.md#light-curves) and checks whether the star varies.
+This tutorial measures the brightness of a star in every frame of a target and plots it as a [light curve](../basics/brightness.md#light-curves) and checks whether the star varies. This page explains how to check the frames, run photometry, select a star, read the light curve and search for a period.
 
 ## Requirements
 
-- Many light frames of the target, taken over one or more sessions, and a finished stack that is plate solved. More frames give a better light curve. See [Stacking images](stacking_images.md) and [Identifying stars](identifying_stars.md).
+- Many light frames of the target, taken over one or more sessions, and a finished stack that is plate solved. See [Stacking images](stacking_images.md) and [Identifying stars](identifying_stars.md).
 - A star of interest in the field.
 
 ## Steps
 
 1. **Target selection.** Choose the target in Image Processing. See [Window](../user_interface/manual/window.md) and [Image Processing](../user_interface/manual/image_processing.md).
 2. **Frame check.** In the File Browser, click the check box in the table header to tick every frame. A frame marked Rejected or Outlier in the Status column is left out of the measurement. On the Data tab, the frame status timeline shows every frame of the target as one square, grouped by session. Hover over a square to read its file name, time and status.
-3. **Photometry.** Photometry measures brightness. Open the arrow beside Analyze Target and choose Photometry. Photometry runs astrometry first when the stack has no plate solution or the solution is older than the stack. Click the Analysis tab and watch the log until the job ends. The button reads Cancel while the job runs. On the Data tab, the results show Total Images, Stars Found and Frames Processed.
+3. **Photometry.** Open the arrow beside Analyze Target and choose Photometry. Photometry runs astrometry first when the stack has no plate solution or the solution is older than the stack. Click the Analysis tab and watch the log until the job ends. The button reads Cancel while the job runs. On the Data tab, the results show Total Images, Stars Found and Frames Processed.
 4. **Star selection.** Click the Astrometry button above the viewer. With a frame selected, the labels show the catalog stars of the target. Click the label of the star. The app opens it in the Astronomy Manager. In the star list on the left, a P badge marks a star with photometry. If the note No photometry has been recorded for this star appears, select another star with a P badge.
 5. **Light curve.** The Photometry panel in the middle plots brightness against time, with one point for each frame. When the data are magnitudes, brighter is up. In the Stellar Analysis panel on the right, read Measurements and Time span under Light Curve. Drag the two Timeline sliders to select part of the time range.
 6. **Period search.** If a Run period analysis button shows under Period Search, click it. The search looks for brightness that rises and falls on a regular schedule. Read the Repeating Patterns section. When a period is found, click Phase-Folded above the plot to overlay every cycle on one another. Click Time Series to return.
 
 ## Result
 
-The Photometry panel shows how the star changed during the observation. Most stars give points that scatter around a flat line, because most stars do not change. Scatter alone is measurement noise.
+The Photometry panel shows how the star changed during the observation. Most stars give points that scatter around a flat line, because most stars do not change.
 
 A Repeating Patterns section gives a Detected period or a Possible period and a Chance of noise. A lower Chance of noise is stronger evidence that the period is real. The Quality card above the analysis states how far each result can be trusted, with a chip that reads Measured, Partly measured or Tentative.
+
+## Summary
+
+- Photometry measures the brightness of a star in every frame.
+- The light curve plots brightness against time, with one point for each frame.
+- A period search looks for brightness that rises and falls on a regular schedule.
 
 ## Related pages
 

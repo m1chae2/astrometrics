@@ -1,5 +1,7 @@
 # Sky positions
 
+To identify a star in an image, the software must know where on the sky the image points. This page explains sky coordinates, star catalogs, plate solving and the uses of a solved image.
+
 ## Coordinates
 
 Positions on the sky are given as two angles.
@@ -26,6 +28,13 @@ The result is the plate solution, a mapping from every pixel position to a posit
 ## Uses
 
 Once an image is solved, each star in it can be matched to a catalog entry. This provides its name and position. The matched stars are the input to brightness measurement and spectroscopy. Solving also confirms that the telescope pointed at the intended target.
+
+## Summary
+
+- Sky positions are given as right ascension and declination.
+- A star catalog lists the positions, brightness and names of stars.
+- Plate solving matches the star pattern of an image to a catalog and gives a mapping from pixels to sky positions.
+- A solved image lets each star be matched to a catalog entry.
 
 ## Related pages
 

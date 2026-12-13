@@ -1,6 +1,6 @@
 # Command Console
 
-The Command Console runs Python code against the two libraries of the project, `astrometricslib` and `wayfindinglib`. It writes and runs scripts, runs single lines and shows the documentation. An AI assistant can add scripts to the saved list for the user to review and run. The [library guide](../../api/using_the_libraries.md) describes the libraries.
+The Command Console runs Python code against the two libraries of the project, `astrometricslib` and `wayfindinglib`. It writes and runs scripts, runs single lines and shows the documentation. An AI assistant can add scripts to the saved list for the user to review and run. The [library guide](../../api/using_the_libraries.md) describes the libraries. This page describes the layout of the Command Console, its controls, the terminal commands, the preloaded names, how to write a script and the related settings.
 
 ## Layout
 
@@ -22,7 +22,7 @@ The left column lists the saved scripts and the examples. Clicking the Scripts t
 | Terminal tab | Runs one Python line at a time. Press Enter to run. Tab completes a name. Up and Down recall earlier lines |
 | Documentation tab | Shows a topic. Pick one from Topic. The search box searches every topic. Ctrl+F finds text in the topic shown |
 
-While code runs, a line at the bottom of the terminal shows how long it has run and says Ctrl+C to stop.
+While code runs, a line at the bottom of the terminal shows how long it has run.
 
 ## Terminal commands
 
@@ -45,7 +45,6 @@ Type each command alone on a line.
 | `np`, `plt`, `fits` | NumPy, Matplotlib and the FITS module of Astropy |
 | `selection` | What is picked in Image Processing now. It is read-only. It holds `target`, `path`, `kind` (*stack* or *frame*) and `star`. Fields are `None` when nothing is picked. Type `selection` for a short summary |
 | `show(...)` | Opens something in the app when the run ends. For example, `show(target="M 31")` opens the target in Image Processing, and `show(star="Vega")` opens the star in the Astronomy Manager |
-| `doc(...)` | Opens the Documentation tab at a name's entry. It also takes an object |
 
 ## Writing a script
 
@@ -54,6 +53,13 @@ A script is ordinary Python. The names `selection`, `show` and `doc` exist only 
 ## Related settings
 
 - [Displays check boxes](settings.md#general-tab)
+
+## Summary
+
+- The Command Console runs Python code against `astrometricslib` and `wayfindinglib`.
+- The editor, the workspace table, the terminal and the documentation share one view.
+- Terminal commands and preloaded names give quick access to the data and the documentation.
+- A script is ordinary Python, except for the names that exist only in the console.
 
 ## Related pages
 

@@ -1,6 +1,6 @@
 # Spectroscopy
 
-A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spectroscopy pipeline turns an image taken through a [grating](../basics/spectra.md#grating) into a calibrated spectrum for every star in the field. It then suggests a spectral type (a letter class for the temperature of a star), finds dark and bright features, and compares the result with star catalogs. The resolution is low, so the pipeline recovers the broad shape of a spectrum and its strongest features, not fine detail.
+A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spectroscopy pipeline turns an image taken through a [grating](../basics/spectra.md#grating) into a calibrated spectrum for every star in the field. It then suggests a spectral type (a letter class for the temperature of a star), finds dark and bright features, and compares the result with star catalogs. The resolution is low, so the pipeline recovers the broad shape of a spectrum and its strongest features, not fine detail. This page explains the processing steps, the results, the desktop app controls and the quality checks of spectroscopy.
 
 ## Process
 
@@ -62,6 +62,12 @@ In the desktop app, open the Image Processing view and click Analyze Target. Whe
 ## Quality checks
 
 Each star carries checks on the frame and after each major step, such as brightness of the undeflected image, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. A disagreement with the catalog can mean that light from a bright neighbor overlapped the spectrum trail.
+
+## Summary
+
+- The spectroscopy pipeline turns an image taken through a grating into a calibrated spectrum for every star in the field.
+- It suggests a spectral type, finds absorption and emission features and compares the result with catalogs.
+- The low resolution limits the result to the broad shape of a spectrum and its strongest features.
 
 ## Related pages
 

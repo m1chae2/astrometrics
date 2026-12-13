@@ -2,7 +2,7 @@
 
 ![Image Processing](../user_guides/assets/image_processing.png)
 
-The Image Processing view checks the frames of a target, stacks them and runs star analysis on them.
+The Image Processing view checks the frames of a target, stacks them and runs star analysis on them. This page describes the layout of the view, the FITS Viewer, the File Browser, the Frame Analysis panel, the Image Controls and the related settings.
 
 ## Layout
 
@@ -63,6 +63,13 @@ The panel has two tabs, Analysis and Data.
 ## Related settings
 
 - [astrometry.net API Key and Siril Executable](settings.md#processing-tab)
+
+## Summary
+
+- The view has a target list, the FITS Viewer with the File Browser, and the Frame Analysis and Image Controls panels.
+- The File Browser selects, sorts, flags and deletes frames.
+- Frame Analysis shows the log of running and earlier jobs, the stacks and the analysis results.
+- Image Controls start a star analysis, stack the frames or open Siril.
 
 ## Related pages
 

@@ -2,7 +2,7 @@
 
 ![Astronomy Manager](../user_guides/assets/astronomy_manager.png)
 
-The Astronomy Manager shows the light curve (brightness history) and the spectrum of each identified star. Results come from the analysis run in [Image Processing](image_processing.md).
+The Astronomy Manager shows the light curve (brightness history) and the spectrum of each identified star. Results come from the analysis run in [Image Processing](image_processing.md). This page describes the layout of the Astronomy Manager, the star selection, the plots and the Stellar Analysis panel.
 
 ## Layout
 
@@ -39,6 +39,12 @@ A plot without data collapses to a one-line note.
 | Show in calibration library | On a calibration statement. Opens the calibration row in the [Observatory Manager](observatory_manager.md) |
 | Result sections | Light Curve, Stellar Classification, Glowing Gas, Emission Lines, Absorption Features and Repeating Patterns. Hovering over a result shows its meaning |
 | Run period analysis | In the Period Search section. Searches the light curve for a regular rise and fall or a repeating dip. Appears only when the star has no result yet and enough measurements |
+
+## Summary
+
+- The Astronomy Manager shows the light curve and the spectrum of each identified star.
+- The left column selects a star, and the center column shows its summary and plots.
+- The right column holds the Timeline and Stellar Analysis panels.
 
 ## Related pages
 

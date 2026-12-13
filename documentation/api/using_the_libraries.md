@@ -1,6 +1,6 @@
 # Using the libraries
 
-Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, solves where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope, and it uses `astrometricslib` for every image calculation. Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the two objects are created as shown below. The script `./build/linux/setup_venv.sh` creates that environment in `.venv` and installs Python 3.15 with uv when needed. [Installation](../Installation.md) lists the system packages. A call that is not listed in the [reference](#reference) is private and can change without notice.
+Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, solves where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope, and it uses `astrometricslib` for every image calculation. Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the two objects are created as shown below. [Installation](../Installation.md) explains the environment and lists the system packages. A call that is not listed in the [reference](#reference) is private and can change without notice. This page explains targets, images, stacking, plate solving, light curves, spectra, night planning, results and the reference.
 
 ## Targets
 
@@ -37,7 +37,7 @@ figure = astrometrics.visualization.plot_image(frames.items[0].path)
 
 ## Stacking
 
-Stacking combines many frames into one image with less noise. The Stack Frames button in the app makes two calls, which are the same two calls shown here.
+Stacking combines many frames into one image with less noise. The Stack Frames button in the app makes the same two calls.
 
 ```python
 result = astrometrics.processing.stacking.run(target)
@@ -58,7 +58,7 @@ if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. The stack is the image that the plate solving works on.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`.
 
 ## Brightness and light curves
 
@@ -110,7 +110,7 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 ## Results
 
-A call that builds an answer returns a result object with named fields. Read the fields by name. The result classes are private, so they are not imported.
+A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported.
 
 ```python
 print(result.stacked_path, result.frames_selected, result.quality_summary)
@@ -131,6 +131,13 @@ except PlateSolveFailedError:
 ## Reference
 
 The generated reference lists every public name with its arguments: [astrometricslib](astrometricslib.rst) and [wayfindinglib](wayfindinglib.rst). The public modules are, for `astrometricslib`, the package root, `arguments`, `exceptions`, `reports`, `jobs`, `drivers` and `parameters`. For `wayfindinglib` they are the package root, `exceptions`, `reports`, `logs` and `drivers` (the PHD2 client only).
+
+## Summary
+
+- The `Astrometrics` object works with targets, images and the pipelines that process them.
+- The `Wayfinder` object plans observations and controls the telescope.
+- Every call returns a result object, and every pipeline run records a job.
+- The generated reference lists the public names.
 
 ## Related pages
 

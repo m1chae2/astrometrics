@@ -1,5 +1,7 @@
 # Brightness and variable stars
 
+The brightness of a star can change over time, and measuring that change reveals what the star is doing. This page explains magnitudes, measuring brightness in an image, comparison stars, light curves, variable stars and exoplanet transits.
+
 ## Magnitudes
 
 Astronomers measure brightness on the magnitude scale. The scale runs backward: a brighter star has a smaller number. A star of magnitude 1 is brighter than a star of magnitude 6. A difference of 5 magnitudes is a factor of 100 in brightness. The faintest stars visible to the unaided eye are near magnitude 6.
@@ -25,6 +27,13 @@ A variable star changes in brightness. Some stars pulsate, swelling and shrinkin
 ## Exoplanet transits
 
 An exoplanet is a planet that orbits another star. When the planet passes in front of its star, it blocks a small part of the light. The light curve shows a shallow, flat-bottomed dip that repeats with each orbit. The dip is often only about 1% deep, so careful comparison with steady stars is needed.
+
+## Summary
+
+- Magnitude is a backward scale, and a difference of 5 magnitudes is a factor of 100 in brightness.
+- Photometry adds up the light of a star and subtracts the sky background.
+- Comparison stars remove effects such as thin cloud, so only real changes remain.
+- A light curve shows brightness over time and reveals variable stars and exoplanet transits.
 
 ## Related pages
 

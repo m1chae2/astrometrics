@@ -1,6 +1,6 @@
 # Window and views
 
-This manual is a reference for the controls of the Astrometrics desktop app. It does not teach tasks. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). For telescope operation, see [Planning, control and night review](../../observatory/planning_control_review.md). Button and label names use the spelling shown in the app.
+This manual is a reference for the controls of the Astrometrics desktop app. It does not teach tasks. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). For telescope operation, see [Planning, control and night review](../../observatory/planning_control_review.md). Button and label names use the spelling shown in the app. This page describes the layout of the window, the seven views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Ingest From Telescope dialogs.
 
 ## Layout
 
@@ -19,8 +19,6 @@ The app has seven views. The mode button in the status header switches between t
 | [Planetarium](planetarium.md) | Shows the sky, finds objects and slews the telescope to them |
 | [Observatory Manager](observatory_manager.md) | Configures the mount, camera profiles, safety limits and calibration library; shows guiding |
 | [Observation Manager](observation_manager.md) | Holds the library of observation packages; plans the session and shows its progress |
-
-The terms light frame, stack and FITS are defined in the [glossary](../../Glossary.md).
 
 ## Title bar
 
@@ -48,7 +46,7 @@ The Astrometrics icon in the system tray opens a menu with the mount status and 
 
 ## Target list
 
-The Image Viewer, Image Processing and Observatory Manager each have a target list on the left. The three views share one selected target. A target selected in one view is selected in the others, and the selection is restored at the next start.
+The Image Viewer, Image Processing and Observatory Manager each have a target list on the left. The three views share one selected target, and the selection is restored at the next start.
 
 | Control | Action |
 | --- | --- |
@@ -84,8 +82,16 @@ The Download Frames button and the Ingest frames button of the Calibration Libra
 | File Selection | One check box per file. Select All and Deselect All change every box. Refresh reads the file list again |
 | Start Ingestion | Starts the copy |
 
+## Summary
+
+- The window has an optional title bar, the status header and the active view.
+- The mode button in the status header switches between the seven views.
+- The Image Viewer, Image Processing and Observatory Manager share one target list and one selected target.
+- Three dialogs add a target, show a FITS header and copy frames from the telescope.
+
 ## Related pages
 
 - [Image Viewer](image_viewer.md)
 - [Settings](settings.md)
 - [First session](../../Getting_Started.md)
+- [Glossary](../../Glossary.md)

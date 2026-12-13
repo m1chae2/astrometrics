@@ -1,6 +1,6 @@
 # Identifying stars
 
-This tutorial plate solves a stacked image and labels the stars and objects in it. [Plate solving](../basics/sky_positions.md#plate-solving) gives the sky position of every pixel.
+This tutorial plate solves a stacked image and labels the stars and objects in it. [Plate solving](../basics/sky_positions.md#plate-solving) gives the sky position of every pixel. This page explains how to plate solve a stack, read the labels, open a star profile and look up star details.
 
 ## Requirements
 
@@ -20,9 +20,15 @@ This tutorial plate solves a stacked image and labels the stars and objects in i
 
 ## Result
 
-The image carries the names of the stars in it. After plate solving, the Data tab shows the Plate Scale and Rotation of the stack. The plate scale is the size of one pixel on the sky, and the rotation is the tilt of the image. A catalog star marked with a cross is usually too faint to detect. A dashed circle is a detected star that has no catalog name.
+The image carries the names of the stars in it. After plate solving, the Data tab shows the Plate Scale and Rotation of the stack. The plate scale is the size of one pixel on the sky, and the rotation is the tilt of the image. A catalog star marked with a cross is usually too faint to detect.
 
 The same plate solution lets later steps find each star again. See [Measuring a variable star](measuring_a_variable_star.md).
+
+## Summary
+
+- Plate solving gives each pixel of the stack a sky position.
+- Labels mark detected stars, named stars and catalog stars that were not detected.
+- The Astronomy Manager shows the details of a labeled star.
 
 ## Related pages
 

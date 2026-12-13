@@ -1,6 +1,6 @@
 # Astrometry
 
-Astrometry works out where an image points on the sky and which stars it contains. The pipeline finds the stars, matches their pattern to a star catalog, and saves the result as a [plate solution](../basics/sky_positions.md#plate-solving). It then names the stars and produces a list of named stars for a stack. The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines read these results, so astrometry runs first.
+Astrometry works out where an image points on the sky and which stars it contains. The pipeline finds the stars, matches their pattern to a star catalog, and saves the result as a [plate solution](../basics/sky_positions.md#plate-solving). It then names the stars, which gives a named star list for a stack. The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines read these results, so astrometry runs first. This page explains the processing steps, the results, the desktop app controls and the quality checks of astrometry.
 
 ## Process
 
@@ -69,11 +69,17 @@ Astrometry works out where an image points on the sky and which stars it contain
 - The [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs these calls on sample data.
 :::
 
-In the desktop app, open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect. In the Observatory Manager, Start Alignment centers the selected target by plate solving.
+In the desktop app, open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect.
 
 ## Quality checks
 
 The pipeline checks that the image was solved, that stars were found, that enough stars match a catalog, that the solution fits its stars closely and that the catalog lookups worked. A failed check appears as a warning with the run summary. Flags note missing catalog data, stars fainter than the search reaches, and positions that could not be moved to the image date. An unreachable catalog is shown as a status, and the run uses stored answers.
+
+## Summary
+
+- Astrometry finds the stars in a stack and solves the plate to give the pointing of the image.
+- The pipeline matches the stars to catalogs and names them.
+- Photometry and spectroscopy read these results, so astrometry runs first.
 
 ## Related pages
 

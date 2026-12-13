@@ -2,13 +2,13 @@
 
 ![Image Viewer](../user_guides/assets/image_viewer.png)
 
-The Image Viewer shows the finished image of a target and holds its catalog details.
+The Image Viewer shows the finished image of a target and holds its catalog details. This page describes the layout of the Image Viewer, its controls and its related settings.
 
 ## Layout
 
 The view has three columns. The left column is the [target list](window.md#target-list). The center column shows the image. The right column shows target details and actions.
 
-Clicking the Filter Targets title hides the left column. Clicking the Information title hides the whole right column. Clicking the remaining thin strip restores a column. The image expands into freed space.
+Clicking the Filter Targets title hides the left column. Clicking the Information title hides the whole right column. Clicking the remaining thin strip restores a column.
 
 ## Controls
 
@@ -28,6 +28,12 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 ## Related settings
 
 - [Displays check boxes](settings.md#general-tab)
+
+## Summary
+
+- The view has a target list, an image panel and an Information panel.
+- The image panel moves, zooms and fits the processed image.
+- The Information panel shows and edits the catalog details, and saves, sends or deletes the target.
 
 ## Related pages
 

@@ -1,6 +1,6 @@
 # First session
 
-This page describes a first session with the Astrometrics desktop app: starting the app, opening a target and importing its frames. It assumes [Installation](Installation.md) is complete.
+This page covers a first session with the Astrometrics desktop app and assumes [Installation](Installation.md) is complete. This page explains how to start the app, its window layout, how to select a target, how to add a target and how to import frames.
 
 A *frame* is one camera exposure saved as a file, usually in FITS format (the standard file type for astronomy images). A *target* is one sky object, such as the Orion Nebula, together with its frames.
 
@@ -44,6 +44,13 @@ The app downloads frames from the telescope computer into the library. When auto
 The [Ingest From Telescope dialog](user_interface/manual/window.md#ingest-from-telescope-dialog) describes its controls.
 
 Once the frames are imported, continue with [Stacking images](tutorials/stacking_images.md).
+
+## Summary
+
+- `./astrometrics.sh start` starts the app and `./astrometrics.sh stop` closes it.
+- The status header holds the settings button, the view list and the mount status.
+- A target is added in the Observation Manager with a name and optional coordinates.
+- Frames download from the telescope computer into the library, automatically or by hand.
 
 ## Related pages
 

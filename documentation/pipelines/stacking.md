@@ -1,6 +1,6 @@
 # Stacking
 
-A single frame of a faint object is noisy and carries camera flaws. Stacking combines many frames of one target into one cleaner, sharper image. The pipeline removes the known flaws from each frame, sets aside poor frames, lines up the rest and averages them. It produces a calibrated stack and a stretched preview image that shows faint detail. A target has one stack for each camera, optic and filter, and one for spectral frames.
+A single frame of a faint object is noisy and carries camera flaws. Stacking combines many frames of one target into one cleaner, sharper image. The pipeline removes the known flaws from each frame, sets aside poor frames, lines up the rest and averages them. It produces a calibrated stack and a stretched preview image that shows faint detail. A target has one stack for each camera, optic and filter, and one for spectral frames. This page explains the processing steps, the results, the desktop app controls and the quality checks of stacking.
 
 ## Process
 
@@ -68,11 +68,17 @@ A single frame of a faint object is noisy and carries camera flaws. Stacking com
 - The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
 :::
 
-In the desktop app, open the Image Processing view, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is grayed out when the frames come from more than one camera or optic. The Calibration Library panel of the Observatory Manager shows the calibration sets.
+In the desktop app, open the Image Processing view, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is grayed out when the frames come from more than one camera or optic.
 
 ## Quality checks
 
 The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, and that the stars are as sharp as the input frames predict. A failed check appears as a warning in the stack summary, and the stack is still built.
+
+## Summary
+
+- Stacking combines many frames of one target into a calibrated stack and a stretched preview.
+- The pipeline calibrates each frame, sets aside poor frames, aligns the rest and averages them.
+- Quality checks appear as warnings in the stack summary, and the stack is still built.
 
 ## Related pages
 

@@ -20,42 +20,42 @@ JupyterLab to run it, or choose a card below to read it here.
 :link: /notebooks/astrometrics/user_guide/01_targets_and_images
 :link-type: doc
 
-This notebook registers the M 13 sample frames as a target, then reads the target, its frames, its stack and the named stars of the stack.
+This notebook shows how to register the M 13 sample frames as a target and how to read the target, its frames, its stack, its named stars, its FITS headers and its calibration matches.
 :::
 
 :::{grid-item-card} Stacking
 :link: /notebooks/astrometrics/user_guide/02_stacking
 :link-type: doc
 
-This notebook stacks the M 13 Luminance frames into one image, then reviews the finished stack.
+This notebook shows how to stack the M 13 Luminance frames into one image, then how to read the stack output, the preview image, the frames set aside, the comparison with the previous stack and the target dashboard.
 :::
 
 :::{grid-item-card} Star identification
 :link: /notebooks/astrometrics/user_guide/03_star_identification
 :link-type: doc
 
-This notebook identifies the stars in a stacked image of M 13 by plate solving, then reads the identified stars from the star database.
+This notebook shows how to plate solve a stacked image of M 13, then how to read the detected stars, the star database, the light curves of identified stars and their spectra.
 :::
 
 :::{grid-item-card} Variable star light curve
 :link: /notebooks/astrometrics/user_guide/04_variable_star_light_curve
 :link-type: doc
 
-This notebook measures the brightness of the stars in M 13 across many frames, lists candidate variable stars and plots the light curve of one star.
+This notebook shows how to measure the brightness of the stars in M 13 across many frames, how to list candidate variable stars and how to plot the light curve of one star.
 :::
 
 :::{grid-item-card} Spectrum
 :link: /notebooks/astrometrics/user_guide/05_spectrum
 :link-type: doc
 
-This notebook extracts spectra from a stacked image of M 13 taken through the Star Analyzer 200 grating and lists the spectral type found for each star.
+This notebook shows how to select a stack taken through the Star Analyzer 200 grating, how to extract spectra from it and how to read the spectral type found for each star.
 :::
 
 :::{grid-item-card} Full run on M 13
 :link: /notebooks/astrometrics/user_guide/06_full_run_m13
 :link-type: doc
 
-This notebook runs the sample images of M 13 through stacking, plate solving, photometry and spectroscopy, then draws a dashboard of the results. The output of each step feeds the next.
+This notebook shows how the sample images of M 13 pass through stacking, plate solving, photometry and spectroscopy, and how a dashboard draws the results.
 :::
 
 ::::
@@ -71,14 +71,14 @@ This notebook runs the sample images of M 13 through stacking, plate solving, ph
 :link: /notebooks/wayfinding/planning/night_planning
 :link-type: doc
 
-This notebook checks how high a target stands in the sky tonight and divides a large target into the panels of a mosaic.
+This notebook shows how to check how high a target stands in the sky tonight and how to divide a large target into the panels of a mosaic.
 :::
 
 :::{grid-item-card} Telescope control
 :link: /notebooks/wayfinding/control/telescope_control
 :link-type: doc
 
-This notebook reads the state of the mount, records guiding and weather samples for one session and copies frames from the observatory computer, all through the Python interface.
+This notebook shows how to read the state of the mount, how to record guiding and weather samples for one session and how to copy frames from the observatory computer.
 :::
 
 ::::

@@ -1,6 +1,6 @@
 # Photometry
 
-Photometry measures how bright stars are. A star that changes in brightness may be a variable star, a pulsating star or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md).
+Photometry measures how bright stars are. A star that changes in brightness may be a variable star, a pulsating star or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md). This page explains the processing steps, the results, the desktop app controls and the quality checks of photometry.
 
 ## Process
 
@@ -75,6 +75,12 @@ In the desktop app, open the Image Processing view and click Analyze Target. The
 ## Quality checks
 
 The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary.
+
+## Summary
+
+- Photometry measures the brightness of every star in each frame and builds a light curve for each star that is bright enough.
+- The pipeline removes whole-frame changes such as cloud and flags stars that change more than noise explains.
+- Period searches look for repeating rises, falls and dips in the light curves.
 
 ## Related pages
 

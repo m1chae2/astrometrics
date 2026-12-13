@@ -58,7 +58,7 @@ repos:
         name: Documentation Lint (Vale and markdownlint)
         # Spelling, terms, units, status labels and Markdown mechanics; see
         # .claude/skills/documentation-style/CONVENTIONS.md. Needs vale
-        # (.venv/bin/pip install vale) and Node.js for markdownlint-cli2.
+        # (dev extra, from build/linux/setup_venv.sh) and Node.js for markdownlint-cli2.
         entry: build/documentation/lint_docs.sh
         language: system
         pass_filenames: false

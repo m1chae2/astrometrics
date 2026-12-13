@@ -2,9 +2,9 @@
 # Purpose: Run the Windows setup script on a fresh Windows runner.
 #
 # build/windows/setup_windows.ps1 is what a new Windows user runs first. The
-# "windows CI" workflow only copies its pip lines, so this workflow runs the
-# real script, start to finish: it finds Python with the `py` launcher, makes
-# .venv-win, creates the config file, downloads Siril and GraXpert from their
+# "windows CI" workflow only copies its uv sync line, so this workflow runs the
+# real script, start to finish: it installs uv and Python 3.15, makes
+# .venv-win from uv.lock, creates the config file, downloads Siril and GraXpert from their
 # own projects and checks their pinned checksums, installs the Node packages
 # and Electron, and builds the UI MCP server. Then it checks the result.
 #
@@ -28,6 +28,7 @@ on:
       - 'astrometricslib/scripts/set_up_programs.py'
       - 'astrometricslib/astrometrics.config.example.toml'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'package.json'
       - 'package-lock.json'
       - 'ui/mcp/package.json'
@@ -55,12 +56,8 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      # The script finds Python through the `py` launcher, as on a user's PC.
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.15'
-
+      # No Python or uv is set up here: the script installs both itself, as
+      # on a new user's PC.
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:

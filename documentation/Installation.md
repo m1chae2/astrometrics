@@ -1,11 +1,11 @@
 # Installation
 
-*Version 2.4 · 2026-11-28 · Status: current*
+*Version 2.5 · 2026-12-13 · Status: current*
 
 This page shows how to install the Astrometrics desktop app from source on Linux, check that it works, update it, and remove it. Windows 11 has its own setup, described in the note below. It is for people who want to run the app. To use only the Python library, see the [library quick start](how_to/library_quick_start.md).
 
 :::{note}
-Ubuntu is the main supported system, and the rest of this page is written for it. Windows 11 runs the app from source for work on frames that are already on disk: viewing, stacking with Siril and the quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Python 3.15, Node.js and the Visual Studio C++ Build Tools (for one small compiled module), sets up a Python environment and the Node packages, and downloads Siril (stacking) and GraXpert (removes the sky's gradient from the preview picture) from their own projects, each checked against a pinned checksum, with no administrator rights needed. Then start the app with `build\windows\run_astrometrics.ps1`, or from the shortcut that `build\windows\install_desktop_icon.ps1` makes. That script also adds Astrometrics to the **Open with** menu of `.fits` and `.fit` files. Opening a file that way starts the app, but the app does not yet show the file it is given.
+Ubuntu is the main supported system, and the rest of this page is written for it. Windows 11 runs the app from source for work on frames that are already on disk: viewing, stacking with Siril and the quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools (for one small compiled module). It installs uv, the tool that sets up Python, then Python 3.15 and the Python packages, sets up the Node packages, and downloads Siril (stacking) and GraXpert (removes the sky's gradient from the preview picture) from their own projects, each checked against a pinned checksum, with no administrator rights needed. Then start the app with `build\windows\run_astrometrics.ps1`, or from the shortcut that `build\windows\install_desktop_icon.ps1` makes. That script also adds Astrometrics to the **Open with** menu of `.fits` and `.fit` files. Opening a file that way starts the app, but the app does not yet show the file it is given.
 
 These parts do not work on Windows yet:
 
@@ -31,7 +31,7 @@ Each item is the work of others, under its own license, and you accept that lice
 | Software | Why the app needs it | How you get it |
 | --- | --- | --- |
 | Git | Downloads the code | Your package manager |
-| Python 3.15 or newer | Runs the backend, the Python program that does the real work | `install_ubuntu_deps.sh` adds it from the deadsnakes package archive |
+| uv and Python 3.15 | Runs the backend, the Python program that does the real work. uv installs Python and the Python packages | `setup_venv.sh` installs both for your user, without `sudo` |
 | Node.js 24 and npm | Runs the app window (built with Electron, a toolkit for desktop apps) | You install it yourself. `install_ubuntu_deps.sh` does not add it |
 | Siril | Stacks frames. Stacking combines many frames into one image | `install_ubuntu_deps.sh` |
 | INDI and `swig`, `build-essential` and other build tools | Controls the telescope hardware | `install_ubuntu_deps.sh` |
@@ -72,7 +72,9 @@ Node.js 24 is the version the project's own tests use. On Ubuntu under WSL (Wind
    ./build/linux/setup_venv.sh
    ```
 
-   The script makes a `.venv` folder in the repository, installs the app and its Python packages, and copies the configuration template to `~/.config/astrometrics/astrometrics.config.toml` if you have no configuration yet. Running it again is safe. It skips steps that are already done.
+   The script installs uv in `~/.local/bin` if it is missing, and Python 3.15 with it. It makes a `.venv` folder in the repository, installs the app and its Python packages, and copies the configuration template to `~/.config/astrometrics/astrometrics.config.toml` if you have no configuration yet. The package versions come from `uv.lock`, a file in the repository that pins each package, so every computer gets the same versions. Running the script again is safe. It skips steps that are already done.
+
+   Python 3.15 from uv is kept in `~/.local/share/uv/python`. Ubuntu updates do not change it. The packages that depend on the computer are installed after the pinned ones and are optional: the telescope-control package, a faster period search, and CuPy for an NVIDIA graphics card. A failed install of one of them is a warning, not an error.
 
 5. Set up Siril's star catalog. Siril's plate solver, which works out where each image points, reads the Gaia star catalog (about 1.5 GB) from your disk. The script downloads it, checks it against a pinned size and checksum, and refuses a file that does not match. A matching catalog that Siril's own installer made is kept. Without the catalog, a frame with a header position is not solved; a frame with no position goes to the online service.
 
@@ -207,7 +209,7 @@ Stop the app with `./astrometrics.sh stop`.
 
 1. Stop the app with `./astrometrics.sh stop`.
 2. Get the new code with `git pull`.
-3. Run `./build/linux/setup_venv.sh` again, then `npm install`.
+3. Run `./build/linux/setup_venv.sh` again, then `npm install`. A `.venv` made before the project used uv is replaced on this run.
 4. Start the app with `./astrometrics.sh start`.
 
 On Windows, in PowerShell:
@@ -242,13 +244,15 @@ Your frames, and any database copies in `backup_path`, are in folders that the s
 
 ## Troubleshooting
 
-**`No Python 3.15+ interpreter found`.** `setup_venv.sh` accepts only Python 3.15 or newer, because the code uses syntax that older versions reject. Install `python3.15`, or set `PYTHON_BIN` to the path of a 3.15 interpreter, and run the script again.
+**`Required uv version ... does not match`.** The uv on your computer is older than the one the project needs. Run `uv self update`, or update uv the way you installed it, and run `setup_venv.sh` again.
+
+**`uv sync failed`.** `uv.lock` no longer matches `pyproject.toml`, usually after a dependency was changed by hand. Run `uv lock`, commit the new `uv.lock`, and run `setup_venv.sh` again.
 
 **`Virtual environment ... appears broken`.** Run `./build/linux/setup_venv.sh --force`. It deletes `.venv` and builds it again.
 
 **`pyindi-client install failed`.** The telescope-control package needs system build packages. Without it, the app uses a stand-in and the mount always shows as disconnected. Run `install_ubuntu_deps.sh`, then `setup_venv.sh` again.
 
-**`compiling _extractor_c.c failed`.** The spectrum trail fit needs this compiled module, so `setup_venv.sh` stops. Install `build-essential` and `python3-dev` (the installer adds them) and run `setup_venv.sh` again. On Windows, `setup_windows.ps1` runs `build\packaging\build_extractor_c.py` for the same step; it needs the Visual Studio Build Tools with the "Desktop development with C++" workload.
+**`compiling _extractor_c.c failed`.** The spectrum trail fit needs this compiled module, so `setup_venv.sh` stops. Install `build-essential` (the installer adds it) and run `setup_venv.sh` again. On Windows, `setup_windows.ps1` runs `build\packaging\build_extractor_c.py` for the same step; it needs the Visual Studio Build Tools with the "Desktop development with C++" workload.
 
 **`Backend process died during startup`, or the backend times out.** The script prints the last lines of the backend log. The full log is `~/.local/state/astrometrics/logs/run/backend.log`. The splash screen waits for the backend, so check this log first when it does not go away.
 

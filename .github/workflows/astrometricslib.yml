@@ -18,6 +18,7 @@ on:
       - 'documentation/**'
       - 'build/documentation/**'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
       - '.github/actions/setup-python-env/**'
@@ -83,7 +84,7 @@ jobs:
       # The MCP SDK is an optional extra that only mcp_servers/ needs.
       # Removing it here proves the library runs without it.
       - name: Remove the Optional MCP SDK
-        run: .venv/bin/pip uninstall --yes mcp
+        run: uv pip uninstall --python .venv/bin/python mcp
 
       - name: Run Unit Tests with Coverage
         env:
@@ -138,10 +139,15 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: '0.13.15'
           python-version: '3.15'
+          activate-environment: true
 
       - name: Get the coverage data
         uses: actions/download-artifact@v8
@@ -153,7 +159,7 @@ jobs:
       # two files' paths agree. The comment action reads the merged .coverage.
       - name: Merge the coverage data
         run: |
-          python -m pip install --quiet coverage
+          uv pip install --quiet coverage
           python -m coverage combine .coverage.stacking-astrometry .coverage.rest
           python -m coverage report --skip-covered | tail -n 5
 

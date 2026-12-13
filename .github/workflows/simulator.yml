@@ -13,6 +13,7 @@ on:
       - 'wayfindinglib/**'
       - 'astrometricslib/**'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
       - '.github/actions/setup-python-env/**'
@@ -51,7 +52,7 @@ jobs:
       # The MCP SDK is an optional extra that only mcp_servers/ needs.
       # Removing it here proves the library runs without it.
       - name: Remove the Optional MCP SDK
-        run: .venv/bin/pip uninstall --yes mcp
+        run: uv pip uninstall --python .venv/bin/python mcp
 
       - name: Run Unit Tests with Coverage
         env:

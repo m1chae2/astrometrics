@@ -3,13 +3,14 @@
     Sets up Astrometrics for native Windows: a Python virtual environment and the Node packages.
 
 .DESCRIPTION
-    Creates `.venv-win` (not `.venv`, which the Ubuntu/WSL side of this checkout may already use),
-    installs the project into it, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
+    Installs uv (the Python package manager) if it is missing, installs Python 3.15 with it,
+    creates `.venv-win` (not `.venv`, which the Ubuntu/WSL side of this checkout may already use),
+    installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
     (the stacking and gradient-removal programs, each downloaded from its own project and checked
     against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
     same way), runs `npm install`, and builds the UI MCP server in ui\mcp.
     At the end it warns when Windows long paths are turned off, and says how to turn them on.
-    Astrometrics needs Python 3.15 or newer. Run it from anywhere:
+    No Python install is needed beforehand. Run it from anywhere:
 
         powershell -ExecutionPolicy Bypass -File build\windows\setup_windows.ps1
 #>
@@ -22,34 +23,43 @@ $VenvDir = Join-Path $ProjectRoot ".venv-win"
 
 Write-Host "Setting up Astrometrics for Windows in $ProjectRoot" -ForegroundColor Cyan
 
-# 1. Find Python 3.15+ through the `py` launcher.
-$PyVersion = $null
-foreach ($version in @("3.15", "3.16")) {
-    & py "-$version" -c "import sys" 2>$null
-    if ($LASTEXITCODE -eq 0) { $PyVersion = $version; break }
+# The Python and uv versions. Keep UvVersion equal to the version pinned in
+# build/linux/setup_venv.sh and .github/actions/setup-python-env/action.yml.
+$PythonVersion = "3.15"
+$UvVersion = "0.13.15"
+
+# 1. Find uv, or install it with uv's own installer into %USERPROFILE%\.local\bin.
+$Uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
+if (-not $Uv) {
+    $Uv = Join-Path $env:USERPROFILE ".local\bin\uv.exe"
+    if (-not (Test-Path $Uv)) {
+        Write-Host "Installing uv $UvVersion ..." -ForegroundColor Yellow
+        $env:UV_INSTALL_DIR = Split-Path $Uv
+        powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/$UvVersion/install.ps1 | iex"
+        if (-not (Test-Path $Uv)) { throw "Installing uv failed. See https://docs.astral.sh/uv/getting-started/installation/" }
+    }
 }
-if (-not $PyVersion) {
-    Write-Host "Python 3.15+ was not found. Install it with:" -ForegroundColor Red
-    Write-Host "    winget install Python.Python.3.15" -ForegroundColor Yellow
-    exit 1
+Write-Host "Using $(& $Uv --version)" -ForegroundColor Cyan
+
+# 2. Python 3.15 from uv's own builds (kept if already installed).
+& $Uv python install $PythonVersion
+if ($LASTEXITCODE -ne 0) { throw "Installing Python $PythonVersion with uv failed." }
+
+# A .venv-win made by an older version of this script used the Python from python.org.
+# uv writes a "uv = <version>" line in pyvenv.cfg; a .venv-win without it is replaced.
+$VenvCfg = Join-Path $VenvDir "pyvenv.cfg"
+if ((Test-Path $VenvCfg) -and -not (Select-String -Path $VenvCfg -Pattern "^uv = " -Quiet)) {
+    Write-Host "$VenvDir was not made by uv; replacing it." -ForegroundColor Yellow
+    Remove-Item -Recurse -Force $VenvDir
 }
 
-# 2. Create the virtual environment.
-if (-not (Test-Path (Join-Path $VenvDir "Scripts\python.exe"))) {
-    Write-Host "Creating $VenvDir ..." -ForegroundColor Yellow
-    & py "-$PyVersion" -m venv $VenvDir
-    if ($LASTEXITCODE -ne 0) { throw "Could not create the virtual environment." }
-}
+# 3. Install the project (editable) with the MCP extra, with exactly the versions in uv.lock.
+# UV_PROJECT_ENVIRONMENT points uv at .venv-win instead of .venv.
+Write-Host "Installing Python packages..." -ForegroundColor Yellow
+$env:UV_PROJECT_ENVIRONMENT = $VenvDir
+& $Uv sync --locked --managed-python --python $PythonVersion --extra mcp
+if ($LASTEXITCODE -ne 0) { throw "uv sync failed. If pyproject.toml changed, run 'uv lock' and try again." }
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
-
-# 3. Install the project (editable) with the MCP extra.
-Write-Host "Installing Python packages (this takes a few minutes)..." -ForegroundColor Yellow
-& $VenvPython -m pip install --upgrade pip hatchling editables setuptools_scm Cython numpy
-# --prefer-binary takes an older release that has a Windows wheel over a newer
-# one that only ships source code (which needs C libraries Windows lacks,
-# as with lxml 6.2.1).
-& $VenvPython -m pip install --no-build-isolation --prefer-binary -e ".[mcp]"
-if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
 
 # 3b. Build the compiled spectrum trail fit (_extractor_c). The spectrum extractor has no
 # Python fallback. The build needs the Visual Studio Build Tools ("Desktop development with C++").

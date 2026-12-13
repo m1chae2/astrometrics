@@ -20,8 +20,8 @@ if ! command -v node &> /dev/null; then
     echo "ERROR: Node.js not found. Please install Node.js."
     exit 1
 fi
-if ! command -v python3 &> /dev/null; then
-    echo "ERROR: Python 3 not found. Please install Python 3."
+if [ ! -f "uv.lock" ]; then
+    echo "ERROR: uv.lock not found in $PROJECT_ROOT."
     exit 1
 fi
 
@@ -34,16 +34,12 @@ if [ $? -ne 0 ]; then
 fi
 
 # 3. Python Environment & PyInstaller
+# setup_venv.sh installs uv and Python 3.15 if needed and builds .venv from
+# uv.lock, so the bundled backend has exactly the locked package versions.
+# PyInstaller comes with the dev extra.
 echo "[3/8] Ensuring Python environment and PyInstaller..."
-if [ ! -d ".venv" ]; then
-    echo "Virtual environment not found. Creating..."
-    python3 -m venv .venv
-fi
-
+./build/linux/setup_venv.sh
 source .venv/bin/activate
-python3 -m pip install --upgrade pip
-pip install -e .
-pip install pyinstaller  # Ensure pyinstaller is available for building the backend
 
 # 4. Generate/Convert Icon (Ensure PNG is ready)
 echo "[4/8] Ensuring application icons are ready..."

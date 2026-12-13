@@ -29,7 +29,7 @@ elif command -v jupyter >/dev/null 2>&1; then
     JUPYTER="$(command -v jupyter)"
 else
     echo "Error: jupyter not found in ${REPO_ROOT}/.venv/bin/ or on PATH."
-    echo "Please run: pip install -e .[docs]"
+    echo "Please run: ./build/linux/setup_venv.sh"
     exit 1
 fi
 

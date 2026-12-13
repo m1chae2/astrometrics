@@ -10,7 +10,7 @@ Terms are defined in the [glossary](../Glossary.md). This document also defines 
 
 ## 1. Install
 
-The library needs Python 3.14 or newer. [Installation](../Installation.md) lists the system packages (Siril and the plate solvers). Then create the environment from the repository root:
+The library needs Python 3.15 or newer, which the setup script installs with uv. [Installation](../Installation.md) lists the system packages (Siril and the plate solvers). Then create the environment from the repository root:
 
 ```bash
 ./build/linux/setup_venv.sh

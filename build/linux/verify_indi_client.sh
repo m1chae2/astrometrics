@@ -38,7 +38,7 @@ try:
 except ImportError:
     print(
         "FAIL: pyindi-client is not installed -- 'import PyIndi' failed.\n"
-        "  Install it with: pip install pyindi-client\n"
+        "  Install it with: uv pip install --python .venv/bin/python pyindi-client\n"
         "  (requires swig, libindi-dev, libcfitsio-dev, libnova-dev,\n"
         "  libdbus-1-dev, libglib2.0-dev; see build/linux/setup_venv.sh)"
     )

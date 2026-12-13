@@ -49,6 +49,7 @@ jobs:
               - '**/*.pyi'
               - '**/*.ipynb'
               - 'pyproject.toml'
+              - 'uv.lock'
               - '.github/workflows/lint.yml'
             frontend:
               - 'ui/**'
@@ -72,13 +73,18 @@ jobs:
         with:
           lfs: true
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: '0.13.15'
           python-version: '3.15'
+          activate-environment: true
 
       - name: Install ruff
-        run: pip install ruff==0.17.0
+        run: uv pip install ruff==0.17.0
 
       - name: Run ruff check
         run: ruff check .
@@ -96,16 +102,21 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: '0.13.15'
           python-version: '3.15'
+          activate-environment: true
 
       - name: Install import-linter and the network clients it checks
         # The "only the outside-service gateway imports network clients"
         # contract lists these packages as root packages, so they must be
         # installed for import-linter to find them.
-        run: pip install import-linter==2.15 requests httpx astroquery pyvo
+        run: uv pip install import-linter==2.15 requests httpx astroquery pyvo
 
       - name: Check import layers
         run: lint-imports
@@ -132,10 +143,8 @@ jobs:
 
       # pyrefly resolves imports through the virtual environment named in
       # pyrefly.toml, so it needs the project's dependencies installed rather
-      # than a bare interpreter.
-      - name: Install pyrefly
-        run: .venv/bin/pip install pyrefly
-
+      # than a bare interpreter. pyrefly itself comes with the dev extra, at
+      # the version in uv.lock.
       - name: Run pyrefly
         run: .venv/bin/pyrefly check
 

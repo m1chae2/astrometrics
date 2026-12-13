@@ -30,6 +30,7 @@ on:
       - 'build/mcp/**'
       - 'ui/mcp/**'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
       # backend/tests/test_agent_folder_mirror.py checks the files these two share.

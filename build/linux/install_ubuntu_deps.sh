@@ -3,12 +3,15 @@ set -euo pipefail
 
 # install_ubuntu_deps.sh
 # Installs the system-level dependencies required for Astrometrics on Ubuntu:
-# Python 3.15, Node.js 24 with npm, the INDI telescope-control libraries
+# the C compiler and libraries that Python packages build against, Node.js 26
+# with npm, the INDI telescope-control libraries
 # (version 2 or newer), Siril, and optionally a local plate solver.
 #
 # Third-party package archives (PPAs) often lag behind a new Ubuntu release.
 # This script adds a PPA only if it publishes packages for the release that is
 # running, and it prefers Ubuntu's own packages where they are new enough.
+# Python itself is not installed here: build/linux/setup_venv.sh installs
+# Python 3.15 for the user with uv, without root and without a PPA.
 # Run with --help for the available options.
 
 usage() {
@@ -115,26 +118,13 @@ installed_version() {
 echo "=== Installing prerequisites ==="
 # add-apt-repository lives in software-properties-common, which is not
 # guaranteed to be present on a minimal/fresh Ubuntu install. curl is used
-# to check which releases a PPA supports. INDI's packages call adduser while
-# they install, and a minimal system may not have it.
+# to check which releases a PPA supports, and by setup_venv.sh to install uv.
+# INDI's packages call adduser while they install, and a minimal system may
+# not have it.
 sudo apt-get update
 sudo apt-get install -y software-properties-common curl ca-certificates adduser
 
 echo "=== Adding package repositories ==="
-# Python 3.15: Ubuntu 26.04 and later ship it themselves. Only older releases
-# need the deadsnakes PPA.
-PYTHON_CANDIDATE="$(apt_candidate python3.15)"
-if [ -n "$PYTHON_CANDIDATE" ]; then
-  echo "python3.15 ($PYTHON_CANDIDATE) is in Ubuntu's own archive; not adding deadsnakes."
-elif ppa_publishes_series deadsnakes/ppa "$UBUNTU_CODENAME"; then
-  sudo add-apt-repository -y -n ppa:deadsnakes/ppa
-else
-  echo "Python 3.15 is not in Ubuntu's archive for '$UBUNTU_CODENAME', and the" >&2
-  echo "deadsnakes PPA has no build for it either. Install Python 3.15 another" >&2
-  echo "way (for example from source), then run this script again." >&2
-  exit 1
-fi
-
 # INDI for observatory control. Astrometrics needs INDI 2 or newer, and
 # Ubuntu's own archive can carry INDI 1.x, so the PPA is the normal source.
 INDI_SERIES="${INDI_SERIES:-$UBUNTU_CODENAME}"
@@ -168,8 +158,6 @@ sudo apt-get update
 
 echo "=== Installing dependencies ==="
 sudo apt-get install -y \
-  python3.15 \
-  python3.15-venv \
   build-essential \
   swig \
   libcfitsio-dev \
@@ -179,11 +167,11 @@ sudo apt-get install -y \
   nodejs \
   npm
 
-# Ubuntu's nodejs is only new enough on recent releases. The app needs 24.
+# Ubuntu's nodejs is only new enough on recent releases. The app needs 26.
 NODE_MAJOR="$(node -v | sed 's/^v//; s/\..*//')"
-if [ "$NODE_MAJOR" -lt 24 ]; then
-  echo "Installed Node.js is version $(node -v), but the app needs 24 or newer." >&2
-  echo "Install Node.js 24 from NodeSource (https://github.com/nodesource/distributions)" >&2
+if [ "$NODE_MAJOR" -lt 26 ]; then
+  echo "Installed Node.js is version $(node -v), but the app needs 26 or newer." >&2
+  echo "Install Node.js 26 from NodeSource (https://github.com/nodesource/distributions)" >&2
   echo "or see build/linux/setup_wsl.sh, then run the rest of the setup." >&2
   exit 1
 fi

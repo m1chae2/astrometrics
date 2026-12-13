@@ -3,7 +3,8 @@
 # ==============================================================================
 #
 # Only the interpreter and the compiled scientific stack are pinned here; the
-# remaining dependencies arrive via `pip install .[docs]`, driven by
+# remaining dependencies arrive via `pip install . --group docs` (pip 25.1 or
+# newer reads the docs dependency group from pyproject.toml), driven by
 # .readthedocs.yaml. Resolving Python from conda-forge is what lets the build
 # use 3.15 without depending on Read the Docs shipping a prebuilt CPython 3.15.
 
@@ -14,7 +15,7 @@ channels:
 
 dependencies:
   - python=3.15
-  - pip
+  - pip>=25.1
   # Compiled dependencies imported during the API build (sphinx-automodapi
   # imports the real modules). Taking these from conda-forge avoids relying on
   # a wheel existing for every one of them on cp315.

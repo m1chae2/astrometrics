@@ -24,7 +24,7 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-def anyio_backend():  # ruff: ignore[missing-return-type-undocumented-public-function]
+def anyio_backend() -> str:
     """Restrict anyio-marked tests in this module to the asyncio backend.
 
     Returns
@@ -35,7 +35,7 @@ def anyio_backend():  # ruff: ignore[missing-return-type-undocumented-public-fun
     return "asyncio"
 
 
-def test_parse_docstring_params_extracts_descriptions():  # ruff: ignore[missing-return-type-undocumented-public-function]
+def test_parse_docstring_params_extracts_descriptions() -> None:
     """Verify parsing of parameters from NumPy/Google style docstring."""
     sample_doc = """
     Perform standard FITS scaling and return raw PNG bytes.
@@ -53,7 +53,7 @@ def test_parse_docstring_params_extracts_descriptions():  # ruff: ignore[missing
     assert "max_dimensions" in parsed
 
 
-def test_generate_tool_schema_builds_json_schema():  # ruff: ignore[missing-return-type-undocumented-public-function]
+def test_generate_tool_schema_builds_json_schema() -> None:
     """Verify JSON schema generation from a callable signature."""
 
     def dummy_func(target_id: str, count: int = 10, enable_flag: bool = True) -> str:
@@ -131,7 +131,7 @@ async def test_a_background_job_method_records_its_own_job(
     assert '"jobId": null' not in result[0].text
 
 
-async def test_a_sync_method_that_starts_its_own_event_loop_still_works():  # ruff: ignore[missing-return-type-undocumented-public-function]
+async def test_a_sync_method_that_starts_its_own_event_loop_still_works() -> None:
     """A sync method bridging into `asyncio.run()` must not crash here.
 
     Regression test for a real incident: wayfindinglib's

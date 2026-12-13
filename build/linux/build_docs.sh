@@ -15,16 +15,15 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 DOCS_DIR="${REPO_ROOT}/documentation"
 BUILD_DIR="${DOCS_DIR}/_build/html"
 
-# Prefer the local dev venv; fall back to PATH so this also runs unmodified
-# in CI, which installs docs deps directly into the runner's Python rather
-# than a ./.venv (see .github/workflows/docs.yml).
+# Prefer the local dev venv (CI makes one with uv sync too, see
+# .github/workflows/docs.yml); fall back to PATH for any other setup.
 if [ -x "${REPO_ROOT}/.venv/bin/sphinx-build" ]; then
     SPHINX_BUILD="${REPO_ROOT}/.venv/bin/sphinx-build"
 elif command -v sphinx-build >/dev/null 2>&1; then
     SPHINX_BUILD="$(command -v sphinx-build)"
 else
     echo "Error: sphinx-build not found in ${REPO_ROOT}/.venv/bin/ or on PATH."
-    echo "Please run: pip install -e .[docs]"
+    echo "Please run: ./build/linux/setup_venv.sh"
     exit 1
 fi
 

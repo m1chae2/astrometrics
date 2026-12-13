@@ -6,6 +6,8 @@ use_flare_mask_extraction and max_extraction_length_px be calculated from
 a calibration frame instead of hand-set in config.
 """
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -30,7 +32,7 @@ class MockAstrometricsImage(AstrometricsImage):
         return self._data
 
     @property
-    def header(self):  # ruff: ignore[missing-return-type-undocumented-public-function]
+    def header(self) -> dict[str, Any]:
         """Image headers dict."""
         return self._header
 

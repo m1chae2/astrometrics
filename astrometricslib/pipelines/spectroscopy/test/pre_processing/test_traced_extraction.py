@@ -39,7 +39,7 @@ class MockAstrometricsImage(AstrometricsImage):
         return self._data
 
     @property
-    def header(self):  # ruff: ignore[missing-return-type-undocumented-public-function]
+    def header(self) -> dict[str, Any]:
         """Image headers dict."""
         return self._header
 

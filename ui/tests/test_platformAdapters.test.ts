@@ -155,9 +155,9 @@ describe('Electron Platform Adapters', () => {
       const exists = vi.spyOn(fs, 'existsSync').mockImplementation(() => true);
       try {
         const resolved = platform.resolveBackendExecutable('C:\\app', false);
-        expect(resolved.command).toBe(path.join('C:\\app', '.venv-win', 'Scripts', 'python.exe'));
-        expect(resolved.args).toEqual(['-m', 'backend.main_backend']);
-        expect(resolved.isBinary).toBe(false);
+        expect(resolved?.command).toBe(path.join('C:\\app', '.venv-win', 'Scripts', 'python.exe'));
+        expect(resolved?.args).toEqual(['-m', 'backend.main_backend']);
+        expect(resolved?.isBinary).toBe(false);
       } finally {
         exists.mockRestore();
       }
@@ -170,7 +170,7 @@ describe('Electron Platform Adapters', () => {
       );
       try {
         const resolved = platform.resolveBackendExecutable('C:\\app', false);
-        expect(resolved.command).toBe(path.join('C:\\app', '.venv', 'Scripts', 'python.exe'));
+        expect(resolved?.command).toBe(path.join('C:\\app', '.venv', 'Scripts', 'python.exe'));
       } finally {
         exists.mockRestore();
       }
@@ -179,6 +179,46 @@ describe('Electron Platform Adapters', () => {
 
   describe('LinuxPlatform', () => {
     const platform = new LinuxPlatform();
+
+    /** Verifies a packaged app runs the backend that the .deb bundles in dist/backend */
+    it('starts the bundled backend in a packaged app', () => {
+      const exists = vi.spyOn(fs, 'existsSync').mockImplementation(() => true);
+      try {
+        const resolved = platform.resolveBackendExecutable('/opt/app', true);
+        expect(resolved).toEqual({
+          command: path.join('/opt/app', 'dist', 'backend', 'backend'),
+          args: [],
+          isBinary: true
+        });
+      } finally {
+        exists.mockRestore();
+      }
+    });
+
+    /** Verifies a copy of the source code runs the backend with the .venv Python */
+    it('starts the dev backend from .venv', () => {
+      const exists = vi.spyOn(fs, 'existsSync').mockImplementation(() => true);
+      try {
+        const resolved = platform.resolveBackendExecutable('/src', false);
+        expect(resolved).toEqual({
+          command: path.join('/src', '.venv', 'bin', 'python3'),
+          args: ['-m', 'backend.main_backend'],
+          isBinary: false
+        });
+      } finally {
+        exists.mockRestore();
+      }
+    });
+
+    /** Verifies that no backend found gives null, so the app can say the backend is missing */
+    it('returns null when there is no bundled backend and no .venv', () => {
+      const exists = vi.spyOn(fs, 'existsSync').mockImplementation(() => false);
+      try {
+        expect(platform.resolveBackendExecutable('/opt/app', true)).toBeNull();
+      } finally {
+        exists.mockRestore();
+      }
+    });
 
     /** Verifies the Wayland app_id is set apart from app.name (which names the user data folder) */
     it('sets the desktop name for the Wayland app_id and keeps app.name unchanged', () => {

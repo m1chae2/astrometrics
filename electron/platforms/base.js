@@ -4,6 +4,7 @@
  * that concrete platform adapters (Windows, Linux, macOS) implement.
  */
 
+import fs from 'fs';
 import path from 'path';
 import process from 'process';
 
@@ -120,11 +121,40 @@ export class BasePlatform {
    *
    * @param {string} appPath - Root application path.
    * @param {boolean} isPackaged - Whether the app is packaged.
-   * @param {Object} [options] - Additional resolution options (e.g. fs reference).
-   * @returns {{ command: string, args: string[], isBinary?: boolean }}
+   * @returns {{ command: string, args: string[], isBinary: boolean } | null} null when no backend is found.
    */
-  resolveBackendExecutable(appPath, isPackaged, options = {}) {
+  resolveBackendExecutable(appPath, isPackaged) {
     throw new Error('resolveBackendExecutable must be implemented by platform adapter');
+  }
+
+  /**
+   * Finds the backend program. A packaged app runs the bundled backend that
+   * build/linux/build_astrometrics.sh puts in `dist/backend`. A copy of the
+   * source code runs the backend with the Python of the project's virtual
+   * environment, which the setup script makes.
+   *
+   * @param {string} appPath - Root application path.
+   * @param {boolean} isPackaged - Whether the app is packaged.
+   * @param {{ binaryName: string, venvPythons: string[][] }} names - The bundled
+   *   backend's file name, and the virtual environment Pythons to try in order,
+   *   each as path parts under `appPath`.
+   * @returns {{ command: string, args: string[], isBinary: boolean } | null} null
+   *   when neither is there. The caller then reports that the backend is missing.
+   */
+  findBackendExecutable(appPath, isPackaged, { binaryName, venvPythons }) {
+    if (isPackaged) {
+      const binary = path.join(appPath, 'dist', 'backend', binaryName);
+      if (fs.existsSync(binary)) {
+        return { command: binary, args: [], isBinary: true };
+      }
+    }
+    const venvPython = venvPythons
+      .map(parts => path.join(appPath, ...parts))
+      .find(candidate => fs.existsSync(candidate));
+    if (venvPython) {
+      return { command: venvPython, args: ['-m', 'backend.main_backend'], isBinary: false };
+    }
+    return null;
   }
 
   /**

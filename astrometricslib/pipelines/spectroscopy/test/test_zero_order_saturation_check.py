@@ -8,6 +8,8 @@ the same generic saturation-fraction function already used by stacking
 and photometry.
 """
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -31,7 +33,7 @@ class MockAstrometricsImage(AstrometricsImage):
         return self._data
 
     @property
-    def header(self):  # ruff: ignore[missing-return-type-undocumented-public-function]
+    def header(self) -> dict[str, Any]:
         """Image headers dict."""
         return self._header
 

@@ -18,7 +18,7 @@ set -euo pipefail
 #   ./run_backend.sh status            - show status
 #   ./run_backend.sh dump              - make a running backend write every thread's stack to its log, then
 #                                        print what was written (use when the backend hangs)
-#   ./run_backend.sh install           - install latest wheel (or editable) into the selected Python
+#   ./run_backend.sh install           - create or update .venv from uv.lock (build/linux/setup_venv.sh)
 #                                        environment (does NOT start the backend)
 #   ./run_backend.sh --lan start       - start backend and bind to 0.0.0.0 so it's reachable on the LAN
 #
@@ -246,19 +246,10 @@ start_backend() {
 }
 
 install_into_env() {
-  # Install the project into the selected Python environment.
-  # Prefer a wheel from dist/ if available, otherwise fall back to an editable install.
-  echo "Installing project into environment using $PYTHON..."
-  if compgen -G "$ROOT_DIR/dist/*.whl" > /dev/null; then
-    echo "Found wheel(s) in $ROOT_DIR/dist/; installing..."
-    # shellcheck disable=SC2086
-    "$PYTHON" -m pip install --upgrade "$ROOT_DIR/dist/"*.whl
-  else
-    echo "No wheel found in $ROOT_DIR/dist/; installing editable from source..."
-    "$PYTHON" -m pip install -e "$ROOT_DIR/backend"
-  fi
-
-
+  # Bring .venv in line with uv.lock (installing uv and Python 3.15 if
+  # needed). The project's own setup script does the work, so this command
+  # and a fresh setup always install the same versions.
+  "$ROOT_DIR/build/linux/setup_venv.sh"
 }
 
 start_foreground() {
@@ -407,7 +398,7 @@ Commands:
   restart             Stop and then start the backend
   status              Show backend status and log location
   dump                Dump every thread's Python stack of the running backend (SIGUSR1) and print it
-  install             Install the latest wheel from dist/ (or do editable install) into the selected Python environment
+  install             Create or update .venv from uv.lock (runs build/linux/setup_venv.sh)
 
 Global OPTIONS:
   --lan               Bind the server to 0.0.0.0 so it is reachable from other machines on the LAN. Use as:
@@ -415,7 +406,7 @@ Global OPTIONS:
   -h, --help, help    Show this help message
 
 Notes:
-  - The script prefers an existing .venv (./.venv/bin/python) for installs and runtime.
+  - The script prefers an existing .venv (./.venv/bin/python) at runtime.
   - When --lan is used, the script sets ASTROMETRICS_BIND_HOST=0.0.0.0 for the backend process.
 EOF
     ;;

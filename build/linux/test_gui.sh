@@ -17,16 +17,6 @@ if [ ! -f "$EXEC_PATH" ]; then
   exit 1
 fi
 
-echo "=== Verifying backend wrapper ==="
-if [ ! -f "/usr/local/bin/astrometrics-backend" ]; then
-  echo "✗ Backend wrapper not found at /usr/local/bin/astrometrics-backend"
-  echo "Contents of /usr/local/bin:"
-  ls -la /usr/local/bin/ || true
-  exit 1
-else
-  echo "✓ Backend wrapper found"
-fi
-
 echo "=== Starting Xvfb ==="
 export DISPLAY=':99'
 Xvfb :99 -screen 0 1024x768x24 > /tmp/xvfb.log 2>&1 &

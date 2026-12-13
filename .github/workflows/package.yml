@@ -1,0 +1,89 @@
+# ==============================================================================
+# Purpose: Build the Linux .deb with build/linux/build_astrometrics.sh, check
+#          its contents, install it on the runner, and keep it as a workflow
+#          artifact.
+#
+# Without this job a broken installer shows up only when someone builds a
+# release by hand. It runs when the packaging, the bundled backend's spec,
+# the Node or Python dependencies, or this file change; on a version tag;
+# and by hand. The .deb is kept for 14 days under the run's artifacts.
+# ==============================================================================
+
+name: package
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+    paths: &paths
+      - 'build/linux/build_astrometrics.sh'
+      - 'build/linux/verify_deb.sh'
+      - 'build/linux/test_install.sh'
+      - 'build/linux/setup_venv.sh'
+      - 'build/packaging/**'
+      - 'backend/backend.spec'
+      - 'forge.config.js'
+      - 'assets/desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/actions/setup-python-env/**'
+      - '.github/workflows/package.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The job only reads the repository and uploads an artifact.
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Build and Check the .deb
+    # ubuntu-26.04, as in the test workflows: setup-python-env installs INDI 2
+    # from the INDI PPA, which publishes it only for 26.04, so pyindi-client
+    # builds and is bundled as it would be on a user's build machine.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Setup Python Environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Install the packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fakeroot dpkg-dev
+
+      - name: Build the .deb
+        run: ./build/linux/build_astrometrics.sh
+
+      - name: Check the package contents
+        run: ./build/linux/verify_deb.sh
+
+      - name: Install the package
+        run: ./build/linux/test_install.sh
+
+      - name: Keep the .deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: astrometrics-deb
+          path: out/make/deb/**/*.deb
+          retention-days: 14
+          if-no-files-found: error

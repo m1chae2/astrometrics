@@ -102,7 +102,7 @@ mcp = [
 ]
 dev = [
     "flake8>=7.0.0",
-    # Same version as the lint workflow (.github/workflows/lint.yml), so local checks match CI.
+    # CI (.github/workflows/lint.yml) and the pre-commit hook run this version from .venv.
     "ruff==0.17.6",
     "safety>=3.0.0",
     "pyinstaller",
@@ -113,7 +113,7 @@ dev = [
     # `pre-commit install`; the hook is per-clone and not carried by git.
     "pre-commit>=4.0.0",
     # Prose linter run by build/documentation/lint_docs.sh and the
-    # documentation-lint pre-commit hook. Same pin as .github/workflows/docs.yml.
+    # documentation-lint pre-commit hook. CI (.github/workflows/docs.yml) runs this version.
     "vale==3.29.0.0",
     # uv builds .venv without pip. pip is kept so that `.venv/bin/pip` and
     # `python -m pip` still work, as they did before the move to uv.

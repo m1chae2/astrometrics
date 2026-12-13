@@ -61,8 +61,8 @@ jobs:
           node-version: '24'
 
       - name: Install Vale
-        # Same pin as the dev extra in pyproject.toml.
-        run: uv pip install vale==3.22.0.0
+        # The version in uv.lock (dev extra), as in a developer's .venv.
+        run: uv sync --locked --extra dev
 
       - name: Lint Documentation
         # Rules: .claude/skills/documentation-style/CONVENTIONS.md, .vale.ini,

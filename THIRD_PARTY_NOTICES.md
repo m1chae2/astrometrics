@@ -16,7 +16,7 @@ These files are copies or extracts of the work of others, kept in the repository
 | d3-celestial constellation lines | Not recorded | `wayfindinglib/drivers/catalog/constellation_lines.json` | [BSD-3-Clause](https://github.com/ofrohn/d3-celestial/blob/master/LICENSE) | Yes | Copyright (c) 2015, Olaf Frohn. The file carries the notice in its `_attribution` field. |
 | Plotly.js | 4.3.0 | `public/js/plotly.min.js` | [MIT](https://github.com/plotly/plotly.js/blob/master/LICENSE) | Yes | Copyright 2012-2026, Plotly, Inc. A copy of the `plotly.js-dist-min` npm package. |
 
-The packaged Linux app (`build/linux/build_installer.sh`) is different from the source checkout: it does bundle the Python packages (with PyInstaller), Electron, the npm production packages and Aladin Lite. Whoever distributes that package must ship the licenses of what it contains. See [Python packages](#python-packages) for the copyleft packages among them.
+The packaged Linux app (`build/linux/build_astrometrics.sh`) is different from the source checkout: it does bundle the Python packages (with PyInstaller), Electron, the npm production packages and Aladin Lite. Whoever distributes that package must ship the licenses of what it contains. See [Python packages](#python-packages) for the copyleft packages among them.
 
 ## Programs the setup installs or downloads
 

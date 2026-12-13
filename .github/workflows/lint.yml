@@ -83,8 +83,10 @@ jobs:
           python-version: '3.15'
           activate-environment: true
 
+      # ruff at the version in uv.lock (dev extra), the same one the
+      # pre-commit hook and a developer's .venv run.
       - name: Install ruff
-        run: uv pip install ruff==0.17.0
+        run: uv sync --locked --extra dev
 
       - name: Run ruff check
         run: ruff check .
@@ -114,9 +116,10 @@ jobs:
 
       - name: Install import-linter and the network clients it checks
         # The "only the outside-service gateway imports network clients"
-        # contract lists these packages as root packages, so they must be
-        # installed for import-linter to find them.
-        run: uv pip install import-linter==2.15 requests httpx astroquery pyvo
+        # contract lists requests, httpx, astroquery and pyvo as root
+        # packages, so they must be installed for import-linter to find them.
+        # All of them, and import-linter itself, come from uv.lock.
+        run: uv sync --locked --extra mcp --extra dev
 
       - name: Check import layers
         run: lint-imports

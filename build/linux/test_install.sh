@@ -3,7 +3,9 @@ set -euo pipefail
 
 # test_install.sh
 # Tests the installation of the .deb package and basic execution.
-# Usage: ./build/linux/test_install.sh
+# Usage: ./build/linux/test_install.sh [file.deb]
+# Without an argument it installs the newest .deb under out/make/deb, where
+# build_astrometrics.sh writes it.
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
@@ -13,15 +15,18 @@ sudo apt-get update -qq
 sudo apt-get install -y libnotify4
 
 echo "=== Installing .deb package ==="
-DEB_FILE=$(ls dist/*with-backend.deb 2>/dev/null || ls dist/*.deb 2>/dev/null | head -n 1)
-
+DEB_FILE="${1:-}"
 if [ -z "$DEB_FILE" ]; then
-  echo "Error: No .deb file found in dist/"
+  DEB_FILE="$(find out/make/deb -type f -name '*.deb' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-)"
+fi
+
+if [ -z "$DEB_FILE" ] || [ ! -f "$DEB_FILE" ]; then
+  echo "Error: No .deb file found under out/make/deb"
   exit 1
 fi
 
 echo "Installing: $DEB_FILE"
-sudo dpkg -i "$DEB_FILE" 2>&1 | tee /tmp/dpkg-install.log || {
+sudo dpkg -i "$(realpath "$DEB_FILE")" 2>&1 | tee /tmp/dpkg-install.log || {
   echo "dpkg -i failed, attempting to fix dependencies..."
   sudo apt-get install -f -y
 }
@@ -58,13 +63,17 @@ fi
 # Check desktop file
 if [ -f /usr/share/applications/io.github.m1chae2.Astrometrics.desktop ]; then
   echo "✓ Desktop file found"
-  if grep -q "^Terminal=true" /usr/share/applications/io.github.m1chae2.Astrometrics.desktop; then
-    echo "✓ Terminal=true is set in desktop file"
-  else
-    echo "Warning: Terminal=true not found in desktop file"
-  fi
 else
   echo "Error: Desktop file not found at /usr/share/applications/io.github.m1chae2.Astrometrics.desktop"
+  exit 1
+fi
+
+# The backend program that PyInstaller bundled must be installed and runnable.
+BACKEND_PATH="$(dpkg -L astrometrics | grep -E '/dist/backend/backend$' | head -n 1 || true)"
+if [ -n "$BACKEND_PATH" ] && [ -x "$BACKEND_PATH" ]; then
+  echo "✓ Bundled backend found at $BACKEND_PATH"
+else
+  echo "Error: the bundled backend (dist/backend/backend) is not installed"
   exit 1
 fi
 

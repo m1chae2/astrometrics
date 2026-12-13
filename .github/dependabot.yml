@@ -43,8 +43,9 @@ updates:
     schedule:
       interval: weekly
 
-  # Python dependencies declared in pyproject.toml.
-  - package-ecosystem: pip
+  # Python dependencies declared in pyproject.toml and pinned in uv.lock.
+  # Dependabot updates uv.lock; a package changes only when uv.lock does.
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
@@ -52,7 +53,8 @@ updates:
       python-minor-and-patch:
         update-types: [minor, patch]
 
-  # Actions used by the CI workflows and the local composite action.
+  # Actions used by the CI workflows and the local composite action. Each is
+  # pinned to a commit SHA with its version in a comment; Dependabot updates both.
   - package-ecosystem: github-actions
     directories:
       - /

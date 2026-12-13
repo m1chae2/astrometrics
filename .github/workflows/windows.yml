@@ -55,6 +55,8 @@ on:
       - 'ui/tests/test_platformAdapters.test.ts'
       - 'conftest.py'
       - 'pyproject.toml'
+      - 'uv.lock'
+      - '.tool-versions'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/windows.yml'
@@ -85,13 +87,13 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # electron/** is in both lists: backend/tests/test_public_interface.py
       # reads the Electron files.
       - name: Filter Changed Paths
         id: filter
-        uses: dorny/paths-filter@v4
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
             python:
@@ -105,6 +107,8 @@ jobs:
               - 'electron/**'
               - 'conftest.py'
               - 'pyproject.toml'
+              - 'uv.lock'
+              - '.tool-versions'
               - '.github/workflows/windows.yml'
             frontend:
               - 'electron/**'
@@ -124,22 +128,23 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: '.tool-versions'
           python-version: '3.15'
-          cache: 'pip'
+          activate-environment: true
 
       # The same install as build/windows/setup_windows.ps1, plus the dev
-      # extra for the test tools. No INDI: it is not available on Windows.
-      # --prefer-binary picks a release with a Windows wheel over a newer
-      # source-only one (lxml 6.2.1 shipped no Windows wheels).
+      # group for the test tools. No INDI: it is not available on Windows.
+      # uv.lock pins versions that have Windows wheels.
       - name: Install the project
-        run: |
-          python -m pip install --upgrade pip hatchling editables setuptools_scm Cython numpy
-          python -m pip install --no-build-isolation --prefer-binary -e ".[mcp,dev]"
+        run: uv sync --locked --extra mcp --no-default-groups --group dev
 
       # The spectrum trail fit has no Python fallback, so the C module must be
       # built (with the Visual C++ compiler on the runner) before any test
@@ -176,12 +181,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
 
       # --ignore-scripts: the "prepare" script is POSIX shell, which Windows

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # setup_wsl.sh
 # Installs required system packages for Astrometrics in WSL Ubuntu,
-# including Node.js 24 (the LTS release that CI runs) from NodeSource.
+# including Node.js 26 (the LTS release that CI runs) from NodeSource.
 # Ubuntu's own nodejs package lags behind and varies by release, so it is
 # not used. Running the script again is safe; it skips Node.js when version
 # NODE_MAJOR or newer is already installed.
@@ -11,7 +11,7 @@ set -euo pipefail
 
 # Keep in step with node-version in .github/workflows/frontend.yml and
 # .github/workflows/lint.yml, and with @types/node in ui/mcp/package.json.
-NODE_MAJOR=24
+NODE_MAJOR=26
 
 NODESOURCE_KEY_URL="https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key"
 NODESOURCE_KEYRING="/etc/apt/keyrings/nodesource.gpg"

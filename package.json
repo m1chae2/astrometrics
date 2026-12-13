@@ -2,6 +2,9 @@
   "type": "module",
   "name": "astrometrics",
   "productName": "Astrometrics",
+  "engines": {
+    "node": ">=26"
+  },
   "version": "0.2.0",
   "description": "Electron-based GUI for Astrometrics",
   "main": "electron/main.js",
@@ -80,8 +83,8 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
     "jsdom": "^31.0.1",
-    "lighthouse": "13.7.0",
-    "puppeteer-core": "26.0.0",
+    "lighthouse": "13.8.0",
+    "puppeteer-core": "26.1.0",
     "stylelint": "^18.2.0",
     "stylelint-declaration-strict-value": "^1.13.0",
     "ts-node": "^10.9.2",

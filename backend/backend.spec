@@ -1,12 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
+# PyInstaller recipe that bundles the backend as one program, dist/backend/backend.
+# build/linux/build_astrometrics.sh runs it from the repository root with the
+# .venv that uv.lock defines. PyInstaller resolves relative paths in a spec from
+# the spec's own folder (SPECPATH), so every path below starts at ROOT.
+
+import os
 
 from PyInstaller.utils.hooks import collect_data_files
 
-block_cipher = None
+ROOT = os.path.dirname(SPECPATH)
 
 a = Analysis(
-    ['backend/main_backend.py'],
-    pathex=['.'], # Add project root to path so 'backend' and 'astrolib' are found
+    [os.path.join(ROOT, 'backend', 'main_backend.py')],
+    pathex=[ROOT],  # so that 'backend', 'astrometricslib' and 'wayfindinglib' are found
     binaries=[],
     datas=[
         # Ship the tracked template, not a real astrometrics.config.toml: the
@@ -18,7 +24,7 @@ a = Analysis(
         # The frozen app finds no astrometrics.config.toml next to itself and
         # so falls back to AppConfiguration._populate_defaults(); the
         # template travels alongside as the reference to copy from.
-        ('astrometricslib/astrometrics.config.example.toml', '.'),
+        (os.path.join(ROOT, 'astrometricslib', 'astrometrics.config.example.toml'), '.'),
     ] + collect_data_files('astroquery') + collect_data_files('photutils') +
         collect_data_files('astropy') + collect_data_files('scipy'),
     hiddenimports=[
@@ -35,8 +41,6 @@ a = Analysis(
         'wayfindinglib.drivers.simulators.indi_simulator',
 
         'photutils.geometry.core',
-        'photutils.geometry.circular_overlap',
-        'photutils.geometry.rectangular_overlap',
         'email',
         'pydoc',
         'http.server',
@@ -46,12 +50,9 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
     noarchive=False,
 )
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
@@ -73,7 +74,6 @@ exe = EXE(
 coll = COLLECT(
     exe,
     a.binaries,
-    a.zipfiles,
     a.datas,
     strip=False,
     upx=True,

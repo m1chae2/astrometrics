@@ -1133,7 +1133,7 @@ def merge_spectroscopy_stellar_object(
     return existing_stellar_object
 
 
-def merge_photometry_stellar_object(existing_stellar_object, updated_stellar_object):  # ruff: ignore[missing-return-type-undocumented-public-function, missing-type-function-argument]
+def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated_stellar_object: Any) -> Any:
     """Merge rule for photometry updates to a star.
 
     Adds new target names, updates cross-session identity data,

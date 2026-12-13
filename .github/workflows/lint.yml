@@ -35,13 +35,13 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
 
       - name: Filter Changed Paths
         id: filter
-        uses: dorny/paths-filter@v4
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
             python:
@@ -49,6 +49,8 @@ jobs:
               - '**/*.pyi'
               - '**/*.ipynb'
               - 'pyproject.toml'
+              - 'uv.lock'
+              - '.tool-versions'
               - '.github/workflows/lint.yml'
             frontend:
               - 'ui/**'
@@ -68,17 +70,24 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: '.tool-versions'
           python-version: '3.15'
+          activate-environment: true
 
+      # ruff at the version in uv.lock (dev group), the same one the
+      # pre-commit hook and a developer's .venv run.
       - name: Install ruff
-        run: pip install ruff==0.17.0
+        run: uv sync --locked --only-group dev
 
       - name: Run ruff check
         run: ruff check .
@@ -94,18 +103,24 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: '.tool-versions'
           python-version: '3.15'
+          activate-environment: true
 
       - name: Install import-linter and the network clients it checks
         # The "only the outside-service gateway imports network clients"
-        # contract lists these packages as root packages, so they must be
-        # installed for import-linter to find them.
-        run: pip install import-linter==2.15 requests httpx astroquery pyvo
+        # contract lists requests, httpx, astroquery and pyvo as root
+        # packages, so they must be installed for import-linter to find them.
+        # All of them, and import-linter itself, come from uv.lock.
+        run: uv sync --locked --extra mcp --no-default-groups --group dev
 
       - name: Check import layers
         run: lint-imports
@@ -123,7 +138,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
 
@@ -132,10 +147,8 @@ jobs:
 
       # pyrefly resolves imports through the virtual environment named in
       # pyrefly.toml, so it needs the project's dependencies installed rather
-      # than a bare interpreter.
-      - name: Install pyrefly
-        run: .venv/bin/pip install pyrefly
-
+      # than a bare interpreter. pyrefly itself comes with the dev group, at
+      # the version in uv.lock.
       - name: Run pyrefly
         run: .venv/bin/pyrefly check
 
@@ -147,14 +160,14 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
 
       - name: Install Node Dependencies

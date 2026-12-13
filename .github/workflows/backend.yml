@@ -30,6 +30,8 @@ on:
       - 'build/mcp/**'
       - 'ui/mcp/**'
       - 'pyproject.toml'
+      - 'uv.lock'
+      - '.tool-versions'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
       # backend/tests/test_agent_folder_mirror.py checks the files these two share.
@@ -61,7 +63,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
 
@@ -88,7 +90,7 @@ jobs:
 
       - name: Comment PR with Code Coverage
         if: github.event_name == 'pull_request'
-        uses: py-cov-action/python-coverage-comment-action@v3
+        uses: py-cov-action/python-coverage-comment-action@50d15ff8768f6d897b04e5a0805bd1a98f7096c4 # v3
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SUBPROJECT_ID: "backend"

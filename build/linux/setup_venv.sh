@@ -2,18 +2,36 @@
 set -euo pipefail
 
 # setup_venv.sh
-# Creates a Python virtual environment at <repo-root>/.venv and installs the
-# Astrometrics backend package (and its dependencies) from backend/pyproject.toml.
+# Creates the Python virtual environment at <repo-root>/.venv with uv and
+# installs the Astrometrics package and its dependencies from uv.lock.
 #
 # Usage:
 #   ./build/linux/setup_venv.sh              - create/update .venv then exit
 #   ./build/linux/setup_venv.sh --force      - delete existing .venv first then recreate
 #
-# The script is idempotent when run without --force: it will skip venv creation
-# if .venv already exists and only re-run pip install.
+# uv (https://docs.astral.sh/uv/) installs Python 3.15 when the system has
+# none, so no PPA or system Python is needed. `uv sync --locked` then installs
+# exactly the versions in uv.lock, the same on every machine and in CI.
+# The script is idempotent: a second run only brings .venv back in line with
+# uv.lock and installs the optional packages again.
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 VENV_DIR="$ROOT_DIR/.venv"
+
+# The Python that .venv uses. 3.15 is the floor (see requires-python in
+# pyproject.toml): the code uses PEP 758 `except A, B:` and the backend
+# turns on lazy imports (PEP 810).
+PYTHON_VERSION="3.15"
+
+# The uv version installed when uv is missing, read from .tool-versions (the
+# one place it is pinned; CI and setup_windows.ps1 read the same file). A newer
+# uv already on the machine is used as it is; pyproject.toml sets the lowest
+# one ([tool.uv] required-version).
+UV_VERSION="$(awk '$1 == "uv" { print $2 }' "$ROOT_DIR/.tool-versions")"
+if [ -z "$UV_VERSION" ]; then
+  echo "[setup_venv] ERROR: no uv version in .tool-versions" >&2
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -23,37 +41,20 @@ log()  { echo "[setup_venv] $*"; }
 err()  { echo "[setup_venv] ERROR: $*" >&2; }
 die()  { err "$*"; exit 1; }
 
-# ---------------------------------------------------------------------------
-# Find a suitable Python 3 interpreter (not the venv itself)
-# ---------------------------------------------------------------------------
-
-# Accept only 3.15+. The codebase uses PEP 758 parenthesis-less
-# multi-exception `except A, B:`, which is a SyntaxError on 3.13 and
-# earlier, so an older interpreter builds a venv that cannot import the
-# package at all -- a confusing failure well after setup appears to succeed.
-# The backend also turns on lazy imports (PEP 810), which need 3.15.
-is_supported_python() {
-  "$1" -c "import sys; sys.exit(0 if sys.version_info >= (3, 15) else 1)" 2>/dev/null
-}
-
-find_python() {
-  # Prefer an explicit override from the environment.
-  if [ -n "${PYTHON_BIN:-}" ] && [ -x "$PYTHON_BIN" ]; then
-    if is_supported_python "$PYTHON_BIN"; then
-      echo "$PYTHON_BIN"; return 0
-    fi
-    return 1
+# Print the path of uv: on PATH, in its default folder, or freshly installed
+# there by uv's own installer.
+find_or_install_uv() {
+  if command -v uv >/dev/null 2>&1; then
+    command -v uv; return 0
   fi
-
-  for candidate in python3.15 python3 python; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-      if is_supported_python "$candidate"; then
-        echo "$(command -v "$candidate")"; return 0
-      fi
-    fi
-  done
-
-  return 1
+  if [ -x "$HOME/.local/bin/uv" ]; then
+    echo "$HOME/.local/bin/uv"; return 0
+  fi
+  command -v curl >/dev/null 2>&1 || return 1
+  log "uv not found; installing uv $UV_VERSION in $HOME/.local/bin ..." >&2
+  curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | sh >&2 || return 1
+  [ -x "$HOME/.local/bin/uv" ] || return 1
+  echo "$HOME/.local/bin/uv"
 }
 
 # ---------------------------------------------------------------------------
@@ -68,8 +69,8 @@ for arg in "$@"; do
       cat <<'EOF'
 Usage: ./build/linux/setup_venv.sh [OPTIONS]
 
-Creates the Python virtual environment at <repo-root>/.venv and installs
-the Astrometrics backend package from backend/pyproject.toml.
+Creates the Python virtual environment at <repo-root>/.venv with uv and
+installs the Astrometrics package with the versions pinned in uv.lock.
 
 Options:
   --force, -f    Delete the existing .venv before recreating it
@@ -88,6 +89,7 @@ done
 # ---------------------------------------------------------------------------
 
 log "Repository root: $ROOT_DIR"
+cd "$ROOT_DIR"
 
 # Seed the local configuration from the tracked template.
 # astrometrics.config.toml holds machine-specific paths and an API key, so
@@ -106,9 +108,17 @@ if [ ! -f "$CONFIG_FILE" ] && [ ! -f "$LEGACY_CONFIG_FILE" ] && [ -f "$CONFIG_TE
   log "Edit $CONFIG_FILE to set frames_path and, if using the online solver, api_key"
 fi
 
-# Locate system Python.
-SYSTEM_PYTHON=$(find_python) || die "No Python 3.15+ interpreter found (required: PEP 758 except syntax). Install python3.15, or set PYTHON_BIN to one, and try again."
-log "Using Python: $SYSTEM_PYTHON ($($SYSTEM_PYTHON --version 2>&1))"
+[ -f "$ROOT_DIR/pyproject.toml" ] || die "pyproject.toml not found in $ROOT_DIR"
+[ -f "$ROOT_DIR/uv.lock" ] || die "uv.lock not found in $ROOT_DIR"
+
+UV=$(find_or_install_uv) || die "uv is not installed and could not be installed. Install it (https://docs.astral.sh/uv/getting-started/installation/) and try again."
+log "Using $("$UV" --version) at $UV"
+
+# Python from uv's own builds, kept under ~/.local/share/uv/python. System
+# updates do not change it, and it carries the headers that pyindi-client and
+# the spectrum fit below compile against.
+log "Installing Python $PYTHON_VERSION with uv (kept if already installed)..."
+"$UV" python install "$PYTHON_VERSION"
 
 # Optionally blow away the existing venv.
 if [ "$FORCE" = "1" ] && [ -d "$VENV_DIR" ]; then
@@ -116,14 +126,28 @@ if [ "$FORCE" = "1" ] && [ -d "$VENV_DIR" ]; then
   rm -rf "$VENV_DIR"
 fi
 
-# Create the virtual environment if it does not already exist.
-if [ ! -d "$VENV_DIR" ]; then
-  log "Creating virtual environment at $VENV_DIR ..."
-  "$SYSTEM_PYTHON" -m venv --system-site-packages "$VENV_DIR"
-  log "Virtual environment created."
-else
-  log "Virtual environment already exists at $VENV_DIR — skipping creation."
+# A .venv made by an older version of this script used the system Python
+# and could see the system's packages (--system-site-packages). uv writes a
+# `uv = <version>` line in pyvenv.cfg; a .venv without it is replaced.
+if [ -f "$VENV_DIR/pyvenv.cfg" ] && ! grep -q '^uv = ' "$VENV_DIR/pyvenv.cfg"; then
+  log "$VENV_DIR was not made by uv; replacing it."
+  rm -rf "$VENV_DIR"
 fi
+
+# Install the project in editable mode, with exactly the versions in uv.lock.
+# --locked stops with an error when uv.lock no longer matches pyproject.toml;
+# after changing a dependency, run `uv lock` and commit uv.lock with it.
+# The `mcp` extra adds the MCP SDK, which only the MCP servers in mcp_servers/
+# need. The development groups (pyproject.toml [dependency-groups]) add the
+# rest: `dev` holds the test tools and the tools the pre-commit hooks run
+# (ruff, pyrefly, pre-commit, Vale), `docs` builds the documentation site,
+# and `notebooks` runs the example notebooks and Jupyter.
+# uv sync removes packages that uv.lock does not list, so the optional
+# packages below are installed again after it on every run.
+log "Installing the project from uv.lock (editable, with the mcp extra and the dev, docs and notebooks groups)..."
+"$UV" sync --locked --managed-python --python "$PYTHON_VERSION" \
+  --extra mcp --group dev --group docs --group notebooks \
+  || die "uv sync failed. If pyproject.toml changed, run 'uv lock' and try again."
 
 VENV_PYTHON="$VENV_DIR/bin/python"
 
@@ -131,29 +155,8 @@ VENV_PYTHON="$VENV_DIR/bin/python"
 "$VENV_PYTHON" -c "import sys; assert sys.prefix != sys.base_prefix, 'Not inside a venv!'" \
   || die "Virtual environment at $VENV_DIR appears broken. Run with --force to recreate it."
 
-# Upgrade pip and install build backend dependencies inside the venv before installing editable package.
-log "Upgrading pip inside venv and installing hatchling, editables & build dependencies..."
-"$VENV_PYTHON" -m pip install --quiet --upgrade pip hatchling editables setuptools_scm Cython numpy
-
-# Install the project in editable mode so local source is used at runtime.
-# pyproject.toml declares all dependencies. The `mcp` extra adds the MCP SDK,
-# which only the MCP servers in mcp_servers/ need. The `dev` extra adds the
-# tools the pre-commit hooks run (ruff, pyrefly, pre-commit, Vale). The `docs`
-# extra builds the documentation site, and the `notebooks` extra runs the
-# example notebooks and Jupyter.
-#
-# The venv can see the system's Python packages (--system-site-packages, above).
-# Without --ignore-installed, pip skips any dependency the system already has,
-# so its command (pytest, for example) never lands in .venv/bin and the tools
-# that run .venv/bin/pytest fail. --ignore-installed puts every dependency in
-# the venv itself.
-PYPROJECT="$ROOT_DIR/pyproject.toml"
-if [ ! -f "$PYPROJECT" ]; then
-  die "pyproject.toml not found at $PYPROJECT"
-fi
-
-log "Installing project from $ROOT_DIR (editable, with the mcp, dev, docs and notebooks extras)..."
-"$VENV_PYTHON" -m pip install --no-build-isolation --ignore-installed -e "$ROOT_DIR[mcp,dev,docs,notebooks]"
+# Install packages that uv.lock leaves out into this .venv.
+uv_pip_install() { "$UV" pip install --python "$VENV_PYTHON" "$@"; }
 
 # The vale package downloads its program the first time it runs. Run it once
 # now, so the documentation-lint hook works later without a network.
@@ -170,7 +173,7 @@ log "Fetching the Vale prose linter program..."
 # aren't guaranteed on every dev machine, so a failed install here is a
 # warning, not a fatal error -- the stub keeps everything else working.
 log "Installing pyindi-client (real INDI hardware control)..."
-"$VENV_PYTHON" -m pip install pyindi-client || log "WARNING: pyindi-client install failed; INDI hardware control will use the no-op stub (see wayfindinglib/drivers/indi/pyindi_compatibility.py)."
+uv_pip_install pyindi-client || log "WARNING: pyindi-client install failed; INDI hardware control will use the no-op stub (see wayfindinglib/drivers/indi/pyindi_compatibility.py)."
 
 # CuPy runs photometry's measuring step on an NVIDIA graphics card. It is
 # optional: without it (or without a card) photometry measures with NumPy on
@@ -193,7 +196,7 @@ if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   case "$CUDA_MAJOR" in
     13|12)
       log "NVIDIA card found (CUDA $CUDA_MAJOR). Installing CuPy (GPU photometry)..."
-      "$VENV_PYTHON" -m pip install "cupy-cuda${CUDA_MAJOR}x" || log "WARNING: CuPy install failed; photometry will measure on the CPU."
+      uv_pip_install "cupy-cuda${CUDA_MAJOR}x" || log "WARNING: CuPy install failed; photometry will measure on the CPU."
       ;;
     *)
       log "NVIDIA card found, but its driver reports CUDA '${CUDA_MAJOR:-unknown}', not 12 or 13. Skipping CuPy; photometry will measure on the CPU."
@@ -211,19 +214,19 @@ fi
 # no Windows wheel, so it is installed here only, and a failed install is a
 # warning, not an error. It uses the CPU only, with no GPU extra.
 log "Installing nifty-ls (fast period search)..."
-"$VENV_PYTHON" -m pip install nifty-ls || log "WARNING: nifty-ls install failed; the period search will use astropy (slower)."
+uv_pip_install nifty-ls || log "WARNING: nifty-ls install failed; the period search will use astropy (slower)."
 
-if [ -f "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.c" ]; then
-  log "Compiling CPython C extension (_extractor_c.c)..."
-  PYTHON_INC="$("$VENV_PYTHON" -c "import sysconfig; print(sysconfig.get_path('include'))")"
-  NUMPY_INC="$("$VENV_PYTHON" -c "import numpy; print(numpy.get_include())")"
-  gcc -O3 -shared -fPIC -I"$PYTHON_INC" -I"$NUMPY_INC" \
-      "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.c" \
-      -o "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.so" || {
-        log "ERROR: compiling _extractor_c.c failed. The spectrum fit needs this module, so gcc and the Python headers (python3-dev) must be installed."
-        exit 1
-      }
-fi
+# Build the compiled spectrum trail fit (_extractor_c) with the same script
+# the Windows setup uses. The spectrum extractor has no Python fallback.
+# A module from an older gcc build of this script is removed first, so the
+# folder holds only the one this run builds.
+EXTRACTOR_DIR="$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing"
+rm -f "$EXTRACTOR_DIR/_extractor_c.so"
+log "Building the compiled spectrum fit (_extractor_c)..."
+"$VENV_PYTHON" "$ROOT_DIR/build/packaging/build_extractor_c.py" || {
+  log "ERROR: compiling _extractor_c.c failed. The spectrum fit needs this module, so gcc must be installed (build-essential)."
+  exit 1
+}
 
 log "Verifying package installation..."
 "$VENV_PYTHON" - <<'EOF'

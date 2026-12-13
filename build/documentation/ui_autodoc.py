@@ -7,9 +7,12 @@ reference.
 """
 
 import importlib
+from typing import Any
 
+from docutils import nodes
 from docutils.statemachine import StringList
 from numpydoc.docscrape import NumpyDocString, ParseError
+from sphinx.application import Sphinx
 from sphinx.util.docutils import SphinxDirective
 
 
@@ -19,7 +22,7 @@ class UIActionDirective(SphinxDirective):
     has_content = False
     required_arguments = 1
 
-    def run(self):  # ruff: ignore[missing-return-type-undocumented-public-function]
+    def run(self) -> list[nodes.Node]:
         """Resolve the directive's argument and emit its summary reST.
 
         Returns
@@ -78,7 +81,7 @@ class UIActionDirective(SphinxDirective):
             return [self.state_machine.reporter.error(error_msg, line=self.lineno)]
 
 
-def setup(app):  # ruff: ignore[missing-type-function-argument, missing-return-type-undocumented-public-function]
+def setup(app: Sphinx) -> dict[str, Any]:
     """Register the ``ui-action`` directive.
 
     Returns

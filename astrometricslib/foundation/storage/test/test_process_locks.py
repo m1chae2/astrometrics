@@ -344,9 +344,18 @@ def test_a_lock_held_by_another_process_refuses_a_request(tmp_path: Path) -> Non
     finally:
         holder.kill()
         holder.wait()
-    # The system drops the lock when its process ends.
-    with file_lock(lock_path):
-        pass
+    # The system drops the lock when its process ends. Windows does this a
+    # short time after the process has exited (see LockFileEx), so the check
+    # retries for up to 10 seconds.
+    deadline = time.monotonic() + 10
+    acquired = False
+    while not acquired and time.monotonic() < deadline:
+        try:
+            with file_lock(lock_path):
+                acquired = True
+        except DeviceInUseError:
+            time.sleep(0.05)
+    assert acquired, "The lock was not released after its process ended."
 
 
 def test_a_lock_in_a_missing_folder_makes_the_folder(tmp_path: Path) -> None:

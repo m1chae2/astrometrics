@@ -212,17 +212,17 @@ fi
 log "Installing nifty-ls (fast period search)..."
 uv_pip_install nifty-ls || log "WARNING: nifty-ls install failed; the period search will use astropy (slower)."
 
-if [ -f "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.c" ]; then
-  log "Compiling CPython C extension (_extractor_c.c)..."
-  PYTHON_INC="$("$VENV_PYTHON" -c "import sysconfig; print(sysconfig.get_path('include'))")"
-  NUMPY_INC="$("$VENV_PYTHON" -c "import numpy; print(numpy.get_include())")"
-  gcc -O3 -shared -fPIC -I"$PYTHON_INC" -I"$NUMPY_INC" \
-      "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.c" \
-      -o "$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing/_extractor_c.so" || {
-        log "ERROR: compiling _extractor_c.c failed. The spectrum fit needs this module, so gcc must be installed (build-essential)."
-        exit 1
-      }
-fi
+# Build the compiled spectrum trail fit (_extractor_c) with the same script
+# the Windows setup uses. The spectrum extractor has no Python fallback.
+# A module from an older gcc build of this script is removed first, so the
+# folder holds only the one this run builds.
+EXTRACTOR_DIR="$ROOT_DIR/astrometricslib/pipelines/spectroscopy/pre_processing"
+rm -f "$EXTRACTOR_DIR/_extractor_c.so"
+log "Building the compiled spectrum fit (_extractor_c)..."
+"$VENV_PYTHON" "$ROOT_DIR/build/packaging/build_extractor_c.py" || {
+  log "ERROR: compiling _extractor_c.c failed. The spectrum fit needs this module, so gcc must be installed (build-essential)."
+  exit 1
+}
 
 log "Verifying package installation..."
 "$VENV_PYTHON" - <<'EOF'

@@ -2,9 +2,9 @@
 
 The spectrum extractor fits a bell curve (a Gaussian) to the trail's
 cross-section with C code in `_extractor_c.c`. There is no Python fallback,
-so the module must be built before spectra can be extracted. Linux builds it
-in `build/linux/setup_venv.sh`; Windows builds it with this script, which the
-Windows setup script and the Windows CI job run. It needs a C compiler:
+so the module must be built before spectra can be extracted. The Linux and
+Windows setup scripts (`build/linux/setup_venv.sh`, `setup_windows.ps1`) and
+the Windows CI job all build it with this script. It needs a C compiler:
 Microsoft's Visual C++ Build Tools on Windows, gcc on Linux.
 
 Usage:

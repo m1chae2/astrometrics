@@ -8,7 +8,7 @@
     installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
     (the stacking and gradient-removal programs, each downloaded from its own project and checked
     against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
-    same way), runs `npm install`, and builds the UI MCP server in ui\mcp.
+    same way), runs `npm ci` (the Node packages in package-lock.json), and builds the UI MCP server in ui\mcp.
     At the end it warns when Windows long paths are turned off, and says how to turn them on.
     No Python install is needed beforehand. Run it from anywhere:
 
@@ -101,8 +101,8 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
 Write-Host "Installing Node packages..." -ForegroundColor Yellow
 # --ignore-scripts: the project's "prepare" script is POSIX shell (pre-commit hook install), which
 # cmd.exe cannot run. Electron's own download step is run by hand below instead.
-npm install --ignore-scripts
-if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+npm ci --ignore-scripts
+if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
 if (-not (Test-Path "node_modules\electron\dist\electron.exe")) {
     node node_modules\electron\install.js
     if ($LASTEXITCODE -ne 0) { throw "Electron download failed." }

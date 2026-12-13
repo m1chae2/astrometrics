@@ -93,7 +93,7 @@ Node.js 26, the current long-term support release, is the version the project's 
    ./astrometrics.sh start
    ```
 
-   The first start downloads the frontend packages with `npm install` if they are missing. A splash screen shows while the backend loads its star catalog.
+   The first start downloads the frontend packages with `npm ci` if they are missing. A splash screen shows while the backend loads its star catalog.
 
 ## Configure the app
 
@@ -209,7 +209,7 @@ Stop the app with `./astrometrics.sh stop`.
 
 1. Stop the app with `./astrometrics.sh stop`.
 2. Get the new code with `git pull`.
-3. Run `./build/linux/setup_venv.sh` again, then `npm install`. A `.venv` made before the project used uv is replaced on this run.
+3. Run `./build/linux/setup_venv.sh` again, then `npm ci`. A `.venv` made before the project used uv is replaced on this run.
 4. Start the app with `./astrometrics.sh start`.
 
 On Windows, in PowerShell:

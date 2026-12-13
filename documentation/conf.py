@@ -18,6 +18,7 @@ from pathlib import Path
 from docutils import nodes
 from sphinx import addnodes
 from sphinx.application import Sphinx
+from sphinx.transforms.post_transforms import SphinxPostTransform
 from sphinx.writers.latex import LaTeXTranslator
 
 # Insert root project path into sys.path to enable Sphinx autodoc reflection
@@ -143,7 +144,8 @@ if os.environ.get("ASTROMETRICS_PDF_BUILD") == "1":
             f"_pdf/{_slug}",
             f"astrometrics_{_slug}.tex",
             f"Astrometrics: {_caption}",
-            author,
+            # No author name on the title page.
+            "",
             "manual",
         ))
 else:
@@ -151,6 +153,9 @@ else:
 
 # XeLaTeX handles the minus sign, Greek letters and symbols such as the warning
 # sign, which pdfLaTeX rejects.
+# The Glossary is the last page of every section PDF, so each PDF defines
+# the terms it uses and its Glossary links stay inside the PDF.
+latex_appendices = ["Glossary"]
 latex_engine = "xelatex"
 latex_show_urls = "no"
 # The index uses makeindex, which TeX Live installs by default; xindy is an
@@ -317,6 +322,46 @@ def _two_column_table_widths(app: Sphinx, doctree: nodes.document, docname: str)
         table["classes"].append("colwidths-given")
 
 
+class _OtherSectionLinksToWebsite(SphinxPostTransform):
+    """Make a PDF's links to other sections point to the website.
+
+    Each section PDF holds only its own pages, and the LaTeX builder prints a
+    link to a page outside the PDF as plain text. This step runs before the
+    links are resolved and turns such a link into a web link to that page on
+    the documentation site (``html_baseurl``), so it can still be followed
+    from the PDF. Links inside the PDF are left alone.
+    """
+
+    default_priority = 5
+    builders = ("latex",)
+
+    def run(self, **kwargs: object) -> None:
+        """Replace each link to a page outside this PDF with a web link.
+
+        Parameters
+        ----------
+        **kwargs : `object`
+            Unused; part of the post-transform interface.
+        """
+        in_this_pdf = self.app.builder.docnames
+        python_objects = self.env.get_domain("py").objects
+        base = html_baseurl.rstrip("/") + "/"
+        for node in list(self.document.findall(addnodes.pending_xref)):
+            domain, kind, target = node.get("refdomain"), node.get("reftype"), node.get("reftarget", "")
+            anchor = ""
+            if (domain, kind) in (("doc", "myst"), ("std", "doc")):
+                docname = target.lstrip("/")
+                anchor = node.get("reftargetid") or ""
+            elif domain == "py" and target in python_objects:
+                docname, anchor = python_objects[target].docname, python_objects[target].node_id
+            else:
+                continue
+            if docname in in_this_pdf or docname not in self.env.all_docs:
+                continue
+            uri = f"{base}{docname}.html" + (f"#{anchor}" if anchor else "")
+            node.replace_self(nodes.reference("", "", *node.children, refuri=uri, internal=False))
+
+
 class _AstrometricsLaTeXTranslator(LaTeXTranslator):
     """LaTeX writer that gives the "In Python" box its own color."""
 
@@ -346,3 +391,4 @@ def setup(app: Sphinx) -> None:
     app.connect("doctree-read", _builtin_type_xrefs)
     app.connect("doctree-resolved", _two_column_table_widths)
     app.set_translator("latex", _AstrometricsLaTeXTranslator, override=True)
+    app.add_post_transform(_OtherSectionLinksToWebsite)

@@ -57,7 +57,9 @@ A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spec
 - The [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb) runs these calls on sample data.
 :::
 
-In the desktop app, open the Image Processing view and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow menu of Analyze Target runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked, the star summary card shows the spectral type, and the Stellar Analysis panel lists the features.
+## In the desktop app
+
+Open the Image Processing view and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow menu of Analyze Target runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked, the star summary card shows the spectral type, and the Stellar Analysis panel lists the features.
 
 ## Quality checks
 
@@ -69,7 +71,7 @@ Each star carries checks on the frame and after each major step, such as brightn
 - It suggests a spectral type, finds absorption and emission features and compares the result with catalogs.
 - The low resolution limits the result to the broad shape of a spectrum and its strongest features.
 
-## Related pages
+## Sections
 
 - [Spectra](../basics/spectra.md)
 - [Stacking](stacking.md)

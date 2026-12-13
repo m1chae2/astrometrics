@@ -89,7 +89,7 @@ The Download Frames button and the Ingest frames button of the Calibration Libra
 - The Image Viewer, Image Processing and Observatory Manager share one target list and one selected target.
 - Three dialogs add a target, show a FITS header and copy frames from the telescope.
 
-## Related pages
+## Sections
 
 - [Image Viewer](image_viewer.md)
 - [Settings](settings.md)

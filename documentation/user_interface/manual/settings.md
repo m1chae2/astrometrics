@@ -70,7 +70,7 @@ These settings are rarely changed.
 - Closing the dialog without Save discards the changes.
 - The Advanced tab holds settings that are rarely changed.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Image Processing](image_processing.md)

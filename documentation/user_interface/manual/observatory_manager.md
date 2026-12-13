@@ -70,7 +70,7 @@ The Devices panel has one button for each INDI device. It reads No INDI devices 
 - The Night menu shows the data of a past night in the whole view.
 - The Devices panel lists the INDI devices and their properties.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Observation Manager](observation_manager.md)

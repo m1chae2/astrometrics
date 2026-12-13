@@ -71,7 +71,7 @@ The panel has two tabs, Analysis and Data.
 - Frame Analysis shows the log of running and earlier jobs, the stacks and the analysis results.
 - Image Controls start a star analysis, stack the frames or open Siril.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Image Viewer](image_viewer.md)

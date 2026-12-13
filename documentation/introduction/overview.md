@@ -1,20 +1,20 @@
 # Overview
 
-Astrometrics turns the frames from a night at the telescope into results: a clean image of each object, the names and positions of the stars in it, how the brightness of those stars changes, and their spectra. It consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and runs the processing. The libraries perform the same processing from Python scripts. This page explains how the data is organized by target, the pipelines, observing and the sections of the documentation.
+Astrometrics consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and processes the frames. The libraries run the same processing from Python scripts. The processing turns the frames into results: a clean image of each object, the names and positions of its stars, how the brightness of those stars changes, and their spectra. This page explains how the data is organized by target, the pipelines, observing and the sections of the documentation.
 
 ## Organization by target
 
-All data is organized by target. A target is one object in the sky, such as a galaxy or a star cluster. Each frame belongs to a target, and every result made from those frames is stored with that target:
+All data from the telescope is organized by target. A target is one object in the sky, such as a galaxy or a star cluster. Each frame belongs to a target, and every result made from those frames is stored with that target:
 
 - the frames, sorted by the equipment that took them
 - the stacks, one for each camera, telescope and filter, each with its plate solution
 - the asteroid candidates found in its frames
 
-The stars found in a target's images are stored as stars, each linked to the targets whose fields contain it. A star holds its brightness measurements, its light curve and its spectrum. Each result records the frames and equipment it came from, so it can be traced to its source. [Stored data](stored_data.md) describes both objects.
+The stars found in a target's images are stored as stars, each linked to the targets whose fields contain it. A star holds its brightness measurements, its light curve and its spectrum. The [Stored data](stored_data.md) section describes both objects.
 
 ## Pipelines
 
-A pipeline is a fixed series of processing steps. Each pipeline reads the result of the one before it and adds a new result to the target or to its stars.
+A pipeline is a series of processing steps.
 
 | Pipeline | Input | Result |
 | --- | --- | --- |
@@ -24,11 +24,11 @@ A pipeline is a fixed series of processing steps. Each pipeline reads the result
 | [Spectroscopy](../pipelines/spectroscopy.md) | The stars of a stack taken through a grating | A spectrum and a spectral type for each star |
 | [Asteroid detection](../pipelines/asteroid_detection.md) | The frames and the plate-solved stack | Moving objects, each matched to a known asteroid or marked unidentified |
 
-Each pipeline measures the quality of its input and of its result, and marks a result that may be weak. [Quality checks](judging_quality.md) explains these marks.
+Each pipeline measures the quality of its input and of its result, and marks a result that may be weak. The [Quality checks](judging_quality.md) section explains these marks.
 
 ## Observing
 
-The app also covers the night itself. It selects targets that are well placed, builds an ordered list of exposures for the night, points and focuses the telescope, guides, and copies each new frame to its target. Frames from earlier nights or other software can be imported instead, so the pipelines also run without a telescope.
+The app also covers observatory control and observation planning. It selects targets that are well placed, builds an ordered list of exposures for the night, points and focuses the telescope, guides, and copies each new frame to its target.
 
 ## Documentation sections
 
@@ -42,11 +42,11 @@ The app also covers the night itself. It selects targets that are well placed, b
 ## Summary
 
 - Data is organized by target, and each result is stored with its target or its stars.
-- A pipeline is a fixed series of steps, and each one builds on the result of the one before.
-- The app also plans and runs the night, and the pipelines work on imported frames as well.
+- A pipeline is a series of processing steps that turns its input into a new result.
+- The app also covers observatory control and observation planning.
 - The documentation has six sections, from astronomy basics to the Python libraries.
 
-## Related pages
+## Sections
 
 - [Stored data](stored_data.md)
 - [Quality checks](judging_quality.md)

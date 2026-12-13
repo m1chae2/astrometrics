@@ -30,7 +30,7 @@ A lower percentage means a closer match. Above 15%, the result reads No good mat
 - A spectral stack and a plate-solved normal stack are both needed.
 - The Stellar Classification section gives the class letter, which summarizes the temperature.
 
-## Related pages
+## Sections
 
 - [Spectroscopy pipeline](../pipelines/spectroscopy.md)
 - [Image Processing](../user_interface/manual/image_processing.md)

@@ -35,7 +35,7 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 - The image panel moves, zooms and fits the processed image.
 - The Information panel shows and edits the catalog details, and saves, sends or deletes the target.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Image Processing](image_processing.md)

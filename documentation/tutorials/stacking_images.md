@@ -31,7 +31,7 @@ The FITS Viewer shows the stack. FITS is the standard file format for astronomy 
 - The app subtracts the matching dark frames, so the library must hold them.
 - The Stack Summary lists the frames used, the frames set aside and any warnings.
 
-## Related pages
+## Sections
 
 - [Stacking pipeline](../pipelines/stacking.md)
 - [Window](../user_interface/manual/window.md)

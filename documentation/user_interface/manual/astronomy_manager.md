@@ -46,7 +46,7 @@ A plot without data collapses to a one-line note.
 - The left column selects a star, and the center column shows its summary and plots.
 - The right column holds the Timeline and Stellar Analysis panels.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Image Processing](image_processing.md)

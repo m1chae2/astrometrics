@@ -143,7 +143,7 @@ The frames stay in the library folder set as Library Path.
 - The status command and the status dot in the status header confirm that the app runs.
 - Updating repeats the setup script after `git pull`, and uninstalling removes the repository folder.
 
-## Related pages
+## Sections
 
 - [First session](Getting_Started.md)
 - [Using the libraries](api/using_the_libraries.md)

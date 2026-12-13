@@ -4,7 +4,7 @@ The brightness of a star can change over time, and measuring that change reveals
 
 ## Magnitudes
 
-Astronomers measure brightness on the magnitude scale. The scale runs backward: a brighter star has a smaller number. A star of magnitude 1 is brighter than a star of magnitude 6. A difference of 5 magnitudes is a factor of 100 in brightness. The faintest stars visible to the unaided eye are near magnitude 6.
+Astronomers measure brightness on the magnitude scale. The scale runs backward: a brighter star has a smaller number. A star of magnitude 1 is brighter than a star of magnitude 6. A difference of 5 magnitudes is a factor of 100 in brightness. The faintest stars visible to the unaided eye are near magnitude 6. The scale is anchored to the bright star Vega, which has a magnitude close to 0.
 
 A magnitude is measured through a filter. The filter passes one range of colors, called a band. The V band, for example, covers green and yellow light.
 
@@ -35,7 +35,7 @@ An exoplanet is a planet that orbits another star. When the planet passes in fro
 - Comparison stars remove effects such as thin cloud, so only real changes remain.
 - A light curve shows brightness over time and reveals variable stars and exoplanet transits.
 
-## Related pages
+## Sections
 
 - [Photometry](../pipelines/photometry.md)
 - [Sky positions](sky_positions.md)

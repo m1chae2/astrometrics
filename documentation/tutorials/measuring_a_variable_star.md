@@ -28,7 +28,7 @@ A Repeating Patterns section gives a Detected period or a Possible period and a 
 - The light curve plots brightness against time, with one point for each frame.
 - A period search looks for brightness that rises and falls on a regular schedule.
 
-## Related pages
+## Sections
 
 - [Photometry pipeline](../pipelines/photometry.md)
 - [Image Processing](../user_interface/manual/image_processing.md)

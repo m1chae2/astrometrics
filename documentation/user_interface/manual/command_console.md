@@ -61,7 +61,7 @@ A script is ordinary Python. The names `selection`, `show` and `doc` exist only 
 - Terminal commands and preloaded names give quick access to the data and the documentation.
 - A script is ordinary Python, except for the names that exist only in the console.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Image Processing](image_processing.md)

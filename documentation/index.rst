@@ -69,7 +69,6 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
    introduction/overview
    introduction/stored_data
    introduction/judging_quality
-   Glossary
 
 .. toctree::
    :caption: Astronomy basics
@@ -130,3 +129,11 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
    api/using_the_libraries
    api/astrometricslib
    api/wayfindinglib
+
+.. The Glossary serves every section, so it comes last, outside the groups.
+.. Every section PDF also carries it as an appendix (latex_appendices in conf.py).
+
+.. toctree::
+   :hidden:
+
+   Glossary

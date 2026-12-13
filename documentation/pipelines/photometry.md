@@ -70,7 +70,9 @@ A light curve is saved only for a star with a high enough signal-to-noise ratio,
 - The [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs these calls on sample data.
 :::
 
-In the desktop app, open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone, using the ticked frames or, with none ticked, the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. After a period search, the Repeating Patterns section gives the period and the chance that noise alone produced it. The Stellar Analysis panel has a Run period analysis button.
+## In the desktop app
+
+Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone, using the ticked frames or, with none ticked, the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. After a period search, the Repeating Patterns section gives the period and the chance that noise alone produced it. The Stellar Analysis panel has a Run period analysis button.
 
 ## Quality checks
 
@@ -82,7 +84,7 @@ The pipeline checks that the comparison stars scatter as little as predicted, th
 - The pipeline removes whole-frame changes such as cloud and flags stars that change more than noise explains.
 - Period searches look for repeating rises, falls and dips in the light curves.
 
-## Related pages
+## Sections
 
 - [Brightness and variable stars](../basics/brightness.md)
 - [Stacking](stacking.md)

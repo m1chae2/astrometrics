@@ -95,7 +95,7 @@ US spelling throughout: catalog, color, center, neighbor, behavior, gray, normal
 - One line per paragraph; no hard wrapping.
 - A lead-in is `**Label.**` followed by the text. Bold is for lead-ins only.
 - Italics mark a term where it is defined.
-- **Opening and summary.** Every page and notebook, except the home page, the Glossary and the generated reference, states what the reader will learn and ends with a recap. The opening paragraph ends with one sentence that names the topics in page order, in the form "This page explains A, B and C." ("This notebook shows ..." in a notebook). A `## Summary` section comes directly before `## Related pages`. It holds two to five one-sentence bullets that restate the main points of the page and add no new facts.
+- **Opening and summary.** Every page and notebook, except the home page, the Glossary and the generated reference, states what the reader will learn and ends with a recap. The opening paragraph ends with one sentence that names the topics in page order, in the form "This page explains A, B and C." ("This notebook shows ..." in a notebook). A `## Summary` section comes directly before `## Sections`. It holds two to five one-sentence bullets that restate the main points of the page and add no new facts.
 
 ### 6.3 Tables
 

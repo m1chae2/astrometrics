@@ -69,7 +69,9 @@ Astrometry works out where an image points on the sky and which stars it contain
 - The [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs these calls on sample data.
 :::
 
-In the desktop app, open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect.
+## In the desktop app
+
+Open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect.
 
 ## Quality checks
 
@@ -81,7 +83,7 @@ The pipeline checks that the image was solved, that stars were found, that enoug
 - The pipeline matches the stars to catalogs and names them.
 - Photometry and spectroscopy read these results, so astrometry runs first.
 
-## Related pages
+## Sections
 
 - [Sky positions](../basics/sky_positions.md)
 - [Stacking](stacking.md)

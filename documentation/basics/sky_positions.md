@@ -6,7 +6,7 @@ To identify a star in an image, the software must know where on the sky the imag
 
 Positions on the sky are given as two angles.
 
-- Right ascension (RA) is the angle around the sky, measured eastward from a fixed reference point on the celestial equator. It runs from 0° to 360° and is often written in hours, minutes and seconds.
+- Right ascension (RA) is the angle around the sky, measured eastward along the celestial equator from the March equinox point. This is the point where the Sun crosses the celestial equator each March. It runs from 0° to 360° and is often written in hours, minutes and seconds.
 - Declination (Dec) is the angle north or south of the celestial equator, which is the Earth's equator projected onto the sky. It is written in degrees. The north celestial pole is at +90°.
 
 Because the stars are so far away, their coordinates change only slowly. The coordinates of an object are therefore the same from any place on Earth.
@@ -36,7 +36,7 @@ Once an image is solved, each star in it can be matched to a catalog entry. This
 - Plate solving matches the star pattern of an image to a catalog and gives a mapping from pixels to sky positions.
 - A solved image lets each star be matched to a catalog entry.
 
-## Related pages
+## Sections
 
 - [Astrometry](../pipelines/astrometry.md)
 - [Images and calibration](images_and_calibration.md)

@@ -61,7 +61,7 @@ A table with Target, Alt, Az and Until (UTC) for the targets now above the horiz
 - The Execution Queue shows the progress of the night.
 - Visible Targets lists the targets now above the horizon.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Planetarium](planetarium.md)

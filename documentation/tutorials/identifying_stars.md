@@ -30,7 +30,7 @@ The same plate solution lets later steps find each star again. See [Measuring a 
 - Labels mark detected stars, named stars and catalog stars that were not detected.
 - The Astronomy Manager shows the details of a labeled star.
 
-## Related pages
+## Sections
 
 - [Astrometry pipeline](../pipelines/astrometry.md)
 - [Image Viewer](../user_interface/manual/image_viewer.md)

@@ -68,7 +68,9 @@ A single frame of a faint object is noisy and carries camera flaws. Stacking com
 - The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
 :::
 
-In the desktop app, open the Image Processing view, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is grayed out when the frames come from more than one camera or optic.
+## In the desktop app
+
+Open the Image Processing view, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Stack Frames is grayed out when the frames come from more than one camera or optic.
 
 ## Quality checks
 
@@ -80,7 +82,7 @@ The pipeline checks that enough frames were kept, that each master has enough ca
 - The pipeline calibrates each frame, sets aside poor frames, aligns the rest and averages them.
 - Quality checks appear as warnings in the stack summary, and the stack is still built.
 
-## Related pages
+## Sections
 
 - [Images and calibration](../basics/images_and_calibration.md)
 - [Astrometry](astrometry.md)

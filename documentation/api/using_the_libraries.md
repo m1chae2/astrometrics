@@ -139,7 +139,7 @@ The generated reference lists every public name with its arguments: [astrometric
 - Every call returns a result object, and every pipeline run records a job.
 - The generated reference lists the public names.
 
-## Related pages
+## Sections
 
 - [Notebook tutorials](../notebooks/index.md)
 - [Stacking images tutorial](../tutorials/stacking_images.md)

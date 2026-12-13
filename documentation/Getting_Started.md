@@ -52,7 +52,7 @@ Once the frames are imported, continue with [Stacking images](tutorials/stacking
 - A target is added in the Observation Manager with a name and optional coordinates.
 - Frames download from the telescope computer into the library, automatically or by hand.
 
-## Related pages
+## Sections
 
 - [Window and views](user_interface/manual/window.md)
 - [Stacking images](tutorials/stacking_images.md)

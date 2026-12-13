@@ -56,7 +56,7 @@ The left column lists targets and stars. The center is the sky map, with a toolb
 - Map controls and the time bar change the view and the time.
 - The view locates objects, sets the framing and slews the telescope.
 
-## Related pages
+## Sections
 
 - [Window and views](window.md)
 - [Astronomy Manager](astronomy_manager.md)

@@ -1,6 +1,6 @@
 # Asteroid detection
 
-Asteroids are small rocky bodies that orbit the Sun. Against the background stars they shift from one frame to the next. The asteroid detection pipeline searches a sequence of frames of one field for faint point sources that move in this way, then checks each confirmed mover against a list of known asteroids. It produces a list of moving-object candidates, each marked as a known asteroid or as an unidentified mover. The pipeline is experimental, and every result needs a manual check. It needs a stack of the same field with a plate solution (see [astrometry](astrometry.md) and [stacking](stacking.md)). This page explains the processing steps, the results and the quality checks of asteroid detection.
+Asteroids are small rocky bodies that orbit the Sun. Against the background stars they shift from one frame to the next. The asteroid detection pipeline searches a sequence of frames of one field for faint point sources that move in this way, then checks each confirmed mover against a list of known asteroids. It produces a list of moving-object candidates, each marked as a known asteroid or as an unidentified mover. The pipeline is experimental, and every result needs a manual check. It needs a stack of the same field with a plate solution (see [astrometry](astrometry.md) and [stacking](stacking.md)). This page explains the processing steps, the results, how the desktop app starts the pipeline and the quality checks of asteroid detection.
 
 ## Process
 
@@ -50,6 +50,8 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 - {py:meth}`astrometrics.visualization.plot_asteroids(target) <astrometricslib.Visualization.plot_asteroids>` draws the stack with the detected tracks.
 :::
 
+## In the desktop app
+
 The desktop app does not show these results, and Analyze Target does not run this pipeline. A script run in the Command Console starts it (see the [Command Console](../user_interface/manual/command_console.md) page).
 
 ## Quality checks
@@ -62,7 +64,7 @@ Each check is recorded as passed, failed or not checked. The run reports a failu
 - It checks each confirmed mover against a list of known asteroids.
 - The pipeline is experimental, and every result needs a manual check.
 
-## Related pages
+## Sections
 
 - [Moving objects](../basics/moving_objects.md)
 - [Stacking](stacking.md)

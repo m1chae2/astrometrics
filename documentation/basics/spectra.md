@@ -1,6 +1,6 @@
 # Spectra
 
-Spreading the light of a star into its colors shows what the star contains and how hot it is. This page explains the spectrum, the grating, absorption lines and star classes.
+Spreading the light of a star into its colors shows what the star contains and how hot it is. This page explains the spectrum, the grating, absorption and emission lines and star classes.
 
 ## Spectrum
 
@@ -15,11 +15,13 @@ With a grating, each star in the image makes two parts:
 - The zero order, a point image of the star that is not bent.
 - The first order, a short rainbow-colored spectrum trail beside it. This trail is the spectrum. Blue light lies nearer the point image and red light lies farther away.
 
-Because no narrow slit is used, every star in the field makes its own spectrum at the same time. The spectrum trails are short and blurred, so the method shows the overall shape and the strongest lines, not fine detail.
+Because no narrow slit is used, every star in the field makes its own spectrum at the same time. The spectrum trails are short and blurred, so this method shows the overall shape and the strongest lines, not fine detail. Fine detail needs a spectrograph with a narrow slit, which spreads the light of one star much farther.
 
 ## Absorption lines
 
 The outer layers of a star contain cooler gas. Atoms in that gas absorb light at exact wavelengths. This leaves narrow dark dips in the spectrum, called absorption lines. Each kind of atom produces its own set of lines, so the lines show what the star contains.
+
+Hot, thin gas does the opposite. It gives off light at the same exact wavelengths, which makes narrow bright peaks called emission lines. Glowing gas clouds, called nebulae, and some stars show emission lines. The software looks for both kinds of line.
 
 ## Star classes
 
@@ -34,7 +36,7 @@ The software compares the measured spectrum with reference spectra of each class
 - Absorption lines show which atoms are in the star.
 - The line pattern sorts stars into classes from O to M, and the software reports the closest match.
 
-## Related pages
+## Sections
 
 - [Spectroscopy](../pipelines/spectroscopy.md)
 - [Brightness and variable stars](brightness.md)

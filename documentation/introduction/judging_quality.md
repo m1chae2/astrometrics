@@ -1,6 +1,6 @@
 # Quality checks
 
-Each pipeline tests its own results and reports when a result may be weak. This page explains the principle of quality checks, warnings and the handling of missing data.
+Each pipeline tests its own results and reports when a result may be statistically weak. This page explains the principle of quality checks, warnings and the handling of missing data.
 
 ## Principle
 
@@ -26,7 +26,7 @@ When too few frames exist or a needed measurement is missing, the pipeline repor
 - A failed check is shown as a warning with the finding, the measurements and a suggested action.
 - Missing data is reported as "not enough data" and is never estimated or counted as a pass.
 
-## Related pages
+## Sections
 
 - [Stored data](stored_data.md)
 - [Overview](overview.md)

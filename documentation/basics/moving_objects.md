@@ -40,7 +40,7 @@ Because these can look like an asteroid, each result needs a manual check.
 - A mover is a known asteroid if it matches a listed position and is otherwise not identified.
 - Satellites, aircraft, comets and cosmic rays can look like asteroids, so each result needs a manual check.
 
-## Related pages
+## Sections
 
 - [Asteroid detection](../pipelines/asteroid_detection.md)
 - [Images and calibration](images_and_calibration.md)

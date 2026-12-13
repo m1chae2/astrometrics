@@ -77,7 +77,7 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Quality check | A pass or fail test that a pipeline runs on its own result. See [Quality checks](introduction/judging_quality.md). |
 | View | One screen of the desktop app, such as Image Processing or the Observatory Manager. See [Window and views](user_interface/manual/window.md). |
 
-## Related pages
+## Sections
 
 - [Overview](introduction/overview.md)
 - [Stored data](introduction/stored_data.md)

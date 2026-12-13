@@ -27,7 +27,7 @@ This notebook shows how to register the M 13 sample frames as a target and how t
 :link: /notebooks/astrometrics/user_guide/02_stacking
 :link-type: doc
 
-This notebook shows how to stack the M 13 Luminance frames into one image, then how to read the stack output, the preview image, the frames set aside, the comparison with the previous stack and the target dashboard.
+This notebook shows how to stack the M 13 Luminance frames into one image, then how to read the stack output, the preview image, the frames set aside and the comparison with the previous stack.
 :::
 
 :::{grid-item-card} Star identification
@@ -41,7 +41,7 @@ This notebook shows how to plate solve a stacked image of M 13, then how to read
 :link: /notebooks/astrometrics/user_guide/04_variable_star_light_curve
 :link-type: doc
 
-This notebook shows how to measure the brightness of the stars in M 13 across many frames, how to list candidate variable stars and how to plot the light curve of one star.
+This notebook shows how to measure the brightness of the stars in M 13 across many frames, how to list candidate variable stars, how to plot the light curve of one star and how to draw the target dashboard.
 :::
 
 :::{grid-item-card} Spectrum

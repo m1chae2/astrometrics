@@ -15,13 +15,19 @@ repos:
       - id: trailing-whitespace
       - id: check-toml
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.0
+  # ruff runs from .venv, at the version in uv.lock (dev group), the same
+  # version CI runs, so the hook and CI cannot disagree.
+  - repo: local
     hooks:
       - id: ruff
-        args: [--fix]
+        name: ruff
+        entry: .venv/bin/ruff check --force-exclude --fix
+        language: system
         types_or: [python, pyi, jupyter, markdown]
       - id: ruff-format
+        name: ruff-format
+        entry: .venv/bin/ruff format --force-exclude
+        language: system
         types_or: [python, pyi, jupyter, markdown]
 
   # numpydoc-validation is deliberately not used. Ruff already enforces
@@ -58,7 +64,7 @@ repos:
         name: Documentation Lint (Vale and markdownlint)
         # Spelling, terms, units, status labels and Markdown mechanics; see
         # .claude/skills/documentation-style/CONVENTIONS.md. Needs vale
-        # (.venv/bin/pip install vale) and Node.js for markdownlint-cli2.
+        # (dev group, from build/linux/setup_venv.sh) and Node.js for markdownlint-cli2.
         entry: build/documentation/lint_docs.sh
         language: system
         pass_filenames: false

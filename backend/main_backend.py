@@ -19,6 +19,7 @@ if __name__ == "__main__":
 import asyncio
 import faulthandler
 import logging
+import multiprocessing
 import os
 import queue
 import signal
@@ -394,4 +395,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # The packaged backend (PyInstaller, see backend/backend.spec) starts each
+    # worker process by running this program again. freeze_support() turns
+    # such a run into the worker it was meant to be, instead of a second
+    # server on the same port. From source it does nothing.
+    multiprocessing.freeze_support()
     main()

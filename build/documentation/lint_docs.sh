@@ -10,7 +10,7 @@
 # Usage: build/documentation/lint_docs.sh [--fix]
 #   --fix   let markdownlint repair what it can (list markers, blank lines).
 #
-# Needs: vale (in the dev extra: pip install -e ".[dev]") and npx (Node.js).
+# Needs: vale (in the dev group, installed by build/linux/setup_venv.sh) and npx (Node.js).
 # CI installs both.
 # ==============================================================================
 set -euo pipefail
@@ -41,7 +41,7 @@ echo "== vale =="
 if [[ -x "${VALE}" ]]; then
     "${VALE}" --no-wrap "${FILES[@]}" || status=1
 else
-    echo "vale not found; install it with: .venv/bin/pip install vale==3.22.0.0 (or the dev extra)" >&2
+    echo "vale not found; run ./build/linux/setup_venv.sh (vale is in the dev group)" >&2
     status=1
 fi
 exit "${status}"

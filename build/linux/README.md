@@ -59,6 +59,19 @@ build/linux/run_astrometrics.sh status
 
 The group holds only what these scripts start. The MCP servers belong to the Claude Code session that started them, and each one exits when that session closes.
 
+## build_astrometrics.sh: the .deb package
+
+`build_astrometrics.sh` builds the desktop app and packages it as a `.deb`. The package holds the app window, the built UI and the Python backend, which PyInstaller bundles as one program (`dist/backend/backend`, from `backend/backend.spec`). Installing the package runs no Python or pip on the user's computer.
+
+1. Install the Node packages from `package-lock.json` (`npm ci`).
+2. Fetch Aladin Lite, the sky viewer, with `build/packaging/fetch_aladin.sh`.
+3. Build the UI with Vite.
+4. Run `setup_venv.sh`, so the backend is built from the package versions in `uv.lock`, then run PyInstaller.
+5. Start the bundled backend once and stop with an error if it does not answer within 60 seconds.
+6. Make the `.deb` with Electron Forge (`forge.config.js`) in `out/make/deb/<arch>/`.
+
+`verify_deb.sh` checks that the package holds the app, the UI, the backend program and the desktop entry. `test_install.sh` installs the package and checks that the backend program is in place. The `package` workflow runs all three on each change to the packaging and keeps the `.deb` as a workflow artifact. On a version tag (`v*`) it also writes a SHA-256 checksum file, signs a build-provenance attestation, and attaches both with the `.deb` to a draft GitHub release; `gh attestation verify <file>.deb --repo m1chae2/astrometrics` checks a download. `build/packaging/uninstall_astrometrics.sh` also removes what older packages installed outside the app folder. For exact behavior, read the scripts.
+
 ## run_astrometrics.sh: start order
 
 `start` launches the backend in the background without waiting for it, starts Vite, and starts Electron as soon as Vite answers. The splash screen therefore appears within about a second, while the backend is still starting. The splash polls the backend's `/api/ready` route and stays up until the backend has finished its warm-up. A refused connection during that time is normal and is not logged as an error. If the backend dies while starting (its process id in `.run_pids/backend.pid` no longer exists), or nothing answers for two minutes, Electron shows a "backend not running" dialog with Retry and Quit. Electron is started from `node_modules/.bin/electron` directly, because `npx` adds a quarter of a second.

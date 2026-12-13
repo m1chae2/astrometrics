@@ -81,6 +81,15 @@ export class BackendManager {
     const env = this._backendEnv();
 
     const resolved = this.platform.resolveBackendExecutable(workingDir, !isDev);
+    if (!resolved) {
+      // No bundled backend and no virtual environment: the install is
+      // incomplete. Marking the backend as exited makes waitUntilWarm stop at
+      // once, and the "backend not running" dialog then says how to start it.
+      log.error(`No backend found in ${workingDir}: no bundled backend and no virtual environment.`);
+      this.backendExited = true;
+      if (onReady) onReady();
+      return;
+    }
     log.info(`Spawning backend: command=${resolved.command}, args=${JSON.stringify(resolved.args)}, maxThreads=${env.OMP_NUM_THREADS}`);
 
     const spawnCwd = resolved.isBinary ? path.dirname(resolved.command) : workingDir;

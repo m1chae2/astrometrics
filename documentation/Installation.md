@@ -3,7 +3,7 @@
 This page describes how to install the Astrometrics desktop app from source on Ubuntu Linux, check the installation, update the app and remove it. For the Python libraries, see [Using the libraries](api/using_the_libraries.md).
 
 :::{note}
-Ubuntu is the main supported system. Windows 11 runs the app from source for frames already on disk: viewing, stacking and quality measurements. The scripts `build\windows\setup_windows.ps1` and `build\windows\run_astrometrics.ps1` install and start it. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
+Ubuntu is the main supported system. Windows 11 runs the app from source for frames already on disk: viewing, stacking and quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
 :::
 
 ## Requirements
@@ -13,10 +13,12 @@ The system packages need `sudo` rights and an internet connection. Processing fr
 | Software | Purpose |
 | --- | --- |
 | Git | Downloads the code |
-| Python 3.15 or newer | Runs the backend, the program that performs the processing |
-| Node.js 24 and npm | Runs the app window |
+| uv and Python 3.15 | Runs the backend, the program that performs the processing. uv installs Python and the Python packages |
+| Node.js 26 and npm | Runs the app window |
 | Siril | Stacks frames. Stacking combines many frames into one image |
 | INDI and build tools | Control the telescope hardware |
+
+The setup script installs uv and Python 3.15 for the current user, without `sudo`. Node.js is installed separately. On Ubuntu under WSL (Windows Subsystem for Linux), `sudo ./build/linux/setup_wsl.sh` installs it.
 
 [Third-party notices](https://github.com/m1chae2/astrometrics/blob/main/THIRD_PARTY_NOTICES.md) lists the licenses of this software.
 
@@ -37,7 +39,7 @@ The system packages need `sudo` rights and an internet connection. Processing fr
 
    The option `--siril-source=flatpak` installs Siril from Flathub. Only that version supports weighted stacking.
 
-3. Install Node.js 24 or newer and npm if `node -v` shows an older version.
+3. Install Node.js 26 and npm if `node -v` shows an older version.
 
 4. Create the Python environment and install the app into it.
 
@@ -45,7 +47,7 @@ The system packages need `sudo` rights and an internet connection. Processing fr
    ./build/linux/setup_venv.sh
    ```
 
-   The script also creates a default configuration when none exists.
+   The script installs uv in `~/.local/bin` if it is missing, then Python 3.15, and creates the `.venv` folder in the repository. The package versions come from `uv.lock`, a file in the repository that pins each package, so every computer receives the same versions. Python 3.15 is kept in `~/.local/share/uv/python`, and Ubuntu updates do not change it. Three packages depend on the computer and are optional: telescope control, a faster period search and support for an NVIDIA graphics card. A failed install of one of them is a warning, not an error. The script also creates a default configuration when none exists, and running it again is safe.
 
 5. Download Siril's star catalog, which its plate solver needs. Plate solving finds where on the sky an image points. The download is about 1.5 GB. Run the script without `sudo`.
 
@@ -61,7 +63,7 @@ The system packages need `sudo` rights and an internet connection. Processing fr
    ./astrometrics.sh start
    ```
 
-   The first start downloads missing frontend packages. A splash screen shows while the backend loads.
+   The first start installs missing frontend packages with `npm ci`. A splash screen shows while the backend loads.
 
 ## Configure the app
 
@@ -106,7 +108,7 @@ Stop the app with `./astrometrics.sh stop`.
 
 1. Stop the app with `./astrometrics.sh stop`.
 2. Run `git pull`.
-3. Run `./build/linux/setup_venv.sh` again, then `npm install`.
+3. Run `./build/linux/setup_venv.sh` again, then `npm ci`. An environment made before the project used uv is replaced on this run.
 4. Start the app with `./astrometrics.sh start`.
 
 On Windows, close the app, run `git pull` and run `build\windows\setup_windows.ps1` again.
@@ -121,11 +123,15 @@ The frames stay in the library folder set as Library Path.
 
 ## Troubleshooting
 
-**`No Python 3.15+ interpreter found`.** Install `python3.15`, or set `PYTHON_BIN` to the path of a 3.15 interpreter, and rerun `setup_venv.sh`.
+**`Required uv version ... does not match`.** The installed uv is older than the version the project requires. Run `uv self update`, then `setup_venv.sh` again.
+
+**`uv sync failed`.** `uv.lock` no longer matches `pyproject.toml`, usually after a dependency was changed by hand. Run `uv lock`, commit the new `uv.lock`, and run `setup_venv.sh` again.
 
 **`Virtual environment ... appears broken`.** Run `./build/linux/setup_venv.sh --force`, which rebuilds `.venv`.
 
 **`pyindi-client install failed`.** Run `install_ubuntu_deps.sh`, then `setup_venv.sh` again. Without the package, the mount shows as disconnected.
+
+**`compiling _extractor_c.c failed`.** The spectrum extraction needs this compiled module. Install `build-essential`, which `install_ubuntu_deps.sh` adds, and run `setup_venv.sh` again. On Windows, install the Visual Studio Build Tools with the "Desktop development with C++" workload.
 
 **`Backend process died during startup`, or the splash screen does not close.** Read the backend log in `~/.local/state/astrometrics/logs/run/`.
 

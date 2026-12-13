@@ -5,7 +5,6 @@
  */
 
 import path from 'path';
-import fs from 'fs';
 import process from 'process';
 import { exec } from 'child_process';
 import { BasePlatform } from './base.js';
@@ -108,35 +107,18 @@ export class LinuxPlatform extends BasePlatform {
   }
 
   /**
-   * Resolves Linux backend executable candidate paths.
+   * Finds the Linux backend: the bundled one in the .deb, or `.venv` in a copy
+   * of the source code.
    *
    * @param {string} appPath
    * @param {boolean} isPackaged
-   * @returns {{ command: string, args: string[], isBinary: boolean }}
+   * @returns {{ command: string, args: string[], isBinary: boolean } | null}
    */
   resolveBackendExecutable(appPath, isPackaged) {
-    if (isPackaged) {
-      const possibleBinaryPaths = [
-        path.join(appPath, 'dist', 'backend', 'backend'),
-        path.join(appPath, 'backend', 'dist', 'backend', 'backend'),
-        process.resourcesPath ? path.join(process.resourcesPath, 'app', 'dist', 'backend', 'backend') : null,
-        process.resourcesPath ? path.join(process.resourcesPath, 'dist', 'backend', 'backend') : null
-      ].filter(Boolean);
-
-      const foundPath = possibleBinaryPaths.find(p => fs.existsSync(p));
-      if (foundPath) {
-        return { command: foundPath, args: [], isBinary: true };
-      }
-    }
-
-    // Dev mode or venv fallback
-    const localPython = path.join(appPath, '.venv', 'bin', 'python3');
-    if (fs.existsSync(localPython)) {
-      return { command: localPython, args: ['-m', 'backend.main_backend'], isBinary: false };
-    }
-
-    // Installed system package wrapper fallback
-    return { command: 'astrometrics-backend', args: [], isBinary: false };
+    return this.findBackendExecutable(appPath, isPackaged, {
+      binaryName: 'backend',
+      venvPythons: [['.venv', 'bin', 'python3']]
+    });
   }
 
   /**

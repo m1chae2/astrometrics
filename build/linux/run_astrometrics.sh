@@ -199,13 +199,13 @@ check_and_fix_sandbox() {
 }
 
 # ---------------------------------------------------------------------------
-# check_frontend_deps: verifies that vite is available or runs npm install.
+# check_frontend_deps: verifies that vite is available or runs npm ci.
 # ---------------------------------------------------------------------------
 check_frontend_deps() {
   if [ -x "$ROOT_DIR/node_modules/.bin/vite" ]; then return 0; fi
   if command -v npm >/dev/null 2>&1; then
     echo "Installing frontend dependencies..."
-    (cd "$ROOT_DIR" && npm install) || return 1
+    (cd "$ROOT_DIR" && npm ci) || return 1
     return 0
   fi
   echo "npm not found."
@@ -334,7 +334,7 @@ start_electron_bg() {
         set -e
         echo "$pid" > "$ELECTRON_PID_FILE"
     else
-        echo "node_modules/.bin/electron not found; run npm install." >&2
+        echo "node_modules/.bin/electron not found; run npm ci." >&2
     fi
 }
 

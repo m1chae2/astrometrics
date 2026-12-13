@@ -4,13 +4,13 @@ Thank you for helping. This page covers how to set up, check and submit a change
 
 ## Set up
 
-Astrometrics needs Python 3.15 or newer. The [installation guide](documentation/Installation.md) lists the system packages. Then create the environment:
+Astrometrics needs Python 3.15 or newer. The setup script installs it with [uv](https://docs.astral.sh/uv/). The [installation guide](documentation/Installation.md) lists the system packages. Then create the environment:
 
 ```bash
 ./build/linux/setup_venv.sh
 ```
 
-The script creates `.venv`, installs the package and copies the configuration template. Install the pre-commit hooks once per clone:
+The script creates `.venv`, installs the package with the versions pinned in `uv.lock` and copies the configuration template. After changing a dependency in `pyproject.toml`, run `uv lock` and commit `uv.lock` with the change; the setup script and CI refuse a lock file that no longer matches. Install the pre-commit hooks once per clone:
 
 ```bash
 .venv/bin/pre-commit install
@@ -121,7 +121,7 @@ The site has seven navigation groups: Introduction, Astronomy basics, Pipelines,
   .venv/bin/pytest astrometricslib/test/test_documentation_style.py astrometricslib/test/test_documentation_site.py -q
   ```
 
-  Then lint the prose and Markdown with `build/documentation/lint_docs.sh` (Vale and markdownlint; Vale comes with the dev extra, `.venv/bin/pip install -e ".[dev]"`, and markdownlint runs through `npx`). Use `--fix` to let markdownlint repair list and spacing issues. Finally build the site with warnings as errors: `bash build/linux/build_docs.sh`. The pre-commit hook `documentation-lint` runs the linters on each commit.
+  Then lint the prose and Markdown with `build/documentation/lint_docs.sh` (Vale and markdownlint; Vale comes with the dev group, which `setup_venv.sh` installs, and markdownlint runs through `npx`). Use `--fix` to let markdownlint repair list and spacing issues. Finally build the site with warnings as errors: `bash build/linux/build_docs.sh`. The pre-commit hooks `documentation-rules` and `documentation-lint` run the tests and the linters on each commit.
 
 ## Commit messages
 

@@ -25,6 +25,9 @@ build:
       # Unshallow so any version-derivation and "last updated" metadata sees
       # real history rather than a single grafted commit.
       - git fetch --unshallow || true
+    # The project, then the docs dependency group from pyproject.toml.
+    install:
+      - python -m pip install . --group docs
     post_build:
       # One PDF for each navigation group, served next to the HTML pages at
       # pdf/<name>.pdf and linked from the home page.
@@ -32,13 +35,6 @@ build:
 
 conda:
   environment: documentation/rtd_environment.yaml
-
-python:
-  install:
-    - method: pip
-      path: .
-      extra_requirements:
-        - docs
 
 sphinx:
   configuration: documentation/conf.py

@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import tomlkit
 
@@ -38,6 +38,9 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+
+if TYPE_CHECKING:
+    from astrometricslib.foundation.config_schema import AppConfigSchema
 
 _instance = None
 
@@ -2229,7 +2232,7 @@ class AppConfiguration:
         """
         return int(self.get_value("Processing.Parallelism", "worker_niceness", fallback="10"))
 
-    def get_schema(self):  # ruff: ignore[missing-return-type-undocumented-public-function]
+    def get_schema(self) -> AppConfigSchema:
         """Return a validated AppConfigSchema for the current configuration.
 
         The equipment is not part of it: `get_telescopes`, `get_cameras` and

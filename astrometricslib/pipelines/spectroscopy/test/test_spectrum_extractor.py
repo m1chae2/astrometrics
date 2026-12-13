@@ -4,6 +4,8 @@ Description: Verifies sub-pixel centroid anchoring, flare masking offset,
 tight spectral bounding box, and vertical profile extraction.
 """
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -28,7 +30,7 @@ class MockAstrometricsImage(AstrometricsImage):
         return self._data
 
     @property
-    def header(self):  # ruff: ignore[missing-return-type-undocumented-public-function]
+    def header(self) -> dict[str, Any]:
         """Image headers dict."""
         return self._header
 

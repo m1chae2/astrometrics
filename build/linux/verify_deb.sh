@@ -1,36 +1,47 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
 # verify_deb.sh
-# Verifies the contents of the generated .deb package.
-# Usage: ./build/linux/verify_deb.sh
+# Checks the contents of the .deb that build_astrometrics.sh makes: the app
+# window, the built UI and the bundled backend program must all be inside.
+#
+# Usage:
+#   ./build/linux/verify_deb.sh              - check the newest .deb under out/make/deb
+#   ./build/linux/verify_deb.sh <file.deb>   - check the given file
+
+set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-DEB_FILE=$(ls dist/*with-backend.deb 2>/dev/null || ls dist/*.deb 2>/dev/null | head -n 1)
-
+DEB_FILE="${1:-}"
 if [ -z "$DEB_FILE" ]; then
-  echo "Error: No .deb file found in dist/"
+  DEB_FILE="$(find out/make/deb -type f -name '*.deb' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-)"
+fi
+if [ -z "$DEB_FILE" ] || [ ! -f "$DEB_FILE" ]; then
+  echo "Error: no .deb found. Run ./build/linux/build_astrometrics.sh first, or name the file." >&2
   exit 1
 fi
 
-echo "=== Verifying contents of $DEB_FILE ==="
-echo "Full package listing (first 50 lines):"
-dpkg-deb -c "$DEB_FILE" | head -n 50 || true
+echo "=== Checking $DEB_FILE ==="
+dpkg-deb --info "$DEB_FILE" | sed -n '/Package:/,/Description:/p'
+CONTENTS="$(dpkg-deb -c "$DEB_FILE" | awk '{print $NF}')"
 
-echo ""
-echo "=== Checking for /opt/astrometrics ==="
-set +o pipefail
-if dpkg-deb -c "$DEB_FILE" | grep -q "/opt/astrometrics"; then
-  set -o pipefail
-  echo "✓ /opt/astrometrics found in package"
-  dpkg-deb -c "$DEB_FILE" | grep "/opt/astrometrics" | head -n 20 || true
-else
-  set -o pipefail
-  echo "✗ ERROR: /opt/astrometrics NOT found in package!"
-  echo "This will cause installation failures."
-  exit 1
+status=0
+check() {
+  # $1: description, $2: extended regular expression for a packaged path.
+  if grep -Eq "$2" <<<"$CONTENTS"; then
+    echo "✓ $1"
+  else
+    echo "✗ $1 is missing (no path matches $2)" >&2
+    status=1
+  fi
+}
+
+check "App window (Electron executable)" '/astrometrics$'
+check "Built UI (dist/index.html)" '/resources/app(\.asar)?/dist/index\.html$|/resources/app\.asar$'
+check "Bundled backend program (dist/backend/backend)" '/dist/backend/backend$'
+check "Desktop entry" '^\./usr/share/applications/.*\.desktop$'
+
+if [ "$status" -eq 0 ]; then
+  echo "✓ Verification complete."
 fi
-
-echo "✓ Verification complete."
+exit "$status"

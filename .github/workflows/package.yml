@@ -1,0 +1,133 @@
+# ==============================================================================
+# Purpose: Build the Linux .deb with build/linux/build_astrometrics.sh, check
+#          its contents, install it on the runner, and keep it as a workflow
+#          artifact.
+#
+# Without this job a broken installer shows up only when someone builds a
+# release by hand. It runs when the packaging, the bundled backend's spec,
+# the Node or Python dependencies, or this file change; on a version tag;
+# and by hand. The .deb is kept for 14 days under the run's artifacts.
+#
+# On a version tag (v*), a second job adds a SHA-256 checksum file and a
+# signed build-provenance attestation (who built the .deb, from which commit
+# and workflow), then attaches both and the .deb to a draft GitHub release.
+# The draft stays unpublished until someone publishes it by hand. Anyone can
+# check a downloaded .deb with:
+#   gh attestation verify astrometrics_*.deb --repo m1chae2/astrometrics
+# ==============================================================================
+
+name: package
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+    paths: &paths
+      - 'build/linux/build_astrometrics.sh'
+      - 'build/linux/verify_deb.sh'
+      - 'build/linux/test_install.sh'
+      - 'build/linux/setup_venv.sh'
+      - 'build/packaging/**'
+      - 'backend/backend.spec'
+      - 'forge.config.js'
+      - 'assets/desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.tool-versions'
+      - '.github/actions/setup-python-env/**'
+      - '.github/workflows/package.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The job only reads the repository and uploads an artifact.
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Build and Check the .deb
+    # ubuntu-26.04, as in the test workflows: setup-python-env installs INDI 2
+    # from the INDI PPA, which publishes it only for 26.04, so pyindi-client
+    # builds and is bundled as it would be on a user's build machine.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Setup Python Environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Install the packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fakeroot dpkg-dev
+
+      - name: Build the .deb
+        run: ./build/linux/build_astrometrics.sh
+
+      - name: Check the package contents
+        run: ./build/linux/verify_deb.sh
+
+      - name: Install the package
+        run: ./build/linux/test_install.sh
+
+      - name: Keep the .deb
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: astrometrics-deb
+          path: out/make/deb/**/*.deb
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    name: Attest and Draft the Release
+    needs: deb
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+    steps:
+      - name: Get the .deb
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: astrometrics-deb
+          path: release
+
+      - name: Write the checksum file
+        working-directory: release
+        run: |
+          find . -mindepth 2 -name '*.deb' -exec mv {} . \;
+          sha256sum ./*.deb | sed 's| \./| |' > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*.deb
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.deb release/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
+            --title "Astrometrics $GITHUB_REF_NAME"

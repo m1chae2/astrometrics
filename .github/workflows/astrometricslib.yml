@@ -15,6 +15,8 @@ on:
       - 'documentation/**'
       - 'build/documentation/**'
       - 'pyproject.toml'
+      - 'uv.lock'
+      - '.tool-versions'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
       - '.github/actions/setup-python-env/**'
@@ -70,7 +72,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
 
@@ -80,7 +82,7 @@ jobs:
       # The MCP SDK is an optional extra that only mcp_servers/ needs.
       # Removing it here proves the library runs without it.
       - name: Remove the Optional MCP SDK
-        run: .venv/bin/pip uninstall --yes mcp
+        run: uv pip uninstall --python .venv/bin/python mcp
 
       - name: Run Unit Tests with Coverage
         env:
@@ -106,7 +108,7 @@ jobs:
       # Hidden files (the name starts with a dot) are skipped unless asked for.
       - name: Keep the coverage data
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.group }}
           path: .coverage.${{ matrix.group }}
@@ -133,15 +135,20 @@ jobs:
           exit 1
 
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: '.tool-versions'
           python-version: '3.15'
+          activate-environment: true
 
       - name: Get the coverage data
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
           merge-multiple: true
@@ -150,13 +157,13 @@ jobs:
       # two files' paths agree. The comment action reads the merged .coverage.
       - name: Merge the coverage data
         run: |
-          python -m pip install --quiet coverage
+          uv pip install --quiet coverage
           python -m coverage combine .coverage.stacking-astrometry .coverage.rest
           python -m coverage report --skip-covered | tail -n 5
 
       - name: Comment PR with Code Coverage
         if: github.event_name == 'pull_request'
-        uses: py-cov-action/python-coverage-comment-action@v3
+        uses: py-cov-action/python-coverage-comment-action@50d15ff8768f6d897b04e5a0805bd1a98f7096c4 # v3
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SUBPROJECT_ID: "astrometricslib"

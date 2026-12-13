@@ -5,7 +5,6 @@
  */
 
 import path from 'path';
-import fs from 'fs';
 import process from 'process';
 import { execSync } from 'child_process';
 import { BasePlatform } from './base.js';
@@ -206,39 +205,23 @@ export class WindowsPlatform extends BasePlatform {
   }
 
   /**
-   * Resolves compiled backend binary or venv Python path for Windows.
+   * Finds the Windows backend: the bundled one in a packaged app, or the
+   * virtual environment in a copy of the source code. build/windows/setup_windows.ps1
+   * makes `.venv-win`, so a checkout shared with Linux (whose `.venv` is there
+   * too) keeps both. A plain `.venv` is still used when it is the only one.
    *
    * @param {string} appPath
    * @param {boolean} isPackaged
-   * @returns {{ command: string, args: string[], isBinary: boolean }}
+   * @returns {{ command: string, args: string[], isBinary: boolean } | null}
    */
   resolveBackendExecutable(appPath, isPackaged) {
-    if (isPackaged) {
-      const possibleBinaryPaths = [
-        path.join(appPath, 'dist', 'backend', 'backend.exe'),
-        path.join(appPath, 'backend', 'dist', 'backend', 'backend.exe'),
-        process.resourcesPath ? path.join(process.resourcesPath, 'app', 'dist', 'backend', 'backend.exe') : null,
-        process.resourcesPath ? path.join(process.resourcesPath, 'dist', 'backend', 'backend.exe') : null
-      ].filter(Boolean);
-
-      const foundPath = possibleBinaryPaths.find(p => fs.existsSync(p));
-      if (foundPath) {
-        return { command: foundPath, args: [], isBinary: true };
-      }
-    }
-
-    // Dev or unpackaged fallback. build/windows/setup_windows.ps1 makes
-    // `.venv-win`, so a checkout shared with Linux (whose `.venv` is there too)
-    // keeps both. A plain `.venv` is still used when it is the only one.
-    const venvPython = [
-      path.join(appPath, '.venv-win', 'Scripts', 'python.exe'),
-      path.join(appPath, '.venv', 'Scripts', 'python.exe')
-    ].find(candidate => fs.existsSync(candidate));
-    if (venvPython) {
-      return { command: venvPython, args: ['-m', 'backend.main_backend'], isBinary: false };
-    }
-
-    return { command: 'python.exe', args: ['-m', 'backend.main_backend'], isBinary: false };
+    return this.findBackendExecutable(appPath, isPackaged, {
+      binaryName: 'backend.exe',
+      venvPythons: [
+        ['.venv-win', 'Scripts', 'python.exe'],
+        ['.venv', 'Scripts', 'python.exe']
+      ]
+    });
   }
 
   /**

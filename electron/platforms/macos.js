@@ -5,8 +5,6 @@
  */
 
 import path from 'path';
-import fs from 'fs';
-import process from 'process';
 import { Menu } from 'electron';
 import { BasePlatform } from './base.js';
 
@@ -96,33 +94,18 @@ export class MacOSPlatform extends BasePlatform {
   }
 
   /**
-   * Resolves backend binary or virtualenv for macOS.
+   * Finds the macOS backend: the bundled one in a packaged app, or `.venv` in
+   * a copy of the source code.
    *
    * @param {string} appPath
    * @param {boolean} isPackaged
-   * @returns {{ command: string, args: string[], isBinary: boolean }}
+   * @returns {{ command: string, args: string[], isBinary: boolean } | null}
    */
   resolveBackendExecutable(appPath, isPackaged) {
-    if (isPackaged) {
-      const candidatePaths = [
-        path.join(appPath, 'dist', 'backend', 'backend'),
-        path.join(appPath, 'backend', 'dist', 'backend', 'backend'),
-        process.resourcesPath ? path.join(process.resourcesPath, 'app', 'dist', 'backend', 'backend') : null,
-        process.resourcesPath ? path.join(process.resourcesPath, 'dist', 'backend', 'backend') : null
-      ].filter(Boolean);
-
-      const foundPath = candidatePaths.find(p => fs.existsSync(p));
-      if (foundPath) {
-        return { command: foundPath, args: [], isBinary: true };
-      }
-    }
-
-    const localPython = path.join(appPath, '.venv', 'bin', 'python3');
-    if (fs.existsSync(localPython)) {
-      return { command: localPython, args: ['-m', 'backend.main_backend'], isBinary: false };
-    }
-
-    return { command: 'python3', args: ['-m', 'backend.main_backend'], isBinary: false };
+    return this.findBackendExecutable(appPath, isPackaged, {
+      binaryName: 'backend',
+      venvPythons: [['.venv', 'bin', 'python3']]
+    });
   }
 
   /**

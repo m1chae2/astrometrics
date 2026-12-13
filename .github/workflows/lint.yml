@@ -50,6 +50,7 @@ jobs:
               - '**/*.ipynb'
               - 'pyproject.toml'
               - 'uv.lock'
+              - '.tool-versions'
               - '.github/workflows/lint.yml'
             frontend:
               - 'ui/**'
@@ -79,7 +80,7 @@ jobs:
         # PATH, so `python` and the tools installed below come from it.
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.15'
+          version-file: '.tool-versions'
           python-version: '3.15'
           activate-environment: true
 
@@ -110,7 +111,7 @@ jobs:
         # PATH, so `python` and the tools installed below come from it.
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.15'
+          version-file: '.tool-versions'
           python-version: '3.15'
           activate-environment: true
 

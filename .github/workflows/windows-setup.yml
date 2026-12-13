@@ -29,6 +29,7 @@ on:
       - 'astrometricslib/astrometrics.config.example.toml'
       - 'pyproject.toml'
       - 'uv.lock'
+      - '.tool-versions'
       - 'package.json'
       - 'package-lock.json'
       - 'ui/mcp/package.json'

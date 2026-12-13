@@ -190,3 +190,21 @@ describe('BackendManager.waitUntilWarm', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 });
+
+describe('BackendManager.start with no backend', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** Verifies a missing backend opens the "not running" path at once instead of hanging the splash screen */
+  it('marks the backend as exited and calls onReady when no backend is found', () => {
+    vi.stubEnv('SKIP_BACKEND', '');
+    const platform = { resolveBackendExecutable: () => null };
+    const manager = new BackendManager({ isPackaged: true, getAppPath: () => '/opt/app' }, platform as any);
+    const onReady = vi.fn();
+    manager.start(onReady);
+    expect(manager.backendExited).toBe(true);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect((manager as any).backendProcess).toBeFalsy();
+  });
+});

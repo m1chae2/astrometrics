@@ -23,10 +23,12 @@ $VenvDir = Join-Path $ProjectRoot ".venv-win"
 
 Write-Host "Setting up Astrometrics for Windows in $ProjectRoot" -ForegroundColor Cyan
 
-# The Python and uv versions. Keep UvVersion equal to the version pinned in
-# build/linux/setup_venv.sh and .github/actions/setup-python-env/action.yml.
+# The Python version, and the uv version from .tool-versions (the one place it
+# is pinned; CI and build/linux/setup_venv.sh read the same file).
 $PythonVersion = "3.15"
-$UvVersion = "0.13.15"
+$UvLine = Get-Content (Join-Path $ProjectRoot ".tool-versions") | Where-Object { $_ -match '^uv\s+(\S+)' } | Select-Object -First 1
+if (-not $UvLine) { throw "No uv version in .tool-versions." }
+$UvVersion = ($UvLine -split '\s+')[1]
 
 # 1. Find uv, or install it with uv's own installer into %USERPROFILE%\.local\bin.
 $Uv = (Get-Command uv -ErrorAction SilentlyContinue).Source

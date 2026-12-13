@@ -23,11 +23,15 @@ VENV_DIR="$ROOT_DIR/.venv"
 # turns on lazy imports (PEP 810).
 PYTHON_VERSION="3.15"
 
-# The uv version installed when uv is missing. Keep it equal to the version
-# pinned in .github/actions/setup-python-env/action.yml and
-# build/windows/setup_windows.ps1. A newer uv already on the machine is used
-# as it is; pyproject.toml sets the lowest one ([tool.uv] required-version).
-UV_VERSION="0.13.15"
+# The uv version installed when uv is missing, read from .tool-versions (the
+# one place it is pinned; CI and setup_windows.ps1 read the same file). A newer
+# uv already on the machine is used as it is; pyproject.toml sets the lowest
+# one ([tool.uv] required-version).
+UV_VERSION="$(awk '$1 == "uv" { print $2 }' "$ROOT_DIR/.tool-versions")"
+if [ -z "$UV_VERSION" ]; then
+  echo "[setup_venv] ERROR: no uv version in .tool-versions" >&2
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Helpers

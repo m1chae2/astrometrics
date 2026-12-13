@@ -14,6 +14,7 @@ on:
       - 'astrometricslib/**'
       - 'pyproject.toml'
       - 'uv.lock'
+      - '.tool-versions'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
       - '.github/actions/setup-python-env/**'

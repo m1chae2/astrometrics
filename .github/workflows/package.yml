@@ -35,6 +35,7 @@ on:
       - 'package-lock.json'
       - 'pyproject.toml'
       - 'uv.lock'
+      - '.tool-versions'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/package.yml'
   pull_request:

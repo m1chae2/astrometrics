@@ -4,7 +4,8 @@
 .. Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials,
 .. Python libraries), so the left navigation panel
 .. lists every page under its section heading. Each card links to the first
-.. page of a section. Every page must be in exactly one toctree
+.. page of a section: Introduction on its own as the starting point, then the
+.. other six in even rows. Every page must be in exactly one toctree
 .. (sphinx-build -W and astrometricslib/test/test_documentation_site.py).
 .. ==============================================================================
 
@@ -13,14 +14,17 @@ Astrometrics documentation
 
 Astrometrics is a desktop application and a pair of Python libraries for astrophotography. It plans observing sessions, controls the telescope, and processes frames into stacked images, plate solutions, brightness measurements and spectra.
 
-.. grid:: 1 2 3 3
+.. grid:: 1
     :gutter: 3
 
     .. grid-item-card:: Introduction
         :link: introduction/overview
         :link-type: doc
 
-        The app, the data it stores and its quality checks.
+        Start here: the app, the data it stores and its quality checks.
+
+.. grid:: 1 2 2 3
+    :gutter: 3
 
     .. grid-item-card:: Astronomy basics
         :link: basics/images_and_calibration
@@ -57,17 +61,6 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
         :link-type: doc
 
         The Python entry points of both libraries, with examples.
-
-.. only:: html
-
-   Each section is also available as a PDF:
-   `Introduction <pdf/astrometrics_introduction.pdf>`__,
-   `Astronomy basics <pdf/astrometrics_astronomy_basics.pdf>`__,
-   `Pipelines <pdf/astrometrics_pipelines.pdf>`__,
-   `Observatory <pdf/astrometrics_observatory.pdf>`__,
-   `Desktop user guide <pdf/astrometrics_desktop_user_guide.pdf>`__,
-   `Tutorials <pdf/astrometrics_tutorials.pdf>`__ and
-   `Python libraries <pdf/astrometrics_python_libraries.pdf>`__.
 
 .. toctree::
    :caption: Introduction

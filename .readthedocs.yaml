@@ -30,7 +30,7 @@ build:
       - python -m pip install . --group docs
     post_build:
       # One PDF for each navigation group, served next to the HTML pages at
-      # pdf/<name>.pdf and linked from the home page.
+      # pdf/astrometrics_<group>.pdf (fetched by the reMarkable sync script).
       - bash build/linux/build_pdfs.sh "$READTHEDOCS_OUTPUT/html/pdf"
 
 conda:

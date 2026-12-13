@@ -1,14 +1,48 @@
 /* Purpose: Small adjustments to the Read the Docs theme.
-   The navigation panel uses the app's accent color, and the content column
+   The navigation panel uses the app's primary blue, and the content column
    is wider than the theme default so tables of the user manual fit. */
 
+/* The app's primary blue (--primary-blue in ui/common/styles/theme.css), the
+   same in light and dark mode. The dark-mode rules replace the dark theme's
+   own navy. */
 .wy-side-nav-search,
-.wy-nav-top {
-  background-color: #1890ff;
+.wy-nav-top,
+html[data-theme="dark"] body .wy-side-nav-search,
+html[data-theme="dark"] body .wy-nav-top {
+  background-color: #244a70;
 }
 
 .wy-nav-content {
   max-width: 1000px;
+}
+
+/* The logo's dots are stars, so it sits on a round patch of night sky. The
+   faint edge keeps the circle visible on the dark-mode header too. */
+html .wy-side-nav-search > a img.logo {
+  background-color: #000000;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  padding: 12px;
+}
+
+/* Dark mode: give cards and the previous/next buttons a visible edge and a
+   background a little lighter than the page. */
+html[data-theme="dark"] {
+  --sd-color-card-border: #3d4a5c;
+  --sd-color-card-border-hover: #3584e4;
+  --sd-color-card-background: #1e2430;
+}
+html[data-theme="dark"] .sd-card {
+  border-color: #3d4a5c !important;
+  background-color: #1e2430 !important;
+}
+html[data-theme="dark"] .sd-card:hover {
+  border-color: #3584e4 !important;
+}
+html[data-theme="dark"] .rst-footer-buttons .btn-neutral {
+  border: 1px solid #3d4a5c !important;
+  background-color: #1e2430 !important;
+  color: #d9d9d9 !important;
 }
 
 /* Code inside a link reads as a link: link color and an underline. */

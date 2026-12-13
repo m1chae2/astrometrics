@@ -169,18 +169,6 @@ def test_root_groups_the_navigation() -> None:
     )
 
 
-def test_home_page_links_one_pdf_per_group() -> None:
-    """The home page links the PDF of each navigation group.
-
-    build/linux/build_pdfs.sh names each PDF after its group caption, so a
-    renamed or added group needs a new link.
-    """
-    index = (SOURCE / "index.rst").read_text(encoding="utf-8")
-    linked = re.findall(r"<pdf/astrometrics_([a-z_]+)\.pdf>", index)
-    expected = [re.sub(r"[^a-z0-9]+", "_", group.lower()).strip("_") for group in NAV_GROUPS]
-    assert linked == expected, f"index.rst should link the PDFs {expected}, found {linked}."
-
-
 def test_every_page_has_one_place_in_the_navigation() -> None:
     """Each page is in exactly one toctree, unless it is an orphan."""
     counts = Counter(

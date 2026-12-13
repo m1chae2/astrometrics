@@ -1,6 +1,6 @@
 # Window and views
 
-This manual is a reference for the controls of the Astrometrics desktop app. It does not teach tasks. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). For telescope operation, see the [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md). Button and label names use the spelling shown in the app.
+This manual is a reference for the controls of the Astrometrics desktop app. It does not teach tasks. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). For telescope operation, see [Planning, control and night review](../../observatory/planning_control_review.md). Button and label names use the spelling shown in the app.
 
 ## Layout
 

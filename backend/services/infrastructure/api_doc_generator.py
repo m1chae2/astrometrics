@@ -1119,8 +1119,8 @@ def generate_user_interface_index() -> str:
         "- **[First session](../Getting_Started.md)**: a first session with the app.",
         "- **[Stacking images](../tutorials/stacking_images.md)**: from raw frames to a stacked image.",
         (
-            "- **[Observatory control guide](user_guides/Observatory_Control_and_Automation_Guide.md)**: "
-            "recipes for connecting and running the telescope."
+            "- **[Planning, control and night review](../observatory/planning_control_review.md)**: "
+            "connecting and running the telescope."
         ),
         "- **[Window and views](manual/window.md)**: the views of the app and one page for each.",
     ]

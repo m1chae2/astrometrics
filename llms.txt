@@ -30,7 +30,6 @@ Paths are relative to the repository root. The documentation site has seven grou
 ## Observatory
 
 - [Planning, control and night review](documentation/observatory/planning_control_review.md): the wayfindinglib library. Code: wayfindinglib/.
-- [Observatory control guide](documentation/user_interface/user_guides/Observatory_Control_and_Automation_Guide.md): task recipes for running the telescope from the app.
 
 ## Desktop user guide
 

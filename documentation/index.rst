@@ -103,7 +103,6 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
    :hidden:
 
    observatory/planning_control_review
-   user_interface/user_guides/Observatory_Control_and_Automation_Guide
 
 .. toctree::
    :caption: Desktop user guide

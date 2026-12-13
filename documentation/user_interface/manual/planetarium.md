@@ -55,4 +55,4 @@ The left column lists targets and stars. The center is the sky map, with a toolb
 - [Window and views](window.md)
 - [Astronomy Manager](astronomy_manager.md)
 - [Observation Manager](observation_manager.md)
-- [Observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md)
+- [Planning, control and night review](../../observatory/planning_control_review.md)

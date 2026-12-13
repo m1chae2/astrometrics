@@ -2,7 +2,7 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. The [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md) explains INDI, Ekos and Safe Mode.
+The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) explains INDI, Ekos and Safe Mode.
 
 ## Layout
 
@@ -10,7 +10,7 @@ The left column holds the Session, Targets and Controls panels. The center colum
 
 ## Equipment control
 
-While Ekos is in control, as the [observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md) describes, controls that send a command to a device are grayed out. Panels with such controls show a Why unavailable? button.
+While Ekos is in control, as [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) describes, controls that send a command to a device are grayed out. Panels with such controls show a Why unavailable? button.
 
 ## Past night view
 
@@ -67,4 +67,4 @@ The Devices panel has one button for each INDI device. It reads No INDI devices 
 
 - [Window and views](window.md)
 - [Observation Manager](observation_manager.md)
-- [Observatory control guide](../user_guides/Observatory_Control_and_Automation_Guide.md)
+- [Planning, control and night review](../../observatory/planning_control_review.md)

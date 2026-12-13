@@ -1,12 +1,26 @@
 # Planning, control and night review
 
-An observing night has three parts: deciding what to image, running the equipment, and judging how the night went. The observatory library covers all three. It plans the night, commands the telescope and cameras, and reviews the result so that the next night can be better. The reference equipment is a ZWO ASI 533MM Pro camera, an EFW Mini filter wheel, an EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera. The [observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md) describes how the app connects to this equipment.
+An observing night has three parts: deciding what to image, running the equipment, and judging how the night went. The observatory library covers all three. It plans the night, commands the telescope and cameras, and reviews the result so that the next night can be better. The reference equipment is a ZWO ASI 533MM Pro camera, an EFW Mini filter wheel, an EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera.
+
+## Equipment connection
+
+The app reaches the equipment through INDI, the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos can run a full automated night. When Ekos captures the frames, the app only monitors, and controls that send a command to a device are grayed out. A Why unavailable? button in the title bar of the panel gives the reason.
+
+1. Open Settings, then the Observatory tab.
+2. Under Telescope Connection, enter the computer name or address of the INDI server in Mount Hostname and its port in INDI Port. INDI servers often use 7624.
+3. Click Save, then open the Observatory Manager. The Devices panel lists the devices. If it reads No INDI devices connected., check the host name, the port and the server.
+
+## Telescope command permission
+
+The app starts in Safe Mode, in which it only monitors and computes. To let the app move the mount and run the camera, tick Allow Telescope Commands (Disable Safe Mode) under Safety in the Observatory tab of Settings. The message Controller mode enabled confirms the change. The setting acts at once, and clearing the box restores Safe Mode. Every device action is checked against this setting first.
 
 ## Process
 
 ### Planning
 
 Planning decides what to image and when. A target name is looked up in an online database, and the library computes when the target is high enough in the sky. A package is the plan for one target: which filters, how long each exposure lasts, how many frames, and how the camera is framed. An observing session is the planned, ordered list of packages for one night. The library suggests packages from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
+
+In the desktop app, click New package in the Observation Packages panel of the Observation Manager and select the target. In the Image Planner, set Type, Count, Filter, Exposure and Delay, the pause between frames, then click Add to List for each filter or exposure length. Add to Sequence places the package in the Execution Queue, where cards can be dragged into order. A package moves to the Complete tab when enough good frames have arrived.
 
 :::{admonition} In Python
 :class: python-call
@@ -22,6 +36,14 @@ Planning decides what to image and when. A target name is looked up in an online
 
 Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the packages of an observing session, handles a meridian flip, which is the mount turning over as a target crosses the north-south line, and copies frames from the telescope computer into the library.
 
+In the desktop app, these steps are on the Observatory Manager and the Observation Manager:
+
+- **Slew.** Select the target in the Target List and click Slew to Target, after UNPARK if the mount is parked. Then click Tracking ON. PARK parks the mount, and STOP in the Manual Guide panel halts a move at once. A new target needs its right ascension and declination, entered with Add Target.
+- **Centering.** Start Alignment takes an image, plate solves it and corrects the pointing. Each row of the Alignment Status table is one round, with the pointing error in arcseconds.
+- **Guiding.** On the Guiding tab of the Telescope Control panel, enter an exposure and a gain and click Start Guiding. In the Guiding Trends and Guiding Target panels, points near the center and flat lines indicate good guiding.
+- **Capture.** When Ekos is not capturing, Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session stops the queue after the current package. Neither Pause Session nor Stop Session stops the mount or the guider.
+- **Download.** Download Frames opens the Ingest From Telescope dialog, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
+
 :::{admonition} In Python
 :class: python-call
 
@@ -32,7 +54,7 @@ Control commands and reads the devices. The library points and parks the mount, 
 
 ### Night review
 
-Review judges the night from the stored data. The library analyzes guiding, capture and sky conditions, and measures how much light each frame lost to clouds, a bright sky or low altitude. Each finding is a statement, such as a warning about frames already taken or a recommendation for the next action. Findings are calculated on request and are not stored.
+Review judges the night from the stored data. The library analyzes guiding, capture and sky conditions, and measures how much light each frame lost to clouds, a bright sky or low altitude. Each finding is a statement, such as a warning about frames already taken or a recommendation for the next action. Findings are calculated on request and are not stored. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass.
 
 :::{admonition} In Python
 :class: python-call
@@ -42,17 +64,12 @@ Review judges the night from the stored data. The library analyzes guiding, capt
 
 ## Results
 
-Planning produces packages, sessions, visibility reports and the ranking for tonight. Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Review produces quality statements for guiding, capture and sky.
-
-In the desktop app, the Observatory Manager holds the Target List, Telescope Control, Manual Guide, Guiding Trends and Calibration Library panels. The Observation Manager holds the Observation Packages panel, the Image Planner, the Execution Queue and Visible Targets. The Stellar Analysis panel shows quality statements for a star.
-
-## Safety
-
-The app sends no commands to the equipment until Allow Telescope Commands is ticked in Settings, as the [observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md#telescope-command-permission) describes. Every device action is checked against this rule first. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass.
+Planning produces packages, sessions, visibility reports and the ranking for tonight. Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Review produces quality statements for guiding, capture and sky. The Stellar Analysis panel of the Astronomy Manager shows the quality statements for a star.
 
 ## Related pages
 
-- [Observatory control guide](../user_interface/user_guides/Observatory_Control_and_Automation_Guide.md)
+- [Observatory Manager](../user_interface/manual/observatory_manager.md)
+- [Observation Manager](../user_interface/manual/observation_manager.md)
+- [Settings](../user_interface/manual/settings.md#observatory-tab)
 - [Quality checks](../introduction/judging_quality.md)
-- [Stacking](../pipelines/stacking.md)
 - [Using the libraries](../api/using_the_libraries.md)

@@ -54,10 +54,11 @@ if ((Test-Path $VenvCfg) -and -not (Select-String -Path $VenvCfg -Pattern "^uv =
 }
 
 # 3. Install the project (editable) with the MCP extra, with exactly the versions in uv.lock.
+# The build group adds setuptools for step 3b; the other development groups are left out.
 # UV_PROJECT_ENVIRONMENT points uv at .venv-win instead of .venv.
 Write-Host "Installing Python packages..." -ForegroundColor Yellow
 $env:UV_PROJECT_ENVIRONMENT = $VenvDir
-& $Uv sync --locked --managed-python --python $PythonVersion --extra mcp
+& $Uv sync --locked --managed-python --python $PythonVersion --extra mcp --no-default-groups --group build
 if ($LASTEXITCODE -ne 0) { throw "uv sync failed. If pyproject.toml changed, run 'uv lock' and try again." }
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 

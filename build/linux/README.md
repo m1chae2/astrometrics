@@ -70,7 +70,7 @@ The group holds only what these scripts start. The MCP servers belong to the Cla
 5. Start the bundled backend once and stop with an error if it does not answer within 60 seconds.
 6. Make the `.deb` with Electron Forge (`forge.config.js`) in `out/make/deb/<arch>/`.
 
-`verify_deb.sh` checks that the package holds the app, the UI, the backend program and the desktop entry. `test_install.sh` installs the package and checks that the backend program is in place. The `package` workflow runs all three on each change to the packaging and keeps the `.deb` as a workflow artifact. `build/packaging/uninstall_astrometrics.sh` also removes what older packages installed outside the app folder. For exact behavior, read the scripts.
+`verify_deb.sh` checks that the package holds the app, the UI, the backend program and the desktop entry. `test_install.sh` installs the package and checks that the backend program is in place. The `package` workflow runs all three on each change to the packaging and keeps the `.deb` as a workflow artifact. On a version tag (`v*`) it also writes a SHA-256 checksum file, signs a build-provenance attestation, and attaches both with the `.deb` to a draft GitHub release; `gh attestation verify <file>.deb --repo m1chae2/astrometrics` checks a download. `build/packaging/uninstall_astrometrics.sh` also removes what older packages installed outside the app folder. For exact behavior, read the scripts.
 
 ## run_astrometrics.sh: start order
 

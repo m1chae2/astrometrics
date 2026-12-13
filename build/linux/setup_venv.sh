@@ -134,14 +134,15 @@ fi
 # --locked stops with an error when uv.lock no longer matches pyproject.toml;
 # after changing a dependency, run `uv lock` and commit uv.lock with it.
 # The `mcp` extra adds the MCP SDK, which only the MCP servers in mcp_servers/
-# need. The `dev` extra adds the tools the pre-commit hooks run (ruff,
-# pyrefly, pre-commit, Vale). The `docs` extra builds the documentation
-# site, and the `notebooks` extra runs the example notebooks and Jupyter.
+# need. The development groups (pyproject.toml [dependency-groups]) add the
+# rest: `dev` holds the test tools and the tools the pre-commit hooks run
+# (ruff, pyrefly, pre-commit, Vale), `docs` builds the documentation site,
+# and `notebooks` runs the example notebooks and Jupyter.
 # uv sync removes packages that uv.lock does not list, so the optional
 # packages below are installed again after it on every run.
-log "Installing the project from uv.lock (editable, with the mcp, dev, docs and notebooks extras)..."
+log "Installing the project from uv.lock (editable, with the mcp extra and the dev, docs and notebooks groups)..."
 "$UV" sync --locked --managed-python --python "$PYTHON_VERSION" \
-  --extra mcp --extra dev --extra docs --extra notebooks \
+  --extra mcp --group dev --group docs --group notebooks \
   || die "uv sync failed. If pyproject.toml changed, run 'uv lock' and try again."
 
 VENV_PYTHON="$VENV_DIR/bin/python"

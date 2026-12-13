@@ -53,7 +53,8 @@ updates:
       python-minor-and-patch:
         update-types: [minor, patch]
 
-  # Actions used by the CI workflows and the local composite action.
+  # Actions used by the CI workflows and the local composite action. Each is
+  # pinned to a commit SHA with its version in a comment; Dependabot updates both.
   - package-ecosystem: github-actions
     directories:
       - /

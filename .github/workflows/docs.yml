@@ -43,26 +43,26 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv and Python
         # uv pinned as in .github/actions/setup-python-env/action.yml.
         # activate-environment makes .venv on Python 3.15 and puts it first on
         # PATH, so `python` and the tools installed below come from it.
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.15'
           python-version: '3.15'
           activate-environment: true
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
 
       - name: Install Vale
-        # The version in uv.lock (dev extra), as in a developer's .venv.
-        run: uv sync --locked --extra dev
+        # The version in uv.lock (dev group), as in a developer's .venv.
+        run: uv sync --locked --only-group dev
 
       - name: Lint Documentation
         # Rules: .claude/skills/documentation-style/CONVENTIONS.md, .vale.ini,
@@ -75,7 +75,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           # Full history, so each page shows the date it last changed.
@@ -85,7 +85,7 @@ jobs:
         # uv pinned as in .github/actions/setup-python-env/action.yml.
         # activate-environment makes .venv on Python 3.15 and puts it first on
         # PATH, so `python` and the tools installed below come from it.
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.15'
           python-version: '3.15'
@@ -94,13 +94,13 @@ jobs:
       - name: Set up Node.js
         # For the equation check in build_docs.sh, which draws every
         # equation of the built site with MathJax.
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
 
       - name: Install Dependencies
         run: |
-          uv sync --locked --extra docs
+          uv sync --locked --no-default-groups --group docs
           npm ci --prefix build/documentation/math_check --no-audit --no-fund
 
       - name: Check Notebook Outputs Are Fresh
@@ -127,7 +127,7 @@ jobs:
           bash build/linux/build_docs.sh
 
       - name: Upload Documentation Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sphinx-docs-html
           path: documentation/_build/html
@@ -138,13 +138,13 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv and Python
         # uv pinned as in .github/actions/setup-python-env/action.yml.
         # activate-environment makes .venv on Python 3.15 and puts it first on
         # PATH, so `python` and the tools installed below come from it.
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.15'
           python-version: '3.15'
@@ -161,7 +161,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          uv sync --locked --extra docs
+          uv sync --locked --no-default-groups --group docs
 
       - name: Build LaTeX
         run: sphinx-build -W -b latex documentation documentation/_build/latex
@@ -171,7 +171,7 @@ jobs:
         run: latexmk -xelatex -interaction=nonstopmode -halt-on-error astrometrics-papers.tex
 
       - name: Upload PDF
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: astrometrics-pdf
           path: documentation/_build/latex/astrometrics-papers.pdf

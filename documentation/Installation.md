@@ -32,12 +32,12 @@ Each item is the work of others, under its own license, and you accept that lice
 | --- | --- | --- |
 | Git | Downloads the code | Your package manager |
 | uv and Python 3.15 | Runs the backend, the Python program that does the real work. uv installs Python and the Python packages | `setup_venv.sh` installs both for your user, without `sudo` |
-| Node.js 24 and npm | Runs the app window (built with Electron, a toolkit for desktop apps) | You install it yourself. `install_ubuntu_deps.sh` does not add it |
+| Node.js 26 and npm | Runs the app window (built with Electron, a toolkit for desktop apps) | You install it yourself. `install_ubuntu_deps.sh` does not add it |
 | Siril | Stacks frames. Stacking combines many frames into one image | `install_ubuntu_deps.sh` |
 | INDI and `swig`, `build-essential` and other build tools | Controls the telescope hardware | `install_ubuntu_deps.sh` |
 | Siril's plate solver | Works out which part of the sky an image shows | Comes with Siril 1.4 or newer. Step 5 below sets up its star catalog. An image with no position uses the online astrometry.net service, which needs an API key |
 
-Node.js 24 is the version the project's own tests use. On Ubuntu under WSL (Windows Subsystem for Linux), `sudo ./build/linux/setup_wsl.sh` installs it from NodeSource.
+Node.js 26, the current long-term support release, is the version the project's own tests use. On Ubuntu under WSL (Windows Subsystem for Linux), `sudo ./build/linux/setup_wsl.sh` installs it from NodeSource.
 
 ## Install the app
 
@@ -64,7 +64,7 @@ Node.js 24 is the version the project's own tests use. On Ubuntu under WSL (Wind
    sudo ./build/linux/install_ubuntu_deps.sh --siril-source=flatpak
    ```
 
-3. Install Node.js 24 and npm if `node -v` does not show version 24 or newer. See the table above.
+3. Install Node.js 26 and npm if `node -v` does not show version 26 or newer. See the table above.
 
 4. Create the Python environment and install the app into it.
 

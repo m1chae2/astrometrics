@@ -41,7 +41,7 @@ BACKEND_EXE="dist/backend/backend"
 
 # 1. Prerequisites.
 log "[1/7] Checking prerequisites..."
-command -v node >/dev/null 2>&1 || die "Node.js not found. Install Node.js 24."
+command -v node >/dev/null 2>&1 || die "Node.js not found. Install Node.js 26."
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb not found. The .deb build needs Debian or Ubuntu."
 command -v fakeroot >/dev/null 2>&1 || die "fakeroot not found. Install it with: sudo apt-get install fakeroot"
 [ -f uv.lock ] || die "uv.lock not found in $ROOT_DIR."
@@ -61,7 +61,7 @@ npm run build
 
 # 5. The Python backend as one program, from the packages in uv.lock.
 #    setup_venv.sh installs uv and Python 3.15 when they are missing.
-#    PyInstaller comes with the dev extra.
+#    PyInstaller comes with the dev group.
 if [ "$SKIP_BACKEND" -eq 1 ]; then
   log "[5/7] Skipping the backend build (--skip-backend)."
   [ -x "$BACKEND_EXE" ] || die "--skip-backend was given, but $BACKEND_EXE does not exist."

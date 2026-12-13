@@ -33,9 +33,9 @@ The packaged Linux app (`build/linux/build_astrometrics.sh`) is different from t
 | pyindi-client | Newest on PyPI | [PyPI](https://pypi.org/project/pyindi-client/) | [GPL-3.0-or-later](https://github.com/indilib/pyindi-client/blob/master/LICENSE) | Yes | Python binding to INDI that `wayfindinglib` imports. See [Python packages](#python-packages). |
 | Python 3.15 | Newest 3.15 that uv offers | [python-build-standalone](https://github.com/astral-sh/python-build-standalone), installed by uv | [PSF-2.0](https://docs.python.org/3/license.html), with the licenses of the libraries each build bundles | Yes | `setup_venv.sh` and `setup_windows.ps1` install it in the user's own folder. |
 | uv | 0.13.15, or newer if already installed | [astral.sh](https://docs.astral.sh/uv/) | [MIT or Apache-2.0](https://github.com/astral-sh/uv/blob/main/LICENSE-MIT) | Yes | Installs Python and the Python packages pinned in `uv.lock`. |
-| Node.js 24 | Ubuntu's, or NodeSource | Ubuntu archive or [NodeSource](https://github.com/nodesource/distributions) | [MIT](https://github.com/nodejs/node/blob/main/LICENSE) | Yes | `setup_wsl.sh` adds the NodeSource repository, whose scripts are [MIT](https://github.com/nodesource/distributions/blob/master/LICENSE.md). |
+| Node.js 26 | Ubuntu's, or NodeSource | Ubuntu archive or [NodeSource](https://github.com/nodesource/distributions) | [MIT](https://github.com/nodejs/node/blob/main/LICENSE) | Yes | `setup_wsl.sh` adds the NodeSource repository, whose scripts are [MIT](https://github.com/nodesource/distributions/blob/master/LICENSE.md). |
 | Electron | 45.4.1 | npm | [MIT](https://github.com/electron/electron/blob/main/LICENSE) | Yes | Draws the app window. |
-| Vale | Newest the `vale` package fetches | GitHub releases, fetched by the PyPI `vale` package | [MIT](https://github.com/errata-ai/vale/blob/v3/LICENSE) | Yes | Prose linter for the documentation, in the `dev` extra. |
+| Vale | Newest the `vale` package fetches | GitHub releases, fetched by the PyPI `vale` package | [MIT](https://github.com/errata-ai/vale/blob/v3/LICENSE) | Yes | Prose linter for the documentation, in the `dev` group. |
 | Build tools and libraries | Ubuntu's | Ubuntu archive | Each package's own | Yes | `build-essential`, `swig`, `libcfitsio-dev`, `libnova-dev`, `libdbus-1-dev`, `libglib2.0-dev` and others. Each package's terms are in `/usr/share/doc/<package>/copyright`. |
 | Aladin Lite | Newest v3 | [aladin.cds.unistra.fr](https://aladin.cds.unistra.fr/AladinLite/) | [LGPL-3.0](https://github.com/cds-astro/aladin-lite/blob/master/LICENSE) | Yes | Downloaded only by the packaging script `build/packaging/fetch_aladin.sh`. |
 
@@ -125,7 +125,7 @@ For images and data products, ESA's archive terms ask for the credit line "Credi
 
 ## Python packages
 
-`setup_venv.sh` installs the project's Python dependencies from PyPI; `pyproject.toml` lists them. The project's virtual environment, with the `mcp` and `dev` extras, held 224 packages on 2026-11-27, read from each package's installed metadata:
+`setup_venv.sh` installs the project's Python dependencies from PyPI; `pyproject.toml` lists them. The project's virtual environment, with the `mcp` extra and the `dev` group, held 224 packages on 2026-11-27, read from each package's installed metadata:
 
 | License family | Packages |
 | --- | --- |
@@ -144,9 +144,8 @@ The copyleft packages, and how the project uses each one:
 | --- | --- | --- | --- | --- |
 | `pyindi-client` | 2.2.0 | GPL-3.0-or-later | `wayfindinglib`'s INDI drivers import it. It is optional: without it, a stand-in that never connects is used. | None now: the project is itself GPL-3.0-or-later, so a package that bundles `pyindi-client`, such as the PyInstaller build, is distributed under GPL-3.0 terms as a whole, as the project's own license already requires. (This was the reason the project moved from MIT to GPL-3.0-or-later on 2026-11-28.) |
 | `sep` | 1.4.1 | LGPL-3.0-or-later | `astroalign` imports it; the project does not import it directly. PyPI has no `sep` wheel for Python 3.15 on any system (its newest wheels are for 3.13), so `pip` builds it from the source distribution, which needs a C compiler. | Low. LGPL allows use from non-GPL code. A bundled build must ship its license and let the user replace it. |
-| `rawpy` | 0.27.0 | MIT | The project imports `rawpy` to read camera raw files. | None. |
 | `certifi`, `pathspec`, `tqdm` | Installed versions | MPL-2.0 | Imported by dependencies. | None unless their files are changed. |
-| `pyinstaller`, `pyinstaller-hooks-contrib` | 6.22.0, 2026.6 | GPL-2.0 with an exception for bundled programs; GPL-2.0 or Apache-2.0 | Build tool for the packaged app, in the `dev` extra. | None: PyInstaller's license exception lets it package programs under any license. |
+| `pyinstaller`, `pyinstaller-hooks-contrib` | 6.22.0, 2026.6 | GPL-2.0 with an exception for bundled programs; GPL-2.0 or Apache-2.0 | Build tool for the packaged app, in the `dev` group. | None: PyInstaller's license exception lets it package programs under any license. |
 | `docutils` | 0.22.4 | Public domain and BSD, with a few GPL files | Used by Sphinx to build the documentation. | None: a build tool, not imported by the app. |
 
 `setup_venv.sh` also installs CuPy (`cupy-cuda13x` or `cupy-cuda12x`, 14.2.0 on 2026-12-05) when `nvidia-smi` finds an NVIDIA card. It is optional: without it, photometry measures on the CPU. CuPy is under the MIT license. The plain package needs only `numpy` and `cuda-pathfinder` and installs none of NVIDIA's CUDA runtime wheels, so installing it does not bring in NVIDIA's CUDA license agreement. It uses the CUDA toolkit libraries already on the machine (see "Programs the app runs that you install yourself"). Its `ctk` extra would install those libraries as wheels; the setup does not use it.

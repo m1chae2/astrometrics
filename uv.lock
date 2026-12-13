@@ -98,17 +98,13 @@ wheels = [
 name = "astrometrics"
 version = "0.2.0"
 source = { editable = "." }
+default-groups = ["dev", "docs", "notebooks"]
 dependencies = [
     { name = "astroalign" },
     { name = "astropy" },
     { name = "astroquery" },
-    { name = "coverage" },
-    { name = "customtkinter" },
-    { name = "datamodel-code-generator" },
     { name = "fastapi" },
     { name = "filelock" },
-    { name = "import-linter" },
-    { name = "lxml" },
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "opentelemetry-api" },
@@ -119,30 +115,41 @@ dependencies = [
     { name = "prov" },
     { name = "psutil" },
     { name = "pydantic" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-mock" },
-    { name = "pytest-xdist" },
-    { name = "rawpy" },
     { name = "scikit-image" },
     { name = "scipy" },
-    { name = "setuptools" },
-    { name = "tk" },
-    { name = "tksheet" },
     { name = "tomlkit" },
     { name = "uvicorn" },
     { name = "websockets" },
 ]
 
 [package.optional-dependencies]
+mcp = [
+    { name = "httpx" },
+    { name = "jsonschema" },
+    { name = "mcp" },
+]
+
+[package.dev-dependencies]
+build = [
+    { name = "setuptools" },
+]
 dev = [
+    { name = "coverage" },
+    { name = "datamodel-code-generator" },
     { name = "flake8" },
+    { name = "import-linter" },
+    { name = "lxml" },
     { name = "pip" },
     { name = "pre-commit" },
     { name = "pyinstaller" },
     { name = "pyrefly" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-mock" },
+    { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "safety" },
+    { name = "setuptools" },
     { name = "vale" },
 ]
 docs = [
@@ -160,16 +167,19 @@ docs = [
     { name = "sphinx-sitemap" },
     { name = "sphinxcontrib-mermaid" },
 ]
-mcp = [
-    { name = "httpx" },
-    { name = "jsonschema" },
-    { name = "mcp" },
-]
 notebooks = [
     { name = "ipykernel" },
     { name = "ipympl" },
     { name = "jupyter-client" },
     { name = "nbconvert" },
+]
+test = [
+    { name = "coverage" },
+    { name = "lxml" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-mock" },
+    { name = "pytest-xdist" },
 ]
 
 [package.metadata]
@@ -177,66 +187,79 @@ requires-dist = [
     { name = "astroalign" },
     { name = "astropy" },
     { name = "astroquery" },
-    { name = "coverage" },
-    { name = "customtkinter" },
-    { name = "datamodel-code-generator" },
     { name = "fastapi" },
     { name = "filelock" },
-    { name = "flake8", marker = "extra == 'dev'", specifier = ">=7.0.0" },
     { name = "httpx", marker = "extra == 'mcp'", specifier = ">=0.27" },
-    { name = "import-linter" },
-    { name = "ipykernel", marker = "extra == 'notebooks'", specifier = ">=7.0.0" },
-    { name = "ipympl", marker = "extra == 'notebooks'", specifier = ">=0.10.0" },
-    { name = "ipywidgets", marker = "extra == 'docs'", specifier = ">=8.1.8" },
     { name = "jsonschema", marker = "extra == 'mcp'", specifier = ">=4.20" },
-    { name = "jupyter-client", marker = "extra == 'notebooks'", specifier = ">=8.6.0" },
-    { name = "lxml" },
     { name = "matplotlib" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0,<3.0.0" },
-    { name = "myst-nb", marker = "extra == 'docs'", specifier = ">=1.0.0" },
-    { name = "nbconvert", marker = "extra == 'notebooks'", specifier = ">=7.16.0" },
-    { name = "nbformat", marker = "extra == 'docs'", specifier = ">=5.9.0" },
     { name = "numpy" },
-    { name = "numpydoc", marker = "extra == 'docs'", specifier = ">=1.6.0" },
     { name = "opentelemetry-api", specifier = "<1.47" },
     { name = "pandas" },
     { name = "photutils", specifier = ">=3.1" },
     { name = "pillow" },
-    { name = "pip", marker = "extra == 'dev'" },
     { name = "platformdirs" },
-    { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.0.0" },
     { name = "prov" },
     { name = "psutil" },
     { name = "pydantic", specifier = ">=1.10" },
-    { name = "pydata-sphinx-theme", marker = "extra == 'docs'", specifier = ">=0.15.0" },
-    { name = "pyinstaller", marker = "extra == 'dev'" },
-    { name = "pyrefly", marker = "extra == 'dev'", specifier = ">=1.2.0" },
+    { name = "scikit-image", marker = "python_full_version >= '3.15'", specifier = ">=0.27.0rc1" },
+    { name = "scipy" },
+    { name = "tomlkit" },
+    { name = "uvicorn" },
+    { name = "websockets" },
+]
+provides-extras = ["mcp"]
+
+[package.metadata.requires-dev]
+build = [{ name = "setuptools" }]
+dev = [
+    { name = "coverage" },
+    { name = "datamodel-code-generator" },
+    { name = "flake8", specifier = ">=7.0.0" },
+    { name = "import-linter" },
+    { name = "lxml" },
+    { name = "pip" },
+    { name = "pre-commit", specifier = ">=4.0.0" },
+    { name = "pyinstaller" },
+    { name = "pyrefly", specifier = ">=1.2.0" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mock" },
     { name = "pytest-xdist" },
-    { name = "rawpy" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.6" },
-    { name = "safety", marker = "extra == 'dev'", specifier = ">=3.0.0" },
-    { name = "scikit-image", marker = "python_full_version >= '3.15'", specifier = ">=0.27.0rc1" },
-    { name = "scipy" },
+    { name = "ruff", specifier = "==0.17.6" },
+    { name = "safety", specifier = ">=3.0.0" },
     { name = "setuptools" },
-    { name = "sphinx", marker = "extra == 'docs'", specifier = ">=7.0.0" },
-    { name = "sphinx-automodapi", marker = "extra == 'docs'", specifier = ">=0.16.0" },
-    { name = "sphinx-copybutton", marker = "extra == 'docs'", specifier = ">=0.5.2" },
-    { name = "sphinx-design", marker = "extra == 'docs'", specifier = ">=0.5.0" },
-    { name = "sphinx-last-updated-by-git", marker = "extra == 'docs'", specifier = ">=0.3.8" },
-    { name = "sphinx-notfound-page", marker = "extra == 'docs'", specifier = ">=1.1.0" },
-    { name = "sphinx-sitemap", marker = "extra == 'docs'", specifier = ">=2.9.0" },
-    { name = "sphinxcontrib-mermaid", marker = "extra == 'docs'", specifier = ">=0.9.0" },
-    { name = "tk" },
-    { name = "tksheet" },
-    { name = "tomlkit" },
-    { name = "uvicorn" },
-    { name = "vale", marker = "extra == 'dev'", specifier = "==3.29.0.0" },
-    { name = "websockets" },
+    { name = "vale", specifier = "==3.29.0.0" },
 ]
-provides-extras = ["mcp", "dev", "notebooks", "docs"]
+docs = [
+    { name = "ipywidgets", specifier = ">=8.1.8" },
+    { name = "myst-nb", specifier = ">=1.0.0" },
+    { name = "nbformat", specifier = ">=5.9.0" },
+    { name = "numpydoc", specifier = ">=1.6.0" },
+    { name = "pydata-sphinx-theme", specifier = ">=0.15.0" },
+    { name = "sphinx", specifier = ">=7.0.0" },
+    { name = "sphinx-automodapi", specifier = ">=0.16.0" },
+    { name = "sphinx-copybutton", specifier = ">=0.5.2" },
+    { name = "sphinx-design", specifier = ">=0.5.0" },
+    { name = "sphinx-last-updated-by-git", specifier = ">=0.3.8" },
+    { name = "sphinx-notfound-page", specifier = ">=1.1.0" },
+    { name = "sphinx-sitemap", specifier = ">=2.9.0" },
+    { name = "sphinxcontrib-mermaid", specifier = ">=0.9.0" },
+]
+notebooks = [
+    { name = "ipykernel", specifier = ">=7.0.0" },
+    { name = "ipympl", specifier = ">=0.10.0" },
+    { name = "jupyter-client", specifier = ">=8.6.0" },
+    { name = "nbconvert", specifier = ">=7.16.0" },
+]
+test = [
+    { name = "coverage" },
+    { name = "lxml" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-mock" },
+    { name = "pytest-xdist" },
+]
 
 [[package]]
 name = "astropy"
@@ -615,34 +638,12 @@ wheels = [
 ]
 
 [[package]]
-name = "customtkinter"
-version = "6.0.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "darkdetect" },
-    { name = "packaging" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c4/36/aee6ed9171a5a232da66a8b257752bd03d25b487c9d67ba367ad159bd976/customtkinter-6.0.0.tar.gz", hash = "sha256:c782df167bc64ab3fc3140286df06967ac2de4dcc97dd5958426fe9c1a98057b", size = 267195, upload-time = "2026-06-24T20:14:32.144Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b0/63/e2d3387432c5a94dec64031c86b5ba737216de7e7490abb55efd64dec054/customtkinter-6.0.0-py3-none-any.whl", hash = "sha256:704fcbf1d2fca06bd7881b0afacfae72aed9864c9b6de2870e632e55eb3a0456", size = 302166, upload-time = "2026-06-24T20:14:30.191Z" },
-]
-
-[[package]]
 name = "cycler"
 version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a9/95/a3dbbb5028f35eafb79008e7522a75244477d2838f38cbb722248dabc2a8/cycler-0.12.1.tar.gz", hash = "sha256:88bb128f02ba341da8ef447245a9e138fae777f6a23943da4540077d3601eb1c", size = 7615, upload-time = "2023-10-07T05:32:18.335Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl", hash = "sha256:85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30", size = 8321, upload-time = "2023-10-07T05:32:16.783Z" },
-]
-
-[[package]]
-name = "darkdetect"
-version = "0.8.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/45/77/7575be73bf12dee231d0c6e60ce7fb7a7be4fcd58823374fc59a6e48262e/darkdetect-0.8.0.tar.gz", hash = "sha256:b5428e1170263eb5dea44c25dc3895edd75e6f52300986353cd63533fe7df8b1", size = 7681, upload-time = "2022-12-16T14:14:42.113Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/f2/728f041460f1b9739b85ee23b45fa5a505962ea11fd85bdbe2a02b021373/darkdetect-0.8.0-py3-none-any.whl", hash = "sha256:a7509ccf517eaad92b31c214f593dbcf138ea8a43b2935406bbd565e15527a85", size = 8955, upload-time = "2022-12-16T14:14:40.92Z" },
 ]
 
 [[package]]
@@ -2363,21 +2364,6 @@ wheels = [
 ]
 
 [[package]]
-name = "rawpy"
-version = "0.28.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/84/17/d9b34cdf64b1377e4f9d070375674276a5f68954741849592eda81c67557/rawpy-0.28.0.tar.gz", hash = "sha256:3176c865b786dfec4e54251759f98e5a00733035f1f256e8c09909c59b5353d2", size = 564119, upload-time = "2026-10-31T19:49:03.507Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a1/12/b8ce04e3ddd44d855e77047c321c0d1c5d18db243a14928551fdf600628c/rawpy-0.28.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5138abc63ee03e879ed9141b23b35f4656a272b7cc3d483a6c3ac146c8fa3aec", size = 2961774, upload-time = "2026-10-31T19:48:56.812Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/76/793a6be16f5174b148e7b2f5d8ae4c3c67cd1bc84dd2ace124590ec7cdb3/rawpy-0.28.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6cb70517f5831c814fa26100c8c97c0ba1b9e83c2287a86592e8626dc1c9b987", size = 2959005, upload-time = "2026-10-31T19:48:58.633Z" },
-    { url = "https://files.pythonhosted.org/packages/ba/89/e68de9a80fabcc54efea4c537021ba3abec8a065f2871f2c409addccfbd2/rawpy-0.28.0-cp315-cp315-win_amd64.whl", hash = "sha256:1c691ef2634bf51dc6bb557496201ecf4de47434288e825eca146ef67c7cf257", size = 951219, upload-time = "2026-10-31T19:49:00.241Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/e9/7260bef53372c2e9ea0f66d8ef5e14ec0aecd127ab11e19ef383e0d4e5b6/rawpy-0.28.0-cp315-cp315-win_arm64.whl", hash = "sha256:d0a0cfc3a53ae937bb64363f6f3781af0d159e87f77386dbf348ece68a744dbc", size = 973587, upload-time = "2026-10-31T19:49:01.962Z" },
-]
-
-[[package]]
 name = "referencing"
 version = "0.37.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2957,24 +2943,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d1/d7/d1f14418e759dca772b49c3fbc9319d686cb1bdb26b2326896600ecd4a7d/tifffile-2026.11.26.tar.gz", hash = "sha256:1ae33db235b269809a1e18e123fbaf19aca8adfbc624b92ab10e83d15b0f12a0", size = 462559, upload-time = "2026-11-27T02:01:19.779Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5a/56/f8e1db6bc942ab6457a13c7ea8975d183b683fb9939dcc5cc59e39ad2c48/tifffile-2026.11.26-py3-none-any.whl", hash = "sha256:5a8abf8e792a94f43e5c318931fbc2fd61fb9469ca095cdc94a396f45d51cca5", size = 281496, upload-time = "2026-11-27T02:01:18.427Z" },
-]
-
-[[package]]
-name = "tk"
-version = "0.1.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a0/81/742b342fd642e672fbedecde725ba44db44e800dc4c936216c3c6729885a/tk-0.1.0.tar.gz", hash = "sha256:60bc8923d5d35f67f5c6bd93d4f0c49d2048114ec077768f959aef36d4ed97f8", size = 2247, upload-time = "2019-07-08T06:51:58.051Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/0b/029cbdb868bb555fed99bf6540fff072d500b3f895873709f25084e85e33/tk-0.1.0-py3-none-any.whl", hash = "sha256:703a69ff0d5ba2bd2f7440582ad10160e4a6561595d33457dc6caa79b9bf4930", size = 3879, upload-time = "2019-07-08T06:51:55.175Z" },
-]
-
-[[package]]
-name = "tksheet"
-version = "7.6.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a1/28/4e83480a2c1d41d25fbae2b613847ead6d9499a2d7eec0000bf17aed2f30/tksheet-7.6.0.tar.gz", hash = "sha256:42d0618b10184294a85489a474ae747097483dd9a47b4385ba12b1afa8648e1a", size = 199108, upload-time = "2026-03-11T17:49:25.335Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/a2/406016281147857d919c95a9efb6926b8ada683d2fc4de8c1fabc9d5aefa/tksheet-7.6.0-py3-none-any.whl", hash = "sha256:c586d7d04f93bace45f97888b12ea97cbb48dea4f1c3b7931e89491fdf18f9bb", size = 202704, upload-time = "2026-03-11T17:49:22.644Z" },
 ]
 
 [[package]]

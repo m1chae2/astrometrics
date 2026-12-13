@@ -3,7 +3,7 @@ set -euo pipefail
 
 # install_ubuntu_deps.sh
 # Installs the system-level dependencies required for Astrometrics on Ubuntu:
-# the C compiler and libraries that Python packages build against, Node.js 24
+# the C compiler and libraries that Python packages build against, Node.js 26
 # with npm, the INDI telescope-control libraries
 # (version 2 or newer), Siril, and optionally a local plate solver.
 #
@@ -167,11 +167,11 @@ sudo apt-get install -y \
   nodejs \
   npm
 
-# Ubuntu's nodejs is only new enough on recent releases. The app needs 24.
+# Ubuntu's nodejs is only new enough on recent releases. The app needs 26.
 NODE_MAJOR="$(node -v | sed 's/^v//; s/\..*//')"
-if [ "$NODE_MAJOR" -lt 24 ]; then
-  echo "Installed Node.js is version $(node -v), but the app needs 24 or newer." >&2
-  echo "Install Node.js 24 from NodeSource (https://github.com/nodesource/distributions)" >&2
+if [ "$NODE_MAJOR" -lt 26 ]; then
+  echo "Installed Node.js is version $(node -v), but the app needs 26 or newer." >&2
+  echo "Install Node.js 26 from NodeSource (https://github.com/nodesource/distributions)" >&2
   echo "or see build/linux/setup_wsl.sh, then run the rest of the setup." >&2
   exit 1
 fi

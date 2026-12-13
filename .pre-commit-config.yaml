@@ -15,7 +15,7 @@ repos:
       - id: trailing-whitespace
       - id: check-toml
 
-  # ruff runs from .venv, at the version in uv.lock (dev extra), the same
+  # ruff runs from .venv, at the version in uv.lock (dev group), the same
   # version CI runs, so the hook and CI cannot disagree.
   - repo: local
     hooks:
@@ -64,7 +64,7 @@ repos:
         name: Documentation Lint (Vale and markdownlint)
         # Spelling, terms, units, status labels and Markdown mechanics; see
         # .claude/skills/documentation-style/CONVENTIONS.md. Needs vale
-        # (dev extra, from build/linux/setup_venv.sh) and Node.js for markdownlint-cli2.
+        # (dev group, from build/linux/setup_venv.sh) and Node.js for markdownlint-cli2.
         entry: build/documentation/lint_docs.sh
         language: system
         pass_filenames: false

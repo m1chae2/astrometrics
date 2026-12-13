@@ -43,15 +43,11 @@ dependencies = [
     "astroalign", # star-field registration (no shared WCS needed) for spectral_star_registration.py
     "astropy",
     "astroquery",
-    "coverage",
-    "customtkinter",
-    "datamodel-code-generator",
     "fastapi",
     # FastAPI 0.165 calls opentelemetry._logs.get_logger with the library
     # version and provider as positional arguments; opentelemetry-api 1.46
     # made those keyword-only, which breaks every request.
     "opentelemetry-api<1.47",
-    "import-linter",
     "matplotlib",
     "numpy",
     # 3.1 or newer: from 3.1, DAOStarFinder's `flux` is the sum inside the
@@ -67,24 +63,15 @@ dependencies = [
     # dependency. Remove this line when 0.27.0 is final.
     "scikit-image>=0.27.0rc1; python_version >= '3.15'",
     "pydantic>=1.10",
-    "pytest",
-    "pytest-cov",
-    "pytest-mock",
-    "pytest-xdist", # optional parallel runs: PYTEST_WORKERS=auto ./build/linux/run_tests.sh
-    "rawpy",
     "scipy",
-    "setuptools",
-    "tk",
-    "tksheet",
     "tomlkit", # format-preserving TOML read/write for astrometrics.config.toml
     "uvicorn",
-    "websockets",
+    "websockets", # uvicorn's WebSocket support (/ws/events, /ws/rpc, /ws/terminal)
     "psutil",
     "platformdirs", # the user's data, cache and state folders on Linux and Windows
     "filelock", # one file lock for Linux (flock) and Windows (msvcrt)
     "pandas",
     "prov", # W3C PROV-XML export/validation for ProvenanceStore.export_target_lineage_as_prov_xml
-    "lxml", # validates exported PROV-XML against the vendored W3C schema in tests
 ]
 
 [project.optional-dependencies]
@@ -100,15 +87,39 @@ mcp = [
     # itself, because SDK 2.x no longer does.
     "jsonschema>=4.20",
 ]
+
+# Development-only packages (PEP 735 dependency groups). They are not part of
+# the published package and never reach a user's install or the bundled
+# backend. `uv sync --group <name>` installs a group; build/linux/setup_venv.sh
+# installs all four.
+[dependency-groups]
+# Runs the test suites.
+test = [
+    "pytest",
+    "pytest-cov",
+    "pytest-mock",
+    "pytest-xdist", # optional parallel runs: PYTEST_WORKERS=auto ./build/linux/run_tests.sh
+    "coverage",
+    "lxml", # validates exported PROV-XML against the vendored W3C schema in tests
+]
+# Builds the compiled spectrum fit on Windows (build/packaging/build_extractor_c.py).
+build = [
+    "setuptools",
+]
 dev = [
+    { include-group = "test" },
+    { include-group = "build" },
     "flake8>=7.0.0",
     # CI (.github/workflows/lint.yml) and the pre-commit hook run this version from .venv.
     "ruff==0.17.6",
     "safety>=3.0.0",
     "pyinstaller",
-    # Type checker configured by pyrefly.toml. Previously that config was
-    # orphaned -- pyrefly was declared nowhere, so it never ran.
+    # Type checker configured by pyrefly.toml.
     "pyrefly>=1.2.0",
+    # Checks the layer contracts in [tool.importlinter] (`lint-imports`, run by .github/workflows/lint.yml).
+    "import-linter",
+    # Generates ui/common/types/backendTypes.ts (build/codegen/generate-types.sh).
+    "datamodel-code-generator",
     # Runs the hooks in .pre-commit-config.yaml. Activate them in a clone with
     # `pre-commit install`; the hook is per-clone and not carried by git.
     "pre-commit>=4.0.0",
@@ -116,7 +127,7 @@ dev = [
     # documentation-lint pre-commit hook. CI (.github/workflows/docs.yml) runs this version.
     "vale==3.29.0.0",
     # uv builds .venv without pip. pip is kept so that `.venv/bin/pip` and
-    # `python -m pip` still work, as they did before the move to uv.
+    # `python -m pip` still work.
     "pip",
 ]
 # Running the example notebooks (build/linux/execute_notebooks.sh) and using
@@ -145,8 +156,6 @@ docs = [
     "sphinx-last-updated-by-git>=0.3.8",
 ]
 
-
-
 # uv installs Python and the packages (build/linux/setup_venv.sh,
 # build/windows/setup_windows.ps1). uv.lock pins every package for Linux and
 # Windows (CPython) only. Packages that depend on the machine stay outside the lock and
@@ -159,6 +168,8 @@ environments = [
     "sys_platform == 'linux' and platform_python_implementation == 'CPython'",
     "sys_platform == 'win32' and platform_python_implementation == 'CPython'",
 ]
+# A bare `uv sync` installs every development group, as setup_venv.sh does.
+default-groups = ["dev", "docs", "notebooks"]
 
 [project.urls]
 Homepage = "https://github.com/m1chae2/astrometrics"

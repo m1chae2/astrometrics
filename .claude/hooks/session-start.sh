@@ -26,7 +26,7 @@ log() { echo "[session-start] $*"; }
 rm -f .venv/.ready
 ./build/linux/setup_venv.sh
 
-# ruff, import-linter and Vale come with the dev extra, at the versions in
+# ruff, import-linter and Vale come with the dev group, at the versions in
 # uv.lock that CI also runs.
 
 # ---------------------------------------------------------------------------

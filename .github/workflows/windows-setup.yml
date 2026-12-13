@@ -54,14 +54,14 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # No Python or uv is set up here: the script installs both itself, as
       # on a new user's PC.
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
 
       # Restore what the setup would download into the app's data folder,
       # %LOCALAPPDATA%\astrometrics (platformdirs gives it on Windows). The
@@ -73,13 +73,13 @@ jobs:
       # setup checks its size and SHA-256 checksum and downloads it again if
       # they do not match.
       - name: Restore Siril's Gaia catalog
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~\AppData\Local\astrometrics\siril\siril_cat_healpix8_astro.dat
           key: siril-gaia-catalog-1.0.0-2fa40c93fe115235d35c5050757f2ef60a326a6f3030f87be1598c016fcb2388
 
       - name: Restore the Siril and GraXpert programs
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~\AppData\Local\astrometrics\Siril\1.4.5

@@ -6,6 +6,7 @@ each command checks its capability in the delegation policy, then calls
 the right driver; each read calls its driver with no check.
 """
 
+import asyncio
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -1017,3 +1018,37 @@ def test_a_slew_target_id_is_read_fresh_from_the_library() -> None:
     with pytest.raises(NotFoundError, match="Nope"):
         ops.resolve_destination(context, "Nope")
     assert calls == ["Nope"]
+
+
+async def _answer() -> int:
+    """Stand in for an async driver call.
+
+    Returns
+    -------
+    answer : `int`
+        Always 42.
+    """
+    await asyncio.sleep(0)
+    return 42
+
+
+def test_run_sync_without_an_event_loop() -> None:
+    """From plain synchronous code, the call runs and gives its result."""
+    assert ops._run_sync(_answer()) == 42
+
+
+def test_run_sync_inside_a_running_event_loop() -> None:
+    """Inside a running loop, as in a notebook, the call still answers."""
+
+    async def caller() -> int:
+        """Call the synchronous helper while this loop is running.
+
+        Returns
+        -------
+        answer : `int`
+            The helper's result.
+        """
+        await asyncio.sleep(0)
+        return ops._run_sync(_answer())
+
+    assert asyncio.run(caller()) == 42

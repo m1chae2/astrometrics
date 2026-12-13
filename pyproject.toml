@@ -102,17 +102,15 @@ test = [
     "coverage",
     "lxml", # validates exported PROV-XML against the vendored W3C schema in tests
 ]
-# Builds the compiled spectrum fit on Windows (build/packaging/build_extractor_c.py).
+# Builds the compiled spectrum fit on Linux and Windows (build/packaging/build_extractor_c.py).
 build = [
     "setuptools",
 ]
 dev = [
     { include-group = "test" },
     { include-group = "build" },
-    "flake8>=7.0.0",
     # CI (.github/workflows/lint.yml) and the pre-commit hook run this version from .venv.
     "ruff==0.17.6",
-    "safety>=3.0.0",
     "pyinstaller",
     # Type checker configured by pyrefly.toml.
     "pyrefly>=1.2.0",

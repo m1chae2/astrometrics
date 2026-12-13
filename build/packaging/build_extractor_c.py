@@ -53,7 +53,8 @@ def build(output_dir: Path) -> Path:
         from setuptools import Extension, setup
     except ImportError as error:
         raise RuntimeError(
-            f"A build tool is missing ({error}). Run: python -m pip install setuptools numpy"
+            f"A build tool is missing ({error}). Run build/linux/setup_venv.sh (Linux) or "
+            "build/windows/setup_windows.ps1 (Windows), which install them."
         ) from error
 
     output_dir.mkdir(parents=True, exist_ok=True)

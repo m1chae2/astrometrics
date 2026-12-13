@@ -155,15 +155,12 @@ jobs:
         run: |
           uv sync --locked --no-default-groups --group docs
 
-      - name: Build LaTeX
-        run: sphinx-build -W -b latex documentation documentation/_build/latex
+      - name: Build the PDFs
+        # One PDF for each navigation group, as on Read the Docs.
+        run: bash build/linux/build_pdfs.sh documentation/_build/pdf
 
-      - name: Compile PDF
-        working-directory: documentation/_build/latex
-        run: latexmk -xelatex -interaction=nonstopmode -halt-on-error astrometrics-papers.tex
-
-      - name: Upload PDF
+      - name: Upload PDFs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: astrometrics-pdf
-          path: documentation/_build/latex/astrometrics-papers.pdf
+          path: documentation/_build/pdf/*.pdf

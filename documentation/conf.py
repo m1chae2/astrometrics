@@ -153,6 +153,9 @@ else:
 # sign, which pdfLaTeX rejects.
 latex_engine = "xelatex"
 latex_show_urls = "no"
+# The index uses makeindex, which TeX Live installs by default; xindy is an
+# extra package.
+latex_use_xindy = False
 latex_elements = {
     "papersize": "letterpaper",
     "pointsize": "11pt",

@@ -8,7 +8,7 @@
 # LaTeX builder, then XeLaTeX through latexmk. It needs a TeX installation with
 # XeLaTeX, latexmk and the GNU FreeFont fonts (Debian and Ubuntu packages
 # latexmk, texlive-xetex, texlive-latex-extra, texlive-fonts-recommended,
-# fonts-freefont-otf and xindy).
+# fonts-freefont-otf).
 #
 # Usage: build/linux/build_pdfs.sh [output folder]
 # The PDFs are copied to the output folder, documentation/_build/pdf by default.

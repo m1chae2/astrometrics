@@ -213,7 +213,7 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
   const containerH = containerRef.current?.clientHeight || (drawnSize.h * effectiveZoom);
 
   const {
-    overlayStars, overlayObjects, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, labeledObjectKeys,
+    overlayStars, overlayObjects, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, objectLabels,
     markerCanvasRef,
     hoveredStarId, setHoveredStarId, hoverPoint, hoveredStar, handleHoverMove, clearHover,
   } = useStarOverlay({
@@ -306,8 +306,7 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
           <StarLabelLayer
             stars={overlayStars ?? NO_STARS}
             objects={overlayObjects}
-            labeledObjectKeys={labeledObjectKeys}
-            containerH={containerH}
+            objectLabels={objectLabels}
             labeledIds={labeledIds}
             selectedStarId={selectedStarId}
             hoveredStarId={hoveredStarId}

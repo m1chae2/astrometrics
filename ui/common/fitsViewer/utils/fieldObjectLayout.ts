@@ -2,8 +2,9 @@
  * @file fieldObjectLayout.ts
  * @description Pure helpers for the galaxies, nebulae and galaxy groups drawn on the FITS viewer's star
  * overlay: how an object turns with the picture, where its ellipse lands on screen, which objects are in
- * view, which get a name label (the largest first), where the label goes, which object the pointer is
- * in, and what the label says. Stars keep their own helpers in `starOverlayLayout.ts`.
+ * view, which get a name label (the largest first), where the label goes (above, below, right or left of
+ * the outline, clear of other labels and other outlines), the short line from a label to its outline,
+ * which object the pointer is in, and what the label says. Stars keep their own helpers in `starOverlayLayout.ts`.
  */
 import { baseToTurned, turnedSize } from '../displayTurn';
 import type { AstrometryOverlayObject } from '../../services/astronomyService';
@@ -24,6 +25,15 @@ const SMALL_OBJECT_HIT_MARGIN_PX = 2;
 
 /** Gap, in screen pixels, between an object's ellipse and its label. */
 const OBJECT_LABEL_OFFSET_PX = 4;
+
+/** Shortest line, in screen pixels, drawn from a label to its outline; a shorter one is left out. */
+const LEADER_MIN_LENGTH_PX = 3;
+
+/** The sides of an object's outline a label may go, in the order they are tried. */
+export const OBJECT_LABEL_SIDES = ['above', 'below', 'right', 'left'] as const;
+
+/** One side of an object's outline where its label may go. */
+export type ObjectLabelSide = typeof OBJECT_LABEL_SIDES[number];
 
 /** The ellipse of an object as it lies on screen. */
 export interface ObjectScreenEllipse {
@@ -153,19 +163,50 @@ export function estimateObjectBadgeWidth(object: AstrometryOverlayObject): numbe
 }
 
 /**
- * Places an object's label just above its ellipse and keeps it inside the viewer on both axes.
+ * Places an object's label on one side of its ellipse and keeps it inside the viewer on both axes.
  *
  * @param box The object's screen bounding box.
  * @param badgeWidth The badge width.
  * @param transform The current image-to-screen mapping (for the viewport size).
+ * @param side The side of the outline: centered above or below it, or level with its center to the right
+ *   or left. Above when omitted.
  * @returns The badge rectangle.
  */
-export function objectBadgeRect(box: ScreenBox, badgeWidth: number, transform: StarScreenTransform): ObjectBadgeRect {
+export function objectBadgeRect(
+  box: ScreenBox, badgeWidth: number, transform: StarScreenTransform, side: ObjectLabelSide = 'above'
+): ObjectBadgeRect {
   const centerX = (box.left + box.right) / 2;
-  const left = Math.min(Math.max(0, centerX - badgeWidth / 2), Math.max(0, transform.viewWidth - badgeWidth));
-  const wanted = box.top - OBJECT_LABEL_OFFSET_PX - BADGE_HEIGHT_PX;
-  const top = Math.min(Math.max(0, wanted), Math.max(0, transform.viewHeight - BADGE_HEIGHT_PX));
+  const centerY = (box.top + box.bottom) / 2;
+  let wantedLeft = centerX - badgeWidth / 2;
+  let wantedTop = box.top - OBJECT_LABEL_OFFSET_PX - BADGE_HEIGHT_PX;
+  if (side === 'below') wantedTop = box.bottom + OBJECT_LABEL_OFFSET_PX;
+  if (side === 'right' || side === 'left') {
+    wantedTop = centerY - BADGE_HEIGHT_PX / 2;
+    wantedLeft = side === 'right' ? box.right + OBJECT_LABEL_OFFSET_PX : box.left - OBJECT_LABEL_OFFSET_PX - badgeWidth;
+  }
+  const left = Math.min(Math.max(0, wantedLeft), Math.max(0, transform.viewWidth - badgeWidth));
+  const top = Math.min(Math.max(0, wantedTop), Math.max(0, transform.viewHeight - BADGE_HEIGHT_PX));
   return { left, top, width: badgeWidth, height: BADGE_HEIGHT_PX };
+}
+
+/** A short line on screen from a label to its object's outline. */
+export interface ObjectLeaderLine {
+  /** Start x, on the outline. */
+  x1: number;
+  /** Start y, on the outline. */
+  y1: number;
+  /** End x, on the badge edge. */
+  x2: number;
+  /** End y, on the badge edge. */
+  y2: number;
+}
+
+/** Where one object's label is drawn. */
+export interface ObjectLabelPlacement {
+  /** The badge rectangle. */
+  badge: ObjectBadgeRect;
+  /** The line from the outline to the badge, or null when the badge touches the outline. */
+  leader: ObjectLeaderLine | null;
 }
 
 /** What `chooseLabeledObjects` gives back. */
@@ -174,13 +215,73 @@ export interface ObjectLabelChoice {
   ids: Set<string>;
   /** The screen areas their badges cover, with the gap, so star labels can avoid them. */
   boxes: ScreenBox[];
+  /** Where each labeled object's badge and line go, by key. */
+  placements: Map<string, ObjectLabelPlacement>;
 }
 
 /**
- * Chooses which objects get a label: the largest on the sky first, up to the view's label cap.
+ * Finds the line from an object's outline to its label.
  *
- * Only objects whose bounding box meets the viewport are considered. Only the badge counts in the overlap
- * test (not the ellipse), so a label is skipped only when it would touch an already chosen badge.
+ * The line starts where the outline meets the line from the ellipse's center to the nearest point of the
+ * badge, and ends at that badge point. It is left out when the badge point lies inside the outline or the
+ * line would be shorter than `LEADER_MIN_LENGTH_PX`.
+ *
+ * @param ellipse The object's ellipse on screen.
+ * @param badge The badge rectangle.
+ * @returns The line, or null.
+ */
+export function objectLeaderLine(ellipse: ObjectScreenEllipse, badge: ObjectBadgeRect): ObjectLeaderLine | null {
+  const x2 = Math.min(Math.max(ellipse.x, badge.left), badge.left + badge.width);
+  const y2 = Math.min(Math.max(ellipse.y, badge.top), badge.top + badge.height);
+  const dx = x2 - ellipse.x;
+  const dy = y2 - ellipse.y;
+  // The same direction in the ellipse's own axes; the outline is where (u / rx)^2 + (v / ry)^2 = 1.
+  const along = dx * Math.cos(ellipse.rotationRad) + dy * Math.sin(ellipse.rotationRad);
+  const across = -dx * Math.sin(ellipse.rotationRad) + dy * Math.cos(ellipse.rotationRad);
+  const reach = Math.hypot(along / ellipse.radiusX, across / ellipse.radiusY);
+  if (reach <= 1) return null;
+  const x1 = ellipse.x + dx / reach;
+  const y1 = ellipse.y + dy / reach;
+  if (Math.hypot(x2 - x1, y2 - y1) < LEADER_MIN_LENGTH_PX) return null;
+  return { x1, y1, x2, y2 };
+}
+
+/**
+ * Measures how much two screen boxes overlap.
+ *
+ * @param a One box.
+ * @param b The other box.
+ * @returns The shared area in square pixels; 0 when they do not meet.
+ */
+function overlapArea(a: ScreenBox, b: ScreenBox): number {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+/**
+ * Tells whether a screen box holds a point.
+ *
+ * @param box The box.
+ * @param x Point x.
+ * @param y Point y.
+ * @returns True when the point is inside or on the edge.
+ */
+function boxHoldsPoint(box: ScreenBox, x: number, y: number): boolean {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+/**
+ * Chooses which objects get a label, the largest on the sky first, up to the view's label cap, and where
+ * each label goes.
+ *
+ * Only objects whose bounding box meets the viewport are considered. Each label tries the sides in
+ * `OBJECT_LABEL_SIDES` order. A side whose badge would touch an already chosen badge is not used. Of the
+ * rest, the first side whose badge stays off every other object's outline box wins, so in a tight group a
+ * label does not sit inside a neighbor's outline; when every side meets one, the side that covers the
+ * least of them wins. An object whose box holds this object's center (its galaxy group, or the galaxy it
+ * lies in) does not count, since its members' labels must lie inside it. An object is skipped only when
+ * all four sides touch a chosen badge.
  *
  * @param objects All overlay objects, placed on the picture as it is shown.
  * @param transform The current image-to-screen mapping.
@@ -194,26 +295,36 @@ export function chooseLabeledObjects(
 ): ObjectLabelChoice {
   const ids = new Set<string>();
   const boxes: ScreenBox[] = [];
+  const placements = new Map<string, ObjectLabelPlacement>();
   const candidates = objects
     .map((object, index) => ({ object, index, ellipse: objectScreenEllipse(object, transform) }))
     .filter(({ ellipse }) => objectBoxInView(ellipse.box, transform))
     .sort((a, b) => b.object.majorAxisPx - a.object.majorAxisPx || a.index - b.index);
   const gap = LABEL_GAP_PX / 2;
-  for (const { object, ellipse } of candidates) {
+  for (const { object, index, ellipse } of candidates) {
     if (ids.size >= budget) break;
-    const badge = objectBadgeRect(ellipse.box, estimateObjectBadgeWidth(object), transform);
-    const box = {
-      left: badge.left - gap, right: badge.left + badge.width + gap,
-      top: badge.top - gap, bottom: badge.top + badge.height + gap,
-    };
-    const overlaps = boxes.some(
-      (other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
-    );
-    if (overlaps) continue;
-    boxes.push(box);
+    // The other objects' outlines a label should stay off: not this one, and not one that holds it.
+    const neighbors = candidates
+      .filter((other) => other.index !== index && !boxHoldsPoint(other.ellipse.box, ellipse.x, ellipse.y))
+      .map((other) => other.ellipse.box);
+    let best: { badge: ObjectBadgeRect; box: ScreenBox; covered: number } | null = null;
+    for (const side of OBJECT_LABEL_SIDES) {
+      const badge = objectBadgeRect(ellipse.box, estimateObjectBadgeWidth(object), transform, side);
+      const box = {
+        left: badge.left - gap, right: badge.left + badge.width + gap,
+        top: badge.top - gap, bottom: badge.top + badge.height + gap,
+      };
+      if (boxes.some((other) => overlapArea(box, other) > 0)) continue;
+      const covered = neighbors.reduce((sum, other) => sum + overlapArea(box, other), 0);
+      if (!best || covered < best.covered) best = { badge, box, covered };
+      if (covered === 0) break;
+    }
+    if (!best) continue;
+    boxes.push(best.box);
     ids.add(fieldObjectKey(object));
+    placements.set(fieldObjectKey(object), { badge: best.badge, leader: objectLeaderLine(ellipse, best.badge) });
   }
-  return { ids, boxes };
+  return { ids, boxes, placements };
 }
 
 /**

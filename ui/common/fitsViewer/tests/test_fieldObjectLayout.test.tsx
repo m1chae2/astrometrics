@@ -2,7 +2,8 @@
  * @file test_fieldObjectLayout.test.tsx
  * @description Tests for the galaxy, nebula and galaxy-group overlay: how an object turns and scales with the
  * picture, the small-ring rule, in-view by bounding box, label choice (objects first, largest first, stars
- * after), label placement inside the view, the label as a plain (non-button) element with its accessible
+ * after), label placement on the four sides inside the view and off a neighbor's outline, the line from a
+ * label to its outline, the label as a plain (non-button) element with its accessible
  * text, the count line and the Astrometry toggle wording.
  */
 import React from 'react';
@@ -10,8 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import type { AstrometryOverlayObject, AstrometryOverlayStar } from '../../services/astronomyService';
 import {
-  chooseLabeledObjects, describeFieldObject, fieldObjectKey, findObjectUnderPointer, objectBadgeRect,
-  objectBoxInView, objectScreenEllipse, SMALL_OBJECT_RADIUS_PX, turnOverlayObject,
+  chooseLabeledObjects, describeFieldObject, estimateObjectBadgeWidth, fieldObjectKey, findObjectUnderPointer, objectBadgeRect,
+  objectBoxInView, objectLeaderLine, objectScreenEllipse, SMALL_OBJECT_RADIUS_PX, turnOverlayObject,
 } from '../utils/fieldObjectLayout';
 import { chooseLabeledStarIds, estimateBadgeWidth, labelBudgetForView } from '../utils/starOverlayLayout';
 import type { StarScreenTransform } from '../utils/starOverlayLayout';
@@ -111,9 +112,49 @@ describe('objects in view and their labels', () => {
     const outer = makeObject({ name: 'Group', simbadId: 'G', kind: 'group', majorAxisPx: 400, minorAxisPx: 300 });
     const inner = makeObject({ name: 'NGC 1', simbadId: 'N1', majorAxisPx: 60, minorAxisPx: 30, y: 201 });
     expect(chooseLabeledObjects([outer, inner], VIEW).ids.size).toBe(2);
-    // Two objects with the same badge place: the smaller one is skipped.
-    const twin = makeObject({ name: 'NGC 2', simbadId: 'N2', majorAxisPx: 90 });
-    expect([...chooseLabeledObjects([makeObject(), twin], VIEW).ids]).toEqual([fieldObjectKey(makeObject())]);
+  });
+
+  it('puts the label below, right or left when the side above is taken, and skips it only when all are', () => {
+    const twins = [100, 90, 80, 70, 60].map((size) => makeObject({ name: `NGC ${size}`, simbadId: `N${size}`, majorAxisPx: size }));
+    const choice = chooseLabeledObjects(twins, VIEW);
+    expect([...choice.ids]).toEqual(['N100', 'N90', 'N80', 'N70']);
+    const box = objectScreenEllipse(makeObject(), VIEW).box;
+    expect(choice.placements.get('N100')?.badge).toEqual(objectBadgeRect(box, estimateObjectBadgeWidth(twins[0]), VIEW, 'above'));
+    expect(choice.placements.get('N90')?.badge.top).toBeGreaterThanOrEqual(box.bottom);
+  });
+
+  it('places a label right and left level with the outline center', () => {
+    const box = { left: 100, right: 200, top: 100, bottom: 140 };
+    const right = objectBadgeRect(box, 80, VIEW, 'right');
+    const left = objectBadgeRect(box, 80, VIEW, 'left');
+    expect(right.left).toBeGreaterThanOrEqual(box.right);
+    expect(left.left + left.width).toBeLessThanOrEqual(box.left);
+    expect(right.top + right.height / 2).toBeCloseTo(120);
+  });
+
+  it("keeps a label off a neighbor's outline but not off the group that holds it", () => {
+    // A neighbor's outline lies just above the small galaxy, where its label would go first.
+    const neighbor = makeObject({ name: 'NGC 7318B', simbadId: 'N18B', majorAxisPx: 120, minorAxisPx: 40, y: 61 });
+    const galaxy = makeObject({ name: 'NGC 7320', simbadId: 'N20', majorAxisPx: 60, minorAxisPx: 30, y: 121 });
+    const group = makeObject({ name: 'Quintet', simbadId: 'G', kind: 'group', majorAxisPx: 400, minorAxisPx: 400 });
+    const choice = chooseLabeledObjects([group, neighbor, galaxy], VIEW);
+    const neighborBox = objectScreenEllipse(neighbor, VIEW).box;
+    const badge = choice.placements.get('N20')?.badge as { left: number; top: number; width: number; height: number };
+    const meets = badge.left < neighborBox.right && badge.left + badge.width > neighborBox.left
+      && badge.top < neighborBox.bottom && badge.top + badge.height > neighborBox.top;
+    expect(meets).toBe(false);
+    expect(choice.ids.size).toBe(3);
+  });
+
+  it('draws a line from the outline to a label that does not touch it', () => {
+    const ellipse = objectScreenEllipse(makeObject(), VIEW);
+    // A badge well above the ellipse's top: the line starts on the outline at the top.
+    const line = objectLeaderLine(ellipse, { left: 160, top: 20, width: 80, height: 22 });
+    expect(line?.x1).toBeCloseTo(200);
+    expect(line?.y1).toBeCloseTo(ellipse.y - ellipse.radiusY);
+    expect([line?.x2, line?.y2]).toEqual([200, 42]);
+    // A badge that touches the outline gets no line.
+    expect(objectLeaderLine(ellipse, { left: 160, top: 57, width: 80, height: 22 })).toBeNull();
   });
 
   it('gives the stars what is left of the budget and keeps them off the object badges', () => {
@@ -148,7 +189,7 @@ describe('object label element', () => {
       name: "Stephan's Quintet", simbadId: 'NAME Stephan', kind: 'group', members: ['NGC 7317', 'NGC 7318A'],
     });
     const { container } = render(
-      <svg><FieldObjectLabels objects={[group]} labeledKeys={new Set([fieldObjectKey(group)])} transform={VIEW} /></svg>
+      <svg><FieldObjectLabels objects={[group]} labels={chooseLabeledObjects([group], VIEW).placements} /></svg>
     );
     const label = container.querySelector('[data-object-key]') as Element;
     expect(label.getAttribute('role')).toBeNull();
@@ -168,7 +209,7 @@ describe('object label element', () => {
 
   it('draws only the labeled objects', () => {
     const { container } = render(
-      <svg><FieldObjectLabels objects={[makeObject()]} labeledKeys={new Set()} transform={VIEW} /></svg>
+      <svg><FieldObjectLabels objects={[makeObject()]} labels={new Map()} /></svg>
     );
     expect(container.querySelector('[data-object-key]')).toBeNull();
   });

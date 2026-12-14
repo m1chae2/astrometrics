@@ -7,6 +7,7 @@
 import React from 'react';
 import type { AstrometryOverlayObject, AstrometryOverlayStar } from '../services/astronomyService';
 import { FieldObjectLabels } from './FieldObjectLabels';
+import type { ObjectLabelPlacement } from './utils/fieldObjectLayout';
 import { canOpenInAstronomyManager } from './utils/starNames';
 import {
   computeBadgePlacement, estimateBadgeWidth, formatStarDisplayName, isStarSelected, starScreenPosition,
@@ -36,12 +37,10 @@ interface Props {
   panY: number;
   /** The viewer's width on screen, so a badge near the right edge flips to the left. */
   containerW: number;
-  /** The viewer's height on screen, so an object's label stays inside it. */
-  containerH?: number;
   /** The galaxies, nebulae and groups, placed on the picture as it is shown. */
   objects?: AstrometryOverlayObject[];
-  /** The keys of the objects that get a label. */
-  labeledObjectKeys?: Set<string>;
+  /** Where each labeled object's badge and line go, by key; objects not in it get no label. */
+  objectLabels?: Map<string, ObjectLabelPlacement>;
 }
 
 /**
@@ -66,7 +65,7 @@ function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
  */
 export const StarLabelLayer: React.FC<Props> = ({
   stars, labeledIds, selectedStarId, hoveredStarId, onHoverChange, onStarClick, scaleX, scaleY, panX, panY, containerW,
-  containerH = 0, objects = [], labeledObjectKeys,
+  objects = [], objectLabels,
 }) => (
   <svg
     className="fits-renderer__overlay"
@@ -82,12 +81,8 @@ export const StarLabelLayer: React.FC<Props> = ({
     }}
   >
     {/* Galaxy, nebula and group labels go below the stars' labels, so a star's badge stays on top. */}
-    {labeledObjectKeys && labeledObjectKeys.size > 0 && (
-      <FieldObjectLabels
-        objects={objects}
-        labeledKeys={labeledObjectKeys}
-        transform={{ scaleX, scaleY, panX, panY, viewWidth: containerW, viewHeight: containerH }}
-      />
+    {objectLabels && objectLabels.size > 0 && (
+      <FieldObjectLabels objects={objects} labels={objectLabels} />
     )}
     {/* Render unselected/unhovered stars first, hovered and selected stars last so they render on top */}
     {stars

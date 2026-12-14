@@ -18,6 +18,7 @@ import {
   objectScreenEllipse,
   turnOverlayObject,
 } from '../utils/fieldObjectLayout';
+import type { ObjectLabelPlacement } from '../utils/fieldObjectLayout';
 import {
   StarScreenTransform,
   chooseLabeledStarIds,
@@ -98,8 +99,8 @@ export interface StarOverlay {
   overlayObjects: AstrometryOverlayObject[];
   /** The ids of the stars that get a name label. */
   labeledIds: Set<string>;
-  /** The keys (`fieldObjectKey`) of the objects that get a name label. */
-  labeledObjectKeys: Set<string>;
+  /** Where each labeled object's badge and line go, by key (`fieldObjectKey`); others get no label. */
+  objectLabels: Map<string, ObjectLabelPlacement>;
   /** The canvas the star circles are drawn on. */
   markerCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   /** The star under the pointer, or null. */
@@ -183,7 +184,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     const view = { scaleX, scaleY, panX, panY, viewWidth: containerW, viewHeight: containerH };
     const objectChoice = overlayVisible
       ? chooseLabeledObjects(overlayObjects, view)
-      : { ids: new Set<string>(), boxes: [] };
+      : { ids: new Set<string>(), boxes: [], placements: new Map<string, ObjectLabelPlacement>() };
     const starIds = overlayVisible && labelableStars
       ? chooseLabeledStarIds(
         labelableStars, view, estimateBadgeWidth,
@@ -191,10 +192,10 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
         (star) => isStarSelected(star, selectedStarId), objectChoice.boxes
       )
       : new Set<string>();
-    return { starIds, objectKeys: objectChoice.ids };
+    return { starIds, objectLabels: objectChoice.placements };
   }, [overlayVisible, overlayObjects, labelableStars, scaleX, scaleY, panX, panY, containerW, containerH, selectedStarId]);
   const labeledIds = labelChoice.starIds;
-  const labeledObjectKeys = labelChoice.objectKeys;
+  const objectLabels = labelChoice.objectLabels;
 
   // Draw one thin circle for every star on a canvas, which stays smooth with thousands of stars.
   // A layout effect runs before the browser paints, so the redrawn canvas lands in the same frame
@@ -221,7 +222,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     context.globalAlpha = 1;
     for (const object of overlayObjects) {
       const key = fieldObjectKey(object);
-      if (!labeledObjectKeys.has(key) && key !== hoveredObjectKey) continue;
+      if (!objectLabels.has(key) && key !== hoveredObjectKey) continue;
       const ellipse = objectScreenEllipse(object, objectView);
       if (!objectBoxInView(ellipse.box, objectView)) continue;
       context.setLineDash?.(object.kind === 'group' && !ellipse.ring ? GROUP_DASH_PX : []);
@@ -289,7 +290,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
       context.stroke();
     }
     context.setLineDash?.([]);
-  }, [overlayVisible, overlayStars, overlayObjects, labeledIds, labeledObjectKeys, hoveredStarId, hoveredObjectKey, scaleX, scaleY, panX, panY, containerW, containerH]);
+  }, [overlayVisible, overlayStars, overlayObjects, labeledIds, objectLabels, hoveredStarId, hoveredObjectKey, scaleX, scaleY, panX, panY, containerW, containerH]);
 
   /**
    * Finds the star circle under the pointer, labeled or not, for the tooltip.
@@ -345,7 +346,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
   }, [overlayVisible]);
 
   return {
-    overlayStars, overlayObjects, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, labeledObjectKeys, markerCanvasRef,
+    overlayStars, overlayObjects, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, objectLabels, markerCanvasRef,
     hoveredStarId: hoveredStar ? hoveredStarId : null, setHoveredStarId, hoverPoint, hoveredStar, handleHoverMove, clearHover,
   };
 }

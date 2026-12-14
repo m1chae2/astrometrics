@@ -111,6 +111,12 @@
   stroke: var(--field-object-marker);
 }
 
+/* The short line from an object's label to its outline, so a label in a tight group points at its galaxy. */
+.fits-renderer__object-leader {
+  stroke: var(--field-object-marker);
+  stroke-width: 1px;
+}
+
 /* Hover and Focus States */
 .fits-renderer__star-group:hover .fits-renderer__reticle-ring {
   stroke: var(--adwaita-blue-light, var(--adwaita-blue-light));

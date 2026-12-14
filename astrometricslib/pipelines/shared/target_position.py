@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
@@ -120,8 +121,12 @@ def format_position(coordinate: SkyCoord) -> tuple[str, str]:
         RA in hours and Dec in degrees, space separated, to 0.01 second
         and 0.01 arcsecond.
     """
-    ra_text = coordinate.ra.to_string(unit=u.hour, sep=" ", precision=2)
-    dec_text = coordinate.dec.to_string(unit=u.deg, sep=" ", precision=2, alwayssign=True)
+    # Astropy's sexagesimal formatter raises a NumPy "invalid value" warning
+    # for ordinary angles (seen with astropy 8.0.3, NumPy 2.5, Python 3.15).
+    # The text is correct, so the warning is silenced here only.
+    with np.errstate(invalid="ignore"):
+        ra_text = coordinate.ra.to_string(unit=u.hour, sep=" ", precision=2)
+        dec_text = coordinate.dec.to_string(unit=u.deg, sep=" ", precision=2, alwayssign=True)
     return str(ra_text), str(dec_text)
 
 

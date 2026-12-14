@@ -17,7 +17,7 @@ Rules applied, in order:
    comparison was possible: say they were not judged, and how to get the data.
 5. If parts were judged and none is poor: say so.
 
-Confidence is the register status of the sky rules (WAY-47), which is a
+Confidence is the evidence status of the sky rules, which is a
 design estimate: the data is observational, not a designed test, and altitude
 is linked to time of night, so a poor region can be a poor hour.
 """

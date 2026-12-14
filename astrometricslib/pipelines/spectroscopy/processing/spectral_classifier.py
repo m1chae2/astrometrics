@@ -37,7 +37,7 @@ contain counts against the star, or is absorbed by a wrong type:
   type, and this is why an O/B/A star's self-determined type commonly comes
   out about one reference step too cool against its catalog type (the
   reference list skips some subtypes, so one step can be two subtypes, as for
-  the A stars in validation register SPE-16), even for bright,
+  the A stars), even for bright,
   high-signal spectra (Vega included). Three different fixes were tried and
   all failed the same way, which is the real reason reddening is NOT
   modelled rather than an oversight:

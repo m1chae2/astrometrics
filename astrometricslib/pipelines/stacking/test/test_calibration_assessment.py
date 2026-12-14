@@ -1,8 +1,7 @@
 """Tests for the judgement of dark and bias sets.
 
 The stored numbers are written by hand, one frame at a time, so each check can
-be driven past its limit on its own. The limits are those of the validation
-register entries STK-47 to STK-53.
+be driven past its limit on its own.
 """
 
 import pytest

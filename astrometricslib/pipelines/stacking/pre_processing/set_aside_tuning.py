@@ -9,8 +9,8 @@ a frame must be (`ELONGATION_RISE_ABOVE_MEDIAN` for a monochrome camera,
 coarsely sampled stars measure less steadily).
 
 They are derived from the stored `frame.star_elongation` row of every frame
-the library has measured with the setup's camera (register entries STK-01 and
-STK-02). A trailed frame is a rare outlier among round frames, so the limits
+the library has measured with the setup's camera. A trailed frame is a rare
+outlier among round frames, so the limits
 are placed a fixed number of robust standard deviations above the typical
 elongation. The spread is the median absolute deviation (see
 `tuning_support.robust_sigma`), which a few trailed frames cannot inflate.
@@ -29,6 +29,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.quality.measurement import QualityMeasurement, SubjectLevel
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -48,7 +49,7 @@ from astrometricslib.utilities.robust_statistics import robust_sigma
 # against the spread of its own run (see `stacking.step_jump_sigmas`): with a
 # known spread, a good frame passes it with probability about 3e-7, and the
 # spread is estimated from the same frames, so a few false alarms remain
-# possible. The trailed frames of the evidence (STK-01) sit beyond it, except
+# possible. The trailed frames of the evidence sit beyond it, except
 # a few borderline ones (NGC 7331 L_120, 1.306 against a cut of 1.32).
 ELONGATION_OUTLIER_SIGMAS = TunedParameter(
     name="stacking.elongation_outlier_sigmas",
@@ -59,12 +60,14 @@ ELONGATION_OUTLIER_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
 )
 
 
 # How many robust standard deviations above its own session's median a frame of
 # a monochrome camera must be to count as trailed. It is smaller than the
-# outlier cut above because the contact sheets of 2026-11-20 (STK-01) show
+# outlier cut above because the contact sheets of 2026-11-20 show
 # trailing well inside five spreads in sessions whose median is already above
 # 1.2: M 27 of 2026-09-24 frames 057 and 059 (+0.14 and +0.13 above the
 # median of 1.28) and NGC 2903 frame 015 (+0.12, doubled stars) are trailed,
@@ -80,6 +83,8 @@ ELONGATION_RISE_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
 )
 
 

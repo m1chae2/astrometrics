@@ -562,7 +562,7 @@ def test_a_nikon_target_is_refused_with_its_reason_while_a_zwo_target_runs(
     assert [call["target"] for call in fake.stack_calls] == ["Both", "AsiOnly"]
     by_target = {record["target"]: record for record in read_lines(progress_path)}
     assert by_target["NikonOnly"]["status"] == "refused"
-    # The shipped profile measures ISO 800 (validation register PHO-22), so
+    # The shipped profile measures ISO 800, so
     # only the saturation threshold refuses the D5300 now.
     assert "no sensor-noise entry" not in by_target["NikonOnly"]["error"]
     assert "above the clip ceiling" in by_target["NikonOnly"]["error"]

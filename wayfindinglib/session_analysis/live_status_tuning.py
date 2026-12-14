@@ -108,7 +108,7 @@ EXCURSION_QUIET_PERCENT = TunedParameter(
 Guiding samples come every few seconds, so a night holds thousands. The 99.9th
 percentile leaves about one sample in a thousand above the quiet level, which
 is the rate of a stray spike, while a real excursion holds many samples in a
-row. Register entry WAY-D136."""
+row."""
 
 MINIMUM_SAMPLES_FOR_QUIET_LEVEL = TunedParameter(
     name="wayfinding.minimum_samples_for_quiet_level",
@@ -123,7 +123,7 @@ MINIMUM_SAMPLES_FOR_QUIET_LEVEL = TunedParameter(
 """A night needs at least this many guide samples to give a 99.9th percentile.
 
 Below a thousand samples the 99.9th percentile is the single largest sample,
-so it measures one spike, not a level. Register entry WAY-D136."""
+so it measures one spike, not a level."""
 
 MINIMUM_EXCURSION_GAP_RATIO = TunedParameter(
     name="wayfinding.minimum_excursion_gap_ratio",
@@ -138,8 +138,7 @@ MINIMUM_EXCURSION_GAP_RATIO = TunedParameter(
 """The widest gap between two groups of values must be at least this ratio.
 
 A ratio of 3 is the smallest gap that is plainly wider than the spread inside
-either group (short gaps inside an event, drift against jump). Register entry
-WAY-D136."""
+either group (short gaps inside an event, drift against jump)."""
 
 TOLERANCE_ON_BEST_BASELINE_ERROR = TunedParameter(
     name="wayfinding.tolerance_on_best_baseline_error",
@@ -153,8 +152,7 @@ TOLERANCE_ON_BEST_BASELINE_ERROR = TunedParameter(
 )
 """The fewest baseline frames are the fewest whose error is within this share
 of the best. A quarter more error than the best window is a baseline that is
-still usable for a flag that fires at half the usual stars. Register entry
-WAY-D136."""
+still usable for a flag that fires at half the usual stars."""
 
 GUIDE_ERROR_NORMAL_MULTIPLE = TunedParameter(
     name="wayfinding.guide_error_normal_multiple",
@@ -171,8 +169,7 @@ GUIDE_ERROR_NORMAL_MULTIPLE = TunedParameter(
 Ordinary guiding scatters about its median, with single samples well above it,
 so a level of exactly the median would never be reached for good. One and a
 half times the median is above that scatter and far below the 2 to 5 times
-seen right after a dither (the 2026-10-02 M 27 session). Register entry
-WAY-D136."""
+seen right after a dither (the 2026-10-02 M 27 session)."""
 
 STALE_RECORD_GAP_MULTIPLE = TunedParameter(
     name="wayfinding.stale_record_gap_multiple",
@@ -189,7 +186,7 @@ STALE_RECORD_GAP_MULTIPLE = TunedParameter(
 The 99.9th percentile of the gaps is the longest pause that normal guiding
 makes (a re-lock, a dither, a lost star found again). Three times that is a
 silence that is clearly not one of them, so the warning does not fire during
-normal pauses. Register entry WAY-D136."""
+normal pauses."""
 
 
 def night_quiet_levels(

@@ -487,8 +487,7 @@ def refresh_rule_package(
 
     A suggestion for more frames stands only while the target's goal is not
     met. When the target has a depth goal (`depth_goal_met` is not ``None``),
-    its chosen depth level is the goal (register row WAY-D94; it replaces
-    the noise goal of WAY-D83 for that target). Otherwise the goal is the
+    its chosen depth level is the goal. Otherwise the goal is the
     noise at or below `noise_goal`. It is deleted only when the rules say
     frames are no longer needed (the goal is met, or a stop rule spoke).
     A target with no noise reading, or whose rules lacked data, changes

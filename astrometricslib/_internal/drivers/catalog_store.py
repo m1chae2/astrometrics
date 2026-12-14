@@ -37,6 +37,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import catalog_cache_directory
 from astrometricslib.foundation.storage.local_database import connect_db
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -53,7 +54,7 @@ _SCHEMA_VERSION = 2
 
 # The HEALPix level of a cache tile. At level 7 a tile covers about 0.21
 # square degrees and is about 0.46 degrees across. Counted on 2026-11-20
-# (AST-D22): the central level-7 tile of ten fields held 3,143 to 44,150
+#: the central level-7 tile of ten fields held 3,143 to 44,150
 # stars to G 21 (median 14,000), under the 50,000-row limit of one download,
 # while level-6 tiles held up to 168,274. Two of the 23 level-7 tiles around
 # NGC 6888 hold 50,283 and 57,278; such a tile is fetched as its four level-8
@@ -69,6 +70,8 @@ GAIA_TILE_LEVEL = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D22",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "NGC 6888"),
 )
 
 # A tile counts as complete to a depth when its recorded depth is at least

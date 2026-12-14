@@ -10,15 +10,15 @@ things are the same in all three, so they live here:
   table and cannot drift from it.
 * Statements are put in order, most serious first (`sort_by_severity`).
 
-* The confidence of a statement comes from the validation register entry
-  behind the analysis that made it (`PIPELINE_REGISTER_ENTRIES`), using the
-  register's status labels. A statement that rests on a proxy, or on limits
+* The confidence of a statement comes from the evidence status of the
+  analysis that made it (`PIPELINE_CONFIDENCE`), using the status labels. A
+  statement that rests on a proxy, or on limits
   from equipment that only partly matches the night's, is stepped down one
   label (`rule_confidence`).
 * A limit that is a fixed design choice, not one derived from the equipment,
   is described as a `QualityLimit` of the design-estimate tier
   (`design_limit`), so every number a statement was compared with has the same
-  shape and names its register row.
+  shape and names its design-estimate entry.
 """
 
 from collections.abc import Iterable, Mapping
@@ -40,18 +40,16 @@ PIPELINE_REGISTER_ENTRIES = {
     "capture": "WAY-46",
     "sky": "WAY-47",
 }
-"""The register entry that backs the rules of each per-night analysis."""
+"""The entry that backs the rules of each per-night analysis."""
 
 PIPELINE_CONFIDENCE = {
     "guiding": Confidence.PARTLY_MEASURED,
     "capture": Confidence.PARTLY_MEASURED,
     "sky": Confidence.DESIGN_ESTIMATE,
 }
-"""The status label of each analysis's register entry (WAY-45, WAY-46, WAY-47).
+"""The status label of each per-night analysis.
 
-A test checks that these match the Status line of the entries in
-`validation/wayfinding.md`, so a change of status there is followed here.
-"""
+The labels are set here, in the code."""
 
 _STEPPED_DOWN = {
     Confidence.MEASURED: Confidence.PARTLY_MEASURED,
@@ -77,7 +75,7 @@ def rule_confidence(pipeline: str, degraded: bool = False) -> Confidence:
     Returns
     -------
     confidence : `Confidence`
-        The status label of the analysis's register entry, or one step lower.
+        The status label of the analysis, or one step lower.
     """
     base = PIPELINE_CONFIDENCE[pipeline]
     return _STEPPED_DOWN[base] if degraded else base
@@ -95,7 +93,7 @@ def design_limit(value: float | None, unit: str, derivation: str, register_entry
     derivation : `str`
         Where the number comes from, in plain words.
     register_entry : `str`
-        The register row (a ``WAY-Dnn`` design estimate) that records it.
+        The design-estimate entry that records it.
 
     Returns
     -------

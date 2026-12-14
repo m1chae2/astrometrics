@@ -2,7 +2,7 @@
 
 This folder measures how fast the Astrometrics app is and how many computer resources it uses. One run gives a list of numbers, the technical performance measures (TPMs). A run compares each number with a saved baseline, so you can see when a change makes the app slower or heavier.
 
-Status of the limits: Design estimate. The baseline comes from one run on one workstation, with headless Chrome and software graphics (before the real Electron app became the default target; Electron baselines start fresh, see "Setup and comparability"). The limits are starting points and have no validation-register entry. A baseline is only valid for the setup it was taken on (see "Setup and comparability").
+Status of the limits: Design estimate. The baseline comes from one run on one workstation, with headless Chrome and software graphics (before the real Electron app became the default target; Electron baselines start fresh, see "Setup and comparability"). The limits are starting points. A baseline is only valid for the setup it was taken on (see "Setup and comparability").
 
 ## Safety rule
 

@@ -154,7 +154,7 @@ APERTURE_FILE_VERSION = 3
 # root of the frame count, so 2 times the frames is 1.41 times less noise:
 # sources 1.4 times fainter then stand above the noise and the older mask
 # misses them. Smaller factors would change the set too often to compare
-# stacks of a growing target; this is a design choice (see STK-36).
+# stacks of a growing target; this is a design choice.
 REPLACEMENT_DEPTH_FACTOR = TunedParameter(
     name="stacking.replacement_depth_factor",
     default=2.0,

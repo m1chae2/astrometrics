@@ -57,6 +57,7 @@ from astrometricslib.models.spectral_cross_checks import LineIndexClassification
 from astrometricslib.models.stellar_source import ladder_steps_between
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -144,6 +145,8 @@ CORE_RESOLUTION_FRACTION = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-22",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("bundled reference templates",),
 )
 
 # The fewest indices that must be measurable for a type to be named. Chosen
@@ -276,7 +279,7 @@ def line_window_signal_to_noise(
     the scatter the spectrum shows between neighbouring resolution elements,
     not the error the extractor reported for each sample. The extractor's
     per-sample errors read about five times higher in signal-to-noise on the
-    stored spectra (SPE-09), because neighbouring samples are not
+    stored spectra, because neighbouring samples are not
     independent.
 
     For each index of `LINE_INDICES` whose core can be measured (it does not

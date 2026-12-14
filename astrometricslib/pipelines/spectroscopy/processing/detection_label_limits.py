@@ -19,8 +19,7 @@ from astrometricslib.pipelines.spectroscopy.processing import (
     spectral_feature_detector,
 )
 
-# The validation register entries (documentation/library_design/validation/
-# spectroscopy.md) that check each detector's limits.
+# The register entries that check each detector's limits.
 ABSORPTION_FEATURE_REGISTER_ENTRY = "SPE-24"
 EMISSION_LINE_REGISTER_ENTRY = "SPE-25"
 

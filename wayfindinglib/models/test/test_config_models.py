@@ -1,8 +1,7 @@
 """Purpose: Unit tests for planning and correction configuration models.
 
 Description: Verifies PlanningConfig and CorrectionConfig construct with
-the documented default values (`Wayfinding_Library_Implementation.md`
-Tables 4 and 7).
+the documented default values.
 """
 
 import pytest
@@ -12,10 +11,7 @@ from wayfindinglib.models.session.correction_config import CorrectionConfig
 
 
 def test_planning_config_defaults_match_documented_values() -> None:
-    """Verify PlanningConfig's defaults match the implementation paper.
-
-    The values are those of `Wayfinding_Library_Implementation.md` Table 4.
-    """
+    """Verify PlanningConfig's defaults match the documented values."""
     config = PlanningConfig()
     assert config.night_window_time_step_min == pytest.approx(5.0)
     assert config.twilight_sun_altitude_deg == pytest.approx(-12.0)
@@ -27,10 +23,7 @@ def test_planning_config_defaults_match_documented_values() -> None:
 
 
 def test_correction_config_defaults_match_documented_values() -> None:
-    """Verify CorrectionConfig's defaults match the implementation paper.
-
-    The values are those of `Wayfinding_Library_Implementation.md` Table 7.
-    """
+    """Verify CorrectionConfig's defaults match the documented values."""
     config = CorrectionConfig()
     assert config.guiding_aggressiveness == pytest.approx(0.7)
     assert config.guiding_deadband_arcsec == pytest.approx(0.15)

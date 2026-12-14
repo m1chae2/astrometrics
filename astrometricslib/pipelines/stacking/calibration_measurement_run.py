@@ -25,7 +25,7 @@ is logged and counted and does not stop the others.
 
 How long it takes. A 3008 x 3008 pixel frame takes about 0.5 s of one core,
 and a 6000 x 4000 pixel frame about 1 s (measured during the validation
-run, register entry STK-47). The first run over a library of 2,367 frames
+run). The first run over a library of 2,367 frames
 therefore takes tens of minutes, so callers run it as a job.
 """
 

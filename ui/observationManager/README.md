@@ -1,6 +1,6 @@
 # Observation Manager
 
-This folder holds the Observation Manager display. It is where you keep observation packages, plan tonight's session and follow how far the night got. The user manual describes every control: see [Observation Manager](../../documentation/user_interface/user_guides/User_Manual.md#observation-manager). The [desktop app architecture](../../documentation/user_interface/technical_reference/User_Interface_Architecture.md) explains how the display gets its data.
+This folder holds the Observation Manager display. It is where you keep observation packages, plan tonight's session and follow how far the night got. The user manual describes every control: see [Observation Manager](../../documentation/user_interface/manual/observation_manager.md).
 
 Terms are defined in the [glossary](../../documentation/Glossary.md). This file also explains each term when it first appears.
 
@@ -40,7 +40,7 @@ The display only shows what the library returns. The library chooses which packa
 ## Measures this display shows
 
 - *Frames captured of frames requested*: counts for a queue entry, from the library's frame counting. A frame counts when it matches the row's filter, exposure, gain, offset and binning and has not been set aside. A frame the library has not judged yet counts as captured but does not complete the row.
-- *Imaging now*: set when a frame for an entry arrived in the last few minutes (Design estimate; see [WAY-D84](../../documentation/library_design/validation/wayfinding.md#design-estimates)).
+- *Imaging now*: set when a frame for an entry arrived in the last few minutes (Design estimate).
 - *Confidence chip*: Measured, Partly measured or Tentative, shown on a suggested package. It comes from the evidence behind the suggestion.
 
 ## Rules

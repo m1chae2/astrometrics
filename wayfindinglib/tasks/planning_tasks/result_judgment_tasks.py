@@ -1,8 +1,7 @@
 """Purpose: Say how far to trust one star's science result.
 
 Description: `judge_star_result` is the work behind
-`review.targets.get_result(star)`
-(use case UC5 in `Wayfinding_Quality_Use_Cases.md`). It reads the star's
+`review.targets.get_result(star)`. It reads the star's
 record through the public root of the science library (`stars.get`), finds
 which per-star results exist (a spectrum, a period search, a repeating-dip
 search), and judges each with the rules of `star_result_rules`.

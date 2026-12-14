@@ -287,10 +287,10 @@ _COUNT_METRIC_BY_KEY: dict[str, str] = {
 # without pointing cannot be searched, and a mover that is confirmed but
 # matches no known body is, by definition, one to look at. The two limits
 # that are tunable settings are designed values: the fewest frames in a track
-# (3, the ``min_frames_for_persistence`` setting, row MOV-D01 of the
-# design-estimates table) and the straight-line residual, a multiple of the
-# position error of one picture (2.0, the ``residual_rms_max_multiple``
-# setting). Entry MOV-03 holds the only evidence for the residual multiple:
+# (3, the ``min_frames_for_persistence`` setting) and the
+# straight-line residual, a multiple of the position error of one picture (2.0,
+# the ``residual_rms_max_multiple`` setting).
+# The only evidence for the residual multiple is
 # 40 synthetic fields, none on real data. Neither is a measured limit.
 GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     SEARCH_FRAMES_GATE_NAME: GateLimitSource(

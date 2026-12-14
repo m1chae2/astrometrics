@@ -213,7 +213,7 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
         # The stacking check's own level (`FrameMeasurements.background_level`)
         # is a different estimator for a raw color mosaic: 2 x 2 super-pixels
-        # (`background_measurement.measure_frame_background_level`, STK-04).
+        # (`background_measurement.measure_frame_background_level`).
         computed_by="pipelines.shared.quality.frame_measurement._clipped_median",
         uncertainty_kind=UncertaintyKind.NONE,
         uncertainty_method="No uncertainty is reported.",

@@ -88,6 +88,7 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import siril_work_directory
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -160,7 +161,7 @@ STEP_NAME = "Color from another stack"
 # gave 0.3 to 0.7 pixel. At 1 pixel a star's painted color would start to
 # sit beside the star, so a worse fit is a failed alignment and the step is
 # skipped. The leftover offset of the aligned pair was measured by a method
-# that does not use our star finder (STK-62).
+# that does not use our star finder.
 COLOR_PREVIEW_MAXIMUM_ALIGNMENT_RMS_PIXELS = TunedParameter(
     name="stacking.color_preview_maximum_alignment_rms_pixels",
     default=1.0,
@@ -170,11 +171,13 @@ COLOR_PREVIEW_MAXIMUM_ALIGNMENT_RMS_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The smallest share of the monochrome frame the color stack must cover. The
 # uncovered part would stay gray, which reads as a fault in the picture. M 27
-# was covered fully; 0.95 allows a thin gray edge (STK-62).
+# was covered fully; 0.95 allows a thin gray edge.
 COLOR_PREVIEW_MINIMUM_COVERAGE = TunedParameter(
     name="stacking.color_preview_minimum_coverage",
     default=0.95,
@@ -184,12 +187,14 @@ COLOR_PREVIEW_MINIMUM_COVERAGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The width of the blur of the color channels, in pixels: of the extended
 # light, and of the pixel-by-pixel color used for a few bright blended stars.
 # 3 pixels hid the Nikon's color noise on M 27 and kept the color edges of the
-# nebula; the blended stars need less, because they are bright (STK-62).
+# nebula; the blended stars need less, because they are bright.
 COLOR_PREVIEW_CHROMA_BLUR_PIXELS = TunedParameter(
     name="stacking.color_preview_chroma_blur_pixels",
     default=(3.0, 2.0),
@@ -199,12 +204,14 @@ COLOR_PREVIEW_CHROMA_BLUR_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The color stack's signal-to-noise ratio, after a blur of the third width,
 # below which the extended light is gray and above which it has full color;
 # the color fades in smoothly between them. On M 27 this left 68% of the
-# frame gray (the sky) and gave 15% full color (STK-62).
+# frame gray (the sky) and gave 15% full color.
 COLOR_PREVIEW_COLOR_FADE = TunedParameter(
     name="stacking.color_preview_color_fade",
     default=(2.0, 8.0, 6.0),
@@ -214,11 +221,13 @@ COLOR_PREVIEW_COLOR_FADE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The gain on the color strength of the extended light. A stretched color
 # picture's nebula looks paler on the deeper monochrome lightness; 1.25 gave
-# M 27 the strength of the Nikon picture by eye (STK-62).
+# M 27 the strength of the Nikon picture by eye.
 COLOR_PREVIEW_NEBULA_CHROMA_GAIN = TunedParameter(
     name="stacking.color_preview_nebula_chroma_gain",
     default=1.25,
@@ -228,12 +237,14 @@ COLOR_PREVIEW_NEBULA_CHROMA_GAIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The color is scaled by the monochrome lightness over the color picture's
 # lightness, so the color keeps its strength; the ratio is held between these
 # limits, so a dark color picture under a bright monochrome star does not
-# give a garish color (STK-62).
+# give a garish color.
 COLOR_PREVIEW_LIGHTNESS_RATIO_LIMITS = TunedParameter(
     name="stacking.color_preview_lightness_ratio_limits",
     default=(0.5, 2.0),
@@ -243,12 +254,14 @@ COLOR_PREVIEW_LIGHTNESS_RATIO_LIMITS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A star's color fades toward white in its brightest core: the color is
 # multiplied by (100 - L) / 25, held between the second number and 1, where L
 # is the CIE lightness (0 to 100). A burnt-out core is white on any camera,
-# and a fully colored white core looks false (STK-62).
+# and a fully colored white core looks false.
 COLOR_PREVIEW_STAR_CORE_TAPER = TunedParameter(
     name="stacking.color_preview_star_core_taper",
     default=(25.0, 0.35),
@@ -258,6 +271,8 @@ COLOR_PREVIEW_STAR_CORE_TAPER = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # A pixel counts as sky for the color picture's sky tint only when it is away
@@ -268,7 +283,7 @@ COLOR_PREVIEW_STAR_CORE_TAPER = TunedParameter(
 # version took the darkest quarter of the frame as sky; on M 31 that quarter
 # held the faint galaxy disk, whose red was taken away as a sky tint and the
 # galaxy lost a third of its color. Two spreads keep almost all true sky and
-# leave the disk out (STK-62).
+# leave the disk out.
 COLOR_PREVIEW_SKY_NOISE_MULTIPLE = TunedParameter(
     name="stacking.color_preview_sky_noise_multiple",
     default=2.0,
@@ -278,6 +293,8 @@ COLOR_PREVIEW_SKY_NOISE_MULTIPLE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The sky tint, the largest red, green or blue offset from gray in the
@@ -285,7 +302,7 @@ COLOR_PREVIEW_SKY_NOISE_MULTIPLE = TunedParameter(
 # which it is held. 0.002 is half a level of 255, under what can be seen. The
 # Nikon D5300 pictures at 300 mm of M 101, M 13 and M 81 had tints of 0.012
 # to 0.016 (3 to 4 levels); 0.03 allows twice that and stops a bad sky sample
-# from tinting the whole picture (STK-62).
+# from tinting the whole picture.
 COLOR_PREVIEW_SKY_TINT_LIMITS = TunedParameter(
     name="stacking.color_preview_sky_tint_limits",
     default=(0.002, 0.03),
@@ -295,6 +312,8 @@ COLOR_PREVIEW_SKY_TINT_LIMITS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The sky tint is not the same over the frame: GraXpert leaves a broad warm
@@ -314,7 +333,7 @@ COLOR_PREVIEW_SKY_TINT_LIMITS = TunedParameter(
 # is) at a coverage of 0.05 to 0.20, by 0.55 and 0.79 at 0.01 to 0.05, and by
 # 1.14 on M 31 below 0.01, where the map rests on sky far away. Below 0.05 the
 # map is blended toward the frame-wide tint, with a fifth of its own weight
-# left at 0.01 (STK-62).
+# left at 0.01.
 COLOR_PREVIEW_SKY_TINT_SMOOTHING = TunedParameter(
     name="stacking.color_preview_sky_tint_smoothing",
     default=(150.0, 0.05),
@@ -324,6 +343,8 @@ COLOR_PREVIEW_SKY_TINT_SMOOTHING = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The fewest sky pixels needed to measure the sky tint, as a share of the
@@ -334,7 +355,7 @@ _MINIMUM_SKY_SHARE = 0.005
 # replaced by the color just beyond, in widths of the color stack's widest
 # star (red or green). The color previews of M 101, M 13 and M 81 (Nikon
 # D5300, 300 mm, red stars about 40% wider than green) showed red skirts out
-# to about 10 to 20 pixels from a star, which two widths reach (STK-62).
+# to about 10 to 20 pixels from a star, which two widths reach.
 COLOR_PREVIEW_HALO_WIDTHS = TunedParameter(
     name="stacking.color_preview_halo_widths",
     default=2.0,
@@ -344,6 +365,8 @@ COLOR_PREVIEW_HALO_WIDTHS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # How far past the footprint of a saturated star whose wing color is not
@@ -353,8 +376,7 @@ COLOR_PREVIEW_HALO_WIDTHS = TunedParameter(
 # area). On M 45 (Nikon D5300 at 300 mm, red stars 22% wider than green) the
 # red-magenta skirt that StarNet left around Electra reached about 80 to 100
 # pixels from the star, whose footprint radius is 33 pixels, and around Maia
-# about 50 pixels (radius 27). Two radii past the footprint reach beyond both
-# (STK-62).
+# about 50 pixels (radius 27). Two radii past the footprint reach beyond both.
 COLOR_PREVIEW_SATURATED_HALO_RADII = TunedParameter(
     name="stacking.color_preview_saturated_halo_radii",
     default=2.0,
@@ -364,6 +386,8 @@ COLOR_PREVIEW_SATURATED_HALO_RADII = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "M 31", "M 42", "M 45", "M 81", "M 101", "M 13"),
 )
 
 # The wide halos of saturated stars are filled on a grid coarser by the

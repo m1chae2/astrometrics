@@ -305,8 +305,7 @@ MOMENT_APERTURE_MINIMUM_RADIUS_PX = TunedParameter(
 # 2 sqrt(2 ln 2) sigma, so FWHM_eff^2 = FWHM^2 + 8 ln 2 * p^2 / 12 =
 # FWHM^2 + (2 ln 2 / 3) * p^2, and the multiple is 2 ln 2 / 3 = 0.4621 (the
 # decimal 2.3548^2 / 12 gives the same). It is a theoretical value, not fitted
-# (user decision of 2026-10-23); the register entry
-# AST-18 states what the Gaussian-core assumption leaves out.
+# (user decision of 2026-10-23).
 PIXEL_BLUR_FWHM_SQUARED_FACTOR = 2.0 * math.log(2.0) / 3.0
 
 # The star-width regions of the field. The field is cut into the same 14 x 14

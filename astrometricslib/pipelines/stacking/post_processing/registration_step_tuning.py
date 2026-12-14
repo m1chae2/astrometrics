@@ -3,7 +3,7 @@
 `step_summary` (in `registration_shifts.py`) leaves out a step between two
 neighboring exposures when it is longer than `MAXIMUM_PLAUSIBLE_STEP_PX`: a
 real dither or drift is a few pixels, while the debayered, differently sized
-frames of a DSLR give "steps" of thousands of pixels (register entry STK-44).
+frames of a DSLR give "steps" of thousands of pixels.
 
 The raw steps are not stored. Each stack stores the median step and the
 spread of its steps, so this tuner works from those. For each stack with
@@ -26,6 +26,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -43,7 +44,7 @@ from astrometricslib.pipelines.stacking.post_processing.registration_shifts impo
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 # How many times longer than the longest real step of the library the limit
-# is. The survey of 2026-10-23 (STK-44) found a longest jump of about 10 px
+# is. The survey of 2026-10-23 found a longest jump of about 10 px
 # (M 27) and DSLR "steps" of 5,000 to 7,400 px. Five times the longest real
 # step is 50 px there: wide enough that a real re-centering or flip stays
 # counted, and a hundred times below the broken transforms.
@@ -56,6 +57,8 @@ STEP_LIMIT_SAFETY_FACTOR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-44",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "stored shifts of 40 library targets"),
 )
 
 

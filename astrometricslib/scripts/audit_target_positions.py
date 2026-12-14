@@ -24,7 +24,7 @@ the 38 arcminute error that prompted this audit. A large object (the
 Andromeda Galaxy spans about 3 degrees) is framed on purpose away from its
 SIMBAD center, so its tolerance grows to its own radius when SIMBAD gives the
 size. A listed extended object still needs a human judgment, not an automatic
-fix. Evidence: validation register entry AST-20.
+fix.
 
 Targets that move (planets, the Moon, comets, asteroids) or are calibration
 folders have no fixed position and are not compared. A target whose id and

@@ -1,7 +1,7 @@
 """Purpose: Build the target dataset report for one target.
 
 Description: The report tells the user what is wrong with the data already
-taken on one target, and what to take next (`Wayfinding_Quality_Judgment.md`).
+taken on one target, and what to take next.
 It is recomputed on every read and never stored. It joins:
 
 * a summary of each capture setting, with its loss account (``aggregates``);
@@ -213,7 +213,7 @@ MINIMUM_FRAMES_FOR_FORECAST = TunedParameter(
 )
 """Fewest usable frames of a setting for "take N more". The new frames copy the
 setting's past frames, so ten frames are the least that give a spread of sky
-rates to copy. Design estimate, register row WAY-D61."""
+rates to copy. Design estimate."""
 
 EXPOSURE_ROUNDING_SECONDS = TunedParameter(
     name="wayfinding.exposure_rounding_seconds",
@@ -229,7 +229,7 @@ EXPOSURE_ROUNDING_SECONDS = TunedParameter(
     register_entry="WAY-D61",
 )
 """A proposed exposure that follows from the sky is rounded up to a multiple of
-this, because nobody sets 47 s. Design estimate, register row WAY-D61."""
+this, because nobody sets 47 s. Design estimate."""
 
 STARTING_POINT_SAMPLE_STEP_HOURS = 0.5
 """The sky for the starting point is sampled this often over the next day."""
@@ -249,13 +249,13 @@ STARTING_POINT_MINIMUM_ALTITUDE_DEG = TunedParameter(
 )
 """The starting point uses the moonless sky at times the target stands at least
 this high (about an airmass of 2), because that is when it would be imaged.
-Design estimate, register row WAY-D67."""
+Design estimate."""
 
 SPECTRUM_RULE_NAME = "spectrum_snr"
 PHOTOMETRY_RULE_NAME = "photometry_precision"
 EFFICIENCY_RULE_NAME = "efficiency_reference_missing"
 """The rule that says a capture setting has no efficiency reference (design
-estimate, register row WAY-D81)."""
+estimate)."""
 CALIBRATION_RULE_NAME = "calibration_gap"
 FRAMES_LOST_RULE_NAME = "frames_lost"
 
@@ -2133,8 +2133,7 @@ _TARGET_REPORT_CACHE = VersionedCache(maximum_entries=TARGET_REPORT_CACHE_MAXIMU
 
 EKOS_CONTEXT_CACHE_MAXIMUM_ENTRIES = 4
 """How many libraries' Ekos session records are kept. An app works on one
-library; a few more cover tests and a library switch. Design estimate,
-register row WAY-D107."""
+library; a few more cover tests and a library switch. Design estimate."""
 
 _EKOS_CONTEXT_CACHE = VersionedCache(maximum_entries=EKOS_CONTEXT_CACHE_MAXIMUM_ENTRIES)
 """The Ekos session records of each library, kept until the table that holds

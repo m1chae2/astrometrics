@@ -323,7 +323,7 @@ def test_every_limit_records_how_it_was_obtained() -> None:
     for threshold in envelope.thresholds.values():
         assert threshold.derivation
         assert isinstance(threshold.tier, LimitTier)
-        # Every limit names the register entry that holds its evidence.
+        # Every limit names the entry that holds its evidence.
         assert threshold.register_entry and threshold.register_entry.startswith("WAY-")
     assert envelope.limit_inputs["guiding_rms_limit"]["fwhm_arcsec"] == pytest.approx(5.5)
     assert envelope.thresholds["guiding_rms_limit"].sample_count == 100

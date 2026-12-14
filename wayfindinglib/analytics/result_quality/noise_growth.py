@@ -28,7 +28,7 @@ read from the stack run's record, never assumed:
   stack. The blurriest frame gets 0. The weights are recomputed over old and
   new frames together. The formula is the one that
   ``astrometricslib/pipelines/stacking/metrics.py`` (`STACKING_FRAME_WEIGHT`,
-  validation register entry STK-07) uses to rebuild the weights from the
+  validation) uses to rebuild the weights from the
   sequence file.
 
 * ``group``: a stack the stacker built from exposure groups (see below).
@@ -103,7 +103,7 @@ adds N copies of past frames of the same capture
 setting until the predicted noise falls to 1/sqrt(2) of today's (doubling
 the effective time cuts noise by about 29 percent). It stays a design
 estimate: on M 57 the real subsets came out 9 to 31 percent below the
-prediction (validation register entry STK-36), so the answer is labeled
+prediction, so the answer is labeled
 tentative. A new exposure length is never suggested with fewer than 5
 frames, because the stacker would fold a smaller set into another group.
 
@@ -131,7 +131,7 @@ normalization scale (``stacking.normalization_scale``). Then ``fixed_pattern^2
 standard errors. The error is the loss account's
 (`total_variance_ratio_error`): the aperture error of the measured noise (see
 below, applied to the variance) and the expected-noise model's own error (11
-percent, STK-36), added in quadrature, so one error budget serves both.
+percent), added in quadrature, so one error budget serves both.
 Validation (issue #134): M 27 60 s has clear fixed-pattern noise, M 81
 has none at 2 sigma.
 
@@ -194,6 +194,7 @@ from pydantic.alias_generators import to_camel
 
 from astrometricslib import StackingPipeline
 from astrometricslib.parameters import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -207,7 +208,7 @@ _MODEL_CONFIG = ConfigDict(populate_by_name=True, alias_generator=to_camel)
 NOISE_GROWTH_ENTRY = "WAY-21"
 """Register entry behind the forward model and the fixed-pattern noise fit."""
 TAKE_MORE_ENTRY = "WAY-D30"
-"""Register row behind "take N more" (a design estimate, see STK-36)."""
+"""Register entry ID behind "take N more" (a design estimate)."""
 
 WEIGHT_MATCH_TOLERANCE = TunedParameter(
     name="wayfinding.weight_match_tolerance",
@@ -226,8 +227,7 @@ WEIGHT_MATCH_TOLERANCE = TunedParameter(
 this
 fraction (after both are divided by their mean). The recorded weights are
 rounded when stored, and the frames' sky rates are measured with a few percent
-of error, so exact equality cannot be expected. Design estimate, register row
-WAY-D31."""
+of error, so exact equality cannot be expected. Design estimate."""
 
 TARGET_NOISE_RATIO = 1.0 / math.sqrt(2.0)
 """The step "take N more" aims for: the noise falls to 0.707 of today's, which
@@ -252,7 +252,7 @@ PRACTICAL_TIME_FACTOR = TunedParameter(
 this many times the stack's present exposure time (so at most 3 times as much
 again). The time is the sum of the exposure of every frame in the stack, not
 the weighted (effective) time, and the new frames are priced at their own
-exposure. Design estimate, register row WAY-D30: with fixed-pattern noise of
+exposure. Design estimate: with fixed-pattern noise of
 about half the noise variance, doubling the time cuts the noise by 14 percent,
 4 times by 21 percent, 10 times by 26 percent and 40 times by 29 percent (the
 most any number of frames gives is 30 percent), so the gain flattens past
@@ -277,7 +277,7 @@ cut below which a target counts as stopped, 10 percent): a doubling between the
 two is still offered, with the diminishing-returns wording, and one below 5
 percent (fixed-pattern noise of about 80 percent of the noise variance or more)
 is
-not. Design estimate, register row WAY-D30."""
+not. Design estimate."""
 
 MAXIMUM_NEW_FRAMES = TunedParameter(
     name="wayfinding.maximum_new_frames",
@@ -302,11 +302,13 @@ APERTURE_NOISE_ERROR_FACTOR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """The error of the empty-aperture noise is 1.17 / sqrt(n) of the noise for n
 apertures. The noise is 1.4826 times the median absolute deviation, and the
 large-sample variance of that estimate is 1.364 sigma^2 / n, so its standard
-error is sqrt(1.364) = 1.17 sigma / sqrt(n). Derived; register entry WAY-21."""
+error is sqrt(1.364) = 1.17 sigma / sqrt(n). Derived."""
 
 FIXED_PATTERN_SIGMAS = TunedParameter(
     name="wayfinding.fixed_pattern_sigmas",
@@ -323,8 +325,7 @@ FIXED_PATTERN_SIGMAS = TunedParameter(
 """Fixed-pattern noise is reported only when its fitted size is above 0 by this
 many standard errors. The test is one-sided (fixed-pattern noise cannot be
 negative), so two standard errors is a false alarm of about 2.3 percent, not 5.
-Design estimate,
-register row WAY-D32."""
+Design estimate."""
 
 POSSIBLE_FIXED_PATTERN_SIGMAS = TunedParameter(
     name="wayfinding.possible_fixed_pattern_sigmas",
@@ -347,8 +348,7 @@ before. One standard error is the usual "worth a second look" level: chance
 alone gives it about 16 percent of the time (one-sided), so most stacks with no
 pattern fall below it. Design estimate (user decision 2026-10-26, issue #134);
 evidence M 13, whose significance moved from 2.2 to 1.9 between two runs on
-the same frames and moved the advice from about 13 to about 29 percent
-(validation register entry WAY-76). Register row to be added."""
+the same frames and moved the advice from about 13 to about 29 percent."""
 
 MINIMUM_MODEL_ERROR_TARGETS = TunedParameter(
     name="wayfinding.minimum_model_error_targets",
@@ -368,9 +368,8 @@ when at least this many targets of one capture setting group have one;
 otherwise the stand-in `EXPECTED_NOISE_MODEL_RELATIVE_ERROR` is used and the
 statement says so. Five samples give the scatter of the log ratios a relative
 error of about 1 / sqrt(2 x 4) = 35 percent, enough to tell 0.05 from 0.15 but
-not to claim more. User decision of 2026-10-26 (issue #134); design estimate,
-register row
-to be added."""
+not to claim more. User decision of 2026-10-26 (issue #134); design
+estimate."""
 
 MODEL_AGREEMENT_SIGMAS = TunedParameter(
     name="wayfinding.model_agreement_sigmas",
@@ -388,7 +387,7 @@ MODEL_AGREEMENT_SIGMAS = TunedParameter(
 """The measured stack noise is said to disagree with the model only when its
 variance ratio exceeds 1 by this many standard errors. The test is one-sided
 (only a noisier stack counts), so two standard errors is a false alarm of
-about 2.3 percent, not 5. Design estimate, register row WAY-D34."""
+about 2.3 percent, not 5. Design estimate."""
 
 EXPECTED_NOISE_MODEL_RELATIVE_ERROR = TunedParameter(
     name="wayfinding.expected_noise_model_relative_error",
@@ -401,12 +400,12 @@ EXPECTED_NOISE_MODEL_RELATIVE_ERROR = TunedParameter(
     register_entry="WAY-D34",
 )
 """The relative error of the expected noise itself, as noise. On M 57 the real
-subsets measured 9 to 31 percent below the prediction (validation register
-entry STK-36); half of that spread, 11 percent, is taken as the model's own
+subsets measured 9 to 31 percent below the prediction; half of that spread, 11
+percent, is taken as the model's own
 one-standard-error. Doubled, it is the relative error of the variance. It is
 added in quadrature to the aperture error before "cause unknown" is reported,
 so the model's own error is not counted as an unexplained loss. Design
-estimate from STK-36, register row WAY-D34."""
+estimate."""
 
 
 FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE = "odd_even_difference"
@@ -435,8 +434,7 @@ MINIMUM_HISTORY_TARGETS = TunedParameter(
 fixed-pattern share of other targets of its setup (camera, optic and flat set)
 only when at least this many other targets have one. The median of 3 is the
 smallest median that a single odd target cannot move; with 2 it is their mean.
-User decision of 2026-10-26 (issue #134); design estimate, register row to be
-added."""
+User decision of 2026-10-26 (issue #134); design estimate."""
 
 FIXED_PATTERN_BASIS_TEXT = {
     FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE: "measured from the odd and even half stacks",
@@ -465,7 +463,7 @@ MINIMUM_GAIN_FRACTION = TunedParameter(
 """The stop signal is raised when doubling the data is predicted to cut the
 noise
 by less than this fraction. The ideal gain from doubling is 29 percent, and 10
-percent is about a third of that. Design estimate, register row WAY-D32."""
+percent is about a third of that. Design estimate."""
 
 
 MINIMUM_FRAMES_NEW_EXPOSURE_LENGTH = TunedParameter(
@@ -485,7 +483,7 @@ MINIMUM_FRAMES_NEW_EXPOSURE_LENGTH = TunedParameter(
 stack does not have yet. The stacker folds a length with fewer frames into the
 nearest group instead of stacking it on its own
 (the stacking library's minimum frames per exposure group, which this repeats
-because the library does not export it). Register row WAY-D70."""
+because the library does not export it)."""
 
 
 class WeightingMode(StrEnum):
@@ -918,7 +916,7 @@ class TakeMoreResult(BaseModel):
     confidence : `Confidence`
         Always ``design_estimate`` (issue #95).
     register_entry : `str`
-        The register row behind the estimate.
+        The register entry ID behind the estimate.
     reason : `str` or `None`
         Why N could not be found, or a remark on the answer.
     fixed_pattern_noise : `float` or `None`
@@ -2246,8 +2244,8 @@ def measure_stack_fixed_pattern_noise(
     `total_variance_ratio_error`: the aperture error (the measured noise has
     the relative error
     ``1.17 / sqrt(n)``, `aperture_noise_relative_error`, so its variance has
-    twice that) and the expected-noise model's own error (validation register
-    entry STK-36), added in quadrature. This is the same test the loss account
+    twice that) and the expected-noise model's own error, added in quadrature.
+    This is the same test the loss account
     uses before it reports "cause unknown", so a stack that account calls
     "within error" has no fixed-pattern noise here. The fixed-pattern noise
     value itself is unchanged by the test.

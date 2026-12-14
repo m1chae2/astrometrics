@@ -248,8 +248,7 @@ def sigma_clipped_values(
 # so the ordinary median would show the grid. With fewer sharing numbers the
 # grid is finer than that error and the ordinary median is smooth enough, and
 # the (slower) grid path is skipped, which also leaves the result of float
-# stacks unchanged. A method choice checked on raw ZWO and Nikon frames
-# (see validation entry STK-D45).
+# stacks unchanged. A method choice checked on raw ZWO and Nikon frames.
 _QUANTIZED_MINIMUM_SHARING = 4
 
 # Two values closer than this fraction of the largest magnitude are one value

@@ -46,7 +46,7 @@ name and keeps the others as aliases.
 
 Star ids are referred to only by the star table itself: the quality rows
 name frames, stacks and runs, and the target records hold no star ids
-(checked on a copy of the real library, 2026-11-20; see AST-22). So rewriting
+(checked on a copy of the real library, 2026-11-20). So rewriting
 a row's id updates every reference.
 
 Running the script a second time changes nothing.
@@ -107,7 +107,7 @@ _POSITION_ONLY_PREFIX = "FIELD_J"
 # A named row with no stored Gaia number is matched to a cached Gaia star
 # only this close. Named rows hold the position measured on an image, which
 # for the stars whose Gaia number is known lies a median 0.9 arcsec from the
-# Gaia position (AST-22); 1 arcsec keeps a bright star from being given a
+# Gaia position; 1 arcsec keeps a bright star from being given a
 # faint neighbor's number.
 NAMED_STAR_GAIA_RADIUS_ARCSEC = 1.0
 
@@ -131,7 +131,7 @@ _UNIQUE_MATCH_DISTANCE_RATIO = 2.0
 # Two rows with light-curve points at the same times are one star only when
 # the median ratio of their fluxes there is within this factor of 1. On the
 # copy of the library, the ratio's middle half ran from 0.82 to 0.99 (two
-# runs measuring one star); a factor of 2 separates a neighbor (AST-22).
+# runs measuring one star); a factor of 2 separates a neighbor.
 SAME_FRAME_FLUX_RATIO_LIMIT = 2.0
 
 # A chain of position-only rows longer than this, each within 3 arcsec of

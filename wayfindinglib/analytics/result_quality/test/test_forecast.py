@@ -1026,9 +1026,9 @@ def _m13_rows(**half_arguments: float | str | None) -> list[QualityMeasurement]:
     """Build M 13's one stack with its odd–even difference rows.
 
     The full stack's normalized noise is 2.056e-4 over 100 apertures. The
-    difference is 2 x 1.4295e-4, so the full-stack equivalent is 1.4295e-4
-    (validation register entry STK-42). The stored expected noise is the
-    model's 1.4298e-4 (times the 1000 that makes stack units here).
+    difference is 2 x 1.4295e-4, so the full-stack equivalent is 1.4295e-4.
+    The stored expected noise is the model's 1.4298e-4 (times the 1000 that
+    makes stack units here).
 
     Returns
     -------

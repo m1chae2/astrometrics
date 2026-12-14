@@ -1,115 +1,139 @@
 .. ==============================================================================
 .. Purpose: Main entry point of the Astrometrics Sphinx documentation portal.
-.. Shows one card per documentation section and holds the root toctree. The
-.. root toctree lists only the seven section pages (get_started, tutorials,
-.. how_to/index, explanation, reference, evidence, about), so the top
-.. navigation bar shows the sections and each section page lists its own pages.
-.. Every page must be in exactly one toctree (sphinx-build -W and
-.. astrometricslib/test/test_documentation_site.py).
+.. The root page holds one captioned toctree per section (Introduction,
+.. Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials,
+.. Python libraries), so the left navigation panel
+.. lists every page under its section heading. Each card links to the first
+.. page of a section: Introduction on its own as the starting point, then the
+.. other six in even rows. Every page must be in exactly one toctree
+.. (sphinx-build -W and astrometricslib/test/test_documentation_site.py).
 .. ==============================================================================
 
 Astrometrics documentation
 ==========================
 
-Astrometrics is a desktop application and a pair of Python libraries for astrophotography, photometry, spectroscopy and observatory control. It captures images of the night sky, processes them into measurements, and records how reliable each measurement is.
+Astrometrics is a desktop application and a pair of Python libraries for astrophotography. It plans observing sessions, controls the telescope, and processes frames into stacked images, plate solutions, brightness measurements and spectra.
 
-The documentation is grouped by what you want to do. :doc:`About_These_Docs` maps every document.
-
-Start by goal
--------------
-
-.. grid:: 1 1 3 3
+.. grid:: 1
     :gutter: 3
 
-    .. grid-item-card:: Using the desktop app
-        :link: Getting_Started
+    .. grid-item-card:: Introduction
+        :link: introduction/overview
         :link-type: doc
 
-        Set up and operate the telescope application:
-
-        * :doc:`Installation`
-        * :doc:`Getting_Started`
-        * :doc:`user_interface/user_guides/User_Manual`
-        * :doc:`user_interface/user_guides/Observatory_Control_and_Automation_Guide`
-
-    .. grid-item-card:: Developing with the codebase
-        :link: how_to/library_quick_start
-        :link-type: doc
-
-        Call or extend the Python libraries:
-
-        * :doc:`how_to/library_quick_start`
-        * :doc:`library_design/Astrometrics_Library_Implementation`
-        * :doc:`library_design/Wayfinding_Library_Implementation`
-        * :doc:`api/index`
-
-    .. grid-item-card:: Scientific methods and evidence
-        :link: library_design/Astrometrics_Pipeline_Dataflow
-        :link-type: doc
-
-        Explore the mathematics and validation:
-
-        * :doc:`library_design/Astrometrics_Pipeline_Dataflow`
-        * :doc:`library_design/Astrometrics_Library_Architecture`
-        * :doc:`library_design/Wayfinding_Quality_Judgment`
-        * :doc:`library_design/Wayfinding_Quality_Use_Cases`
-        * :doc:`library_design/validation/index`
-
-Explore by section
-------------------
+        Start here: the app, the data it stores and its quality checks.
 
 .. grid:: 1 2 2 3
     :gutter: 3
 
-    .. grid-item-card:: Get started
-        :link: get_started
+    .. grid-item-card:: Astronomy basics
+        :link: basics/images_and_calibration
         :link-type: doc
 
-        Install the application, take a first tour of the desktop app, or make a first call to the Python library.
+        The astronomy concepts behind the app, in plain language.
+
+    .. grid-item-card:: Pipelines
+        :link: pipelines/stacking
+        :link-type: doc
+
+        What each processing pipeline does and how it works in general.
+
+    .. grid-item-card:: Observatory
+        :link: observatory/planning_control_review
+        :link-type: doc
+
+        Planning, controlling the telescope and reviewing the results.
+
+    .. grid-item-card:: Desktop user guide
+        :link: Installation
+        :link-type: doc
+
+        Installation, a first session and one page for each view of the app.
 
     .. grid-item-card:: Tutorials
-        :link: tutorials
+        :link: tutorials/stacking_images
         :link-type: doc
 
-        Learn by doing: one guided path through image processing, and runnable notebooks.
+        Projects that lead from frames to a stacked image, star names, a light curve and a spectrum.
 
-    .. grid-item-card:: How-to guides
-        :link: how_to/index
+    .. grid-item-card:: Python libraries
+        :link: api/using_the_libraries
         :link-type: doc
 
-        Recipes for one task each: control the observatory, tune the processing for your setup, change a tuned value.
+        The Python entry points of both libraries, with examples.
 
-    .. grid-item-card:: Application Overview
-        :link: explanation
-        :link-type: doc
+.. toctree::
+   :caption: Introduction
+   :hidden:
 
-        How the application fits together: its data models, algorithms and workflows, with the theory of each library and how the desktop app is built.
+   introduction/overview
+   introduction/stored_data
+   introduction/judging_quality
 
-    .. grid-item-card:: Reference
-        :link: reference
-        :link-type: doc
+.. toctree::
+   :caption: Astronomy basics
+   :hidden:
 
-        Look things up: the Python API, the user manual, the pipeline review guides and the implementation papers.
+   basics/images_and_calibration
+   basics/sky_positions
+   basics/brightness
+   basics/spectra
+   basics/moving_objects
 
-    .. grid-item-card:: Evidence
-        :link: evidence
-        :link-type: doc
+.. toctree::
+   :caption: Pipelines
+   :hidden:
 
-        How each tuned value was checked, and a generated check that the documents agree with the code.
+   pipelines/stacking
+   pipelines/astrometry
+   pipelines/photometry
+   pipelines/spectroscopy
+   pipelines/asteroid_detection
 
-    .. grid-item-card:: About the docs
-        :link: about
-        :link-type: doc
+.. toctree::
+   :caption: Observatory
+   :hidden:
 
-        How the documentation is organized and the rules it follows.
+   observatory/planning_control_review
+
+.. toctree::
+   :caption: Desktop user guide
+   :hidden:
+
+   Installation
+   Getting_Started
+   user_interface/manual/window
+   user_interface/manual/image_viewer
+   user_interface/manual/image_processing
+   user_interface/manual/command_console
+   user_interface/manual/astronomy_manager
+   user_interface/manual/planetarium
+   user_interface/manual/observatory_manager
+   user_interface/manual/observation_manager
+   user_interface/manual/settings
+
+.. toctree::
+   :caption: Tutorials
+   :hidden:
+
+   tutorials/stacking_images
+   tutorials/identifying_stars
+   tutorials/measuring_a_variable_star
+   tutorials/recording_a_spectrum
+   notebooks/index
+
+.. toctree::
+   :caption: Python libraries
+   :hidden:
+
+   api/using_the_libraries
+   api/astrometricslib
+   api/wayfindinglib
+
+.. The Glossary serves every section, so it comes last, outside the groups.
+.. Every section PDF also carries it as an appendix (latex_appendices in conf.py).
 
 .. toctree::
    :hidden:
 
-   get_started
-   tutorials
-   how_to/index
-   explanation
-   reference
-   evidence
-   about
+   Glossary

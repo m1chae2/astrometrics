@@ -58,7 +58,7 @@ correction) are returned beside it so each can be stored and checked.
 
 Planes are read as 32-bit floats. The working arrays are 32-bit, and pixels
 are counted from the masks, not from an array of ones, which keeps the peak
-memory near ten copies of the image (register entry STK-45).
+memory near ten copies of the image.
 """
 
 import logging

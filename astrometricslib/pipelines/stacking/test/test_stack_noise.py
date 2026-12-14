@@ -751,8 +751,8 @@ def test_the_mask_on_pure_noise_leaves_the_noise_unbiased_within_its_error() -> 
         assert len(positions) >= 90
         ratios.append(_spread_of_sums(noise, positions) / _unselected_spread(noise))
     error = float(np.std(ratios)) / math.sqrt(len(ratios))
-    # The measured bias is in validation entry STK-36; the test only guards a
-    # large bias (5% covers the mean's error and the rule's own bias).
+    # The test only guards a large bias (5% covers the mean's error and the
+    # rule's own bias).
     assert abs(float(np.mean(ratios)) - 1.0) < max(0.05, 3 * error)
 
 

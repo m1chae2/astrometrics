@@ -27,7 +27,7 @@ The expectation is made of parts, and each part is stored on its own:
   with the star's position inside the pixel. It is large for a star whose
   width is near two pixels and shrinks as the star spreads over more pixels. It
   was found by injecting noise-free stars into a blank frame and finding them
-  with the project's star finder (register entry AST-21).
+  with the project's star finder.
 * **Gaia position error at the image's epoch.** Gaia's own errors, and the
   growth of the proper-motion error since 2016.0. The cache of Gaia stars
   holds no error columns, so this part is never found. It is stored as not
@@ -51,6 +51,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -96,7 +97,7 @@ CRAMER_RAO_PEAK_FACTOR = math.sqrt(2.0 / math.pi)
 # 2026-10-23 by injecting 800 noise-free, pixel-integrated Gaussian stars at
 # random positions for each width and finding them with
 # `find_sources_above_background`; the entry is the mean of the x and y
-# values (AST-21). The points at 1.75 and 2.25 px were added on the same day
+# values. The points at 1.75 and 2.25 px were added on the same day
 # because the error falls steeply between 1.5 and 2.5 px, where this
 # telescope's stars lie. Below 1.5 px the finder's kernel no longer fits the
 # star and above 5 px no star of this telescope was seen, so the table stops
@@ -114,6 +115,8 @@ PIXEL_PHASE_FWHM_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="AST-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 PIXEL_PHASE_RMS_PX = TunedParameter(
@@ -125,6 +128,8 @@ PIXEL_PHASE_RMS_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="AST-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The widths and errors as pairs, the shape the reader below uses.

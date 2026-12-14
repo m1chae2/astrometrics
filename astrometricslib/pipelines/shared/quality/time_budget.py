@@ -30,8 +30,7 @@ import time
 # needs several times the normal work (a larger sensor, a crowded field) is cut
 # off instead of stalling a batch. The budget is checked between the steps, not
 # inside one, so one step can run past it. A frame that is cut off is not
-# marked as measured and is tried again on the next run. Register row STK-D22
-# holds the numbers.
+# marked as measured and is tried again on the next run.
 FRAME_MEASUREMENT_TIME_BUDGET_SECONDS = 60.0
 
 # What the reason of a skipped step starts with when the frame's CPU time

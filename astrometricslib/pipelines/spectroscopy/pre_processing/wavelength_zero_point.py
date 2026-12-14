@@ -113,6 +113,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric, metric
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -210,13 +211,15 @@ MINIMUM_LINE_SIGNIFICANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-11",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega", "Mizar B", "stored spectra of two libraries"),
 )
 
 # How deep, in noise widths, the Balmer lines must still be once the strongest
 # one is left out of the joint fit (see `fit_balmer_lines`). It keeps one noise
 # bump, or one misidentified feature, from carrying the whole fit. The joint
 # total itself is held to `MINIMUM_LINE_SIGNIFICANCE`. Set from noise-only
-# spectra and faint real A-star lines: see register entry SPE-11.
+# spectra and faint real A-star lines.
 JOINT_REST_MINIMUM_SIGNIFICANCE = TunedParameter(
     name="spectroscopy.joint_rest_minimum_significance",
     default=4.0,
@@ -226,6 +229,8 @@ JOINT_REST_MINIMUM_SIGNIFICANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-11",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega", "Mizar B", "stored spectra of two libraries"),
 )
 
 # How far a Balmer line, or the other lines, may disagree with the shared
@@ -244,6 +249,8 @@ LINE_AGREEMENT_MAXIMUM_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-11",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega", "Mizar B", "stored spectra of two libraries"),
 )
 
 # How deep, in noise widths, a Balmer line must be at the joint shift to be
@@ -257,6 +264,8 @@ LINE_CONTRIBUTION_MINIMUM_SIGNIFICANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-11",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega", "Mizar B", "stored spectra of two libraries"),
 )
 
 # The fewest independent lines needed before the offset is removed. One line

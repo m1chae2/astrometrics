@@ -40,7 +40,7 @@ from wayfindinglib.analytics.tuning_support import butler_of, records_of
 from wayfindinglib.models.session.telemetry import MEASURED_GUIDING_SAMPLE_SOURCES
 
 # A gap between guide samples at least this long is a pause, not one guide
-# cycle (WAY-D126 calls 60 s or more a pause). It is a fixed limit, not the
+# cycle (60 s or more counts as a pause). It is a fixed limit, not the
 # scaled cadence-gap value, because the scaled value is fitted to the cycle
 # this tuner measures.
 GUIDE_PAUSE_LIMIT_SECONDS = TunedParameter(

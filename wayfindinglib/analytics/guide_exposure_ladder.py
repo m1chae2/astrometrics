@@ -99,8 +99,8 @@ FRAMES_PER_EXPOSURE_TEST = TunedParameter(
 
 `MINIMUM_FRAMES` (5) frames must have the star found for the position noise to
 be worked out. Taking 8 leaves a margin of 3 frames for a frame that loses
-the star, such as one hit by a cloud or a satellite trail. Design estimate,
-register row WAY-D129; not yet checked against the fraction of real frames that
+the star, such as one hit by a cloud or a satellite trail. Design estimate; not
+yet checked against the fraction of real frames that
 lose the star.
 """
 

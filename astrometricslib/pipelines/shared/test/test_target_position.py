@@ -335,3 +335,18 @@ def test_a_name_missing_from_the_one_request_is_asked_by_itself() -> None:
     target_position.resolve_names(["M 57", "Messier 57"], simbad)
 
     assert simbad.asked == ["Messier 57"]
+
+
+def test_format_position_writes_text_without_a_numpy_warning() -> None:
+    """An ordinary position is written correctly and warns nothing."""
+    import warnings
+
+    import astropy.units as units
+    from astropy.coordinates import SkyCoord
+
+    from astrometricslib.pipelines.shared.target_position import format_position
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        written = format_position(SkyCoord(250.42 * units.deg, 36.46 * units.deg))
+    assert written == ("16 41 40.80", "+36 27 36.00")

@@ -1,9 +1,7 @@
 """Purpose: Rank the candidate targets for tonight by the gain from one hour.
 
 Description: `rank_tonight` is the work behind
-`ObservationPlanning.get_tonight_advice(at=...)`
-(`Wayfinding_Quality_Judgment.md` Section 11, use cases UC6 and UC12 in
-`Wayfinding_Quality_Use_Cases.md`). For each
+`ObservationPlanning.get_tonight_advice(at=...)`. For each
 library target that is above the horizon at the planning time, it asks: if the
 user spent the next clock hour on this target, by how much would the noise of
 its stack fall? The answer comes from the same forward model as "take N more"
@@ -37,8 +35,7 @@ says that this is partly because one hour matters more to a short history.
 
 The gain is the fall in the noise of the whole stack. The sharpness of the
 stack is not part of it. The gains are design estimates until the forecast
-check has been run on the user's own nights (validation register entries
-WAY-71 and WAY-72).
+check has been run on the user's own nights.
 
 Planning code: this module reads only through the public root of the science
 library and never imports Control.
@@ -173,8 +170,8 @@ THIN_DATASET_SECONDS = TunedParameter(
 )
 """A target with less exposure than this is "thin". One more hour then adds at
 least half as much again as it has, so its gain per hour is large because its
-history is short, not because it is a better target tonight. Design estimate,
-register row WAY-D71."""
+history is short, not because it is a better target tonight. Design
+estimate."""
 
 GAIN_DESCRIPTIONS = {
     RankedUse.IMAGING: (
@@ -346,7 +343,7 @@ def score_candidate(
     """Find the gain from one clock hour on one target.
 
     The gain is one minus the stack's noise after one more clock hour of
-    frames, over its noise now (register row WAY-D72).
+    frames, over its noise now.
 
     Parameters
     ----------

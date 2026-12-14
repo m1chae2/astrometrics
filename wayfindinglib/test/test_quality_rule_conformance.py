@@ -1,7 +1,7 @@
-"""Purpose: Check the quality rule table against the registry and the register.
+"""Purpose: Check the quality rule table against the metric registry.
 
 Description: The rule table (`RESULT_QUALITY_RULES`) reads metrics that
-astrometricslib registers and cites validation register entries. These
+astrometricslib registers. These
 checks keep the two sides in step, so a rule cannot depend on a metric that
 was renamed, redefined or dropped, and a rule's confidence cannot differ
 from the evidence behind it (issue #95):
@@ -10,8 +10,6 @@ from the evidence behind it (issue #95):
   version, and no requirement is an exploratory metric;
 * every warning and recommendation names an action class, and a constraint
   or a note about missing data names none;
-* every rule's register entry exists in the validation register, and the
-  rule's confidence equals the entry's status label;
 * every decision metric is required by a rule or is on a commented allow-list
   that names the batch that will use it;
 * every context metric states why it exists (the check that a report section
@@ -26,9 +24,6 @@ both rule tables (the data-quality table and the per-star result table), so a
 new table cannot escape the checks. The module of each rule that another module
 computes (``computed_by``) is also scanned as text: a metric name it reads must
 not be an exploratory metric, even when no rule row requires it.
-
-The register files are read from disk, so a rule whose entry has not been
-written yet fails here until the entry exists.
 """
 
 import re
@@ -42,10 +37,9 @@ from astrometricslib._internal.quality import MetricPurpose, MetricSpec
 from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
 from wayfindinglib.analytics.result_quality.judge_results import PLAIN_RULE_NAMES
 from wayfindinglib.analytics.result_quality.rules import DEFERRED_RULES, RESULT_QUALITY_RULES
-from wayfindinglib.models.quality.statements import ActionClass, Confidence, StatementKind
+from wayfindinglib.models.quality.statements import ActionClass, StatementKind
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REGISTER_DIR = REPO_ROOT / "documentation" / "library_design" / "validation"
 
 # The modules that make the statements of the rules with ``computed_by`` set.
 # Each is built by the batch named here (issue 95).
@@ -141,8 +135,8 @@ UNUSED_DECISION_METRICS = {
     "spectroscopy.notice_camera_without_profile": _NOTICE_ROW_REASON,
     "spectroscopy.notice_needs_astrometry": _NOTICE_ROW_REASON,
     "spectroscopy.notice_stars_below_feature_limit": (
-        "issue 97: counts the extracted spectra too faint for feature detection and classification "
-        "(SPE-31), so a job can list them as a warning. No rule reads it yet; the pipeline-quality view "
+        "issue 97: counts the extracted spectra too faint for feature detection and classification, "
+        "so a job can list them as a warning. No rule reads it yet; the pipeline-quality view "
         "of issue 97 decides how it is shown."
     ),
     "spectroscopy.notice_reddening_lookup_failed": (
@@ -160,7 +154,7 @@ UNUSED_DECISION_METRICS = {
         "No rule reads it yet."
     ),
     "frame.background_level_adu": (
-        "issue 97: input of the stacker's cloud check (STK-04). The stacker judges it and moves the frame; "
+        "issue 97: input of the stacker's cloud check. The stacker judges it and moves the frame; "
         "the report counts the frames moved (rule frames_lost, through the set-aside rows). A rule that "
         "reads the level itself would repeat the stacker's check."
     ),
@@ -169,33 +163,33 @@ UNUSED_DECISION_METRICS = {
         "Showing gate outcomes of every pipeline is the pipeline-quality view of issue 97."
     ),
     "frame.star_width_gaussian_brightest_px": (
-        "issue 97: input of the stack sharpness check (STK-25), judged by the stacker. The report's "
+        "issue 97: input of the stack sharpness check, judged by the stacker. The report's "
         "sharpness trade-off reads the Moffat width in arcseconds, not this width."
     ),
     "frame.clipped_mean_level_adu": (
-        "issue 134: input of the dark and bias level checks (STK-48, STK-51), judged by the stacker's "
+        "issue 134: input of the dark and bias level checks, judged by the stacker's "
         "gates, which the rule retake_bad_calibration_set reads."
     ),
     "frame.zero_pixel_fraction": (
-        "issue 134: input of the dark and bias zero-share checks (STK-47), judged by the stacker's gates, "
+        "issue 134: input of the dark and bias zero-share checks, judged by the stacker's gates, "
         "which the rule retake_bad_calibration_set reads."
     ),
     "frame.block_range_adu": (
-        "issue 134: input of the light-strike check on darks (STK-50), judged by the stacker's gate, "
+        "issue 134: input of the light-strike check on darks, judged by the stacker's gate, "
         "which the rule retake_bad_calibration_set reads."
     ),
     "frame.neighbor_noise_adu": (
-        "issue 134: input of the noise checks on dark and bias frames (STK-49), judged by the stacker's "
+        "issue 134: input of the noise checks on dark and bias frames, judged by the stacker's "
         "gates, which the rule retake_bad_calibration_set reads."
     ),
     "astrometry.gaia_match_rms_arcsec": (
-        "issue 96: input of the astrometry self-check (AST-02), judged in astrometricslib."
+        "issue 96: input of the astrometry self-check, judged in astrometricslib."
     ),
     "astrometry.plate_scale_arcsec_per_pixel": (
-        "issue 96: input of the astrometry self-check (AST-04), judged in astrometricslib."
+        "issue 96: input of the astrometry self-check, judged in astrometricslib."
     ),
     "astrometry.star_width_gaussian_px": (
-        "issue 96: input of the astrometry self-check (AST-04), judged in astrometricslib."
+        "issue 96: input of the astrometry self-check, judged in astrometricslib."
     ),
 }
 
@@ -234,34 +228,6 @@ def registry() -> dict[str, MetricSpec]:
     return {spec.name: spec for spec in Astrometrics().quality.records.get_metrics()}
 
 
-@pytest.fixture(scope="module")
-def register_statuses() -> dict[str, Confidence]:
-    """Read the status of every register entry and design-estimate row.
-
-    Returns
-    -------
-    statuses : `dict` [`str`, `Confidence`]
-        The confidence each entry ID gives, taken from its status label. A
-        design-estimate row such as ``WAY-D05`` gives ``design_estimate``.
-    """
-    labels = {
-        "Measured": Confidence.MEASURED,
-        "Partly measured": Confidence.PARTLY_MEASURED,
-        "Design estimate": Confidence.DESIGN_ESTIMATE,
-    }
-    statuses: dict[str, Confidence] = {}
-    for path in sorted(REGISTER_DIR.glob("*.md")):
-        text = path.read_text()
-        for match in re.finditer(r"^\| ([A-Z]{3}-D\d+) \|", text, re.MULTILINE):
-            statuses[match.group(1)] = Confidence.DESIGN_ESTIMATE
-        parts = re.split(r"^### ([A-Z]{3}-\d{2,3})\s*$", text, flags=re.MULTILINE)
-        for identifier, body in zip(parts[1::2], parts[2::2], strict=True):
-            status = re.search(r"\*\*Status:\*\* (Measured|Partly measured|Design estimate)\b", body)
-            if status:
-                statuses[identifier] = labels[status.group(1)]
-    return statuses
-
-
 def test_rule_names_are_unique() -> None:
     """No two rules, and no rule and deferred entry, share a name."""
     names = [rule.name for rule in ALL_RULES] + [deferred.name for deferred in DEFERRED_RULES]
@@ -295,7 +261,7 @@ MISSING_DATA_ROWS = frozenset({"efficiency_reference_missing"})
 """Rows of the report table that are ``insufficient_data`` by design. The
 judge makes the missing-data statement of every other rule from that rule's own
 row. A setting with no efficiency reference has no rule of its own to speak
-for it, so it has this row (register row WAY-D81)."""
+for it, so it has this row."""
 
 
 def test_action_classes_fit_the_statement_kind() -> None:
@@ -307,28 +273,6 @@ def test_action_classes_fit_the_statement_kind() -> None:
             assert rule.action_class is None, rule.name
         if rule in RESULT_QUALITY_RULES and rule.name not in MISSING_DATA_ROWS:
             assert rule.statement_kind != StatementKind.INSUFFICIENT_DATA, "missing data is made by the judge"
-
-
-def test_every_rule_register_entry_exists_and_confidence_matches(
-    register_statuses: dict[str, Confidence],
-) -> None:
-    """A rule's confidence is the status label of its register entry."""
-    for rule in ALL_RULES:
-        assert rule.register_entry in register_statuses, (
-            f"{rule.name}: register entry {rule.register_entry} is not in the validation register"
-        )
-        assert rule.confidence == register_statuses[rule.register_entry], (
-            f"{rule.name}: confidence {rule.confidence.value} does not match the status of "
-            f"{rule.register_entry} ({register_statuses[rule.register_entry].value})"
-        )
-
-
-def test_every_limit_register_entry_exists(register_statuses: dict[str, Confidence]) -> None:
-    """A limit that names a register entry names one that exists."""
-    for rule in ALL_RULES:
-        for limit in rule.limits:
-            if limit.register_entry:
-                assert limit.register_entry in register_statuses, f"{rule.name}: {limit.register_entry}"
 
 
 def test_computed_by_names_a_known_module() -> None:

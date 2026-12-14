@@ -42,6 +42,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -248,6 +249,8 @@ DETECTED_P_VALUE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("131 stored spectra", "realcheck230 library"),
 )
 POSSIBLE_P_VALUE = TunedParameter(
     name="spectroscopy.possible_p_value",
@@ -258,6 +261,8 @@ POSSIBLE_P_VALUE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("131 stored spectra", "realcheck230 library"),
 )
 
 # A feature that is neither detected nor possible is still called
@@ -300,6 +305,8 @@ INCONCLUSIVE_P_VALUE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("131 stored spectra", "realcheck230 library"),
 )
 INCONCLUSIVE_MINIMUM_DEPTH = TunedParameter(
     name="spectroscopy.inconclusive_minimum_depth",
@@ -310,6 +317,8 @@ INCONCLUSIVE_MINIMUM_DEPTH = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("131 stored spectra", "realcheck230 library"),
 )
 
 # A feature measured with a depth uncertainty above this can be called no

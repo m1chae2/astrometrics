@@ -96,8 +96,8 @@ const ANCHORED_ELEMENTS = { h3: anchoredElement('h3'), h4: anchoredElement('h4')
  *
  * Handles formats like:
  * - `Installation.md`
- * - `library_design/Astrometrics_Library_Architecture.md`
- * - `../user_interface/user_guides/User_Manual.md`
+ * - `introduction/stacking.md`
+ * - `../user_interface/manual/window.md`
  * - `api/astrometricslib.rst`
  *
  * @param href The target anchor link string.

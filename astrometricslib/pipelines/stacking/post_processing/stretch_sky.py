@@ -16,7 +16,7 @@ share is clipped. A frame whose sky was measured well is not touched.
 
 The noise and the level are still measured by `measure_sky_background`. A
 level read from a low percentile of 64 by 64 bin medians was tried instead
-and moved the sky of clean fields by up to 0.02 in display units (STK-D78),
+and moved the sky of clean fields by up to 0.02 in display units,
 so the guard alone is used.
 
 The numbers are written to the preview settings record (`StretchSky.record`).
@@ -60,7 +60,7 @@ __all__ = [
 
 # The largest share of the picture's pixels the stretch may clip to black.
 # Pure sky noise cut at the stretch's -2.8 sigma clip loses 0.26% of its
-# pixels (a Gaussian tail). On the six stacks of STK-D78 (2026-11-23) the
+# pixels (a Gaussian tail). On six stacks (2026-11-23) the
 # stretch clipped 0.18% to 0.28% on M 52, M 101 and M 13, 0.53% on M 42,
 # 3.3% on M 31 and 16.7% on NGC 2244. 0.5% is about twice the noise floor, so a
 # well-measured sky never trips it, and it is far below the two stacks whose

@@ -50,9 +50,9 @@ __all__ = [
 # DAOStarFinder's sharpness is the ratio of a source's central pixel to its
 # surrounding pixels. A hot pixel or cosmic ray is sharper than any star and
 # broad glow is flatter, so this window removes both. It is the window the
-# source detector has used for the astrometry stage since it was written (see
-# AST-16 in the validation register), and the frame measurement uses the same
-# one so the two find the same kind of object.
+# source detector has used for the astrometry stage since it was written, and
+# the frame measurement uses the
+# same one so the two find the same kind of object.
 STAR_SHARPNESS_RANGE = TunedParameter(
     name="shared.star_sharpness_range",
     default=(0.2, 1.0),

@@ -668,7 +668,7 @@ def test_a_frame_of_the_same_camera_from_another_target_builds_again(
 def test_a_same_camera_frame_tonight_keeps_the_camera_part(
     cached: SimpleNamespace, forecast_status: dict
 ) -> None:
-    """The camera-wide estimate counts finished nights only (WAY-D107)."""
+    """The camera-wide estimate counts finished nights only."""
     import time
 
     from astrometricslib.arguments import observing_night_id

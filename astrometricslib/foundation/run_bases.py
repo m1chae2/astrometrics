@@ -20,6 +20,7 @@ from typing import Any
 from astrometricslib.foundation.observatory_setups import SetupConfig
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -77,6 +78,8 @@ TYPICAL_TRAIL_WIDTH_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-01",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
     allowed_range=(1.0, 30.0),
     # A sample is one stored star spectrum (its tuner reads them all).
     minimum_sample=10,
@@ -90,7 +93,7 @@ TYPICAL_TRAIL_WIDTH_PX = TunedParameter(
 # the reference value exactly. The plate scale, image size, field of view and
 # dispersion follow from those numbers; the star and trail widths equal the
 # defaults of `TYPICAL_STAR_WIDTH_PX` and `TYPICAL_TRAIL_WIDTH_PX`; the
-# spectral resolution is the 43.3 Å resolution element of SPE-01. The guide
+# spectral resolution is the 43.3 Å resolution element. The guide
 # cycle is the median time between the reference mount's 46,658 stored guide
 # samples (3.1 s); the periodic-error period is the 600 s the guiding code
 # assumed, since no guiding spectrum has been stored yet.
@@ -127,7 +130,7 @@ def _ratio(name: str, value: float, description: str) -> TunedParameter:
     Returns
     -------
     parameter : `TunedParameter`
-        A hardcoded ratio with the AST-17 evidence.
+        A hardcoded ratio.
     """
     return TunedParameter(
         name=f"foundation.star_width_scale_{name}",

@@ -57,7 +57,7 @@ __all__ = [
 # daily echo and its first two neighbors (for example the 1-day, the
 # 2-day and the one-month echo of a campaign spread over a month), which is
 # the set that decides most period ambiguities. Chosen by judgment. On the
-# real runs checked (PHO-18) the first three peaks all had power near 1, so
+# real runs checked the first three peaks all had power near 1, so
 # three is not shown to be enough.
 ALIAS_PEAK_COUNT = TunedParameter(
     name="photometry.alias_peak_count",

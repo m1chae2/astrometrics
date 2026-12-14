@@ -330,7 +330,7 @@ def _unknown_part(effective_by_factors: float, check: MeasuredNoiseCheck | None)
     factors' effective time divided by `r`, so the unexplained part is
     ``E (1 - 1 / r)``. It is reported only when ``r - 1`` exceeds
     `MODEL_AGREEMENT_SIGMAS` standard errors, one-sided. The standard error
-    includes the expected-noise model's own error (STK-36), added in
+    includes the expected-noise model's own error, added in
     quadrature to the aperture error.
 
     Parameters

@@ -1,5 +1,5 @@
 {
-  "description": "Class gap against signal-to-noise: high-signal-to-noise spectra of classified stars degraded with white noise and classified again with classify_spectral_type. See validation register entry SPE-30.",
+  "description": "Class gap against signal-to-noise: high-signal-to-noise spectra of classified stars degraded with white noise and classified again with classify_spectral_type.",
   "created": "2026-10-23",
   "camera": "ZWO ASI 533MM Pro",
   "definition_version": 1,

@@ -20,6 +20,7 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import network_is_offline
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -90,6 +91,8 @@ GAIA_DEPTH_STEP_MAGNITUDES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-08",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 
@@ -102,6 +105,8 @@ GAIA_DEPTH_STEPS_DOWN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-08",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 

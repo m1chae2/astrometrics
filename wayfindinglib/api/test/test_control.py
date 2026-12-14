@@ -428,8 +428,7 @@ def test_compute_guiding_correction_auto_resolves_persisted_mount_model(
     Unlike `pointing_model` (session-scoped, never auto-resolved), the
     active telescope's `GuidingSpectrumAnalysis` is standing state this
     object already holds, so `compute_guiding_correction` must resolve
-    it automatically without the caller passing it explicitly
-    (`Wayfinding_Library_Architecture.md` Section 6.7).
+    it automatically without the caller passing it explicitly.
     """
     from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 
@@ -648,8 +647,7 @@ def test_refresh_safety_assessment_reflects_a_live_weather_reading(control: Obse
     """Verify refresh_safety_assessment's verdict tracks a fed weather reading.
 
     Proof the weather wiring is live, not just that `WeatherDriver` and
-    `assess_safety` each exist independently
-    (`Wayfinding_Library_Architecture.md` Section 6.6):
+    `assess_safety` each exist independently:
     changing what the injected driver reports changes the verdict
     `refresh_safety_assessment` returns.
     """
@@ -744,7 +742,7 @@ def test_enter_monitoring_mode_always_fully_succeeds(control: ObservatoryControl
 def test_enter_controller_mode_reports_partial_success(control: ObservatoryControl) -> None:
     """Verify controller mode surfaces a partial BulkDelegationOutcome.
 
-    Per `Wayfinding_Library_Architecture.md` Section 6.7: from a fresh
+    From a fresh
     policy, only OBSERVATORY_SAFETY and MOUNT_CONTROL can legally reach
     AUTHORITATIVE without first passing through SHADOWED -- the rest must
     be visibly rejected, not silently skipped or forced.
@@ -1308,8 +1306,7 @@ def test_enclosure_state_and_commands_against_simulator(control: ObservatoryCont
     `.close_enclosure()` -> `hardware_operations` -> `EnclosureDriver` ->
     `IndiEnclosureDriver` -> `SimulatorIndiInterface`. No dome/roof
     device is simulated today, so the enclosure state honestly
-    reports `UNKNOWN` (`Wayfinding_Library_Architecture.md` Section 6.5,
-    "Absence of information is not safety") rather than a
+    reports `UNKNOWN` (absence of information is not safety) rather than a
     fabricated open/closed value.
     """
     from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
@@ -1337,8 +1334,8 @@ def test_close_enclosure_refuses_when_mount_outside_clearance(
 ) -> None:
     """Verify close_enclosure refuses rather than closing on the mount.
 
-    Per `Wayfinding_Library_Architecture.md` Section 6.6 (the interlock before
-    closing): asserts refusal, not just the happy path --
+    This is the interlock before closing. It asserts refusal, not just the
+    happy path --
     a mount position far from the configured park position must reject
     the close through the real `control.safety._close_enclosure` ->
     `hardware_operations.close_enclosure` ->

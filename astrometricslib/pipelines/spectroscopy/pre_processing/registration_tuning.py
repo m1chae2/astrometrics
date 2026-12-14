@@ -30,6 +30,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -65,6 +66,8 @@ _BIN_COVERAGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # The share of real matches that must land within the match distance. A
@@ -80,6 +83,8 @@ _MATCH_COVERAGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # The share of targets whose shift the blind search window must contain. The
@@ -94,6 +99,8 @@ _BLIND_WINDOW_COVERAGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # How much wider than the largest measured shift a window is made. The next
@@ -109,6 +116,8 @@ _WINDOW_MARGIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # The share of chance votes that the required vote count must exceed. The
@@ -123,6 +132,8 @@ _CHANCE_VOTE_COVERAGE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # How many bin widths around the real shift are left out when the tallest
@@ -138,6 +149,8 @@ _TRUE_PEAK_EXCLUSION_BINS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # The fewest stars with a stored spectrum a target needs before its shift and
@@ -151,6 +164,8 @@ _MINIMUM_STARS_PER_TARGET = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 

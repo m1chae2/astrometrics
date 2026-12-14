@@ -6,8 +6,8 @@ constants and config defaults of ``astrometricslib`` and ``wayfindinglib``
 that are left. These tests check that each one is in exactly one of the two
 lists in ``build/documentation/parameter_inventory/`` (decided not tuning, or
 tuning that is not declared yet), and that the lists stay tidy: no stale rows
-and no duplicates. They also check that each declaration names a register
-entry that exists.
+and no duplicates. They also check that each hardcoded declaration has a kind
+and no equipment.
 """
 
 import importlib.util
@@ -225,23 +225,6 @@ def test_find_parameters_reads_argument_defaults(tmp_path: Path) -> None:
     assert found["run.timeout"].bare_name == "timeout"
 
 
-def _load_generator() -> ModuleType:
-    """Load the parameter table generator from its file.
-
-    Returns
-    -------
-    module : `types.ModuleType`
-        The loaded ``generate_parameter_table`` module.
-    """
-    path = REPO_ROOT / "build" / "documentation" / "generate_parameter_table.py"
-    spec = importlib.util.spec_from_file_location("generate_parameter_table", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="module")
 def declarations() -> list[Any]:
     """Collect every declared parameter of both libraries.
@@ -258,17 +241,6 @@ def declarations() -> list[Any]:
     ]
 
 
-def test_every_declaration_names_an_existing_register_entry(declarations: list[Any]) -> None:
-    """Each ``register_entry`` is an entry or design-estimate row ID."""
-    index = _load_generator().read_register_index(REPO_ROOT)
-    missing = sorted(
-        f"{parameter.name} -> {parameter.register_entry}"
-        for parameter in declarations
-        if parameter.register_entry not in index
-    )
-    assert not missing, f"These declarations name a register entry that does not exist: {missing}"
-
-
 def test_hardcoded_parameters_have_a_kind_and_no_equipment(declarations: list[Any]) -> None:
     """A hardcoded value has a kind and no equipment (the model checks it)."""
     broken = sorted(
@@ -277,13 +249,3 @@ def test_hardcoded_parameters_have_a_kind_and_no_equipment(declarations: list[An
         if parameter.source is ParameterSource.HARDCODED and (parameter.kind is None or parameter.equipment)
     )
     assert not broken, f"These hardcoded parameters need a kind and no equipment: {broken}"
-
-
-def test_collecting_and_reading_the_register_print_nothing(capsys: pytest.CaptureFixture[str]) -> None:
-    """Collecting the registries and reading the register print nothing."""
-    generator = _load_generator()
-    for library in ("astrometricslib", "wayfindinglib"):
-        collect_parameters(library)
-    generator.read_register_index(REPO_ROOT)
-    captured = capsys.readouterr()
-    assert captured.out == "" and captured.err == ""

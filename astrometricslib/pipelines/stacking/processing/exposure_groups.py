@@ -12,8 +12,7 @@ length, that is safe. With several, a 5 s frame and a 0.5 s frame hold
 very different amounts of light in the same pixel, and the clipping then
 discards the best frames' values as if they were outliers. On the Vega
 session (140 frames, 0.5-5 s) this made a faint star's spectrum about 8
-times noisier than a plain sum of the same frames (measured 2026-09-20,
-see documentation/evidence/stack_exposure_groups_20260920.json).
+times noisier than a plain sum of the same frames (measured 2026-09-20).
 
 The fix here has three parts:
 
@@ -104,7 +103,7 @@ MINIMUM_FRAMES_PER_EXPOSURE_GROUP = TunedParameter(
 # group is left out of the stack (and recorded), not folded. Design estimate,
 # not yet measured: the real cases that motivate it are M 31 (117 frames of
 # 60 s, and single frames of 20 s, 30 s and 120 s), M 45, M 81 and M 42 (a
-# single 300 s frame beside 30 s frames, 10 times away); see STK-D79.
+# single 300 s frame beside 30 s frames, 10 times away).
 MAXIMUM_EXPOSURE_FOLD_RATIO = TunedParameter(
     name="stacking.maximum_exposure_fold_ratio",
     default=2.0,

@@ -43,6 +43,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -68,6 +69,8 @@ STANDARD_R_V = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="SPE-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("bundled reference templates", "M 13"),
 )
 """The ratio A(V) / E(B-V) for average galactic dust (Cardelli, Clayton and
 Mathis 1989). A(V) is the dimming in magnitudes in the V band."""

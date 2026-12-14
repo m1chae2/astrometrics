@@ -31,6 +31,7 @@ from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import NotFoundError, StorageError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -61,6 +62,8 @@ SATURATED_FRACTION_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-33",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Moon", "M 45"),
 )
 
 # Pixels brighter than this fraction of the way from the sky to the peak count

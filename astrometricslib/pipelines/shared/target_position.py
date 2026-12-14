@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
@@ -28,6 +29,7 @@ from astrometricslib.foundation.errors import ExternalServiceError, InvalidArgum
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.target import TargetObjectType
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -65,7 +67,7 @@ NO_FIXED_POSITION_TYPES = (
 # field 1.60 degrees (96 arcminutes) across. 15 arcminutes is about one sixth
 # of that: the object is still well inside the frame, yet the framing is
 # visibly off. It is also well under the 38 arcminute error that led to this
-# check. Evidence: validation register entry AST-20.
+# check.
 POSITION_TOLERANCE_FLOOR_ARCMIN = TunedParameter(
     name="shared.position_tolerance_floor_arcmin",
     default=15.0,
@@ -75,6 +77,8 @@ POSITION_TOLERANCE_FLOOR_ARCMIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("56 targets of one library",),
 )
 
 # An extended object may be framed anywhere over its body, so the tolerance
@@ -117,8 +121,12 @@ def format_position(coordinate: SkyCoord) -> tuple[str, str]:
         RA in hours and Dec in degrees, space separated, to 0.01 second
         and 0.01 arcsecond.
     """
-    ra_text = coordinate.ra.to_string(unit=u.hour, sep=" ", precision=2)
-    dec_text = coordinate.dec.to_string(unit=u.deg, sep=" ", precision=2, alwayssign=True)
+    # Astropy's sexagesimal formatter raises a NumPy "invalid value" warning
+    # for ordinary angles (seen with astropy 8.0.3, NumPy 2.5, Python 3.15).
+    # The text is correct, so the warning is silenced here only.
+    with np.errstate(invalid="ignore"):
+        ra_text = coordinate.ra.to_string(unit=u.hour, sep=" ", precision=2)
+        dec_text = coordinate.dec.to_string(unit=u.deg, sep=" ", precision=2, alwayssign=True)
     return str(ra_text), str(dec_text)
 
 

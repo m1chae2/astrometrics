@@ -1,8 +1,7 @@
 """Purpose: Unit tests for telemetry domain models.
 
 Description: Verifies GuidingSample.total_drift and
-AlignmentAttempt.pointing_error's Euclidean-norm calculations
-(`Wayfinding_Library_Architecture.md` Section 6.4), plus basic
+AlignmentAttempt.pointing_error's Euclidean-norm calculations, plus basic
 construction coverage for the previously untested telemetry models.
 """
 

@@ -1,0 +1,97 @@
+# Photometry
+
+Photometry measures how bright stars are. A star that changes in brightness may be a pulsating star, an eclipsing pair of stars or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md). This page explains the processing steps, the results, the desktop app controls and the quality checks of photometry.
+
+## Process
+
+:::{admonition} In Python
+:class: python-call
+
+- {py:attr}`astrometrics.processing.photometry.run(target, stack) <astrometricslib.ProcessingPipelines.photometry>` runs every step below. The stack is an entry of `target.stacks`.
+:::
+
+1. **Group frames into sessions.** A session is the frames of one target from one continuous run with the same camera settings. Sessions are processed separately and joined at the end. Frames set aside by stacking are skipped.
+2. **Locate the stars in each frame.** The stack supplies the star list and the plate solution. The pipeline finds each star in each frame from the record of how the stack lined up the frames, so that drift and field rotation are followed.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Star positions in each frame: [`photutils.centroids.centroid_sources`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_sources.html) with the [`photutils.centroids.centroid_com`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_com.html) method.
+   - Pixel-to-sky fit: [`astropy.wcs.utils.fit_wcs_from_points`](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html).
+   :::
+3. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate. Saturated points are flagged.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Aperture and sky ring: [`photutils.aperture.CircularAperture`](https://photutils.readthedocs.io/en/stable/api/photutils.aperture.CircularAperture.html) and [`photutils.aperture.CircularAnnulus`](https://photutils.readthedocs.io/en/stable/api/photutils.aperture.CircularAnnulus.html).
+   :::
+4. **Convert the times.** Each time is converted to BJD_TDB, the barycentric Julian date in the TDB time scale. It removes the shift in timing caused by the motion of Earth around the Sun.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Barycentric time: [`astropy.time.Time.light_travel_time`](https://docs.astropy.org/en/stable/api/astropy.time.Time.html#astropy.time.Time.light_travel_time).
+   :::
+5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Outlier frames: [`astropy.stats.sigma_clip`](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
+   :::
+6. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. A star that changes more than noise explains becomes a candidate.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Chance of scatter by noise: [`scipy.stats.chi2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2.html).
+   :::
+7. **Search for periods and join sessions.** For the target star and the brightest other stars, the pipeline searches for a repeating rise and fall and for a repeating dip. It then scales the sessions onto one another, so that slow changes can be seen.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Repeating rise and fall: [`astropy.timeseries.LombScargle`](https://docs.astropy.org/en/stable/api/astropy.timeseries.LombScargle.html).
+   - Repeating dip: [`astropy.timeseries.BoxLeastSquares`](https://docs.astropy.org/en/stable/api/astropy.timeseries.BoxLeastSquares.html).
+   :::
+
+   :::{admonition} In Python
+   :class: python-call
+
+   - {py:meth}`astrometrics.stars.measure_periodicity(star) <astrometricslib.StellarCatalog.measure_periodicity>` repeats the period search on one star and does not save the result.
+   :::
+
+A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. A rerun replaces earlier light curves.
+
+## Results
+
+- A light curve for each saved star, giving its brightness relative to the comparison stars, with variability measures and period search results. It shows how a star changes, not its catalog magnitude.
+
+:::{admonition} In Python
+:class: python-call
+
+- {py:meth}`astrometrics.stars.get(star_id, include=["light_curves"]) <astrometricslib.StellarCatalog.get>` returns a star with its light curve.
+- {py:meth}`astrometrics.visualization.plot_photometry(target, star=star) <astrometricslib.Visualization.plot_photometry>` plots the light curve.
+- The [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs these calls on sample data.
+:::
+
+## In the desktop app
+
+Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. For a star with no period search, click Run period analysis in the Period Search section of the Stellar Analysis panel. The Repeating Patterns section then gives the period and the chance that noise alone produced it.
+
+## Quality checks
+
+The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary.
+
+## Summary
+
+- Photometry measures the brightness of every star in each frame and builds a light curve for each star that is bright enough.
+- The pipeline removes whole-frame changes such as cloud and flags stars that change more than noise explains.
+- Period searches look for repeating rises, falls and dips in the light curves.
+
+## Sections
+
+- [Brightness and variable stars](../basics/brightness.md)
+- [Stacking](stacking.md)
+- [Astrometry](astrometry.md)
+- [Spectroscopy](spectroscopy.md)
+- [Asteroid detection](asteroid_detection.md)
+- [Quality checks](../introduction/judging_quality.md)
+- [Using the libraries](../api/using_the_libraries.md)
+- [Astronomy Manager](../user_interface/manual/astronomy_manager.md)
+- [Measuring a variable star](../tutorials/measuring_a_variable_star.md)

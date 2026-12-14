@@ -506,7 +506,7 @@ LATEST_READ_MINIMUM_ROWS = 300
 
 A read of fewer rows takes a few milliseconds, so keeping it gains nothing.
 A target with a few hundred frames gives thousands of rows and reads in
-about 0.3 seconds. Design estimate, register row WAY-D107."""
+about 0.3 seconds. Design estimate."""
 
 LATEST_READ_MAXIMUM_ENTRIES = 16
 """How many reads of the newest rows are kept (the least recently used one is
@@ -514,8 +514,7 @@ dropped first). One read of a target with 120 frames is about 4000 rows, a
 few megabytes. The capture history alone keeps four reads (one for each frame
 metric it reads, over the whole library), and the depth goal and the
 star-shape review of the target in view keep more, so a smaller number drops
-reads that are asked for again a minute later. Design estimate, register row
-WAY-D107."""
+reads that are asked for again a minute later. Design estimate."""
 
 LATEST_READ_MAXIMUM_CHANGED_SUBJECTS = 500
 """The most subjects written since a kept read that are read again one by one.

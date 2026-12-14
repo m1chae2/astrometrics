@@ -22,7 +22,7 @@ Rules applied, in order:
 Every statement lists the stored limits it was compared with
 (`limits`) and the numbers it rests on (`values`). The guiding data comes
 from guide logs, not from the measurement store, so `evidence` is empty here.
-Confidence is the register status of the guiding rules (WAY-45), stepped down
+Confidence is the evidence status of the guiding rules, stepped down
 one label when the limits come from equipment that only partly matches the
 night's, when the guide signal was poor, or when the statement rests on a
 proxy.

@@ -22,6 +22,7 @@ import logging
 import re
 import time
 from collections.abc import Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -70,6 +71,10 @@ PULSE_DIRECTIONS = {
 def _run_sync(coroutine: Coroutine[Any, Any, Any]) -> Any:
     """Run an async driver call to completion from synchronous code.
 
+    ``asyncio.run`` cannot start while this thread already runs an event loop,
+    as it does in a Jupyter notebook. The call then runs on its own loop in a
+    short-lived worker thread, and this thread waits for the result.
+
     Parameters
     ----------
     coroutine : `Coroutine`
@@ -80,7 +85,12 @@ def _run_sync(coroutine: Coroutine[Any, Any, Any]) -> Any:
     result : `Any`
         The call's result.
     """
-    return asyncio.run(coroutine)
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coroutine)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        return executor.submit(asyncio.run, coroutine).result()
 
 
 def require_authoritative(context: ControlContext, capability: ObservatoryCapability) -> None:

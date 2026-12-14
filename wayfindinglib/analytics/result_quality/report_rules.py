@@ -113,7 +113,7 @@ FRAME_LOSS_WARNING_FRACTION = TunedParameter(
 """``frames_lost`` fires when at least this share of a setting's frames was set
 aside. One frame in twenty is the point where the loss shows in the stack's
 total time; a single trailed frame in a long run is not worth a warning. Design
-estimate, register row WAY-D60."""
+estimate."""
 
 SKY_COST_MINIMUM_SHARE = TunedParameter(
     name="wayfinding.sky_cost_minimum_share",
@@ -131,7 +131,7 @@ SKY_COST_MINIMUM_SHARE = TunedParameter(
 """``sky_cost`` fires when the Moon (or, without a sky model, a bright sky)
 cost at least this share of the captured time. Ten percent is the same size the
 stop signal treats as too small to act on (`MINIMUM_GAIN_FRACTION` in
-``noise_growth.py``). Design estimate, register row WAY-D64."""
+``noise_growth.py``). Design estimate."""
 
 SKY_COST_MINIMUM_CAPTURED_SECONDS = TunedParameter(
     name="wayfinding.sky_cost_minimum_captured_seconds",
@@ -147,8 +147,8 @@ SKY_COST_MINIMUM_CAPTURED_SECONDS = TunedParameter(
 seconds. A share of a few frames is not a share of the sky: Polaris was told
 it "lost about 100%" from one 32-microsecond frame, and Arcturus rested on one
 30 s frame. Five minutes is about ten of the 30 s frames, enough for the
-share to describe the nights and not one frame. Design estimate, register row
-WAY-D64; not yet tested against nights of known sky loss."""
+share to describe the nights and not one frame. Design estimate; not yet tested
+against nights of known sky loss."""
 
 ALTITUDE_CUTS_DEG = TunedParameter(
     name="wayfinding.altitude_cuts_deg",
@@ -162,8 +162,7 @@ ALTITUDE_CUTS_DEG = TunedParameter(
 )
 """Altitudes, in degrees, at which the frames are split into low and high. 30
 degrees is about an airmass of 2, where the atmosphere starts to cost visibly;
-the others test whether the loss reaches higher. Design estimate, register row
-WAY-D65."""
+the others test whether the loss reaches higher. Design estimate."""
 
 ALTITUDE_MINIMUM_FRAMES_PER_SIDE = TunedParameter(
     name="wayfinding.altitude_minimum_frames_per_side",
@@ -176,8 +175,7 @@ ALTITUDE_MINIMUM_FRAMES_PER_SIDE = TunedParameter(
     register_entry="WAY-D65",
 )
 """Fewest frames on each side of a cut for the cut to be judged. With
-fewer, one bad frame sets the average. Design estimate, register row
-WAY-D65."""
+fewer, one bad frame sets the average. Design estimate."""
 
 ALTITUDE_MINIMUM_RELATIVE_LOSS = TunedParameter(
     name="wayfinding.altitude_minimum_relative_loss",
@@ -194,8 +192,8 @@ ALTITUDE_MINIMUM_RELATIVE_LOSS = TunedParameter(
 )
 """``altitude_cost`` fires when the low frames were at least this much less
 efficient than the high ones. The efficiency of a single frame is known to
-within about 5 percent (the seeing width bias of AST-18), so 15 percent is
-three times that. Design estimate, register row WAY-D65."""
+within about 5 percent, so 15 percent is
+three times that. Design estimate."""
 
 SHARPNESS_KEEP_FRACTION = TunedParameter(
     name="wayfinding.sharpness_keep_fraction",
@@ -208,8 +206,7 @@ SHARPNESS_KEEP_FRACTION = TunedParameter(
     register_entry="WAY-D66",
 )
 """The share of frames kept when the sharpness trade-off is worked out. The
-example in the design keeps the sharpest 70 percent. Design estimate,
-register row WAY-D66."""
+example in the design keeps the sharpest 70 percent. Design estimate."""
 
 SHARPNESS_MINIMUM_GAIN = TunedParameter(
     name="wayfinding.sharpness_minimum_gain",
@@ -226,7 +223,7 @@ SHARPNESS_MINIMUM_GAIN = TunedParameter(
 )
 """``sharpness_tradeoff`` fires when keeping the sharpest frames narrows the
 median star by at least this fraction. Below 5 percent the stars look the same
-to the eye. Design estimate, register row WAY-D66."""
+to the eye. Design estimate."""
 
 SHARPNESS_MINIMUM_FRAMES = TunedParameter(
     name="wayfinding.sharpness_minimum_frames",
@@ -239,8 +236,7 @@ SHARPNESS_MINIMUM_FRAMES = TunedParameter(
     register_entry="WAY-D66",
 )
 """Fewest frames of one setting for the trade-off. A subset of 70 percent then
-still holds 14 frames, enough for a median. Design estimate, register row
-WAY-D66."""
+still holds 14 frames, enough for a median. Design estimate."""
 
 SEEING_AT_REFERENCE_TOLERANCE = TunedParameter(
     name="wayfinding.seeing_at_reference_tolerance",
@@ -257,10 +253,10 @@ SEEING_AT_REFERENCE_TOLERANCE = TunedParameter(
 )
 """For a point-source goal, ``seeing_limits_resolution`` fires when the median
 star width is within this fraction above the physical reference width (or
-below it). The efficiency of a single frame is known to within about 5 percent
-(the seeing width bias of AST-18), so 10 percent is twice that: closer than
+below it). The efficiency of a single frame is known to within about 5 percent,
+so 10 percent is twice that: closer than
 this, the stars are as sharp as the telescope and a typical sky allow. Design
-estimate, register row WAY-D68."""
+estimate."""
 
 CALIBRATION_FLAT_FRAME_TYPE = "flat"
 CALIBRATION_DARK_FRAME_TYPE = "dark"

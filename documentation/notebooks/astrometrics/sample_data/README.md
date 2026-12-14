@@ -2,58 +2,44 @@
 orphan: true
 ---
 
-# Sample Data
+# Sample data
 
-Example FITS frames for following along with the tutorials and notebooks in
-`documentation/notebooks/astrometrics/`, so the walkthroughs work without
-first pointing a real telescope at the sky.
+This folder holds example FITS frames for following the tutorials and notebooks in `documentation/notebooks/astrometrics/`, so the walkthroughs work without a telescope. FITS is the standard file format for astronomy images.
 
 ## Layout
 
-One directory per target, named after the target's catalog ID. Frame role
-and filter are encoded in the filename rather than a subfolder, matching
-what the capture session (and `IMAGETYP`/`FILTER` FITS headers) already
-produced:
+The folder has one subfolder per target, named after the catalog ID of the target. The file name carries the frame role and filter.
 
-```
+```text
 sample_data/
 └── M 13/
-    ├── M_13_Light_Luminance_019.fits ... 023.fits   # 30s Luminance light subs
-    ├── M_13_Light_Spectroscopy_024.fits ... 040.fits # 30s Spectroscopy light subs
-    ├── M_13_Stacked_ZWO_ASI_533MM_Pro_405mm.fits     # stacked Luminance (1320s total)
-    └── M_13_SPEC_Stacked_ZWO_ASI_533MM_Pro_405mm.fits # stacked Spectroscopy (1200s total)
+    ├── M_13_Light_Luminance_019.fits
+    ├── M_13_Light_Luminance_020.fits
+    ├── M_13_Light_Luminance_021.fits
+    ├── M_13_Light_Luminance_022.fits
+    ├── M_13_Light_Luminance_023.fits
+    ├── M_13_Light_Spectroscopy_024.fits
+    ├── M_13_Light_Spectroscopy_025.fits
+    ├── M_13_Light_Spectroscopy_026.fits
+    ├── M_13_Light_Spectroscopy_028.fits
+    ├── M_13_Light_Spectroscopy_040.fits
+    ├── M_13_Stacked_ZWO_ASI_533MM_Pro_405mm.fits
+    └── M_13_SPEC_Stacked_ZWO_ASI_533MM_Pro_405mm.fits
 ```
 
-`.fits`/`.fit` files here are tracked with Git LFS (see `.gitattributes`) —
-run `git lfs install` once per clone before pulling.
+The FITS files are stored with Git LFS, so run `git lfs install` once per clone before pulling.
 
 ## Using the sample data
 
-The `user_guide/` notebooks (`01_working_with_targets.ipynb`,
-`09_end_to_end_pipeline_M13.ipynb`, and others) register these files
-automatically, through `scripts/sample_data_staging.py`'s
-`stage_m13_sample_data()`. Use those rather than registering a file from
-this directory directly — see the warning below.
-
-To register a frame by hand instead, the ingestion script from
-`documentation/notebooks/astrometrics/scripts/` takes any local path:
-
-```bash
-.venv/bin/python documentation/notebooks/astrometrics/scripts/local_image_ingestion.py \
-  "M 13" "/tmp/M 13 copy/M_13_Light_Luminance_019.fits"
-```
-
-:::{warning}
-Point that at a copy, not the file under this directory. The script
-moves a file from outside the library into the library's frames folder
-(`targets.frames.add`), so the file leaves the folder you name.
-:::
+The notebooks `01_targets_and_images` and `06_full_run_m13` in `user_guide/` copy these files to a working folder and register the copies. Use the notebooks rather than registering a file from this folder directly, because registering moves the file into the library.
 
 ## Provenance
 
-| Target | Camera | Telescope | Filter | Exposure | Date | Notes |
-|---|---|---|---|---|---|---|
-| M 13 | ZWO ASI533MM Pro | Apertura 75Q (405mm, f/5.4) | Luminance | 30s × 5 subs | 2026-05-24 | Light frames `M_13_Light_Luminance_019-023.fits` |
-| M 13 | ZWO ASI533MM Pro | Apertura 75Q (405mm, f/5.4) | Spectroscopy | 30s × 5 subs | 2026-05-24 | Light frames `M_13_Light_Spectroscopy_024/025/026/028/040.fits` |
-| M 13 | ZWO ASI533MM Pro | Apertura 75Q (405mm, f/5.4) | Luminance | 1320s (stacked) | 2026-05-24 | `M_13_Stacked_ZWO_ASI_533MM_Pro_405mm.fits` |
-| M 13 | ZWO ASI533MM Pro | Apertura 75Q (405mm, f/5.4) | Spectroscopy | 1200s (stacked) | 2026-05-24 | `M_13_SPEC_Stacked_ZWO_ASI_533MM_Pro_405mm.fits` |
+All frames come from the same session on 2026-05-24, taken with a ZWO ASI533MM Pro camera on an Apertura 75Q telescope (405 mm focal length, f/5.4).
+
+| Target | Filter | Frames | Exposure | Total exposure | Files |
+| --- | --- | --- | --- | --- | --- |
+| M 13 | Luminance | 5 | 30 s | 150 s | `M_13_Light_Luminance_019` to `023` |
+| M 13 | Spectroscopy | 5 | 30 s | 150 s | `M_13_Light_Spectroscopy_024`, `025`, `026`, `028` and `040` |
+| M 13 | Luminance (stack) | 5 | 30 s | 150 s | `M_13_Stacked_ZWO_ASI_533MM_Pro_405mm` |
+| M 13 | Spectroscopy (stack) | 5 | 30 s | 150 s | `M_13_SPEC_Stacked_ZWO_ASI_533MM_Pro_405mm` |

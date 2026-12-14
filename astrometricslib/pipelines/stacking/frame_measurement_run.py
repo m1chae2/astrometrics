@@ -192,7 +192,7 @@ __all__ = [
 # responsive during a sync. It is a courtesy limit, not a tuned optimum. Each
 # worker holds one frame at a time (an 18 MB float32 frame and a few copies),
 # so memory stays below about 1 GB for the pool. Reading is unchanged
-# (`open_primary_hdu`, no memory map). Register row STK-D22 holds the table.
+# (`open_primary_hdu`, no memory map).
 MEASUREMENT_WORKER_COUNT = 4
 
 # The niceness added to a measurement worker process so that the app and the

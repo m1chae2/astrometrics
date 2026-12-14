@@ -41,9 +41,8 @@ _SKYBOT_POSITION_ERROR = 120 * u.arcsec
 # two (first and last detection), so 200 covers 100 movers. At the polite
 # spacing above, 200 questions take about 100 s plus the network time. A
 # run that confirms more movers than that is almost certainly mistaking
-# stars or artifacts for movers (validation register MOV-04), and asking
-# about each would hit the public service for minutes. Design estimate;
-# see MOV-D11 in the validation register.
+# stars or artifacts for movers, and asking
+# about each would hit the public service for minutes. Design estimate.
 _DEFAULT_MAX_QUERIES_PER_RUN = 200
 
 

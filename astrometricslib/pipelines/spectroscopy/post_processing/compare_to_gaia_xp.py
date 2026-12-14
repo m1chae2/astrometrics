@@ -104,6 +104,7 @@ from astrometricslib.models.quality.gate_result import GateResult, failed_gate, 
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric, metric
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -172,7 +173,7 @@ COMPARISON_BANDS_ANGSTROM = (
 # between them are linear, and beyond them constant. It is a property of the
 # Gaia XP spectra, not of our setup. Measured on 2026-10-10 on 12 A0V stars
 # against the Pickles A0V template (medians; the spread between stars is 20
-# to 40%, see SPE-28); see the module description.
+# to 40%); see the module description.
 XP_RESOLUTION_WAVELENGTHS_ANGSTROM = TunedParameter(
     name="spectroscopy.xp_resolution_wavelengths_angstrom",
     default=(4340.0, 4861.0, 6563.0, 8800.0),
@@ -182,6 +183,8 @@ XP_RESOLUTION_WAVELENGTHS_ANGSTROM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="SPE-28",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("12 Gaia A0V stars",),
 )
 XP_RESOLUTION_FWHM_ANGSTROM = TunedParameter(
     name="spectroscopy.xp_resolution_fwhm_angstrom",
@@ -192,6 +195,8 @@ XP_RESOLUTION_FWHM_ANGSTROM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="SPE-28",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("12 Gaia A0V stars",),
 )
 
 # The two tuples above as (wavelength, FWHM) nodes, the form the blur code
@@ -322,6 +327,8 @@ MINIMUM_SHIFT_CORRELATION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-28",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("12 Gaia A0V stars",),
 )
 
 # The designed limits of the checkpoint metrics and of the run gate. The first

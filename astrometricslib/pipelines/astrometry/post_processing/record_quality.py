@@ -99,7 +99,7 @@ CATALOG_LOOKUP_GATE_NAME = "catalog_lookup"
 # width (FWHM). Centroid noise on a well-measured star is a few percent of its
 # width, so a residual near half a width means the fit is dominated by
 # something else: a wrong match, a bad distortion model or a wrong field.
-# Partly measured (validation register AST-04). On the 8 saved solves whose
+# Partly measured. On the 8 saved solves whose
 # stacked image carries a solved plate scale (2026-10-09) the residual was 0.14
 # to 0.44 of the width (median 0.25), so none fires; it is there to catch a
 # failed solve, not to rank good ones. Those 8 numbers are catalog match
@@ -377,12 +377,12 @@ _MISSING_REASON_BY_FIELD: dict[str, str] = {
 #
 # The plate solve and the one-star minimum follow from geometry: sky
 # coordinates need a solution and a solution needs a star. The other three
-# limits are designed values that no one has measured as a limit, and the
-# validation register lists them that way: the 20-star minimum
-# (`MINIMUM_MATCHED_STARS`, AST-05), the residual share of a star's width
-# (`MAXIMUM_RESIDUAL_FRACTION_OF_FWHM`, AST-04) and the failed-lookup share
-# (`MAXIMUM_FAILED_LOOKUP_FRACTION`, AST-D09). AST-04 and AST-05 hold the
-# partial evidence behind two of them; none claims the tier of a validated
+# limits are designed values that no one has measured as a limit: the
+# 20-star minimum (`MINIMUM_MATCHED_STARS`), the residual share of a star's
+# width
+# (`MAXIMUM_RESIDUAL_FRACTION_OF_FWHM`) and the failed-lookup share
+# (`MAXIMUM_FAILED_LOOKUP_FRACTION`). Two of them have
+# partial evidence; none claims the tier of a validated
 # data set.
 GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     PLATE_SOLVE_GATE_NAME: GateLimitSource(ASTROMETRY_GATE_PLATE_SOLVE, LimitTier.GEOMETRY),

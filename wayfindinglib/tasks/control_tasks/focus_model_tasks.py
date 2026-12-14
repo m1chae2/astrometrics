@@ -52,7 +52,7 @@ MINIMUM_FOCUS_PAIRS = TunedParameter(
 )
 """Fewest (temperature, best-focus position) pairs for a fit. The fit has one
 slope and one offset per filter, and the uncertainty needs at least three
-degrees of freedom. Design estimate, register row WAY-D121."""
+degrees of freedom. Design estimate."""
 
 MINIMUM_TEMPERATURE_SPAN_C = TunedParameter(
     name="wayfinding.minimum_temperature_span_c",
@@ -66,8 +66,7 @@ MINIMUM_TEMPERATURE_SPAN_C = TunedParameter(
 )
 """Narrowest temperature range a fit may rest on, in degrees Celsius. A
 focuser step is a fraction of a micrometer, and a slope measured over less
-than this is mostly the scatter of the focus runs. Design estimate, register
-row WAY-D121."""
+than this is mostly the scatter of the focus runs. Design estimate."""
 
 MINIMUM_FILTER_SHARE_PAIRS = TunedParameter(
     name="wayfinding.minimum_filter_share_pairs",
@@ -80,7 +79,7 @@ MINIMUM_FILTER_SHARE_PAIRS = TunedParameter(
     register_entry="WAY-D121",
 )
 """A filter with fewer pairs than this adds an offset the data cannot place,
-so its pairs are dropped. Design estimate, register row WAY-D121."""
+so its pairs are dropped. Design estimate."""
 
 
 def measure_backlash_steps(expected_position: int, actual_position: int) -> int:

@@ -1,8 +1,7 @@
 # ==============================================================================
-# Purpose: GitHub Actions workflow to build and verify Sphinx documentation (HTML and PDF).
+# Purpose: GitHub Actions workflow to build and verify Sphinx documentation (HTML).
 # Runs on push/pull_request to main/master, builds Sphinx HTML documentation from
-# documentation/, checks that MathJax can draw every equation on the built
-# site, and uploads compiled HTML as a downloadable build artifact.
+# documentation/ and uploads compiled HTML as a downloadable build artifact.
 # ==============================================================================
 
 name: Documentation CI
@@ -92,17 +91,9 @@ jobs:
           python-version: '3.15'
           activate-environment: true
 
-      - name: Set up Node.js
-        # For the equation check in build_docs.sh, which draws every
-        # equation of the built site with MathJax.
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-
       - name: Install Dependencies
         run: |
           uv sync --locked --no-default-groups --group docs
-          npm ci --prefix build/documentation/math_check --no-audit --no-fund
 
       - name: Check Notebook Outputs Are Fresh
         # The tutorial notebooks run against a local FITS sample library
@@ -164,15 +155,12 @@ jobs:
         run: |
           uv sync --locked --no-default-groups --group docs
 
-      - name: Build LaTeX
-        run: sphinx-build -W -b latex documentation documentation/_build/latex
+      - name: Build the PDFs
+        # One PDF for each navigation group, as on Read the Docs.
+        run: bash build/linux/build_pdfs.sh documentation/_build/pdf
 
-      - name: Compile PDF
-        working-directory: documentation/_build/latex
-        run: latexmk -xelatex -interaction=nonstopmode -halt-on-error astrometrics-papers.tex
-
-      - name: Upload PDF
+      - name: Upload PDFs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: astrometrics-pdf
-          path: documentation/_build/latex/astrometrics-papers.pdf
+          path: documentation/_build/pdf/*.pdf

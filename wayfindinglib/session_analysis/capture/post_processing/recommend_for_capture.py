@@ -26,7 +26,7 @@ frames but never recommended against.
 
 Statements that rest on stored measurements cite them in `evidence`, as
 references to the exact rows. Counts and values that are not rows go in
-`values`. Confidence is the register status of the capture rules (WAY-46).
+`values`. Confidence is the evidence status of the capture rules.
 """
 
 from astrometricslib.parameters import resolve_parameter

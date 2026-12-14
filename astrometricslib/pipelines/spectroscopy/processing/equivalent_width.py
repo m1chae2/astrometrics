@@ -70,6 +70,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -90,6 +91,8 @@ EQUIVALENT_WIDTH_WINDOW_LINE_SPREADS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-23",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("realcheck230 library stored spectra",),
 )
 
 # The fewest samples in the continuum bands, and in the window, for a

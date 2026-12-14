@@ -5,7 +5,7 @@ makes about a target's data has one row in `RESULT_QUALITY_RULES`. A row
 names the metrics it reads, each pinned to one definition version, so a
 change in what a metric means makes the rule say "remeasure" instead of
 reading numbers of another meaning. A row also names its action class (the
-kind of change it asks for), its limits, the validation register entry
+kind of change it asks for), its limits, the register entry ID
 behind it, and a wording template.
 
 Two kinds of row exist:
@@ -27,15 +27,14 @@ The library never advises hardware (issue #93). When only new hardware
 would help, a row makes a ``constraint`` statement and proposes nothing.
 
 Every number below carries the place it comes from. Numbers that are design
-estimates are listed in the validation register (``WAY-D05`` to ``WAY-D09``,
-``WAY-D60`` to ``WAY-D68``, ``WAY-D78`` to ``WAY-D81``) with a way to
-measure them on your own data.
+estimates are marked as such.
 """
 
 from pydantic import BaseModel, ConfigDict
 
 from astrometricslib.parameters import (
     STRETCHED_STAR_WARNING_ELONGATION,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -74,7 +73,7 @@ FOCUSER_TEMPERATURE_METRIC = "frame.focuser_temperature_degc"
 STAR_WIDTH_MOFFAT_ARCSEC_METRIC = "frame.star_width_moffat_arcsec"
 SET_ASIDE_SKY_MEDIAN_METRIC = "frame.set_aside_sky_median_adu"
 DETECTED_REGION_COUNT_METRIC = "frame.detected_region_count"
-# The stack's self-checks of its dark and bias frames (STK-47 to STK-53). The
+# The stack's self-checks of its dark and bias frames. The
 # value of each is the number the check measured, written so that it does not
 # depend on the check's limit; the row also holds the outcome.
 DARK_ZERO_PIXEL_GATE_METRIC = "stacking.gate_dark_zero_pixel_fraction"
@@ -106,8 +105,8 @@ CLIPPING_PEAK_FRACTION = TunedParameter(
 # The fraction of the room that a clipped exposure is scaled back to. It is
 # the value `TARGET_PEAK_FRACTION` that astrometricslib used for its old
 # "recommended exposure" (0.8: bright enough for a good signal, with a margin
-# of 20% for a change in seeing or sky). It is a design estimate, register
-# entry WAY-D05. Measure it by taking one star at several exposures and
+# of 20% for a change in seeing or sky). It is a design estimate. Measure it by
+# taking one star at several exposures and
 # finding the one where the peak sits at 0.8 of the room.
 TARGET_PEAK_FRACTION = TunedParameter(
     name="wayfinding.target_peak_fraction",
@@ -125,7 +124,7 @@ TARGET_PEAK_FRACTION = TunedParameter(
 # 5.4% above the sky noise alone, an exposure where the sky dominates (the
 # same derivation as the efficiency batch: eta of the read-noise factor at
 # least 0.9 means sky variance at least 9 times the read-noise variance).
-# Design estimate, register entry WAY-D06.
+# Design estimate.
 MINIMUM_SKY_TO_READ_NOISE_RATIO = TunedParameter(
     name="wayfinding.minimum_sky_to_read_noise_ratio",
     default=3.0,
@@ -140,13 +139,12 @@ MINIMUM_SKY_TO_READ_NOISE_RATIO = TunedParameter(
 # The most stretched the stars may be (long axis divided by short axis; 1 is
 # round) before the rule warns is `STRETCHED_STAR_WARNING_ELONGATION` (1.2),
 # imported above, not declared here. astrometricslib owns it, because its
-# frame-status rule flags a stacked frame at the same level. Design estimate,
-# register entry WAY-D07.
+# frame-status rule flags a stacked frame at the same level. Design estimate.
 
 # The share of the stack's noise variance that the master flat may add before
-# the rule warns. 0.03 is the figure of STK-05: a flat that adds under 3% to
+# the rule warns. 0.03 is the usual figure: a flat that adds under 3% to
 # the variance leaves a fixed pattern too small to see. Design estimate (the
-# stack-level reading is new), register entry WAY-D08.
+# stack-level reading is new).
 FLAT_VARIANCE_SHARE_LIMIT = TunedParameter(
     name="wayfinding.flat_variance_share_limit",
     default=0.03,
@@ -160,7 +158,7 @@ FLAT_VARIANCE_SHARE_LIMIT = TunedParameter(
 
 # The share of variance the master flat should add after the extra flats are
 # taken: one third of the limit, so the fix leaves a clear margin. Design
-# estimate, register entry WAY-D08.
+# estimate.
 FLAT_VARIANCE_SHARE_TARGET = TunedParameter(
     name="wayfinding.flat_variance_share_target",
     default=0.01,
@@ -177,7 +175,8 @@ FLAT_VARIANCE_SHARE_TARGET = TunedParameter(
 
 # The relative noise of a master flat above which the stacker blurs the flat.
 # It equals astrometricslib's `MAXIMUM_FLAT_NOISE_FRACTION` (0.5%), derived
-# in STK-05: a flat at 0.5% adds under 3% to the variance of a typical stack.
+# from the flat noise model: a flat at 0.5% adds under 3% to the variance of a
+# typical stack.
 MASTER_FLAT_NOISE_FRACTION_LIMIT = TunedParameter(
     name="wayfinding.master_flat_noise_fraction_limit",
     default=0.005,
@@ -191,7 +190,7 @@ MASTER_FLAT_NOISE_FRACTION_LIMIT = TunedParameter(
 
 # The share of pixel values the stacker may throw out before the rule warns.
 # It equals astrometricslib's `DEFAULT_REJECTED_FRACTION_FLAG_THRESHOLD`
-# (15%), set in STK-24: three real sessions never passed about 10%, so 15% has
+# (15%), set because three real sessions never passed about 10%, so 15% has
 # headroom. Partly measured: no session with a truly high share was available.
 # A test compares this copy with the library's value.
 REJECTED_PIXEL_FRACTION_LIMIT = TunedParameter(
@@ -203,11 +202,13 @@ REJECTED_PIXEL_FRACTION_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 81", "NGC 2403"),
 )
 
 # The most a stack's star width may exceed the width its input frames predict
 # (stack width divided by predicted width) before the rule warns. It equals
-# astrometricslib's `DEFAULT_FWHM_DEGRADATION_RATIO` (1.2), set in STK-25:
+# astrometricslib's `DEFAULT_FWHM_DEGRADATION_RATIO` (1.2), set from a check:
 # fifteen normal stacks measured 0.76 to 1.13 against the weighted prediction
 # (2026-11-21). Partly measured: no real failed alignment was available. A
 # test compares this copy with the library's value.
@@ -223,6 +224,8 @@ STACK_SHARPNESS_RATIO_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
 )
 
 

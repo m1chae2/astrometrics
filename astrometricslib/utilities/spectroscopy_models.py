@@ -130,7 +130,7 @@ DEFAULT_EXTRACTION_START_WAVELENGTH_NM = TunedParameter(
 # The half-width of the reading box for a star's spectrum, and the most the
 # box may ever grow to (the traced extraction shrinks the box to follow the
 # trail's own width, 2.5 sigma, so this is the upper bound, see
-# `APERTURE_SIGMA_MULTIPLIER` and SPE-04). 10 px held the whole trail and its
+# `APERTURE_SIGMA_MULTIPLIER`). 10 px held the whole trail and its
 # wings on the reference setup, whose trail is 6.81 px wide (FWHM). It was
 # chosen by judgment when the extractor was first written, not swept.
 # It stands for about one and a half trail widths (10 on the reference setup,
@@ -219,7 +219,7 @@ class CameraConfig(BaseModel):
 
     # Spectroscopy specific defaults that can be overridden
     # The defaults are the stand-in values the config loader also uses
-    # (`FALLBACK_*`, register SPE-D56), so a camera built in code and one read
+    # (`FALLBACK_*`), so a camera built in code and one read
     # from an incomplete config get the same values.
     grating_distance_mm: float = Field(
         default_factory=lambda: float(resolve(FALLBACK_GRATING_DISTANCE_MM).value),
@@ -321,8 +321,8 @@ class SpectroscopyConfig(BaseModel):
         the camera (``neighbor_wing_correction``); with none, nothing is
         changed. It has an effect only when the module constant
         ``NEIGHBOR_WING_CORRECTION_IS_ON`` is also ``True``, and that
-        constant is ``False``: the correction is turned off (validation
-        entry SPE-34). Each star with a neighbor gets a rough estimate of
+        constant is ``False``: the correction is turned off.
+        Each star with a neighbor gets a rough estimate of
         the neighbor's share instead.
     use_flare_mask_extraction : `bool`
         Whether to extract starting from an offset anchored past the

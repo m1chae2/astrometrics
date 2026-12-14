@@ -68,17 +68,57 @@ Build every screen from the components in `ui/common/components/` (`Button`, `Te
 
 `build/tpm/run_tpm.sh` measures how fast the app is and how many resources it uses (display switch times, blocking time, memory, CPU and backend calls) and compares the result with `build/tpm/tpm_baseline.json`. It runs only against a throwaway library and a throwaway backend on a random port, never your real backend or hardware. Run it before and after a change that could make the app slower or heavier. A **breached** TPM needs a fix or a stated reason in the pull request. Update the baseline only on purpose, with `--update-baseline`. [`build/tpm/README.md`](build/tpm/README.md) explains each measure.
 
+## Moving a console function into the library
+
+The Command Console is the place to try an analysis idea, by hand or with a script the AI companion writes. A function that proves useful then moves into `astrometricslib`, so the app, scripts and the AI tools share one copy. Two rules make the move a lookup rather than a rewrite.
+
+- *Every public method names its owner.* Each method of the public API is a thin wrapper of one internal function, its *owner*, and its docstring names it on an `Owner:` line. `help(astrometrics.targets.frames.query)` in the console shows it. Library code may not call the public objects, so it calls the owners.
+- *A console script keeps its analysis in a function with explicit inputs.* The console-only helpers (`selection`, `show`, `doc`) and printing appear only in a few driver lines at the end. `selection.target` is the library's `Target` and `selection.star` gives `x_px` and `y_px` counted from 1, the same types and pixel count the library uses, so the function does not change when its inputs come from elsewhere.
+
+A console script that follows the convention:
+
+```python
+def measure_night_sky(target, night):
+    """Measure the sky level of each frame of one observing night."""
+    frames = astrometrics.targets.frames.query(target, night=night)
+    return [astrometrics.quality.blocks.measure_sky(frame.path) for frame in frames]
+
+
+levels = measure_night_sky(selection.target, "2026-11-20")
+print([round(sky.level, 1) for sky in levels if sky is not None])
+```
+
+The same function in the library. Each public call is replaced with the owner its docstring names. The owner of `targets.frames.query` also takes the configuration, which the public object held, so it becomes an input:
+
+```python
+from astrometricslib.pipelines.stacking.building_blocks import measure_image_sky
+from astrometricslib.pipelines.stacking.frame_queries import query_frames
+
+
+def measure_night_sky(target, night, config):
+    """Measure the sky level of each frame of one observing night."""
+    frames = query_frames(target, config, night=night)
+    return [measure_image_sky(frame.path) for frame in frames]
+```
+
+The driver lines stay in the console. The steps:
+
+1. Write the prototype with public calls only, following the convention above. Besides the sub-APIs, `astrometrics.quality.blocks` offers small building blocks that take a FITS path, a frame record or a pixel array and give 1-based pixel positions: `measure_sky`, `measure_stars`, `measure_profile`, `measure_widths`, `measure_sky_gradient`, `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and `measure_clipped_values`. Do not copy library code into the script.
+2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.
+3. Make each number you chose a `TunedParameter`. List a plain constant in the parameter inventory.
+4. Write the tests and the docstrings: a description at the top of each file and a docstring on every function and test. Update the README of the package the function joins.
+5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`.
+6. Decide what the AI tools do with a new public method in `mcp_servers/inventory/tool_dispositions.py`. A public method with no decision fails a test. Then run `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` and `.venv/bin/python build/mcp/generate_client_configs.py`.
+
 ## Documentation
 
-[About these docs](documentation/About_These_Docs.md) maps every document.
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900). The code and its docstrings are the reference.
 
-- **Where content lives.** Theory goes in the architecture paper, code names and tuned values in the implementation paper, and evidence in the validation register under `documentation/library_design/validation/`.
-- **Generated files.** The pipeline review guides are generated. Edit the generators in `build/documentation/` and run them again. Never edit the output by hand.
-- **Register workflow.** Changing a tuned value or its method means updating its register entry. See the [how-to guides](documentation/how_to/change_a_tuned_value.md).
+- **Tuned values.** Each `TunedParameter` records its `status` and `measured_on`. Changing a value or its method means updating those fields.
 - **Checks.** Run the documentation tests:
 
   ```bash
-  .venv/bin/pytest astrometricslib/test/test_documentation_rules.py astrometricslib/test/test_documentation_style.py astrometricslib/test/test_documentation_notation.py astrometricslib/test/test_documentation_site.py wayfindinglib/test/test_documentation_papers.py astrometricslib/test/test_architecture_doc_claims.py astrometricslib/test/test_validation_register.py astrometricslib/pipelines/test/test_pipeline_doc_parity.py -q
+  .venv/bin/pytest astrometricslib/test/test_documentation_style.py astrometricslib/test/test_documentation_site.py -q
   ```
 
   Then lint the prose and Markdown with `build/documentation/lint_docs.sh` (Vale and markdownlint; Vale comes with the dev group, which `setup_venv.sh` installs, and markdownlint runs through `npx`). Use `--fix` to let markdownlint repair list and spacing issues. Finally build the site with warnings as errors: `bash build/linux/build_docs.sh`. The pre-commit hooks `documentation-rules` and `documentation-lint` run the tests and the linters on each commit.

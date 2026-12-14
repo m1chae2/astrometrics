@@ -415,8 +415,7 @@ def exposure_group_linearity_gate(groups: list[dict[str, Any]], tolerance: float
     tolerance : `float`
         The allowed distance of the faint-quarter or bright-quarter star ratio
         (the bright-end pixel ratio on the pixel fallback) from the gain, as a
-        fraction of the gain (0.05 is 5%; see
-        documentation/library_design/validation/stacking.md, STK-20).
+        fraction of the gain (0.05 is 5%).
 
     Returns
     -------

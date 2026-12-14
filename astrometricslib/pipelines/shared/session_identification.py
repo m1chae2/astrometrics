@@ -154,7 +154,7 @@ class SessionStarIdentifier(Protocol):
 # radius of a Nikon D5300 behind a 300 mm lens. There the concentration
 # test of `plate_solution_problem` (`match_concentration_limit`) is what
 # catches a wrong solution. Both a reused header map and a photometry
-# session's solution go through both tests (AST-D19).
+# session's solution go through both tests.
 MIN_CATALOG_MATCH_FRACTION_FOR_REUSED_WCS = TunedParameter(
     name="shared.min_catalog_match_fraction_for_reused_wcs",
     default=0.10,
@@ -186,7 +186,7 @@ MIN_STARS_TO_VERIFY_REUSED_WCS = TunedParameter(
 # match radius R (`CATALOG_MATCH_RADIUS_ARCSEC`, resolved for the run's plate
 # scale). The test counts the stars whose nearest catalog entry lies within
 # this wider circle W, whether or not that entry is close enough to match,
-# and asks what share of them have it inside R. Design estimate (AST-D19).
+# and asks what share of them have it inside R. Design estimate.
 SOLUTION_CHECK_RADIUS_FACTOR = TunedParameter(
     name="shared.solution_check_radius_factor",
     default=2.0,
@@ -204,7 +204,7 @@ SOLUTION_CHECK_RADIUS_FACTOR = TunedParameter(
 # inside the match radius R is a binomial count over n with a chance share s0
 # (`chance_concentration`). Three standard errors sets a wrong solution aside
 # except about once in 700 (one-sided normal tail). Design estimate until
-# shifted real solutions are checked (AST-D19).
+# shifted real solutions are checked.
 MATCH_CONCENTRATION_SIGMAS = TunedParameter(
     name="shared.match_concentration_sigmas",
     default=3.0,
@@ -222,7 +222,7 @@ MATCH_CONCENTRATION_SIGMAS = TunedParameter(
 # may not reach it: with 20% true matches its share is about 0.5. Above this
 # value the test cannot tell a right solution from a wrong one, so it is
 # skipped instead of failing, and only the match-share test judges the run.
-# Design estimate until shifted real solutions are checked (AST-D19).
+# Design estimate until shifted real solutions are checked.
 MAX_DECIDABLE_CONCENTRATION_LIMIT = TunedParameter(
     name="shared.max_decidable_concentration_limit",
     default=0.5,
@@ -242,7 +242,7 @@ MAX_DECIDABLE_CONCENTRATION_LIMIT = TunedParameter(
 # R: at 20% true matches in that dense field the share is about 0.55. On the
 # real catalog (backup of 2026-11-24), right solutions had median match
 # distances of 6.5 arcsec (Algol, ZWO ASI533MM) and 6.2 arcsec (M 67, Nikon
-# D5300), so a median test cannot separate them. Design estimate (AST-D19).
+# D5300), so a median test cannot separate them. Design estimate.
 MIN_MATCH_CONCENTRATION = TunedParameter(
     name="shared.min_match_concentration",
     default=0.35,

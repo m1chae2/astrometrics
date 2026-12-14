@@ -1,0 +1,406 @@
+# Sections of OpenStax "Astronomy 2e" (CC BY 4.0), one per line: web address slug, tab, number and title.
+# Read from the book's table of contents on openstax.org on 2026-12-13. A "Learn more" link on the documentation site must name one of these (test_documentation_site.py).
+preface	Preface
+1-introduction	Introduction
+1-1-the-nature-of-astronomy	1.1 The Nature of Astronomy
+1-2-the-nature-of-science	1.2 The Nature of Science
+1-3-the-laws-of-nature	1.3 The Laws of Nature
+1-4-numbers-in-astronomy	1.4 Numbers in Astronomy
+1-5-consequences-of-light-travel-time	1.5 Consequences of Light Travel Time
+1-6-a-tour-of-the-universe	1.6 A Tour of the Universe
+1-7-the-universe-on-the-large-scale	1.7 The Universe on the Large Scale
+1-8-the-universe-of-the-very-small	1.8 The Universe of the Very Small
+1-9-a-conclusion-and-a-beginning	1.9 A Conclusion and a Beginning
+1-for-further-exploration	For Further Exploration
+2-thinking-ahead	Thinking Ahead
+2-1-the-sky-above	2.1 The Sky Above
+2-2-ancient-astronomy	2.2 Ancient Astronomy
+2-3-astrology-and-astronomy	2.3 Astrology and Astronomy
+2-4-the-birth-of-modern-astronomy	2.4 The Birth of Modern Astronomy
+2-key-terms	Key Terms
+2-summary	Summary
+2-for-further-exploration	For Further Exploration
+2-collaborative-group-activities	Collaborative Group Activities
+2-review-questions	Review Questions
+2-thought-questions	Thought Questions
+2-figuring-for-yourself	Figuring for Yourself
+3-thinking-ahead	Thinking Ahead
+3-1-the-laws-of-planetary-motion	3.1 The Laws of Planetary Motion
+3-2-newtons-great-synthesis	3.2 Newton’s Great Synthesis
+3-3-newtons-universal-law-of-gravitation	3.3 Newton’s Universal Law of Gravitation
+3-4-orbits-in-the-solar-system	3.4 Orbits in the Solar System
+3-5-motions-of-satellites-and-spacecraft	3.5 Motions of Satellites and Spacecraft
+3-6-gravity-with-more-than-two-bodies	3.6 Gravity with More Than Two Bodies
+3-key-terms	Key Terms
+3-summary	Summary
+3-for-further-exploration	For Further Exploration
+3-collaborative-group-activities	Collaborative Group Activities
+3-review-questions	Review Questions
+3-thought-questions	Thought Questions
+3-figuring-for-yourself	Figuring for Yourself
+4-thinking-ahead	Thinking Ahead
+4-1-earth-and-sky	4.1 Earth and Sky
+4-2-the-seasons	4.2 The Seasons
+4-3-keeping-time	4.3 Keeping Time
+4-4-the-calendar	4.4 The Calendar
+4-5-phases-and-motions-of-the-moon	4.5 Phases and Motions of the Moon
+4-6-ocean-tides-and-the-moon	4.6 Ocean Tides and the Moon
+4-7-eclipses-of-the-sun-and-moon	4.7 Eclipses of the Sun and Moon
+4-key-terms	Key Terms
+4-summary	Summary
+4-for-further-exploration	For Further Exploration
+4-collaborative-group-activities	Collaborative Group Activities
+4-review-questions	Review Questions
+4-thought-questions	Thought Questions
+4-figuring-for-yourself	Figuring for Yourself
+5-thinking-ahead	Thinking Ahead
+5-1-the-behavior-of-light	5.1 The Behavior of Light
+5-2-the-electromagnetic-spectrum	5.2 The Electromagnetic Spectrum
+5-3-spectroscopy-in-astronomy	5.3 Spectroscopy in Astronomy
+5-4-the-structure-of-the-atom	5.4 The Structure of the Atom
+5-5-formation-of-spectral-lines	5.5 Formation of Spectral Lines
+5-6-the-doppler-effect	5.6 The Doppler Effect
+5-key-terms	Key Terms
+5-summary	Summary
+5-for-further-exploration	For Further Exploration
+5-collaborative-group-activities	Collaborative Group Activities
+5-review-questions	Review Questions
+5-thought-questions	Thought Questions
+5-figuring-for-yourself	Figuring for Yourself
+6-thinking-ahead	Thinking Ahead
+6-1-telescopes	6.1 Telescopes
+6-2-telescopes-today	6.2 Telescopes Today
+6-3-visible-light-detectors-and-instruments	6.3 Visible-Light Detectors and Instruments
+6-4-radio-telescopes	6.4 Radio Telescopes
+6-5-observations-outside-earths-atmosphere	6.5 Observations outside Earth’s Atmosphere
+6-6-the-future-of-large-telescopes	6.6 The Future of Large Telescopes
+6-key-terms	Key Terms
+6-summary	Summary
+6-for-further-exploration	For Further Exploration
+6-collaborative-group-activities	Collaborative Group Activities
+6-review-questions	Review Questions
+6-thought-questions	Thought Questions
+6-figuring-for-yourself	Figuring for Yourself
+7-thinking-ahead	Thinking Ahead
+7-1-overview-of-our-planetary-system	7.1 Overview of Our Planetary System
+7-2-composition-and-structure-of-planets	7.2 Composition and Structure of Planets
+7-3-dating-planetary-surfaces	7.3 Dating Planetary Surfaces
+7-4-origin-of-the-solar-system	7.4 Origin of the Solar System
+7-key-terms	Key Terms
+7-summary	Summary
+7-for-further-exploration	For Further Exploration
+7-collaborative-group-activities	Collaborative Group Activities
+7-review-questions	Review Questions
+7-thought-questions	Thought Questions
+7-figuring-for-yourself	Figuring for Yourself
+8-thinking-ahead	Thinking Ahead
+8-1-the-global-perspective	8.1 The Global Perspective
+8-2-earths-crust	8.2 Earth’s Crust
+8-3-earths-atmosphere	8.3 Earth’s Atmosphere
+8-4-life-chemical-evolution-and-climate-change	8.4 Life, Chemical Evolution, and Climate Change
+8-5-cosmic-influences-on-the-evolution-of-earth	8.5 Cosmic Influences on the Evolution of Earth
+8-key-terms	Key Terms
+8-summary	Summary
+8-for-further-exploration	For Further Exploration
+8-collaborative-group-activities	Collaborative Group Activities
+8-review-questions	Review Questions
+8-thought-questions	Thought Questions
+8-figuring-for-yourself	Figuring for Yourself
+9-thinking-ahead	Thinking Ahead
+9-1-general-properties-of-the-moon	9.1 General Properties of the Moon
+9-2-the-lunar-surface	9.2 The Lunar Surface
+9-3-impact-craters	9.3 Impact Craters
+9-4-the-origin-of-the-moon	9.4 The Origin of the Moon
+9-5-mercury	9.5 Mercury
+9-key-terms	Key Terms
+9-summary	Summary
+9-for-further-exploration	For Further Exploration
+9-collaborative-group-activities	Collaborative Group Activities
+9-review-questions	Review Questions
+9-thought-questions	Thought Questions
+9-figuring-for-yourself	Figuring for Yourself
+10-thinking-ahead	Thinking Ahead
+10-1-the-nearest-planets-an-overview	10.1 The Nearest Planets: An Overview
+10-2-the-geology-of-venus	10.2 The Geology of Venus
+10-3-the-massive-atmosphere-of-venus	10.3 The Massive Atmosphere of Venus
+10-4-the-geology-of-mars	10.4 The Geology of Mars
+10-5-water-and-life-on-mars	10.5 Water and Life on Mars
+10-6-divergent-planetary-evolution	10.6 Divergent Planetary Evolution
+10-key-terms	Key Terms
+10-summary	Summary
+10-for-further-exploration	For Further Exploration
+10-collaborative-group-activities	Collaborative Group Activities
+10-review-questions	Review Questions
+10-thought-questions	Thought Questions
+10-figuring-for-yourself	Figuring for Yourself
+11-thinking-ahead	Thinking Ahead
+11-1-exploring-the-outer-planets	11.1 Exploring the Outer Planets
+11-2-the-giant-planets	11.2 The Giant Planets
+11-3-atmospheres-of-the-giant-planets	11.3 Atmospheres of the Giant Planets
+11-key-terms	Key Terms
+11-summary	Summary
+11-for-further-exploration	For Further Exploration
+11-collaborative-group-activities	Collaborative Group Activities
+11-review-questions	Review Questions
+11-thought-questions	Thought Questions
+11-figuring-for-yourself	Figuring for Yourself
+12-thinking-ahead	Thinking Ahead
+12-1-ring-and-moon-systems-introduced	12.1 Ring and Moon Systems Introduced
+12-2-the-galilean-moons-of-jupiter	12.2 The Galilean Moons of Jupiter
+12-3-titan-and-triton	12.3 Titan and Triton
+12-4-pluto-and-charon	12.4 Pluto and Charon
+12-5-planetary-rings-and-enceladus	12.5 Planetary Rings (and Enceladus)
+12-key-terms	Key Terms
+12-summary	Summary
+12-for-further-exploration	For Further Exploration
+12-collaborative-group-activities	Collaborative Group Activities
+12-review-questions	Review Questions
+12-thought-questions	Thought Questions
+12-figuring-for-yourself	Figuring for Yourself
+13-thinking-ahead	Thinking Ahead
+13-1-asteroids	13.1 Asteroids
+13-2-asteroids-and-planetary-defense	13.2 Asteroids and Planetary Defense
+13-3-the-long-haired-comets	13.3 The “Long-Haired” Comets
+13-4-the-origin-and-fate-of-comets-and-related-objects	13.4 The Origin and Fate of Comets and Related Objects
+13-key-terms	Key Terms
+13-summary	Summary
+13-for-further-exploration	For Further Exploration
+13-collaborative-group-activities	Collaborative Group Activities
+13-review-questions	Review Questions
+13-thought-questions	Thought Questions
+13-figuring-for-yourself	Figuring for Yourself
+14-thinking-ahead	Thinking Ahead
+14-1-meteors	14.1 Meteors
+14-2-meteorites-stones-from-heaven	14.2 Meteorites: Stones from Heaven
+14-3-formation-of-the-solar-system	14.3 Formation of the Solar System
+14-4-comparison-with-other-planetary-systems	14.4 Comparison with Other Planetary Systems
+14-5-planetary-evolution	14.5 Planetary Evolution
+14-key-terms	Key Terms
+14-summary	Summary
+14-for-further-exploration	For Further Exploration
+14-collaborative-group-activities	Collaborative Group Activities
+14-review-questions	Review Questions
+14-thought-questions	Thought Questions
+14-figuring-for-yourself	Figuring for Yourself
+15-thinking-ahead	Thinking Ahead
+15-1-the-structure-and-composition-of-the-sun	15.1 The Structure and Composition of the Sun
+15-2-the-solar-cycle	15.2 The Solar Cycle
+15-3-solar-activity-above-the-photosphere	15.3 Solar Activity above the Photosphere
+15-4-space-weather	15.4 Space Weather
+15-key-terms	Key Terms
+15-summary	Summary
+15-for-further-exploration	For Further Exploration
+15-collaborative-group-activities	Collaborative Group Activities
+15-review-questions	Review Questions
+15-thought-questions	Thought Questions
+15-figuring-for-yourself	Figuring for Yourself
+16-thinking-ahead	Thinking Ahead
+16-1-sources-of-sunshine-thermal-and-gravitational-energy	16.1 Sources of Sunshine: Thermal and Gravitational Energy
+16-2-mass-energy-and-the-theory-of-relativity	16.2 Mass, Energy, and the Theory of Relativity
+16-3-the-solar-interior-theory	16.3 The Solar Interior: Theory
+16-4-the-solar-interior-observations	16.4 The Solar Interior: Observations
+16-key-terms	Key Terms
+16-summary	Summary
+16-for-further-exploration	For Further Exploration
+16-collaborative-group-activities	Collaborative Group Activities
+16-review-questions	Review Questions
+16-thought-questions	Thought Questions
+16-figuring-for-yourself	Figuring for Yourself
+17-thinking-ahead	Thinking Ahead
+17-1-the-brightness-of-stars	17.1 The Brightness of Stars
+17-2-colors-of-stars	17.2 Colors of Stars
+17-3-the-spectra-of-stars-and-brown-dwarfs	17.3 The Spectra of Stars (and Brown Dwarfs)
+17-4-using-spectra-to-measure-stellar-radius-composition-and-motion	17.4 Using Spectra to Measure Stellar Radius, Composition, and Motion
+17-key-terms	Key Terms
+17-summary	Summary
+17-for-further-exploration	For Further Exploration
+17-collaborative-group-activities	Collaborative Group Activities
+17-review-questions	Review Questions
+17-thought-questions	Thought Questions
+17-figuring-for-yourself	Figuring for Yourself
+18-thinking-ahead	Thinking Ahead
+18-1-a-stellar-census	18.1 A Stellar Census
+18-2-measuring-stellar-masses	18.2 Measuring Stellar Masses
+18-3-diameters-of-stars	18.3 Diameters of Stars
+18-4-the-h-r-diagram	18.4 The H–R Diagram
+18-key-terms	Key Terms
+18-summary	Summary
+18-for-further-exploration	For Further Exploration
+18-collaborative-group-activities	Collaborative Group Activities
+18-review-questions	Review Questions
+18-thought-questions	Thought Questions
+18-figuring-for-yourself	Figuring for Yourself
+19-thinking-ahead	Thinking Ahead
+19-1-fundamental-units-of-distance	19.1 Fundamental Units of Distance
+19-2-surveying-the-stars	19.2 Surveying the Stars
+19-3-variable-stars-one-key-to-cosmic-distances	19.3 Variable Stars: One Key to Cosmic Distances
+19-4-the-h-r-diagram-and-cosmic-distances	19.4 The H–R Diagram and Cosmic Distances
+19-key-terms	Key Terms
+19-summary	Summary
+19-for-further-exploration	For Further Exploration
+19-collaborative-group-activities	Collaborative Group Activities
+19-review-questions	Review Questions
+19-thought-questions	Thought Questions
+19-figuring-for-yourself	Figuring for Yourself
+20-thinking-ahead	Thinking Ahead
+20-1-the-interstellar-medium	20.1 The Interstellar Medium
+20-2-interstellar-gas	20.2 Interstellar Gas
+20-3-cosmic-dust	20.3 Cosmic Dust
+20-4-cosmic-rays	20.4 Cosmic Rays
+20-5-the-life-cycle-of-cosmic-material	20.5 The Life Cycle of Cosmic Material
+20-6-interstellar-matter-around-the-sun	20.6 Interstellar Matter around the Sun
+20-key-terms	Key Terms
+20-summary	Summary
+20-for-further-exploration	For Further Exploration
+20-collaborative-group-activities	Collaborative Group Activities
+20-review-questions	Review Questions
+20-thought-questions	Thought Questions
+20-figuring-for-yourself	Figuring for Yourself
+21-thinking-ahead	Thinking Ahead
+21-1-star-formation	21.1 Star Formation
+21-2-the-h-r-diagram-and-the-study-of-stellar-evolution	21.2 The H–R Diagram and the Study of Stellar Evolution
+21-3-evidence-that-planets-form-around-other-stars	21.3 Evidence That Planets Form around Other Stars
+21-4-planets-beyond-the-solar-system-search-and-discovery	21.4 Planets beyond the Solar System: Search and Discovery
+21-5-exoplanets-everywhere-what-we-are-learning	21.5 Exoplanets Everywhere: What We Are Learning
+21-6-new-perspectives-on-planet-formation	21.6 New Perspectives on Planet Formation
+21-key-terms	Key Terms
+21-summary	Summary
+21-for-further-exploration	For Further Exploration
+21-collaborative-group-activities	Collaborative Group Activities
+21-review-questions	Review Questions
+21-thought-questions	Thought Questions
+21-figuring-for-yourself	Figuring for Yourself
+22-thinking-ahead	Thinking Ahead
+22-1-evolution-from-the-main-sequence-to-red-giants	22.1 Evolution from the Main Sequence to Red Giants
+22-2-star-clusters	22.2 Star Clusters
+22-3-checking-out-the-theory	22.3 Checking Out the Theory
+22-4-further-evolution-of-stars	22.4 Further Evolution of Stars
+22-5-the-evolution-of-more-massive-stars	22.5 The Evolution of More Massive Stars
+22-key-terms	Key Terms
+22-summary	Summary
+22-for-further-exploration	For Further Exploration
+22-collaborative-group-activities	Collaborative Group Activities
+22-review-questions	Review Questions
+22-thought-questions	Thought Questions
+22-figuring-for-yourself	Figuring for Yourself
+23-thinking-ahead	Thinking Ahead
+23-1-the-death-of-low-mass-stars	23.1 The Death of Low-Mass Stars
+23-2-evolution-of-massive-stars-an-explosive-finish	23.2 Evolution of Massive Stars: An Explosive Finish
+23-3-supernova-observations	23.3 Supernova Observations
+23-4-pulsars-and-the-discovery-of-neutron-stars	23.4 Pulsars and the Discovery of Neutron Stars
+23-5-the-evolution-of-binary-star-systems	23.5 The Evolution of Binary Star Systems
+23-6-the-mystery-of-the-gamma-ray-bursts	23.6 The Mystery of the Gamma-Ray Bursts
+23-key-terms	Key Terms
+23-summary	Summary
+23-for-further-exploration	For Further Exploration
+23-collaborative-group-activities	Collaborative Group Activities
+23-review-questions	Review Questions
+23-thought-questions	Thought Questions
+23-figuring-for-yourself	Figuring for Yourself
+24-thinking-ahead	Thinking Ahead
+24-1-introducing-general-relativity	24.1 Introducing General Relativity
+24-2-spacetime-and-gravity	24.2 Spacetime and Gravity
+24-3-tests-of-general-relativity	24.3 Tests of General Relativity
+24-4-time-in-general-relativity	24.4 Time in General Relativity
+24-5-black-holes	24.5 Black Holes
+24-6-evidence-for-black-holes	24.6 Evidence for Black Holes
+24-7-gravitational-wave-astronomy	24.7 Gravitational Wave Astronomy
+24-key-terms	Key Terms
+24-summary	Summary
+24-for-further-exploration	For Further Exploration
+24-collaborative-group-activities	Collaborative Group Activities
+24-review-questions	Review Questions
+24-thought-questions	Thought Questions
+24-figuring-for-yourself	Figuring for Yourself
+25-thinking-ahead	Thinking Ahead
+25-1-the-architecture-of-the-galaxy	25.1 The Architecture of the Galaxy
+25-2-spiral-structure	25.2 Spiral Structure
+25-3-the-mass-of-the-galaxy	25.3 The Mass of the Galaxy
+25-4-the-center-of-the-galaxy	25.4 The Center of the Galaxy
+25-5-stellar-populations-in-the-galaxy	25.5 Stellar Populations in the Galaxy
+25-6-the-formation-of-the-galaxy	25.6 The Formation of the Galaxy
+25-key-terms	Key Terms
+25-summary	Summary
+25-for-further-exploration	For Further Exploration
+25-collaborative-group-activities	Collaborative Group Activities
+25-review-questions	Review Questions
+25-thought-questions	Thought Questions
+25-figuring-for-yourself	Figuring for Yourself
+26-thinking-ahead	Thinking Ahead
+26-1-the-discovery-of-galaxies	26.1 The Discovery of Galaxies
+26-2-types-of-galaxies	26.2 Types of Galaxies
+26-3-properties-of-galaxies	26.3 Properties of Galaxies
+26-4-the-extragalactic-distance-scale	26.4 The Extragalactic Distance Scale
+26-5-the-expanding-universe	26.5 The Expanding Universe
+26-key-terms	Key Terms
+26-summary	Summary
+26-for-further-exploration	For Further Exploration
+26-collaborative-group-activities	Collaborative Group Activities
+26-review-questions	Review Questions
+26-thought-questions	Thought Questions
+26-figuring-for-yourself	Figuring for Yourself
+27-thinking-ahead	Thinking Ahead
+27-1-quasars	27.1 Quasars
+27-2-supermassive-black-holes-what-quasars-really-are	27.2 Supermassive Black Holes: What Quasars Really Are
+27-3-quasars-as-probes-of-evolution-in-the-universe	27.3 Quasars as Probes of Evolution in the Universe
+27-key-terms	Key Terms
+27-summary	Summary
+27-for-further-exploration	For Further Exploration
+27-collaborative-group-activities	Collaborative Group Activities
+27-review-questions	Review Questions
+27-thought-questions	Thought Questions
+27-figuring-for-yourself	Figuring for Yourself
+28-thinking-ahead	Thinking Ahead
+28-1-observations-of-distant-galaxies	28.1 Observations of Distant Galaxies
+28-2-galaxy-mergers-and-active-galactic-nuclei	28.2 Galaxy Mergers and Active Galactic Nuclei
+28-3-the-distribution-of-galaxies-in-space	28.3 The Distribution of Galaxies in Space
+28-4-the-challenge-of-dark-matter	28.4 The Challenge of Dark Matter
+28-5-the-formation-and-evolution-of-galaxies-and-structure-in-the-universe	28.5 The Formation and Evolution of Galaxies and Structure in the Universe
+28-key-terms	Key Terms
+28-summary	Summary
+28-for-further-exploration	For Further Exploration
+28-collaborative-group-activities	Collaborative Group Activities
+28-review-questions	Review Questions
+28-thought-questions	Thought Questions
+28-figuring-for-yourself	Figuring for Yourself
+29-thinking-ahead	Thinking Ahead
+29-1-the-age-of-the-universe	29.1 The Age of the Universe
+29-2-a-model-of-the-universe	29.2 A Model of the Universe
+29-3-the-beginning-of-the-universe	29.3 The Beginning of the Universe
+29-4-the-cosmic-microwave-background	29.4 The Cosmic Microwave Background
+29-5-what-is-the-universe-really-made-of	29.5 What Is the Universe Really Made Of?
+29-6-the-inflationary-universe	29.6 The Inflationary Universe
+29-7-the-anthropic-principle	29.7 The Anthropic Principle
+29-key-terms	Key Terms
+29-summary	Summary
+29-for-further-exploration	For Further Exploration
+29-collaborative-group-activities	Collaborative Group Activities
+29-review-questions	Review Questions
+29-thought-questions	Thought Questions
+29-figuring-for-yourself	Figuring for Yourself
+30-thinking-ahead	Thinking Ahead
+30-1-the-cosmic-context-for-life	30.1 The Cosmic Context for Life
+30-2-astrobiology	30.2 Astrobiology
+30-3-searching-for-life-beyond-earth	30.3 Searching for Life beyond Earth
+30-4-the-search-for-extraterrestrial-intelligence	30.4 The Search for Extraterrestrial Intelligence
+30-key-terms	Key Terms
+30-summary	Summary
+30-for-further-exploration	For Further Exploration
+30-collaborative-group-activities	Collaborative Group Activities
+30-review-questions	Review Questions
+30-thought-questions	Thought Questions
+30-figuring-for-yourself	Figuring for Yourself
+a-how-to-study-for-an-introductory-astronomy-class	Appendix A How to Study for an Introductory Astronomy Class
+b-astronomy-websites-images-and-apps	Appendix B Astronomy Websites, Images, and Apps
+c-scientific-notation	Appendix C Scientific Notation
+d-units-used-in-science	Appendix D Units Used in Science
+e-some-useful-constants-for-astronomy	Appendix E Some Useful Constants for Astronomy
+f-physical-and-orbital-data-for-the-planets	Appendix F Physical and Orbital Data for the Planets
+g-selected-moons-of-the-planets	Appendix G Selected Moons of the Planets
+h-future-total-eclipses	Appendix H Future Total Eclipses
+i-the-nearest-stars-brown-dwarfs-and-white-dwarfs	Appendix I The Nearest Stars, Brown Dwarfs, and White Dwarfs
+j-the-brightest-twenty-stars	Appendix J The Brightest Twenty Stars
+k-the-chemical-elements	Appendix K The Chemical Elements
+l-the-constellations	Appendix L The Constellations
+m-star-chart-and-sky-event-resources	Appendix M Star Chart and Sky Event Resources
+index	Index

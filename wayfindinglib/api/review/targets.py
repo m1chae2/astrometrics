@@ -91,11 +91,11 @@ class ReviewTargets(ControlChild):
         Reads the star-shape measurements already stored for the target's
         light frames (and its stack, when the stack has its own). Nothing is
         measured or stored. The verdicts are suggestions: whether the stars
-        are round against this equipment's own history (WAY-42), whether the
+        are round against this equipment's own history, whether the
         stretch points one way (tracking, guiding, wind or flexing) or many
         ways (seeing or focus), and which frames stand out as candidates to
-        set aside. The corner widths are reported but are not validated
-        (AST-18), so no tilt verdict is made.
+        set aside. The corner widths are reported but are not validated, so no
+        tilt verdict is made.
 
         Owner:
             wayfindinglib.tasks.control_tasks.star_shape_tasks.get_star_shape_review

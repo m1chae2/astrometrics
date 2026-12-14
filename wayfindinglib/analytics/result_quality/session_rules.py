@@ -5,14 +5,14 @@ Description: The guiding, capture and sky analyses of one observing night
 things they say. They now make `TargetStatement` objects, the same shape the
 target report uses, so there is one advice shape in the library. This module
 holds one `QualityRule` row for each thing they can say. A row gives the
-statement kind, the severity of a warning, the action class, the validation
-register entry behind it and the confidence that entry gives.
+statement kind, the severity of a warning, the action class, the register
+entry ID behind it and the confidence it gives.
 
-The three analyses are backed by three register entries:
+The evidence status of the three analyses is:
 
-* WAY-45, the guiding rules (partly measured).
-* WAY-46, the capture rules (partly measured).
-* WAY-47, the sky rules (design estimate).
+* Guiding rules: partly measured.
+* Capture rules: partly measured.
+* Sky rules: design estimate.
 
 A statement built from a row can have a lower confidence than the row when
 its evidence is weaker than the rule assumes (a poor guide signal, limits from
@@ -55,7 +55,7 @@ def _guiding_rule(
     Returns
     -------
     rule : `QualityRule`
-        The row, backed by register entry WAY-45 (partly measured).
+        The row, backed by (partly measured).
     """
     return QualityRule(
         name=name,
@@ -88,7 +88,7 @@ def _capture_rule(
     Returns
     -------
     rule : `QualityRule`
-        The row, backed by register entry WAY-46 (partly measured).
+        The row, backed by (partly measured).
     """
     return QualityRule(
         name=name,
@@ -121,7 +121,7 @@ def _sky_rule(
     Returns
     -------
     rule : `QualityRule`
-        The row, backed by register entry WAY-47 (design estimate).
+        The row, backed by (design estimate).
     """
     return QualityRule(
         name=name,

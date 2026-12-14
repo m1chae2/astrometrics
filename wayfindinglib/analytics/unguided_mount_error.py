@@ -77,8 +77,7 @@ MINIMUM_PERIOD_SECONDS = TunedParameter(
 )
 """Shortest repeating-error period searched, in seconds.
 
-Faster swings are seeing and gear teeth, not the worm. Design estimate,
-register row WAY-D120."""
+Faster swings are seeing and gear teeth, not the worm. Design estimate."""
 
 MAXIMUM_PERIOD_SECONDS = TunedParameter(
     name="wayfinding.maximum_period_seconds",
@@ -95,7 +94,7 @@ MAXIMUM_PERIOD_SECONDS = TunedParameter(
 Worm periods of amateur equatorial mounts run from about 100 to 1000 seconds
 (8 minutes is common); 1500 leaves room for a slow gear. A run also cannot
 fit a period longer than its length divided by `MINIMUM_CYCLES`. Design
-estimate, register row WAY-D120."""
+estimate."""
 
 MINIMUM_FIT_SAMPLES = TunedParameter(
     name="wayfinding.minimum_fit_samples",
@@ -110,7 +109,7 @@ MINIMUM_FIT_SAMPLES = TunedParameter(
 """Fewest samples in a run for a repeating-error fit.
 
 The fit has at least five free numbers; 60 samples keep it well determined.
-Design estimate, register row WAY-D120."""
+Design estimate."""
 
 MINIMUM_SAMPLES_FOR_TERMS = TunedParameter(
     name="wayfinding.minimum_samples_for_terms",
@@ -122,8 +121,7 @@ MINIMUM_SAMPLES_FOR_TERMS = TunedParameter(
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="WAY-D120",
 )
-"""Fewest samples in a run for the drift and random terms. Design estimate,
-register row WAY-D120."""
+"""Fewest samples in a run for the drift and random terms. Design estimate."""
 
 MINIMUM_AMPLITUDE_SIGNIFICANCE = TunedParameter(
     name="wayfinding.minimum_amplitude_significance",
@@ -137,8 +135,7 @@ MINIMUM_AMPLITUDE_SIGNIFICANCE = TunedParameter(
 )
 """A repeating error counts only if its amplitude is this many times its
 uncertainty. The period is searched on a grid, so a plain 3 sigma would let
-noise through about once in a hundred grids. Design estimate, register row
-WAY-D120."""
+noise through about once in a hundred grids. Design estimate."""
 
 _GRID_OVERSAMPLING = 5
 """Trial frequencies per resolution element 1/T. Five put the grid well below
@@ -174,7 +171,7 @@ _STEP_MINIMUM_ARCSEC = TunedParameter(
 robust standard deviations from the typical change and more than 1.5
 arcseconds. The worm's steepest slope for a 10 arcsecond swing in 480 seconds
 is 0.2 arcseconds a frame, so the second limit keeps real motion out. Design
-estimate, register row WAY-D120."""
+estimate."""
 
 _MINIMUM_PIECE_SAMPLES = TunedParameter(
     name="wayfinding.minimum_piece_samples",
@@ -215,8 +212,7 @@ MINIMUM_PULSES_FOR_SIGN = TunedParameter(
     register_entry="WAY-D120",
 )
 """Fewest corrections on an axis for the direction of a pulse to be read from
-the run. An axis with fewer was not being guided. Design estimate, register
-row WAY-D120."""
+the run. An axis with fewer was not being guided. Design estimate."""
 
 MINIMUM_SIGN_CORRELATION = TunedParameter(
     name="wayfinding.minimum_sign_correlation",
@@ -235,7 +231,7 @@ MINIMUM_SIGN_CORRELATION = TunedParameter(
 for the direction to be trusted. A guider that corrects what it measures gives
 0.6 to 1.0 on the PHD2 contract recording and the Ekos logs; below this the
 pulses do not follow the error (guiding on this axis was off or broken).
-Design estimate, register row WAY-D120."""
+Design estimate."""
 
 _NOISE_FLOOR_ARCSEC = 1e-9
 """Smallest residual spread used in a division, for noise-free test data."""

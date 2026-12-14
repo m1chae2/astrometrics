@@ -14,10 +14,10 @@ A frame counts toward a row when all of these hold:
 * Its gain, offset and binning equal the row's. A row that leaves one of
   them unset (`None`) matches any value.
 * Its exposure length is within 0.5 s of the row's (the same match width
-  as the calibration frames, register row WAY-D63).
+  as the calibration frames).
 * It is not set aside. The stacker moves cloudy and trailed frames to an
   `_excluded` folder and drops them from the target record, so a set-aside
-  frame is not in the target's frame list (register row WAY-D60). A frame
+  frame is not in the target's frame list. A frame
   that lies in an `_excluded` folder is skipped here as well.
 * It was taken at or after the row's `counted_from` time, so frames from
   before the row was last changed or promoted do not count. A reopened
@@ -53,7 +53,7 @@ from wayfindinglib.models.planning.observation_package import ExposureRequest, F
 logger = logging.getLogger(__name__)
 
 EXCLUDED_FOLDER_MARKER = "_excluded"
-"""A frame in a folder with this name is set aside (register row WAY-D60)."""
+"""A frame in a folder with this name is set aside."""
 
 
 @dataclass(frozen=True)
@@ -253,7 +253,7 @@ def _number(text: Any) -> float | None:
 
 
 def frame_is_set_aside(frame: FrameRecord) -> bool:
-    """Whether a frame lies in an ``_excluded`` folder (register row WAY-D60).
+    """Whether a frame lies in an ``_excluded`` folder.
 
     Parameters
     ----------

@@ -2,8 +2,7 @@
 
 Description: Verifies zero correction for a matching solve, a correctly
 signed correction for a known offset, and that convergence is judged
-against the configured tolerance -- the behavior
-`Wayfinding_Library_Architecture.md` Section 6.4 describes.
+against the configured tolerance.
 """
 
 import pytest

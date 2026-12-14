@@ -235,3 +235,4 @@ library/targets/TEST_TARGET.json
 
 # Technical performance measure runs (build/tpm/run_tpm.sh)
 build/tpm/results/
+documentation/_pdf/

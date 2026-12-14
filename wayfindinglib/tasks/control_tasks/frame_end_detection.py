@@ -14,8 +14,7 @@ __all__ = ["COUNTDOWN_JUMP_SECONDS", "FrameEndDetector"]
 
 # How much the exposure countdown may rise between two polls before it means
 # a new frame. The poll runs about every 2 s and the countdown is in whole
-# seconds, so a rise of up to 3 s is rounding and jitter. A design estimate
-# (validation register WAY-D98).
+# seconds, so a rise of up to 3 s is rounding and jitter. A design estimate.
 COUNTDOWN_JUMP_SECONDS = 3.0
 
 _EXPOSING_PATTERN = re.compile(r"^\s*Exposing\b\D*(\d+)")

@@ -155,8 +155,8 @@ __all__ = [
 # frames are divided by 65535 as well, not by 16383. Seen on the ASI533MM Pro
 # library stack of M 57 (2026-10-03, 61 frames): the stack's median of 0.00628
 # is 411 ADU, and the frames' own sky (the sky rate times the exposure divided
-# by the gain, bias level taken off) is of the same size (see register entry
-# STK-38). Frames stored as floating-point numbers would break the scale.
+# by the gain, bias level taken off) is of the same size. Frames stored as
+# floating-point numbers would break the scale.
 STACK_UNITS_PER_ADU = 1.0 / resolve(FULL_SCALE_COUNTS).value
 
 # The median of n independent pixels has a variance of this many times the
@@ -506,7 +506,7 @@ def expected_master_dark_noise(
     One dark frame has the read noise of the light frames' setting. A master
     dark made from N dark frames has that noise divided by sqrt(N), times
     sqrt(pi / 2) (about 1.2533) because the master dark is combined with the
-    median, not the mean (STK-D76), per pixel and independent from pixel to
+    median, not the mean, per pixel and independent from pixel to
     pixel. The master bias and flat are not covered here. The master is
     subtracted from
     every light, so the same noise pattern is in every frame and stacking does
@@ -549,7 +549,7 @@ def expected_master_dark_noise(
     if not dark_frame_count or dark_frame_count <= 0:
         return MasterDarkNoiseOutcome(None, "no dark frame was applied to this stack")
     # Median combining of the dark frames costs a factor sqrt(pi / 2) in noise
-    # (the standard error of a median of normal samples, STK-D76).
+    # (the standard error of a median of normal samples).
     return MasterDarkNoiseOutcome(
         expected.coherent_read_noise * _MEDIAN_NOISE_FACTOR / math.sqrt(dark_frame_count),
         assumed_reason=expected.assumed_reason,

@@ -121,7 +121,7 @@ export interface StackWarning {
     reason: string;
     /** What the stacking step did about it, when it acted. */
     actionTaken: string | null;
-    /** The validation register entry behind the limit. */
+    /** The register entry ID behind the limit. */
     registerEntry: string | null;
 }
 

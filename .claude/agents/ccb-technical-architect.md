@@ -29,13 +29,12 @@ are given for how it fits the system's structure, now and as it grows.
    cross-library contract versioned, and what happens when a definition changes or a name is
    renamed?
 3. **Consistency.** Does the change reuse the house mechanisms (storage, provenance, jobs, the
-   validation register, the gate registry, the performance envelope), or duplicate or contradict
+   gate registry, the performance envelope), or duplicate or contradict
    one? Are any asymmetries deliberate and sound?
 4. **Public interface.** Does the change add the backend RPC methods, regenerated types and MCP
    tool dispositions it needs? Does it keep to the curated, read-only MCP tool boundary?
 5. **Public API simplicity (weigh this heavily).** The `astrometricslib` public API is meant for a
-   person at a Python prompt, in the Command Console or a notebook
-   (`documentation/library_design/Public_API_Design_Guide.md`), and today it is overwhelming: a
+   person at a Python prompt, in the Command Console or a notebook, and today it is overwhelming: a
    `Target` carries a long, flat list of properties. Every change must leave the public surface of
    the workflow it touches simpler, not larger. Check:
    - What the change adds to the public surface: new names, methods, parameters, result fields and

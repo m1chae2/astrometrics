@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # the reference setup: wide enough to take the noise off single pixels and
 # narrow enough that a Balmer line, which spans about one resolution element
 # (43.3 Å, nearly 4 samples of 11.39 Å), keeps its depth. It was chosen by
-# judgment and checked only on the synthetic frames of SPE-12. It is written
+# judgment and checked only on the synthetic frames. It is written
 # here as a width in Angstroms that scales with the spectral resolution the
 # run measured (5 samples of the reference dispersion, so 1.32 resolution
 # elements), and `smoothing_window_samples` turns it into samples with the

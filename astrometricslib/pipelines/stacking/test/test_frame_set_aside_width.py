@@ -3,8 +3,7 @@
 A frame whose star width is far above the typical width of the target's
 frames (same camera, optic and filter, every session) is set aside. Each test
 builds its own made-up frame records and measurements, so no FITS data is
-read. The limit itself was derived from stored measurements (see STK-65 in
-`validation/stacking.md`).
+read.
 """
 
 from pathlib import Path

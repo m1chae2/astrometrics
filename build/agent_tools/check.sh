@@ -12,14 +12,8 @@ mode=$2
 shift 2
 
 DOC_TESTS=(
-  astrometricslib/test/test_documentation_rules.py
   astrometricslib/test/test_documentation_style.py
-  astrometricslib/test/test_documentation_notation.py
   astrometricslib/test/test_documentation_site.py
-  wayfindinglib/test/test_documentation_papers.py
-  astrometricslib/test/test_architecture_doc_claims.py
-  astrometricslib/test/test_validation_register.py
-  astrometricslib/pipelines/test/test_pipeline_doc_parity.py
 )
 
 changed_python() {

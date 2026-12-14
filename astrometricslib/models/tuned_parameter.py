@@ -4,9 +4,10 @@ A pipeline decides many things with numbers: a fraction of noise that counts
 as a problem, a number of stars that is enough, a limit a mount must stay
 under. Each such number is declared once, as a `TunedParameter`. The record
 says what the number is for (its `ParameterRole`), where its value comes from
-(its `ParameterSource`), which equipment it depends on, and which register
-entry holds the evidence for it. Readers such as `wayfindinglib` and the
-documentation tools use the registry to list and check every value.
+(its `ParameterSource`), which equipment it depends on, how well the value
+was checked (its `EvidenceStatus`) and the targets it was checked on.
+Readers such as `wayfindinglib` and the documentation tools use the
+registry to list and check every value.
 
 A `TunedParameter` is immutable. It holds the generic default. A value for
 particular equipment, or a processing setting, overrides the default when the
@@ -103,6 +104,25 @@ class RunBasis(StrEnum):
     PERIODIC_ERROR_PERIOD_SECONDS = "periodic error period"
 
 
+class EvidenceStatus(StrEnum):
+    """How well the value of a parameter was checked on real data."""
+
+    MEASURED = "Measured"
+    PARTLY_MEASURED = "Partly measured"
+    DESIGN_ESTIMATE = "Design estimate"
+
+    @property
+    def needs_targets(self) -> bool:
+        """Say whether a value with this status must name its targets.
+
+        Returns
+        -------
+        needs_targets : `bool`
+            True for ``Measured`` and ``Partly measured``.
+        """
+        return self is not EvidenceStatus.DESIGN_ESTIMATE
+
+
 class WhenMissing(StrEnum):
     """What the resolver does when no value is available."""
 
@@ -137,6 +157,13 @@ class TunedParameter(BaseModel):
         with, the ``hardcoded`` source.
     register_entry : `str`, optional
         The validation register entry that holds the evidence.
+    status : `EvidenceStatus`, optional
+        How well the value was checked on real data. Defaults to
+        ``Design estimate``.
+    measured_on : `tuple` of `str`, optional
+        The targets or data sets the value was measured on, such as
+        ``("M 81", "NGC 2403")``. Required for ``Measured`` and
+        ``Partly measured``, and empty for ``Design estimate``.
     config_key : `tuple` of `str`, optional
         The (section, key) of the setting in the configuration file. Required
         for the ``processing setting`` source.
@@ -181,6 +208,8 @@ class TunedParameter(BaseModel):
     equipment: frozenset[EquipmentKind] = frozenset()
     kind: HardcodedKind | None = None
     register_entry: str | None = Field(default=None, pattern=_REGISTER_ENTRY_PATTERN)
+    status: EvidenceStatus = EvidenceStatus.DESIGN_ESTIMATE
+    measured_on: tuple[str, ...] = ()
     config_key: tuple[str, str] | None = None
     when_missing: WhenMissing = WhenMissing.FALL_BACK
     allowed_range: tuple[float, float] | None = None
@@ -203,7 +232,7 @@ class TunedParameter(BaseModel):
         ------
         ValueError
             If a rule between source, kind, equipment, configuration key,
-            range, sample size or role is broken.
+            range, sample size, role, status or targets is broken.
         """
         if self.source is ParameterSource.HARDCODED:
             if self.kind is None:
@@ -239,6 +268,13 @@ class TunedParameter(BaseModel):
 
         if self.role is ParameterRole.HARDWARE_LIMIT and self.when_missing is not WhenMissing.REFUSE:
             raise ValueError(f"{self.name}: a hardware limit must refuse when its value is missing")
+
+        if self.status.needs_targets and not self.measured_on:
+            raise ValueError(f"{self.name}: a '{self.status}' value must name what it was measured on")
+        if not self.status.needs_targets and self.measured_on:
+            raise ValueError(f"{self.name}: a design estimate was not measured, so it has no targets")
+        if any(not target.strip() for target in self.measured_on):
+            raise ValueError(f"{self.name}: a measured_on entry cannot be blank")
         return self
 
     def _check_basis_fields(self) -> None:
@@ -285,6 +321,7 @@ class TunedParameter(BaseModel):
 
 __all__ = [
     "EquipmentKind",
+    "EvidenceStatus",
     "HardcodedKind",
     "ParameterRole",
     "ParameterSource",

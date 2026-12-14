@@ -4,8 +4,8 @@
 Description: The script reads ``runs.jsonl``, ``judge.jsonl``,
 ``compare.jsonl`` and ``manifest.json`` from ``<study>/out/``, keeps the last
 record of each solver, frame and mode, and writes one row per run to
-``results.csv`` and ``results.json``. It then prints the summary numbers the
-register entry quotes: solve rates by solver, mode and camera group; medians
+``results.csv`` and ``results.json``. It then prints the summary numbers: solve
+rates by solver, mode and camera group; medians
 with the smallest and largest value of the hinted solutions; times of the
 other modes; and the Siril minus solve-field differences by group.
 
@@ -192,7 +192,7 @@ def build_rows(runs: dict, judgements: dict, comparisons: dict, manifest: dict) 
 
 
 def print_summary(rows: list[dict], comparisons: dict) -> None:
-    """Print the grouped statistics the register entry quotes.
+    """Print the grouped statistics.
 
     Parameters
     ----------

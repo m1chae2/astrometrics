@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib.exceptions import InvalidArgumentError
-from documentation.notebooks.wayfinding.execution.scripts.observatory_session_recorder import (
+from documentation.notebooks.wayfinding.control.scripts.observatory_session_recorder import (
     _ensure_session,
 )
 from wayfindinglib.models.session.observation_session import ObservationSession, SessionStatus

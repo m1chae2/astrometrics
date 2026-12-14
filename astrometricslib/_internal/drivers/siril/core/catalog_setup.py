@@ -77,7 +77,7 @@ GAIA_ASTROMETRY_CATALOG = CatalogRelease(
 
 Pinned on 2026-11-28 from Zenodo record 14692304 (the one Siril's own catalog
 installer downloads). The size and checksum are those of the decompressed
-file that solved the real frames of register entry AST-23.
+file that solved the real frames in the plate-solve tests.
 """
 
 DOWNLOAD_CHUNK_BYTES = 1024 * 1024

@@ -545,13 +545,11 @@ def spectroscopy_run_gates(
 #
 # A count that must be zero, or the one spectrum a run needs, follows from
 # what the check is for, so those limits are geometry. The other four are
-# designed values that the validation register lists in the spectroscopy
-# design-estimates table: the saturated share of the zero-order image (SPE-D11,
-# 0.1 percent of pixels, which is a share chosen by guess; the saturation level
-# itself comes from the camera profile), the share of failed spectra (SPE-D13),
-# the wavelength-scale RMS of one dispersion pixel (SPE-D12) and the Gaia XP
-# limits (SPE-28 holds the comparison and names the limits as design
-# estimates). None has been measured as a limit.
+# designed values: the saturated share of the zero-order image (0.1 percent of
+# pixels, which is a share chosen by guess; the saturation level itself comes
+# from the camera profile), the share of failed spectra, the wavelength-scale
+# RMS of one dispersion pixel and the Gaia XP limits
+# (all design estimates). None has been measured as a limit.
 GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     SPECTRA_GATE_NAME: GateLimitSource(SPECTROSCOPY_GATE_SPECTRA_EXTRACTED, LimitTier.GEOMETRY),
     ZERO_ORDER_GATE_NAME: GateLimitSource(

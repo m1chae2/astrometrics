@@ -14,10 +14,10 @@ moving code. The tests also check that every export resolves, that
 folder.
 
 The last test checks every public method of `Wayfinder` against the public
-API design rules (`documentation/library_design/Public_API_Design_Guide.md`),
-with the rule code shared from `astrometricslib._internal.public_api_rules`.
-Known departures are listed in `public_api_rules_baseline.txt` next to this
-file; a new departure fails, and so does a listed one that no longer occurs.
+API design rules, with the rule code shared from
+`astrometricslib._internal.public_api_rules`. Known departures are listed in
+`public_api_rules_baseline.txt` next to this file; a new departure fails, and
+so does a listed one that no longer occurs.
 """
 
 import importlib

@@ -219,8 +219,7 @@ MAP_CELL_PX = TunedParameter(
 # and almost no relation to the flat when the width was 1 cell). The high
 # width (30 cells, 240 pixels) is the local level: about the width of a dust
 # shadow's edge region and far narrower than the vignetting, which spans the
-# sensor. Both were chosen on the M 57 night, the flat of the same afternoon
-# (register entry STK-46).
+# sensor. Both were chosen on the M 57 night, the flat of the same afternoon.
 LOW_PASS_SIGMA_CELLS = TunedParameter(
     name="stacking.low_pass_sigma_cells",
     default=2.0,
@@ -474,12 +473,12 @@ MAP_STAR_WING_SIGMAS = TunedParameter(
 
 # A dust shadow in the flat map: at least this deep (standard deviations of the
 # flat map's noise) and at least this deep as a fraction of the level, and at
-# least this many cells (40 x 40 pixels). On the M 57 flat the shadows are
-# 0.15 to 0.4% deep in the band-passed map, and the light map's noise is
-# 0.03%, so 0.15% is 5 times the light map's noise: a shadow of that depth
-# can show in the lights. The count depends on these limits (register entry
-# STK-46 lists it for others), so it is a count of shadows above them, not of
-# all the dust. It is a diagnostic: no other row waits on it.
+# least this many cells (40 x 40 pixels). On the M 57 flat the shadows are 0.15
+# to 0.4% deep in the band-passed map, and the light map's noise is 0.03%, so
+# 0.15% is 5 times the light map's noise: a shadow of that depth can show in
+# the lights. The count depends on these limits, so it is a count of shadows
+# above them, not of all the dust. It is a diagnostic: no other row waits on
+# it.
 SHADOW_MINIMUM_SIGMAS = TunedParameter(
     name="stacking.shadow_minimum_sigmas",
     default=5.0,
@@ -652,7 +651,7 @@ NULL_OFFSETS_CELLS: tuple[tuple[int, int], ...] = (
 # percentile of that statistic on 101 pairs with unrelated dust (56 synthetic
 # pairs at real shadow depth and 45 real lights scored against flipped copies
 # of the real flat map; the largest value was 3.29). Measured false-alarm
-# rate at this limit: 1 pair of 101 (register entry STK-46). The 5 spreads
+# rate at this limit: 1 pair of 101. The 5 spreads
 # this replaces had no measurement behind it.
 PLACEMENT_LIMIT_SIGMAS = TunedParameter(
     name="stacking.placement_limit_sigmas",
@@ -668,7 +667,7 @@ PLACEMENT_LIMIT_SIGMAS = TunedParameter(
 # The error of the method itself, from injecting 8 known displacements into 8
 # random dust sets at real shadow depths (0.15 to 0.4%) and real noise: the
 # root-mean-square error was 1.06 pixel along x, 0.98 along y and 0.19 degree
-# in rotation (register entry STK-46). It is added in quadrature to the
+# in rotation. It is added in quadrature to the
 # odd/even odd–even difference, which sees noise only.
 METHOD_SHIFT_ERROR_PX = TunedParameter(
     name="stacking.method_shift_error_px",

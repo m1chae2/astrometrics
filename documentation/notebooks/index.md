@@ -1,17 +1,10 @@
 # Notebook tutorials
 
-*Generated from the notebooks at each documentation build.*
-
-These tutorials are Jupyter notebooks that call the two Python libraries
-directly. They cover image processing, catalog queries, photometry,
-spectroscopy, asteroid detection, observation planning and telescope control.
-
-Each notebook lives in `documentation/notebooks/`. Open it in VS Code or
-JupyterLab to run it, or choose a card below to read it here.
+These tutorials are Jupyter notebooks that call the two Python libraries directly. They cover targets and images, stacking, plate solving, photometry, spectroscopy, observation planning and telescope control. Each notebook lives in `documentation/notebooks/`. Open it in VS Code or JupyterLab to run it, or choose a card below to read it here. This page explains the notebooks of the Astrometrics library and of the Wayfinding library.
 
 ---
 
-## Astrometrics Library Tutorials
+## Astrometrics library tutorials
 
 ::::{grid} 1 2 2 2
 :gutter: 3
@@ -20,7 +13,7 @@ JupyterLab to run it, or choose a card below to read it here.
 :link: /notebooks/astrometrics/user_guide/01_targets_and_images
 :link-type: doc
 
-This notebook shows how to register the M 13 sample frames as a target and how to read the target, its frames, its stack, its named stars, its FITS headers and its calibration matches.
+This notebook shows how to register the M 13 sample frames as a target and how to read the target, its frames, its stacks, the default observatory configuration, the FITS headers and the calibration matches.
 :::
 
 :::{grid-item-card} Stacking
@@ -34,7 +27,7 @@ This notebook shows how to stack the M 13 Luminance frames into one image, then 
 :link: /notebooks/astrometrics/user_guide/03_star_identification
 :link-type: doc
 
-This notebook shows how to plate solve a stacked image of M 13, then how to read the detected stars, the star database, the light curves of identified stars and their spectra.
+This notebook shows how to plate solve a stacked image of M 13, then how to read the detected stars and the star database.
 :::
 
 :::{grid-item-card} Variable star light curve
@@ -55,14 +48,14 @@ This notebook shows how to select a stack taken through the Star Analyzer 200 gr
 :link: /notebooks/astrometrics/user_guide/06_full_run_m13
 :link-type: doc
 
-This notebook shows how the sample images of M 13 pass through stacking, plate solving, photometry and spectroscopy, and how a dashboard draws the results.
+This notebook shows how the sample images of M 13 pass through stacking, plate solving, photometry and spectroscopy, what advice the Wayfinder gives, and how a dashboard draws the results.
 :::
 
 ::::
 
 ---
 
-## Wayfinding Library Tutorials
+## Wayfinding library tutorials
 
 ::::{grid} 1 2 2 2
 :gutter: 3
@@ -84,6 +77,18 @@ This notebook shows how to read the state of the mount, how to record guiding an
 ::::
 
 ---
+
+## Summary
+
+- The Astrometrics library notebooks take the M 13 sample data through stacking, plate solving, photometry and spectroscopy.
+- The Wayfinding library notebooks cover night planning and telescope control.
+- Each notebook runs in VS Code or JupyterLab.
+
+## Sections
+
+- [Using the libraries](../api/using_the_libraries.md)
+- [Installation](../Installation.md)
+- [Glossary](../Glossary.md)
 
 ```{toctree}
 :maxdepth: 2

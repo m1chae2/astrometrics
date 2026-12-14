@@ -2,7 +2,7 @@
 
 ![Image Processing](../user_guides/assets/image_processing.png)
 
-The Image Processing view checks the frames of a target, stacks them and runs star analysis on them. This page describes the layout of the view, the FITS Viewer, the File Browser, the Frame Analysis panel, the Image Controls and the related settings.
+The Image Processing view checks the frames of a target, stacks them and measures the stars and spectra in the stacks. This page describes the layout of the view, the FITS Viewer, the File Browser, the Frame Analysis panel, the Image Controls and the related settings.
 
 ## Layout
 
@@ -14,9 +14,10 @@ Clicking the Frame Analysis title hides the right column, including Image Contro
 
 | Control | Action |
 | --- | --- |
-| FWHM and Rejected badge | Appears after analysis. FWHM is the width of a star's image at half its peak brightness, in pixels. The badge also shows how many frames were rejected |
-| Stretch or Linear | Switches between the auto-stretched view and the linear view. A stretch brightens faint detail |
+| Display | Linear or Auto Stretch. Auto Stretch brightens faint detail |
+| Detections | Marks every star that the astrometry run detected on the image |
 | Astrometry | Shows or hides star names drawn over the image. On the stack, the first click names the detected stars as a job, and the stack is plate solved first if it has no solution. A circle marks a named star, a dashed circle a detection with no catalog star, and a cross a catalog star the finder missed. On a raw frame, the button shows the target's catalog stars, and only when the frame has a plate solution. Clicking a star opens the star profile |
+| Blink | Appears for a flagged or set-aside frame. Switches between that frame and a typical frame of its session, at the same place. The B key does the same |
 | + and - | Zoom in and zoom out |
 | Fit and 1:1 | Fit the image to the panel, or show actual size |
 | Image Viewer button | Opens the same target in the [Image Viewer](image_viewer.md) |
@@ -34,7 +35,7 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 | Trash button with a count | Appears when frames are ticked. It deletes the ticked files after confirmation. Deleting cannot be undone |
 | Check boxes | The header box ticks or clears every listed frame. A row box ticks one frame. Shift-click ticks a range |
 | Column headings | Click Filename, Date, Camera, Filter or Exp (s) to sort |
-| Status column | Shows Included, Rejected or Outlier |
+| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
 | Row click | Shows that frame in the FITS Viewer |
 | Row right-click | Turns the Outlier flag on or off. Use it for a frame with a satellite streak or cosmic ray hits |
 
@@ -46,18 +47,20 @@ The panel has two tabs, Analysis and Data.
 | --- | --- |
 | Analysis tab, status box | Reads Idle, Processing Active, Processing Successful or Processing Complete. It streams the log of the running job. Cancel stops a running stack |
 | Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. Console opens the Command Console. × dismisses the job after confirmation |
-| Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer |
-| Data tab, Camera and lens | Appears for a target with stacks from more than one camera or lens. A selection shows that stack and sets the File Browser filters to match |
-| Data tab, analysis results | Counts from the last analysis, such as Total Images, Stars Found and Frames Processed |
-| Data tab, Session Frames | One row for each filter and exposure length. Session is the number of light frames. Library Match is the number of matching dark frames in the library, or Missing |
+| Data tab, Stack | Appears when the target has more than one stack. A choice shows that stack and sets the File Browser filters to match |
+| Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer. Below each row, a summary gives how many frames were stacked, the frames set aside or left out and why, and any warnings. Compare with the previous stack measures the new stack against the one before |
+| Data tab, Enhance | Brings out detail in a bright nebula or galaxy that would otherwise turn white in the picture. The choice is used at the next stack or Post Process Target |
+| Data tab, Integration Goal | Quick look, Standard or Deep. The row states how close the stack is to that goal and how much more exposure time it needs |
+| Data tab, Frame status timeline | Shows when each frame was taken and whether it was included, flagged or set aside |
+| Data tab, Calibration | Complete when every group of light frames has matching darks, flats and bias. Otherwise Frames missing. Hovering over the chip shows a table of the groups |
 
 ## Image Controls
 
 | Control | Action |
 | --- | --- |
-| Analyze Target | Starts a star analysis. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. It uses the ticked frames. With none ticked, it uses the final stack, then the shown file, then every listed frame |
+| Analyze Target | Measures the stars of the stack in use, or the spectra of a spectrum stack. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. When the target has no stack of that kind, it uses the file shown in the FITS Viewer |
 | Cancel | Replaces Analyze Target while an analysis runs |
-| Stack Frames | Calibrates, aligns and combines the ticked frames. With none ticked, it uses every listed frame. It is off when the frames come from more than one camera or optic. The label then states what to change |
+| Stack Frames | Calibrates, aligns and combines the ticked frames. With none ticked, it uses every listed frame. It is off when the frames come from more than one camera or optic. The label then states what to change. The arrow opens a menu. Check Frames shows which frames stacking would set aside and which calibration frames it would use, without stacking. Post Process Target makes the picture again from the existing stack |
 | Open Siril | Opens Siril for the target. Siril is the outside program that does the stacking |
 
 ## Related settings
@@ -68,8 +71,8 @@ The panel has two tabs, Analysis and Data.
 
 - The view has a target list, the FITS Viewer with the File Browser, and the Frame Analysis and Image Controls panels.
 - The File Browser selects, sorts, flags and deletes frames.
-- Frame Analysis shows the log of running and earlier jobs, the stacks and the analysis results.
-- Image Controls start a star analysis, stack the frames or open Siril.
+- Frame Analysis shows the log of running and earlier jobs, the stacks and their calibration.
+- Image Controls measure the stars, stack or check the frames, or open Siril.
 
 ## Sections
 

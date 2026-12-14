@@ -2,15 +2,13 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) explains INDI, Ekos and Safe Mode. This page describes the layout of the Observatory Manager, equipment control, the past night view, the target and telescope controls, the camera profiles, the guiding panels, the calibration library, the devices and the related settings.
+The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI and Ekos, and [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission) explains Safe Mode. This page describes the layout of the Observatory Manager, the past night view, the target and telescope controls, the camera profiles, the guiding panels, the calibration library, the devices and the related settings.
 
 ## Layout
 
-The left column holds the Session, Targets and Controls panels. The center column holds Telescope Control, Manual Guide, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels.
+The left column holds the Session, Targets and Controls panels. The center column holds Telescope Control, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels.
 
-## Equipment control
-
-While Ekos is in control, as [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) describes, controls that send a command to a device are grayed out. Panels with such controls show a Why unavailable? button.
+While Ekos is in control, controls that send a command to a device are grayed out, and a Why unavailable? button in the panel title gives the reason.
 
 ## Past night view
 
@@ -18,20 +16,29 @@ The Night menu in the Session panel starts on Live. It also lists each night tha
 
 ## Target and telescope controls
 
+The Controls panel in the left column holds three buttons.
+
 | Control | Action |
 | --- | --- |
-| Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog). It is not a device command, so it stays on while Ekos is in control |
+| Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog) |
 | Download Frames | Opens the [Ingest From Telescope dialog](window.md#ingest-from-telescope-dialog) for the selected target |
 | Slew to Target | Moves the mount to the coordinates of the selected target |
-| Start Alignment and Stop Alignment (Controls tab of Telescope Control) | Start and stop centering on the selected target by plate solving. Plate solving matches the stars in an image to a star catalog |
-| Tracking ON, Tracking OFF, PARK and UNPARK | Turn star tracking on or off, send the mount to its parked position, or release it |
-| Start Capture and Stop Capture | Start Capture takes light frames of the target the telescope points at until Stop Capture is pressed. Frames already taken are kept. A capture started in Ekos is never stopped from here |
-| Altitude and Hour angle tabs of Telescope Control | Show the saved limits (hour angle is the time since an object crossed the north-south line of the sky) of the active telescope. Apply safety limits saves both tabs at once. The tabs read No active telescope until a telescope is chosen in the Settings Equipment tab |
-| Manual Guide | Eight arrow buttons move the mount while held. STOP halts all mount motion. The Slew Speed slider has four steps: Guide, Centering, Find and Max |
+
+Telescope Control has three tabs: Mount, Manual and Limits.
+
+| Control | Action |
+| --- | --- |
+| Mount tab: Start Alignment and Stop Alignment | Start and stop centering on the selected target by plate solving. Plate solving matches the stars in an image to a star catalog |
+| Mount tab: Tracking ON, Tracking OFF, PARK and UNPARK | Turn star tracking on or off, send the mount to its parked position, or release it |
+| Mount tab: Start Capture and Stop Capture | Start Capture takes light frames of the target the telescope points at until Stop Capture is pressed. Frames already taken are kept. A capture started in Ekos is never stopped from here |
+| Manual tab: Telescope | Eight arrow buttons move the mount while held. STOP halts all mount motion. The Slew speed slider runs from Min to Max in four steps |
+| Manual tab: Focuser | Position shows the focuser position. In and Out move the focuser by the number of steps chosen in Step size |
+| Limits tab: Alignment and Guiding | Accuracy and Settle for centering, and Exposure (s) and Gain for the guide camera |
+| Limits tab: Altitude and Hour angle | The safety limits of the active telescope: Minimum altitude and Maximum altitude, Maximum hour angle and Meridian flip after transit. The hour angle is the time since an object crossed the north-south line of the sky. A check box turns each kind of limit on. Apply safety limits saves them. The tab reads No active telescope until a telescope is chosen in the Equipment tab of Settings |
 
 ## Camera Profiles
 
-Under Recorded noise, a table gives the gain and the read noise for each camera setting. Gain is the number of electrons per step of the stored pixel value. Read noise is in electrons. Each value has an evidence word under it: Measured, Partly measured or Tentative (a datasheet or assumed value). A camera with no recorded noise reads Not measured.
+A table with the columns Camera and setting, Gain (e⁻/ADU) and Read noise (e⁻) gives the noise of each camera setting. Gain is the number of electrons per step of the stored pixel value. Read noise is in electrons. Each value has an evidence word under it: Measured, Partly measured or Tentative (a datasheet or assumed value). Cameras with no recorded noise are listed after Not measured.
 
 | Control | Action |
 | --- | --- |
@@ -74,4 +81,4 @@ The Devices panel has one button for each INDI device. It reads No INDI devices 
 
 - [Window and views](window.md)
 - [Observation Manager](observation_manager.md)
-- [Planning, control and night review](../../observatory/planning_control_review.md)
+- [Monitoring, control and planning](../../observatory/planning_control_review.md)

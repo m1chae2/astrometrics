@@ -2,9 +2,7 @@
 
 ![Observation Manager](../user_guides/assets/observation_manager.png)
 
-The Observation Manager plans imaging. It holds a library of observation packages, edits one package at a time, places packages in tonight's session and shows the progress of the night.
-
-An observation package is the plan for one target: a list of exposure rows, the dither setting and the framing sent from the [Planetarium](planetarium.md). An observation session is the ordered list of packages for one night. Sessions are set up by hand, here and in [Ekos](../../observatory/planning_control_review.md#equipment-connection). The app does not copy anything into Ekos. This page describes the layout of the Observation Manager, the Execution Queue, the Observation Packages library, the package editor, the Visible Targets table and the related settings.
+The Observation Manager plans imaging. An observation package is the plan for one target: a list of exposure rows, the dither setting and the framing sent from the [Planetarium](planetarium.md). An observing session is the ordered list of packages for one night. The view holds a library of packages, edits one package at a time, places packages in tonight's session and shows the progress of the night. A session that [Ekos](../../observatory/planning_control_review.md#equipment-connection) runs must also be set up in Ekos, because the app does not send its session to Ekos. This page describes the layout of the Observation Manager, the Execution Queue, the Observation Packages library, the package editor, the Visible Targets table and the related settings.
 
 ## Layout
 
@@ -15,7 +13,7 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 | Control | Action |
 | --- | --- |
 | Queue cards | One card for each package in tonight's session, in order. A card shows the target name, total run time, run state and frame progress. A click loads the package into the editor. Drag cards to reorder. × removes a card after confirmation. |
-| Run state | A chip on each card: Imaging now, Not imaging, Done, Partly done, Not run or Progress unknown. A progress bar reads, for example, 12 of 20 frames. The state is read from the arrived frames, because Ekos runs the queue |
+| Run state | A chip on each card: Imaging now, Not imaging, Done, Partly done, Not run or Progress unknown. A progress bar reads, for example, 12 of 20 frames. The state is counted from the frames that have arrived in the library, so it is right whether the app or Ekos runs the queue |
 | Start Imaging Session | Runs the queue with the app's own sequencer. It is grayed out while Ekos controls the equipment and when the queue is empty |
 | Pause Session | Stops the queue after the package being imaged and keeps the rest. Start Imaging Session continues it |
 | Stop Session | After confirmation, skips the packages not yet imaged and closes the session. It does not stop the mount or the guider |
@@ -38,7 +36,7 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 | Control | Action |
 | --- | --- |
 | Image Planner: Type | Light, Dark, Flat or Bias |
-| Exposures tab | Count, Filter, Exposure and Delay: the number of frames, the filter, the exposure time in seconds and the pause between frames in seconds. The Filter list holds the filters set in Settings, Observatory |
+| Exposures tab | Count, Filter, Exposure and Delay: the number of frames, the filter, the exposure time in seconds and the pause between frames in seconds. The Filter list holds the filters listed under Available Filters in the Observatory tab of Settings |
 | Add to List | Adds the row to the package. While a row is edited, the buttons read Update and Cancel |
 | Test Image | Takes one frame with the current Type, Exposure and Filter. Last Image shows it. It is grayed out while Ekos controls the equipment |
 | Dither tab | Dither shifts the pointing slightly between frames. Dither between frames turns it on. Every sets the number of frames between shifts, and Scale sets the size of the shift in pixels |
@@ -56,7 +54,7 @@ A table with Target, Alt, Az and Until (UTC) for the targets now above the horiz
 
 ## Summary
 
-- The Observation Manager plans imaging with observation packages and an observation session.
+- The Observation Manager plans imaging with observation packages and an observing session.
 - The library holds the packages, and the editor changes one package at a time.
 - The Execution Queue shows the progress of the night.
 - Visible Targets lists the targets now above the horizon.
@@ -66,4 +64,4 @@ A table with Target, Alt, Az and Until (UTC) for the targets now above the horiz
 - [Window and views](window.md)
 - [Planetarium](planetarium.md)
 - [Observatory Manager](observatory_manager.md)
-- [Planning, control and night review](../../observatory/planning_control_review.md)
+- [Monitoring, control and planning](../../observatory/planning_control_review.md)

@@ -23,12 +23,12 @@ The dialog has five tabs on the left: General, Observatory, Equipment, Processin
 | Control | Action |
 | --- | --- |
 | Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. The simulator does not run on Windows |
-| Mount Hostname | The computer name or address where the INDI server runs, as [Planning, control and night review](../../observatory/planning_control_review.md#equipment-connection) describes |
+| Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
 | Minimum Altitude (deg) and Maximum Altitude (deg) | Altitude limits for observing |
 | Available Filters | Filter names separated by commas. They should match the filters in the wheel |
-| Allow Telescope Commands (Disable Safe Mode) | Permits the app to command the telescope. Safe Mode is on while the box is cleared. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect when the box is ticked, without Save. A message lists any part that is not yet eligible |
+| Allow Telescope Commands (Disable Safe Mode) | Lets the app move the mount and run the camera. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect at once, without Save |
 
 ## Equipment tab
 
@@ -46,19 +46,18 @@ Each camera also shows read-only Calibration Data from calibration runs: Clip Ce
 
 | Control | Action |
 | --- | --- |
-| astrometry.net API Key | Key for the online plate solver. Plate solving requires it or a separately installed local solver. Only an image with no position in its header uses the online solver |
+| astrometry.net API Key | Key for the online plate solver at astrometry.net. Only an image with no position in its header uses it. Siril solves every other image with its own star catalog |
 | Siril Executable | The Siril command: `siril-cli` for an Ubuntu install, or `flatpak run --command=siril-cli org.siril.Siril` for a Flathub install. Stacking needs the `-cli` command, because the plain `siril` command opens the graphical program |
 
 ## Advanced tab
 
-These settings are rarely changed.
+These settings are rarely changed. They are grouped under Siril, Catalogs and Parallelism.
 
 | Control | Action |
 | --- | --- |
-| Index Path | Folder of the star index files that a local plate solver reads. Leave blank when the online solver is used |
-| Autoindex | Lets the local solver choose its index files by itself |
-| CPU Limit (seconds) | Time limit for the local solver |
 | Stack Weight | Blank unless Siril came from Flathub. On a Flathub install, a weighting option makes sharper frames count more in a stack |
+| SIMBAD Server | Harvard or Strasbourg: the SIMBAD server asked first. If it cannot be reached, the other one is used |
+| VizieR Server | Harvard or Strasbourg: the VizieR server asked first for Gaia star data. If it cannot be reached, the other one is used |
 | Workers per Job | Maximum processes for one job. A number, or auto |
 | Max Concurrent Jobs | Maximum number of heavy jobs at once |
 | Worker Niceness | How much worker processes yield to other programs. A higher value leaves more computer time for them |

@@ -1,6 +1,6 @@
 # Overview
 
-Astrometrics consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and processes the frames. The libraries run the same processing from Python scripts. The processing turns the frames into results: a clean image of each object, the names and positions of its stars, how the brightness of those stars changes, and their spectra. This page explains how the data is organized by target, the pipelines, observing and the sections of the documentation.
+Astrometrics consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and processes the frames. The libraries run the same processing from Python scripts. The processing turns the frames into results: a clean image of each object, the names and positions of its stars, how the brightness of those stars changes, and their spectra. This page explains how the data is organized by target, the pipelines, observatory control and planning, and the sections of the documentation.
 
 ## Organization by target
 
@@ -24,9 +24,9 @@ A pipeline is a series of processing steps.
 | [Spectroscopy](../pipelines/spectroscopy.md) | The stars of a stack taken through a grating | A spectrum and a spectral type for each star |
 | [Asteroid detection](../pipelines/asteroid_detection.md) | The frames and the plate-solved stack | Moving objects, each matched to a known asteroid or marked unidentified |
 
-Each pipeline measures the quality of its input and of its result, and marks a result that may be weak. The [Quality checks](judging_quality.md) section explains these marks.
+Each pipeline measures the quality of its input and of its result, and marks a result that may be statistically weak. The [Quality checks](judging_quality.md) section explains these marks.
 
-## Observing
+## Observatory control and planning
 
 The app also covers observatory control and observation planning. It selects targets that are well placed, builds an ordered list of exposures for the night, points and focuses the telescope, guides, and copies each new frame to its target.
 
@@ -34,7 +34,7 @@ The app also covers observatory control and observation planning. It selects tar
 
 - **Astronomy basics** explains the concepts the pipelines rely on: calibration frames, sky coordinates, brightness and spectra.
 - **Pipelines** describes the steps of each pipeline and the tools it uses.
-- **Observatory** covers planning a night, controlling the equipment and reviewing the session.
+- **Observatory** covers monitoring and controlling the equipment, planning a night and reviewing its results.
 - **Desktop user guide** describes installation, a first session and each view of the app.
 - **Tutorials** lead through each pipeline on sample data, in the app and in Python notebooks.
 - **Python libraries** shows how to call the pipelines from Python, with the full reference.

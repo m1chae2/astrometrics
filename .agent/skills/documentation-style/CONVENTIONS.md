@@ -28,7 +28,7 @@ Rules:
 
 ### 1.1 The site's sections
 
-The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900). The root `index.rst` holds one captioned toctree per group.
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. An installation step may name a setting the reader must edit. Keep pages short (pipeline pages under about 700 words, other pages under about 900). A desktop manual page may run longer, because it lists every control of a view. The root `index.rst` holds one captioned toctree per group.
 
 A pipeline step can carry two kinds of box directly below it. A blue "Tools used" box (`:class: tip`) names the external functions and services the step calls, each linked to its official documentation. A green "In Python" box (`:class: python-call`) names the call of the Python libraries that runs or repeats that step, linked to its reference entry. Pipeline pages have no separate Python section, and pages carry no other cross-link boxes.
 
@@ -105,7 +105,15 @@ Separator row `| --- |`.
 
 Relative links with anchors to other documents and sections, not quoted section names or bare paths.
 
-### 6.5 The glossary line
+### 6.5 Astronomy references
+
+A general astronomy fact, one that the software does not decide, agrees with the free textbook *Astronomy 2e* by OpenStax. A topic on an astronomy page ends with a line that points the reader to the section that teaches it, for example:
+
+> Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars).
+
+The link text gives the section number and title exactly, so a reader can also find the section in a printed or downloaded copy. `build/documentation/astronomy2e_sections.tsv` lists the sections. A fact about what the software does is checked in the code, not in the book. Text and figures from the book are not copied without the attribution that its CC BY 4.0 license requires.
+
+### 6.6 The glossary line
 
 Near the top of every README:
 
@@ -121,7 +129,7 @@ Near the top of every README:
 
 | Rule | Enforced by |
 | --- | --- |
-| Section structure, one place and one name per page; links in `llms.txt` resolve | `astrometricslib/test/test_documentation_site.py` |
+| Section structure, one place and one name per page; links in `llms.txt` resolve; *Astronomy 2e* links name a real section | `astrometricslib/test/test_documentation_site.py` |
 | README layout, glossary line, relative links and anchors, matching `.claude` and `.agent` skill copies | `astrometricslib/test/test_documentation_style.py` |
 | Spelling, terms, units, voice | Vale (`.vale.ini`, `build/documentation/vale/`) |
 | Markdown mechanics | markdownlint (`.markdownlint-cli2.jsonc`) |

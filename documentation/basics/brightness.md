@@ -6,7 +6,9 @@ The brightness of a star can change over time, and measuring that change reveals
 
 Astronomers measure brightness on the magnitude scale. The scale runs backward: a brighter star has a smaller number. A star of magnitude 1 is brighter than a star of magnitude 6. A difference of 5 magnitudes is a factor of 100 in brightness. The faintest stars visible to the unaided eye are near magnitude 6. The scale is anchored to the bright star Vega, which has a magnitude close to 0.
 
-A magnitude is measured through a filter. The filter passes one range of colors, called a band. The V band, for example, covers green and yellow light.
+A magnitude is measured through a filter. The filter passes one range of colors, called a band. The V band, for example, covers green and yellow light. The difference between a star's magnitudes in the blue B band and the V band is its B−V color. A hot, blue star has a small or negative B−V, and a cool, red star has a large one.
+
+Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars) and [*Astronomy 2e*, 17.2 Colors of Stars](https://openstax.org/books/astronomy-2e/pages/17-2-colors-of-stars).
 
 ## Measuring brightness in an image
 
@@ -24,15 +26,19 @@ A light curve is a graph of the brightness of one star over time. A flat light c
 
 A variable star changes in brightness. Some stars pulsate, swelling and shrinking. In others, two stars orbit each other and take turns hiding the light of the other. Light curves reveal the period and the size of the change.
 
+Learn more: [*Astronomy 2e*, 19.3 Variable Stars: One Key to Cosmic Distances](https://openstax.org/books/astronomy-2e/pages/19-3-variable-stars-one-key-to-cosmic-distances).
+
 ## Exoplanet transits
 
 An exoplanet is a planet that orbits another star. When the planet passes in front of its star, it blocks a small part of the light. The light curve shows a shallow, flat-bottomed dip that repeats with each orbit. The dip is often only about 1% deep, so careful comparison with steady stars is needed.
+
+Learn more: [*Astronomy 2e*, 21.4 Planets beyond the Solar System: Search and Discovery](https://openstax.org/books/astronomy-2e/pages/21-4-planets-beyond-the-solar-system-search-and-discovery).
 
 ## Summary
 
 - Magnitude is a backward scale, and a difference of 5 magnitudes is a factor of 100 in brightness.
 - Photometry adds up the light of a star and subtracts the sky background.
-- Comparison stars remove effects such as thin cloud, so only real changes remain.
+- Comparison stars cancel effects such as thin cloud, so only real changes remain.
 - A light curve shows brightness over time and reveals variable stars and exoplanet transits.
 
 ## Sections

@@ -11,41 +11,41 @@ A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spec
 - {py:meth}`astrometrics.targets.frames.query(target, filter_name="SPEC") <astrometricslib.TargetFrames.query>` returns the frames to pass to {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>`, which builds the spectral stack.
 :::
 
-1. **Prepare inputs.** The pipeline needs a stack of frames taken through the grating and a plate solution from the [astrometry](astrometry.md) pipeline. Without a solution the pipeline is skipped and reports the reason.
-2. **Find each star.** The plate solution of a normal stack is shifted onto the spectral stack. Each catalog star is placed at its undeflected image and kept when a spectrum trail is present.
+1. **Prepare inputs.** The pipeline needs a stack of frames taken through the grating and a normal stack of the same field, taken without the grating and solved by the [astrometry](astrometry.md) pipeline. Without that solution the pipeline is skipped and reports the reason.
+2. **Find each star.** The plate solution of a normal stack is shifted onto the spectral stack. Each catalog star is placed at its zero order, the point image of the star that the grating does not bend, and kept when a spectrum trail is present.
 
    :::{admonition} Tools used
    :class: tip
    - Plate solution fit: [`astropy.wcs.utils.fit_wcs_from_points`](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html).
    :::
 3. **Extract the spectrum.** The pipeline adds up the light across each spectrum trail at every step along its length and subtracts the sky on both sides.
-4. **Assign wavelengths.** Distance from the undeflected image is converted to wavelength, the color of the light. Corrections for the bending of light by the atmosphere and a check against known features fix small errors.
+4. **Assign wavelengths.** Distance from the zero order is converted to wavelength, the color of the light. Corrections for the bending of light by the atmosphere and a check against known features fix small errors.
 
    :::{admonition} Tools used
    :class: tip
    - Atmospheric refraction: [`astropy.coordinates.AltAz`](https://docs.astropy.org/en/stable/api/astropy.coordinates.AltAz.html).
    - Outlier rejection: [`astropy.stats.sigma_clip`](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
    :::
-5. **Remove instrument effects.** The pipeline divides out the color response of the sensor and optics and corrects for dimming by the atmosphere.
-6. **Find features.** Absorption features are dips in the spectrum, and emission features are bright peaks. Each dip receives a significance score, the chance that noise alone would produce it.
+5. **Remove instrument effects.** The pipeline divides out the color response of the sensor and optics, measured on Vega, a star whose true spectrum is known. It also corrects for dimming by the atmosphere.
+6. **Find features.** Absorption features are dips in the spectrum, and emission features are bright peaks. Each dip and each peak receives a significance score, the chance that noise alone would produce it. A bright hydrogen line counts as emission only when a second, separate fit of the line also finds it, and the spectral type then ends in e.
 
    :::{admonition} Tools used
    :class: tip
    - Dip significance: [`scipy.stats.gumbel_r`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.gumbel_r.html).
    - Emission feature fit: [`scipy.optimize.nnls`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.nnls.html).
    :::
-7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The result is checked against catalog values and, when available, the low-resolution spectra published by the Gaia space telescope. Stars with spectra are saved to the star catalog.
+7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The result is checked against catalog values and, when one is already stored, the low-resolution spectrum published by the Gaia space telescope. Stars with spectra are saved to the star catalog.
 
    :::{admonition} Tools used
    :class: tip
-   - Gaia spectra download: [`astroquery.gaia.Gaia`](https://astroquery.readthedocs.io/en/latest/gaia/gaia.html), using the [Gaia archive](https://gea.esac.esa.int/archive/documentation/).
+   - Gaia spectra, stored copies only: [`astroquery.gaia.Gaia`](https://astroquery.readthedocs.io/en/latest/gaia/gaia.html), using the [Gaia archive](https://gea.esac.esa.int/archive/documentation/).
    :::
 
 ## Results
 
 - A calibrated spectrum with its uncertainty for each star.
 - A spectral type with match scores.
-- A list of features and a color measured from the spectrum.
+- A list of features, and an approximate B−V color read from the spectrum and compared with the catalog color as a check.
 - Quality check results.
 
 :::{admonition} In Python
@@ -63,7 +63,7 @@ Open the Image Processing view and click Analyze Target. When the target has fra
 
 ## Quality checks
 
-Each star carries checks on the frame and after each major step, such as brightness of the undeflected image, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. A disagreement with the catalog can mean that light from a bright neighbor overlapped the spectrum trail.
+Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. A disagreement with the catalog can mean that light from a bright neighbor overlapped the spectrum trail.
 
 ## Summary
 

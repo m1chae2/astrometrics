@@ -17,14 +17,14 @@ Astrometry works out where an image points on the sky and which stars it contain
    - Sky background: [`photutils.background.Background2D`](https://photutils.readthedocs.io/en/stable/api/photutils.background.Background2D.html).
    - Star search: [`photutils.detection.DAOStarFinder`](https://photutils.readthedocs.io/en/stable/api/photutils.detection.DAOStarFinder.html).
    :::
-2. **Remove non-stellar detections.** Galaxy cores and small knots can look like stars. The pipeline drops detections that do not fit the star shape of the image and lists them with the reason.
+2. **Remove non-stellar detections.** Galaxy cores and small knots can look like stars. The pipeline drops detections that do not fit the star shape of the image.
 
    :::{admonition} Tools used
    :class: tip
    - Star shape model: [`photutils.psf.EPSFBuilder`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.EPSFBuilder.html).
    - Fit of each detection: [`photutils.psf.IterativePSFPhotometry`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.IterativePSFPhotometry.html).
    :::
-3. **Solve the plate.** The solver returns the center, rotation and scale of the image. Siril solves locally when a starting position is known. Otherwise the online astrometry.net service is used.
+3. **Solve the plate.** The solver returns the center, rotation and scale of the image. Siril solves on this computer when the image header holds a starting position, which the capture software records from the mount. Otherwise the online astrometry.net service is used.
 
    :::{admonition} Tools used
    :class: tip
@@ -49,13 +49,13 @@ Astrometry works out where an image points on the sky and which stars it contain
    :class: tip
    - Nearest-star matching: [`astropy.coordinates.SkyCoord.match_to_catalog_sky`](https://docs.astropy.org/en/stable/api/astropy.coordinates.SkyCoord.html#astropy.coordinates.SkyCoord.match_to_catalog_sky).
    :::
-6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position. The pipeline also looks up the type and size of the target.
+6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position.
 
    :::{admonition} Tools used
    :class: tip
    - Name lookup: [`astroquery.simbad.SimbadClass`](https://astroquery.readthedocs.io/en/latest/simbad/simbad.html), using the [SIMBAD database](https://simbad.cds.unistra.fr/guide/).
    :::
-7. **Save the solution.** The solution is written into the image header, and the quality measurements are stored.
+7. **Save the solution.** The solution is written into the image header.
 
 ## Results
 

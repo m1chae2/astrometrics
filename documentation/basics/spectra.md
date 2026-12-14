@@ -6,6 +6,8 @@ Spreading the light of a star into its colors shows what the star contains and h
 
 A spectrum shows how much light a star gives at each wavelength. Wavelength is the property of light that sets its color: blue light has a short wavelength and red light has a long one. Sunlight spread into a rainbow by a prism is a spectrum.
 
+Learn more: [*Astronomy 2e*, 5.3 Spectroscopy in Astronomy](https://openstax.org/books/astronomy-2e/pages/5-3-spectroscopy-in-astronomy).
+
 ## Grating
 
 A grating is a clear plate with many fine parallel lines. It bends light by an angle that depends on the color. The Star Analyzer 200 grating has 200 lines per millimeter. It is mounted in the filter wheel, in front of the camera.
@@ -23,17 +25,21 @@ The outer layers of a star contain cooler gas. Atoms in that gas absorb light at
 
 Hot, thin gas does the opposite. It gives off light at the same exact wavelengths, which makes narrow bright peaks called emission lines. Glowing gas clouds, called nebulae, and some stars show emission lines. The software looks for both kinds of line.
 
+Learn more: [*Astronomy 2e*, 5.5 Formation of Spectral Lines](https://openstax.org/books/astronomy-2e/pages/5-5-formation-of-spectral-lines).
+
 ## Star classes
 
 The strength of the lines depends mainly on the temperature of the star. Stars are sorted into classes by this pattern. The classes are O, B, A, F, G, K and M, from the hottest, which are blue, to the coolest, which are red. The Sun is class G.
 
 The software compares the measured spectrum with reference spectra of each class. It reports the closest match.
 
+Learn more: [*Astronomy 2e*, 17.3 The Spectra of Stars (and Brown Dwarfs)](https://openstax.org/books/astronomy-2e/pages/17-3-the-spectra-of-stars-and-brown-dwarfs).
+
 ## Summary
 
 - A spectrum shows how much light a star gives at each wavelength.
 - A grating makes a spectrum for every star in the field at the same time.
-- Absorption lines show which atoms are in the star.
+- Absorption and emission lines show which atoms are in a star or a glowing gas cloud.
 - The line pattern sorts stars into classes from O to M, and the software reports the closest match.
 
 ## Sections

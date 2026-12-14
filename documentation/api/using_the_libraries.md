@@ -1,6 +1,10 @@
 # Using the libraries
 
-Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, solves where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope, and it uses `astrometricslib` for every image calculation. Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the two objects are created as shown below. [Installation](../Installation.md) explains the environment and lists the system packages. A call that is not listed in the [reference](#reference) is private and can change without notice. This page explains targets, images, stacking, plate solving, light curves, spectra, night planning, results and the reference.
+Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains running the code, targets, images, stacking, plate solving, light curves, spectra, night planning, results and the reference.
+
+## Running the code
+
+Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the code creates the two objects as shown below. The [Installation](../Installation.md) section explains the environment.
 
 ## Targets
 
@@ -29,7 +33,7 @@ frames = astrometrics.targets.frames.query(target, filter_name="V")
 header = astrometrics.targets.frames.get_header(frames.items[0].path)
 ```
 
-The call `visualization.render` draws an image as PNG bytes with the app's stretch. The call `visualization.plot_image` returns a Matplotlib figure, and a notebook shows it in the page.
+The call `visualization.plot_image` returns a Matplotlib figure, and a notebook shows it in the page.
 
 ```python
 figure = astrometrics.visualization.plot_image(frames.items[0].path)
@@ -58,19 +62,20 @@ if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. The analysis calls change the target only in memory, so `astrometrics.targets.update(target)` saves it afterwards. Stacking saves the target itself.
 
 ## Brightness and light curves
 
 A light curve is the brightness of one star over time. Photometry needs a stack that has been through astrometry.
 
 ```python
-stack = target.stacks[0]
+stack = target.stacks[-1]
 astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.photometry.run(target, stack)
 astrometrics.targets.update(target)
 
-star = astrometrics.stars.get("some star id", include=["light_curves"])
+stars = astrometrics.stars.query(target=target, include=["light_curves"])
+star = stars.items[0]
 figure = astrometrics.visualization.plot_photometry(target, star=star)
 ```
 
@@ -78,7 +83,7 @@ Without `include=["light_curves"]`, a star carries its summaries but no light cu
 
 ## Spectra
 
-A spectrum is the light of a star spread by color. Stack the spectroscopy frames first. They are chosen with `filter_name="SPEC"`.
+A spectrum is the light of a star spread by color. Stack the spectroscopy frames first. They are the frames whose filter is Star Analyzer 200, and `filter_name="SPEC"` is the library's short name for it.
 
 ```python
 spectral_frames = astrometrics.targets.frames.query(target, filter_name="SPEC")
@@ -86,6 +91,7 @@ astrometrics.processing.stacking.run(target, frames=spectral_frames)
 stack = target.stacks[-1]
 astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.spectroscopy.run(target, stack)
+astrometrics.targets.update(target)
 
 spectrum = astrometrics.stars.get_spectrum(star)
 figure = astrometrics.visualization.plot_spectroscopy(target)
@@ -113,11 +119,10 @@ Without `until`, the report covers one moment, and each object gets its altitude
 A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported.
 
 ```python
-print(result.stacked_path, result.frames_selected, result.quality_summary)
 print(solution.rotation_deg, solution.width, solution.height)
 ```
 
-Every pipeline run records a job, and reads record none. A call waits until it ends. The part `astrometrics.jobs` lists jobs and reads the log of one. The module `astrometricslib.jobs` also offers `run_as_background_job`, which runs a slow call in a thread. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`.
+A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs and reads the log of one. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`.
 
 ```python
 from astrometricslib.exceptions import PlateSolveFailedError
@@ -130,13 +135,13 @@ except PlateSolveFailedError:
 
 ## Reference
 
-The generated reference lists every public name with its arguments: [astrometricslib](astrometricslib.rst) and [wayfindinglib](wayfindinglib.rst). The public modules are, for `astrometricslib`, the package root, `arguments`, `exceptions`, `reports`, `jobs`, `drivers` and `parameters`. For `wayfindinglib` they are the package root, `exceptions`, `reports`, `logs` and `drivers` (the PHD2 client only).
+A call that is not listed in the reference is private and can change without notice. The generated reference lists every public name with its arguments: [astrometricslib](astrometricslib.rst) and [wayfindinglib](wayfindinglib.rst). The public modules are, for `astrometricslib`, the package root, `arguments`, `exceptions`, `reports`, `jobs`, `drivers` and `parameters`. For `wayfindinglib` they are the package root, `exceptions`, `reports`, `logs` and `drivers` (the PHD2 client only).
 
 ## Summary
 
 - The `Astrometrics` object works with targets, images and the pipelines that process them.
 - The `Wayfinder` object plans observations and controls the telescope.
-- Every call returns a result object, and every pipeline run records a job.
+- A call that builds an answer returns a result object, and every pipeline run records a job.
 - The generated reference lists the public names.
 
 ## Sections

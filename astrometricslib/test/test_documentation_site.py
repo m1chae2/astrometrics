@@ -12,7 +12,9 @@ under its group heading. These tests check, from the source files alone:
 - no toctree entry carries its own label, so the navigation always shows each
   page's own title;
 - every link and anchor in ``llms.txt``, the topic map for AI agents at the
-  repository root, resolves, and the map covers the site's key pages.
+  repository root, resolves, and the map covers the site's key pages;
+- every link to the OpenStax textbook *Astronomy 2e* names a real section by
+  its exact number and title.
 """
 
 import re
@@ -228,3 +230,35 @@ def test_llms_txt_covers_the_key_pages() -> None:
     linked = {target.partition("#")[0] for target in LLMS_LINK.findall(text)}
     missing = [path for path in LLMS_REQUIRED if path not in linked]
     assert not missing, f"llms.txt should link {missing}"
+
+
+ASTRONOMY_2E_SECTIONS = REPO_ROOT / "build" / "documentation" / "astronomy2e_sections.tsv"
+ASTRONOMY_2E_LINK = re.compile(
+    r"\[\*Astronomy 2e\*, ([^\]]+)\]\(https://openstax\.org/books/astronomy-2e/pages/([a-z0-9-]+)\)"
+)
+ANY_ASTRONOMY_2E_URL = re.compile(r"openstax\.org/books/astronomy-2e/pages/([a-z0-9-]+)")
+
+
+def test_astronomy_2e_links_name_real_sections() -> None:
+    """Each *Astronomy 2e* link names a section of the book by its exact title.
+
+    The link text gives the section number and title, so a reader can also
+    find the section in a printed or downloaded copy of the book
+    (documentation conventions §6.5).
+    """
+    sections = {}
+    for line in ASTRONOMY_2E_SECTIONS.read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            slug, title = line.split("\t")
+            sections[slug] = title
+    problems = []
+    for page in _pages():
+        text = page.read_text(encoding="utf-8")
+        where = page.relative_to(REPO_ROOT)
+        named = {slug for _, slug in ASTRONOMY_2E_LINK.findall(text)}
+        for title, slug in ASTRONOMY_2E_LINK.findall(text):
+            if sections.get(slug) != title:
+                problems.append(f"{where}: {slug!r} is {sections.get(slug)!r}, not {title!r}")
+        for slug in set(ANY_ASTRONOMY_2E_URL.findall(text)) - named:
+            problems.append(f"{where}: link to {slug!r} lacks the '*Astronomy 2e*, <number and title>' text")
+    assert not problems, f"Fix these Astronomy 2e links: {problems}"

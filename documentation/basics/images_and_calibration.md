@@ -6,6 +6,8 @@ Raw camera frames contain noise and fixed patterns that must be reduced before t
 
 A camera frame is one image saved as one file. A light frame is a frame of the sky target itself. The exposure is the length of time the camera collects light for one frame. A long exposure records fainter objects than a short one.
 
+Learn more: [*Astronomy 2e*, 6.3 Visible-Light Detectors and Instruments](https://openstax.org/books/astronomy-2e/pages/6-3-visible-light-detectors-and-instruments).
+
 ## Noise
 
 Every frame contains noise, which is random variation in the value of each pixel. Noise comes from the arrival of light itself, from heat in the sensor and from the camera electronics. Faint objects are hard to see when the noise is as large as their signal.
@@ -25,10 +27,10 @@ The camera adds a small constant value, called the offset, to every pixel. Noise
 | Frame | How it is taken | What it corrects |
 | --- | --- | --- |
 | Bias frame | The shutter is closed and the exposure is as short as possible. | The constant offset that the camera electronics add to every pixel. |
-| Dark frame | The shutter is closed, with the same exposure and temperature as the light frames. | Signal made by heat in the sensor, including hot pixels, which are pixels that always read too bright. |
+| Dark frame | The shutter is closed, with exposures as long as the light frames. | Signal made by heat in the sensor, including hot pixels, which are pixels that always read too bright. |
 | Flat frame | The camera views an evenly lit surface. | Uneven brightness across the image caused by the optics, dust and differences between pixels. |
 
-Many calibration frames of one kind are averaged into a master frame, which has much less noise than a single frame. The master frames are then applied to every light frame before stacking.
+Many calibration frames of one kind are averaged into a master frame, which has much less noise than a single frame. The stacking pipeline picks the masters that best match each light frame and applies them before stacking.
 
 Each master must match the light frames it corrects. Biases and darks need the same camera, gain, offset and binning as the light frames. Gain is how much the camera amplifies the signal, and binning joins neighboring pixels into one. Darks also need the same exposure and sensor temperature. Flats need the same telescope and filter. Take new calibration frames when any of these settings changes. Flats also record dust and the optics, so take new flats when dust moves or the camera is removed or turned.
 

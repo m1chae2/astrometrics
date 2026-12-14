@@ -6,7 +6,7 @@ The Image Viewer shows the finished image of a target and holds its catalog deta
 
 ## Layout
 
-The view has three columns. The left column is the [target list](window.md#target-list). The center column shows the image. The right column shows target details and actions.
+The view has three columns. The left column is the [target list](window.md#target-list). The center column shows the image. The right column holds the Information panel above the Target Controls panel.
 
 Clicking the Filter Targets title hides the left column. Clicking the Information title hides the whole right column. Clicking the remaining thin strip restores a column.
 
@@ -15,15 +15,16 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 | Control | Action |
 | --- | --- |
 | Image Viewer panel, center | Shows the processed image of the selected target. Drag to move the image. Scroll the mouse wheel to zoom |
-| Black and white / Color switch | Appears for a target with a color picture. Color is shown first |
+| Picture | Appears when the target has more than one picture. Each choice names the camera, the focal length and Color or Black and white |
+| Astrometry | Labels the named stars of the target's stack and marks the stars that have photometry. It is off when the target has no stack. A No plate solution chip appears when the stack has not been plate solved |
 | + and - | Zoom in and zoom out |
 | Fit | Fits the whole image in the panel |
 | 1:1 | Shows the image at actual size |
 | Image Processing button | Opens the same target in the [Image Processing](image_processing.md) view |
 | Information panel, right | Shows Catalog ID, Common Name, Coordinates, Exposure Time, the camera and telescope, and the frame count for each filter and exposure length. Catalog ID and Common Name can be edited |
-| Send to Phone | Sends the target's JPEG image to a paired phone. It requires GSConnect, the KDE Connect add-on for the Linux desktop, with the phone paired and connected |
-| Save Target | Saves edits to the Catalog ID and Common Name |
-| Delete Target | Deletes the target after confirmation in the Delete Target dialog |
+| Target Controls: Send to Phone | Sends the target's JPEG image to a paired phone. It requires GSConnect, the KDE Connect add-on for the Linux desktop, with the phone paired and connected |
+| Target Controls: Save Target | Saves edits to the Catalog ID and Common Name |
+| Target Controls: Delete Target | Deletes the target after confirmation in the Delete Target dialog |
 
 ## Related settings
 
@@ -31,9 +32,9 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 
 ## Summary
 
-- The view has a target list, an image panel and an Information panel.
-- The image panel moves, zooms and fits the processed image.
-- The Information panel shows and edits the catalog details, and saves, sends or deletes the target.
+- The view has a target list, an image panel, and the Information and Target Controls panels.
+- The image panel moves, zooms and fits the processed image and can label its stars.
+- The Information panel shows and edits the catalog details, and Target Controls saves, sends or deletes the target.
 
 ## Sections
 

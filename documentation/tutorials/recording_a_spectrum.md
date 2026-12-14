@@ -1,6 +1,6 @@
 # Recording a spectrum
 
-This tutorial turns frames taken through a Star Analyzer 200 grating into a spectrum and a star class. A [spectrum](../basics/spectra.md) tells the temperature of the star. This page explains how to check the frames, make a spectral stack, extract and view the spectrum and read the star class.
+This tutorial turns frames taken through a Star Analyzer 200 grating into a spectrum and a star class. A [spectrum](../basics/spectra.md) shows what a star contains and how hot it is. This page explains how to check the frames, make a spectral stack, extract and view the spectrum and read the star class.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ This tutorial turns frames taken through a Star Analyzer 200 grating into a spec
 
 The Spectrum panel shows the color profile of the star. Dark lines at fixed wavelengths come from elements in the outer layers of the star. The class letter summarizes the temperature of the star. The grating resolves the broad shape and the strongest lines, so the app reports only the class letter, not the number after it.
 
-A lower percentage means a closer match. Above 15%, the result reads No good match. The Quality card states how far the result can be trusted.
+The Quality card states how far the result can be trusted.
 
 ## Summary
 

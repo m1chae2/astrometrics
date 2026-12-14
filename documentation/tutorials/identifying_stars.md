@@ -1,11 +1,11 @@
 # Identifying stars
 
-This tutorial plate solves a stacked image and labels the stars and objects in it. [Plate solving](../basics/sky_positions.md#plate-solving) gives the sky position of every pixel. This page explains how to plate solve a stack, read the labels, open a star profile and look up star details.
+This tutorial plate solves a stacked image and labels the stars and objects in it. [Plate solving](../basics/sky_positions.md#plate-solving) gives the sky position of every pixel. This page explains how to plate solve a stack, read the labels, open a star profile, choose nebulae and galaxies for a milder stretch and look up star details.
 
 ## Requirements
 
 - A finished stack of one target. See [Stacking images](stacking_images.md).
-- A plate solver. In Settings > Processing, enter an astrometry.net API Key, or install a local solver.
+- Siril and its star catalog, which the plate solver uses. See [Installation](../Installation.md). An image with no sky position in its header also needs the astrometry.net API Key in Settings > Processing.
 - An internet connection, for the star catalogs. Without one, the app names stars from the Gaia catalog only. Gaia is a European space telescope that measured the positions and brightnesses of over a billion stars.
 
 ## Steps

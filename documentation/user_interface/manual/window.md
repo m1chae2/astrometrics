@@ -1,6 +1,6 @@
 # Window and views
 
-This manual is a reference for the controls of the Astrometrics desktop app. It does not teach tasks. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). For telescope operation, see [Planning, control and night review](../../observatory/planning_control_review.md). Button and label names use the spelling shown in the app. This page describes the layout of the window, the seven views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Ingest From Telescope dialogs.
+The Astrometrics desktop app has one window with seven views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the seven views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Ingest From Telescope dialogs.
 
 ## Layout
 
@@ -12,7 +12,7 @@ The app has seven views. The mode button in the status header switches between t
 
 | View | Function |
 | --- | --- |
-| [Image Viewer](image_viewer.md) | Shows the finished image of a target; edits its name and coordinates |
+| [Image Viewer](image_viewer.md) | Shows the finished image of a target; edits its catalog ID and common name |
 | [Image Processing](image_processing.md) | Checks frames, stacks them and runs star analysis |
 | [Command Console](command_console.md) | Runs Python commands and scripts; shows the documentation |
 | [Astronomy Manager](astronomy_manager.md) | Shows the light curve and spectrum of each star |
@@ -26,23 +26,24 @@ The title bar has the Minimize window, Maximize window (or Restore window) and C
 
 ## Status header
 
-The status header is visible in every view. It switches views and shows the mount state. The left half holds the Open settings button, the mode button and, with the simulated observatory, a SIMULATOR chip. The right half holds the status dot and the telemetry readouts.
+The status header is visible in every view. It switches views and shows the mount state. The left half holds the Open settings button, the mode button and, with the simulated observatory, a SIMULATOR chip. The right half holds the status dot and the telemetry readouts. Outside the Observatory Manager, a click anywhere on the right half opens the Observatory Manager.
 
 | Control | Action |
 | --- | --- |
 | Open settings button (three lines, left side) | Opens the [Settings dialog](settings.md) |
 | Mode button | Shows the name of the current view. Click it to open a menu of the enabled views |
-| Pop-out button next to each view in the menu | Opens that view in a new window |
+| Open in new window button next to each view in the menu | Opens that view in a new window |
 | Status dot and status text | The dot, at the left end of the right half, shows the mount connection. Green means connected and red means not connected. The text reads, for example, Tracking, Not Tracking or Parked |
-| TARGET | Name of the target the mount points at, when the mount reports one |
+| TARGET | Name of the target the mount points at, when the mount reports one. In the Observatory Manager, a click opens the target in Image Processing |
 | CAM | Camera state, such as Idle or an exposure countdown, and the camera temperature |
+| GUIDE | The guiding error, as the root mean square (typical size) in arcseconds. Hovering shows the RA and Dec parts. It reads — when the mount is not guiding |
 | RA and DEC | Right ascension and declination, the sky's longitude and latitude: where the mount points on the sky |
 | ALT and AZ | Altitude and azimuth: the same point as height above the horizon and compass direction |
 | Thermometer and drop readouts | Outside temperature and relative humidity |
 
 ## Tray menu
 
-The Astrometrics icon in the system tray opens a menu with the mount status and four kinds of item: view names that switch the main window, Park, Open App and Quit. Park sends the park command to the mount. When the command fails, an error message states that the mount must be parked by hand.
+The Astrometrics icon in the system tray opens a menu with the mount status and four kinds of item: view names that switch the main window, Park, Open App and Quit. The menu lists six views, with the Observatory Manager as Observatory and the Observation Manager as Observation Mgr. The Command Console is not in the menu. Park sends the park command to the mount. When the command fails, an error message states that the mount must be parked by hand.
 
 ## Target list
 

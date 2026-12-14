@@ -541,3 +541,7 @@ enable_observatory = "true"
 enable_planetarium = "true"
 enable_astronomy = "true"
 enable_observation = "true"
+# Which graphics card draws the app window on a laptop with both an Intel
+# and an NVIDIA card: "auto" (let the system choose), "intel" or "nvidia".
+# The change takes effect after the app restarts.
+# gpu = "auto"

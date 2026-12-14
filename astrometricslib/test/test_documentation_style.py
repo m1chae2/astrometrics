@@ -144,7 +144,7 @@ def test_readme_has_glossary_line_and_code_pointer(path: Path) -> None:
     """Every library README links the glossary and points back to the code."""
     text = path.read_text(encoding="utf-8")
     assert "Glossary.md" in text and GLOSSARY_SENTENCE in text, (
-        f"{path.relative_to(REPO_ROOT)} lacks the glossary line (documentation conventions §6.5)"
+        f"{path.relative_to(REPO_ROOT)} lacks the glossary line (documentation conventions §6.6)"
     )
     last_line = text.rstrip().splitlines()[-1].strip()
     assert last_line == CODE_POINTER, (

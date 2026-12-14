@@ -1,6 +1,6 @@
 # Photometry
 
-Photometry measures how bright stars are. A star that changes in brightness may be a variable star, a pulsating star or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md). This page explains the processing steps, the results, the desktop app controls and the quality checks of photometry.
+Photometry measures how bright stars are. A star that changes in brightness may be a pulsating star, an eclipsing pair of stars or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md). This page explains the processing steps, the results, the desktop app controls and the quality checks of photometry.
 
 ## Process
 
@@ -30,7 +30,7 @@ Photometry measures how bright stars are. A star that changes in brightness may 
    :class: tip
    - Barycentric time: [`astropy.time.Time.light_travel_time`](https://docs.astropy.org/en/stable/api/astropy.time.Time.html#astropy.time.Time.light_travel_time).
    :::
-5. **Normalize the frames.** The pipeline chooses steady comparison stars in the field and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped.
+5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped.
 
    :::{admonition} Tools used
    :class: tip
@@ -60,7 +60,7 @@ A light curve is saved only for a star with a high enough signal-to-noise ratio,
 
 ## Results
 
-- A light curve for each saved star, with variability measures and period search results.
+- A light curve for each saved star, giving its brightness relative to the comparison stars, with variability measures and period search results. It shows how a star changes, not its catalog magnitude.
 
 :::{admonition} In Python
 :class: python-call
@@ -72,7 +72,7 @@ A light curve is saved only for a star with a high enough signal-to-noise ratio,
 
 ## In the desktop app
 
-Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone, using the ticked frames or, with none ticked, the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. After a period search, the Repeating Patterns section gives the period and the chance that noise alone produced it. The Stellar Analysis panel has a Run period analysis button.
+Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. For a star with no period search, click Run period analysis in the Period Search section of the Stellar Analysis panel. The Repeating Patterns section then gives the period and the chance that noise alone produced it.
 
 ## Quality checks
 

@@ -45,7 +45,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ./build/linux/setup_venv.sh
    ```
 
-   The script installs uv in `~/.local/bin` if it is missing, then Python 3.15, and creates the `.venv` folder in the repository. The package versions come from `uv.lock`, a file in the repository that pins each package, so every computer receives the same versions. Three packages depend on the computer and are optional: telescope control, a faster period search and support for an NVIDIA graphics card. A failed install of one of them is a warning, not an error. The script also creates a default configuration when none exists, and running it again is safe.
+   The script installs uv in `~/.local/bin` if it is missing, then Python 3.15, and creates the `.venv` folder in the repository. Three packages depend on the computer and are optional: telescope control, a faster period search and support for an NVIDIA graphics card. A failed install of one of them is a warning, not an error. The script also creates a default configuration when none exists, and running it again is safe.
 
 5. Download Siril's star catalog, which its plate solver needs. Plate solving finds where on the sky an image points. The download is about 1.5 GB. Run the script without `sudo`.
 
@@ -80,7 +80,7 @@ Stacking must use the `-cli` command of Siril, because the plain `siril` command
 
 ### Graphics card
 
-On a Linux laptop with an Intel card and an NVIDIA card, a setting in the configuration file selects the card that draws the app window. The comments in the file name the setting. The change takes effect after a restart.
+On a Linux laptop with an Intel card and an NVIDIA card, the settings file `~/.config/astrometrics/astrometrics.config.toml` selects the card that draws the app window. Under `[Frontend]`, set `gpu` to `intel` or `nvidia`; the default, `auto`, lets the system choose. The change takes effect after a restart.
 
 ### Simulated observatory
 

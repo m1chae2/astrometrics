@@ -28,7 +28,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 ## Observatory
 
-- [Planning, control and night review](documentation/observatory/planning_control_review.md): the wayfindinglib library. Code: wayfindinglib/.
+- [Monitoring, control and planning](documentation/observatory/planning_control_review.md): the wayfindinglib library. Code: wayfindinglib/.
 
 ## Desktop user guide
 

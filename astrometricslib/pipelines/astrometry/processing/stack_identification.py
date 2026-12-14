@@ -47,7 +47,12 @@ was complete (SIMBAD answered and no Gaia tile was missing). The run uses
 that file to skip a stack nothing has changed (`labels_are_current`), and
 a stack entry's `field_stars` reads the stars from it. Star positions are
 1-based pixels (the center of the first pixel is 1, 1), as in FITS and DS9.
-A file saved
+The same file lists the objects the
+stack shows (``objects``, version 2 of the file): only the objects that passed
+the seen test (see `field_objects`), with a header (``object_search``) that
+holds the method's parameters and flags. A version 1 file has no objects, so
+`labels_are_current` is false for it and the next run names the stars again
+and adds them. A file saved
 before stars carried a library id gets one when read, from the star's Gaia
 number or its SIMBAD name. A file of the previous layout, which kept 0-based
 positions, is moved to 1-based pixels when read. The labels writer
@@ -68,7 +73,8 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.wcs import WCS
 
-from astrometricslib._internal.drivers.fits_access import read_header
+from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_header
+from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
 from astrometricslib.foundation.offline import network_is_offline
 from astrometricslib.foundation.parameters import resolve
@@ -79,7 +85,14 @@ from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
     nearest_catalog_entries,
     pixels_to_sky,
 )
-from astrometricslib.pipelines.astrometry.processing.detections import measure_detections_in_file
+from astrometricslib.pipelines.astrometry.processing.detections import (
+    measure_detections_in_file,
+    read_saved_dropped_detections,
+)
+from astrometricslib.pipelines.astrometry.processing.field_objects import (
+    FieldObjectSearch,
+    find_field_objects,
+)
 from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import (
     propagate_gaia_positions,
     read_observation_time,
@@ -111,6 +124,7 @@ from astrometricslib.pipelines.shared.stack_sidecar import (
     sidecar_path,
     write_stamped_record,
 )
+from astrometricslib.utilities.frame_identity import frame_is_spectral
 from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX, gaia_record_id
 from astrometricslib.utilities.stack_labels import (
     LABELS_FILE_VERSION,
@@ -238,7 +252,9 @@ def _library_id(gaia_source_id: str | None, simbad_record_id: str | None) -> str
     return gaia_record_id(gaia_source_id) if gaia_source_id else None
 
 
-def _save(stack_path: str, identification: StackIdentification) -> None:
+def _save(
+    stack_path: str, identification: StackIdentification, field_objects: FieldObjectSearch | None = None
+) -> None:
     """Save the result and the small labels file next to the stack.
 
     Both carry the stack's stamp. A failure is logged and ignored: the files
@@ -250,6 +266,8 @@ def _save(stack_path: str, identification: StackIdentification) -> None:
         The stack.
     identification : `StackIdentification`
         The result.
+    field_objects : `FieldObjectSearch`, optional
+        The objects the stack shows, when the run looked for them.
     """
     write_stamped_record(
         sidecar_path(stack_path, IDENTIFICATION_SIDECAR_SUFFIX),
@@ -258,7 +276,7 @@ def _save(stack_path: str, identification: StackIdentification) -> None:
         _STAMP_KEY,
         {"identification": identification.model_dump()},
     )
-    _save_labels(stack_path, identification)
+    _save_labels(stack_path, identification, field_objects)
 
 
 def _one_detection_per_star(stack_path: str, stars: list[NamedDetection]) -> list[NamedDetection]:
@@ -303,12 +321,16 @@ def _one_detection_per_star(stack_path: str, stars: list[NamedDetection]) -> lis
     return [star for star, kept in zip(matched, keep, strict=True) if kept]
 
 
-def _save_labels(stack_path: str, identification: StackIdentification) -> None:
-    """Save the small labels file: only the matched stars, one line each.
+def _save_labels(
+    stack_path: str, identification: StackIdentification, field_objects: FieldObjectSearch | None = None
+) -> None:
+    """Save the small labels file: the matched stars and the objects seen.
 
     The file is complete (so a later run may skip the stack) only when SIMBAD
-    answered and no Gaia tile was missing. No two stars share an id: when
-    two detections hold one star, only the closest is written.
+    answered, no Gaia tile was missing and, when the objects were looked for,
+    that search finished. No two stars share an id: when two detections hold
+    one star, only the closest is written. ``objects`` lists only the objects
+    that passed the seen test.
 
     Parameters
     ----------
@@ -316,6 +338,9 @@ def _save_labels(stack_path: str, identification: StackIdentification) -> None:
         The stack.
     identification : `StackIdentification`
         The result.
+    field_objects : `FieldObjectSearch`, optional
+        The objects the stack shows. Left out when the run was incomplete (the
+        file is then not complete either) and no search was made.
     """
     stars = [
         {"name": star.name, "x": star.x, "y": star.y, "star_id": star.library_id}
@@ -330,9 +355,14 @@ def _save_labels(stack_path: str, identification: StackIdentification) -> None:
             "stack_path": stack_path,
             "pipeline_version": ASTROMETRY_PIPELINE_VERSION,
             "identification_version": IDENTIFICATION_FILE_VERSION,
-            "complete": bool(identification.simbad_used and identification.gaia_tiles_missing == 0),
+            "complete": bool(
+                identification.simbad_used
+                and identification.gaia_tiles_missing == 0
+                and (field_objects is None or field_objects.finished)
+            ),
             "job_id": identification.job_id,
             "stars": stars,
+            **(field_objects.to_record() if field_objects is not None else {"objects": []}),
         },
     )
 
@@ -341,8 +371,9 @@ def labels_are_current(stack_path: str) -> bool:
     """Say whether the stack's names are done and nothing would change them.
 
     True when the labels file matches the stack's stamp, was complete (SIMBAD
-    answered and no Gaia tile was missing), and was written by the current
-    astrometry pipeline version and identification file version.
+    answered, no Gaia tile was missing and the objects were looked for), and
+    was written by the current astrometry pipeline version, identification
+    file version and labels file version (a version 1 file has no objects).
 
     Parameters
     ----------
@@ -358,6 +389,7 @@ def labels_are_current(stack_path: str) -> bool:
     return (
         record is not None
         and os.path.realpath(str(record.get("stack_path"))) == os.path.realpath(stack_path)
+        and record.get("version") == LABELS_FILE_VERSION
         and bool(record.get("complete"))
         and record.get("pipeline_version") == ASTROMETRY_PIPELINE_VERSION
         and record.get("identification_version") == IDENTIFICATION_FILE_VERSION
@@ -677,6 +709,68 @@ def _read_solution(stack_path: str, drivers: Any) -> tuple[WCS, bool, Any]:
     return (saved_wcs if saved_wcs is not None else wcs), reused, header
 
 
+def _search_field_objects(
+    stack_path: str,
+    header: Any,
+    wcs: WCS,
+    width: int,
+    height: int,
+    stars: list[NamedDetection],
+    identifier: StarIdentifier,
+) -> FieldObjectSearch:
+    """Look for the catalog objects the stack shows.
+
+    The extended detections are the point-source test's dropped ones (the
+    saved detection list; ``None`` when there is no valid file) and the kept
+    detections that match no catalog star. The matched stars are masked in
+    the brightness test.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack.
+    header : `astropy.io.fits.Header`
+        The stack's header.
+    wcs : `astropy.wcs.WCS`
+        The stack's plate solution.
+    width, height : `int`
+        The stack's size.
+    stars : `list` [`NamedDetection`]
+        The detections, matched and unmatched (no catalog-only stars).
+    identifier : `StarIdentifier`
+        Holds the SIMBAD driver.
+
+    Returns
+    -------
+    search : `FieldObjectSearch`
+        The objects tested, or a status that says why there are none.
+    """
+
+    def load_image() -> np.ndarray:
+        """Read the stack's pixels as loaded, one plane for a color stack.
+
+        Returns
+        -------
+        data : `numpy.ndarray`
+            The 2-D image.
+        """
+        data = np.asarray(AstrometricsImage(stack_path).data)
+        return np.asarray(collapse_to_2d(data) if data.ndim == 3 else data, dtype=float)
+
+    return find_field_objects(
+        identifier.simbad,
+        wcs,
+        width,
+        height,
+        dropped_detections=read_saved_dropped_detections(stack_path),
+        unmatched_detections=[(star.x, star.y) for star in stars if star.kind == "unmatched"],
+        matched_stars=[(star.x, star.y) for star in stars if star.kind == "matched"],
+        kept_detection_count=len(stars),
+        load_image=load_image,
+        is_spectrum=frame_is_spectral({"filter": str(header.get("FILTER", ""))}),
+    )
+
+
 def identify_stack_stars(
     stack_path: str,
     *,
@@ -864,7 +958,14 @@ def identify_stack_stars(
         job_id=job_id,
         chance_match_share=chance_share,
     )
-    _save(stack_path, identification)
+    # The objects are looked for only when the run is complete: with missing
+    # catalogs, real stars would count as unmatched detections.
+    field_objects = (
+        _search_field_objects(stack_path, header, wcs, width, height, stars, identifier)
+        if identification.simbad_used and identification.gaia_tiles_missing == 0
+        else None
+    )
+    _save(stack_path, identification, field_objects)
     _report(progress, 1.0, "Done")
     return identification
 

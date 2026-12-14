@@ -182,6 +182,10 @@ astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,_STAR_RA
 astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,_STAR_RADIUS_WINDOW_HALF_WIDTH_PX,Decided not tuning in the #175 review (AST-D18): radius drawn on the star overlay only
 astrometricslib/pipelines/astrometry/processing/detections.py,DETECTIONS_CACHE_LIMIT,Number of detection lists the cache folder keeps; plumbing
 astrometricslib/pipelines/astrometry/processing/detections.py,DETECTIONS_FILE_VERSION,Version number of the saved detection-list layout; plumbing
+astrometricslib/pipelines/astrometry/processing/field_objects.py,_EMPTY_APERTURE_SEED,Seed of the random placement of empty apertures, so a rerun repeats; not tuning
+astrometricslib/pipelines/astrometry/processing/field_objects.py,_MINIMUM_USABLE_APERTURE_FRACTION,Plumbing: an empty aperture mostly off the frame or masked says nothing about the sky
+astrometricslib/pipelines/astrometry/processing/field_objects.py,_PLACEMENT_ATTEMPTS_PER_APERTURE,Plumbing: how many random placements are tried per empty aperture before giving up
+astrometricslib/pipelines/astrometry/processing/field_objects.py,_TOUCHING_DISTANCE_SCALE,Geometry: two same-shaped ellipses touch when their centers are two outline sizes apart
 astrometricslib/pipelines/astrometry/processing/gaia_depth.py,_BAND_SAMPLES,Sampling resolution of the passband integral; structure
 astrometricslib/pipelines/astrometry/processing/gaia_depth.py,predict_gaia_query_depth.central_obstruction_fraction,Argument default of 0 for an optic with no central obstruction; the caller passes the real value
 astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_CHILDREN_PER_TILE,A HEALPix tile always has four children one level finer; structure
@@ -283,6 +287,9 @@ astrometricslib/pipelines/shared/binned_sky_plane.py,block_medians.minimum_valid
 astrometricslib/pipelines/shared/catalog_star_identity.py,_ALIAS_NAME_RANK_LIMIT,Which SIMBAD names are kept as aliases for display; no measurement uses them
 astrometricslib/pipelines/shared/catalog_star_identity.py,_MAXIMUM_ALIASES,Cap on the aliases kept for display; record size only
 astrometricslib/pipelines/shared/equipment.py,query_configurations.offset,Pagination start; 0 means from the first row
+astrometricslib/pipelines/shared/field_object_catalog.py,KEEP_INSIDE_OTHER_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
+astrometricslib/pipelines/shared/field_object_catalog.py,MAXIMUM_IDENTIFIER_LOOKUPS,"Plumbing: timeout, cache size, retention or query size"
+astrometricslib/pipelines/shared/field_object_catalog.py,MINIMUM_UNNAMED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/shared/frame_orientation.py,_FIT_POINTS_PER_SIDE,"Fitting grid density for a smooth exact mapping; the fit residual is far below 0.01 pixel (MOV-09), so it does not change results"
 astrometricslib/pipelines/shared/frame_scanning.py,HEADER_FIELDS_VERSION,Record format version: which header fields a frame record holds; not a measurement
 astrometricslib/pipelines/shared/frame_star_match.py,_QUADRANT_COUNT,A frame has four quadrants; geometry
@@ -458,12 +465,9 @@ astrometricslib/pipelines/stacking/post_processing/background_gradient.py,SPREAD
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,_CORNER_RADIUS_SQUARED,Geometry of the fit: the corner sits at r squared of 2.
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,_SKY_DIRECTION_STEP_PIXELS,Step used to turn an array direction into a sky angle; any step inside the frame gives the same angle.
 astrometricslib/pipelines/stacking/post_processing/bright_object.py,_SAMPLE_STRIDE,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,KEEP_INSIDE_OTHER_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_FRAME_FRACTION,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
-astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_IDENTIFIER_LOOKUPS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_LISTED_OBJECTS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MINIMUM_LISTED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
-astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MINIMUM_UNNAMED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_FALLBACK_HALO_PIXELS,Halo radius used only when the color stack's star width cannot be measured; the photometry fallback circle.
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_GAIA_MARGIN_DEGREES,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_HALO_FILL_MINIMUM_WEIGHT,Least share of outside pixels below which a halo is left gray; numerics.

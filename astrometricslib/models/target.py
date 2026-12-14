@@ -30,7 +30,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 
 if TYPE_CHECKING:
-    from astrometricslib.utilities.stack_labels import FieldStar
+    from astrometricslib.utilities.stack_labels import FieldObject, FieldStar
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -362,6 +362,29 @@ class StackConfigurationResult(BaseModel):
 
         return read_field_stars(self.stacked_image) if self.stacked_image else []
 
+    @property
+    def field_objects(self) -> list[FieldObject]:
+        """Read the galaxies, nebulae and groups astrometry saw on this stack.
+
+        The objects come from the stack's labels file on every use, without
+        reading its star lists, and only while the file's stamp matches the
+        stack. This is a plain property, not a field: it is not saved or
+        serialized.
+
+        Returns
+        -------
+        field_objects : `list` [`FieldObject`]
+            Each object has ``name``, ``simbad_id``, ``kind``, ``x``, ``y``
+            (1-based pixels), ``major_axis_px``, ``minor_axis_px``,
+            ``angle_deg``, ``ra_deg``, ``dec_deg``, ``major_axis_arcmin``,
+            ``minor_axis_arcmin``, ``shape_assumed`` and ``members``. Empty
+            when no run has looked for objects on the stack, none was seen,
+            or the stack changed since.
+        """
+        from astrometricslib.utilities.stack_labels import read_field_objects
+
+        return read_field_objects(self.stacked_image) if self.stacked_image else []
+
 
 class AsteroidDetectionResult(BaseModel):
     """One asteroid-detection run's candidates and quality assessment."""
@@ -399,9 +422,13 @@ class PreviewBrightObject(BaseModel):
         ``"object"`` protects the object named below, whatever the target's
         kind.
     simbad_id : `str` or `None`
-        SIMBAD's main name of the chosen object (mode ``"object"``).
+        SIMBAD's main name of the chosen object (mode ``"object"``). The
+        name alone is enough: ``targets.update`` fills the position and size
+        in from what the target's stacks show or the list of objects in its
+        frame.
     ra_deg : `float` or `None`
-        The chosen object's right ascension in degrees (ICRS, J2000).
+        The chosen object's right ascension in degrees (ICRS, J2000). Saved
+        in full, so reading the choice needs no lookup.
     dec_deg : `float` or `None`
         The chosen object's declination in degrees.
     major_axis_arcmin : `float` or `None`

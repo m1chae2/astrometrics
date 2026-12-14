@@ -16,15 +16,23 @@ from astropy.io import fits
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.cached_simbad_driver import CachedSimbadDriver
-from astrometricslib.foundation.errors import ExternalServiceError
-from astrometricslib.models.target import PreviewBrightObject, Target
+from astrometricslib.foundation.errors import ExternalServiceError, InvalidArgumentError
+from astrometricslib.models.target import PreviewBrightObject, StackConfigurationResult, Target
+from astrometricslib.pipelines.shared.stack_sidecar import write_stamped_record
 from astrometricslib.pipelines.stacking.post_processing import bright_object_choices
 from astrometricslib.pipelines.stacking.post_processing.bright_object_choices import (
     common_name_rank,
+    fill_preview_bright_object,
     list_bright_object_choices,
+    list_target_bright_objects,
 )
 from astrometricslib.test.synthetic.fake_simbad import FakeSimbad
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
+from astrometricslib.utilities.stack_labels import (
+    LABELS_FILE_VERSION,
+    LABELS_STAMP_KEY,
+    labels_path_for,
+)
 
 SIZE = 200
 SCALE_ARCSEC = 10.0
@@ -261,3 +269,121 @@ def test_a_failed_identifier_question_keeps_the_main_names(tmp_path: Path) -> No
     result = list_bright_object_choices("M 52", write_stack(tmp_path / "s.fits"), simbad)
 
     assert [entry.simbad_id for entry in result.objects] == ["Some cloud"]
+
+
+TWO_NEBULAE = (
+    ("Far nebula", CENTER_RA, CENTER_DEC + 0.2, "HII", 10.0),
+    ("Near nebula", CENTER_RA, CENTER_DEC + 0.02, "HII", 9.0),
+)
+
+
+def target_with_labels(tmp_path: Path, seen: list[str] | None) -> Target:
+    """Make a target whose solved stack has a labels file.
+
+    Parameters
+    ----------
+    tmp_path : `pathlib.Path`
+        The folder for the stack.
+    seen : `list` [`str`] or `None`
+        The SIMBAD ids astrometry saw on the stack, or `None` for no labels
+        file at all.
+
+    Returns
+    -------
+    target : `Target`
+        M 52 with the stack.
+    """
+    stack = write_stack(tmp_path / "stack.fits")
+    if seen is not None:
+        objects = [
+            {
+                "name": name,
+                "simbad_id": name,
+                "kind": "nebula",
+                "x": 100.0,
+                "y": 100.0,
+                "major_axis_px": 30.0,
+                "minor_axis_px": 30.0,
+                "angle_deg": 0.0,
+                "ra_deg": 11.5,
+                "dec_deg": 22.5,
+                "major_axis_arcmin": 4.5,
+                "minor_axis_arcmin": 4.5,
+            }
+            for name in seen
+        ]
+        write_stamped_record(
+            labels_path_for(stack),
+            stack,
+            LABELS_FILE_VERSION,
+            LABELS_STAMP_KEY,
+            {"object_search": {"status": "measured"}, "stars": [], "objects": objects},
+        )
+    target = Target(id="M 52")
+    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=stack))
+    return target
+
+
+def test_the_menu_lists_only_the_seen_objects_once_astrometry_measured_them(tmp_path: Path) -> None:
+    """A solved stack with objects in its labels hides the unseen ones."""
+    target = target_with_labels(tmp_path, ["Near nebula"])
+
+    result = list_target_bright_objects(target, fake_simbad(rows(*TWO_NEBULAE)))
+
+    assert [entry.simbad_id for entry in result.objects] == ["Near nebula"]
+
+
+def test_the_menu_is_unchanged_without_measured_objects(tmp_path: Path) -> None:
+    """With no labels file the menu lists every candidate, as before."""
+    target = target_with_labels(tmp_path, None)
+
+    result = list_target_bright_objects(target, fake_simbad(rows(*TWO_NEBULAE)))
+
+    assert sorted(entry.simbad_id for entry in result.objects) == ["Far nebula", "Near nebula"]
+
+
+def test_a_name_alone_gets_its_position_and_size_from_the_stacks_seen_objects(tmp_path: Path) -> None:
+    """The stack's saved object gives the position and the catalog size."""
+    target = target_with_labels(tmp_path, ["Near nebula"])
+    simbad = fake_simbad(rows(*TWO_NEBULAE))
+
+    filled = fill_preview_bright_object(
+        target, PreviewBrightObject(mode="object", simbad_id="Near nebula"), simbad
+    )
+
+    assert (filled.ra_deg, filled.dec_deg, filled.major_axis_arcmin) == (11.5, 22.5, 4.5)
+    assert simbad.tap_calls == []
+
+
+def test_a_name_alone_falls_back_to_the_menu_answer(tmp_path: Path) -> None:
+    """With no labels file, SIMBAD's list gives the position and size."""
+    target = target_with_labels(tmp_path, None)
+
+    filled = fill_preview_bright_object(
+        target,
+        PreviewBrightObject(mode="object", simbad_id="Near nebula"),
+        fake_simbad(rows(*TWO_NEBULAE)),
+    )
+
+    assert (filled.ra_deg, filled.dec_deg, filled.major_axis_arcmin) == (CENTER_RA, CENTER_DEC + 0.02, 9.0)
+
+
+def test_an_unknown_name_alone_is_refused(tmp_path: Path) -> None:
+    """A name neither the stacks nor the list know raises a plain error."""
+    target = target_with_labels(tmp_path, None)
+
+    with pytest.raises(InvalidArgumentError, match="Nowhere nebula"):
+        fill_preview_bright_object(
+            target,
+            PreviewBrightObject(mode="object", simbad_id="Nowhere nebula"),
+            fake_simbad(rows(*TWO_NEBULAE)),
+        )
+
+
+def test_a_choice_with_every_field_is_returned_as_it_is(tmp_path: Path) -> None:
+    """The four-field call does no lookup."""
+    simbad = fake_simbad(rows(*TWO_NEBULAE))
+    full = PreviewBrightObject(mode="object", simbad_id="X", ra_deg=1.0, dec_deg=2.0, major_axis_arcmin=3.0)
+
+    assert fill_preview_bright_object(target_with_labels(tmp_path, None), full, simbad) is full
+    assert simbad.tap_calls == []

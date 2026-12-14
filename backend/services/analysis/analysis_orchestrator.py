@@ -272,7 +272,10 @@ def _picture_place(astrometrics: Any, stack_path: str) -> tuple[int, int, int, i
 
 
 def _label_payload(
-    labels: Any, place: tuple[int, int, int, int], index: _PhotometryIndex | None
+    labels: Any,
+    place: tuple[int, int, int, int],
+    index: _PhotometryIndex | None,
+    field_objects: Any = (),
 ) -> dict[str, Any]:
     """Turn a stack's labels into the plain data the app reads.
 
@@ -285,6 +288,9 @@ def _label_payload(
         The processed picture's corner on the stack and its size.
     index : `_PhotometryIndex` or `None`
         The stars with photometry, or `None` when none are known.
+    field_objects : `list` [`FieldObject`], optional
+        The galaxies, nebulae and groups seen on the stack, in 1-based
+        pixels of the stack.
 
     Returns
     -------
@@ -293,7 +299,14 @@ def _label_payload(
         crop corner), each with ``id``, ``name``, ``x``, ``y``,
         ``referenceWidth``, ``referenceHeight``, ``libraryId``,
         ``matchKind``, ``isCatalogIdentified`` and ``hasPhotometry``;
-        ``namedCount`` and ``photometryCount``.
+        ``namedCount`` and ``photometryCount``; ``objects``, the field
+        objects moved by the same corner (only ``x`` and ``y`` change; a
+        crop leaves the axes and the angle alone), each with ``name``,
+        ``simbadId``, ``kind``, ``x``, ``y``, ``majorAxisPx``,
+        ``minorAxisPx``, ``angleDeg``, ``raDeg``, ``decDeg``,
+        ``majorAxisArcmin``, ``minorAxisArcmin``, ``shapeAssumed``,
+        ``members``, ``referenceWidth`` and ``referenceHeight``. It is
+        empty for a stack made before objects were kept.
     """
     offset_x, offset_y, width, height = place
     stars = []
@@ -311,10 +324,32 @@ def _label_payload(
             "isCatalogIdentified": True,
             "hasPhotometry": record_name is not None,
         })
+    objects = [
+        {
+            "name": seen.name,
+            "simbadId": seen.simbad_id,
+            "kind": seen.kind,
+            "x": seen.x - offset_x,
+            "y": seen.y - offset_y,
+            "majorAxisPx": seen.major_axis_px,
+            "minorAxisPx": seen.minor_axis_px,
+            "angleDeg": seen.angle_deg,
+            "raDeg": seen.ra_deg,
+            "decDeg": seen.dec_deg,
+            "majorAxisArcmin": seen.major_axis_arcmin,
+            "minorAxisArcmin": seen.minor_axis_arcmin,
+            "shapeAssumed": seen.shape_assumed,
+            "members": list(seen.members),
+            "referenceWidth": width,
+            "referenceHeight": height,
+        }
+        for seen in field_objects
+    ]
     return {
         "stars": stars,
         "namedCount": len(stars),
         "photometryCount": sum(1 for star in stars if star["hasPhotometry"]),
+        "objects": objects,
     }
 
 
@@ -1063,7 +1098,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         labels = entry.field_stars
         if labels:
             index = self._photometry_index(target, target_id, running)
-            payload = _label_payload(labels, _picture_place(self.astrometrics, stack_path), index)
+            payload = _label_payload(
+                labels, _picture_place(self.astrometrics, stack_path), index, entry.field_objects
+            )
             payload["noPlateSolution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")

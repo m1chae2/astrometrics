@@ -16,7 +16,7 @@ Clicking the Frame Analysis title hides the right column, including Image Contro
 | --- | --- |
 | Display | Linear or Auto Stretch. Auto Stretch brightens faint detail |
 | Detections | Marks every star that the astrometry run detected on the image |
-| Astrometry | Shows or hides star names drawn over the image. On the stack, the first click names the detected stars as a job, and the stack is plate solved first if it has no solution. A circle marks a named star, a dashed circle a detection with no catalog star, and a cross a catalog star the finder missed. On a raw frame, the button shows the target's catalog stars, and only when the frame has a plate solution. Clicking a star opens the star profile |
+| Astrometry | Shows or hides star names drawn over the image. On the stack, the first click names the detected stars as a job, and the stack is plate solved first if it has no solution. A circle marks a named star, a dashed circle a detection with no catalog star, and a cross a catalog star the finder missed. A light-green outline with a name marks a galaxy or nebula seen on the stack, and a dashed outline marks a galaxy group. Larger objects are named first, and names never cover each other. Hover a name to see the kind and size. Stacks solved before this feature get these objects the next time astrometry runs on them. On a raw frame, the button shows the target's catalog stars, and only when the frame has a plate solution. Clicking a star opens the star profile |
 | Blink | Appears for a flagged or set-aside frame. Switches between that frame and a typical frame of its session, at the same place. The B key does the same |
 | + and - | Zoom in and zoom out |
 | Fit and 1:1 | Fit the image to the panel, or show actual size |
@@ -49,7 +49,7 @@ The panel has two tabs, Analysis and Data.
 | Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. Console opens the Command Console. × dismisses the job after confirmation |
 | Data tab, Stack | Appears when the target has more than one stack. A choice shows that stack and sets the File Browser filters to match |
 | Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer. Below each row, a summary gives how many frames were stacked, the frames set aside or left out and why, and any warnings. Compare with the previous stack measures the new stack against the one before |
-| Data tab, Enhance | Brings out detail in a bright nebula or galaxy that would otherwise turn white in the picture. The choice is used at the next stack or Post Process Target |
+| Data tab, Enhance | Brings out detail in a bright nebula or galaxy that would otherwise turn white in the picture. Once the stack is plate solved, the list shows only the nebulae and galaxies seen on it. The choice is used at the next stack or Post Process Target |
 | Data tab, Integration Goal | Quick look, Standard or Deep. The row states how close the stack is to that goal and how much more exposure time it needs |
 | Data tab, Frame status timeline | Shows when each frame was taken and whether it was included, flagged or set aside |
 | Data tab, Calibration | Complete when every group of light frames has matching darks, flats and bias. Otherwise Frames missing. Hovering over the chip shows a table of the groups |

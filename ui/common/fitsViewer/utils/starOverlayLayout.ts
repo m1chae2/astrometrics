@@ -127,7 +127,7 @@ export function labelBudgetForView(transform: StarScreenTransform): number {
 }
 
 /** A rectangle on screen. */
-interface ScreenBox { left: number; right: number; top: number; bottom: number }
+export interface ScreenBox { left: number; right: number; top: number; bottom: number }
 
 /**
  * Gives the screen area a star's reticle and badge cover, with the minimum gap around it.
@@ -164,6 +164,7 @@ function labelFootprint(position: { x: number; y: number }, badgeWidth: number, 
  * @param estimateLabelWidth Gives a star's badge width in screen pixels.
  * @param budget The most labels to choose; the view's cap when omitted.
  * @param isSelected Tells whether a star is the selected one.
+ * @param reservedBoxes Screen areas already taken (the badges of object labels); no label may touch them.
  * @returns The ids of the stars to label.
  */
 export function chooseLabeledStarIds(
@@ -171,10 +172,11 @@ export function chooseLabeledStarIds(
   transform: StarScreenTransform,
   estimateLabelWidth: (star: AstrometryOverlayStar) => number,
   budget: number = labelBudgetForView(transform),
-  isSelected: (star: AstrometryOverlayStar) => boolean = () => false
+  isSelected: (star: AstrometryOverlayStar) => boolean = () => false,
+  reservedBoxes: readonly ScreenBox[] = []
 ): Set<string> {
   const chosen = new Set<string>();
-  const boxes: ScreenBox[] = [];
+  const boxes: ScreenBox[] = [...reservedBoxes];
   const candidates: Array<{ star: AstrometryOverlayStar; rank: number; magnitude: number; index: number; selected: boolean }> = [];
   stars.forEach((star, index) => {
     if (!isInView(starScreenPosition(star, transform), transform)) return;
@@ -186,7 +188,8 @@ export function chooseLabeledStarIds(
   candidates.sort((a, b) => Number(b.selected) - Number(a.selected)
     || a.rank - b.rank || a.magnitude - b.magnitude || a.index - b.index);
   for (const { star } of candidates) {
-    if (chosen.size >= budget) break;
+    // The selected star is always labeled, even when the objects have used the whole budget.
+    if (chosen.size >= budget && !isSelected(star)) break;
     const box = labelFootprint(starScreenPosition(star, transform), estimateLabelWidth(star), transform.viewWidth);
     const overlaps = boxes.some(
       (other) => box.left < other.right && box.right > other.left

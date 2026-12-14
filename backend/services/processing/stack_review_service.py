@@ -247,7 +247,8 @@ class _QuickReads:
         The choice is saved on the target and read the next time its picture
         is made. ``"auto"`` lets the stretch use the target itself, when it
         is a nebula or a galaxy; ``"off"`` never uses the masked stretch;
-        ``"object"`` protects the object given.
+        ``"object"`` protects the object given. Given only ``simbad_id``, the
+        library fills the position and size from the objects the stacks show.
 
         Parameters
         ----------
@@ -274,9 +275,10 @@ class _QuickReads:
         Raises
         ------
         InvalidArgumentError
-            If ``mode`` is unknown, ``"object"`` lacks a name or a position
-            inside the sky, or ``name`` is not in the stack's list (the
-            message lists the objects that are).
+            If ``mode`` is unknown, ``"object"`` lacks an id (or a name), a
+            position is half given or outside the sky, the library finds no
+            position for an id given alone, or ``name`` is not in the stack's
+            list (the message lists the objects that are).
         """
         if mode not in ("auto", "off", "object"):
             raise InvalidArgumentError(f"Unknown mode {mode!r}. Choose from: auto, off, object.")
@@ -297,9 +299,18 @@ class _QuickReads:
             simbad_id, ra_deg, dec_deg = listed.simbad_id, listed.ra_deg, listed.dec_deg
             major_axis_arcmin = listed.major_axis_arcmin
         if mode == "object":
-            if not simbad_id or ra_deg is None or dec_deg is None:
-                raise InvalidArgumentError("Mode 'object' needs simbad_id, ra_deg and dec_deg.")
-            if not (0.0 <= ra_deg < 360.0 and -90.0 <= dec_deg <= 90.0):
+            if not simbad_id:
+                raise InvalidArgumentError("Mode 'object' needs simbad_id, or a name from the frame's list.")
+            if (ra_deg is None) != (dec_deg is None):
+                raise InvalidArgumentError("Give both ra_deg and dec_deg, or neither.")
+            # With the id alone, `targets.update` fills the position and size
+            # from the objects the stacks show (or SIMBAD) and refuses an
+            # id it cannot find.
+            if (
+                ra_deg is not None
+                and dec_deg is not None
+                and not (0.0 <= ra_deg < 360.0 and -90.0 <= dec_deg <= 90.0)
+            ):
                 raise InvalidArgumentError("The position of the object is outside the sky.")
             if major_axis_arcmin is not None and not major_axis_arcmin > 0.0:
                 raise InvalidArgumentError("major_axis_arcmin must be positive.")
@@ -312,8 +323,10 @@ class _QuickReads:
             )
         else:
             choice = PreviewBrightObject(mode=mode)
-        self._astrometrics.targets.update(subject, preview_bright_object=choice)
-        return choice
+        updated = self._astrometrics.targets.update(subject, preview_bright_object=choice)
+        # The library may have filled the position and size: give that.
+        saved = getattr(updated, "preview_bright_object", None)
+        return saved if isinstance(saved, PreviewBrightObject) else choice
 
 
 class StackReviewService(_QuickReads):

@@ -172,6 +172,7 @@ export const TargetViewerManager: React.FC<Props> = ({
           stretch={false}
           displayRange={STRETCHED_PICTURE_RANGE}
           overlayStars={labelsShown ? astrometry.stars : undefined}
+          overlayObjects={labelsShown ? astrometry.objects : undefined}
           showOverlay={labelsShown}
           onStarClick={handleStarClick}
           selectedStarId={selectedStarId}

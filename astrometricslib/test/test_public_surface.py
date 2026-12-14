@@ -476,7 +476,7 @@ def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
     from astrometricslib.models.target import StackConfigurationResult
 
     result = StackConfigurationResult(configuration_key="Cam@300mm")
-    for name in ("wcs", "field_stars", "pictures"):
+    for name in ("wcs", "field_stars", "field_objects", "pictures"):
         assert name not in StackConfigurationResult.model_fields
         assert isinstance(StackConfigurationResult.__dict__[name], property)
         assert name not in result.model_dump()
@@ -484,6 +484,7 @@ def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
         assert name not in result.__dict__
     assert result.wcs is None
     assert result.field_stars == []
+    assert result.field_objects == []
     assert result.pictures == []
 
 

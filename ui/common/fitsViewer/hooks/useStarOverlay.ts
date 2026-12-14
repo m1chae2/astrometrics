@@ -9,7 +9,15 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { ParsedFitsData } from './useFitsLoader';
 import { baseToTurned, turnedSize } from '../displayTurn';
 import type { QuarterTurn } from '../displayTurn';
-import type { AstrometryOverlayStar } from '../../services/astronomyService';
+import type { AstrometryOverlayObject, AstrometryOverlayStar } from '../../services/astronomyService';
+import {
+  chooseLabeledObjects,
+  fieldObjectKey,
+  findObjectUnderPointer,
+  objectBoxInView,
+  objectScreenEllipse,
+  turnOverlayObject,
+} from '../utils/fieldObjectLayout';
 import {
   StarScreenTransform,
   chooseLabeledStarIds,
@@ -17,16 +25,27 @@ import {
   findStarNearPointer,
   isInView,
   isStarSelected,
+  labelBudgetForView,
   STAR_HIT_RADIUS_PX,
   overlayPicturePoint,
   starScreenPosition,
 } from '../utils/starOverlayLayout';
+
+/** The shared empty list of objects, so an absent list gives an unchanged `overlayObjects`. */
+const NO_OBJECTS: AstrometryOverlayObject[] = [];
 
 /** Radius, in screen pixels, of the thin circle drawn on every star. */
 const MARKER_RADIUS_PX = 5;
 
 /** Radius, in screen pixels, of the smaller marks for unmatched and missed stars when zoomed out. */
 const SMALL_MARKER_RADIUS_PX = 3;
+
+/** Width, in screen pixels, of an object's outline, and of the dark line under it. */
+const OBJECT_LINE_WIDTH_PX = 1.5;
+const OBJECT_SHADOW_WIDTH_PX = 3.5;
+
+/** Dash pattern, in screen pixels, of a galaxy group's outline (its member galaxies are solid). */
+const GROUP_DASH_PX = [6, 4];
 
 /** How many screen pixels larger the circle of a star with photometry is than the circle of other named stars. */
 const PHOTOMETRY_MARKER_EXTRA_PX = 2;
@@ -35,6 +54,8 @@ const PHOTOMETRY_MARKER_EXTRA_PX = 2;
 export interface StarOverlayInput {
   /** The overlay stars as the backend placed them, on the picture it drew. */
   overlayStarsAsSent: AstrometryOverlayStar[] | undefined;
+  /** The galaxies, nebulae and galaxy groups as the backend placed them, on the picture it drew. */
+  overlayObjectsAsSent?: AstrometryOverlayObject[];
   /** True while the overlay is switched on. */
   showOverlay: boolean;
   /** True once the full image is on the canvas; star positions are FITS pixels, so the preview gets none. */
@@ -73,8 +94,12 @@ export interface StarOverlay {
   scaleY: number;
   /** The image-to-screen mapping shared by the circles, the labels and the hover test. */
   screenTransform: StarScreenTransform;
+  /** The galaxies, nebulae and groups placed on the picture as it is shown. */
+  overlayObjects: AstrometryOverlayObject[];
   /** The ids of the stars that get a name label. */
   labeledIds: Set<string>;
+  /** The keys (`fieldObjectKey`) of the objects that get a name label. */
+  labeledObjectKeys: Set<string>;
   /** The canvas the star circles are drawn on. */
   markerCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   /** The star under the pointer, or null. */
@@ -99,10 +124,11 @@ export interface StarOverlay {
  */
 export function useStarOverlay(input: StarOverlayInput): StarOverlay {
   const {
-    overlayStarsAsSent, showOverlay, mainDrawn, selectedStarId, turn, parsedData, bitmap,
+    overlayStarsAsSent, overlayObjectsAsSent, showOverlay, mainDrawn, selectedStarId, turn, parsedData, bitmap,
     drawnSize, effectiveZoom, panX, panY, containerW, containerH,
   } = input;
   const [hoveredStarId, setHoveredStarId] = useState<string | null>(null);
+  const [hoveredObjectKey, setHoveredObjectKey] = useState<string | null>(null);
   const [hoverPoint, setHoverPoint] = useState<{ x: number; y: number } | null>(null);
   const markerCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -120,8 +146,18 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     });
   }, [overlayStarsAsSent, turn, parsedData, bitmap]);
 
-  const refWidth = overlayStars && overlayStars[0]?.referenceWidth ? overlayStars[0].referenceWidth : (drawnSize.w || 1);
-  const refHeight = overlayStars && overlayStars[0]?.referenceHeight ? overlayStars[0].referenceHeight : (drawnSize.h || 1);
+  // The objects turn with the picture the same way.
+  const overlayObjects = useMemo(() => {
+    const objects = overlayObjectsAsSent ?? NO_OBJECTS;
+    if (turn === 0) return objects;
+    return objects.map((object) => turnOverlayObject(
+      object, object.referenceWidth || parsedData?.w || 1, object.referenceHeight || parsedData?.h || 1, turn
+    ));
+  }, [overlayObjectsAsSent, turn, parsedData]);
+
+  const reference = overlayStars?.[0] ?? overlayObjects[0];
+  const refWidth = reference?.referenceWidth ? reference.referenceWidth : (drawnSize.w || 1);
+  const refHeight = reference?.referenceHeight ? reference.referenceHeight : (drawnSize.h || 1);
   const scaleX = (drawnSize.w > 0 && refWidth > 0) ? (drawnSize.w / refWidth) * effectiveZoom : effectiveZoom;
   const scaleY = (drawnSize.h > 0 && refHeight > 0) ? (drawnSize.h / refHeight) * effectiveZoom : effectiveZoom;
 
@@ -130,7 +166,10 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     scaleX, scaleY, panX, panY, viewWidth: containerW, viewHeight: containerH
   };
   // Star positions are FITS pixel positions, so the overlay waits for the full image and is not drawn on the preview.
-  const overlayVisible = Boolean(showOverlay && mainDrawn && overlayStars && overlayStars.length > 0 && drawnSize.w > 0 && drawnSize.h > 0);
+  const overlayVisible = Boolean(
+    showOverlay && mainDrawn && ((overlayStars && overlayStars.length > 0) || overlayObjects.length > 0)
+    && drawnSize.w > 0 && drawnSize.h > 0
+  );
 
   // Only stars with a catalog name get a label; a stack's unmatched detections and missed catalog
   // stars are drawn as markers only.
@@ -138,16 +177,24 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     () => overlayStars?.filter((star) => !star.matchKind || star.matchKind === 'matched'),
     [overlayStars]
   );
-  // The most important names in view are labeled, up to a cap that grows with the zoom.
-  const labeledIds = useMemo(
-    () => (overlayVisible && labelableStars
+  // Objects are labeled first (the largest first); the stars fill what is left of the label cap and keep
+  // clear of the object badges. The selected star is always labeled.
+  const labelChoice = useMemo(() => {
+    const view = { scaleX, scaleY, panX, panY, viewWidth: containerW, viewHeight: containerH };
+    const objectChoice = overlayVisible
+      ? chooseLabeledObjects(overlayObjects, view)
+      : { ids: new Set<string>(), boxes: [] };
+    const starIds = overlayVisible && labelableStars
       ? chooseLabeledStarIds(
-        labelableStars, { scaleX, scaleY, panX, panY, viewWidth: containerW, viewHeight: containerH },
-        estimateBadgeWidth, undefined, (star) => isStarSelected(star, selectedStarId)
+        labelableStars, view, estimateBadgeWidth,
+        Math.max(0, labelBudgetForView(view) - objectChoice.ids.size),
+        (star) => isStarSelected(star, selectedStarId), objectChoice.boxes
       )
-      : new Set<string>()),
-    [overlayVisible, labelableStars, scaleX, scaleY, panX, panY, containerW, containerH, selectedStarId]
-  );
+      : new Set<string>();
+    return { starIds, objectKeys: objectChoice.ids };
+  }, [overlayVisible, overlayObjects, labelableStars, scaleX, scaleY, panX, panY, containerW, containerH, selectedStarId]);
+  const labeledIds = labelChoice.starIds;
+  const labeledObjectKeys = labelChoice.objectKeys;
 
   // Draw one thin circle for every star on a canvas, which stays smooth with thousands of stars.
   // A layout effect runs before the browser paints, so the redrawn canvas lands in the same frame
@@ -164,9 +211,39 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     if (!context) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    if (!overlayVisible || !overlayStars) return;
-    // The marker color is a theme token (`--accent-sky`), read through the layer's own custom property.
+    if (!overlayVisible) return;
     const layerStyle = getComputedStyle(canvas);
+    // Outlines first, so a star's circle is drawn over them. An object has an outline only while it has a
+    // label or the pointer is over it, like a named star's circle.
+    const objectColor = layerStyle.getPropertyValue('--field-object-color').trim();
+    const objectShadow = layerStyle.getPropertyValue('--field-object-shadow-color').trim();
+    const objectView = { scaleX, scaleY, panX, panY, viewWidth: width, viewHeight: height };
+    context.globalAlpha = 1;
+    for (const object of overlayObjects) {
+      const key = fieldObjectKey(object);
+      if (!labeledObjectKeys.has(key) && key !== hoveredObjectKey) continue;
+      const ellipse = objectScreenEllipse(object, objectView);
+      if (!objectBoxInView(ellipse.box, objectView)) continue;
+      context.setLineDash?.(object.kind === 'group' && !ellipse.ring ? GROUP_DASH_PX : []);
+      // A dark line under the colored one keeps the outline readable on bright and dark sky.
+      for (const stroke of [
+        { color: objectShadow, lineWidth: OBJECT_SHADOW_WIDTH_PX },
+        { color: objectColor, lineWidth: OBJECT_LINE_WIDTH_PX },
+      ]) {
+        if (stroke.color) context.strokeStyle = stroke.color;
+        context.lineWidth = stroke.lineWidth;
+        context.beginPath();
+        if (ellipse.ring) {
+          context.arc(ellipse.x, ellipse.y, ellipse.radiusX, 0, Math.PI * 2);
+        } else {
+          context.ellipse(ellipse.x, ellipse.y, ellipse.radiusX, ellipse.radiusY, ellipse.rotationRad, 0, Math.PI * 2);
+        }
+        context.stroke();
+      }
+    }
+    context.setLineDash?.([]);
+    if (!overlayStars) return;
+    // The marker color is a theme token (`--accent-sky`), read through the layer's own custom property.
     const markerColor = layerStyle.getPropertyValue('--star-marker-color').trim()
       || layerStyle.getPropertyValue('--accent-sky').trim();
     context.lineWidth = 1;
@@ -212,7 +289,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
       context.stroke();
     }
     context.setLineDash?.([]);
-  }, [overlayVisible, overlayStars, labeledIds, hoveredStarId, scaleX, scaleY, panX, panY, containerW, containerH]);
+  }, [overlayVisible, overlayStars, overlayObjects, labeledIds, labeledObjectKeys, hoveredStarId, hoveredObjectKey, scaleX, scaleY, panX, panY, containerW, containerH]);
 
   /**
    * Finds the star circle under the pointer, labeled or not, for the tooltip.
@@ -221,20 +298,24 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
    * @param event Pointer move event on the viewer container.
    */
   const handleHoverMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (!overlayVisible || !overlayStars || event.buttons !== 0) return;
+    if (!overlayVisible || event.buttons !== 0) return;
     if ((event.target as Element).closest?.('.fits-renderer__star-group')) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const star = findStarNearPointer(overlayStars, screenTransform, x, y);
+    const star = overlayStars ? findStarNearPointer(overlayStars, screenTransform, x, y) : null;
     setHoveredStarId(star ? star.id : null);
     setHoverPoint(star ? { x, y } : null);
+    // A star wins over the object it lies in.
+    const object = star ? null : findObjectUnderPointer(overlayObjects, screenTransform, x, y);
+    setHoveredObjectKey(object ? fieldObjectKey(object) : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overlayVisible, overlayStars, scaleX, scaleY, panX, panY, containerW, containerH]);
+  }, [overlayVisible, overlayStars, overlayObjects, scaleX, scaleY, panX, panY, containerW, containerH]);
 
   /** Forgets the star under the pointer. */
   const clearHover = useCallback(() => {
     setHoveredStarId(null);
+    setHoveredObjectKey(null);
     setHoverPoint(null);
   }, []);
 
@@ -258,8 +339,13 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     }
   }, [hoveredStarId, hoveredStar]);
 
+  // An object's hover ends when the overlay turns off.
+  useEffect(() => {
+    if (!overlayVisible) setHoveredObjectKey(null);
+  }, [overlayVisible]);
+
   return {
-    overlayStars, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, markerCanvasRef,
+    overlayStars, overlayObjects, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, labeledObjectKeys, markerCanvasRef,
     hoveredStarId: hoveredStar ? hoveredStarId : null, setHoveredStarId, hoverPoint, hoveredStar, handleHoverMove, clearHover,
   };
 }

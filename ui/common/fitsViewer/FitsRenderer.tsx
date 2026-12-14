@@ -27,13 +27,16 @@ import './starOverlay.css';
 import type { QuarterTurn } from './displayTurn';
 import { Badge } from '../components/Badge';
 import { canOpenInAstronomyManager } from './utils/starNames';
-import { AstrometryOverlayStar } from '../services/astronomyService';
+import { AstrometryOverlayObject, AstrometryOverlayStar } from '../services/astronomyService';
 import { Skeleton, UpdatingBar } from '../components/Skeleton';
 import { StretchParameters } from '../types/backendTypes';
 import { computeTooltipPlacement, estimateTooltipWidth, findStarNearPointer } from './utils/starOverlayLayout';
 
 /** Most the pointer may move, in screen pixels, between press and release for the gesture to count as a click and not a pan. */
 export const STAR_CLICK_MOVE_THRESHOLD_PX = 4;
+
+/** The shared empty star list, for an overlay that has only galaxies and nebulae. */
+const NO_STARS: AstrometryOverlayStar[] = [];
 
 /** Props for FitsRenderer: the image, how to draw it, its overlays and the view requests. */
 export interface FitsRendererProps {
@@ -51,6 +54,8 @@ export interface FitsRendererProps {
   /** The library's automatic stretch for a FITS image, sent by the backend; without it a stretched view is linear. */
   stretchParameters?: StretchParameters | null;
   overlayStars?: AstrometryOverlayStar[];
+  /** Galaxies, nebulae and galaxy groups seen on the picture, drawn as outlines with name labels. */
+  overlayObjects?: AstrometryOverlayObject[];
   showOverlay?: boolean;
   onStarClick?: (star: AstrometryOverlayStar) => void;
   selectedStarId?: string | null;
@@ -117,6 +122,7 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
     displayRange,
     stretchParameters,
     overlayStars: overlayStarsAsSent,
+    overlayObjects: overlayObjectsAsSent,
     showOverlay,
     onStarClick,
     selectedStarId,
@@ -207,10 +213,11 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
   const containerH = containerRef.current?.clientHeight || (drawnSize.h * effectiveZoom);
 
   const {
-    overlayStars, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, markerCanvasRef,
+    overlayStars, overlayObjects, overlayVisible, scaleX, scaleY, screenTransform, labeledIds, labeledObjectKeys,
+    markerCanvasRef,
     hoveredStarId, setHoveredStarId, hoverPoint, hoveredStar, handleHoverMove, clearHover,
   } = useStarOverlay({
-    overlayStarsAsSent, showOverlay: Boolean(showOverlay), mainDrawn, selectedStarId, turn, parsedData, bitmap,
+    overlayStarsAsSent, overlayObjectsAsSent, showOverlay: Boolean(showOverlay), mainDrawn, selectedStarId, turn, parsedData, bitmap,
     drawnSize, effectiveZoom, panX, panY, containerW, containerH,
   });
 
@@ -295,9 +302,12 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
             style={{ width: containerW, height: containerH }}
           />
         )}
-        {overlayVisible && overlayStars && (
+        {overlayVisible && (
           <StarLabelLayer
-            stars={overlayStars}
+            stars={overlayStars ?? NO_STARS}
+            objects={overlayObjects}
+            labeledObjectKeys={labeledObjectKeys}
+            containerH={containerH}
             labeledIds={labeledIds}
             selectedStarId={selectedStarId}
             hoveredStarId={hoveredStarId}
@@ -414,6 +424,7 @@ export const FitsRenderer = React.memo(FitsRendererInternal, (prevProps, nextPro
     prevProps.stretchParameters === nextProps.stretchParameters &&
     prevProps.showOverlay === nextProps.showOverlay &&
     prevProps.overlayStars === nextProps.overlayStars &&
+    prevProps.overlayObjects === nextProps.overlayObjects &&
     prevProps.selectedStarId === nextProps.selectedStarId &&
     prevProps.previewBlob === nextProps.previewBlob &&
     prevProps.acceptPrefetch === nextProps.acceptPrefetch &&

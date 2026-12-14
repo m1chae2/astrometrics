@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchStackIdentification,
   startStackIdentification,
+  type AstrometryOverlayObject,
   type AstrometryOverlayStar,
   type StackIdentificationResult,
   type StackIdentificationState,
@@ -22,10 +23,15 @@ import { useJobEndWatcher } from './useJobEndWatcher';
 /** How often the state is read while a job is naming the stars, in milliseconds. */
 const RUNNING_POLL_MS = 2000;
 
+/** The shared empty list, so an unchanged answer gives an unchanged `objects`. */
+const NO_OBJECTS: AstrometryOverlayObject[] = [];
+
 /** What the Astrometry button shows for a stack. */
 export interface StackIdentificationView {
   /** The stars to draw: every named star, each marked when it has photometry. */
   stars: AstrometryOverlayStar[];
+  /** The galaxies, nebulae and groups seen on the stack; empty when there are none. */
+  objects: AstrometryOverlayObject[];
   /** True while the names are being made. */
   running: boolean;
   /** One line for the viewer header: progress, the counts and notes, or why there are no names. */
@@ -60,15 +66,20 @@ export function hasNoPlateSolution(state: StackIdentificationState | undefined):
 }
 
 /**
- * Writes the count line: "312 named stars, 48 with photometry".
+ * Writes the count line: "312 named stars, 48 with photometry", and ", 3 galaxies and nebulae" when the
+ * stack has some.
  *
  * @param namedCount How many stars are named.
  * @param photometryCount How many of them have photometry.
+ * @param objectCount How many galaxies, nebulae and galaxy groups are outlined (default none).
  * @returns The line, with thousands separators.
  */
-export function describeStarCounts(namedCount: number, photometryCount: number): string {
+export function describeStarCounts(namedCount: number, photometryCount: number, objectCount = 0): string {
   const named = `${namedCount.toLocaleString('en-US')} named ${namedCount === 1 ? 'star' : 'stars'}`;
-  return `${named}, ${photometryCount.toLocaleString('en-US')} with photometry`;
+  const objects = objectCount > 0
+    ? `, ${objectCount.toLocaleString('en-US')} ${objectCount === 1 ? 'galaxy or nebula' : 'galaxies and nebulae'}`
+    : '';
+  return `${named}, ${photometryCount.toLocaleString('en-US')} with photometry${objects}`;
 }
 
 /**
@@ -81,6 +92,7 @@ function countLine(result: StackIdentificationResult): string {
   return describeStarCounts(
     result.namedCount ?? result.stars.length,
     result.photometryCount ?? result.stars.filter((star) => star.hasPhotometry).length,
+    result.objects?.length ?? 0,
   );
 }
 
@@ -159,6 +171,7 @@ export function useStackIdentification(
 
   return {
     stars: enabled && state?.identification ? state.identification.stars : [],
+    objects: enabled && state?.identification ? (state.identification.objects ?? NO_OBJECTS) : NO_OBJECTS,
     running: Boolean(state?.running) || jobId !== null,
     statusText: enabled ? describeStackIdentification(state) : null,
     countText: enabled && state?.identification && state.identification.stars.length > 0

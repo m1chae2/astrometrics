@@ -1,7 +1,8 @@
 /**
  * @file AstrometryToggle.tsx
  * @description The "Astrometry" switch of the Image Viewer's header. While it is on, the viewer labels every
- * named star of the target's imaging stack, and marks the stars that have photometry. The switch is off and
+ * named star of the target's imaging stack, marks the stars that have photometry, and outlines and names the
+ * galaxies and nebulae seen in the picture. The switch is off and
  * says why when the target has no imaging stack. When the stack has no plate solution, that is shown as a
  * status chip next to the switch, not as an error.
  */
@@ -11,7 +12,8 @@ import { StatusChip } from '../components/StatusChip';
 
 /** The tooltip of the switch while it is off. */
 export const ASTROMETRY_TOGGLE_TOOLTIP =
-  'Show star names. Yellow stars have photometry.';
+  'Show star and galaxy names. Yellow stars have photometry. '
+  + 'Green outlines are galaxies and nebulae seen in the picture.';
 
 /** The tooltip of the switch while it is disabled for a target with no imaging stack. */
 export const NO_STACK_TOOLTIP = 'No imaging stack yet.';
@@ -44,7 +46,7 @@ export const AstrometryToggle: React.FC<AstrometryToggleProps> = ({
   enabled, onChange, disabled = false, disabledReason = NO_STACK_TOOLTIP, loading = false, detail = null,
   noPlateSolution = false,
 }) => {
-  const base = loading ? 'Naming stars' : enabled ? 'Hide star names' : ASTROMETRY_TOGGLE_TOOLTIP;
+  const base = loading ? 'Naming stars' : enabled ? 'Hide star and galaxy names' : ASTROMETRY_TOGGLE_TOOLTIP;
   const tooltip = disabled ? disabledReason : enabled && detail && !loading ? `${base}. ${detail}` : base;
   return (
     <>

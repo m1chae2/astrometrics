@@ -101,6 +101,16 @@
   stroke: var(--star-marker-photometry-color);
 }
 
+/* The name badge of a galaxy, nebula or galaxy group has a green edge. It is a plain label: no click, no reticle. */
+.fits-renderer__object-group {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.fits-renderer__badge-bg--object {
+  stroke: var(--field-object-marker);
+}
+
 /* Hover and Focus States */
 .fits-renderer__star-group:hover .fits-renderer__reticle-ring {
   stroke: var(--adwaita-blue-light, var(--adwaita-blue-light));
@@ -172,6 +182,9 @@
   /* A stack's detection with no catalog star, and a catalog star with no detection. */
   --star-marker-unmatched-color: var(--warning-orange);
   --star-marker-catalog-color: var(--accent-purple);
+  /* The outline of a galaxy, nebula or galaxy group, and its dark under-stroke. */
+  --field-object-color: var(--field-object-marker);
+  --field-object-shadow-color: var(--field-object-marker-shadow);
 }
 
 /* The pixel readout floats over the bottom-left corner of the image, so the image keeps its full height.

@@ -7,7 +7,7 @@ import { FitsViewerManager, FitsRendererHandle } from '../../common/fitsViewer/F
 import { FileBrowser, FileBrowserToolbar } from '../fileBrowser/FileBrowser';
 import type { FileItem } from '../fileBrowser/FileBrowser';
 import type { FrameStatusInfo } from '../utils/frameStatus';
-import { AstrometryOverlayStar } from '../../common/services/astronomyService';
+import { AstrometryOverlayObject, AstrometryOverlayStar } from '../../common/services/astronomyService';
 import { Button } from '../../common/components/Button';
 import { DisplayModeSelect } from '../../common/fitsViewer/DisplayModeSelect';
 import type { DisplayMode } from '../../common/fitsViewer/displayMode';
@@ -35,6 +35,8 @@ interface ViewerPanelContainerProps {
   displayMode: DisplayMode;
   onDisplayModeChange: (mode: DisplayMode) => void;
   overlayStars?: AstrometryOverlayStar[];
+  /** Galaxies, nebulae and galaxy groups seen on the stack picture. */
+  overlayObjects?: AstrometryOverlayObject[];
   showAstrometryOverlay?: boolean;
   onToggleAstrometryOverlay?: () => void;
   isLoadingOverlay?: boolean;
@@ -90,7 +92,7 @@ interface ViewerPanelContainerProps {
 export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
   fitsRendererRef, imageUrl, imageBlob, imageFrameInfo, loading, error, selectedTarget,
   autoPanTrigger, disableStretch, displayMode, onDisplayModeChange,
-  overlayStars, showAstrometryOverlay, onToggleAstrometryOverlay, isLoadingOverlay, overlayReason, onStarClick,
+  overlayStars, overlayObjects, showAstrometryOverlay, onToggleAstrometryOverlay, isLoadingOverlay, overlayReason, onStarClick,
   selectedStarId, matchStackTurn, blink, shownFile, focusStar,
   detectionsEnabled, onDetectionsChange, restoreView, onViewChange,
   allFiles, filteredFiles, fileFilterText, setFileFilterText, fileBrowserCamera, setFileBrowserCamera, selectedOptic, setSelectedOptic,
@@ -180,6 +182,7 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
           disableStretch={disableStretch}
           stretch={displayMode === 'auto-stretch'}
           overlayStars={overlayStars}
+          overlayObjects={overlayObjects}
           showOverlay={showAstrometryOverlay}
           onStarClick={onStarClick}
           selectedStarId={selectedStarId}

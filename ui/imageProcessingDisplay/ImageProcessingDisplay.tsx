@@ -710,6 +710,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
       displayMode={displayMode}
       onDisplayModeChange={setDisplayMode}
       overlayStars={overlayStars}
+      overlayObjects={showAstrometryOverlay && isStackShown ? stackOverlay.objects : undefined}
       showAstrometryOverlay={showAstrometryOverlay}
       onToggleAstrometryOverlay={handleToggleAstrometryOverlay}
       isLoadingOverlay={isLoadingOverlay}

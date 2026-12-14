@@ -112,6 +112,29 @@ def test_an_object_choice_is_saved_on_the_target_and_comes_back() -> None:
     assert serialize_rpc_result(saved)["simbadId"] == "NGC  7635"
 
 
+def test_an_object_given_by_simbad_id_alone_is_left_to_the_library_to_fill() -> None:
+    """An id alone goes to ``targets.update``; the filled choice comes back."""
+    service, library = make_service()
+    filled = PreviewBrightObject(
+        mode="object", simbad_id="NGC 7331", ra_deg=339.27, dec_deg=34.41, major_axis_arcmin=10.5
+    )
+    library.targets.update.return_value = Target(id="M 52", preview_bright_object=filled)
+
+    saved = service.set_bright_object("M 52", "object", simbad_id="NGC 7331")
+
+    (_,), keywords = library.targets.update.call_args
+    assert keywords == {"preview_bright_object": PreviewBrightObject(mode="object", simbad_id="NGC 7331")}
+    assert saved == filled
+
+
+def test_the_librarys_refusal_of_an_unknown_id_reaches_the_caller() -> None:
+    """``InvalidArgumentError`` from ``targets.update`` is not caught."""
+    service, library = make_service()
+    library.targets.update.side_effect = InvalidArgumentError("No stack shows 'X'.")
+    with pytest.raises(InvalidArgumentError, match="No stack shows"):
+        service.set_bright_object("M 52", "object", simbad_id="X")
+
+
 def test_off_and_automatic_save_no_object() -> None:
     """Off and Automatic save the mode alone."""
     service, library = make_service()
@@ -140,6 +163,7 @@ def test_an_object_name_in_any_spelling_saves_the_listed_object(name: str) -> No
     [
         {"mode": "sometimes"},
         {"mode": "object"},
+        {"mode": "object", "simbad_id": "X", "ra_deg": 10.0},
         {"mode": "object", "simbad_id": "X", "ra_deg": 400.0, "dec_deg": 0.0},
         {"mode": "object", "simbad_id": "X", "ra_deg": 10.0, "dec_deg": 0.0, "major_axis_arcmin": -1.0},
         {"mode": "object", "name": "M 31"},

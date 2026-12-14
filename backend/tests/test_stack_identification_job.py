@@ -32,7 +32,31 @@ STAR_NAMES = [("Vega", "HD 172167"), ("Deneb", "HD 197345")]
 """A few labels: the name drawn and the id of the star's library record."""
 
 
-def _write_stack(tmp_path: Path, stars: list[tuple[str, str]] | None = None, **processed: Any) -> str:
+FIELD_OBJECT = {
+    "name": "NGC 7331",
+    "simbad_id": "NGC  7331",
+    "kind": "galaxy",
+    "x": 50.0,
+    "y": 40.0,
+    "major_axis_px": 30.0,
+    "minor_axis_px": 12.0,
+    "angle_deg": 25.0,
+    "ra_deg": 339.27,
+    "dec_deg": 34.41,
+    "major_axis_arcmin": 10.5,
+    "minor_axis_arcmin": 3.7,
+    "shape_assumed": False,
+    "members": [],
+}
+"""One object of the labels file, in 1-based pixels of the stack."""
+
+
+def _write_stack(
+    tmp_path: Path,
+    stars: list[tuple[str, str]] | None = None,
+    objects: list[dict[str, Any]] | None = None,
+    **processed: Any,
+) -> str:
     """Write a stack, its labels file and optionally its processed picture.
 
     Parameters
@@ -42,6 +66,9 @@ def _write_stack(tmp_path: Path, stars: list[tuple[str, str]] | None = None, **p
     stars : `list` [`tuple` [`str`, `str`]], optional
         The labels: name and star id. Each sits at pixel (``10 + 10 * i``,
         ``20``). Left out, no labels file is written.
+    objects : `list` [`dict`], optional
+        The labels file's ``objects``; left out, the file has none (as one
+        written before objects were kept).
     **processed : `Any`
         Header cards of the ``_processed.fits`` picture to write beside the
         stack (such as ``CROPX0``); no picture is written without any.
@@ -71,6 +98,8 @@ def _write_stack(tmp_path: Path, stars: list[tuple[str, str]] | None = None, **p
                 for index, (name, star_id) in enumerate(stars)
             ],
         }
+        if objects is not None:
+            record["objects"] = objects
         with open(labels_path_for(str(stack)), "w", encoding="utf-8") as handle:
             json.dump(record, handle)
     return str(stack)
@@ -289,6 +318,30 @@ def test_labels_move_by_the_processed_pictures_crop_cards_at_serve_time(tmp_path
         picture[0].header["CROPX0"] = 2
     star = orchestrator.get_stack_identification("M 99", stack)["identification"]["stars"][0]
     assert star["x"] == pytest.approx(10.0 - 2)
+
+
+def test_field_objects_move_by_the_crop_corner_and_keep_their_axes(tmp_path: Path) -> None:
+    """An object moves by the crop corner; its axes and angle stay."""
+    stack = _write_stack(tmp_path, STAR_NAMES, objects=[FIELD_OBJECT], CROPX0=6, CROPY0=4, CROPW=70, CROPH=60)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+
+    (seen,) = orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"]
+
+    assert (seen["x"], seen["y"]) == (44.0, 36.0)
+    assert (seen["majorAxisPx"], seen["minorAxisPx"], seen["angleDeg"]) == (30.0, 12.0, 25.0)
+    assert (seen["referenceWidth"], seen["referenceHeight"]) == (70, 60)
+    assert (seen["name"], seen["simbadId"], seen["kind"]) == ("NGC 7331", "NGC  7331", "galaxy")
+    assert (seen["raDeg"], seen["decDeg"]) == (339.27, 34.41)
+    assert (seen["majorAxisArcmin"], seen["minorAxisArcmin"]) == (10.5, 3.7)
+    assert seen["shapeAssumed"] is False
+    assert seen["members"] == []
+
+
+def test_a_stack_made_before_objects_were_kept_has_an_empty_object_list(tmp_path: Path) -> None:
+    """No ``objects`` in the labels file gives ``objects: []``."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+    assert orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"] == []
 
 
 def test_a_picture_with_no_crop_cards_has_no_offset(tmp_path: Path) -> None:

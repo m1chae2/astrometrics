@@ -278,9 +278,13 @@ export interface AsteroidDetectionResult {
  * ``"object"`` protects the object named below, whatever the target's
  * kind.
  * simbad_id : `str` or `None`
- * SIMBAD's main name of the chosen object (mode ``"object"``).
+ * SIMBAD's main name of the chosen object (mode ``"object"``). The
+ * name alone is enough: ``targets.update`` fills the position and size
+ * in from what the target's stacks show or the list of objects in its
+ * frame.
  * ra_deg : `float` or `None`
- * The chosen object's right ascension in degrees (ICRS, J2000).
+ * The chosen object's right ascension in degrees (ICRS, J2000). Saved
+ * in full, so reading the choice needs no lookup.
  * dec_deg : `float` or `None`
  * The chosen object's declination in degrees.
  * major_axis_arcmin : `float` or `None`

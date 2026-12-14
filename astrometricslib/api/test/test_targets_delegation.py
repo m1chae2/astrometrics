@@ -21,10 +21,11 @@ from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.catalog_queries import TargetCameraCounts
 from astrometricslib.models.page import Page
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, PreviewBrightObject, Target
 from astrometricslib.pipelines.shared import target_overview, target_records
 from astrometricslib.pipelines.shared.quality import frame_statistics
 from astrometricslib.pipelines.stacking import frame_queries
+from astrometricslib.pipelines.stacking.post_processing import bright_object_choices
 
 
 def _make_catalog() -> TargetCatalog:
@@ -173,6 +174,22 @@ def test_update_changes_fields_saves_and_returns_the_target(monkeypatch: pytest.
         False,
     )
     save.assert_called_once_with(catalog)
+
+
+def test_update_fills_a_chosen_object_that_names_only_its_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``update`` completes a ``PreviewBrightObject`` before it saves it."""
+    catalog = _make_catalog()
+    monkeypatch.setattr(target_records, "save_targets", MagicMock())
+    filled = PreviewBrightObject(mode="object", simbad_id="NGC 1", ra_deg=1.0, dec_deg=2.0)
+    fill = MagicMock(return_value=filled)
+    monkeypatch.setattr(bright_object_choices, "fill_preview_bright_object", fill)
+    target = Target(id="M13")
+    catalog._targets.append(target)
+
+    catalog.update(target, preview_bright_object=PreviewBrightObject(mode="object", simbad_id="NGC 1"))
+
+    assert target.preview_bright_object == filled
+    fill.assert_called_once()
 
 
 def test_update_refuses_an_unknown_field_or_target(monkeypatch: pytest.MonkeyPatch) -> None:

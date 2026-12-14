@@ -7,13 +7,18 @@
  * marked by the overlay.
  */
 import { useCallback, useEffect, useRef } from 'react';
-import type { AstrometryOverlayStar } from '../../services/astronomyService';
+import type { AstrometryOverlayObject, AstrometryOverlayStar } from '../../services/astronomyService';
 import { useStackIdentification } from './useStackIdentification';
+
+/** The shared empty list, so a switch that is off gives an unchanged `objects`. */
+const NO_OBJECTS: AstrometryOverlayObject[] = [];
 
 /** What a screen needs to draw and explain the Astrometry switch on a stack. */
 export interface StackAstrometryOverlay {
   /** The named stars to draw (empty while the switch is off). */
   stars: AstrometryOverlayStar[];
+  /** The galaxies, nebulae and galaxy groups seen on the stack (empty while the switch is off). */
+  objects: AstrometryOverlayObject[];
   /** The count line, "N named stars, M with photometry", or null until the names are read. */
   countText: string | null;
   /** One line for the button's tooltip: progress, the count line and notes, or why nothing is drawn. */
@@ -40,7 +45,7 @@ export interface StackAstrometryOverlay {
  * @param targetId The selected target, or null.
  * @param stackPath The stack shown, or null when no stack is shown (nothing is read then).
  * @param enabled True while the Astrometry switch is on.
- * @returns The stars, the count line, the loading state and `requestNames`.
+ * @returns The stars, the galaxies and nebulae, the count line, the loading state and `requestNames`.
  */
 export function useStackAstrometryOverlay(
   targetId: string | null,
@@ -64,6 +69,7 @@ export function useStackAstrometryOverlay(
   const active = enabled && stackPath !== null;
   return {
     stars: active ? identification.stars : [],
+    objects: active ? identification.objects : NO_OBJECTS,
     countText: active ? identification.countText : null,
     reason: active ? identification.statusText : null,
     isLoading: active && (identification.running || !identification.isLoaded),

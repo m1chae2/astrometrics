@@ -38,6 +38,7 @@ class CountingSimbad:
     def __init__(self) -> None:
         """Start with no queries and the one star at pixel (50, 50)."""
         self.radii: list[str] = []
+        self.tap_queries: list[str] = []
         ra, dec = _sky(50, 50)
         self.table = Table({
             "main_id": Column(["* alf Lyr"], dtype=object),
@@ -48,6 +49,20 @@ class CountingSimbad:
             "ra": [ra],
             "dec": [dec],
         })
+
+    def query_tap(self, adql_query: str) -> None:
+        """Record a table question and answer that the field has no objects.
+
+        The naming step also looks for the galaxies and nebulae of the field
+        (#229); these tests are about the star catalogs, so no object is
+        listed.
+
+        Parameters
+        ----------
+        adql_query : `str`
+            The query text, kept.
+        """
+        self.tap_queries.append(adql_query)
 
     def query_region(self, coordinates: Any, radius: str, **_keywords: Any) -> Table:
         """Count the query and give the star.

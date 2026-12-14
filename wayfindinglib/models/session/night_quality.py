@@ -1,7 +1,7 @@
 """Purpose: The quality of one observing night, for the night review.
 
 Description: `review.nights.get(night)`
-returns a `NightQuality` (use case UC1 in `Wayfinding_Quality_Use_Cases.md`).
+returns a `NightQuality`.
 It lists each target imaged that night with where its time went (the loss
 account against a stated goal and reference), the warnings the night's
 measurements raise, and a count that decides whether the target needs

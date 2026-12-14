@@ -2,8 +2,7 @@
 
 Description: Verifies recovery succeeds and stops on the first ENABLED
 outcome, attempts are bounded by max_attempts, the backoff interval is
-applied between attempts, and exhaustion escalates to safe state --
-the behavior `Wayfinding_Library_Architecture.md` Section 5.6 describes.
+applied between attempts, and exhaustion escalates to safe state.
 """
 
 from wayfindinglib.models.policy.device_state import DeviceSummaryState

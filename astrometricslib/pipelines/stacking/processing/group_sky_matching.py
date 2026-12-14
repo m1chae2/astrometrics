@@ -25,6 +25,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -53,6 +54,8 @@ SKY_MATCH_BLOCK_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # A block counts only when at least this share of its pixels hold trusted
@@ -68,6 +71,8 @@ SKY_MATCH_BLOCK_VALID_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # A plane has three numbers, and the clipped fit needs many more blocks than
@@ -82,6 +87,8 @@ SKY_MATCH_MINIMUM_BLOCKS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 

@@ -36,6 +36,7 @@ from astrometricslib.models.moving_object_config import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -117,6 +118,8 @@ _POINTING_CORRECTION_VOTE_BIN_ARCSEC = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="MOV-05",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 2403", "M 81"),
     basis=RunBasis.PLATE_SCALE_ARCSEC_PER_PX,
     reference_value=5.0,
 )

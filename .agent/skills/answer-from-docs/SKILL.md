@@ -9,17 +9,15 @@ The documents say what the software is meant to do and why. The code says what i
 
 ## Steps
 
-1. **Find the topic.** Open `llms.txt` at the repository root. It maps each topic to its paper section, review guide, README, evidence and code. For a document not listed there, use the table in `documentation/About_These_Docs.md`, Section 3. Look up unfamiliar terms in `documentation/Glossary.md`.
+1. **Find the topic.** Start with the introduction pages in `documentation/introduction/` or `llms.txt` at the repository root, which lists each document with its topic. Look up unfamiliar terms in `documentation/Glossary.md`.
 2. **Read the right kind of document.**
-   - *Why or how in principle* (methods, equations, design reasons): the architecture paper section.
-   - *Which module, class or tuned value*: the implementation paper, then the pipeline review guide.
+   - *Concepts and why*: the introduction page.
    - *How a stage runs, step by step*: the pipeline README next to the code.
-   - *Whether a value was measured, and on what data*: the validation register entry and its status label (Measured, Partly measured, Design estimate).
-   - *How to use the app*: the user manual or the observatory control guide.
-3. **Confirm in the code.** Open the module the document names and check the claim you plan to repeat: the function exists, the value matches, the steps run in that order.
-4. **Answer with sources.** Cite the document section (for example, "Astrometrics architecture, Section 4.2") and the code path (`file.py:line`). Say which parts you confirmed in the code.
-5. **Report disagreements.** When a document and the code differ, the code is the current behavior. Say so plainly, name both places, and offer to fix the document (or the code, if the document states the intended design). Do not quietly answer from one and ignore the other.
+   - *How to use the app*: the user manual or the Monitoring, control and planning page.
+3. **Confirm in the code.** Open the module and check the claim you plan to repeat: the function exists, the value matches, the steps run in that order. Tuned values, their `status` and `measured_on` are on the `TunedParameter` declarations.
+4. **Answer with sources.** Cite the document and the code path (`file.py:line`). Say which parts you confirmed in the code.
+5. **Report disagreements.** When a document and the code differ, the code is the current behavior. Name both places and offer to fix the document (or the code, if the document states the intended design).
 
 ## When the docs say nothing
 
-Say that the documents do not cover the topic, answer from the code, and suggest where the missing text belongs under the rules in `.claude/skills/documentation-style/CONVENTIONS.md`, Section 1: theory in the architecture paper, code names and tuned values in the implementation paper, evidence in the validation register.
+Say that the documents do not cover the topic and answer from the code. Suggest where the missing text belongs under `.claude/skills/documentation-style/CONVENTIONS.md`, Section 1.

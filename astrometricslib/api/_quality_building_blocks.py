@@ -285,7 +285,7 @@ class QualityBlocks:
         the run saves beside a stack, then a copy in the cache folder), else
         the image is searched now and the list is saved to the cache folder.
         It keeps close star pairs, which the plate-solving list drops
-        (AST-D23, Measured), and also gives ``star_width_px`` and
+        (Measured), and also gives ``star_width_px`` and
         ``aperture_radius_px``. Nothing is written to the database or the
         image.
 

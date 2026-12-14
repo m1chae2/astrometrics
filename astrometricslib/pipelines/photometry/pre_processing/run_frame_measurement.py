@@ -91,10 +91,10 @@ logger = logging.getLogger(__name__)
 # least this. The centroid of a star is uncertain by about its width over its
 # signal-to-noise: with a width (sigma) of 1.3 px, a signal-to-noise of 10
 # gives 0.13 px. That is the size of the error the frame's sky map already
-# has (0.07 to 0.31 px against Siril's own per-frame solutions, register entry
-# PHO-30), so below this a centroid adds noise as often as it removes error.
-# It is a design estimate (PHO-D40), not varied. Without refinement the
-# star is measured where the sky map puts it.
+# has (0.07 to 0.31 px against Siril's own per-frame solutions), so below
+# this a centroid adds noise as often as it removes error. It is a design
+# estimate, not varied. Without refinement the star is measured where the sky
+# map puts it.
 MINIMUM_SIGNAL_TO_NOISE_TO_REFINE_CENTROID = TunedParameter(
     name="photometry.minimum_signal_to_noise_to_refine_centroid",
     default=10.0,
@@ -110,7 +110,7 @@ MINIMUM_SIGNAL_TO_NOISE_TO_REFINE_CENTROID = TunedParameter(
 # frame's sky map puts them. The typical move is the median over the frame's
 # re-centered stars. When the sky map is right, a star's own centroid lies
 # close to it: the maps agree with the stars' own centers to a median of 0.07
-# to 0.31 px (PHO-30), and on M 27 and M 13 the frames' medians were 0.17 to
+# to 0.31 px, and on M 27 and M 13 the frames' medians were 0.17 to
 # 0.43 px (51 + 41 frames, ZWO ASI533MM). One M 27 frame (2026-10-02, frame
 # 092) showed every bright star twice, about 5 px apart (a jolt during the
 # exposure); the box centroid of each star fell between the two images, a

@@ -259,7 +259,7 @@ CENTROID_BOX_HALF_WIDTH_PX = TunedParameter(
 # frame's plate solution gives. A larger move means the box found a neighbor,
 # a hot pixel, or noise instead of the star, so the refinement is discarded. A
 # design estimate: the solution's positions agreed with the stars' measured
-# centers to well under a pixel (PHO-24), so 1.5 px leaves room for an
+# centers to well under a pixel, so 1.5 px leaves room for an
 # imperfect solution but not for jumping to another star.
 # The move stands for half a star width (1.5 px at the reference setup's 3 px
 # width) and follows the measured star width.

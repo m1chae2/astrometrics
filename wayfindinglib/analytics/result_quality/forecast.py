@@ -3,8 +3,7 @@
 Description: A recommendation such as "20 more 90 s frames cut the noise by
 about 29%" is a forecast. When the user takes more frames and stacks them, this
 module rebuilds the forecast from the run before and compares it with what the
-new stack measured (`Wayfinding_Quality_Judgment.md` Section 6.3, use case UC3
-in `Wayfinding_Quality_Use_Cases.md`). It
+new stack measured. It
 stores nothing: the history of stack runs is already in the measurement store,
 so any forecast can be rebuilt on each read.
 
@@ -31,7 +30,7 @@ the
 unpaired error is larger than the true one and the check is conservative. A
 caller that has a paired error passes it, and the check then says it is paired.
 Two numbers "agree" when they differ by no more than two tolerances, one-sided,
-a false alarm of about 2.3 percent (design estimate, register row WAY-D70).
+a false alarm of about 2.3 percent (design estimate).
 
 The outcome is one of four. The gain arrived as forecast. It fell short for
 a known reason, which means the forecast given the frames taken already fell
@@ -98,7 +97,7 @@ weighting mode. When that mode weights by star width, the check uses the
 frame's effective star width in arcseconds
 (`frame.star_width_effective_arcsec`)
 as the stand-in for the weighted width, because the two move together. That
-stand-in is a design estimate (register row WAY-D70), is used only for the
+stand-in is a design estimate, is used only for the
 planned forecast, and is tested only on made-up stacks. The mode is the one the
 earlier run recorded, or else the configured stack weight that the caller
 passes (`forecast_check`).
@@ -206,8 +205,7 @@ AGREEMENT_TOLERANCES = TunedParameter(
 tolerances. A tolerance is one standard error, and the test is one-sided (only
 a shortfall counts), so two of them is a false alarm of about 2.3 percent. It
 is the same width as the model-agreement test of
-the loss account (`MODEL_AGREEMENT_SIGMAS`). Design estimate, register row
-WAY-D70."""
+the loss account (`MODEL_AGREEMENT_SIGMAS`). Design estimate."""
 
 NOISE_METRIC = "stacking.empty_aperture_noise_stack_unit"
 NORMALIZED_NOISE_METRIC = "stacking.empty_aperture_noise_normalized"
@@ -295,7 +293,7 @@ holds at least this many frames (the stack's stored
 not make the recommended additional frames provisional. User decision
 2026-10-26: M 13's 4-frame first night opened a provisional count alone. This
 is more than the general `astrometricslib` subset minimum of 4 frames, which is
-unchanged. Design estimate, register row to be added."""
+unchanged. Design estimate."""
 
 COOLED_CAMERA_NAME_MARKERS = ("zwo", "asi")
 """Words that mark a cooled astronomy camera in its name. A new dark master
@@ -303,7 +301,7 @@ does not confound two stacks from such a camera, because its dark current is
 held at a set temperature and is small. For any other camera (the uncooled
 Nikon) the dark master is part of the calibration. The camera profile does not
 say whether the camera is cooled, so the name decides. Scope: the ZWO ASI533MM
-Pro. Register row WAY-D70."""
+Pro."""
 
 
 class RecordedGroup(BaseModel):

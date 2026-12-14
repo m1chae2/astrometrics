@@ -43,7 +43,7 @@ BIAS_ADU = 100.0
 CONTEXT = PipelineRunContext(
     "M 99", "stacking", "1.3.0", "job-1", "job-1", datetime(2026, 10, 24, tzinfo=UTC)
 )
-# The tolerances the register entry states (STK-46).
+# The match tolerances.
 SHIFT_TOLERANCE_PX = 3.0
 ROTATION_TOLERANCE_DEG = 0.3
 # A requirement the synthetic lights (800 ADU of sky) pass easily.

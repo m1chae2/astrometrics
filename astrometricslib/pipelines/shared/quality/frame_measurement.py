@@ -1086,7 +1086,7 @@ def _emit_background_and_saturation(
     applied to the pixels already in memory so the file is not read again. For
     a raw color mosaic this mixes the color pixels, which is not the estimator
     of `measure_frame_background_level` (it uses 2 x 2 super-pixels for the
-    stacking check's own level, STK-04); the two numbers are not compared.
+    stacking check's own level); the two numbers are not compared.
 
     Parameters
     ----------

@@ -4,10 +4,8 @@ Description: Every question to a computer outside this one goes through the
 gateway in this folder. This file holds the one table of those services. Each
 `OutsideService` lists the host names it answers on, how many requests per
 second one host may be sent, how long to wait for an answer, and how the
-gateway backs off after trouble. The values are design estimates, kept in the
-validation register (entries AST-D26 and AST-D27 in
-``documentation/library_design/validation/astrometry.md``), and are chosen
-below the figures the services publish, where they publish one.
+gateway backs off after trouble. The values are design estimates, and are
+chosen below the figures the services publish, where they publish one.
 
 Published policies, as far as they are known:
 

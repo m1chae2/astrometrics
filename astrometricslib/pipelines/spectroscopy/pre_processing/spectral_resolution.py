@@ -54,6 +54,7 @@ from astrometricslib.foundation.parameter_context import record_basis
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -68,8 +69,7 @@ _DATA_DIR = Path(__file__).parent.parent / "data"
 # 45 A: the resolution element to use when the trail width was not
 # measured (for example with the fixed-box extraction method, or when too
 # few width fits worked). It was measured on the Vega master stack
-# (ASI533MM Pro, 405 mm, 200 lines/mm grating, 2026-09-19; see
-# documentation/evidence/spectral_resolution_estimate_vega_20260919.json).
+# (ASI533MM Pro, 405 mm, 200 lines/mm grating, 2026-09-19).
 # One pixel covers
 # 11.0-11.4 A. Vega's zero-order star is 4.4 pixels wide (FWHM), about
 # 48 A, and the spectrum's own trail is 3.2-3.9 pixels wide across the
@@ -93,6 +93,8 @@ FALLBACK_RESOLUTION_ELEMENT_ANGSTROM = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-05",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
 )
 
 # A gaussian's full width at half its height (FWHM) is this many times its
@@ -132,8 +134,7 @@ MINIMUM_FITTED_TRAIL_WIDTH_SAMPLES = TunedParameter(
 # too few, so the fallback was used). Random failures are the easy case,
 # though: real faint-star failures are not random, and this has not been
 # tested on a set of faint stars (2026-09-19, scratch check on the Vega
-# stack; see
-# documentation/evidence/spectral_resolution_estimate_vega_20260919.json).
+# stack).
 MINIMUM_FITTED_TRAIL_WIDTH_FRACTION = TunedParameter(
     name="spectroscopy.minimum_fitted_trail_width_fraction",
     default=0.5,

@@ -948,7 +948,7 @@ def test_a_real_golden_frame_runs_and_returns_finite_values() -> None:
         measure_gaussian_width=measure_fwhm_from_data,
         # A generous budget: this test checks the values, not the speed. The
         # budget's own behavior has its own test, and the speed on real frames
-        # is recorded in the validation register. A tight budget here failed
+        # is measured elsewhere. A tight budget here failed
         # when the machine was busy with other test runs.
         time_budget_seconds=600.0,
     )

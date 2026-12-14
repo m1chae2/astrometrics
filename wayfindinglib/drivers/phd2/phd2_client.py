@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 # The user sets them, as in PHD2's own settle box and in Ekos, because a good
 # value depends on the guide scale and the seeing of the night. The defaults
 # are the ones PHD2 and Ekos suggest: the star within 1.5 guide pixels of the
-# lock position for 6 s. Design estimate, register row WAY-D147. Check them by
+# lock position for 6 s. Design estimate. Check them by
 # counting how often a settled guide star is outside 1.5 px a moment later.
 PHD2_SETTLE_PIXELS = TunedParameter(
     name="wayfinding.phd2_settle_pixels",

@@ -1,7 +1,7 @@
 """Conformance test: every declared quality metric is well formed and findable.
 
-A metric that names a function that does not exist, a unit nobody knows, or a
-register entry that is not there cannot be audited. These static checks keep
+A metric that names a function that does not exist, or a unit nobody
+knows cannot be audited. These static checks keep
 new declarations honest. They read the source with ``ast`` and the registry
 itself, and do not depend on other tests. They cover the astrometricslib side
 of the metric rules: the checks on rules (`requires`, action classes, purpose
@@ -36,12 +36,7 @@ from astrometricslib.pipelines.shared.quality.metric_registry import (
 
 LIBRARY_ROOT = Path(__file__).resolve().parents[2]
 PIPELINES_ROOT = LIBRARY_ROOT / "pipelines"
-REGISTER_DIR = LIBRARY_ROOT.parent / "documentation" / "library_design" / "validation"
 NAME_FORM = re.compile(r"^[a-z][a-z_]*\.[a-z][a-z0-9_]*$")
-REGISTER_ENTRY_HEADING = re.compile(r"^### ([A-Z]{3}-\d{2,3})\s*$", re.MULTILINE)
-# A design estimate is a row of the register's "Design estimates" table,
-# not a heading.
-REGISTER_DESIGN_ESTIMATE_ROW = re.compile(r"^\| ([A-Z]{3}-D\d{2,3}) \|", re.MULTILINE)
 # The ending a metric name must have for each unit, so a reader sees the unit
 # in the name. A unitless metric (unit "") has no required ending.
 UNIT_NAME_ENDING: dict[str, str] = {
@@ -359,22 +354,6 @@ def _resolve_callable(dotted_path: str) -> object:
     return getattr(module, attribute)
 
 
-def _register_entry_ids() -> set[str]:
-    """Collect every entry id in the validation register.
-
-    Returns
-    -------
-    entry_ids : `set` of `str`
-        The ids, such as ``"STK-24"``.
-    """
-    entry_ids: set[str] = set()
-    for path in REGISTER_DIR.glob("*.md"):
-        text = path.read_text(encoding="utf-8")
-        entry_ids.update(REGISTER_ENTRY_HEADING.findall(text))
-        entry_ids.update(REGISTER_DESIGN_ESTIMATE_ROW.findall(text))
-    return entry_ids
-
-
 def find_missing_callables(specs: tuple[MetricSpec, ...]) -> list[str]:
     """Name each spec whose ``computed_by`` is not a real callable.
 
@@ -487,28 +466,6 @@ def find_unit_ending_problems(specs: tuple[MetricSpec, ...]) -> list[str]:
     return problems
 
 
-def find_unknown_register_entries(specs: tuple[MetricSpec, ...], known_entries: set[str]) -> list[str]:
-    """Name each spec that cites a missing register entry.
-
-    Parameters
-    ----------
-    specs : `tuple` of `MetricSpec`
-        The declarations to check.
-    known_entries : `set` of `str`
-        The entry ids in the register.
-
-    Returns
-    -------
-    problems : `list` of `str`
-        One line per bad citation.
-    """
-    return [
-        f"{spec.name}: register entry {spec.register_entry} not found"
-        for spec in specs
-        if spec.register_entry is not None and spec.register_entry not in known_entries
-    ]
-
-
 def find_literal_metric_names(source: str) -> list[int]:
     """Find ``QualityMeasurement`` calls whose metric is a string literal.
 
@@ -594,21 +551,8 @@ def test_every_pipeline_folder_is_listed_and_has_a_metrics_file() -> None:
         assert (PIPELINES_ROOT / pipeline / "metrics.py").is_file(), f"{pipeline} has no metrics.py"
 
 
-def test_register_entries_cited_by_declarations_exist() -> None:
-    """Every cited validation register entry exists."""
-    assert find_unknown_register_entries(get_metric_registry().all(), _register_entry_ids()) == []
-
-
-def test_validated_dataset_limits_name_a_register_entry_that_exists() -> None:
+def test_validated_dataset_limits_need_a_register_entry() -> None:
     """A validated-dataset `QualityLimit` must cite a register entry."""
-    limit = QualityLimit(
-        value=0.15,
-        unit="fraction",
-        tier=LimitTier.VALIDATED_DATASET,
-        derivation="test",
-        registerEntry="STK-24",
-    )
-    assert limit.register_entry in _register_entry_ids()
     with pytest.raises(ValueError, match="register_entry"):
         QualityLimit(value=1.0, unit="px", tier=LimitTier.VALIDATED_DATASET, derivation="test")
 
@@ -672,7 +616,5 @@ def test_checkers_go_red_on_broken_input() -> None:
     assert find_bad_names_and_units((bad_unit,))
     bad_name = good.model_copy(update={"name": "Frame-Width"})
     assert find_bad_names_and_units((bad_name,))
-    bad_entry = good.model_copy(update={"register_entry": "ZZZ-99"})
-    assert find_unknown_register_entries((bad_entry,), _register_entry_ids())
     assert find_literal_metric_names('QualityMeasurement(metric="frame.detected_region_count")') == [1]
     assert find_literal_metric_names("QualityMeasurement(metric=FRAME_DETECTED_REGION_COUNT)") == []

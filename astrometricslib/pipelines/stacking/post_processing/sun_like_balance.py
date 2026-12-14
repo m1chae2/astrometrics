@@ -107,7 +107,7 @@ SUN_BP_RP = 0.82
 # narrow band is the first choice; the wide band is used only when the narrow
 # one holds fewer than the minimum number of stars. Near the Sun's color the
 # measured red-to-green ratio changes by about 0.03 and the blue-to-green
-# ratio by about 0.05 for each 0.1 of BP - RP (NGC 6992, STK-D86: R/G 1.110,
+# ratio by about 0.05 for each 0.1 of BP - RP (NGC 6992: R/G 1.110,
 # 1.152, 1.197 and B/G 1.036, 0.975, 0.875 for stars at BP - RP 0.6 to 0.75,
 # 0.75 to 0.9 and 0.9 to 1.1). The narrow band's half-width of 0.075 therefore
 # spreads the blue ratio by about 0.04, and the wide band's 0.15 by 0.08, which
@@ -163,7 +163,7 @@ SUN_LIKE_MINIMUM_STARS = TunedParameter(
 
 # The largest change of the red or blue channel that is applied. Siril's PCC
 # was off by 4 percent (NGC 7023) and 11 to 12 percent (NGC 6992) on the two
-# stacks of STK-D86. A change of 20 percent is above both, and above what
+# stacks. A change of 20 percent is above both, and above what
 # dust that reddens stars more than the camera does would explain in a field
 # with a color excess below about 0.15.
 SUN_LIKE_MAXIMUM_CORRECTION = TunedParameter(
@@ -185,7 +185,7 @@ SUN_LIKE_MAXIMUM_CORRECTION = TunedParameter(
 # still rising at 12 pixels (0.968 at 5, 1.100 at 8, 1.136 at 10, 1.155 at
 # 12, with steps that shrink), so a small circle would read the star's core,
 # not its color. 10 pixels is within about 3 percent of the leveling-off
-# value on both stacks and stays inside the sky ring (STK-D86).
+# value on both stacks and stays inside the sky ring.
 SUN_LIKE_APERTURE_RADIUS_PIXELS = TunedParameter(
     name="stacking.sun_like_aperture_radius_pixels",
     default=factor_for(10.0, RunBasis.STAR_WIDTH_PX),

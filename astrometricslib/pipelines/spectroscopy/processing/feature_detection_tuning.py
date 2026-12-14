@@ -87,7 +87,7 @@ def _hardcoded(name: str, default: Any, unit: str, description: str, kind: Hardc
     Returns
     -------
     parameter : `TunedParameter`
-        The hardcoded declaration, under register entry SPE-D41.
+        The hardcoded declaration.
     """
     return TunedParameter(
         name=name,

@@ -60,7 +60,7 @@ __all__ = [
 # the edge-to-edge rule, so a count above 1% is not a track. On the 30 s ASI
 # 533MM darks, ordinary frames hold 0.0005% (47 pixels) and the long track
 # frame 0.005% (410 pixels); the 30 frames of another setting hold 100%
-# (register entry STK-D77, a design estimate).
+# (a design estimate).
 DARK_OUTLIER_COUNT_MINIMUM_FRACTION = TunedParameter(
     name="stacking.dark_outlier_count_minimum_fraction",
     default=0.01,
@@ -75,7 +75,7 @@ DARK_OUTLIER_COUNT_MINIMUM_FRACTION = TunedParameter(
 # The count must also lie this many robust spreads above the set's median
 # count, so a whole set that is uniformly warm leaves out nothing (no frame
 # stands apart). 10 spreads is far outside a Gaussian set (the chance is
-# below 1e-20) and below the gap seen in the library (register entry STK-D77).
+# below 1e-20) and below the gap seen in the library.
 DARK_OUTLIER_COUNT_MAD_MULTIPLE = TunedParameter(
     name="stacking.dark_outlier_count_mad_multiple",
     default=10.0,

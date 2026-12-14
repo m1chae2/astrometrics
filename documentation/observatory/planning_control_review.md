@@ -1,0 +1,82 @@
+# Monitoring, control and planning
+
+An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and reviews the result so that the next night can be better. A package is the plan for one target: which filters, how long each exposure lasts, how many frames, and how the camera is framed. An observing session is the planned, ordered list of packages for one night. This page explains monitoring the equipment, controlling it, and planning and reviewing a night.
+
+## Monitoring
+
+### Equipment connection
+
+The reference equipment is a ZWO ASI 533MM Pro camera, a ZWO EFW Mini filter wheel, a ZWO EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera. The app reaches the equipment through INDI, the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos can run a full automated night. When Ekos captures the frames, the app only monitors, and controls that send a command to a device are grayed out. A Why unavailable? button in the title bar of the panel gives the reason.
+
+1. Open Settings, then the Observatory tab.
+2. Under Telescope Connection, enter the computer name or address of the INDI server in Mount Hostname and its port in INDI Port. INDI servers often use 7624.
+3. Click Save, then open the Observatory Manager. The Devices panel lists the devices. If it reads No INDI devices connected., check the host name, the port and the server.
+
+## Control
+
+### Telescope command permission
+
+The app starts in Safe Mode, in which it only monitors and computes. To let the app move the mount and run the camera, tick Allow Telescope Commands (Disable Safe Mode) under Safety in the Observatory tab of Settings. The message Controller mode enabled confirms the change.
+
+### Running the equipment
+
+Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the packages of an observing session, handles a meridian flip, and copies frames from the telescope computer into the library.
+
+In the desktop app, these steps are on the Observatory Manager and the Observation Manager:
+
+- **Slew.** A new target needs its right ascension and declination, entered with Add Target. Select the target in the Target List and click Slew to Target, after UNPARK if the mount is parked. Then click Tracking ON. PARK parks the mount, and STOP on the Manual tab of the Telescope Control panel halts a move at once.
+- **Centering.** Start Alignment, on the Mount tab of the Telescope Control panel, takes an image, plate solves it and corrects the pointing. Each row of the table on the Alignment tab of the Alignment and Guiding panel is one round, with the pointing error in arcseconds.
+- **Guiding.** PHD2 or Ekos runs the guiding, and the app follows it. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera.
+- **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session stops the queue after the current package. Neither Pause Session nor Stop Session stops the mount or the guider.
+- **Download.** Download Frames opens the Ingest From Telescope dialog, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
+
+:::{admonition} In Python
+:class: python-call
+
+- `Wayfinder()` opens the observatory library.
+- {py:class}`wayfinder.control <wayfindinglib.ObservatoryControl>` holds the mount, imaging, guiding, safety and remote parts.
+- {py:meth}`wayfinder.execution.run <wayfindinglib.ObservationExecution.run>` runs an observing session.
+- The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
+:::
+
+## Planning
+
+Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library suggests packages from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
+
+In the desktop app, click New package in the Observation Packages panel of the Observation Manager and select the target. In the Image Planner, set Type, Count, Filter, Exposure and Delay, the pause between frames, then click Add to List for each filter or exposure length. Add to Sequence places the package in the Execution Queue, where cards can be dragged into order. A package moves to the Complete tab when enough good frames have arrived.
+
+:::{admonition} In Python
+:class: python-call
+
+- {py:meth}`wayfinder.planning.sky.get_visibility([target], until=...) <wayfindinglib.api.planning.sky.PlanningSky.get_visibility>` reports when a target is above the horizon.
+- {py:meth}`wayfinder.planning.sky.get_tonight_advice() <wayfindinglib.api.planning.sky.PlanningSky.get_tonight_advice>` ranks the targets for the coming hour.
+- {py:attr}`wayfinder.planning.packages <wayfindinglib.ObservationPlanning.packages>` and {py:attr}`wayfinder.planning.sessions <wayfindinglib.ObservationPlanning.sessions>` create and edit packages and observing sessions.
+:::
+
+## Night review
+
+Review judges the night from the stored data. The library analyzes guiding, capture and sky conditions, and measures how much light each frame lost to clouds, a bright sky or low altitude. Each finding is a statement, such as a warning about frames already taken or a recommendation for the next action. Findings are calculated on request and are not stored. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass. The desktop app does not show these statements yet; they are read from Python.
+
+:::{admonition} In Python
+:class: python-call
+
+- {py:class}`wayfinder.review <wayfindinglib.ObservationReview>` reads the quality statements for past nights.
+:::
+
+## Results
+
+Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces packages, sessions, visibility reports and the ranking for tonight. Review produces quality statements for guiding, capture and sky.
+
+## Summary
+
+- The observatory library monitors and controls the equipment, plans the night and reviews the result.
+- The app connects to equipment through INDI and starts in Safe Mode until telescope commands are allowed.
+- Review judges a night only against earlier nights, and missing data is reported as not enough data.
+
+## Sections
+
+- [Observatory Manager](../user_interface/manual/observatory_manager.md)
+- [Observation Manager](../user_interface/manual/observation_manager.md)
+- [Settings](../user_interface/manual/settings.md#observatory-tab)
+- [Quality checks](../introduction/judging_quality.md)
+- [Using the libraries](../api/using_the_libraries.md)

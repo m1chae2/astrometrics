@@ -17,8 +17,8 @@ a small fit RMS (root mean square), a scale near one with no shear, and
 matches spread over at least three quadrants of the frame.
 
 The study that set the limits (issue #230, M 27: ZWO ASI533MM Pro on a 405 mm
-refractor, 12 frames) is in register entry PHO-30. This module touches no
-file; it works on arrays only.
+refractor, 12 frames) set them. This module touches no file; it works on
+arrays only.
 """
 
 from dataclasses import dataclass
@@ -30,6 +30,7 @@ from skimage.transform import AffineTransform
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -50,6 +51,8 @@ MINIMUM_MATCHED_STARS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The largest RMS of the pair distances after the fit, in pixels. Right fits
@@ -65,6 +68,8 @@ MAXIMUM_FIT_RMS_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # How far the fitted scale may lie from one. The frame and the stack come from
@@ -81,6 +86,8 @@ MAXIMUM_SCALE_ERROR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # How far the fitted axes may lie from square, as the cosine of the angle
@@ -96,6 +103,8 @@ MAXIMUM_SHEAR = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The fewest matched stars a quadrant of the frame must hold to count as
@@ -114,6 +123,8 @@ MINIMUM_MATCHES_PER_QUADRANT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # How many quadrants must be covered. Three of four leaves room for a dithered
@@ -128,6 +139,8 @@ MINIMUM_COVERED_QUADRANTS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The distance inside which a frame star and a stack star count as the same
@@ -143,6 +156,8 @@ FINAL_PAIRING_RADIUS_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The distance inside which RANSAC may pair a frame star with a stack star
@@ -159,6 +174,8 @@ CANDIDATE_PAIRING_RADIUS_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The distance a pair may lie from the RANSAC model and still count as an
@@ -174,6 +191,8 @@ RANSAC_RESIDUAL_THRESHOLD_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # How many random three-pair samples RANSAC tries. With a right inlier share
@@ -189,6 +208,8 @@ RANSAC_MAXIMUM_TRIALS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The numbers of brightest stars the vote uses. Frame stars come from the
@@ -204,6 +225,8 @@ VOTE_FRAME_STAR_COUNT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 VOTE_STACK_STAR_COUNT = TunedParameter(
     name="shared.frame_star_match_vote_stack_star_count",
@@ -214,6 +237,8 @@ VOTE_STACK_STAR_COUNT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # The width of one vote bin, in pixels. It must hold the shift error that a
@@ -228,6 +253,8 @@ VOTE_BIN_WIDTH_PX = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 # How far from each quarter turn the vote tries rotations, and the step. The
@@ -243,6 +270,8 @@ VOTE_ANGLE_RANGE_DEG = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 VOTE_ANGLE_STEP_DEG = TunedParameter(
     name="shared.frame_star_match_vote_angle_step_deg",
@@ -253,6 +282,8 @@ VOTE_ANGLE_STEP_DEG = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-30",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 
 _QUARTER_TURN_DEGREES = 90.0

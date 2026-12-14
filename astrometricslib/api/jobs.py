@@ -191,7 +191,7 @@ class Jobs:
         -------
         warnings : `JobWarnings`
             Every warning, oldest first, with the value, the limit and the
-            validation register entry behind the limit; how many
+            evidence record behind the limit; how many
             measurements the job stored; how many checks could not run; and
             the parameters that used their defaults.
         """

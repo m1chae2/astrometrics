@@ -7,8 +7,7 @@ from the "take N more" forecast of the target report, aimed at the noise ratio
 that gives the missing depth. `depth_goal_met` is the short form the
 suggestion refresh uses. `read_chosen_level` and `store_chosen_level` keep the
 chosen level in wayfindinglib's own database (the ``target_depth_goal`` dataset
-type), never in the configuration file. Register row WAY-D94 holds the level
-values.
+type), never in the configuration file.
 
 `cached_depth_goal_status` keeps each target's status until the target's own
 data, the data of the cameras it used, the chosen level, the equipment or the
@@ -60,7 +59,7 @@ from wayfindinglib.models.quality.statements import StatementKind
 DEPTH_GOAL_CACHE_MAXIMUM_ENTRIES = 64
 """How many depth goal statuses are kept (one per target).
 
-Design estimate WAY-D107 (see ``validation/wayfinding.md``): the library has
+Design estimate: the library has
 dozens of targets and a status is a few kilobytes, so 64 of them stay well
 under a megabyte. Not measured."""
 
@@ -86,7 +85,7 @@ FIXED_PATTERN_CAUSE_SENTENCES = {
     FixedPatternCause.SKY_STRUCTURE: "The sky has fixed structure, likely faint background light.",
     FixedPatternCause.UNPLACED: "Part of the noise is fixed, from an unidentified source.",
 }
-"""One plain sentence for each cause of fixed-pattern noise (row WAY-D94).
+"""One plain sentence for each cause of fixed-pattern noise.
 
 The words are for a novice, so they use no statistics terms. The cause itself
 is picked by `fixed_pattern_cause`, in a fixed order."""

@@ -54,6 +54,7 @@ from scipy.special import erf
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -167,6 +168,8 @@ DETECTED_SIGNIFICANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "gamma Cas", "228 stored spectra"),
 )
 UNCLEAR_SIGNIFICANCE = TunedParameter(
     name="spectroscopy.unclear_significance",
@@ -177,6 +180,8 @@ UNCLEAR_SIGNIFICANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "gamma Cas", "228 stored spectra"),
 )
 
 # A region around a line reaches this many resolution elements past the edge
@@ -190,7 +195,7 @@ UNCLEAR_SIGNIFICANCE = TunedParameter(
 # continuum is no longer a quadratic: it bends on a scale of thousands of
 # Angstroms, so over a region 400 A wide (about 15 resolution elements of
 # 27 A) the misfit stays far below the noise of a good spectrum. 6 is the
-# smallest tested value that passes the first test. Design estimate (SPE-25).
+# smallest tested value that passes the first test. Design estimate.
 REGION_SHOULDER_RESOLUTION_ELEMENTS = TunedParameter(
     name="spectroscopy.emission_region_shoulder_resolution_elements",
     default=6.0,
@@ -200,6 +205,8 @@ REGION_SHOULDER_RESOLUTION_ELEMENTS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "gamma Cas", "228 stored spectra"),
 )
 
 # A line is "covered" only when at least this much of its box lies inside

@@ -27,7 +27,7 @@ The script writes no quality rows and does not change the library stack. It
 makes three stacks for each repeat in the target's ``_subsets`` folder and
 deletes them afterwards. The simulated frames take about as much disk space as
 the real frames, in ``--work-folder``, and are deleted afterwards. Nothing
-here is a result until it is entered in the validation register.
+here is a recorded result.
 """
 
 import argparse

@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -23,7 +24,7 @@ from astrometricslib.models.tuned_parameter import (
 # with `measure_image_fwhm`. Re-measured on 2026-11-21 with the weighted
 # prediction over every frame, on fifteen ASI533MM Pro stacks of the library
 # copy: 0.76 (NGC 2244) to 1.13 (M 31, NGC 1893), so the flag does not fire
-# on a normal stack (STK-25). The first check (plain RMS of at most 15
+# on a normal stack. The first check (plain RMS of at most 15
 # frames, six stacks, 2026-10-03) gave 0.77 to 1.16. Against the median of
 # the inputs those stacks ranged up to 1.34 (M 81), which is why the RMS is
 # used. True-positive sensitivity -- whether 1.2x catches a *genuine*
@@ -38,6 +39,8 @@ DEFAULT_FWHM_DEGRADATION_RATIO = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-25",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
 )
 
 # Validated against three real sessions (see stack_quality_validation_plan
@@ -55,6 +58,8 @@ DEFAULT_REJECTED_FRACTION_FLAG_THRESHOLD = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 81", "NGC 2403"),
 )
 
 
@@ -174,6 +179,8 @@ DEFAULT_ZERO_FRACTION_FLAG_THRESHOLD = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-26",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("59 library stacks", "17 spectral stacks"),
     allowed_range=(0.1, 0.95),
     # A sample is one stack of the camera.
     minimum_sample=10,
@@ -202,6 +209,8 @@ SPECTRAL_ZERO_FRACTION_FLAG_THRESHOLD = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-26",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("59 library stacks", "17 spectral stacks"),
     allowed_range=(0.005, 0.5),
     # A sample is one stack of the camera.
     minimum_sample=10,

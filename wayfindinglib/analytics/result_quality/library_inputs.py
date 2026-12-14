@@ -89,24 +89,23 @@ logger = logging.getLogger(__name__)
 
 SKY_MODEL_CACHE_MAXIMUM_ENTRIES = 16
 """How many fitted sky models the cache keeps. A model is a few small tables,
-and a library has a few cameras, so 16 is plenty. Design estimate, register
-row WAY-D106."""
+and a library has a few cameras, so 16 is plenty. Design estimate."""
 
 _SKY_MODEL_CACHE = VersionedCache(maximum_entries=SKY_MODEL_CACHE_MAXIMUM_ENTRIES)
 """The fitted sky models, by library, equipment key and site. Each is kept
 until the finished-night measurements of its camera change
 (``quality.records.get_camera_data_version`` with ``before_night``). A frame
-of the night in progress does not change them (register row WAY-D107)."""
+of the night in progress does not change them."""
 
 CAMERA_OBSERVATIONS_CACHE_MAXIMUM_ENTRIES = 8
 """How many cameras' frame observations the cache keeps. A library has a few
 cameras and one camera's observations are a few thousand small records, so 8
-stay well under a few megabytes. Design estimate, register row WAY-D107."""
+stay well under a few megabytes. Design estimate."""
 
 _CAMERA_OBSERVATIONS_CACHE = VersionedCache(maximum_entries=CAMERA_OBSERVATIONS_CACHE_MAXIMUM_ENTRIES)
 """The frame observations of each camera, by library and camera. Each is
 kept until the finished-night measurements of its camera change; the night in
-progress is not read (register row WAY-D107)."""
+progress is not read."""
 
 DEFAULT_SITE_PROFILE_ID = "default"
 """The id of the stored default site."""
@@ -123,7 +122,7 @@ SITE_AGREEMENT_DEG = TunedParameter(
 )
 """Two site positions closer than this in latitude and longitude count as the
 same place. 0.01 degree is about 1 km, far finer than anything the sky model
-or the airmass depends on. Design estimate, register row WAY-D82."""
+or the airmass depends on. Design estimate."""
 
 NO_REASON_RECORDED = "set aside, reason not recorded"
 """The reason given to a frame in an ``_excluded`` folder that no stored row
@@ -131,8 +130,7 @@ and no manifest explains."""
 
 SET_ASIDE_MARKER = "_excluded"
 """Text in a row's ``action_taken`` that says the stacker moved the frame to
-its ``_excluded`` folder (``"frame moved to _excluded/"``). Design estimate,
-register row WAY-D82."""
+its ``_excluded`` folder (``"frame moved to _excluded/"``). Design estimate."""
 
 ReferenceProvider = Callable[[CaptureSetting], EfficiencyReference | None]
 """A function that gives the efficiency reference of a capture setting."""
@@ -639,7 +637,7 @@ class LibraryInputs:
         The camera-wide inputs (`camera_observations`, the efficiency
         baseline and the sky model) read only the frames of nights before
         this one, because they describe what the camera usually does and a
-        night in progress is not representative (register row WAY-D107).
+        night in progress is not representative.
         """
         return observing_night_id(time.time() if self.now is None else self.now)
 

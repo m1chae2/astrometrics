@@ -251,8 +251,7 @@ def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict
     fits the line and its blur together and needs 5 sigma, a separate test
     with a separate failure mode. On the stored library this keeps gamma
     Cassiopeiae (H-alpha, depth 0.27; detector 8.6 sigma) and drops the
-    other "e" marks that the detector does not support (validation
-    register SPE-16).
+    other "e" marks that the detector does not support.
 
     Parameters
     ----------
@@ -563,7 +562,7 @@ def analyze_spectrum(
 
     # Emission lines are tested for every spectrum that passed the cut above,
     # including a faint one. The emission-line detector was measured on its
-    # own (validation register SPE-32), and it keeps working below the
+    # own, and it keeps working below the
     # absorption-feature limit, so it gets a lower floor than the feature test.
     half_width_angstrom = (
         line_half_width_angstrom(wavelength_angstrom, extraction_box_width_px)

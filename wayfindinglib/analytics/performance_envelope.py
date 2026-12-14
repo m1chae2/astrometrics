@@ -59,10 +59,10 @@ REGISTER_ENTRY_BY_LIMIT = {
     "guide_excursion_fraction_high_limit": "WAY-42",
     "capture_abort_fraction_high_limit": "WAY-42",
 }
-"""The validation register entry that backs each limit, by limit name.
+"""The register entry ID that backs each limit, by limit name.
 
-Every limit in the envelope names the entry that holds its evidence
-(`validation/wayfinding.md`). The limit's tier tells how it was obtained; the
+Every limit in the envelope names the entry that holds its evidence. The
+limit's tier tells how it was obtained; the
 entry tells how well that way has been checked.
 """
 

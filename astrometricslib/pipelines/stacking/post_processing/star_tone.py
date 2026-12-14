@@ -42,6 +42,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -131,6 +132,8 @@ NOISE_WIDTHS_ABOVE_THE_BACKGROUND = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-32",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 51", "M 106", "M 81", "M 101", "NGC 6992", "Bubble Nebula", "M 45", "NGC 2244"),
 )
 
 # The noise is measured on the picture minus a blurred copy of it, so the
@@ -192,7 +195,7 @@ _BACKGROUND_SMOOTHING_PIXELS = TunedParameter(
 # this stands for 6 pixels, about 2.5 star widths (the width of the faint
 # wing of a star that is still above the noise); the code scales it as a
 # multiple of the star width, so it follows the star width the run measures.
-# Fixed by eye on NGC 6992 and M 81 stand-ins (STK-D55): at 4 pixels the
+# Fixed by eye on NGC 6992 and M 81 stand-ins: at 4 pixels the
 # wings of bright stars were still dimmed less than their cores.
 _DIMMING_SPREAD_PIXELS = TunedParameter(
     name="stacking.dimming_spread_pixels",

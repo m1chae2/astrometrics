@@ -44,6 +44,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import REFERENCE_SETUP_BASES, factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -58,8 +59,7 @@ logger = logging.getLogger(__name__)
 
 # Structure wider than this many pixels (background gradients, nebulosity) is
 # removed before the offset is measured, so stars decide it. Stars in these
-# stacks have a FWHM of about 3 px (2.8-3.8 px, see
-# `documentation/evidence/stack_exposure_groups_20260920.json`); 8 px is a
+# stacks have a FWHM of about 3 px (2.8-3.8 px); 8 px is a
 # little under three
 # FWHM, wide enough to leave a star's profile alone.
 #
@@ -121,7 +121,7 @@ NEGLIGIBLE_SHIFT_PIXELS = TunedParameter(
 # The spline order used when a group stack is moved or turned onto the
 # reference: 3 (cubic), the sharpest order that keeps the star shape. A map
 # of counts that must not overshoot passes order 1 by itself. A method
-# choice, not tied to the equipment (STK-13).
+# choice, not tied to the equipment.
 #
 # A group stack moved here has already been resampled once, when Siril
 # aligned its frames, so this is a second resample. The measurement of
@@ -138,6 +138,8 @@ GROUP_RESAMPLE_SPLINE_ORDER = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-13",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 2244", "NGC 2903", "NGC 2403", "NGC 1893"),
 )
 
 # The offset is trusted when, after moving one stack onto the other, the two
@@ -155,6 +157,8 @@ MINIMUM_ALIGNMENT_CORRELATION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-13",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 2244", "NGC 2903", "NGC 2403", "NGC 1893"),
 )
 
 # For a spectral target, the offset between two group stacks is measured on
@@ -230,6 +234,8 @@ ZERO_ORDER_SEARCH_HALF_WIDTH_PIXELS = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="STK-17",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
     basis=RunBasis.PLATE_SCALE_ARCSEC_PER_PX,
     basis_inverse=True,
     reference_value=150,
@@ -347,6 +353,8 @@ EXTENDED_TARGET_SMOOTHING_SIGMA_PIXELS = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="STK-18",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
     basis=RunBasis.PLATE_SCALE_ARCSEC_PER_PX,
     basis_inverse=True,
     reference_value=25.0,
@@ -360,6 +368,8 @@ EXTENDED_TARGET_SMOOTHING_SIZE_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-18",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 EXTENDED_TARGET_SMOOTHING_FLOOR_PIXELS = TunedParameter(
     name="stacking.extended_target_smoothing_floor_pixels",
@@ -456,6 +466,8 @@ EXTENDED_TARGET_MAX_RIVAL_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-18",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # The centre is the brightness-weighted centre of the smoothed pixels, within

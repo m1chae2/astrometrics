@@ -259,7 +259,7 @@ def find_unique_stars(
     sources = detector.detect(data, with_radius=with_radius)
     # A bright source wider than the kernel (the zero order of a bright star
     # in a spectral stack) can fail the finder's roundness window; look again
-    # at a wider kernel for such sources (AST-25).
+    # at a wider kernel for such sources.
     extra_sources = detector.detect_bright_wide_sources(data, sources, with_radius=with_radius)
     if extra_sources:
         logger.info("Found %s bright wide source(s) the frame's kernel missed.", len(extra_sources))

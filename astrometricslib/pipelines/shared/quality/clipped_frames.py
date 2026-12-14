@@ -16,6 +16,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -43,6 +44,8 @@ CLIPPED_FRAME_ZERO_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-22",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega",),
 )
 
 

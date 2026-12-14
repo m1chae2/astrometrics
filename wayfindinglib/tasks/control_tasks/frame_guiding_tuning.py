@@ -46,7 +46,7 @@ SLOW_FRAME_COVERAGE_PERCENT = TunedParameter(
 """Share of frames whose guide error must stay under the slow-frame limit.
 
 A frame is a flag for a person to look at, so one ordinary frame in a hundred
-may be listed. Register entry WAY-D142."""
+may be listed."""
 
 MINIMUM_FRAMES_PER_GROUP = TunedParameter(
     name="wayfinding.minimum_frames_per_group",
@@ -61,7 +61,7 @@ MINIMUM_FRAMES_PER_GROUP = TunedParameter(
 """A group of frames needs at least this many to give a median to compare with.
 
 With fewer, the median is one frame's own error and the ratio is about 1 by
-construction. Register entry WAY-D142."""
+construction."""
 
 MINIMUM_GUIDE_SAMPLES_PER_FRAME = TunedParameter(
     name="wayfinding.minimum_guide_samples_per_frame",
@@ -76,7 +76,7 @@ MINIMUM_GUIDE_SAMPLES_PER_FRAME = TunedParameter(
 """A frame needs at least this many guide samples inside its exposure.
 
 An error rests on its samples; with one or two it is a single reading, not a
-root-mean-square. Register entry WAY-D142."""
+root-mean-square."""
 
 
 def group_guide_ratios(frame_errors: Sequence[float], minimum_frames: int) -> list[float]:

@@ -20,15 +20,7 @@
   },
   "globs": [
     "astrometricslib/**/README.md",
-    "documentation/*.md",
-    "documentation/how_to/*.md",
-    "documentation/library_design/*_Library_*.md",
-    "documentation/library_design/Wayfinding_Quality_Judgment.md",
-    "documentation/library_design/Wayfinding_Quality_Use_Cases.md",
-    "documentation/library_design/Public_API_Design_Guide.md",
-    "documentation/user_interface/**/*.md",
-    "documentation/library_design/pipelines/*.md",
-    "documentation/library_design/validation/*.md"
+    "documentation/**/*.md"
   ],
-  "ignores": ["**/node_modules/**", "documentation/_build/**"]
+  "ignores": ["**/node_modules/**", "documentation/_build/**", "documentation/api/parameters.md"]
 }

@@ -2,7 +2,7 @@
 
 Description: Efficiency (written eta) is the effective exposure time of a set
 of frames divided by the time a reference frame would need for the same
-result, from 0 to 1 (`Wayfinding_Quality_Judgment.md` Section 4). This module
+result, from 0 to 1. This module
 builds
 the two named references, finds the factors for each frame, combines them,
 and splits the lost time among the causes.
@@ -19,8 +19,8 @@ Each frame has up to three factors, each from 0 to 1:
   raised to a power that depends on the science goal. The width is the
   registered effective width (`frame.star_width_effective_arcsec`), which
   already includes the pixel blur. No new constant is fitted. That width
-  reads about 3 to 6 percent low for stars with wings (validation register
-  entry AST-18), so the seeing factor reads slightly high.
+  reads about 3 to 6 percent low for stars with wings, so the seeing factor
+  reads slightly high.
 * Sky brightness. The reference sky rate over the frame's sky rate. Only
   where the reference has a sky rate.
 * Read noise. The share of the frame's noise that is sky photon noise.
@@ -54,6 +54,7 @@ from pydantic.alias_generators import to_camel
 from astrometricslib import CaptureSetting, Telescope
 from astrometricslib.parameters import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -133,7 +134,7 @@ REFERENCE_WAVELENGTH_NM = TunedParameter(
 """Wavelength used for the diffraction limit, in nanometers. 550 nm is the
 middle
 of the visible band, so it suits a luminance or color filter. A narrowband
-filter would use its own wavelength. Design estimate, register row WAY-D20."""
+filter would use its own wavelength. Design estimate."""
 
 AIRY_FWHM_FACTOR = TunedParameter(
     name="wayfinding.airy_fwhm_factor",
@@ -151,7 +152,7 @@ AIRY_FWHM_FACTOR = TunedParameter(
 """Full width at half maximum of the Airy pattern of an unobstructed circular
 aperture, in units of wavelength over aperture diameter (1.029 lambda / D, from
 the Airy function). A central obstruction narrows the core a little; that is
-ignored. Derived, register row WAY-D20."""
+ignored. Derived."""
 
 ARCSEC_PER_RADIAN = 206264.806
 """Arcseconds in one radian (180 * 3600 / pi)."""
@@ -170,10 +171,11 @@ SEEING_EXPONENT_POINT_SOURCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """Faint point source: the time to reach a signal-to-noise ratio scales as the
-star's area, which scales as width squared (`Wayfinding_Quality_Judgment.md`
-Section 4.2). Derived."""
+star's area, which scales as width squared. Derived."""
 
 SEEING_EXPONENT_ASTROMETRY_SKY_LIMITED = TunedParameter(
     name="wayfinding.seeing_exponent_astrometry_sky_limited",
@@ -187,13 +189,15 @@ SEEING_EXPONENT_ASTROMETRY_SKY_LIMITED = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """Astrometric precision, sky-limited: the position error scales as the star
 width
-over its signal-to-noise ratio (`Wayfinding_Quality_Judgment.md` Section 4.2),
+over its signal-to-noise ratio,
 so
 the time to reach a given error scales with the width to the fourth power.
-Taken from the quality-judgment paper; register entry WAY-20."""
+Taken from the quality-judgment paper."""
 
 SEEING_EXPONENT_ASTROMETRY_OTHER = TunedParameter(
     name="wayfinding.seeing_exponent_astrometry_other",
@@ -210,7 +214,7 @@ SEEING_EXPONENT_ASTROMETRY_OTHER = TunedParameter(
 )
 """Astrometric precision, not sky-limited: no sky-limited argument holds, so
 the
-faint point source exponent is used. Design estimate, register row WAY-D23."""
+faint point source exponent is used. Design estimate."""
 
 # --- Noise regime
 SKY_LIMITED_VARIANCE_RATIO = TunedParameter(
@@ -230,8 +234,7 @@ SKY_LIMITED_VARIANCE_RATIO = TunedParameter(
 multiple
 of the read noise variance. Derivation: the read-noise factor is eta_RN = s2 /
 (s2 + RN^2) with s2 the sky variance. Requiring eta_RN >= 0.9 gives s2 >= 9
-RN^2. Used only to label the regime and the depth view, never to change eta.
-Register row WAY-D24."""
+RN^2. Used only to label the regime and the depth view, never to change eta."""
 
 SOURCE_LIMITED_VARIANCE_RATIO = TunedParameter(
     name="wayfinding.source_limited_variance_ratio",
@@ -248,8 +251,7 @@ SOURCE_LIMITED_VARIANCE_RATIO = TunedParameter(
 )
 """A frame is source-limited when the signal's photon variance (the signal in
 electrons) is at least this multiple of the sky variance. At a ratio of 1 the
-source's own noise is as large as the sky's. Design estimate, register row
-WAY-D24."""
+source's own noise is as large as the sky's. Design estimate."""
 
 # --- Baseline
 STAR_WIDTH_NIGHTLY_SPREAD_KEY = "frame.star_width_effective_arcsec.nightly_spread"
@@ -257,7 +259,7 @@ STAR_WIDTH_NIGHTLY_SPREAD_KEY = "frame.star_width_effective_arcsec.nightly_sprea
 of the nightly median star widths (sample standard deviation, in arcseconds).
 It is not a factor of eta. It tells a reader how far a night's width may sit
 from the baseline by ordinary night-to-night change. Present only when the
-width baseline is. Register row WAY-D22."""
+width baseline is."""
 
 BASELINE_PERCENTILE = TunedParameter(
     name="wayfinding.baseline_percentile",
@@ -274,7 +276,7 @@ BASELINE_PERCENTILE = TunedParameter(
 )
 """The baseline takes this percentile of the per-night medians, so it describes
 the equipment's good nights (a night with the sharpest stars or the darkest
-sky) and not the average. Design estimate, register row WAY-D22."""
+sky) and not the average. Design estimate."""
 
 MINIMUM_NIGHTS_FOR_BASELINE = TunedParameter(
     name="wayfinding.minimum_nights_for_baseline",
@@ -289,7 +291,7 @@ MINIMUM_NIGHTS_FOR_BASELINE = TunedParameter(
 """Fewest nights that make a baseline. With two nights the 10th percentile is
 just
 the better night. With three, one outlier night cannot set the value alone.
-Design estimate, register row WAY-D22."""
+Design estimate."""
 
 DEPTH_MAGNITUDES_PER_LOG_TIME = TunedParameter(
     name="wayfinding.depth_magnitudes_per_log_time",
@@ -302,11 +304,13 @@ DEPTH_MAGNITUDES_PER_LOG_TIME = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="WAY-20",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 """Depth lost, in magnitudes, is 1.25 log10(1 / eta) for a sky-limited point
 source: the noise falls as the square root of time and a magnitude is 2.5 log10
 of a flux ratio, so a time ratio r is 2.5 log10(sqrt(r)) = 1.25 log10(r)
-magnitudes. Derived, register entry WAY-20."""
+magnitudes. Derived."""
 
 CAUSE_SEEING = "seeing"
 CAUSE_SKY = "sky_brightness"
@@ -606,7 +610,7 @@ def physical_reference(
     typical_seeing_fwhm_arcsec : `float` or `None`, optional
         The site's typical good-night star width
         (`SiteProfile.typical_seeing_fwhm_arcsec`). ``None`` or 0 leaves the
-        seeing factor "not included" (register row WAY-D01).
+        seeing factor "not included".
     wavelength_nm : `float`, optional
         The wavelength for the diffraction limit.
         When omitted, `REFERENCE_WAVELENGTH_NM` is used.
@@ -928,7 +932,7 @@ _NO_TIME_FACTORS_GOALS = {
     ),
 }
 """Goals for which the sky and read-noise factors are also left out. Design
-estimate, WAY-D25."""
+estimate."""
 
 
 def seeing_exponent(goal: ScienceGoal, regime: NoiseRegime) -> float | None:

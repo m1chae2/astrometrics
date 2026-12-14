@@ -2,8 +2,7 @@
 
 Description: A `SequenceSummary` is built from a stored night plan
 (`ObservationSession`) so the user can copy the values into Ekos. It holds
-rows, not a string, so the app and the AI tools show the same thing
-(register entry WAY-52).
+rows, not a string, so the app and the AI tools show the same thing.
 
 Each capture job is one row. Its fields follow the Ekos Capture module in
 this order: filter, exposure, count, binning, gain, offset. Each field

@@ -21,6 +21,7 @@ from astropy.stats import sigma_clip
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -46,6 +47,8 @@ ZERO_ORDER_POSITION_JUMP_OUTLIER_SIGMA = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-29",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 ZERO_ORDER_AMPLITUDE_OUTLIER_SIGMA = TunedParameter(
     name="spectroscopy.zero_order_amplitude_outlier_sigma",
@@ -56,6 +59,8 @@ ZERO_ORDER_AMPLITUDE_OUTLIER_SIGMA = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-29",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # astropy.stats.sigma_clip has no "unbounded" sigma_upper/sigma_lower

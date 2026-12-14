@@ -10,7 +10,7 @@ from the target itself, never asked of the user (issue #95):
 * otherwise a Messier, NGC or IC object is an extended object;
 * every other name (a star or a star field) is a faint point source.
 
-The rule is a design estimate (register row WAY-D74): a catalog number does not
+The rule is a design estimate: a catalog number does not
 say whether the user imaged the whole galaxy or one star in it.
 
 The user decided on 2026-10-24 (issue #95) that the goal is chosen

@@ -1,0 +1,95 @@
+# Stacking
+
+A single frame of a faint object is noisy and carries camera flaws. Stacking combines many frames of one target into one cleaner, sharper image. The pipeline removes the known flaws from each frame, sets aside poor frames, lines up the rest and averages them. It produces a calibrated stack and a stretched preview image that shows faint detail. A target has one stack for each camera, optic and filter, and one for spectral frames. This page explains the processing steps, the results, the desktop app controls and the quality checks of stacking.
+
+## Process
+
+:::{admonition} In Python
+:class: python-call
+
+- `Astrometrics()` opens the library.
+- {py:meth}`astrometrics.targets.get("M 13") <astrometricslib.TargetCatalog.get>` reads a target.
+- {py:meth}`astrometrics.processing.stacking.run(target) <astrometricslib.StackingPipeline.run>` runs every step below. A page of frames from {py:meth}`astrometrics.targets.frames.query <astrometricslib.TargetFrames.query>`, given as `frames=`, limits the stack to those frames.
+:::
+
+1. **Match calibration frames.** The pipeline picks the [dark, bias and flat frames](../basics/images_and_calibration.md) that best match the light frames, and flags any that differ, such as in gain or sensor temperature.
+2. **Check the calibration frames.** Calibration frames with satellite streaks or overexposed pixels are left out.
+3. **Calibrate the light frames.** The program Siril combines the calibration frames of each kind into one master frame. It then subtracts the bias and dark signal from each light frame and divides by the flat.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
+   :::
+4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted.
+
+   :::{admonition} In Python
+   :class: python-call
+
+   - {py:meth}`astrometrics.processing.stacking.predict(target) <astrometricslib.StackingPipeline.predict>` reports which frames a stack would set aside, without stacking.
+   :::
+5. **Align and combine.** Frames of different exposure lengths form separate groups, because each length needs dark frames of the same length. Siril finds the stars in each frame, shifts and rotates the frame so that the stars coincide, and averages the frames. A pixel value far from the typical value, such as a satellite streak or a cosmic ray hit, is rejected first. Spectral frames are aligned by comparing the frames directly, because they have no usable star pattern.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Star alignment: [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
+   - Combining with pixel rejection: [Siril stacking](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
+   :::
+6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Edges that fewer frames cover are trimmed.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Lining up the group stacks: [Siril plate solving](https://siril.readthedocs.io/en/stable/astrometry/platesolving.html) and [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
+   :::
+7. **Make the preview.** A stack looks almost black on a screen. The preview removes the sky gradient, balances color, stretches the brightness to lift faint detail and reduces noise.
+
+   :::{admonition} Tools used
+   :class: tip
+   - Sky gradient: [GraXpert](https://graxpert.com/).
+   - Color balance and stretch: [Siril](https://siril.readthedocs.io/en/stable/).
+   - Noise reduction: [Cosmic Clarity](https://www.setiastro.com/).
+   :::
+
+   :::{admonition} In Python
+   :class: python-call
+
+   - {py:attr}`astrometrics.processing.enhancement.run(target, stack) <astrometricslib.ProcessingPipelines.enhancement>` makes the preview again for a stack, an entry of `target.stacks`.
+   :::
+
+## Results
+
+- A stack file and a stretched preview image.
+- A stack summary that lists the frames used, the frames set aside with reasons, and warnings.
+
+:::{admonition} In Python
+:class: python-call
+
+- {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the path of the stack file and the number of frames used.
+- {py:meth}`astrometrics.visualization.plot_image(path) <astrometricslib.Visualization.plot_image>` draws an image file.
+- The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
+:::
+
+## In the desktop app
+
+Open the Image Processing view, pick a target and click Stack Frames. Check Frames, in the Stack Frames menu, shows what the stack would do without stacking. Post Process Target, in the same menu, makes the preview again from the existing stack. Stack Frames is grayed out when the frames come from more than one camera or optic.
+
+## Quality checks
+
+The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, and that the stars are as sharp as the input frames predict. A failed check appears as a warning in the stack summary, and the stack is still built.
+
+## Summary
+
+- Stacking combines many frames of one target into a calibrated stack and a stretched preview.
+- The pipeline calibrates each frame, sets aside poor frames, aligns the rest and averages them.
+- Quality checks appear as warnings in the stack summary, and the stack is still built.
+
+## Sections
+
+- [Images and calibration](../basics/images_and_calibration.md)
+- [Astrometry](astrometry.md)
+- [Photometry](photometry.md)
+- [Spectroscopy](spectroscopy.md)
+- [Asteroid detection](asteroid_detection.md)
+- [Quality checks](../introduction/judging_quality.md)
+- [Using the libraries](../api/using_the_libraries.md)
+- [Image Processing](../user_interface/manual/image_processing.md)
+- [Stacking images](../tutorials/stacking_images.md)

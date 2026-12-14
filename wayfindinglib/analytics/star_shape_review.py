@@ -8,8 +8,8 @@ the center and in the four corners of the field. This module reads those
 stored rows and says what they suggest:
 
 * **Roundness**: round or elongated. The frames are judged against the
-  equipment's own history limit `night_star_roundness_low_limit` (register
-  entry WAY-42), the limit the night review uses. A stack's own numbers are
+  equipment's own history limit `night_star_roundness_low_limit`, the limit the
+  night review uses. A stack's own numbers are
   judged against a stack baseline: the low roundness limit of the library's
   other stacks (`stack_roundness_low_limit`), because a stack averages
   many frames and is rounder than a typical frame.
@@ -20,7 +20,7 @@ stored rows and says what they suggest:
   trailed (`astrometrics.targets.frames.get_set_aside`). The review does not
   judge the frames again; the set-aside check owns that rule.
 * **Corners**: the corner widths compared with the center width. They are
-  reported only. The corner measurements are exploratory (AST-18), so no tilt
+  reported only. The corner measurements are exploratory, so no tilt
   or curvature verdict is made.
 
 The review also gives the frames' typical elongation (their median), so the
@@ -94,7 +94,7 @@ FRAME_COHERENCE_METRIC = "frame.star_elongation_coherence"
 """How well a frame's stars agree on the direction, 0 to 1."""
 
 FRAME_CENTER_WIDTH_METRIC = "frame.star_width_center_px"
-"""Median star width at the center of a frame, in pixels (AST-18)."""
+"""Median star width at the center of a frame, in pixels."""
 
 FRAME_CORNER_WIDTH_METRICS = {
     "xlow_ylow": "frame.star_width_corner_xlow_ylow_px",
@@ -102,7 +102,7 @@ FRAME_CORNER_WIDTH_METRICS = {
     "xlow_yhigh": "frame.star_width_corner_xlow_yhigh_px",
     "xhigh_yhigh": "frame.star_width_corner_xhigh_yhigh_px",
 }
-"""Median star width in each corner of a frame, in pixels (AST-18)."""
+"""Median star width in each corner of a frame, in pixels."""
 
 STACK_ELONGATION_METRIC = "stacking.star_elongation"
 """The same measurement on a stack. Optional: a stack may not have it yet."""
@@ -135,7 +135,7 @@ moves past a version, so a change of definition is reviewed here.
 """
 
 ROUNDNESS_LIMIT_NAME = "night_star_roundness_low_limit"
-"""The envelope limit that separates round from elongated frames (WAY-42)."""
+"""The envelope limit that separates round from elongated frames."""
 
 TRAILED_KIND = "trailed"
 """The kind given to a frame set aside for stretched stars."""
@@ -156,7 +156,7 @@ Coherence is the length of the mean stretch vector divided by the mean stretch
 of the stars. For N stars pointing every which way it is near 0.9 over the
 square root of N: about 0.16 for 30 stars. Half is three times that, so noise
 alone rarely reaches it, while a real shared stretch gives values near 1.
-Design estimate, register row WAY-D148. It is not yet measured on real frames.
+Design estimate. It is not yet measured on real frames.
 """
 
 
@@ -385,7 +385,7 @@ def read_stack_roundness_low_limit(astrometrics: Any, exclude_subject: str | Non
 def stack_roundness_low_limit(elongations: Sequence[float]) -> float | None:
     """Find the lowest roundness that is usual for the library's stacks.
 
-    The rule is the one the equipment history uses for its limits (WAY-42):
+    The rule is the one the equipment history uses for its limits:
     roundness (one over the elongation) varies by factors, so the median and
     the robust spread are taken on its logarithm, and the limit is the
     median times ``exp(-BASELINE_SPREAD_MULTIPLIER x spread)``.
@@ -613,8 +613,8 @@ def judge_star_shape(
         the roundness, direction and corner verdicts; any number it lacks
         falls back to the median of the frames.
     roundness_low_limit : `float`, optional
-        The equipment history's lowest roundness of a night's frames
-        (WAY-42). Roundness is one over the elongation. Without it the frames
+        The equipment history's lowest roundness of a night's frames. Roundness
+        is one over the elongation. Without it the frames
         are not called round or elongated, because there is no history to
         say what is normal.
     scope : `str`, optional

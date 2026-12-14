@@ -7,7 +7,7 @@ Each statement has:
 - a **rule** name, a **kind** (`warning`, `recommendation`, `constraint` or `insufficient_data`), an **action class** (for a warning or recommendation), and a **severity**: `info` (a finding, nothing to do), `advice` (a change that would improve results) or `warning` (the night's data is unreliable or the equipment is misconfigured). A night that is within its limits is a `constraint` of `info` severity;
 - a plain-language **message**;
 - the **evidence** (references to stored measurement rows), the other **values** it rests on (numbers from the guide log that are not rows of the store), and the **limits** it was compared with (each a `QualityLimit` with its tier and derivation), so a reader can check it;
-- a **confidence**: `measured`, `partly_measured` or `design_estimate`, the status of the register entry behind the guiding rules (WAY-45). It steps down one label when the limits come from equipment that only partly matches the night's, when the guide signal was poor, or when the advice rests on a proxy such as the guide log.
+- a **confidence**: `measured`, `partly_measured` or `design_estimate`, the evidence status of the guiding rules. It steps down one label when the limits come from equipment that only partly matches the night's, when the guide signal was poor, or when the advice rests on a proxy such as the guide log.
 
 ## Rules
 

@@ -2,8 +2,7 @@
 
 Description: A night plan names a gain setting, an offset, a binning and a
 filter for each exposure. This module decides whether a requested value is
-one the camera can honor, and says why when it is not (register entry
-WAY-51).
+one the camera can honor, and says why when it is not.
 
 The allowed gain, offset and binning combinations are the ones the camera
 profile lists in `CameraProfile.sensor_noise`, because those are the

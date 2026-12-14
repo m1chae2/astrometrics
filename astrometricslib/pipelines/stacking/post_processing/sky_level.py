@@ -73,7 +73,7 @@ than 0.19. With Cosmic Clarity at strength 0.5 running after the stretch, the
 sky noise is lower, and the user judged a darker sky of 0.13 best on the
 NGC 7331 stack (extended light 2.9 sigma above the sky, which the old cap of
 0.20 held at its limit). At 0.13 against 0.20 the sky noise was 5.25 against
-7.41 display units and the faint arm stood out more clearly (STK-29).
+7.41 display units and the faint arm stood out more clearly.
 Siril's own Autostretch uses 0.25. Faint targets that the rule would lift past
 0.13 get 0.13.
 """

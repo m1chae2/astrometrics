@@ -36,7 +36,7 @@ smoothed sky still carries the real frame's fixed pattern (the same flat-
 field and dark-current pattern, and real sky structure, in every frame). A
 stack of the whole simulated set therefore measures random noise plus that
 fixed pattern in the empty apertures, and comparing the difference with it
-gave a misleading ratio (the register entry has the numbers). So the
+gave a misleading ratio. So the
 reference is worked out from what was injected: the stack of independent
 noise of the injected size per frame has the variance ``sum(a_i^2 s_i^2)``
 (the frames' weights ``a_i`` and the injected standard deviations ``s_i``),

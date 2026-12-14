@@ -71,7 +71,7 @@ MATCH_RADIUS_DEGREES = TunedParameter(
     register_entry="WAY-D55",
 )
 """A pointing matches a library target only inside this distance, in degrees.
-Design estimate, register entry WAY-D55: a mount that has not been
+Design estimate: a mount that has not been
 plate-solved points within a few tenths of a degree of its goal, and
 0.5 degrees stays under the 0.6 degree gap between neighboring objects
 such as M 81 and M 82."""
@@ -89,14 +89,14 @@ NEW_POSITION_DEGREES = TunedParameter(
     minimum_sample=10,  # a sample is one distance between the ends of two slews that follow each other
 )
 """A slew counts as a new target only if it ends this far from the last
-listed change, in degrees. Design estimate, register entry WAY-D56: centering
+listed change, in degrees. Design estimate: centering
 steps and a meridian flip end within a few arcminutes of the earlier
 pointing, so a quarter of a degree separates them from a real move."""
 
 POSITION_WINDOW_SECONDS = 120.0
 """How long after tracking starts a mount position still counts as the
-pointing of that slew, in seconds. Design estimate, register entry
-WAY-D57: the analyze log writes a position whenever the mount reports a
+pointing of that slew, in seconds. Design estimate: the analyze log writes a
+position whenever the mount reports a
 change, which in the logs read so far happened within about a minute of a
 state change."""
 

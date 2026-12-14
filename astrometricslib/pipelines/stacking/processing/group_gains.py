@@ -25,6 +25,7 @@ from astrometricslib.foundation.constants import FULL_SCALE_COUNTS
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -118,6 +119,8 @@ GAIN_MID_RANGE_PERCENTILES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 GAIN_MINIMUM_PIXELS = TunedParameter(
@@ -129,6 +132,8 @@ GAIN_MINIMUM_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # The ratio above is taken after each group's own sky level is subtracted,
@@ -152,6 +157,8 @@ GAIN_SOURCE_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # How far from the median a neighbour difference may be, in units of the
@@ -185,6 +192,8 @@ SKY_CLIP_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 SKY_CLIP_PASSES = TunedParameter(
@@ -196,6 +205,8 @@ SKY_CLIP_PASSES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # In the pixel method, the brightest pixels give a second, diagnostic ratio:
@@ -216,6 +227,8 @@ GAIN_BRIGHTEST_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-D10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 6992", "Vega"),
 )
 
 # How far, in the pixel method, the bright-end ratio may differ from the
@@ -238,24 +251,21 @@ DEFAULT_GAIN_DISAGREEMENT_TOLERANCE = EXPOSURE_GROUP_GAIN_TOLERANCE
 # NGC 2403, M 81, M 27 L) and 4.5% (M 57 30 s), the quarter medians of 200 to
 # 1,500 stars being good to about 1%. M 51's 60 s group, whose bright stars
 # read 8% from its gain, is the case it catches. 5% sits between them and is
-# still a design choice (see documentation/library_design/validation/
-# stacking.md, STK-20).
+# still a design choice.
 
-# A measured gain outside this range is not believed, and the group is left
-# out of the combined stack: its scale is unknown, and combining it at an
-# assumed gain of 1 weights it wrongly (an IC 1805 group measured 0.245
-# against its reference and 14 frames were combined at the wrong scale). The
-# measured value is kept for the summary. The gains measured on the Vega
-# session were 0.65 to 1 (see
-# above), so a group reading four times brighter or dimmer per second than
-# the reference is a failed measurement, not a real scale. On Albireo
-# (2026-09-25) the two shortest groups, clipped at zero, were measured
-# against the reference's brightest pixels, where they hold almost nothing:
-# their gains came out 1.4e-18 and 6e-31, dividing by them made the combined
-# image peak at 1e29, and only 32 stars were then detected in it. The range
-# is a judgement, wide enough for the real spread and far from those failures
-# (see documentation/library_design/validation/stacking.md, STK-21). It
-# applies to the star-flux gain and to the pixel gain alike.
+# A measured gain outside this range is not believed, and the group is left out
+# of the combined stack: its scale is unknown, and combining it at an assumed
+# gain of 1 weights it wrongly (an IC 1805 group measured 0.245 against its
+# reference and 14 frames were combined at the wrong scale). The measured value
+# is kept for the summary. The gains measured on the Vega session were 0.65 to
+# 1 (see above), so a group reading four times brighter or dimmer per second
+# than the reference is a failed measurement, not a real scale. On Albireo
+# (2026-09-25) the two shortest groups, clipped at zero, were measured against
+# the reference's brightest pixels, where they hold almost nothing: their gains
+# came out 1.4e-18 and 6e-31, dividing by them made the combined image peak at
+# 1e29, and only 32 stars were then detected in it. The range is a judgement,
+# wide enough for the real spread and far from those failures. It applies to
+# the star-flux gain and to the pixel gain alike.
 PLAUSIBLE_GAIN_RANGE = TunedParameter(
     name="stacking.plausible_gain_range",
     default=(0.25, 4.0),
@@ -285,8 +295,7 @@ PLAUSIBLE_GAIN_RANGE = TunedParameter(
 # ratio is ISO-normalized (`normalize_sky_ratios_by_iso`): the 3.9 and 7.6
 # above were raw ratios, and the ISO of those groups was 4 times the
 # reference's (M 51 300 s at ISO 800 against ISO 200, IC 1805 300 s the same),
-# so the earlier "flooded" evidence was confounded with the ISO (see
-# documentation/library_design/validation/stacking.md, STK-21). Only a
+# so the earlier "flooded" evidence was confounded with the ISO. Only a
 # brighter sky is judged: a darker sky is no harm. The sky is compared only
 # for imaging stacks (with `use_star_fluxes`).
 SKY_RATIO_LIMIT = TunedParameter(
@@ -298,6 +307,8 @@ SKY_RATIO_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 51", "IC 1805", "Albireo", "Vega", "Alnath"),
 )
 
 

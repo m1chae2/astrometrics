@@ -2,8 +2,8 @@
 
 Description: Reads the stored star-shape measurements of a target's frames
 (and its stack, when the stack has them) and the frames the stacker set aside
-as trailed, works out the equipment's own roundness limit for frames
-(register entry WAY-42) and the library's stack baseline, and hands them to
+as trailed, works out the equipment's own roundness limit for frames and the
+library's stack baseline, and hands them to
 `analytics.star_shape_review.judge_star_shape`. Nothing here writes.
 
 The review is asked for on every visit to the Image Processing screen, so
@@ -182,7 +182,7 @@ def kept_shape_rows(context: ControlContext, target_id: str) -> StoredShapeRows:
 def roundness_limit_data_version(context: ControlContext, night: str | None) -> Hashable | None:
     """Work out the version of the data the frame roundness limit uses.
 
-    The limit (WAY-42) is the low limit of the nights' median roundness of
+    The limit is the low limit of the nights' median roundness of
     this equipment's frames (`collect_capture_baseline_values`). It reads:
 
     * the light frames of the active telescope and camera, with their stored
@@ -204,7 +204,7 @@ def roundness_limit_data_version(context: ControlContext, night: str | None) -> 
     watches them (`report_context_version`): every Ekos session record,
     guiding run, site record, guide log sync, equipment and configuration
     change counts exactly, and live samples count only in steps of
-    ``REPORT_COARSE_STEP`` (WAY-D105, about 3.7 hours of guiding). That is
+    ``REPORT_COARSE_STEP`` (about 3.7 hours of guiding). That is
     the most a kept limit can lag behind the live samples; a guiding run
     being saved or a log sync ends the lag at once.
 
@@ -324,7 +324,7 @@ def kept_roundness_signature(
 def kept_roundness_limit(context: ControlContext, night: str | None) -> float | None:
     """Give the frame roundness limit, worked out again only on change.
 
-    The limit (WAY-42) is one value of the performance envelope, which takes
+    The limit is one value of the performance envelope, which takes
     about a second to build. It is kept with `roundness_limit_data_version`,
     which follows only what the limit is worked out from, so live guiding
     samples and new frames of nights it does not use leave it as it is.

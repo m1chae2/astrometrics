@@ -19,8 +19,7 @@ and check that the plan calls the package the way its documentation intends (for
 inputs, units, error arrays and masks).
 
 The observatory is a single amateur setup, described below. Thresholds must come from this
-equipment and be validated on real data. Evidence lives in the validation register,
-`documentation/library_design/validation/`.
+equipment and be validated on real data. Each tuned value records its `status` and `measured_on` in the code (`TunedParameter`).
 
 ## The real observatory
 
@@ -78,7 +77,7 @@ that needs such data should be exploratory with a review date, not a decision me
 **How to use this.** For any threshold, estimator or forecast: compute what it implies for these
 numbers (pixel scale, sampling, sky and read noise, 4 ADU steps, saturation and linearity levels,
 the two pixel scales of the D5300, colour mosaics, the uncooled camera); prefer the measured values
-and their register entries over textbook defaults; say when a claim holds only in one noise regime
+and their recorded `measured_on` targets over textbook defaults; say when a claim holds only in one noise regime
 or for one camera; and flag any limit tuned on data this setup does not have.
 
 ## Rules

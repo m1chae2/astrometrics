@@ -70,6 +70,7 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -171,7 +172,7 @@ logger = logging.getLogger(__name__)
 # reference setup's 2.33 px gives back 4, 3, 5, 6 and 3 px). The thresholds
 # are in noise standard deviations and do not depend on the equipment. The
 # rungs were chosen by hand, one rung per kind of bad frame, and are not tied
-# to a data set (PHO-D03, a design estimate).
+# to a data set (a design estimate).
 REFERENCE_DETECTION_KERNEL_WIDTHS_PX = TunedParameter(
     name="photometry.reference_detection_kernel_widths_px",
     default=factor_for((4.0, 3.0, 5.0, 6.0, 3.0), RunBasis.STAR_WIDTH_PX),
@@ -260,6 +261,8 @@ OUTLIER_TREND_WINDOW_FRAMES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-26",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 31", "M 13", "NGC 2403"),
 )
 
 
@@ -716,7 +719,7 @@ MINIMUM_SESSIONS_FOR_LONG_TERM_SEARCH = TunedParameter(
 # of 4 points gave 18% of constant stars flagged and 61% recovery at 0.05 mag
 # (its other night has 37 points); at 5 points that night is not used and the
 # star is not judged. 5 is the smallest count past which the false-alarm share
-# stops falling (a design estimate from two targets; PHO-D18).
+# stops falling (a design estimate from two targets).
 MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH = TunedParameter(
     name="photometry.minimum_points_per_session_for_long_term_search",
     default=5,
@@ -777,7 +780,7 @@ MINIMUM_LONG_TERM_AMPLITUDE_MAG = TunedParameter(
 # Added to each night's error in quadrature it takes the flags of constant,
 # non-variable M 27 stars from 6.5% to 4.3% alone and to 1.4% with the
 # not-re-centered stars left out. Measured on M 27 and checked on a held-out
-# target (PHO-D18); not varied with exposure time or seeing.
+# target; not varied with exposure time or seeing.
 BETWEEN_SESSION_SYSTEMATIC_FRACTION = TunedParameter(
     name="photometry.between_session_systematic_fraction",
     default=0.005,
@@ -1196,7 +1199,7 @@ def _too_few_usable_note(usable: int, needed: int, dropped: int) -> str:
 # the time at a signal-to-noise of 251 on M 27 (95 percent range 235 to 267)
 # and 259 on the held-out M 13 (233 to 289). At 0.05 mag the half-way point
 # was 611 and 600. The floor keeps 1,693 of the 57,776 stars of the M 27 list
-# and 384 of the 6,130 of M 13 (register entry PHO-27, partly measured: two
+# and 384 of the 6,130 of M 13 (partly measured: two
 # targets, one camera). A group of 9 frames or fewer cannot be judged by the
 # period search (`MINIMUM_POINTS_FOR_PERIOD_SEARCH`), so a star that reaches
 # the floor only in such a group is saved but gets no search.
@@ -1209,6 +1212,8 @@ MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-27",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27", "M 13"),
 )
 
 # A session's sky map is judged on its reference frame: of the brightest stars
@@ -1218,7 +1223,7 @@ MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE = TunedParameter(
 # With a map that is off by more than the limit (a field turned, or a map from
 # another night), the listed stars fall on blank sky and a detection has a
 # listed star near it only by chance. Half sits between the two cases. It is a
-# design estimate (register entry PHO-D40) and was not measured on a wrong map.
+# design estimate and was not measured on a wrong map.
 MINIMUM_BRIGHT_DETECTIONS_WITH_A_LISTED_STAR = TunedParameter(
     name="photometry.minimum_bright_detections_with_a_listed_star",
     default=0.5,

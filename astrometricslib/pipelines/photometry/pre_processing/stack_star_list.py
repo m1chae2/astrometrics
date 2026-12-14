@@ -80,7 +80,7 @@ logger = logging.getLogger(__name__)
 # is cut at the magnitude below which 90 percent of the stack's list lies, so
 # it is not deeper than the stack's own list is. A star fainter than that has
 # a signal-to-noise too low in one frame to reach the light-curve floor. Chosen
-# in the issue 230 study on M 27 and M 13 (register entry PHO-D40, design
+# in the issue 230 study on M 27 and M 13 (design
 # estimate); it was not varied.
 OUTSIDE_STAR_DEPTH_PERCENTILE = TunedParameter(
     name="photometry.outside_star_depth_percentile",

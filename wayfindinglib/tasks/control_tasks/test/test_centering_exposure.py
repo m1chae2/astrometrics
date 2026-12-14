@@ -493,7 +493,7 @@ def test_a_stored_zero_point_above_the_ceiling_gives_the_fallback(stand_ins: dic
 
 
 def test_the_default_target_is_the_measured_one() -> None:
-    """The target is 700 catalog stars (register entry WAY-77)."""
+    """The target is 700 catalog stars."""
     from astrometricslib.parameters import resolve_parameter
     from wayfindinglib.tasks.control_tasks.centering_exposure import TARGET_STAR_COUNT
 

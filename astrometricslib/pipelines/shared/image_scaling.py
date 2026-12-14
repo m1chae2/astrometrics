@@ -13,6 +13,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.target import StretchParameters
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -41,6 +42,8 @@ _AUTOSTRETCH_SHADOWS_CLIP_SIGMA = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 
 # The same value under a public name, for code that asks Siril for this
@@ -61,6 +64,8 @@ _AUTOSTRETCH_TARGET_BACKGROUND = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 
 # How many pixels the plain percentile stretch samples from a large image,
@@ -88,6 +93,8 @@ _AUTOSTRETCH_ZERO_SPREAD_GUARD = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 _AUTOSTRETCH_INVERTED_MEDIAN = TunedParameter(
     name="shared.autostretch_inverted_median",
@@ -98,6 +105,8 @@ _AUTOSTRETCH_INVERTED_MEDIAN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 _FULL_SCALE_16_BIT = 65535.0
 _FULL_SCALE_8_BIT = 255.0
@@ -119,6 +128,8 @@ _AUTOSTRETCH_DUST_FRACTION_OF_PEAK = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 
 # About how many pixels the sky grid holds (see `measure_sky_background`).
@@ -147,6 +158,8 @@ _SKY_NEIGHBOR_SPACING_PIXELS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 
 # A sampled pixel further than this many sky sigmas from the sky level is
@@ -162,6 +175,8 @@ _SKY_CLIP_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57", "M 31", "NGC 7331", "M 27"),
 )
 
 # The most clipping rounds. Each round drops the bright tail, so the median

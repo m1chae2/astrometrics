@@ -1,7 +1,7 @@
 """Purpose: Check public methods against the API design rules, for tests.
 
-Description: `documentation/library_design/Public_API_Design_Guide.md` sets
-seven rules for the public methods of `astrometricslib` and `wayfindinglib`.
+Description: Seven API design rules cover the public methods of
+`astrometricslib` and `wayfindinglib`.
 This module walks the public objects from a library's root object, checks
 each method against the rules a program can test (its verb, its argument
 names and defaults, its return type, its unit suffixes, its depth and the

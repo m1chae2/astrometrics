@@ -2,7 +2,7 @@
 
 Description: The zero order of a bright star in a spectral stack is wider than
 the frame's star-finder kernel, and the finder reads its flat top as lopsided
-and drops it (the Aldebaran stack of 2026-11-28, AST-25). `SourceDetector`
+and drops it (the Aldebaran stack of 2026-11-28). `SourceDetector`
 looks again at a wider kernel for the brightest sources. These tests use a
 made-up frame: five round stars and one wide, flat-topped source.
 """

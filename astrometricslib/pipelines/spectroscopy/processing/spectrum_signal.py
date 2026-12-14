@@ -15,6 +15,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -47,19 +48,21 @@ MINIMUM_SPECTRUM_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-10",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("170 stored spectra of a library",),
 )
 
 # A spectrum below this signal-to-noise per resolution element keeps its
-# extracted spectrum and its emission-line test (floor above, validation
-# register entry SPE-32), but gets no absorption-feature detection, no
-# spectral classification and no response-corrected spectrum. The number is
+# extracted spectrum and its emission-line test (floor above), but gets no
+# absorption-feature detection, no spectral classification and no
+# response-corrected spectrum. The number is
 # the same measure as the cut above (`estimate_spectrum_signal_to_noise`). It
 # is higher because the cut above only asks whether a continuum exists, while
 # an absorption line has to stand out of the noise.
 #
 # Measured by injecting 0.30-deep lines into 94 real spectra of 17 targets and
-# counting how many the feature detector found (validation register entry
-# SPE-31, "Partly measured"). At a signal-to-noise of 1.5 to 4.5, 2 of 265
+# counting how many the feature detector found (partly measured). At a
+# signal-to-noise of 1.5 to 4.5, 2 of 265
 # Balmer lines and 3 of 298 other lines were found; at 4.5 to 7, 2 of 35 and
 # 1 of 39. Even at 35 and above the share depends on the line: the red lines
 # (H-alpha, H-beta, Mg b, Na D) were found in 97 of 108 cases (0.90), the blue
@@ -79,6 +82,8 @@ MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-31",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("94 stored spectra of 17 targets",),
 )
 
 # Fewest usable samples, as a share of the trail, for the feature tests to be
@@ -90,9 +95,9 @@ MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
 # them: a feature with too few controls gets no verdict (inconclusive, with
 # the reason "too few control positions"), because a p-value that assumed
 # independent Gaussian noise would over-state the significance. The value
-# was chosen from two sets of evidence (validation register entry SPE-35,
-# "Partly measured"; those counts were taken when such features still got
-# Gaussian p-values). Real spectra whose trail was cut short were calibrated
+# was chosen from two sets of evidence (partly measured; those counts were
+# taken when such features still got Gaussian p-values). Real spectra whose
+# trail was cut short were calibrated
 # in 29 of 30 cases between a stored share of 0.25 and 0.5, and lacked
 # controls at 0.249 and below (10 of 12 under 0.2). Random masking of real
 # spectra was harsher: it kept every p-value calibrated in 97.5 percent of
@@ -109,6 +114,22 @@ MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-35",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "Alcor",
+        "Albireo",
+        "Aldebaran",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Sirius",
+        "Vega",
+    ),
 )
 
 # The scatter between neighbouring elements is measured from their second

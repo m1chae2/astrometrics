@@ -43,6 +43,7 @@ from astrometricslib.foundation.errors import NotFoundError, StorageError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -68,6 +69,8 @@ MAXIMUM_FLAT_NOISE_FRACTION = TunedParameter(
     source=ParameterSource.EQUIPMENT_PROFILE,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-05",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 101", "40 Nikon D5300 flats, Apertura 75Q"),
 )
 
 # Flat frames should sit well above the read noise and well below the

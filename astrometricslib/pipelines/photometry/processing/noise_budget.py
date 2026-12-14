@@ -39,8 +39,7 @@ Scintillation uses Young's formula as Dravins and others later wrote it::
 with the aperture diameter ``D`` in centimeters, the airmass ``X``, the site
 height ``h`` in meters and the exposure time ``t`` in seconds. It is a model,
 not a measurement, and the sites it was fitted to scatter around it by tens of
-percent. No site-dependent factor is applied (see the design-estimate row
-PHO-D27 in the validation register).
+percent. No site-dependent factor is applied (a design estimate).
 
 This module only calculates. It reads no files and no configuration.
 """
@@ -55,6 +54,7 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -87,7 +87,7 @@ MAGNITUDES_PER_FRACTION = 2.5 / math.log(10.0)
 # that Dravins et al. (1998) measured instead of Young's 1.5. The factor 0.09
 # is for the aperture diameter in centimeters, the exposure in seconds and a
 # site at sea level. Model-derived, and not tuned on this observatory's
-# frames (PHO-D27 in the validation register).
+# frames.
 YOUNG_COEFFICIENT = TunedParameter(
     name="photometry.young_coefficient",
     default=0.09,
@@ -110,6 +110,8 @@ YOUNG_AIRMASS_POWER = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="PHO-17",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 # The height over which the turbulence thins out, in meters (Young 1967).
@@ -122,6 +124,8 @@ SCINTILLATION_SCALE_HEIGHT_M = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="PHO-17",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 
 

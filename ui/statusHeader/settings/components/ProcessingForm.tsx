@@ -28,8 +28,8 @@ export const ProcessingForm: React.FC<ProcessingFormProps> = ({
                     spellCheck={false}
                 />
                 <div className="settings__help">
-                    From https://nova.astrometry.net/api_help. Plate solving needs
-                    this or a local solver installed separately.
+                    From https://nova.astrometry.net/api_help. Only an image with no
+                    sky position in its header uses it; Siril solves the rest.
                 </div>
             </label>
 

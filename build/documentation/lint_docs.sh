@@ -20,17 +20,12 @@ cd "${REPO_ROOT}"
 VALE="${VALE:-$(command -v vale || echo "${REPO_ROOT}/.venv/bin/vale")}"
 MARKDOWNLINT="${MARKDOWNLINT:-npx --yes markdownlint-cli2@0.23.3}"
 
+# Every Markdown page of the site, so a new folder is linted without a list
+# to update. The generated parameter table is left out, as in markdownlint.
 mapfile -t FILES < <(git ls-files \
     'astrometricslib/**/README.md' \
-    ':(glob)documentation/*.md' \
-    ':(glob)documentation/how_to/*.md' \
-    'documentation/library_design/*_Library_*.md' \
-    'documentation/library_design/Wayfinding_Quality_Judgment.md' \
-    'documentation/library_design/Wayfinding_Quality_Use_Cases.md' \
-    'documentation/library_design/Public_API_Design_Guide.md' \
-    'documentation/user_interface/**/*.md' \
-    'documentation/library_design/pipelines/*.md' \
-    'documentation/library_design/validation/*.md')
+    ':(glob)documentation/**/*.md' \
+    ':(exclude)documentation/api/parameters.md')
 
 status=0
 echo "== markdownlint =="

@@ -35,8 +35,7 @@ threshold or a preview could change between two runs on the same frame. See
 `KNOWN_UNSEEDED_RANDOM_SITES`.
 
 A fourth ratchet keeps imports pointing down the layers (issue #78). The
-library's layer rule (see Appendix A and Table 8 of
-`documentation/library_design/Astrometrics_Library_Implementation.md`) says
+library's layer rule says
 no layer imports from a layer above it. The scan reads every import,
 including the ones written inside a function body, which hide a dependency
 from a quick read of the file's header. See `KNOWN_UPWARD_IMPORTS`.

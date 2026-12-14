@@ -37,7 +37,7 @@ is a measured size of the whole excess, not only of the air.
 
 What is measured and what is designed: ``k`` is measured on each run. The
 member and frame minimums, the range of ``k`` and the 5-sigma clip are design
-estimates (PHO-D38). The fallback factor of 1.5 is the factor Osborn et al.
+estimates. The fallback factor of 1.5 is the factor Osborn et al.
 (2015) found between Young's formula and measured scintillation.
 """
 
@@ -85,8 +85,8 @@ SOURCE_NONE = "none"
 
 # The fewest comparison stars the coefficient may be fitted from. With fewer,
 # one star's own flaw (a faint variable the catalog does not list) moves the
-# fit. It equals the smallest comparison set a session may end with (PHO-01).
-# A design estimate (PHO-D38).
+# fit. It equals the smallest comparison set a session may end with.
+# A design estimate.
 MINIMUM_MEMBERS_FOR_COEFFICIENT = TunedParameter(
     name="photometry.scintillation_minimum_members",
     default=5,
@@ -102,7 +102,7 @@ MINIMUM_MEMBERS_FOR_COEFFICIENT = TunedParameter(
 # independent from one 30 s frame to the next, so each frame adds
 # independent points. At 5 members and 20 frames the fit has 100 points, so
 # the squared coefficient has a relative error of about sqrt(2 / 100) = 14
-# percent, and the coefficient about 7 percent. A design estimate (PHO-D38).
+# percent, and the coefficient about 7 percent. A design estimate.
 MINIMUM_FRAMES_FOR_COEFFICIENT = TunedParameter(
     name="photometry.scintillation_minimum_frames",
     default=20,
@@ -118,8 +118,7 @@ MINIMUM_FRAMES_FOR_COEFFICIENT = TunedParameter(
 # within a factor of about 2 of Young's formula in both directions (Osborn et
 # al. 2015), so a fit below 0.5 or above 3 (twice the fallback factor of 1.5)
 # is more likely some other excess, such as a cloud, than scintillation. The
-# term then uses the nearest end and the record says so. A design estimate
-# (PHO-D38).
+# term then uses the nearest end and the record says so. A design estimate.
 MINIMUM_COEFFICIENT = TunedParameter(
     name="photometry.scintillation_minimum_coefficient",
     default=0.5,
@@ -146,9 +145,9 @@ MAXIMUM_COEFFICIENT = TunedParameter(
 # formula with a factor of 1.5 fits measured scintillation. On the M 57 night
 # of 2026-10-03 the formula for the Apertura 75Q at 1460 m with this factor
 # gave 4.8 mmag (30 s) and 3.6 mmag (60 s); the excess of the bright stars
-# was 4.6 to 5.4 and 3.1 to 3.7 mmag (PHO-17). It depends on the telescope
+# was 4.6 to 5.4 and 3.1 to 3.7 mmag. It depends on the telescope
 # aperture and the site, which Young's formula carries. A published constant
-# checked on one night (PHO-D38).
+# checked on one night.
 FALLBACK_YOUNG_FACTOR = TunedParameter(
     name="photometry.scintillation_fallback_factor",
     default=1.5,
@@ -163,7 +162,7 @@ FALLBACK_YOUNG_FACTOR = TunedParameter(
 # Points whose residual lies beyond this many predicted standard deviations
 # are left out of the fit. A cloud or a bad frame would otherwise make the
 # coefficient absorb it. 5 passes 1 point in 1.7 million of a normal
-# distribution. A design estimate (PHO-D38).
+# distribution. A design estimate.
 _CLIP_SIGMA = TunedParameter(
     name="photometry.scintillation_clip_sigma",
     default=5.0,

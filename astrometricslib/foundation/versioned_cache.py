@@ -36,7 +36,7 @@ from typing import Any
 VERSIONED_CACHE_MAXIMUM_ENTRIES = 64
 """How many results a `VersionedCache` keeps by default.
 
-Design estimate WAY-D101 (see ``validation/wayfinding.md``): the 30 most recent
+Design estimate: the 30 most recent
 nights, a few lists of nights, and the shared per-night guiding baselines.
 Each night's result is a few tens of kilobytes, so 64 results stay well
 under a few megabytes. Every user of the cache (night reviews, target

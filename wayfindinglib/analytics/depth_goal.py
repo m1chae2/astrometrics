@@ -26,7 +26,7 @@ objects ("M 52 - Bubble Nebula") is typed from its first designation.
 The depth of a stack never gets worse as frames are added, so a higher number
 is deeper for both depths. The time to reach a level comes from the existing
 "take N more" forecast, aimed at the noise ratio that gives the missing depth
-(`noise_ratio_for_depth_gain`). Register row WAY-D94 holds the level values.
+(`noise_ratio_for_depth_gain`).
 """
 
 import re
@@ -76,8 +76,8 @@ time at that rate: Quick look 30 min, Standard 2 h, Deep 8 h. The depth
 changes by 1.25 times log10 of the time ratio. (Random noise alone would give
 1.25 = 2.5 / 2, since noise falls as the square root of the time.) For example,
 2 h: 19.7 + 1.25 * log10(2 / 4.1) = 19.3. The values are a method choice, not
-a fit, so they are declared hardcoded. Status: Design estimate, register row
-WAY-D94; one target and one setup, no uncertainty recorded, not held out.
+a fit, so they are declared hardcoded. Status: Design estimate; one target and
+one setup, no uncertainty recorded, not held out.
 """
 
 SURFACE_BRIGHTNESS_LEVEL_DEPTHS = TunedParameter(
@@ -96,7 +96,7 @@ The values are in `LEVEL_ORDER` order: Quick look, Standard, Deep. Larger is
 deeper. Same derivation as `POINT_SOURCE_LEVEL_DEPTHS`: NGC 7331 reached
 25.1 mag/arcsec2 in 4.1 h, and each level is the depth reached in 30 min, 2 h
 or 8 h at that rate (2 h: 25.1 + 1.25 * log10(2 / 4.1) = 24.7). Status: Design
-estimate, register row WAY-D94.
+estimate.
 """
 
 LEVEL_DEPTHS: Mapping[DepthKind, Mapping[DepthLevel, float]] = {

@@ -29,8 +29,7 @@ Near best focus, where the allowed 5% increase lies, the width grows only as
 the square of the temperature change, so a straight-line fit of width against
 temperature over that range gives a smaller number than `slope`
 (``(sqrt(best^2 + slope^2 dT^2) - best) / dT`` at the change dT). Compare the
-two only with that in mind; the validation of this fit against a linear
-px/degC slope is in the validation register.
+two only with that in mind.
 
 The allowed width increase comes from an efficiency budget. For a faint star
 in a sky-limited frame, the time needed to reach a depth grows as the square
@@ -42,9 +41,6 @@ the slope) is stated beside it.
 
 The caller supplies the autofocus run times, which it reads from the stored
 Ekos session records. Nothing here reads a file or the database.
-
-Register entries: WAY-D09, WAY-D10 and WAY-D11 list the design estimates
-below, with a way to measure each on your own data.
 """
 
 import bisect
@@ -78,7 +74,7 @@ from wayfindinglib.models.quality.statements import (
 
 # The fewest frames a segment (the frames after one autofocus run) needs to
 # join the fit. With fewer, the best width and the slope cannot be told
-# apart from noise. Design estimate, register entry WAY-D09.
+# apart from noise. Design estimate.
 MINIMUM_FRAMES_PER_SEGMENT = TunedParameter(
     name="wayfinding.minimum_frames_per_segment",
     default=5,
@@ -92,8 +88,7 @@ MINIMUM_FRAMES_PER_SEGMENT = TunedParameter(
 
 # The fewest frames, all segments together, the fit needs. A fit with one
 # shared slope, one best width per segment and an airmass term has as many as
-# a dozen unknowns, so 20 frames leave a margin. Design estimate, register
-# entry WAY-D09.
+# a dozen unknowns, so 20 frames leave a margin. Design estimate.
 MINIMUM_FRAMES_TOTAL = TunedParameter(
     name="wayfinding.minimum_frames_total",
     default=20,
@@ -108,7 +103,7 @@ MINIMUM_FRAMES_TOTAL = TunedParameter(
 # The least change of focuser temperature, in degrees Celsius, that some
 # frame must show from the start of its segment. A change smaller than this is
 # lost in the width noise. It is about 5 times the 0.2 degree Celsius step of
-# a typical focuser temperature probe. Design estimate, register entry WAY-D09.
+# a typical focuser temperature probe. Design estimate.
 MINIMUM_TEMPERATURE_CHANGE_DEGC = TunedParameter(
     name="wayfinding.minimum_temperature_change_degc",
     default=1.0,
@@ -125,7 +120,7 @@ MINIMUM_TEMPERATURE_CHANGE_DEGC = TunedParameter(
 
 # The lowest efficiency the seeing factor may fall to before a refocus. Batch 2
 # (efficiency) names 0.9 as the level at which a factor costs under 10% of the
-# time. Design estimate, register entry WAY-D10.
+# time. Design estimate.
 MINIMUM_SEEING_EFFICIENCY = TunedParameter(
     name="wayfinding.minimum_seeing_efficiency",
     default=0.9,
@@ -145,7 +140,7 @@ ALLOWED_WIDTH_RATIO = resolve_parameter(MINIMUM_SEEING_EFFICIENCY).value ** -0.5
 
 # Seeing width grows about as airmass to the power 0.6 (the Kolmogorov
 # expectation for a thin atmosphere), so the square of the width grows as
-# airmass to the power 1.2. Design estimate, register entry WAY-D11.
+# airmass to the power 1.2. Design estimate.
 SEEING_SQUARED_AIRMASS_EXPONENT = TunedParameter(
     name="wayfinding.seeing_squared_airmass_exponent",
     default=1.2,
@@ -162,7 +157,7 @@ SEEING_SQUARED_AIRMASS_EXPONENT = TunedParameter(
 
 # The number of resamples used for the error of the slope, and the seed that
 # makes the error repeat. 200 resamples give the error to about 5% of itself.
-# Design estimate, register entry WAY-D10.
+# Design estimate.
 BOOTSTRAP_RESAMPLES = TunedParameter(
     name="wayfinding.bootstrap_resamples",
     default=200,
@@ -183,7 +178,7 @@ BOOTSTRAP_SEED = 20261024
 # bootstrap therefore resamples blocks. With at least this many segments, whole
 # segments are the blocks. With fewer, there are too few segments to draw
 # from, so blocks of `BOOTSTRAP_BLOCK_LENGTH` consecutive frames inside each
-# segment are drawn. Design estimate, register entry WAY-D10.
+# segment are drawn. Design estimate.
 MINIMUM_SEGMENTS_FOR_SEGMENT_BOOTSTRAP = TunedParameter(
     name="wayfinding.minimum_segments_for_segment_bootstrap",
     default=3,
@@ -215,7 +210,7 @@ BOOTSTRAP_BLOCK_LENGTH = TunedParameter(
 # The fit is linear in the squared slope, so its error is well behaved near
 # zero; the slope itself is a square root and is not. The test is one-sided
 # (the squared slope cannot be negative), so two standard errors is a false
-# alarm of about 2.3%. Design estimate, register entry WAY-D10.
+# alarm of about 2.3%. Design estimate.
 SIGNIFICANCE_SIGMAS = TunedParameter(
     name="wayfinding.significance_sigmas",
     default=2.0,
@@ -228,8 +223,7 @@ SIGNIFICANCE_SIGMAS = TunedParameter(
 )
 
 # The share of bootstrap resamples that must give a usable fit. With
-# fewer, the error of the slope cannot be trusted. Design estimate,
-# register entry WAY-D10.
+# fewer, the error of the slope cannot be trusted. Design estimate.
 MINIMUM_VALID_BOOTSTRAP_SHARE = TunedParameter(
     name="wayfinding.minimum_valid_bootstrap_share",
     default=0.8,

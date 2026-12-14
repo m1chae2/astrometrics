@@ -28,7 +28,7 @@ internal layers can be checked against without re-deriving, each time,
 whether the outside world would notice.
 
 The last tests check every public method against the public API design rules
-(`documentation/library_design/Public_API_Design_Guide.md`), with the rule
+with the rule
 code in `astrometricslib._internal.public_api_rules`, which wayfindinglib's
 surface test shares. Known departures are listed in
 `public_api_rules_baseline.txt` next to this file; a new departure fails, and
@@ -176,6 +176,7 @@ EXPECTED_MODULE_NAMES = {
         "ConfigurationValues",
         "EquipmentKind",
         "EquipmentValues",
+        "EvidenceStatus",
         "HardcodedKind",
         "ParameterRegistry",
         "ParameterRole",

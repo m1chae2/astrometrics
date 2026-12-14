@@ -43,6 +43,7 @@ from astrometricslib.models.quality.gate_result import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -101,12 +102,11 @@ DARK_LIGHT_LEAK_GATE_NAME = "dark_light_leak"
 # light reaching the sensor by its large-scale pattern).
 DARK_CEILING_SHARE_CHECK_NAME = "dark_ceiling_share"
 
-# A set of fewer unique frames than this is thin. A master of N frames adds
-# the noise of one frame divided by the square root of N to every light, which
-# in the worst case (read noise dominates) is a share 1/N of the noise
-# variance: 10 percent at N = 10. A design estimate, not a measured limit
-# (register entry STK-53). The existing minimum of
-# the configuration (default 3) stays the limit for "too few".
+# A set of fewer unique frames than this is thin. A master of N frames adds the
+# noise of one frame divided by the square root of N to every light, which in
+# the worst case (read noise dominates) is a share 1/N of the noise variance:
+# 10 percent at N = 10. A design estimate, not a measured limit. The existing
+# minimum of the configuration (default 3) stays the limit for "too few".
 THIN_SET_FRAME_COUNT = TunedParameter(
     name="stacking.thin_set_frame_count",
     default=10,
@@ -121,7 +121,7 @@ THIN_SET_FRAME_COUNT = TunedParameter(
 # A frame with this share of pixels at exactly zero (or more) is cut off at
 # zero. The 2,367 frames of the validation library have either no zero pixel or
 # at least 72 percent, so any limit in between separates them; 0.1 percent is
-# the figure the offset test of 2026-10-02 used (register entry STK-47).
+# the figure the offset test of 2026-10-02 used.
 ZERO_PIXEL_FRACTION_LIMIT = TunedParameter(
     name="stacking.zero_pixel_fraction_limit",
     default=0.001,
@@ -131,12 +131,13 @@ ZERO_PIXEL_FRACTION_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-47",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # A dark with this share of pixels at or above the camera's saturation level
 # (or more) was struck by light. The one such dark in the library had 35
-# percent; the largest share among the others was 8.3e-5 (register entry
-# STK-52).
+# percent; the largest share among the others was 8.3e-5.
 CEILING_SHARE_LIMIT = TunedParameter(
     name="stacking.ceiling_share_limit",
     default=0.001,
@@ -148,12 +149,14 @@ CEILING_SHARE_LIMIT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-52",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # Level, light leak and bias limits are written in value steps. Two steps is
 # the distance within which the validation library's clean frames all sat
 # (largest clean difference: 3.15 ADU on the Nikon, 0.57 ADU on the ASI 533,
-# against steps of 2 and 4 ADU; register entries STK-48 to STK-51).
+# against steps of 2 and 4 ADU).
 VALUE_STEP_ALLOWANCE = TunedParameter(
     name="stacking.value_step_allowance",
     default=2.0,
@@ -165,11 +168,13 @@ VALUE_STEP_ALLOWANCE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-48",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # The noise of a frame must lie within this band around the read noise in the
 # camera profile. The observed ratio was 0.99 to 1.00 at ASI 533 offsets 10 to
-# 50; the width is a design choice (register entry STK-49).
+# 50; the width is a design choice.
 NOISE_RATIO_LOW = TunedParameter(
     name="stacking.noise_ratio_low",
     default=0.9,
@@ -181,6 +186,8 @@ NOISE_RATIO_LOW = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-49",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 NOISE_RATIO_HIGH = TunedParameter(
     name="stacking.noise_ratio_high",
@@ -193,12 +200,14 @@ NOISE_RATIO_HIGH = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-49",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("library calibration frames, ASI 533MM Pro and Nikon D5300",),
 )
 
 # The dark current added to the allowed level difference, in ADU per second of
-# exposure. Measured on the ASI 533 at -10 C as 0.0020 ADU per second (register
-# entry STK-54), used for every camera: the term is below one value step for
-# any exposure under about 2,000 s, so a wrong figure moves no verdict.
+# exposure. Measured on the ASI 533 at -10 C as 0.0020 ADU per second, used for
+# every camera: the term is below one value step for any exposure under about
+# 2,000 s, so a wrong figure moves no verdict.
 DARK_CURRENT_ALLOWANCE_ADU_PER_SECOND = TunedParameter(
     name="stacking.dark_current_allowance_adu_per_second",
     default=0.002,
@@ -211,6 +220,8 @@ DARK_CURRENT_ALLOWANCE_ADU_PER_SECOND = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-54",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("ASI 533MM Pro dark frames, 8 exposure groups",),
     allowed_range=(0.0, 0.05),
     # A sample is one exposure group of dark frames used in the fit.
     minimum_sample=4,

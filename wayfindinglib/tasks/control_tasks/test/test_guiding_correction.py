@@ -2,8 +2,7 @@
 
 Description: Verifies correctly signed pulses per axis, deadband
 suppression, max-pulse clamping, and camera-rotation handling at 0 deg,
-90 deg, and a non-right angle -- the behavior
-`Wayfinding_Library_Architecture.md` Section 6.4 describes.
+90 deg, and a non-right angle.
 """
 
 import math

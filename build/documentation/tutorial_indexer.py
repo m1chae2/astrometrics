@@ -7,19 +7,12 @@ one card per notebook, grouped by library, and a hidden toctree.
 
 import json
 import logging
-import textwrap
 from pathlib import Path
 from typing import Any
 
 from sphinx.application import Sphinx
 
 logger = logging.getLogger(__name__)
-
-# Matches this repo's other prose line-length convention (see pyproject.toml's
-# doc-line-too-long rule) purely so the wrapped width looks intentional, not
-# because MyST/CommonMark cares -- a paragraph is every consecutive run of
-# non-blank lines regardless of where each one happens to end.
-_PROSE_WRAP_WIDTH = 79
 
 
 def generate_tutorials_index(app: Sphinx) -> None:
@@ -36,10 +29,10 @@ def generate_tutorials_index(app: Sphinx) -> None:
         return
 
     sections = {
-        "Astrometrics Library Tutorials": {
+        "Astrometrics library tutorials": {
             "user_guide": ("User Guide", []),
         },
-        "Wayfinding Library Tutorials": {
+        "Wayfinding library tutorials": {
             "planning": ("Observation Planning & Mosaics", []),
             "control": ("Hardware Control & Remote Ingestion", []),
             "execution": ("Session Execution & Automation", []),
@@ -86,24 +79,21 @@ def generate_tutorials_index(app: Sphinx) -> None:
                     "link": doc_link,
                 })
 
+    # The documentation style puts each paragraph on one line, so the
+    # paragraphs are written unwrapped.
     intro_paragraph = (
         "These tutorials are Jupyter notebooks that call the two Python libraries "
-        "directly. They cover image processing, catalog queries, photometry, "
-        "spectroscopy, asteroid detection, observation planning and telescope control."
-    )
-    usage_paragraph = (
-        "Each notebook lives in `documentation/notebooks/`. Open it in VS Code or "
-        "JupyterLab to run it, or choose a card below to read it here."
+        "directly. They cover targets and images, stacking, plate solving, photometry, "
+        "spectroscopy, observation planning and telescope control. Each notebook lives "
+        "in `documentation/notebooks/`. Open it in VS Code or JupyterLab to run it, or "
+        "choose a card below to read it here. This page explains the notebooks of the "
+        "Astrometrics library and of the Wayfinding library."
     )
 
     out = [
         "# Notebook tutorials",
         "",
-        "*Generated from the notebooks at each documentation build.*",
-        "",
-        *textwrap.fill(intro_paragraph, width=_PROSE_WRAP_WIDTH).splitlines(),
-        "",
-        *textwrap.fill(usage_paragraph, width=_PROSE_WRAP_WIDTH).splitlines(),
+        intro_paragraph,
         "",
         "---",
         "",
@@ -128,6 +118,22 @@ def generate_tutorials_index(app: Sphinx) -> None:
         out.append("")
         out.append("---")
         out.append("")
+
+    out.extend([
+        "## Summary",
+        "",
+        "- The Astrometrics library notebooks take the M 13 sample data through stacking, plate "
+        "solving, photometry and spectroscopy.",
+        "- The Wayfinding library notebooks cover night planning and telescope control.",
+        "- Each notebook runs in VS Code or JupyterLab.",
+        "",
+        "## Sections",
+        "",
+        "- [Using the libraries](../api/using_the_libraries.md)",
+        "- [Installation](../Installation.md)",
+        "- [Glossary](../Glossary.md)",
+        "",
+    ])
 
     out.append("```{toctree}")
     out.append(":maxdepth: 2")

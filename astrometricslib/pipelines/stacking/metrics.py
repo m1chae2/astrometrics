@@ -477,7 +477,7 @@ def _context_metric(
     levels : `tuple` [`SubjectLevel`], optional
         What the value is about. A stack unless the caller says otherwise.
     register_entry : `str` or `None`, optional
-        The validation register entry that backs the value, if one does.
+        The identifier of the evidence that backs the value, if any.
     purpose : `MetricPurpose`, optional
         Why the value exists. Context unless the caller says otherwise.
     purpose_reason : `str`, optional
@@ -555,7 +555,7 @@ def _gate_metric(
     purpose_reason : `str`
         Why the check exists.
     register_entry : `str` or `None`, optional
-        The validation register entry behind the check's limit, if one does.
+        The identifier of the evidence behind the check's limit, if any.
 
     Returns
     -------
@@ -2883,8 +2883,8 @@ def _line_pattern_metric(name: str, which: str, direction: str, image: str) -> M
     Returns
     -------
     spec : `MetricSpec`
-        The declaration. Register entry STK-42 holds the evidence; the value
-        is a Design estimate until a real-data check is written there.
+        The declaration. The value is a Design estimate until a real-data
+        check backs it.
     """
     return _context_metric(
         name,
@@ -3219,9 +3219,9 @@ def _stack_star_shape_spec(frame_name: str, stack_name: str) -> MetricSpec:
     """Declare the stack form of a frame star-shape metric.
 
     The stack metric repeats the frame metric's unit, direction, estimator,
-    purpose and register entry, so one definition holds at both levels. Only
-    the name, the checkpoint, the subject level and the texts that name the
-    subject change.
+    purpose and evidence identifier, so one definition holds at both levels.
+    Only the name, the checkpoint, the subject level and the texts that name
+    the subject change.
 
     Parameters
     ----------

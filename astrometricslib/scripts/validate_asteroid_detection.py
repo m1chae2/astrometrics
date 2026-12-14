@@ -17,10 +17,7 @@ script measures both.
    almost certainly false (a satellite, a hot pixel or an artefact).
 
 Synthetic frames share one pointing, so they test detection and chaining, not
-the error in each real frame's position; the real-field run shows that. Both
-results are recorded in the validation register,
-`documentation/library_design/validation/asteroid_detection.md` (MOV-01 to
-MOV-04).
+the error in each real frame's position; the real-field run shows that.
 
     python -m astrometricslib.scripts.validate_asteroid_detection --synthetic
     python -m astrometricslib.scripts.validate_asteroid_detection \

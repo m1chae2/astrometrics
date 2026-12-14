@@ -23,6 +23,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -49,6 +50,8 @@ _MIN_CONTROL_POINTS = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
     allowed_range=(3, 12),
     minimum_sample=5,  # a sample is a target with a plate-solved normal stack and stored spectra
 )
@@ -71,6 +74,8 @@ _DEFAULT_MAX_MATCH_DISTANCE_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
     allowed_range=(3.0, 40.0),
     minimum_sample=5,  # a sample is a target with a plate-solved normal stack and stored spectra
 )
@@ -89,6 +94,8 @@ _DEFAULT_MAX_TRANSLATION_OFFSET_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
     allowed_range=(50.0, 1000.0),
     minimum_sample=5,  # a sample is a target with a plate-solved normal stack and stored spectra
 )
@@ -107,6 +114,8 @@ _TRANSLATION_BIN_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
     allowed_range=(2.0, 20.0),
     minimum_sample=5,  # a sample is a target with a plate-solved normal stack and stored spectra
 )
@@ -132,6 +141,8 @@ _MINIMUM_PEAK_TO_RUNNER_UP_RATIO = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
 )
 
 # Search window, in pixels, for the shift between a target's solved standard
@@ -151,6 +162,8 @@ _SOLUTION_MAX_TRANSLATION_OFFSET_PX = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D50",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 13",),
     allowed_range=(200.0, 2000.0),
     minimum_sample=5,  # a sample is a target with a plate-solved normal stack and stored spectra
 )
@@ -225,6 +238,8 @@ _SKY_MAP_MINIMUM_STARS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-33",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "Mirach"),
 )
 
 # The most typical error, in pixels, a fitted sky map may have. Measured median
@@ -261,6 +276,8 @@ _SKY_MAP_MATCH_RADIUS_PX = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-33",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "Mirach"),
     basis=RunBasis.TRAIL_WIDTH_PX,
     reference_value=3.0,
 )
@@ -279,6 +296,8 @@ _SKY_MAP_CLIP_FLOOR_PX = TunedParameter(
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-33",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27", "Mirach"),
     basis=RunBasis.TRAIL_WIDTH_PX,
     reference_value=1.0,
 )

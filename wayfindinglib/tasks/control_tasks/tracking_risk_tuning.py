@@ -71,8 +71,7 @@ SEARCH_POINTS_PER_NUMBER = TunedParameter(
 
 Eight values per number is 512 combinations, each scored on every held-out
 target. The search is a grid, so the answer is one of its points, and a finer
-grid would only claim more precision than the measured targets can support.
-Register entry WAY-D130."""
+grid would only claim more precision than the measured targets can support."""
 
 
 def leave_one_out_error(

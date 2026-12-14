@@ -828,11 +828,11 @@ export interface EmissionLineLimits {
 }
 
 /**
- * The limits and register entries behind one spectrum's labels.
+ * The limits behind one spectrum's labels.
  *
  * Spectral feature and emission-line entries keep only their statistics and
  * labels. This record, stored once per spectrum, says which limits turned
- * those statistics into labels and which register entry checked them. Old
+ * those statistics into labels. Old
  * stored rows lack it and load with `None` where it is used.
  */
 export interface DetectionLabelLimits {
@@ -5367,7 +5367,7 @@ export interface ExpectedEffect {
 }
 
 /**
- * How well a rule is backed, in the validation register's status labels.
+ * How well a rule is backed, in the evidence status labels.
  *
  * A design estimate is shown to the user as tentative.
  */

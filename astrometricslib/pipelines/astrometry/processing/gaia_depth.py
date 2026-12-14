@@ -67,6 +67,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -100,6 +101,8 @@ GAIA_BAND_PHOTON_RATE_G0 = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The G band is taken as 400 to 850 nm, where the Gaia G response is above
@@ -115,6 +118,8 @@ GAIA_BAND_LOWER_NM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 GAIA_BAND_UPPER_NM = TunedParameter(
     name="astrometry.gaia_band_upper_nm",
@@ -125,11 +130,13 @@ GAIA_BAND_UPPER_NM = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The share of the G-band light that gets through the lenses (or mirrors),
 # the filter and the camera window. Measured on 12 ASI 533MM stacks through
-# the 75 mm refractor with the L filter (2026-11-20, AST-D21): the electrons
+# the 75 mm refractor with the L filter (2026-11-20): the electrons
 # per second of a G = 0 star, from the Gaia stars of G 13 to 16 matched in
 # each stack, had a median of 5.5e7 (3.3e7 to 9.1e7) against 7.56e7 from
 # the old value 0.85, so the value is 0.62. It is lower than the optics alone
@@ -143,11 +150,13 @@ OPTICS_THROUGHPUT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The star width (FWHM) used when the image gives none. Measured: the ASI
 # 533MM deep-sky L stacks have star widths of 2.19 to 3.10 px, median 2.6 px,
-# at 1.92 arcsec per pixel, so 5.0 arcsec (AST-D21, 2026-11-20).
+# at 1.92 arcsec per pixel, so 5.0 arcsec (2026-11-20).
 DEFAULT_FWHM_ARCSEC = TunedParameter(
     name="astrometry.gaia_depth_default_fwhm_arcsec",
     default=5.0,
@@ -157,12 +166,14 @@ DEFAULT_FWHM_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The sky brightness used when no sky rate is measured. Measured: the median
 # frame sky of the ASI 533MM stacks is 6.5 electrons per second per pixel,
 # which with the measured G = 0 rate of 5.5e7 electrons per second is G 18.7
-# per square arcsecond (range 17.9 to 19.1; AST-D21, 2026-11-20). This is
+# per square arcsecond (range 17.9 to 19.1; 2026-11-20). This is
 # brighter than a dark site in V because the G band reaches far into the red,
 # where the night sky is bright. A measured sky rate replaces it.
 FALLBACK_SKY_MAG_PER_ARCSEC2 = TunedParameter(
@@ -174,6 +185,8 @@ FALLBACK_SKY_MAG_PER_ARCSEC2 = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The query goes this far past the predicted limit, so stars at the edge of
@@ -189,6 +202,8 @@ GAIA_DEPTH_MARGIN = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # No query goes deeper than this. The Gaia catalog is complete only to about
@@ -203,6 +218,8 @@ GAIA_DEPTH_CAP = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # The signal-to-noise a star must reach, in a circle of radius one FWHM, for
@@ -211,7 +228,7 @@ GAIA_DEPTH_CAP = TunedParameter(
 # about 0.66 times the signal-to-noise of the circle; the stack's noise is
 # also about 1.15 times what the frames predict, and the shape cuts drop some
 # faint stars. Fitted on the 50 percent completeness of isolated Gaia stars
-# in three ASI 533MM stacks (NGC 7331, M 31, M 101; AST-D21, 2026-11-20):
+# in three ASI 533MM stacks (NGC 7331, M 31, M 101; 2026-11-20):
 # 10.8, 12.2 and 11.8, so 11.6.
 DETECTION_SIGNAL_TO_NOISE = TunedParameter(
     name="astrometry.gaia_depth_detection_signal_to_noise",
@@ -222,6 +239,8 @@ DETECTION_SIGNAL_TO_NOISE = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="AST-D21",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 31", "M 101"),
 )
 
 # Number of wavelengths used to average the QE curve over the band.

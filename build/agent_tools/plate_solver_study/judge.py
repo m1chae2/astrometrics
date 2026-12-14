@@ -3,7 +3,7 @@
 
 Description: For each frame the script detects stars with the project's
 ``SourceDetector``, refines each center with a 2-D Gaussian fit (photutils
-``centroid_2dg``, as in register entry AST-01) and measures the star width
+``centroid_2dg``) and measures the star width
 (FWHM, full width at half maximum) with the project's
 ``measure_fwhm_from_data``. It reads the Gaia DR3 stars brighter than G = 16
 of the field from a copy of the app's Gaia tile cache, moved to the frame's
@@ -12,13 +12,13 @@ of the field from a copy of the app's Gaia tile cache, moved to the frame's
 
 For each saved solution (solver and mode) it records:
 
-- the AST-01 check: stars matched to Gaia within 2 arcsec, the median RA
+- the position check: stars matched to Gaia within 2 arcsec, the median RA
   and Dec offset (the constant shift), the median scatter about it and the
   RMS;
 - the project's own refit, ``refine_wcs_with_gaia``: ``rms_before`` (the
   solver's solution against Gaia), ``rms_after`` (the refit), the shift and
   the star count, and the residual as a fraction of the star width against
-  the AST-04 limit (``MAXIMUM_RESIDUAL_FRACTION_OF_FWHM``).
+  the refit-gate limit (``MAXIMUM_RESIDUAL_FRACTION_OF_FWHM``).
 
 Then it records Siril minus solve-field differences of center, scale,
 rotation, parity and the largest sky difference over a 5 by 5 grid of
@@ -54,11 +54,11 @@ warnings.simplefilter("ignore", FITSFixedWarning)
 CENTROID_HALF_BOX = 7
 # The brightest detections kept for the check.
 CENTROID_LIMIT = 2500
-# The AST-01 match radius, in arcseconds.
+# The position check match radius, in arcseconds.
 MATCH_RADIUS_ARCSEC = 2.0
 # The faintest Gaia G magnitude read from the cache.
 GAIA_MAGNITUDE_LIMIT = 16.0
-# The fewest refit stars the AST-04 gate needs.
+# The fewest refit stars the refit gate needs.
 GATE_MINIMUM_STARS = 20
 
 
@@ -323,7 +323,7 @@ def gaia_for_field(reference: WCS, width: int, height: int, header: fits.Header)
 def judge_solution(
     wcs: WCS, positions: np.ndarray, gaia: SkyCoord, shape: tuple[int, int], fwhm: float | None
 ) -> dict:
-    """Run the AST-01 check and the project's refit on one solution.
+    """Run the position check and the project's refit on one solution.
 
     Parameters
     ----------
@@ -341,7 +341,7 @@ def judge_solution(
     Returns
     -------
     record : `dict`
-        Geometry, the AST-01 numbers, the refit numbers and the gate
+        Geometry, the position check numbers, the refit numbers and the gate
         fractions.
     """
     from astrometricslib.foundation.parameters import resolve

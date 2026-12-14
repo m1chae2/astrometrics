@@ -4,13 +4,12 @@ Description: Issue #175 Phase D. Four tuners, each setting one family of
 values from the spectra already in the library:
 
 * ``spectroscopy.usable_range``: every wavelength range that follows from
-  where the instrument gives usable signal (validation entries SPE-D31 and
-  SPE-13).
+  where the instrument gives usable signal.
 * ``spectroscopy.line_spread_windows``: the two windows and the limit of the
-  chromatic defocus check (SPE-D09).
+  chromatic defocus check.
 * ``spectroscopy.response_fit``: the polynomial degree and the band skipped
-  around each line when the instrument response is fitted (SPE-D55).
-* ``spectroscopy.colour_limit``: the colour disagreement limit (SPE-27).
+  around each line when the instrument response is fitted.
+* ``spectroscopy.colour_limit``: the colour disagreement limit.
 
 Each tuner keeps its arithmetic in small functions that take plain numbers
 and arrays. The numbers a method needs (a share of cases, a count of
@@ -84,7 +83,7 @@ from astrometricslib.pipelines.spectroscopy.spectrum_tuning_data import (
 )
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
-# --- Usable range (SPE-D31, SPE-13) -----------------------------------------
+# --- Usable range -----------------------------------------
 
 # The width of one wavelength band of the signal-to-noise curve. A band holds
 # about nine samples at 11 Angstroms a sample, enough for a steady median,
@@ -320,7 +319,7 @@ USABLE_RANGE_TUNER = Tuner(
 )
 
 
-# --- Chromatic defocus windows (SPE-D09) ------------------------------------
+# --- Chromatic defocus windows ------------------------------------
 
 # The width of each of the two windows whose trail widths are compared. About
 # 70 samples at 11 Angstroms a sample, so each median is steady.
@@ -534,7 +533,7 @@ LINE_SPREAD_WINDOWS_TUNER = Tuner(
 )
 
 
-# --- Instrument response fit (SPE-D55) --------------------------------------
+# --- Instrument response fit --------------------------------------
 
 # The polynomial degrees tried, lowest and highest. The entry compares
 # degrees 3, 4 and 5; one either side shows when the choice has run out.
@@ -904,7 +903,7 @@ RESPONSE_FIT_TUNER = Tuner(
 )
 
 
-# --- Colour disagreement (SPE-27) -------------------------------------------
+# --- Colour disagreement -------------------------------------------
 
 # How many robust standard deviations the colour limit sits beyond the
 # ordinary spread, as for the Gaia XP limits.

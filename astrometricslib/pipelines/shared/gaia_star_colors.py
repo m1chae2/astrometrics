@@ -81,7 +81,7 @@ _ANSWER_TILE_LEVEL = 6
 # The faint end is deeper than the measured stars on purpose: a star down to
 # G = 15 can still disturb the sky ring of a G = 11 star, so the white-balance
 # check needs these stars to judge isolation. Fainter stars are too faint to
-# matter 24 pixels away. A design estimate (STK-D86); a stored answer is
+# matter 24 pixels away. A design estimate; a stored answer is
 # filed under the range, so a change asks the archive again.
 GAIA_COLOUR_MAGNITUDE_RANGE = TunedParameter(
     name="shared.gaia_colour_magnitude_range",

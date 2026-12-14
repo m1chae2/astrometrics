@@ -154,7 +154,7 @@ CATALOG_ONLY_LIMIT = 3000
 
 # Catalog stars with no detection are listed only when they are this much
 # brighter than the predicted limit, where the finder should find nearly
-# every isolated star: on the NGC 7331 L stack (2026-11-20, AST-D21) isolated
+# every isolated star: on the NGC 7331 L stack (2026-11-20) isolated
 # Gaia stars were found 92 to 100 percent of the time between G 17.1 and
 # 18.4, one magnitude brighter than the 50 percent point of G 19.1. A display
 # choice; it changes no name.

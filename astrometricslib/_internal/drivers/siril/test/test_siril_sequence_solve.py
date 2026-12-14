@@ -337,7 +337,7 @@ def test_a_timed_out_group_does_not_count_a_frame_that_was_solved_before(
 def test_the_group_time_limit_lets_a_group_of_failed_frames_finish() -> None:
     """Verify a group in which every frame fails fits in its limit.
 
-    A failed frame took about 5 s on the M 13 frame (AST-23). The limit has
+    A failed frame took about 5 s on the M 13 frame. The limit has
     to cover a full group of them, and it has to grow with the group.
     """
     full_group = sequence_solve.SEQUENCE_BASE_TIMEOUT_SECONDS + (

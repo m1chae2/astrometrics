@@ -28,6 +28,10 @@ build:
     # The project, then the docs dependency group from pyproject.toml.
     install:
       - python -m pip install . --group docs
+    post_build:
+      # One PDF for each navigation group, served next to the HTML pages at
+      # pdf/astrometrics_<group>.pdf (fetched by the reMarkable sync script).
+      - bash build/linux/build_pdfs.sh "$READTHEDOCS_OUTPUT/html/pdf"
 
 conda:
   environment: documentation/rtd_environment.yaml
@@ -39,9 +43,7 @@ sphinx:
   # autosummary stubs from silently returning.
   fail_on_warning: true
 
-# The PDF holds the four papers (documentation/papers.rst), for readers to
-# download, print and cite.
-# conf.py builds it with XeLaTeX and shows Mermaid diagrams as their source.
+# The site is also offered as a zipped HTML download. The PDFs are built in
+# the post_build job above, one for each navigation group.
 formats:
-  - pdf
   - htmlzip

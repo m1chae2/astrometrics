@@ -42,10 +42,10 @@ describe('DocViewer Component', () => {
       category: 'General',
     },
     {
-      id: 'library_design/Astrometrics_Library_Architecture.md',
-      title: 'Library Architecture',
-      path: 'library_design/Astrometrics_Library_Architecture.md',
-      category: 'library_design',
+      id: 'introduction/overview.md',
+      title: 'Stacking',
+      path: 'introduction/overview.md',
+      category: 'introduction',
     },
     {
       id: 'user_interface/user_guides/User_Manual.md',

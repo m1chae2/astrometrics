@@ -30,6 +30,7 @@ from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -54,6 +55,8 @@ SAME_STAR_POSITION_TOLERANCE_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-11",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library star catalog",),
 )
 
 # Two rows from different catalogs, one of them without a Gaia DR3 number,
@@ -64,7 +67,7 @@ SAME_STAR_POSITION_TOLERANCE_ARCSEC = TunedParameter(
 # within 2 arcseconds, 709 within 2.5, 750 within 3 and 772 within 3.5;
 # past 3.5 arcseconds the count grows only by the 10 to 15 pairs per half
 # arcsecond that real neighbors give. Albireo's pair sits 2.9 arcseconds
-# apart. AST-11.
+# apart.
 SAME_STAR_TOLERANCE_WITHOUT_GAIA_NUMBER_ARCSEC = TunedParameter(
     name="shared.same_star_tolerance_without_gaia_number_arcsec",
     default=3.0,
@@ -74,6 +77,8 @@ SAME_STAR_TOLERANCE_WITHOUT_GAIA_NUMBER_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-11",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library star catalog",),
 )
 
 # The maximum allowed distance between a detected star and a catalog entry
@@ -100,7 +105,7 @@ CATALOG_MATCH_RADIUS_ARCSEC = TunedParameter(
 # star as a catalog star (or as another such star) this close to it. Each
 # solve of a field puts a star a fraction of an arcsecond to a few arcseconds
 # from where the last one did, and the star stays within this radius of its
-# Gaia DR3 position for most stars; the counts are in AST-22.
+# Gaia DR3 position for most stars.
 POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     name="shared.position_only_same_star_radius_arcsec",
     default=3.0,
@@ -110,6 +115,8 @@ POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-22",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("library star catalog and Gaia cache copy",),
 )
 
 # Names that beat every other catalog, best first. A name matching the

@@ -16,12 +16,11 @@ one stacked image, so it is about that stack:
   the pixel scale and the star width. Each
   keeps its current estimator under a name that says which one it is. In
   particular `astrometry.catalog_match_separation_rms_arcsec` is not the
-  plate-solve fit residual (see validation register entry AST-01).
+  plate-solve fit residual.
 - The share of the target's own pixels that are clipped or nonlinear in each
   frame of the stack (``frame_target_*_fraction``), counted after a successful
   solve of the stack. It needs the plate solution, which a fresh stack does not
-  have, so it is measured here and not by the stacking run (validation register
-  entry AST-19).
+  have, so it is measured here and not by the stacking run.
 - The run's five self-checks (``gate_*``), stored with their outcome (passed,
   failed or not checked) and the limit each used. They stay self-checks: they
   flag the run for a look and say nothing about the sky.

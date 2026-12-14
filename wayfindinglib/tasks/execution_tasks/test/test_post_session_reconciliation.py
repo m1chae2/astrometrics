@@ -3,8 +3,7 @@
 Description: Verifies target_session_ids attach only for completed entries
 whose target has matching frames, and reconcile_session raises for a
 non-terminal session and records the reconciled session for a terminal
-one -- the behavior `Wayfinding_Library_Architecture.md` Section 5.7
-describes. It no longer writes a calibration_stats record.
+one. It no longer writes a calibration_stats record.
 """
 
 from dataclasses import dataclass

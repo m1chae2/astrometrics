@@ -3,9 +3,9 @@
 A dark frame should sit at the bias level of its setting, plus the dark
 current it collected. The dark level check (`calibration_assessment.py`) adds
 an allowance of `DARK_CURRENT_ALLOWANCE_ADU_PER_SECOND` times the exposure to
-the level difference it accepts (register entry STK-54).
+the level difference it accepts.
 
-The register entry measures the dark current as the slope of a dark frame's
+The dark current is measured as the dark current as the slope of a dark frame's
 mean level against its exposure, at one temperature and setting. This tuner
 repeats that on the stored rows of the setup's camera:
 
@@ -32,6 +32,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -61,6 +62,8 @@ MINIMUM_DARK_EXPOSURES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="STK-54",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("ASI 533MM Pro dark frames, 8 exposure groups",),
 )
 
 _DARK_PREFIX = f"{CALIBRATION_SUBJECT_PREFIX}/dark/"

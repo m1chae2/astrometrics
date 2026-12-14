@@ -3,9 +3,9 @@
 Description: Photometry puts each star's measuring circle where the frame's own
 plate solution says the star is. A night holds hundreds of frames, and a Siril
 run for each one would spend most of its time starting. Siril's
-``seqplatesolve`` command solves a whole sequence in one run: the study
-(photometry register entry PHO-23) solved 39 frames of 3,008 by 3,008 pixels
-in 3.6 s, against 0.5 to 1.6 s for each frame alone (AST-23).
+``seqplatesolve`` command solves a whole sequence in one run: a test
+solved 39 frames of 3,008 by 3,008 pixels
+in 3.6 s, against 0.5 to 1.6 s for each frame alone.
 
 `solve_frames` is the operation the app's plate-solve driver
 (`astrometry.solve_driver`) calls for a session:
@@ -85,9 +85,9 @@ FRAMES_PER_GROUP = 50
 # a share for each frame.
 #
 # Where the numbers come from. A frame that solves takes about 0.1 to 0.25 s in
-# a group (39 frames in 3.6 s and in 9.9 s through the driver, PHO-23). A frame
+# a group (39 frames in 3.6 s and in 9.9 s through the driver). A frame
 # that does not solve takes longer: a failed solve of one frame took about 5 s
-# on the M 13 frame (AST-23), and Siril's own search limit is 30 s a frame, the
+# on the M 13 frame, and Siril's own search limit is 30 s a frame, the
 # most a failed frame can take. A cloudy group, in which every frame fails,
 # should still finish. 10 s a frame is twice the measured time of a failed
 # frame, so 50 failed frames take 500 s and the base of 30 s covers the start,

@@ -58,6 +58,7 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -99,6 +100,8 @@ MEDIAN_VARIANCE_EVEN_OFFSET = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-07",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 MEDIAN_VARIANCE_ODD_OFFSET = TunedParameter(
     name="spectroscopy.median_variance_odd_offset",
@@ -109,6 +112,8 @@ MEDIAN_VARIANCE_ODD_OFFSET = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-07",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("unit tests only",),
 )
 
 # The wavelength range over which the signal-to-noise numbers are taken, in

@@ -5,7 +5,7 @@ description: House style for prose documentation everywhere in this repo except 
 
 # Repo Documentation Style
 
-> **Source of truth.** The full conventions (where content lives, status labels, document layouts, US spelling, terms, units, Markdown mechanics, and which test or linter enforces each rule) are in `.claude/skills/documentation-style/CONVENTIONS.md`. This skill summarizes them; when the two differ, the conventions page wins and this skill should be updated to match.
+> **Source of truth.** The full conventions (where content lives, status values, document layouts, US spelling, terms, units, Markdown mechanics, and which test or linter enforces each rule) are in `.claude/skills/documentation-style/CONVENTIONS.md`. This skill summarizes them; when the two differ, the conventions page wins and this skill should be updated to match.
 
 Conventions for prose documentation outside `documentation/` — mainly `README.md` files under
 `astrometricslib/`, `wayfindinglib/`, `backend/`, `ui/`, and similar code-adjacent write-ups that
@@ -82,24 +82,13 @@ subordinate clauses. This matters more, not less, at the UI-tier's high school l
 - For a directory of files rather than a single flow (e.g. `utilities/`, a data directory), state
   what each file or file group is and why it lives there, rather than exact procedural steps.
 
-## Tuned values and evidence
+## Tuned values
 
-A README describes the method. It does not hold the evidence for it.
+A README describes the method. The code holds the values.
 
-- State the rule and the setting that controls it (config key or code constant, with its default),
-  then give its status label and a link to its validation-register entry, in one clause:
-  "The floor is 2.5 sigma (partly measured; see
-  [STK-08](../../../documentation/library_design/validation/stacking.md#stk-08))." A value with no
-  evidence links to its file's design-estimate table (`...validation/stacking.md#design-estimates`).
-- The status labels are Measured, Partly measured and Design estimate
-  (`documentation/library_design/validation/index.md`). Use no others.
-- Run results, data-set names used as evidence, measurement dates and result tables go in the
-  register entry, not the README. `astrometricslib/test/test_documentation_rules.py` fails on a
-  dated result in a README. READMEs that describe shipped data files (`data/` folders) may give
-  download dates, because those are provenance.
-- Changing a tuned value, or the method behind it, means updating its register entry and the
-  matching row of the "Tuned Parameters and Validation Status" tables in
-  `Astrometrics_Library_Implementation.md`.
+- State the rule and the setting that controls it (config key or code constant, with its default). A README may give a tuned value and its status (Measured, Partly measured or Design estimate) as the code declares it, in one clause: "The floor is 2.5 sigma (partly measured)." Use no other labels.
+- Run results, data-set names used as evidence and measurement dates belong in the `TunedParameter` fields (`status`, `measured_on`), not in the README. READMEs that describe shipped data files (`data/` folders) may give download dates, because those are provenance.
+- Changing a tuned value, or the method behind it, means updating its `status` and `measured_on` in the code and any README that states it.
 - Link the glossary
   (`documentation/Glossary.md`) near the
   top, and still define each term on first use.
@@ -132,6 +121,6 @@ After (neutral, active, states current rationale):
   who or what reads it next.
 - If the file documents runtime behavior in detail, it points to the code as the source of truth
   rather than promising to stay exhaustively in sync with it.
-- Each tuned value carries a status label and a register link; no dated results remain.
+- Each tuned value a README states carries its status; no dated results remain.
 - The documentation tests pass:
-  `.venv/bin/pytest astrometricslib/test/test_documentation_rules.py astrometricslib/test/test_documentation_style.py astrometricslib/test/test_validation_register.py -q`
+  `.venv/bin/pytest astrometricslib/test/test_documentation_style.py -q`

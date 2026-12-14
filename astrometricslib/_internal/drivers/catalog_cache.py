@@ -56,7 +56,7 @@ from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 logger = logging.getLogger(__name__)
 
 # How long a stored answer is used before the catalog is asked again, in
-# days (design estimate AST-D24, see ``validation/astrometry.md``). SIMBAD's
+# days (design estimate). SIMBAD's
 # names and object types change rarely: a star's name and main type are
 # fixed, and a new variable-star type appears for a few stars a year. Half a
 # year keeps the types current enough for the comparison-star check, and an
@@ -71,14 +71,14 @@ VSX_ANSWER_LIFETIME_DAYS = 90
 # answer is kept for ten years.
 GAIA_VARIABILITY_ANSWER_LIFETIME_DAYS = 3650
 
-# The HEALPix level of a stored SIMBAD sky answer (design estimate AST-D25).
+# The HEALPix level of a stored SIMBAD sky answer.
 # Level 6 tiles are about 0.9 degrees across. A typical imaged field then
 # needs one to four tiles, and a tile's answer stays below SIMBAD's row limit
 # outside the densest parts of the Milky Way.
 SIMBAD_ANSWER_TILE_LEVEL = 6
 
 # The HEALPix level of a stored VSX or Gaia variability sky answer (design
-# estimate AST-D25). Level 5 tiles are about 1.8 degrees across, close to the
+# estimate). Level 5 tiles are about 1.8 degrees across, close to the
 # 1.5 degree field one VizieR request used to cover, so a field needs one to
 # four requests.
 VARIABLE_CATALOG_TILE_LEVEL = 5

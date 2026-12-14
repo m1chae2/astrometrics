@@ -15,6 +15,7 @@ from astrometricslib.models.quality.spectroscopy_quality import CatalogCompariso
 from astrometricslib.models.stellar_source import types_differ_on_ladder
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -62,6 +63,8 @@ COLOUR_DISAGREEMENT_MAGNITUDES = TunedParameter(
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
     register_entry="SPE-27",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("36 stars from one night's run",),
     allowed_range=(0.1, 1.0),
     # A sample is a stored star with a catalog colour.
     minimum_sample=20,

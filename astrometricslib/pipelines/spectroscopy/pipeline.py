@@ -41,6 +41,7 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -382,7 +383,7 @@ DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA = TunedParameter(
 # median by at most 0.015 degree, where 20 gave 0.029 and 50 gave 0.034, and
 # the median of the second pass stayed within 0.09 degree of the first (it
 # moves 0.13 with 20 on M 27, and 0.4 with the single clearest trail on
-# Navi). See register entry SPE-43. Chosen by judgement from those four
+# Navi). Chosen by judgement from those four
 # stacks; a list with fewer than 30 usable stars uses all of them.
 DISPERSION_ANGLE_TRAIL_COUNT = TunedParameter(
     name="spectroscopy.dispersion_angle_trail_count",
@@ -398,6 +399,8 @@ DISPERSION_ANGLE_TRAIL_COUNT = TunedParameter(
         EquipmentKind.FILTER_OR_GRATING,
     }),
     register_entry="SPE-43",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Navi", "M 27", "M 13", "M 57", "Vega"),
 )
 
 # The most the batch-wide angle may move when one star is added to or removed
@@ -2004,7 +2007,7 @@ class SpectroscopyPipeline:
 
         # Every star is read first, so each one's neighbors can be found and
         # their share of the star's light estimated before the results are
-        # applied. The estimate changes no spectrum (SPE-34).
+        # applied. The estimate changes no spectrum.
         if len(extracted) > 1:
             self._subtract_neighbor_wings(image, [result for _, _, result in extracted])
 
@@ -2245,7 +2248,7 @@ class SpectroscopyPipeline:
         result gets a rough estimate of the neighbors' share of its box light
         (`neighbor_share_estimate`) and the count of neighbors. The spectrum
         is not changed: the correction is turned off
-        (`NEIGHBOR_WING_CORRECTION_IS_ON`, validation entry SPE-34), and each
+        (`NEIGHBOR_WING_CORRECTION_IS_ON`), and each
         such star's status says so. When both that constant and
         `config.subtract_neighbor_wings` are `True`, the stored blur is fitted
         to the pair instead and the neighbor's share is taken out of the

@@ -73,8 +73,7 @@ __all__ = [
 # astrometricslib's catalog_seeding.py (G = 18) is already described there as
 # beyond what the stacks can detect. The Planetarium reads the depth back from
 # the catalog itself; DEEP_STAR_MAX_MAGNITUDE in the UI's StarOverlay.ts only
-# mirrors this default for the moments before it has done so. Register entry
-# WAY-D132.
+# mirrors this default for the moments before it has done so.
 DEFAULT_MAGNITUDE_LIMIT = TunedParameter(
     name="wayfinding.default_magnitude_limit",
     default=16.0,

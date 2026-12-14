@@ -4,25 +4,22 @@ Includes PyData Sphinx Theme, numpydoc, sphinx-automodapi,
 MyST-NB notebook execution, and InterSphinx mappings to
 Astropy, NumPy, SciPy, and Matplotlib. It also sets up the site features a
 reader expects on Read the Docs: an "Edit on GitHub" button, the date each page
-last changed, a sitemap, a 404 page, and a PDF of the five papers.
+last changed, a sitemap and a 404 page.
 """
 
-import json
 import os
 import re
 import sys
 import tomllib
-from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
 from pathlib import Path
-from typing import ClassVar
 
 from docutils import nodes
 from sphinx import addnodes
 from sphinx.application import Sphinx
-from sphinx.environment import BuildEnvironment
-from sphinx.util.docutils import SphinxDirective
+from sphinx.transforms.post_transforms import SphinxPostTransform
+from sphinx.writers.latex import LaTeXTranslator
 
 # Insert root project path into sys.path to enable Sphinx autodoc reflection
 sys.path.insert(0, os.path.abspath(".."))
@@ -58,13 +55,13 @@ extensions = [
     "myst_nb",
     "sphinx_copybutton",
     "sphinx_design",
+    "sphinx_rtd_dark_mode",
     "sphinxcontrib.mermaid",
     "sphinx_sitemap",
     "notfound.extension",
     "sphinx_last_updated_by_git",
     "ui_autodoc",
     "tutorial_indexer",
-    "generate_pipeline_review_docs",
     "library_result_fields",
 ]
 
@@ -78,49 +75,134 @@ source_suffix = {
 
 # Template and static paths
 templates_path = ["_templates"]
-# evidence/ holds raw measurement records that code comments cite, so Sphinx
-# does not build it.
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", ".venv", "evidence"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", ".venv"]
+
+# PDF downloads: one PDF for each navigation group of index.rst. A build
+# with ASTROMETRICS_PDF_BUILD=1 (build/linux/build_pdfs.sh) writes a root
+# page for each group into _pdf/ and builds them with the LaTeX builder.
+# Other builds leave _pdf/ out.
+_DOCS_DIR = Path(__file__).resolve().parent
+_PDF_DIR = _DOCS_DIR / "_pdf"
+
+
+def _navigation_groups() -> list[tuple[str, list[str]]]:
+    """Read the captioned toctrees of index.rst.
+
+    Returns
+    -------
+    list of tuple of (str, list of str)
+        The caption and the page names of each group, in page order.
+    """
+    groups: list[tuple[str, list[str]]] = []
+    lines = (_DOCS_DIR / "index.rst").read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines):
+        if line.strip() != ".. toctree::":
+            continue
+        caption = ""
+        pages: list[str] = []
+        for entry in lines[number + 1 :]:
+            if entry and not entry.startswith(" "):
+                break
+            text = entry.strip()
+            if text.startswith(":caption:"):
+                caption = text.removeprefix(":caption:").strip()
+            elif text and not text.startswith(":"):
+                pages.append(text)
+        if caption:
+            groups.append((caption, pages))
+    return groups
+
+
+def _pdf_slug(caption: str) -> str:
+    """Turn a group caption into a file name, for example "python_libraries".
+
+    Parameters
+    ----------
+    caption : str
+        The caption of the group.
+
+    Returns
+    -------
+    str
+        The caption in lowercase, with runs of other characters replaced by
+        underscores.
+    """
+    return re.sub(r"[^a-z0-9]+", "_", caption.lower()).strip("_")
+
+
+latex_documents = []
+if os.environ.get("ASTROMETRICS_PDF_BUILD") == "1":
+    _PDF_DIR.mkdir(exist_ok=True)
+    for _caption, _pages in _navigation_groups():
+        _slug = _pdf_slug(_caption)
+        _entries = "\n".join(f"   /{page}" for page in _pages)
+        (_PDF_DIR / f"{_slug}.rst").write_text(
+            f":orphan:\n\n{_caption}\n{'=' * len(_caption)}\n\n.. toctree::\n   :maxdepth: 2\n\n{_entries}\n",
+            encoding="utf-8",
+        )
+        latex_documents.append((
+            f"_pdf/{_slug}",
+            f"astrometrics_{_slug}.tex",
+            f"Astrometrics: {_caption}",
+            # No author name on the title page.
+            "",
+            "manual",
+        ))
+else:
+    exclude_patterns.append("_pdf")
+
+# XeLaTeX handles the minus sign, Greek letters and symbols such as the warning
+# sign, which pdfLaTeX rejects.
+# The Glossary is the last page of every section PDF, so each PDF defines
+# the terms it uses and its Glossary links stay inside the PDF.
+latex_appendices = ["Glossary"]
+latex_engine = "xelatex"
+latex_show_urls = "no"
+# The index uses makeindex, which TeX Live installs by default; xindy is an
+# extra package.
+latex_use_xindy = False
+latex_elements = {
+    "papersize": "letterpaper",
+    "pointsize": "11pt",
+    # On a screen or e-reader, a chapter starts on the next page, with no
+    # blank page before it.
+    "extraclassoptions": "openany,oneside",
+    # The green "In Python" box. The translator below gives it the hint style.
+    "sphinxsetup": (
+        "div.hint_border-TeXcolor={RGB}{46,139,87},"
+        "div.hint_background-TeXcolor={RGB}{231,246,236},"
+        "div.hint_title-background-TeXcolor={RGB}{198,236,210},"
+    ),
+}
 
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
+# Prints in light mode, whatever theme the reader chose.
+html_js_files = ["print_light.js"]
 
-html_theme = "pydata_sphinx_theme"
+# Read the Docs theme: a fixed left navigation panel lists every page under
+# its section caption (the captioned toctrees in index.rst) and expands the
+# current page into its headings.
+html_theme = "sphinx_rtd_theme"
 html_logo = "_static/logo.png"
 html_favicon = "_static/logo.png"
 html_title = "Astrometrics documentation"
-# The light or dark theme follows the reader's system setting (the theme's
-# default). "github_*" and "doc_path" feed the "Edit on GitHub" button.
+# "display_github" and the "github_*" values feed the "Edit on GitHub" link.
 html_context = {
+    "display_github": True,
     "github_user": "m1chae2",
     "github_repo": "astrometrics",
     "github_version": "main",
-    "doc_path": "documentation",
+    "conf_py_path": "/documentation/",
 }
-# The root toctree lists the seven section pages (index.rst), so all seven
-# fit in the navigation bar without a "More" menu.
+# A button at the top right switches between dark and light; the reader's
+# choice is kept by the browser. Pages open dark by default.
+default_dark_mode = True
 html_theme_options = {
-    "header_links_before_dropdown": 7,
-    "navbar_align": "left",
-    "logo": {
-        "image_light": "_static/logo.png",
-        "image_dark": "_static/logo.png",
-        "text": "Astrometrics",
-    },
-    "icon_links": [
-        {
-            "name": "GitHub",
-            "url": "https://github.com/m1chae2/astrometrics",
-            "icon": "fa-brands fa-github",
-        },
-    ],
-    "show_toc_level": 2,
-    "navbar_start": ["navbar-logo"],
-    "navbar_center": ["navbar-nav"],
-    "navbar_end": ["search-button", "theme-switcher", "navbar-icon-links"],
-    "navbar_persistent": [],
-    "use_edit_page_button": True,
-    "article_footer_items": ["last-updated"],
+    "collapse_navigation": True,
+    "navigation_depth": 3,
+    "titles_only": False,
+    "style_external_links": False,
 }
 
 # Each page shows the date of the last commit that changed it
@@ -133,15 +215,6 @@ git_untracked_show_sourcelink = False
 # READTHEDOCS_CANONICAL_URL for each version it builds.
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "https://astrometrics.readthedocs.io/en/latest/")
 sitemap_url_scheme = "{link}"
-
-# PDF. XeLaTeX handles the Greek letters and symbols (σ, Å, ≤) used throughout.
-latex_engine = "xelatex"
-# makeindex builds the index everywhere; xindy needs language modules that not
-# every TeX installation ships.
-latex_use_xindy = False
-# The PDF holds the five papers only (papers.rst), not the whole site: the API
-# reference, the register and the guides are meant to be searched online.
-latex_documents = [("papers", "astrometrics-papers.tex", "Astrometrics papers", author, "manual")]
 
 # Intersphinx mapping for external scientific library links
 intersphinx_mapping = {
@@ -175,14 +248,6 @@ myst_enable_extensions = [
     "html_admonition",
     "fieldlist",
 ]
-
-# Draw equations with the MathJax release the CI equation check uses
-# (build/documentation/math_check/), so a page draws exactly what the check
-# passed. The version is read from the check's package.json, so the two cannot
-# drift apart. Sphinx's default follows the latest 4.x release instead.
-_MATH_CHECK_PACKAGE = Path(__file__).resolve().parent.parent / "build/documentation/math_check/package.json"
-_MATHJAX_VERSION = json.loads(_MATH_CHECK_PACKAGE.read_text(encoding="utf-8"))["dependencies"]["@mathjax/src"]
-mathjax_path = f"https://cdn.jsdelivr.net/npm/mathjax@{_MATHJAX_VERSION}/tex-mml-chtml.js"
 
 # Route ```mermaid fences to sphinxcontrib-mermaid's directive. Without this
 # MyST hands them to Pygments as an ordinary code block, and since there is no
@@ -227,126 +292,92 @@ def _builtin_type_xrefs(app: Sphinx, doctree: nodes.document) -> None:
             node["py:class"] = None
 
 
-class _MermaidAsSource(SphinxDirective):
-    """Show a Mermaid diagram as its source text, for print builders.
+def _two_column_table_widths(app: Sphinx, doctree: nodes.document, docname: str) -> None:
+    """Give two-column tables a fixed 1:3 column split in the PDFs.
 
-    The HTML site draws Mermaid diagrams in the reader's browser. A PDF has
-    no browser, and drawing them ahead of time needs the Mermaid command-line
-    tool, which Read the Docs does not have. The PDF shows each diagram's
-    source as a captioned code block instead, and points to the web version.
-    """
-
-    has_content = True
-    optional_arguments = 1
-    final_argument_whitespace = True
-    option_spec: ClassVar[dict[str, Callable[[str], str]]] = {
-        "caption": str,
-        "align": str,
-        "alt": str,
-        "name": str,
-        "zoom": str,
-        "config": str,
-    }
-
-    def run(self) -> list[nodes.Node]:
-        """Turn the diagram into a literal block with a short note.
-
-        Returns
-        -------
-        result : `list` [`docutils.nodes.Node`]
-            A paragraph naming the diagram and the code block of its source.
-        """
-        caption = self.options.get("caption", "Diagram")
-        note = nodes.paragraph(text=f"{caption} (drawn as a diagram in the web version of this page):")
-        source = nodes.literal_block("\n".join(self.content), "\n".join(self.content))
-        return [note, source]
-
-
-def _plain_mermaid_for_print(app: Sphinx) -> None:
-    """Swap in `_MermaidAsSource` when the builder writes a PDF or plain text.
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    """
-    if app.builder.format != "html":
-        app.add_directive("mermaid", _MermaidAsSource, override=True)
-
-
-def _plain_equation_numbers_for_print(app: Sphinx, docname: str, source: list[str]) -> None:
-    r"""Write ``\tag{n}`` as a plain ``(n)`` in the PDF.
-
-    The papers number their display equations with ``\tag{n}``. The web
-    version draws these with MathJax, but the LaTeX writer puts each display
-    equation inside a ``split`` block, where LaTeX forbids ``\tag``. For the
-    PDF the number is set at the right of the line instead.
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    docname : `str`
-        The document being read.
-    source : `list` [`str`]
-        The document's text, changed in place.
-    """
-    if app.builder.format == "latex":
-        source[0] = re.sub(r"\\tag\{([^}]*)\}", r"\\qquad(\1)", source[0])
-
-
-def _numbered_equations_unwrapped(app: Sphinx, doctree: nodes.document, docname: str) -> None:
-    r"""Let MathJax draw numbered equations that span several lines.
-
-    The papers number their display equations with ``\tag{n}``. For the web,
-    Sphinx wraps every equation with a line break (``\\``) in a ``split``
-    block, and MathJax refuses a ``\tag`` there: the page shows "\tag not
-    allowed in split environment" instead of the equation. This handler
-    passes each numbered equation to MathJax as written, inside the display
-    delimiters only. The source stays plain Markdown math, so GitHub draws
-    it too. The PDF handles ``\tag`` separately
-    (`_plain_equation_numbers_for_print`).
+    LaTeX sizes table columns from their content. In the Control and Action
+    tables of the user guide, this makes the first column too narrow for
+    names such as ``clear('workspace')``. A table whose widths are already
+    given is left as it is.
 
     Parameters
     ----------
     app : `sphinx.application.Sphinx`
         The running Sphinx application.
     doctree : `docutils.nodes.document`
-        The resolved document, changed in place.
-    docname : `str`
-        The document's name.
-    """
-    if app.builder.format != "html":
-        return
-    opening, closing = app.config.mathjax_display
-    for node in doctree.findall(nodes.math_block):
-        text = node.astext()
-        if r"\tag{" not in text or node.get("nowrap"):
-            continue
-        node["nowrap"] = True
-        node.children = [nodes.Text(f"{opening}{text.strip()}{closing}")]
-
-
-def _papers_page_for_print_only(app: Sphinx, env: BuildEnvironment, docnames: list[str]) -> None:
-    """Leave the PDF's starting page out of every build except the PDF.
-
-    ``papers.rst`` lists the five papers so the PDF holds only them. The
-    website already lists the papers in its sections, so it must not read
-    this page.
-
-    Parameters
-    ----------
-    app : `sphinx.application.Sphinx`
-        The running Sphinx application.
-    env : `sphinx.environment.BuildEnvironment`
-        The build environment.
-    docnames : `list` [`str`]
-        The documents about to be read, changed in place.
+        The resolved document.
+    docname : str
+        The name of the document.
     """
     if app.builder.format != "latex":
-        env.found_docs.discard("papers")
-        if "papers" in docnames:
-            docnames.remove("papers")
+        return
+    for table in doctree.findall(nodes.table):
+        if "colwidths-given" in table["classes"]:
+            continue
+        colspecs = list(table.findall(nodes.colspec))
+        if len(colspecs) != 2:
+            continue
+        colspecs[0]["colwidth"] = 1
+        colspecs[1]["colwidth"] = 3
+        table["classes"].append("colwidths-given")
+
+
+class _OtherSectionLinksToWebsite(SphinxPostTransform):
+    """Make a PDF's links to other sections point to the website.
+
+    Each section PDF holds only its own pages, and the LaTeX builder prints a
+    link to a page outside the PDF as plain text. This step runs before the
+    links are resolved and turns such a link into a web link to that page on
+    the documentation site (``html_baseurl``), so it can still be followed
+    from the PDF. Links inside the PDF are left alone.
+    """
+
+    default_priority = 5
+    builders = ("latex",)
+
+    def run(self, **kwargs: object) -> None:
+        """Replace each link to a page outside this PDF with a web link.
+
+        Parameters
+        ----------
+        **kwargs : `object`
+            Unused; part of the post-transform interface.
+        """
+        in_this_pdf = self.app.builder.docnames
+        python_objects = self.env.get_domain("py").objects
+        base = html_baseurl.rstrip("/") + "/"
+        for node in list(self.document.findall(addnodes.pending_xref)):
+            domain, kind, target = node.get("refdomain"), node.get("reftype"), node.get("reftarget", "")
+            anchor = ""
+            if (domain, kind) in (("doc", "myst"), ("std", "doc")):
+                docname = target.lstrip("/")
+                anchor = node.get("reftargetid") or ""
+            elif domain == "py" and target in python_objects:
+                docname, anchor = python_objects[target].docname, python_objects[target].node_id
+            else:
+                continue
+            if docname in in_this_pdf or docname not in self.env.all_docs:
+                continue
+            uri = f"{base}{docname}.html" + (f"#{anchor}" if anchor else "")
+            node.replace_self(nodes.reference("", "", *node.children, refuri=uri, internal=False))
+
+
+class _AstrometricsLaTeXTranslator(LaTeXTranslator):
+    """LaTeX writer that gives the "In Python" box its own color."""
+
+    def visit_admonition(self, node: nodes.Element) -> None:
+        """Open a box, using the hint style for an "In Python" box.
+
+        Parameters
+        ----------
+        node : `docutils.nodes.Element`
+            The admonition being written.
+        """
+        if "python-call" in node.get("classes", []):
+            self.body.append("\n\\begin{sphinxadmonition}{hint}")
+            self.no_latex_floats += 1
+        else:
+            super().visit_admonition(node)
 
 
 def setup(app: Sphinx) -> None:
@@ -358,7 +389,6 @@ def setup(app: Sphinx) -> None:
         The running Sphinx application.
     """
     app.connect("doctree-read", _builtin_type_xrefs)
-    app.connect("builder-inited", _plain_mermaid_for_print)
-    app.connect("source-read", _plain_equation_numbers_for_print)
-    app.connect("doctree-resolved", _numbered_equations_unwrapped)
-    app.connect("env-before-read-docs", _papers_page_for_print_only)
+    app.connect("doctree-resolved", _two_column_table_widths)
+    app.set_translator("latex", _AstrometricsLaTeXTranslator, override=True)
+    app.add_post_transform(_OtherSectionLinksToWebsite)

@@ -20,7 +20,7 @@ Rules the models enforce:
   the plain text; scripts and the AI companion read both.
 * A statement cites the exact measurements and limits it used.
 * The confidence of a statement comes from the status label of the
-  validation register entry behind its rule (register entry WAY-01).
+  rule behind it.
 
 Statements are recomputed on each read and never stored.
 """
@@ -67,7 +67,7 @@ class StatementKind(StrEnum):
 
 
 class Confidence(StrEnum):
-    """How well a rule is backed, in the validation register's status labels.
+    """How well a rule is backed, in the evidence status labels.
 
     A design estimate is shown to the user as tentative.
     """

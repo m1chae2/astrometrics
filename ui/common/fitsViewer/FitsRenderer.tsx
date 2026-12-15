@@ -253,9 +253,11 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
       ?? (event.target as Element).closest?.('[data-star-id]')?.getAttribute('data-star-id');
     let star = badgeStarId && overlayStars ? overlayStars.find((item) => item.id === badgeStarId) : undefined;
     if (!star && overlayVisible && overlayStars) {
-      // Only a star the Astronomy Manager can open matters here, so look among those first.
+      // Only a labeled star the Astronomy Manager can open matters here; a star with no label is not
+      // offered, so a click on it measures it like any other spot.
       star = findStarNearPointer(
-        overlayStars.filter(canOpenInAstronomyManager), screenTransform, event.clientX - rect.left, event.clientY - rect.top
+        overlayStars.filter((item) => canOpenInAstronomyManager(item) && labeledIds.has(item.id)),
+        screenTransform, event.clientX - rect.left, event.clientY - rect.top
       ) ?? undefined;
     }
     // A named star the Astronomy Manager can open still opens there; any other press measures a star.
@@ -327,8 +329,8 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
         )}
         {profileMarker && <ProfileMarkerLayer marker={profileMarker} />}
         {hoveredStar && hoverPoint && !labeledIds.has(hoveredStar.id) && (() => {
-          const text = onStarClick && canOpenInAstronomyManager(hoveredStar)
-            ? `Open ${hoveredStar.name} in the Astronomy Manager` : hoveredStar.name;
+          // Only an unmatched or missed mark is hovered without a label, and it opens nothing: its name only.
+          const text = hoveredStar.name;
           const place = computeTooltipPlacement(hoverPoint, estimateTooltipWidth(text), 24, containerW, containerH);
           return (
             <div className="fits-renderer__star-tooltip" role="tooltip" style={{ left: place.left, top: place.top }}>

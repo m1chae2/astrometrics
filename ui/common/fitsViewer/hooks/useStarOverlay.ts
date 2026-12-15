@@ -118,6 +118,19 @@ export interface StarOverlay {
 }
 
 /**
+ * Tells whether the pointer may find a star: a named star only while it has a label on screen; an unmatched
+ * detection or a missed catalog star (small marks that open nothing) always.
+ *
+ * @param star The overlay star.
+ * @param labeledIds The ids of the stars labeled now.
+ * @returns True when hovering or clicking may pick the star.
+ */
+export function isHoverableStar(star: AstrometryOverlayStar, labeledIds: ReadonlySet<string>): boolean {
+  if (star.matchKind === 'unmatched' || star.matchKind === 'catalog_only') return true;
+  return labeledIds.has(star.id);
+}
+
+/**
  * Places and draws the astrometry star overlay and follows the pointer over it.
  *
  * @param input The overlay stars and the view (see `StarOverlayInput`).
@@ -276,8 +289,8 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
         if (baseKind === 'named' && star.hasSpectroscopy) kind = 'spectroscopy';
         else if (baseKind === 'named' && star.hasPhotometry) kind = 'photometry';
         if (kind !== group.kind) continue;
-        // A named star shows a circle only while it has a name badge or the pointer is over it; the rest
-        // stay findable by hovering. Unmatched and missed stars are small marks.
+        // A named star shows a circle only while it has a name badge (the pointer finds labeled stars
+        // only). Unmatched and missed stars are small marks.
         const isNamed = kind === 'named' || kind === 'photometry' || kind === 'spectroscopy';
         if (isNamed && !labeledIds.has(star.id) && star.id !== hoveredStarId) continue;
         const position = starScreenPosition(star, transform);
@@ -313,14 +326,17 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const star = overlayStars ? findStarNearPointer(overlayStars, screenTransform, x, y) : null;
+    // Only a labeled named star (or an unmatched or missed mark, which opens nothing) answers the pointer;
+    // a named star with no label on screen is not offered, so it never looks selectable.
+    const hoverable = overlayStars?.filter((item) => isHoverableStar(item, labeledIds));
+    const star = hoverable ? findStarNearPointer(hoverable, screenTransform, x, y) : null;
     setHoveredStarId(star ? star.id : null);
     setHoverPoint(star ? { x, y } : null);
     // A star wins over the object it lies in.
     const object = star ? null : findObjectUnderPointer(overlayObjects, screenTransform, x, y);
     setHoveredObjectKey(object ? fieldObjectKey(object) : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overlayVisible, overlayStars, overlayObjects, scaleX, scaleY, panX, panY, containerW, containerH]);
+  }, [overlayVisible, overlayStars, overlayObjects, labeledIds, scaleX, scaleY, panX, panY, containerW, containerH]);
 
   /** Forgets the star under the pointer. */
   const clearHover = useCallback(() => {

@@ -281,7 +281,8 @@
   gap: 6px;
   padding: 3px 8px;
   border-radius: var(--radius-md);
-  background: var(--grey-darker);
+  /* Opaque, so labels under the tooltip never show through its text. */
+  background: var(--grey-darkest);
   border: 1px solid var(--ubuntu-cyan);
   color: var(--text-primary);
   font-size: var(--small-font-size);

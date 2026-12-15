@@ -324,7 +324,8 @@ def _label_payload(
     -------
     payload : `dict`
         ``stars`` in the overlay layout (placed on the picture: moved by its
-        crop corner), each with ``id``, ``name``, ``x``, ``y``,
+        crop corner; a star outside the picture is left out), each with
+        ``id``, ``name``, ``x``, ``y``,
         ``referenceWidth``, ``referenceHeight``, ``libraryId``,
         ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry`` and
         ``hasSpectroscopy``; ``namedCount``, ``photometryCount`` and
@@ -340,6 +341,16 @@ def _label_payload(
     offset_x, offset_y, width, height = place
     stars = []
     for position, label in enumerate(labels):
+        # A star in a margin the crop cut off is outside the picture shown,
+        # so it gets no label (it would be drawn beside the picture). Pixel
+        # centers run from 1 to the size; each pixel reaches half a pixel
+        # either side.
+        if (
+            width
+            and height
+            and not (0.5 <= label.x - offset_x <= width + 0.5 and 0.5 <= label.y - offset_y <= height + 0.5)
+        ):
+            continue
         record_name = index.find(label.star_id) if index is not None else None
         spectrum_name = spectra_index.find(label.star_id) if spectra_index is not None else None
         stars.append({

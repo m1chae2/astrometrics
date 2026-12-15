@@ -94,7 +94,14 @@ def _write_stack(
             "version": LABELS_FILE_VERSION,
             "stack_stamp": stack_stamp(str(stack)),
             "stars": [
-                {"name": name, "x": 10.0 + 10.0 * index, "y": 20.0, "star_id": star_id}
+                # Nine a row, ten pixels apart: every star lies inside the
+                # 100 by 80 stack.
+                {
+                    "name": name,
+                    "x": 10.0 + 10.0 * (index % 9),
+                    "y": 20.0 + (index // 9) % 6,
+                    "star_id": star_id,
+                }
                 for index, (name, star_id) in enumerate(stars)
             ],
         }
@@ -347,6 +354,22 @@ def test_field_objects_move_by_the_crop_corner_and_keep_their_axes(tmp_path: Pat
     assert (seen["majorAxisArcmin"], seen["minorAxisArcmin"]) == (10.5, 3.7)
     assert seen["shapeAssumed"] is False
     assert seen["members"] == []
+
+
+def test_a_star_the_crop_cut_off_gets_no_label(tmp_path: Path) -> None:
+    """A star outside the cropped picture is left out; on the stack it stays.
+
+    Vega sits at stack pixel (10, 20); a crop corner at (12, 4) cuts it off.
+    """
+    stack = _write_stack(tmp_path, STAR_NAMES, CROPX0=12, CROPY0=4, CROPW=70, CROPH=60)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+
+    on_picture = orchestrator.get_stack_identification("M 99", stack)["identification"]
+    on_stack = orchestrator.get_stack_identification("M 99", stack, on_stack=True)["identification"]
+
+    assert "HD 172167" not in [star["id"] for star in on_picture["stars"]]
+    assert "HD 172167" in [star["id"] for star in on_stack["stars"]]
+    assert on_picture["namedCount"] == on_stack["namedCount"] - 1
 
 
 def test_labels_on_the_stack_keep_the_stacks_own_pixels(tmp_path: Path) -> None:

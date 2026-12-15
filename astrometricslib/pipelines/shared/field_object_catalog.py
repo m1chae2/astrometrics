@@ -79,9 +79,19 @@ OPTICAL_TYPES = frozenset({"HII", "RNe", "PN", "SNR", "EmO", "GNe", "BNe"}) | (
 # them (a group is drawn as one object with its members inside).
 GROUP_TYPES = frozenset({"GrG", "CGG", "ClG", "SCG", "SCl", "Gr?", "ClG?"})
 
+# The "?" types that are still certainly galaxies: SIMBAD's "AG?" is a galaxy
+# that may have an active nucleus, so its "?" doubts the nucleus, not the
+# galaxy (NGC 7320C by Stephan's Quintet). Every other "?" type is a
+# candidate whose kind itself is in doubt ("G?", "Gr?", "PN?").
+CERTAIN_GALAXY_QUESTION_TYPES = frozenset({"AG?"})
+
 # The types a group's member may have: single galaxies (no candidates, no
 # groups). Its children in SIMBAD also hold HII regions and candidates.
-MEMBER_TYPES = GALAXY_CODES - GROUP_TYPES - {code for code in GALAXY_CODES if code.endswith("?")}
+MEMBER_TYPES = (
+    GALAXY_CODES
+    - GROUP_TYPES
+    - {code for code in GALAXY_CODES if code.endswith("?") and code not in CERTAIN_GALAXY_QUESTION_TYPES}
+)
 
 # The types the labels list: the menu's types and the groups of galaxies.
 FIELD_OBJECT_TYPES = OPTICAL_TYPES | GROUP_TYPES
@@ -380,8 +390,9 @@ def clean_field_objects(
     """Keep the objects of a field that are worth a name, with no cap.
 
     An object is dropped when its type is not in ``object_types``, when it is
-    a candidate ("?" type), when it has no common name and no size, is under
-    `MINIMUM_UNNAMED_ARCMIN` or comes from an infrared or X-ray survey, or when
+    a candidate ("?" type, except `CERTAIN_GALAXY_QUESTION_TYPES`), when it
+    has no common name and no size, is under `MINIMUM_UNNAMED_ARCMIN` or
+    comes from an infrared or X-ray survey, or when
     it is a part of a larger object: it lies inside it (its separation from
     that object's position is at most half that object's major axis) and its
     own major axis is under `KEEP_INSIDE_OTHER_ARCMIN`. A group of galaxies is
@@ -448,7 +459,7 @@ def clean_field_objects(
         common_name = common_names.get(candidate.object_id) if candidate.object_id is not None else None
         if common_name is None and common_name_rank(choice.simbad_id, name_patterns) is not None:
             common_name = re.sub(r"\s+", " ", choice.simbad_id).strip()
-        if choice.object_type.endswith("?"):
+        if choice.object_type.endswith("?") and choice.object_type not in CERTAIN_GALAXY_QUESTION_TYPES:
             continue
         if for_labels and choice.object_type in GROUP_TYPES:
             if not _is_named_group(choice.simbad_id, common_name):

@@ -11,6 +11,7 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice
 from astrometricslib.pipelines.shared.field_object_catalog import (
     FIELD_COMMON_NAME_PATTERNS,
+    MEMBER_TYPES,
     MENU_COMMON_NAME_PATTERNS,
     FieldObjectCandidate,
     build_footprint_query,
@@ -169,6 +170,20 @@ def test_the_shared_step_drops_candidates_and_infrared_names() -> None:
     assert [kept.choice.simbad_id for kept in clean_field_objects(candidates, {})] == ["NGC 6"]
 
 
+def test_a_possible_active_galaxy_is_kept_as_a_galaxy() -> None:
+    """An "AG?" object is kept: its "?" doubts the nucleus, not the galaxy.
+
+    NGC 7320C by Stephan's Quintet has this type; a "G?" candidate is still
+    dropped.
+    """
+    candidates = [
+        candidate("NGC 7320C", "AG?", 0.343),
+        candidate("NGC 7", "G?", 5.0, offset=1.0),
+    ]
+    assert [kept.choice.simbad_id for kept in clean_field_objects(candidates, {})] == ["NGC 7320C"]
+    assert "AG?" in MEMBER_TYPES
+
+
 def test_the_row_model_carries_the_shape_and_flags_an_assumed_one() -> None:
     """Shape columns are read; a missing one sets the assumed flag."""
     wcs = tan_sky_map(
@@ -249,13 +264,18 @@ def test_unreachable_simbad_gives_no_members_and_a_message() -> None:
 
 
 def test_group_members_are_deduplicated_and_only_galaxies() -> None:
-    """A real-shaped answer: repeats, HII children, a candidate, padded ids."""
+    """A real-shaped answer: repeats, HII children, a candidate, padded ids.
+
+    NGC 7320C ("AG?", a galaxy that may have an active nucleus) is a member;
+    a "G?" candidate is not.
+    """
     rows = [
         ("NAME Stephan's Quintet", "NGC  7317", "G"),
         ("NAME Stephan's Quintet", "NGC  7319", "Sy2"),
         ("NAME Stephan's Quintet", "[A73] C1", "HII"),
         ("NAME Stephan's Quintet", "NGC  7317", "G"),
         ("NAME Stephan's Quintet", "NGC  7320C", "AG?"),
+        ("NAME Stephan's Quintet", "[XYZ2001] 12", "G?"),
         ("NAME Stephan's Quintet", "[KAG2014] 10006", "HII"),
         ("NAME Stephan's Quintet", "NGC  7320", "G"),
         ("NAME Stephan's Quintet", "NGC  7319", "Sy2"),
@@ -264,7 +284,7 @@ def test_group_members_are_deduplicated_and_only_galaxies() -> None:
     simbad = FakeSimbad(region=None, tap=answer)
     group = candidate("NAME Stephan's Quintet", "CGG", 3.2, object_id=5)
     result = query_group_members(simbad, [group])
-    assert result.members == {"NAME Stephan's Quintet": ["NGC 7317", "NGC 7319", "NGC 7320"]}
+    assert result.members == {"NAME Stephan's Quintet": ["NGC 7317", "NGC 7319", "NGC 7320C", "NGC 7320"]}
     assert "otype AS member_type" in simbad.tap_calls[0]
 
 

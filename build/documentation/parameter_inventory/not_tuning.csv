@@ -214,6 +214,9 @@ astrometricslib/pipelines/astrometry/processing/stack_identification.py,_PROGRES
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,_ZERO_BASED_FILE_VERSION,Version number of the older saved file layout that is converted on read; plumbing
 astrometricslib/pipelines/astrometry/processing/star_detection.py,FAINT_END_PERCENTILE,Percentile of the depth check only; it raises a flag and changes no result
 astrometricslib/pipelines/astrometry/processing/star_identifier.py,MAXIMUM_PLATE_SOLVE_SOURCES,Decided not tuning in the #175 review (AST-D05): speed cap; the brightest stars are enough to solve
+astrometricslib/pipelines/astrometry/runner.py,_OVERLAY_SHARE,Share of a progress bar; display only
+astrometricslib/pipelines/astrometry/runner.py,_PROCESS_SHARE,Share of a progress bar; display only
+astrometricslib/pipelines/astrometry/runner.py,_SAVE_SHARE,Share of a progress bar; display only
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,DEFAULT_MAX_ATTEMPTS,Retry count for remote service
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,DEFAULT_REQUEST_DELAY_SECONDS,Request pacing to remote service
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,_RETRY_BACKOFF_BASE_SECONDS,Retry backoff base

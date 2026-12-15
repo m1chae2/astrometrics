@@ -68,7 +68,6 @@ vi.mock('../fileBrowser/FileBrowser', () => ({
 vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayButton: () => <span /> }));
 vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () => null }));
 vi.mock('../../common/components/FitsHeaderModal', () => ({ FitsHeaderModal: () => null }));
-vi.mock('../components/BrightObjectRow', () => ({ BrightObjectRow: () => <div data-testid="bright-object" /> }));
 vi.mock('../components/DepthGoalRow', () => ({ DepthGoalRow: () => <div /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
     StackSummaryPanel: (props: { stackPath?: string | null }) => (
@@ -258,8 +257,6 @@ describe('Image Processing stack choice', () => {
         answerFiles(ALL_STACKS);
         renderDisplay();
         await waitFor(() => expect(screen.getByTestId('selected').textContent).toBe(ZWO_R));
-        // The Nikon stack is the newest image stack, so the red stack is "another one".
-        expect(screen.getByTestId('other-stack-note')).toBeTruthy();
 
         await pickStack(/Nikon DSLR DSC D5300 300 mm/);
         await waitFor(() => expect(screen.getByTestId('selected').textContent).toBe(NIKON_300));
@@ -271,7 +268,6 @@ describe('Image Processing stack choice', () => {
         expect(screen.getByTestId('analysis-stack').textContent).toBe(ZWO_L);
         // The summary is the chosen stack's, even when it is not the newest image stack.
         expect(screen.getByTestId('stack-summary').textContent).toBe(ZWO_L);
-        expect(screen.getByTestId('other-stack-note')).toBeTruthy();
         // The file list was read once; choosing a stack asks the backend for nothing new.
         expect(callBackendMock.mock.calls.filter(([method]) => method === 'target:get_files')).toHaveLength(1);
     });

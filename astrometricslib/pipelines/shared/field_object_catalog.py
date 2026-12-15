@@ -1,9 +1,9 @@
 """Purpose: Read the galaxies, nebulae and groups SIMBAD puts in a field.
 
 Description: Two readers need the same catalog facts about a field: the
-preview's menu of objects to protect (`bright_object_choices.py`, stacking)
-and the object labels of the Astrometry overlay. This module is their shared
-owner of
+preview's list of nebulae and galaxies (the "menu",
+`bright_object_choices.py`, stacking) and the object labels of the
+Astrometry overlay. This module is their shared owner of
 
 1. the SIMBAD question for the objects inside a circle
    (`build_footprint_query`, with `footprint_circle` to round the circle so

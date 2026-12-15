@@ -1,11 +1,11 @@
 """Purpose: List the nebulae and galaxies in a stack's field.
 
-Description: The masked stretch (see `masked_stretch`) protects one small
-bright smooth object in the preview. By default it looks for the target
-itself, and only when the target is a nebula or a galaxy. A field can hold
-another object worth protecting: M 52 is an open cluster, and the Bubble
-Nebula is in the same picture. This module lists such objects so the user can
-choose one.
+Description: A field can hold a nebula or galaxy that is not the target: M 52
+is an open cluster, and the Bubble Nebula is in the same picture. This module
+lists such objects from SIMBAD. The cluster-nebula preview step
+(`cluster_nebula`) uses the list to find a nebula around a cluster. (The
+masked stretch picks the object it protects from the stack's labels file;
+see `masked_stretch`.)
 
 1. The stack's plate solution (its sky coordinate header) gives the sky area
    the stack covers. A stack without one cannot be listed.
@@ -43,11 +43,6 @@ choose one.
    field reuses the stored answer. The next call reads it without asking
    SIMBAD until it is older than the SIMBAD lifetime.
 
-6. Once the chosen stack is plate-solved and astrometry has measured which
-   catalog objects it shows (its labels file records the search),
-   `list_target_bright_objects` keeps only the objects the stack shows, matched
-   by SIMBAD id. Before that, the list is as above.
-
 SIMBAD being unreachable is a status, not an error: stored answers are used
 when there are any; otherwise the answer has no objects and a message that
 says so.
@@ -56,12 +51,11 @@ says so.
 import logging
 import math
 import os
-from typing import Any
 
 from astrometricslib._internal.drivers.catalog_cache import catalog_use_scope
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
-from astrometricslib.foundation.errors import ExternalServiceError, InvalidArgumentError
+from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice, BrightObjectChoices
 from astrometricslib.pipelines.shared.field_object_catalog import (
     KEEP_INSIDE_OTHER_ARCMIN,
@@ -77,9 +71,7 @@ from astrometricslib.pipelines.shared.field_object_catalog import (
     footprint_circle,
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_of, newest_stack_path
 from astrometricslib.pipelines.stacking.post_processing.stack_image import pixel_scale_arcsec
-from astrometricslib.utilities.stack_labels import read_field_objects, read_labels_record
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +79,6 @@ MESSAGE_NO_STACK = "The target has no stack yet."
 MESSAGE_NO_SOLUTION = "Run Astrometry first to list objects in the frame"
 MESSAGE_SIMBAD_UNREACHABLE = "SIMBAD could not be reached, so the objects in the frame are not listed."
 MESSAGE_NONE_FOUND = "SIMBAD lists no nebula or galaxy in this frame."
-MESSAGE_NONE_SEEN = "Astrometry sees none of the listed nebulae or galaxies in this frame."
 
 # An object whose major axis is more than this fraction of the frame's short
 # side is dropped, and is not used as a container for other objects. Such an
@@ -102,12 +93,12 @@ MAXIMUM_FRAME_FRACTION = 1.0
 MINIMUM_LISTED_ARCMIN = 1.0
 
 # The most objects the list holds. A big galaxy lists dozens of nebulae and
-# remnants; a short menu of the objects that matter is easier to choose from.
+# remnants; a short list keeps the objects that matter.
 # Design choice (the user asked for the top 5).
 MAXIMUM_LISTED_OBJECTS = 5
 
 
-# The menu's row model is the shared one.
+# The list's row model is the shared one.
 _Candidate = FieldObjectCandidate
 
 __all__ = [
@@ -119,10 +110,8 @@ __all__ = [
     "build_footprint_query",
     "clean_candidates",
     "common_name_rank",
-    "fill_preview_bright_object",
     "footprint_circle",
     "list_bright_object_choices",
-    "list_target_bright_objects",
 ]
 
 
@@ -131,7 +120,7 @@ def clean_candidates(
     common_names: dict[int, str],
     frame_short_side_arcmin: float | None = None,
 ) -> list[BrightObjectChoice]:
-    """Make the menu: the shared cleaning, the size limits and the top objects.
+    """Make the list: the shared cleaning, the size limits and the top objects.
 
     The shared step (`clean_field_objects`) keeps the objects of a type in
     `OPTICAL_TYPES` and drops candidates ("?" types), unnamed small or
@@ -268,128 +257,4 @@ def _choices_from_table(
     short_side_arcmin = min(columns, rows) * pixel_scale_arcsec(wcs) / 60.0
     return clean_candidates(
         candidates, best_common_names(simbad, candidates, MENU_COMMON_NAME_PATTERNS), short_side_arcmin
-    )
-
-
-def _seen_simbad_ids(stack: Any) -> set[str] | None:
-    """Read the SIMBAD ids of the objects a stack shows.
-
-    Parameters
-    ----------
-    stack : `StackConfigurationResult` or `None`
-        The stack the menu is for.
-
-    Returns
-    -------
-    simbad_ids : `set` [`str`] or `None`
-        The ids in the stack's labels file, or `None` when astrometry has not
-        measured the stack's objects (no file, an older file, a search that
-        did not finish), so the menu keeps every object.
-    """
-    if stack is None or not stack.stacked_image:
-        return None
-    record = read_labels_record(str(stack.stacked_image))
-    if record is None or (record.get("object_search") or {}).get("status") != "measured":
-        return None
-    return {entry.simbad_id for entry in read_field_objects(str(stack.stacked_image))}
-
-
-def list_target_bright_objects(
-    target: Any, simbad: SimbadDriver, *, force: bool = False
-) -> BrightObjectChoices:
-    """List the nebulae and galaxies in a target's imaging stack.
-
-    This is the owner of `processing.enhancement.get_bright_objects`. The
-    answer carries the choice saved on the target (``current``). When the
-    stack's astrometry has measured the objects it shows, only those are
-    listed (`_seen_simbad_ids`).
-
-    Parameters
-    ----------
-    target : `Target`
-        The target whose imaging stack to list.
-    simbad : `SimbadDriver`
-        The SIMBAD driver.
-    force : `bool`, optional
-        Ask SIMBAD again even when an answer is stored.
-
-    Returns
-    -------
-    choices : `BrightObjectChoices`
-        The objects, or no objects and the reason, with ``current``.
-    """
-    choices = list_bright_object_choices(
-        target.id, newest_stack_path(target, spectral=False), simbad, use_cache=not force
-    )
-    seen = _seen_simbad_ids(newest_stack_of(target, spectral=False))
-    if seen is not None and choices.objects:
-        kept = [entry for entry in choices.objects if entry.simbad_id in seen]
-        choices = choices.model_copy(update={"objects": kept, "message": None if kept else MESSAGE_NONE_SEEN})
-    return choices.model_copy(update={"current": target.preview_bright_object})
-
-
-def fill_preview_bright_object(target: Any, choice: Any, simbad: SimbadDriver) -> Any:
-    """Complete a chosen object that names only its SIMBAD id.
-
-    The position and size come from the objects the target's stacks show
-    (``field_objects``, matched by SIMBAD id), then from the list
-    `list_target_bright_objects` makes. A choice that is not ``"object"``
-    mode, names no id or already has its position and size is returned as it
-    is.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target the choice is for.
-    choice : `PreviewBrightObject`
-        The choice as given.
-    simbad : `SimbadDriver`
-        The SIMBAD driver, asked only when no stack shows the object.
-
-    Returns
-    -------
-    choice : `PreviewBrightObject`
-        The choice with ``ra_deg``, ``dec_deg`` and ``major_axis_arcmin``
-        filled in, where they were missing and the id is known.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If the position is missing and neither the stacks nor the list know
-        the id.
-    """
-    if choice.mode != "object" or not choice.simbad_id:
-        return choice
-    if choice.ra_deg is not None and choice.dec_deg is not None and choice.major_axis_arcmin is not None:
-        return choice
-    found: tuple[float, float, float | None] | None = None
-    for stack in getattr(target, "stacks", []):
-        for seen in stack.field_objects:
-            if seen.simbad_id == choice.simbad_id:
-                found = (seen.ra_deg, seen.dec_deg, seen.major_axis_arcmin)
-                break
-        if found:
-            break
-    if found is None:
-        listed = list_target_bright_objects(target, simbad).objects
-        match = next((entry for entry in listed if entry.simbad_id == choice.simbad_id), None)
-        if match is not None:
-            found = (match.ra_deg, match.dec_deg, match.major_axis_arcmin)
-    if found is None:
-        if choice.ra_deg is not None and choice.dec_deg is not None:
-            return choice
-        raise InvalidArgumentError(
-            f"{choice.simbad_id!r} is not an object the stacks of {target.id!r} show or SIMBAD lists in "
-            "its frame. Give its position, or run Astrometry first.",
-            details={"target": target.id, "simbad_id": choice.simbad_id},
-        )
-    ra_deg, dec_deg, major_axis_arcmin = found
-    return choice.model_copy(
-        update={
-            "ra_deg": choice.ra_deg if choice.ra_deg is not None else ra_deg,
-            "dec_deg": choice.dec_deg if choice.dec_deg is not None else dec_deg,
-            "major_axis_arcmin": (
-                choice.major_axis_arcmin if choice.major_axis_arcmin is not None else major_axis_arcmin
-            ),
-        }
     )

@@ -26,7 +26,7 @@ from astrometricslib.models.field_centers import ImagedFieldCenters
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
 from astrometricslib.models.resolution import Resolution
-from astrometricslib.models.target import PreviewBrightObject, Target
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.shared.frame_scanning import classify_and_sort_fits_files
 from astrometricslib.pipelines.shared.target_sessions import derive_target_sessions
@@ -199,12 +199,7 @@ class TargetCatalog:
         target : `Target`
             The target to change.
         **changes : `Any`
-            Field name -> new value, such as ``common_name="Ring Nebula"`` or
-            ``preview_bright_object=PreviewBrightObject(mode="off")``. A
-            ``PreviewBrightObject(mode="object", simbad_id=...)`` with no
-            position or size gets them from the target's stacks (the objects
-            astrometry saw) or from the list of objects in its frame, and
-            raises `InvalidArgumentError` when neither knows the id.
+            Field name -> new value, such as ``common_name="Ring Nebula"``.
 
         Returns
         -------
@@ -219,18 +214,6 @@ class TargetCatalog:
         """
         from astrometricslib.pipelines.shared.target_records import update_target
 
-        choice = changes.get("preview_bright_object")
-        if isinstance(choice, PreviewBrightObject):
-            from astrometricslib.pipelines.stacking.post_processing.bright_object_choices import (
-                fill_preview_bright_object,
-            )
-
-            changes = {
-                **changes,
-                "preview_bright_object": fill_preview_bright_object(
-                    target, choice, self._drivers.simbad_or_default()
-                ),
-            }
         return update_target(self, target, changes)
 
     def delete(self, target: Target) -> None:

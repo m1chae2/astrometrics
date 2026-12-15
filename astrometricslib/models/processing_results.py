@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.quality_summary import StackQualitySummary
-from astrometricslib.models.target import PreviewBrightObject, StackQualitySummaries
+from astrometricslib.models.target import StackQualitySummaries
 
 __all__ = [
     "BrightObjectChoice",
@@ -84,7 +84,8 @@ class StackResult(BaseModel):
 class BrightObjectChoice(BaseModel):
     """One nebula or galaxy SIMBAD lists inside a stack's field.
 
-    The user may pick it as the object the preview's masked stretch protects.
+    The cluster-nebula preview step reads these to find a nebula in a
+    cluster's field.
     """
 
     # SIMBAD's main name for the object.
@@ -100,12 +101,11 @@ class BrightObjectChoice(BaseModel):
 
 
 class BrightObjectChoices(BaseModel):
-    """The objects a target's stack could protect with the masked stretch.
+    """The nebulae and galaxies SIMBAD lists inside a target's stack.
 
     ``objects`` is empty when the list could not be made, and ``message``
-    then says why in plain words. A list read from the saved copy beside the
-    stack has ``from_cache`` set. ``current`` is the choice saved on the
-    target.
+    then says why in plain words. A list made from SIMBAD's stored answers
+    has ``from_cache`` set.
     """
 
     target_id: str
@@ -114,9 +114,6 @@ class BrightObjectChoices(BaseModel):
     # reached), or None when the list was made.
     message: str | None = None
     from_cache: bool = False
-    # The choice saved on the target, or None when the list was made
-    # without a target record.
-    current: PreviewBrightObject | None = None
 
 
 class PreviewSettingsUsed(BaseModel):

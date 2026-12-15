@@ -150,13 +150,13 @@ def test_a_target_that_is_not_a_cluster_is_never_changed(
 
 @pytest.mark.parametrize(
     "anchor",
-    [None, TargetAnchor(mode="off"), TargetAnchor(mode="object", ra_deg=1.0, dec_deg=1.0), TargetAnchor()],
-    ids=["no anchor", "turned off", "chosen object", "no position"],
+    [None, TargetAnchor(mode="seen", ra_deg=1.0, dec_deg=1.0), TargetAnchor()],
+    ids=["no anchor", "seen object", "no position"],
 )
 def test_a_cluster_without_a_usable_anchor_stays_a_cluster(
     listed: Callable[..., list[str]], anchor: TargetAnchor | None
 ) -> None:
-    """No catalog position, or a user's choice, leaves the kind alone."""
+    """No catalog position, or a seen object as anchor, keeps the kind."""
     calls = listed([nebula("Rosette Nebula", 0.0, 80.0)])
 
     assert refine_object_category("cluster", anchor, "stack.fits").category == "cluster"

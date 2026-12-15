@@ -16,12 +16,15 @@ inside it.
    target's `object_category`). A cluster, a star, a solar system object or an
    unknown kind never does. The kind decides first because a cluster of
    bright stars also makes bright regions, and the measure in step 2 cannot
-   tell those apart (M 13 reads 0.26, a galaxy 0.2 to 0.3). The user may
-   override this per target (`Target.preview_bright_object`): "off" never
-   uses the step, and a chosen object (such as a nebula in the field of a
-   cluster) replaces the target as the anchor and skips the kind check. Steps
-   2 to 4 still apply to a chosen object, so a choice with no smooth bright
-   region at its place does nothing.
+   tell those apart (M 13 reads 0.26, a galaxy 0.2 to 0.3). When the target's
+   kind does not qualify, the largest galaxy or nebula that astrometry saw on
+   the stack (its labels file, see `anchor_for_seen_object`) takes the
+   target's place as the anchor, such as the Bubble Nebula in the field of
+   the cluster M 52. A seen object is a galaxy or nebula by its catalog
+   type, so the kind check is not made again. Steps 2 to 4 still apply to
+   it, so a seen object with no smooth bright region at its place gets
+   nothing. A stack that has not been through astrometry has no seen
+   objects.
 2. *Is there a smooth bright region?* The stack is smoothed with a median
    filter, which removes stars. Where the smoothed image is well above the
    sky and the area is large enough, there is a region. The share of the
@@ -80,6 +83,7 @@ from astrometricslib.pipelines.shared.image_scaling import (
 )
 from astrometricslib.pipelines.stacking.post_processing.bright_object import WHITE_POINT_PERCENTILE
 from astrometricslib.pipelines.stacking.post_processing.stack_image import pixel_scale_arcsec
+from astrometricslib.utilities.stack_labels import read_field_objects
 
 logger = logging.getLogger(__name__)
 
@@ -358,7 +362,6 @@ _LARGEST_CURVATURE = 1e12
 
 # Reasons given when the step does not act.
 REASON_NOT_APPLICABLE_KIND = "the target is not a nebula or a galaxy"
-REASON_TURNED_OFF = "turned off for this target"
 REASON_NO_REGION = "no smooth bright region was found"
 REASON_NO_TARGET_REGION = "no bright region at the target"
 REASON_TARGET_OUTSIDE = "the target is outside the frame"
@@ -384,11 +387,11 @@ class TargetAnchor:
     major_axis_arcmin : `float` or `None`
         The catalog major axis in arcminutes, or `None` if not known.
     mode : `str`
-        ``"auto"`` (the anchor is the target and its kind must qualify),
-        ``"off"`` (the step is not used) or ``"object"`` (the anchor is an
-        object the user chose, and the target's kind is not checked).
+        ``"auto"`` (the anchor is the target and its kind must qualify) or
+        ``"seen"`` (the anchor is a galaxy or nebula seen on the stack, and
+        the target's kind is not checked).
     object_id : `str` or `None`
-        SIMBAD's name of the chosen object, with mode ``"object"``.
+        SIMBAD's name of the seen object, with mode ``"seen"``.
     """
 
     ra_deg: float | None = None
@@ -401,9 +404,8 @@ class TargetAnchor:
 def anchor_for_target(target: Any) -> TargetAnchor:
     """Read where the masked stretch should look, from a target.
 
-    The target's own catalog position and size are used, unless the user
-    turned the step off or chose another object
-    (`Target.preview_bright_object`).
+    The target's own catalog position and size are used. When the target's
+    kind does not qualify, the preview tries `anchor_for_seen_object`.
 
     Parameters
     ----------
@@ -414,30 +416,44 @@ def anchor_for_target(target: Any) -> TargetAnchor:
     -------
     anchor : `TargetAnchor`
         The position and size. A position that cannot be read is `None`.
-        A choice of "object" without a usable position counts as "auto".
     """
-    choice = getattr(target, "preview_bright_object", None)
-    if choice is not None and choice.mode == "off":
-        return TargetAnchor(mode="off")
-    if (
-        choice is not None
-        and choice.mode == "object"
-        and choice.ra_deg is not None
-        and choice.dec_deg is not None
-    ):
-        return TargetAnchor(
-            float(choice.ra_deg),
-            float(choice.dec_deg),
-            float(choice.major_axis_arcmin) if choice.major_axis_arcmin else None,
-            mode="object",
-            object_id=choice.simbad_id,
-        )
     try:
         ra_deg, dec_deg = float(target.ra_deg), float(target.dec_deg)
     except ValueError, TypeError, AttributeError, InvalidArgumentError:
         ra_deg = dec_deg = None
     axis = getattr(target, "major_axis_arcmin", None)
     return TargetAnchor(ra_deg, dec_deg, float(axis) if axis else None)
+
+
+def anchor_for_seen_object(stack_path: str) -> TargetAnchor | None:
+    """Find the largest galaxy or nebula astrometry saw on a stack.
+
+    The objects come from the stack's labels file (`read_field_objects`).
+    A galaxy group is not an object of its own, so it is skipped. The
+    largest catalog major axis wins; a tie keeps the file's order.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack's FITS file.
+
+    Returns
+    -------
+    anchor : `TargetAnchor` or `None`
+        The object's position and size, with mode ``"seen"``; `None` when the
+        stack has no current labels file or no galaxy or nebula was seen.
+    """
+    seen = [item for item in read_field_objects(stack_path) if item.kind in MASKED_STRETCH_CATEGORIES]
+    if not seen:
+        return None
+    largest = max(seen, key=lambda item: item.major_axis_arcmin)
+    return TargetAnchor(
+        float(largest.ra_deg),
+        float(largest.dec_deg),
+        float(largest.major_axis_arcmin) if largest.major_axis_arcmin else None,
+        mode="seen",
+        object_id=largest.simbad_id,
+    )
 
 
 @dataclass(frozen=True)
@@ -473,10 +489,10 @@ class MaskedStretchPlan:
         The region's equivalent diameter over the catalog major axis, or
         `None` when the size could not be checked.
     mode : `str`
-        The user's choice for this target: ``"auto"``, ``"off"`` or
-        ``"object"``.
+        What the anchor was: ``"auto"`` (the target) or ``"seen"`` (a galaxy
+        or nebula seen on the stack).
     object_id : `str` or `None`
-        SIMBAD's name of the chosen object, with mode ``"object"``.
+        SIMBAD's name of the seen object, with mode ``"seen"``.
     """
 
     used: bool
@@ -500,8 +516,8 @@ class MaskedStretchPlan:
         -------
         record : `dict` [`str`, `Any`]
             JSON-ready fields: whether it was used, why not, the target kind,
-            the region count and area, the white point, the user's choice
-            (``mode``) and the chosen object's name (``object``).
+            the region count and area, the white point, the anchor
+            (``mode``) and the seen object's name (``object``).
         """
         return {
             "used": self.used,
@@ -643,8 +659,8 @@ def plan_masked_stretch(
         The linear stack. A colour stack is averaged across its channels.
     category : `str` or `None`
         The target's kind (`Target.object_category`). Only ``"nebula"`` and
-        ``"galaxy"`` qualify, unless the anchor holds an object the user
-        chose (then the kind is not checked).
+        ``"galaxy"`` qualify, unless the anchor is a galaxy or nebula seen on
+        the stack (then the kind is not checked).
     anchor : `TargetAnchor`, optional
         The target's catalog position and size. Only the smooth region that
         holds the target's place, and fits its catalog size, is used. Without
@@ -665,9 +681,7 @@ def plan_masked_stretch(
         is not brighter than the sky.
     """
     anchor = anchor or TargetAnchor()
-    if anchor.mode == "off":
-        return _unused(REASON_TURNED_OFF, category, anchor=anchor)
-    if anchor.mode != "object" and category not in MASKED_STRETCH_CATEGORIES:
+    if anchor.mode != "seen" and category not in MASKED_STRETCH_CATEGORIES:
         return _unused(
             REASON_NOT_APPLICABLE_KIND + f" (kind: {category or 'unknown'})", category, anchor=anchor
         )
@@ -796,9 +810,7 @@ def plan_masked_stretch_for_file(
         the file. A file that cannot be read gives an unused plan, with the
         reason logged at debug level.
     """
-    if anchor is not None and anchor.mode == "off":
-        return _unused(REASON_TURNED_OFF, category, anchor=anchor)
-    if (anchor is None or anchor.mode != "object") and category not in MASKED_STRETCH_CATEGORIES:
+    if (anchor is None or anchor.mode != "seen") and category not in MASKED_STRETCH_CATEGORIES:
         return _unused(
             REASON_NOT_APPLICABLE_KIND + f" (kind: {category or 'unknown'})", category, anchor=anchor
         )

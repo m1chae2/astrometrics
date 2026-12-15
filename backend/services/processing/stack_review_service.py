@@ -15,22 +15,19 @@ stored in the job's ``output_metrics["result"]``. A call that fails inside the
 short wait raises its error to the caller. A later failure shows up as a
 failed job with a message.
 
-The service also answers three quick reads and one write of the Image
-Processing Display that adapt the app's parameters to the library: the stack
-summary (``processing:stack_summary``), the objects the picture's stretch can
-protect (``processing:list_bright_objects``) and the saved choice of one
-(``processing:set_bright_object``).
+The service also answers a quick read of the Image Processing Display that
+adapts the app's parameters to the library: the stack summary
+(``processing:stack_summary``).
 """
 
 import logging
-import re
 import threading
 from collections.abc import Callable
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from astrometricslib import EnhancementSettings, PreviewBrightObject
+from astrometricslib import EnhancementSettings
 from astrometricslib.arguments import check_frames
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import (
@@ -151,30 +148,8 @@ def _plain(result: Any) -> Any:
     return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
 
 
-_NAME_PREFIX = "NAME "
-"""SIMBAD's mark of a common name, which a spelling of a name may leave out."""
-
-
-def _spelling_key(name: str) -> str:
-    """Write an object name so case, spaces and SIMBAD's mark do not matter.
-
-    Parameters
-    ----------
-    name : `str`
-        A name, such as ``"ngc7635"`` or ``"NAME Bubble Nebula"``.
-
-    Returns
-    -------
-    key : `str`
-        Upper case, without spaces or underscores, and without a leading
-        ``NAME``.
-    """
-    text = re.sub(r"\s+", " ", name.replace("_", " ")).strip().upper().removeprefix(_NAME_PREFIX)
-    return text.replace(" ", "")
-
-
 class _QuickReads:
-    """The quick stack reads and the bright-object choice of the service."""
+    """The quick stack reads of the service."""
 
     _astrometrics: Any
     _subjects: SubjectResolver
@@ -212,121 +187,6 @@ class _QuickReads:
             )
         spectral = is_spectrum(stack, known_configurations(self._astrometrics))
         return summarize_stack(subject.id, stack, spectral=spectral)
-
-    def list_bright_objects(self, target: str, refresh: bool = False) -> Any:
-        """List the objects the picture's stretch can protect.
-
-        Parameters
-        ----------
-        target : `str`
-            The target id.
-        refresh : `bool`, optional
-            Ask SIMBAD again even when an answer is stored.
-
-        Returns
-        -------
-        choices : `BrightObjectChoices`
-            The objects, or none and the reason, with the saved choice.
-        """
-        return self._astrometrics.processing.enhancement.get_bright_objects(
-            self._subjects.target(target), force=refresh
-        )
-
-    def set_bright_object(
-        self,
-        target: str,
-        mode: Literal["auto", "off", "object"] = "auto",
-        simbad_id: str | None = None,
-        ra_deg: float | None = None,
-        dec_deg: float | None = None,
-        major_axis_arcmin: float | None = None,
-        name: str | None = None,
-    ) -> PreviewBrightObject:
-        """Save which object the picture's masked stretch protects.
-
-        The choice is saved on the target and read the next time its picture
-        is made. ``"auto"`` lets the stretch use the target itself, when it
-        is a nebula or a galaxy; ``"off"`` never uses the masked stretch;
-        ``"object"`` protects the object given. Given only ``simbad_id``, the
-        library fills the position and size from the objects the stacks show.
-
-        Parameters
-        ----------
-        target : `str`
-            The target id.
-        mode : `str`, optional
-            ``"auto"`` (default), ``"off"`` or ``"object"``.
-        simbad_id : `str`, optional
-            With ``"object"``, SIMBAD's name of the object.
-        ra_deg, dec_deg : `float`, optional
-            With ``"object"``, its position in degrees.
-        major_axis_arcmin : `float`, optional
-            With ``"object"``, its major axis in arcminutes, if known.
-        name : `str`, optional
-            With ``"object"``, instead of the name and position: any spelling
-            of an object the stack's list holds (``"ngc7635"`` names
-            ``NGC 7635``).
-
-        Returns
-        -------
-        choice : `PreviewBrightObject`
-            The choice as saved.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If ``mode`` is unknown, ``"object"`` lacks an id (or a name), a
-            position is half given or outside the sky, the library finds no
-            position for an id given alone, or ``name`` is not in the stack's
-            list (the message lists the objects that are).
-        """
-        if mode not in ("auto", "off", "object"):
-            raise InvalidArgumentError(f"Unknown mode {mode!r}. Choose from: auto, off, object.")
-        subject = self._subjects.target(target)
-        if mode == "object" and name and ra_deg is None and dec_deg is None:
-            listing = self._astrometrics.processing.enhancement.get_bright_objects(subject)
-            listed = next(
-                (item for item in listing.objects if _spelling_key(item.simbad_id) == _spelling_key(name)),
-                None,
-            )
-            if listed is None:
-                names = ", ".join(item.simbad_id for item in listing.objects) or "none"
-                raise InvalidArgumentError(
-                    f"{name!r} is not an object in the frame of {listing.target_id!r}. Objects in the frame: "
-                    f"{names}." + (f" {listing.message}" if listing.message else ""),
-                    details={"target": listing.target_id, "name": name},
-                )
-            simbad_id, ra_deg, dec_deg = listed.simbad_id, listed.ra_deg, listed.dec_deg
-            major_axis_arcmin = listed.major_axis_arcmin
-        if mode == "object":
-            if not simbad_id:
-                raise InvalidArgumentError("Mode 'object' needs simbad_id, or a name from the frame's list.")
-            if (ra_deg is None) != (dec_deg is None):
-                raise InvalidArgumentError("Give both ra_deg and dec_deg, or neither.")
-            # With the id alone, `targets.update` fills the position and size
-            # from the objects the stacks show (or SIMBAD) and refuses an
-            # id it cannot find.
-            if (
-                ra_deg is not None
-                and dec_deg is not None
-                and not (0.0 <= ra_deg < 360.0 and -90.0 <= dec_deg <= 90.0)
-            ):
-                raise InvalidArgumentError("The position of the object is outside the sky.")
-            if major_axis_arcmin is not None and not major_axis_arcmin > 0.0:
-                raise InvalidArgumentError("major_axis_arcmin must be positive.")
-            choice = PreviewBrightObject(
-                mode="object",
-                simbad_id=simbad_id,
-                ra_deg=ra_deg,
-                dec_deg=dec_deg,
-                major_axis_arcmin=major_axis_arcmin,
-            )
-        else:
-            choice = PreviewBrightObject(mode=mode)
-        updated = self._astrometrics.targets.update(subject, preview_bright_object=choice)
-        # The library may have filled the position and size: give that.
-        saved = getattr(updated, "preview_bright_object", None)
-        return saved if isinstance(saved, PreviewBrightObject) else choice
 
 
 class StackReviewService(_QuickReads):

@@ -163,13 +163,6 @@
       "interim_block": "",
       "note": ""
     },
-    "processing_enhancement_get_bright_objects": {
-      "tool_class": "observe",
-      "category": "image-processing",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Asks SIMBAD and saves a list beside the stack; the AI works with bright objects through processing_enhance."
-    },
     "processing_stacking_predict": {
       "tool_class": "unclassified",
       "category": "image-processing",

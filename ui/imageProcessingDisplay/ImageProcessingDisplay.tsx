@@ -241,8 +241,10 @@ const ImageProcessingDisplayInner: React.FC = () => {
   const isStackShown = Boolean(
     selectedFile && stacks.some((stack) => !stack.isSpectrum && stack.stackedImage === selectedFile)
   );
+  // This viewer draws the stack file itself, not its cropped processed picture, so the labels keep the
+  // stack's own pixels.
   const stackOverlay = useStackAstrometryOverlay(
-    selectedTarget, isStackShown ? selectedFile : null, showAstrometryOverlay
+    selectedTarget, isStackShown ? selectedFile : null, showAstrometryOverlay, true
   );
 
   const { requestNames: requestStackNames } = stackOverlay;

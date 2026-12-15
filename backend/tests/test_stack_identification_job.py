@@ -337,6 +337,25 @@ def test_field_objects_move_by_the_crop_corner_and_keep_their_axes(tmp_path: Pat
     assert seen["members"] == []
 
 
+def test_labels_on_the_stack_keep_the_stacks_own_pixels(tmp_path: Path) -> None:
+    """With ``on_stack`` a cropped picture's corner and size are not used.
+
+    Image Processing draws the stack file itself, not its cropped picture, so
+    a star and an object keep their stack pixels and the stack's size.
+    """
+    stack = _write_stack(tmp_path, STAR_NAMES, objects=[FIELD_OBJECT], CROPX0=6, CROPY0=4, CROPW=70, CROPH=60)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+
+    identification = orchestrator.get_stack_identification("M 99", stack, on_stack=True)["identification"]
+    star = identification["stars"][0]
+    (seen,) = identification["objects"]
+
+    assert (star["x"], star["y"]) == (10.0, 20.0)
+    assert (star["referenceWidth"], star["referenceHeight"]) == (100, 80)
+    assert (seen["x"], seen["y"]) == (50.0, 40.0)
+    assert (seen["referenceWidth"], seen["referenceHeight"]) == (100, 80)
+
+
 def test_a_stack_made_before_objects_were_kept_has_an_empty_object_list(tmp_path: Path) -> None:
     """No ``objects`` in the labels file gives ``objects: []``."""
     stack = _write_stack(tmp_path, STAR_NAMES)

@@ -45,14 +45,17 @@ export interface StackAstrometryOverlay {
  * @param targetId The selected target, or null.
  * @param stackPath The stack shown, or null when no stack is shown (nothing is read then).
  * @param enabled True while the Astrometry switch is on.
+ * @param onStack True when the viewer draws the stack file itself (Image Processing), so the labels keep the
+ *   stack's own pixels; the Image Viewer draws the processed picture and leaves it false.
  * @returns The stars, the galaxies and nebulae, the count line, the loading state and `requestNames`.
  */
 export function useStackAstrometryOverlay(
   targetId: string | null,
   stackPath: string | null,
   enabled: boolean,
+  onStack = false,
 ): StackAstrometryOverlay {
-  const identification = useStackIdentification(targetId, stackPath, enabled && stackPath !== null);
+  const identification = useStackIdentification(targetId, stackPath, enabled && stackPath !== null, onStack);
   // Set by the click; the job starts once the saved names have been read and found missing.
   const wantNamesRef = useRef(false);
   const { isLoaded, hasResult, running, start } = identification;

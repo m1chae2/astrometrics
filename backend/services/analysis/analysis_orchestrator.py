@@ -271,6 +271,30 @@ def _picture_place(astrometrics: Any, stack_path: str) -> tuple[int, int, int, i
     return 0, 0, int(picture_header.get("NAXIS1", 0) or 0), int(picture_header.get("NAXIS2", 0) or 0)
 
 
+def _stack_place(astrometrics: Any, stack_path: str) -> tuple[int, int, int, int]:
+    """Give the place of a stack on itself: no corner, the stack's size.
+
+    Used when a viewer draws the stack file and not its processed picture,
+    so the labels keep the stack's own pixels.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library.
+    stack_path : `str`
+        The stack.
+
+    Returns
+    -------
+    place : `tuple` [`int`, `int`, `int`, `int`]
+        ``(0, 0, width, height)``; ``(0, 0, 0, 0)`` when no size can be read.
+    """
+    header = _read_header(astrometrics, stack_path)
+    if not header:
+        return 0, 0, 0, 0
+    return 0, 0, int(header.get("NAXIS1", 0) or 0), int(header.get("NAXIS2", 0) or 0)
+
+
 def _label_payload(
     labels: Any,
     place: tuple[int, int, int, int],
@@ -1015,12 +1039,16 @@ class AnalysisOrchestrator(BaseBackgroundService):
             self._photometry_indexes[target_id] = (version, index)
         return index
 
-    def get_stack_identification(self, target_id: str, stack_path: str) -> dict[str, Any]:
+    def get_stack_identification(
+        self, target_id: str, stack_path: str, on_stack: bool = False
+    ) -> dict[str, Any]:
         """Read the star names of a stack, and whether a job is making them.
 
         The names are the ``field_stars`` of the target's stack entry for the
-        stack. Each label is moved onto the stack's processed
-        picture by the crop corner its FITS header records (read each time).
+        stack. By default each label is moved onto the stack's processed
+        picture by the crop corner its FITS header records (read each time),
+        for a viewer that shows that picture. A viewer that shows the stack
+        itself asks with ``on_stack``.
 
         Parameters
         ----------
@@ -1028,6 +1056,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The target.
         stack_path : `str`
             The stack, inside the library folders.
+        on_stack : `bool`, optional
+            Place the labels on the stack's own pixels (no crop corner, the
+            stack's size), for a viewer that draws the stack file and not its
+            processed picture.
 
         Returns
         -------
@@ -1067,10 +1099,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     answer["error"] = latest.message
             if not answer["running"] and self._astrometry_job_running(target_id):
                 answer["running"] = True
-        answer["identification"] = self._identification_for(target_id, checked, bool(answer["running"]))
+        answer["identification"] = self._identification_for(
+            target_id, checked, bool(answer["running"]), on_stack=on_stack
+        )
         return answer
 
-    def _identification_for(self, target_id: str, stack_path: str, running: bool) -> dict[str, Any] | None:
+    def _identification_for(
+        self, target_id: str, stack_path: str, running: bool, *, on_stack: bool = False
+    ) -> dict[str, Any] | None:
         """Build the ``identification`` part of `get_stack_identification`.
 
         Parameters
@@ -1081,6 +1117,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The checked stack path.
         running : `bool`
             Whether a job is working on the stack's names now.
+        on_stack : `bool`, optional
+            Place the labels on the stack's own pixels, not its picture.
 
         Returns
         -------
@@ -1098,9 +1136,12 @@ class AnalysisOrchestrator(BaseBackgroundService):
         labels = entry.field_stars
         if labels:
             index = self._photometry_index(target, target_id, running)
-            payload = _label_payload(
-                labels, _picture_place(self.astrometrics, stack_path), index, entry.field_objects
+            place = (
+                _stack_place(self.astrometrics, stack_path)
+                if on_stack
+                else _picture_place(self.astrometrics, stack_path)
             )
+            payload = _label_payload(labels, place, index, entry.field_objects)
             payload["noPlateSolution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")

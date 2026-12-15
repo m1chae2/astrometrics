@@ -404,7 +404,7 @@ export interface ActionRegistry {
     "analysis:cancel": { payload: { target_id: string }; response: CancelAnalysisResult };
     // Runs astrometry on a stack, which names its detected stars (a job of the analysis type), and reads the saved names.
     "analysis:identify_stack": { payload: { target_id: string; stack_path: string; force?: boolean }; response: { status: string; jobId: string } };
-    "analysis:get_stack_identification": { payload: { target_id: string; stack_path: string }; response: import('./astronomyService').StackIdentificationState };
+    "analysis:get_stack_identification": { payload: { target_id: string; stack_path: string; on_stack?: boolean }; response: import('./astronomyService').StackIdentificationState };
 
     // Imaging
     // Matches ImagingService.capture_sequence. An earlier declaration listed

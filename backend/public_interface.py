@@ -240,6 +240,9 @@ RPC_METHODS: tuple[str, ...] = (
     # `namedCount`, `photometryCount` and `noPlateSolution`, and its `objects`
     # (galaxies, nebulae and groups with their ellipse in picture pixels and
     # on the sky; an empty list for a stack made before objects were kept).
+    # The labels sit on the stack's processed picture (moved by its crop
+    # corner); `on_stack: true` keeps them on the stack's own pixels, for a
+    # viewer that draws the stack file.
     "analysis:identify_stack",
     "analysis:get_stack_identification",
     # Target library

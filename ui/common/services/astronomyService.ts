@@ -316,13 +316,20 @@ export async function startStackIdentification(
  * Reads the saved star names of a stack and the state of the job that makes them.
  * @param targetId The target.
  * @param stackPath The stack shown.
+ * @param onStack True when the viewer draws the stack file itself: the labels keep the stack's own pixels.
+ *   Left false, they are placed on the stack's processed picture (moved by its crop corner).
  * @returns The state.
  */
 export async function fetchStackIdentification(
     targetId: string,
-    stackPath: string
+    stackPath: string,
+    onStack = false
 ): Promise<StackIdentificationState> {
-    return callBackend("analysis:get_stack_identification", { target_id: targetId.trim(), stack_path: stackPath });
+    return callBackend("analysis:get_stack_identification", {
+        target_id: targetId.trim(),
+        stack_path: stackPath,
+        ...(onStack ? { on_stack: true } : {})
+    });
 }
 
 /**

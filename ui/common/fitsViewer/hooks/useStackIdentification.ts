@@ -123,20 +123,23 @@ export function describeStackIdentification(state: StackIdentificationState | un
  * @param targetId The selected target.
  * @param stackPath The stack shown, or null when a raw frame is shown.
  * @param enabled True while the Astrometry overlay is on.
+ * @param onStack True when the viewer draws the stack file itself, not its processed picture.
  * @returns What the button and the viewer show.
  */
 export function useStackIdentification(
   targetId: string | null,
   stackPath: string | null,
   enabled: boolean,
+  onStack = false,
 ): StackIdentificationView {
   const queryClient = useQueryClient();
   // The job started by `start`, followed until it ends.
   const [jobId, setJobId] = useState<string | null>(null);
-  const queryKey = ['stackIdentification', targetId, stackPath];
+  // The placement ends the key, so the `['stackIdentification', targetId, stackPath]` prefix below reaches both.
+  const queryKey = ['stackIdentification', targetId, stackPath, onStack];
   const query = useQuery({
     queryKey,
-    queryFn: () => fetchStackIdentification(targetId as string, stackPath as string),
+    queryFn: () => fetchStackIdentification(targetId as string, stackPath as string, onStack),
     enabled: Boolean(targetId && stackPath) && enabled,
     refetchInterval: (current) => (current.state.data?.running || jobId ? RUNNING_POLL_MS : false),
     staleTime: 10_000,

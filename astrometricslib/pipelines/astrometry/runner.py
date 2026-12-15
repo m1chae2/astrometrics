@@ -293,6 +293,38 @@ def _save_stack_detections(path: str, star_identifier: Any) -> None:
     save_run_detections(path)
 
 
+def _report_step(share: float, message: str) -> None:
+    """Move the running job's progress bar to a step of the astrometry run.
+
+    Uses the job's `stage`, which also writes the step to the job's log, so a
+    run waiting on an online catalog shows where it waits instead of sitting
+    at 0%. Outside a job nothing happens.
+
+    Parameters
+    ----------
+    share : `float`
+        The share of the run done, 0 to 1.
+    message : `str`
+        What the step does.
+    """
+    from astrometricslib.foundation.jobs.runner import get_current_job
+
+    job = get_current_job()
+    if job is not None:
+        job.stage(round(share * 100), message)
+
+
+# The parts of the progress bar each part of the run fills: finding, solving
+# and naming the stars take the first half; finding the stars again with
+# close pairs kept, for the overlay (as slow as the first finding on a dense
+# field), 50% to 72%; saving the stars 72% to 80%; naming the stack's stars
+# (and its galaxies) 80% to 98%. The job's own end fills the rest.
+_PROCESS_SHARE = 0.5
+_OVERLAY_SHARE = 0.5
+_SAVE_SHARE = 0.72
+_NAMING_START, _NAMING_SPAN = 0.8, 0.18
+
+
 def _name_stack_stars(
     path: str | None, context: Any, request: PipelineRequest, star_identifier: Any = None
 ) -> dict[str, Any]:
@@ -363,6 +395,7 @@ def _name_stack_stars(
             job_id=request.options.get("job_id"),
             queried_at=request.options.get("measured_at"),
             identifier=star_identifier,
+            progress=lambda share, message: _report_step(_NAMING_START + _NAMING_SPAN * share, message),
         )
     except RunAbandonedError:
         raise
@@ -441,6 +474,7 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
                 target_ra=target.ra,
                 target_dec=target.dec,
                 known_target=resolve_known_target(target),
+                on_step=lambda share, message: _report_step(_PROCESS_SHARE * share, message),
             )
 
         context.stellar_objects, star_id_breakdown = drop_unresolved_stars(
@@ -464,10 +498,12 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         _fill_target_position(target, context, request.options.get("drivers"))
         _write_solved_wcs_to_fits_header(path, context)
         # After the header write, so the saved file's stamp is the final one.
+        _report_step(_OVERLAY_SHARE, "Finding the stars again for the overlay, keeping close pairs")
         _save_stack_detections(path, getattr(pipeline, "star_identifier", None))
 
         # Stamped before the save, so the stored star names this job.
         stamp_generated_by_job_id("astrometry", context.stellar_objects, request.options.get("job_id"))
+        _report_step(_SAVE_SHARE, "Saving the stars")
         context.stellar_objects, _ = record_pipeline_stars(
             context.stellar_objects,
             catalog_access=request.catalog_access,

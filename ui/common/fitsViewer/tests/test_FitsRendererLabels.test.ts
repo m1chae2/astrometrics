@@ -118,6 +118,18 @@ describe('isStarSelected', () => {
   });
 
   /**
+   * Tests that two Gaia stars with the same shortened label are told apart.
+   */
+  it('does not select every Gaia star whose shortened name matches', () => {
+    // Both shorten to "Gaia DR3 ...155136"; only the chosen star is selected.
+    const chosen = { id: 'Gaia DR3 1903906917252155136', name: 'Gaia DR3 1903906917252155136', x: 1, y: 1 };
+    const other = { id: 'Gaia DR3 1901588798846155136', name: 'Gaia DR3 1901588798846155136', x: 2, y: 2 };
+    expect(formatStarDisplayName(chosen.name)).toBe(formatStarDisplayName(other.name));
+    expect(isStarSelected(chosen, 'Gaia DR3 1903906917252155136')).toBe(true);
+    expect(isStarSelected(other, 'Gaia DR3 1903906917252155136')).toBe(false);
+  });
+
+  /**
    * A star is selected by the library record id it carries or by its name; nothing is guessed from
    * its Gaia number.
    */

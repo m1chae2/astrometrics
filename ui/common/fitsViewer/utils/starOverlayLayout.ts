@@ -246,11 +246,7 @@ export function findStarNearPointer(
  */
 export function formatStarDisplayName(name: string): string {
   if (!name) return '';
-  // Strip verbose cluster member prefix: e.g. "CI* NGC 6205 KAD 656" -> "KAD 656"
-  const clusterMemberMatch = name.match(/^(?:CI\*|Cl\*)\s*(?:NGC\s*\d+|IC\s*\d+|M\s*\d+)\s+(.+)$/i);
-  if (clusterMemberMatch) {
-    name = clusterMemberMatch[1].trim();
-  }
+  name = withoutClusterPrefix(name);
   // Survey names encode the star's position. Keep whole seconds of RA and
   // Dec (a few arcseconds), so two stars in one field never share a label:
   // 2MASS J16413289+3626285 -> 2MASS 164132+362628.
@@ -272,11 +268,24 @@ export function formatStarDisplayName(name: string): string {
 }
 
 /**
+ * Removes a cluster member's verbose prefix from a star name.
+ *
+ * @param name The star name, such as "CI* NGC 6205 KAD 656".
+ * @returns The name without the prefix, such as "KAD 656"; any other name as it is.
+ */
+export function withoutClusterPrefix(name: string): string {
+  const clusterMemberMatch = name.match(/^(?:CI\*|Cl\*)\s*(?:NGC\s*\d+|IC\s*\d+|M\s*\d+)\s+(.+)$/i);
+  return clusterMemberMatch ? clusterMemberMatch[1].trim() : name;
+}
+
+/**
  * Checks if a given overlay star matches the currently selected star identifier.
  *
  * The match is exact and ignores case: the star's own id, its library record id, its name, or
- * its display name with cluster prefixes removed (so "Cl* NGC 6205 KAD 656" matches "KAD 656").
- * It never matches part of an id, so "detection-5" does not select "detection-50".
+ * its name with cluster prefixes removed (so "Cl* NGC 6205 KAD 656" matches "KAD 656").
+ * It never matches part of an id, so "detection-5" does not select "detection-50". The shortened
+ * display name is not compared: "Gaia DR3 ...155136" stands for every Gaia star whose number ends
+ * that way, so comparing it selected several stars at once.
  *
  * @param star Astrometry overlay star item.
  * @param selectedId Target selected star identifier string.
@@ -289,9 +298,10 @@ export function isStarSelected(star: AstrometryOverlayStar, selectedId?: string 
   const keys = [star.id || '', star.libraryId || '', star.name || ''].map((key) => key.trim().toLowerCase());
   if (keys.includes(wanted)) return true;
 
-  // Compare formatted display names (e.g. "Cl* NGC 6205 KAD 656" vs "CI* NGC 6205 KAD 656" both normalize to "KAD 656")
-  const normSelected = formatStarDisplayName(selectedId).trim().toLowerCase();
-  const normStarName = formatStarDisplayName(star.name || star.id).trim().toLowerCase();
+  // Compare the names without cluster prefixes (e.g. "Cl* NGC 6205 KAD 656" and "CI* NGC 6205 KAD 656"
+  // both become "KAD 656"), never the shortened display names.
+  const normSelected = withoutClusterPrefix(selectedId.trim()).toLowerCase();
+  const normStarName = withoutClusterPrefix((star.name || star.id).trim()).toLowerCase();
   return Boolean(normSelected && normStarName && normSelected === normStarName);
 }
 

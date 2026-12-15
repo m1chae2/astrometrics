@@ -252,10 +252,17 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     const transform = { scaleX, scaleY, panX, panY, viewWidth: width, viewHeight: height };
     // Named stars and the target's catalog stars are circles; a detection with no catalog star is a
     // dashed circle; a catalog star with no detection is a cross. Each has its own theme color.
-    // A named star with photometry has its own color and a larger circle, so it stands out from the rest.
-    const groups: Array<{ kind: 'named' | 'photometry' | 'unmatched' | 'catalog_only'; color: string }> = [
+    // A named star with photometry has its own color and a larger circle, so it stands out from the rest;
+    // one with a spectrum has another color, which wins over photometry.
+    const groups: Array<{
+      kind: 'named' | 'photometry' | 'spectroscopy' | 'unmatched' | 'catalog_only'; color: string;
+    }> = [
       { kind: 'named', color: markerColor },
       { kind: 'photometry', color: layerStyle.getPropertyValue('--star-marker-photometry-color').trim() || markerColor },
+      {
+        kind: 'spectroscopy',
+        color: layerStyle.getPropertyValue('--star-marker-spectroscopy-color').trim() || markerColor,
+      },
       { kind: 'unmatched', color: layerStyle.getPropertyValue('--star-marker-unmatched-color').trim() || markerColor },
       { kind: 'catalog_only', color: layerStyle.getPropertyValue('--star-marker-catalog-color').trim() || markerColor },
     ];
@@ -265,17 +272,19 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
       context.beginPath();
       for (const star of overlayStars) {
         const baseKind = star.matchKind === 'unmatched' || star.matchKind === 'catalog_only' ? star.matchKind : 'named';
-        const kind = baseKind === 'named' && star.hasPhotometry ? 'photometry' : baseKind;
+        let kind: typeof group.kind = baseKind;
+        if (baseKind === 'named' && star.hasSpectroscopy) kind = 'spectroscopy';
+        else if (baseKind === 'named' && star.hasPhotometry) kind = 'photometry';
         if (kind !== group.kind) continue;
         // A named star shows a circle only while it has a name badge or the pointer is over it; the rest
         // stay findable by hovering. Unmatched and missed stars are small marks.
-        const isNamed = kind === 'named' || kind === 'photometry';
+        const isNamed = kind === 'named' || kind === 'photometry' || kind === 'spectroscopy';
         if (isNamed && !labeledIds.has(star.id) && star.id !== hoveredStarId) continue;
         const position = starScreenPosition(star, transform);
         if (!isInView(position, transform)) continue;
         const radius = !isNamed
           ? SMALL_MARKER_RADIUS_PX
-          : MARKER_RADIUS_PX + (kind === 'photometry' ? PHOTOMETRY_MARKER_EXTRA_PX : 0);
+          : MARKER_RADIUS_PX + (kind === 'photometry' || kind === 'spectroscopy' ? PHOTOMETRY_MARKER_EXTRA_PX : 0);
         if (kind === 'catalog_only') {
           const arm = radius * 0.8;
           context.moveTo(position.x - arm, position.y - arm);

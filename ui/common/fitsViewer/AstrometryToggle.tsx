@@ -12,8 +12,8 @@ import { StatusChip } from '../components/StatusChip';
 
 /** The tooltip of the switch while it is off. */
 export const ASTROMETRY_TOGGLE_TOOLTIP =
-  'Show star and galaxy names. Yellow stars have photometry. '
-  + 'Green outlines are galaxies and nebulae seen in the picture.';
+  'Show star and galaxy names. The key beside the title says what each color means: '
+  + 'identified stars, stars with photometry or a spectrum, and galaxies and nebulae.';
 
 /** The tooltip of the switch while it is disabled for a target with no imaging stack. */
 export const NO_STACK_TOOLTIP = 'No imaging stack yet.';

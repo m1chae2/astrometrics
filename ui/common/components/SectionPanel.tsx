@@ -10,6 +10,8 @@ export interface SectionPanelProps {
     headerContent?: React.ReactNode;
     /** Optional small control shown before the title, at the left end of the title row, such as a Back button. */
     headerStart?: React.ReactNode;
+    /** Optional quiet content right after the title, such as a key to a picture's colors. It gives way first when the row is narrow. */
+    titleEnd?: React.ReactNode;
     id?: string;
     style?: React.CSSProperties;
     fullHeight?: boolean;
@@ -46,6 +48,7 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
     className = '',
     headerContent,
     headerStart,
+    titleEnd,
     id,
     style,
     fullHeight = false,
@@ -82,10 +85,11 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
         <div id={id} className={`panel ${fullHeightClass} ${className}`} style={style}>
             {(title || headerContent) && (
                 <div className="panel__header">
-                    {headerStart ? (
+                    {headerStart || titleEnd ? (
                         <span className="panel__header-start">
                             {headerStart}
                             {titleNode}
+                            {titleEnd && <span className="panel__title-end">{titleEnd}</span>}
                         </span>
                     ) : titleNode}
                     {headerContent}

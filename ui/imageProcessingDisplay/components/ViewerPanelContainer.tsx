@@ -12,6 +12,7 @@ import { Button } from '../../common/components/Button';
 import { DisplayModeSelect } from '../../common/fitsViewer/DisplayModeSelect';
 import type { DisplayMode } from '../../common/fitsViewer/displayMode';
 import { DetectionsToggle } from '../../common/fitsViewer/DetectionsToggle';
+import { OverlayLegend } from '../../common/fitsViewer/OverlayLegend';
 import { resolveTargetFramePath } from '../../common/services/imaging/measurementPath';
 import type { BlinkState } from '../hooks/useBlinkPair';
 import type { BlinkFocus } from '../utils/blinkView';
@@ -128,6 +129,9 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
       <SectionPanel
         title="FITS Viewer"
         className="image-processing-display__viewer-section"
+        titleEnd={showAstrometryOverlay
+          ? <OverlayLegend stars={overlayStars ?? []} objects={overlayObjects ?? []} />
+          : undefined}
         headerContent={
           <div className="fits-header-controls">
             <DisplayModeSelect mode={displayMode} onChange={onDisplayModeChange} />

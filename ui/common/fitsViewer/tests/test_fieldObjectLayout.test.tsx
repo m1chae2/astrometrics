@@ -218,7 +218,8 @@ describe('object label element', () => {
 describe('Astrometry toggle and count line', () => {
   it('says star and galaxy names', () => {
     expect(ASTROMETRY_TOGGLE_TOOLTIP).toBe(
-      'Show star and galaxy names. Yellow stars have photometry. Green outlines are galaxies and nebulae seen in the picture.'
+      'Show star and galaxy names. The key beside the title says what each color means: '
+      + 'identified stars, stars with photometry or a spectrum, and galaxies and nebulae.'
     );
     const { getByRole, rerender } = render(<AstrometryToggle enabled={false} onChange={() => undefined} />);
     expect(getByRole('button').getAttribute('title')).toBe(ASTROMETRY_TOGGLE_TOOLTIP);

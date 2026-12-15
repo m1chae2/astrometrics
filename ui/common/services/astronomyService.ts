@@ -220,6 +220,8 @@ export type AstrometryOverlayStar = OverlayStar & {
     libraryId?: string | null;
     /** True when the star has photometry (a light curve), so the overlay marks it. Stack stars only. */
     hasPhotometry?: boolean;
+    /** True when the star has a spectrum, so the overlay marks it (over photometry). Stack stars only. */
+    hasSpectroscopy?: boolean;
 };
 
 /**
@@ -269,6 +271,8 @@ export interface StackIdentificationResult {
     namedCount: number;
     /** How many of the named stars have photometry. */
     photometryCount: number;
+    /** How many of the named stars have a spectrum. */
+    spectroscopyCount?: number;
     /** The galaxies, nebulae and groups seen on the stack; absent or empty for a stack made before they were kept. */
     objects?: AstrometryOverlayObject[];
     /** True when the stack has no real plate solution (a pointing read from the header does not count). */

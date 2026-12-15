@@ -136,7 +136,12 @@ def _record(star_id: str, name: str = "", aliases: list[str] | None = None, gaia
 
 
 def _orchestrator(
-    tmp_path: Path, run: Any = None, frames: int = 30, target: Target | None = None, records: Any = ()
+    tmp_path: Path,
+    run: Any = None,
+    frames: int = 30,
+    target: Target | None = None,
+    records: Any = (),
+    spectra_records: Any = (),
 ) -> AnalysisOrchestrator:
     """Build an orchestrator with a real job table and a stand-in library.
 
@@ -152,6 +157,9 @@ def _orchestrator(
         The target the target service gives.
     records : `Iterable`, optional
         The stars with photometry ``stars.query`` gives.
+    spectra_records : `Iterable`, optional
+        The stars with a spectrum ``stars.query`` gives when asked with
+        ``has_spectra``.
 
     Returns
     -------
@@ -183,7 +191,11 @@ def _orchestrator(
         processing=SimpleNamespace(astrometry=SimpleNamespace(run=run or MagicMock())),
         targets=SimpleNamespace(frames=SimpleNamespace(get_header=get_header)),
         stars=SimpleNamespace(
-            query=MagicMock(return_value=SimpleNamespace(items=list(records))),
+            query=MagicMock(
+                side_effect=lambda **asked: SimpleNamespace(
+                    items=list(spectra_records if asked.get("has_spectra") else records)
+                )
+            ),
             get_data_version=MagicMock(return_value="v1"),
         ),
     )
@@ -384,8 +396,28 @@ def test_every_photometry_star_is_marked_past_five_hundred(tmp_path: Path) -> No
     identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
 
     assert (identification["namedCount"], identification["photometryCount"]) == (650, 650)
-    assert "limit" not in orchestrator.astrometrics.stars.query.call_args.kwargs
-    assert orchestrator.astrometrics.stars.query.call_args.kwargs["has_photometry"] is True
+    asked = [call.kwargs for call in orchestrator.astrometrics.stars.query.call_args_list]
+    assert all("limit" not in kwargs for kwargs in asked)
+    assert any(kwargs.get("has_photometry") is True for kwargs in asked)
+
+
+def test_a_star_with_a_spectrum_is_marked_and_counted(tmp_path: Path) -> None:
+    """A star with a spectrum is marked apart from one with photometry."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    (first_name, first_id), (second_name, second_id) = STAR_NAMES[:2]
+    orchestrator = _orchestrator(
+        tmp_path,
+        target=_target(stack),
+        records=[_record(first_id, first_name)],
+        spectra_records=[_record(second_id, second_name)],
+    )
+
+    identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
+    by_id = {star["id"]: star for star in identification["stars"]}
+
+    assert (by_id[first_id]["hasPhotometry"], by_id[first_id]["hasSpectroscopy"]) == (True, False)
+    assert (by_id[second_id]["hasPhotometry"], by_id[second_id]["hasSpectroscopy"]) == (False, True)
+    assert (identification["photometryCount"], identification["spectroscopyCount"]) == (1, 1)
 
 
 def test_a_label_is_marked_by_alias_or_gaia_number_and_takes_the_records_name(tmp_path: Path) -> None:
@@ -430,18 +462,18 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(tmp_path: Path) -> N
     query = orchestrator.astrometrics.stars.query
     orchestrator.get_stack_identification("M 99", stack)
     orchestrator.get_stack_identification("M 99", stack)
-    assert query.call_count == 1  # the same catalog version: read once
+    assert query.call_count == 2  # the same catalog version: read once (photometry and spectra)
 
     orchestrator.astrometrics.stars.get_data_version.return_value = "v2"
     job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
     _wait_until(lambda: orchestrator.get_stack_identification("M 99", stack)["progress"])
     orchestrator.get_stack_identification("M 99", stack)
-    assert query.call_count == 1  # a job runs: the kept set is used
+    assert query.call_count == 2  # a job runs: the kept sets are used
 
     release.set()
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
     orchestrator.get_stack_identification("M 99", stack)
-    assert query.call_count == 2  # the job is over: the new version rebuilds it
+    assert query.call_count == 4  # the job is over: the new version rebuilds both
 
 
 def test_a_stack_with_no_plate_solution_says_so(tmp_path: Path) -> None:

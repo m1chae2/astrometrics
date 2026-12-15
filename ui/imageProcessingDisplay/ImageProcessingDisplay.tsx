@@ -34,6 +34,7 @@ import type { DisplayMode } from '../common/fitsViewer/displayMode';
 import { useStarFocusRequest, type StarFocusRequest } from './hooks/useStarFocusRequest';
 import { useStackAstrometryOverlay } from '../common/fitsViewer/hooks/useStackAstrometryOverlay';
 import { openStarInAstronomyManager } from '../common/fitsViewer/utils/openStarInAstronomyManager';
+import { encodeStarSelection, starSelectedOn } from './utils/starSelection';
 import { isStackChoicePath, stackFilterMatch } from './utils/stackChoices';
 
 /**
@@ -168,8 +169,16 @@ const ImageProcessingDisplayInner: React.FC = () => {
   const [showAstrometryOverlay, setShowAstrometryOverlay] = useState<boolean>(false);
   const overlayTargetRef = useRef<string | null>(null);
 
-  // The star picked on the picture, kept across a refresh.
-  const [selectedStarId, setSelectedStarId] = usePersistentText('astrometrics:imageProcessing:selectedStar', null);
+  // The star picked on the picture, kept across a refresh with the target it was picked on, so it shows as
+  // selected on that target only and never follows the user to another one.
+  const [savedStarSelection, setSavedStarSelection] = usePersistentText('astrometrics:imageProcessing:selectedStar', null);
+  const selectedStarId = starSelectedOn(savedStarSelection, selectedTarget);
+  const setSelectedStarId = React.useCallback(
+    (starId: string | null, targetId: string | null = selectedTarget) => {
+      setSavedStarSelection(encodeStarSelection(targetId, starId));
+    },
+    [selectedTarget, setSavedStarSelection]
+  );
 
   const pendingEnableAstrometryRef = useRef<boolean>(false);
 
@@ -196,7 +205,8 @@ const ImageProcessingDisplayInner: React.FC = () => {
           setShowAstrometryOverlay(true);
         }
         if (raw.starId) {
-          setSelectedStarId(raw.starId);
+          // The star belongs to the target this hand-off opens, not to the one shown before it.
+          setSelectedStarId(raw.starId, targetId ?? selectedTarget);
         }
         if (targetId && raw.focusLibraryStarId) {
           starFocusRequestRef.current({ targetId, recordId: raw.focusLibraryStarId, starName: raw.focusStarName ?? '' });

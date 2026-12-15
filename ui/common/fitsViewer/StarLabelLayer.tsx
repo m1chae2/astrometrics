@@ -52,9 +52,23 @@ interface Props {
  */
 function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
   if (!clickable || !canOpenInAstronomyManager(star)) return star.name;
-  return star.hasPhotometry
-    ? `Open ${star.name} and its light curve in the Astronomy Manager`
+  const extras = [star.hasPhotometry ? 'light curve' : '', star.hasSpectroscopy ? 'spectrum' : ''].filter(Boolean);
+  return extras.length > 0
+    ? `Open ${star.name} and its ${extras.join(' and ')} in the Astronomy Manager`
     : `Open ${star.name} in the Astronomy Manager`;
+}
+
+/**
+ * Gives the class that colors a star's reticle and badge edge.
+ *
+ * @param star The overlay star.
+ * @returns The spectroscopy class for a star with a spectrum (it wins over photometry), the photometry
+ *   class for one with a light curve, or nothing.
+ */
+function starMarkerClass(star: AstrometryOverlayStar): string {
+  if (star.hasSpectroscopy) return 'fits-renderer__star-group--spectroscopy';
+  if (star.hasPhotometry) return 'fits-renderer__star-group--photometry';
+  return '';
 }
 
 /**
@@ -116,7 +130,7 @@ export const StarLabelLayer: React.FC<Props> = ({
         return (
           <g
             key={star.id}
-            className={`fits-renderer__star-group ${isHovered ? 'fits-renderer__star-group--hovered' : ''} ${isSelected ? 'fits-renderer__star-group--selected' : ''} ${star.hasPhotometry ? 'fits-renderer__star-group--photometry' : ''}`}
+            className={`fits-renderer__star-group ${isHovered ? 'fits-renderer__star-group--hovered' : ''} ${isSelected ? 'fits-renderer__star-group--selected' : ''} ${starMarkerClass(star)}`}
             transform={`translate(${screenX}, ${screenY})`}
             onPointerEnter={() => onHoverChange(star.id)}
             onPointerLeave={() => onHoverChange(null)}

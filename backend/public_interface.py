@@ -237,7 +237,8 @@ RPC_METHODS: tuple[str, ...] = (
     # Runs the astrometry run on one stack (`target_id`, `stack_path`, optional
     # `force`) as its own job; the run names the stack's stars last.
     # `get_stack_identification` gives the stack's labels with `hasPhotometry`,
-    # `namedCount`, `photometryCount` and `noPlateSolution`, and its `objects`
+    # `hasSpectroscopy`, `namedCount`, `photometryCount`, `spectroscopyCount`
+    # and `noPlateSolution`, and its `objects`
     # (galaxies, nebulae and groups with their ellipse in picture pixels and
     # on the sky; an empty list for a stack made before objects were kept).
     # The labels sit on the stack's processed picture (moved by its crop

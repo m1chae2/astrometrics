@@ -7,6 +7,7 @@ import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import { AstrometryToggle } from '../../common/fitsViewer/AstrometryToggle';
+import { OverlayLegend } from '../../common/fitsViewer/OverlayLegend';
 import { useStackAstrometryOverlay } from '../../common/fitsViewer/hooks/useStackAstrometryOverlay';
 import { openStarInAstronomyManager } from '../../common/fitsViewer/utils/openStarInAstronomyManager';
 import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
@@ -131,6 +132,7 @@ export const TargetViewerManager: React.FC<Props> = ({
       <SectionPanel
         title="Image Viewer"
         className="flex-fill"
+        titleEnd={labelsShown ? <OverlayLegend stars={astrometry.stars} objects={astrometry.objects} /> : undefined}
         headerContent={
           <div className="fits-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             {pictures.length > 1 && picturePath && onPicturePathChange && (

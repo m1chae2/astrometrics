@@ -199,8 +199,7 @@ class TargetCatalog:
         target : `Target`
             The target to change.
         **changes : `Any`
-            Field name -> new value, such as ``common_name="Ring Nebula"`` or
-            ``preview_bright_object=PreviewBrightObject(mode="off")``.
+            Field name -> new value, such as ``common_name="Ring Nebula"``.
 
         Returns
         -------

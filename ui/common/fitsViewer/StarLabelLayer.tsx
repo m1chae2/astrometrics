@@ -5,7 +5,9 @@
  * library record. The hovered and selected stars are drawn last, so they sit on top.
  */
 import React from 'react';
-import type { AstrometryOverlayStar } from '../services/astronomyService';
+import type { AstrometryOverlayObject, AstrometryOverlayStar } from '../services/astronomyService';
+import { FieldObjectLabels } from './FieldObjectLabels';
+import type { ObjectLabelPlacement } from './utils/fieldObjectLayout';
 import { canOpenInAstronomyManager } from './utils/starNames';
 import {
   computeBadgePlacement, estimateBadgeWidth, formatStarDisplayName, isStarSelected, starScreenPosition,
@@ -35,6 +37,10 @@ interface Props {
   panY: number;
   /** The viewer's width on screen, so a badge near the right edge flips to the left. */
   containerW: number;
+  /** The galaxies, nebulae and groups, placed on the picture as it is shown. */
+  objects?: AstrometryOverlayObject[];
+  /** Where each labeled object's badge and line go, by key; objects not in it get no label. */
+  objectLabels?: Map<string, ObjectLabelPlacement>;
 }
 
 /**
@@ -46,9 +52,23 @@ interface Props {
  */
 function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
   if (!clickable || !canOpenInAstronomyManager(star)) return star.name;
-  return star.hasPhotometry
-    ? `Open ${star.name} and its light curve in the Astronomy Manager`
+  const extras = [star.hasPhotometry ? 'light curve' : '', star.hasSpectroscopy ? 'spectrum' : ''].filter(Boolean);
+  return extras.length > 0
+    ? `Open ${star.name} and its ${extras.join(' and ')} in the Astronomy Manager`
     : `Open ${star.name} in the Astronomy Manager`;
+}
+
+/**
+ * Gives the class that colors a star's reticle and badge edge.
+ *
+ * @param star The overlay star.
+ * @returns The spectroscopy class for a star with a spectrum (it wins over photometry), the photometry
+ *   class for one with a light curve, or nothing.
+ */
+function starMarkerClass(star: AstrometryOverlayStar): string {
+  if (star.hasSpectroscopy) return 'fits-renderer__star-group--spectroscopy';
+  if (star.hasPhotometry) return 'fits-renderer__star-group--photometry';
+  return '';
 }
 
 /**
@@ -59,6 +79,7 @@ function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
  */
 export const StarLabelLayer: React.FC<Props> = ({
   stars, labeledIds, selectedStarId, hoveredStarId, onHoverChange, onStarClick, scaleX, scaleY, panX, panY, containerW,
+  objects = [], objectLabels,
 }) => (
   <svg
     className="fits-renderer__overlay"
@@ -73,6 +94,10 @@ export const StarLabelLayer: React.FC<Props> = ({
       overflow: 'hidden'
     }}
   >
+    {/* Galaxy, nebula and group labels go below the stars' labels, so a star's badge stays on top. */}
+    {objectLabels && objectLabels.size > 0 && (
+      <FieldObjectLabels objects={objects} labels={objectLabels} />
+    )}
     {/* Render unselected/unhovered stars first, hovered and selected stars last so they render on top */}
     {stars
       .filter((star) => labeledIds.has(star.id))
@@ -105,7 +130,7 @@ export const StarLabelLayer: React.FC<Props> = ({
         return (
           <g
             key={star.id}
-            className={`fits-renderer__star-group ${isHovered ? 'fits-renderer__star-group--hovered' : ''} ${isSelected ? 'fits-renderer__star-group--selected' : ''} ${star.hasPhotometry ? 'fits-renderer__star-group--photometry' : ''}`}
+            className={`fits-renderer__star-group ${isHovered ? 'fits-renderer__star-group--hovered' : ''} ${isSelected ? 'fits-renderer__star-group--selected' : ''} ${starMarkerClass(star)}`}
             transform={`translate(${screenX}, ${screenY})`}
             onPointerEnter={() => onHoverChange(star.id)}
             onPointerLeave={() => onHoverChange(null)}

@@ -5,7 +5,8 @@ They check that targets and stars read back exactly as saved (NaN, infinity,
 that a save writes only what changed so two programs that change different
 frames or fields of one target both keep their change, that spectra round-trip
 through their FITS files, that a missing spectrum file reads as empty arrays
-with a warning, and that a database in the old layout is refused.
+with a warning, that a database in the old layout is refused, and that a
+column the library no longer uses is dropped when the library opens.
 """
 
 import logging
@@ -435,6 +436,23 @@ def test_old_layout_is_refused(database: str) -> None:
         TargetStore(database).save([_target()])
     with pytest.raises(LibrarySchemaError):
         StarStore(database, None).get_by_ids(["x"])
+
+
+def test_removed_bright_object_column_is_dropped(database: str) -> None:
+    """A library with the old choice column opens and takes a new target."""
+    TargetStore(database).save([_target("M 27")])
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "ALTER TABLE targets ADD COLUMN preview_bright_object_json TEXT NOT NULL DEFAULT '{}'"
+        )
+        # SQLite adds a NOT NULL column to rows that exist only with a default;
+        # the old layout had none, which is why the column must go.
+    forget_checked_databases()
+    TargetStore(database).save([_target("M 57")])
+    with sqlite3.connect(database) as connection:
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(targets)")]
+    assert "preview_bright_object_json" not in columns
+    assert sorted(target.id for target in TargetStore(database).load()) == ["M 27", "M 57"]
 
 
 def test_spectrum_row_stores_the_job_id_of_the_run(database: str, stacks: str) -> None:

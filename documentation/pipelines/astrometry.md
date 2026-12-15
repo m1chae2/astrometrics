@@ -49,7 +49,7 @@ Astrometry works out where an image points on the sky and which stars it contain
    :class: tip
    - Nearest-star matching: [`astropy.coordinates.SkyCoord.match_to_catalog_sky`](https://docs.astropy.org/en/stable/api/astropy.coordinates.SkyCoord.html#astropy.coordinates.SkyCoord.match_to_catalog_sky).
    :::
-6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position.
+6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position. The pipeline also looks up the galaxies, nebulae and named galaxy groups of the field and keeps those the stack shows. An object is seen when its outline holds light above the surrounding sky. A small object is also seen when its outline holds more fuzzy detections than chance gives. A galaxy that sits inside a larger galaxy keeps its own label.
 
    :::{admonition} Tools used
    :class: tip
@@ -59,7 +59,7 @@ Astrometry works out where an image points on the sky and which stars it contain
 
 ## Results
 
-- A plate solution and a named star list for the stack.
+- A plate solution, a named star list and a list of seen galaxies and nebulae for the stack.
 - Quality measurements and warning flags.
 
 :::{admonition} In Python
@@ -71,7 +71,7 @@ Astrometry works out where an image points on the sky and which stars it contain
 
 ## In the desktop app
 
-Open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect.
+Open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect. Galaxies, nebulae and galaxy groups appear as light-green outlines with names.
 
 ## Quality checks
 

@@ -585,6 +585,41 @@ def serialize_field_stars(stars: list[Any], window: ListWindow, label: str) -> l
     ]
 
 
+def serialize_field_objects(objects: list[Any], window: ListWindow, label: str) -> list[dict[str, Any]]:
+    """Serialize a stack's ``field_objects`` for a reply.
+
+    Parameters
+    ----------
+    objects : `list` [`Any`]
+        The galaxies, nebulae and groups seen on the stack.
+    window : `ListWindow`
+        The slice of the list to give, as for `serialize_field_stars`.
+    label : `str`
+        Names the list in the paging note.
+
+    Returns
+    -------
+    serialized : `list` [`dict`]
+        The objects in the window, each with ``name``, ``simbad_id``,
+        ``kind``, ``x``, ``y`` (1-based pixels of the stack),
+        ``major_axis_px``, ``minor_axis_px``, ``angle_deg``, ``ra_deg``,
+        ``dec_deg``, ``major_axis_arcmin``, ``minor_axis_arcmin``,
+        ``shape_assumed`` and ``members``, all plain Python values.
+    """
+    kept, _next_offset = window.take(label, list(objects or []))
+    names = (
+        "name", "simbad_id", "kind", "x", "y", "major_axis_px", "minor_axis_px", "angle_deg",
+        "ra_deg", "dec_deg", "major_axis_arcmin", "minor_axis_arcmin", "shape_assumed",
+    )  # fmt: skip
+    return [
+        {
+            **{name: _plain_number(getattr(seen, name, None)) for name in names},
+            "members": [str(member) for member in getattr(seen, "members", None) or []],
+        }
+        for seen in kept
+    ]
+
+
 def serialize_stack_wcs(wcs: Any | None, window: ListWindow, label: str) -> dict[str, Any]:
     """Serialize a stack's plate solution for a reply.
 

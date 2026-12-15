@@ -23,6 +23,7 @@ detection is in `star_detection` and the Gaia downloads in
 import logging
 import math
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -328,6 +329,7 @@ class StarIdentifier(PlateSolutionSteps):
         center_dec: float | None = None,
         maximum_identified_stars: int | None = None,
         solve_only: bool = False,
+        on_step: Callable[[float, str], None] | None = None,
     ) -> tuple[list[StellarObject], WCS | None]:
         """Run the full process: find the stars, map the image, and name them.
 
@@ -347,6 +349,11 @@ class StarIdentifier(PlateSolutionSteps):
         solve_only : `bool`, optional
             If True, return the solver's solution as it is and skip every
             step that asks an online catalog. The stars come back unnamed.
+        on_step : `Callable`, optional
+            Called with the share of this process done (0 to 1) and a short
+            sentence as each step starts, so a job can show how far it is.
+            Left out, nothing is reported (the identifier also runs inside
+            other jobs, whose progress it must not move).
 
         Returns
         -------
@@ -356,7 +363,7 @@ class StarIdentifier(PlateSolutionSteps):
             The map data.
         """
         return self._run(
-            image_data_or_path, True, center_ra, center_dec, maximum_identified_stars, solve_only
+            image_data_or_path, True, center_ra, center_dec, maximum_identified_stars, solve_only, on_step
         )
 
     def _run(
@@ -367,6 +374,7 @@ class StarIdentifier(PlateSolutionSteps):
         center_dec: float | None,
         maximum_identified_stars: int | None,
         solve_only: bool,
+        on_step: Callable[[float, str], None] | None = None,
     ) -> tuple[list[StellarObject], WCS | None]:
         """Detect the stars and, when asked, solve the field and name them.
 
@@ -384,6 +392,8 @@ class StarIdentifier(PlateSolutionSteps):
             A cap on how many stars to keep.
         solve_only : `bool`
             Whether to stop right after the solver has answered.
+        on_step : `Callable`, optional
+            Takes the share done (0 to 1) and a sentence as each step starts.
 
         Returns
         -------
@@ -419,7 +429,21 @@ class StarIdentifier(PlateSolutionSteps):
         if is_color_frame:
             data = collapse_to_2d(data)
 
+        def step(share: float, message: str) -> None:
+            """Tell the caller a step has started, when it asked.
+
+            Parameters
+            ----------
+            share : `float`
+                The share of the process done, 0 to 1.
+            message : `str`
+                What the step does.
+            """
+            if on_step is not None:
+                on_step(share, message)
+
         # 2. Detect Stars
+        step(0.05, "Finding the stars")
         logger.info("Detecting stars...")
         sources, unique_sources = self.detect_stars(data, is_color_frame=is_color_frame)
         logger.debug("Detected %s sources, %s unique.", len(sources), len(unique_sources))
@@ -500,6 +524,7 @@ class StarIdentifier(PlateSolutionSteps):
                 logger.info(
                     "Solving field with %s of %s sources...", len(solver_sources), len(unique_sources)
                 )
+                step(0.4, "Solving the field")
                 h, w = data.shape
 
                 # Determine scale hints dynamically. Siril uses them only to
@@ -536,7 +561,9 @@ class StarIdentifier(PlateSolutionSteps):
                     record_plate_scale(wcs)
                     if solve_only:
                         return self.stellar_objects, wcs
+                    step(0.55, "Checking the solution against Gaia")
                     self._measure_wcs_against_gaia(wcs, all_detected_sources, h, w)
+                    step(0.7, "Naming the stars with SIMBAD and Gaia")
                     self.identify_stars_with_wcs(self.stellar_objects, wcs, w, h)
                 else:
                     reason = solve_failure_reason(self.solver) or "could not solve field"

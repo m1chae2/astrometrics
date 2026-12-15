@@ -161,6 +161,9 @@
   --sky-target-marker: rgba(79, 193, 255, 0.45);  /* Planetarium library target, faint (--accent-sky at part opacity) */
   --sky-target-marker-selected: #8fd8ff;          /* Planetarium selected target, bright (a lighter --accent-sky) */
   --star-marker-photometry-color: #ffd54a;   /* circle and badge edge of a named star that has photometry (a light curve) */
+  --star-marker-spectroscopy-color: #c6a7ff; /* circle and badge edge of a named star that has a spectrum (a light lavender; wins over photometry) */
+  --field-object-marker: #8ae234;           /* outline and badge edge of a galaxy, nebula or galaxy group named on a stack picture (a light green; no star marker uses green) */
+  --field-object-marker-shadow: rgba(24, 24, 24, 0.5);  /* dark under-stroke of that outline (--term-bg-dark at half opacity; a canvas cannot read color-mix) */
   --detection-marker-color: #ffd54a;         /* circle on a star the star finder detected */
   --detection-merged-color: #ff6ec7;         /* diamond on a star reported twice and merged */
   --danger-red: #e01b24;

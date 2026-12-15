@@ -8,11 +8,10 @@ import React, { useEffect, useState } from 'react';
 import { fetchTargetFrameHeader } from '../../common/services/targetService';
 import { DepthGoalRow } from './DepthGoalRow';
 import { StackSummaryPanel } from './StackSummaryPanel';
-import { BrightObjectRow } from './BrightObjectRow';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import type { ListedStack } from '../../common/types/backendTypes';
-import { isNewestOfKind, stackChoiceOptions } from '../utils/stackChoices';
+import { stackChoiceOptions } from '../utils/stackChoices';
 import {
     formatPlateScale, formatRotation, headerEntriesToCards, measurePlateGeometry,
 } from '../../common/fitsViewer/plateGeometry';
@@ -32,9 +31,6 @@ interface StackedImagePanelProps {
     /** Called with the file of the stack the person chose. */
     onChooseStack?: (stackPath: string) => void;
 }
-
-/** The note shown while a stack that is not the newest of its kind is in use. */
-export const OTHER_STACK_NOTE = 'This is not the newest stack of its kind. The Enhance row is for the newest one.';
 
 /** What one stack's own FITS header tells: its exposure time and its plate solution. */
 interface StackHeaderInfo {
@@ -209,8 +205,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
 
     // The picker is shown only when there is more than one stack to choose from.
     const showPicker = stacks.length > 1 && Boolean(onChooseStack);
-    // The Enhance row is for the newest stack of each kind, so it shows only while that stack is in use. The summary is for the stack in use.
-    const isNewestShown = !stack || isNewestOfKind(stacks, stack);
 
     // One tree for every case. The slots keep their positions, so the depth
     // goal row is not unmounted and mounted again when a stack path arrives.
@@ -233,11 +227,7 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             {renderItem(path, "Final Stack")}
             {path ? renderExposure(finalHeader.exposure, 'final-exposure') : null}
             {path ? renderPlateRows(finalHeader.geometry, 'final') : null}
-            {stack && !isNewestShown ? (
-                <div className="stacked-image-panel__total" data-testid="other-stack-note">{OTHER_STACK_NOTE}</div>
-            ) : null}
             {path ? <StackSummaryPanel targetId={targetId} stackPath={path} kind="imaging" refreshKey={depthGoalRefreshKey} /> : null}
-            {path && isNewestShown ? <BrightObjectRow targetId={targetId} stackPath={path} /> : null}
             {renderItem(spectralPath || "", "Spectral Stack")}
             {spectralPath ? renderExposure(spectralHeader.exposure, 'spectral-exposure') : null}
             {spectralPath ? renderPlateRows(spectralHeader.geometry, 'spectral') : null}

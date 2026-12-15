@@ -32,7 +32,31 @@ STAR_NAMES = [("Vega", "HD 172167"), ("Deneb", "HD 197345")]
 """A few labels: the name drawn and the id of the star's library record."""
 
 
-def _write_stack(tmp_path: Path, stars: list[tuple[str, str]] | None = None, **processed: Any) -> str:
+FIELD_OBJECT = {
+    "name": "NGC 7331",
+    "simbad_id": "NGC  7331",
+    "kind": "galaxy",
+    "x": 50.0,
+    "y": 40.0,
+    "major_axis_px": 30.0,
+    "minor_axis_px": 12.0,
+    "angle_deg": 25.0,
+    "ra_deg": 339.27,
+    "dec_deg": 34.41,
+    "major_axis_arcmin": 10.5,
+    "minor_axis_arcmin": 3.7,
+    "shape_assumed": False,
+    "members": [],
+}
+"""One object of the labels file, in 1-based pixels of the stack."""
+
+
+def _write_stack(
+    tmp_path: Path,
+    stars: list[tuple[str, str]] | None = None,
+    objects: list[dict[str, Any]] | None = None,
+    **processed: Any,
+) -> str:
     """Write a stack, its labels file and optionally its processed picture.
 
     Parameters
@@ -42,6 +66,9 @@ def _write_stack(tmp_path: Path, stars: list[tuple[str, str]] | None = None, **p
     stars : `list` [`tuple` [`str`, `str`]], optional
         The labels: name and star id. Each sits at pixel (``10 + 10 * i``,
         ``20``). Left out, no labels file is written.
+    objects : `list` [`dict`], optional
+        The labels file's ``objects``; left out, the file has none (as one
+        written before objects were kept).
     **processed : `Any`
         Header cards of the ``_processed.fits`` picture to write beside the
         stack (such as ``CROPX0``); no picture is written without any.
@@ -67,10 +94,19 @@ def _write_stack(tmp_path: Path, stars: list[tuple[str, str]] | None = None, **p
             "version": LABELS_FILE_VERSION,
             "stack_stamp": stack_stamp(str(stack)),
             "stars": [
-                {"name": name, "x": 10.0 + 10.0 * index, "y": 20.0, "star_id": star_id}
+                # Nine a row, ten pixels apart: every star lies inside the
+                # 100 by 80 stack.
+                {
+                    "name": name,
+                    "x": 10.0 + 10.0 * (index % 9),
+                    "y": 20.0 + (index // 9) % 6,
+                    "star_id": star_id,
+                }
                 for index, (name, star_id) in enumerate(stars)
             ],
         }
+        if objects is not None:
+            record["objects"] = objects
         with open(labels_path_for(str(stack)), "w", encoding="utf-8") as handle:
             json.dump(record, handle)
     return str(stack)
@@ -107,7 +143,12 @@ def _record(star_id: str, name: str = "", aliases: list[str] | None = None, gaia
 
 
 def _orchestrator(
-    tmp_path: Path, run: Any = None, frames: int = 30, target: Target | None = None, records: Any = ()
+    tmp_path: Path,
+    run: Any = None,
+    frames: int = 30,
+    target: Target | None = None,
+    records: Any = (),
+    spectra_records: Any = (),
 ) -> AnalysisOrchestrator:
     """Build an orchestrator with a real job table and a stand-in library.
 
@@ -123,6 +164,9 @@ def _orchestrator(
         The target the target service gives.
     records : `Iterable`, optional
         The stars with photometry ``stars.query`` gives.
+    spectra_records : `Iterable`, optional
+        The stars with a spectrum ``stars.query`` gives when asked with
+        ``has_spectra``.
 
     Returns
     -------
@@ -154,7 +198,11 @@ def _orchestrator(
         processing=SimpleNamespace(astrometry=SimpleNamespace(run=run or MagicMock())),
         targets=SimpleNamespace(frames=SimpleNamespace(get_header=get_header)),
         stars=SimpleNamespace(
-            query=MagicMock(return_value=SimpleNamespace(items=list(records))),
+            query=MagicMock(
+                side_effect=lambda **asked: SimpleNamespace(
+                    items=list(spectra_records if asked.get("has_spectra") else records)
+                )
+            ),
             get_data_version=MagicMock(return_value="v1"),
         ),
     )
@@ -291,6 +339,65 @@ def test_labels_move_by_the_processed_pictures_crop_cards_at_serve_time(tmp_path
     assert star["x"] == pytest.approx(10.0 - 2)
 
 
+def test_field_objects_move_by_the_crop_corner_and_keep_their_axes(tmp_path: Path) -> None:
+    """An object moves by the crop corner; its axes and angle stay."""
+    stack = _write_stack(tmp_path, STAR_NAMES, objects=[FIELD_OBJECT], CROPX0=6, CROPY0=4, CROPW=70, CROPH=60)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+
+    (seen,) = orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"]
+
+    assert (seen["x"], seen["y"]) == (44.0, 36.0)
+    assert (seen["majorAxisPx"], seen["minorAxisPx"], seen["angleDeg"]) == (30.0, 12.0, 25.0)
+    assert (seen["referenceWidth"], seen["referenceHeight"]) == (70, 60)
+    assert (seen["name"], seen["simbadId"], seen["kind"]) == ("NGC 7331", "NGC  7331", "galaxy")
+    assert (seen["raDeg"], seen["decDeg"]) == (339.27, 34.41)
+    assert (seen["majorAxisArcmin"], seen["minorAxisArcmin"]) == (10.5, 3.7)
+    assert seen["shapeAssumed"] is False
+    assert seen["members"] == []
+
+
+def test_a_star_the_crop_cut_off_gets_no_label(tmp_path: Path) -> None:
+    """A star outside the cropped picture is left out; on the stack it stays.
+
+    Vega sits at stack pixel (10, 20); a crop corner at (12, 4) cuts it off.
+    """
+    stack = _write_stack(tmp_path, STAR_NAMES, CROPX0=12, CROPY0=4, CROPW=70, CROPH=60)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+
+    on_picture = orchestrator.get_stack_identification("M 99", stack)["identification"]
+    on_stack = orchestrator.get_stack_identification("M 99", stack, on_stack=True)["identification"]
+
+    assert "HD 172167" not in [star["id"] for star in on_picture["stars"]]
+    assert "HD 172167" in [star["id"] for star in on_stack["stars"]]
+    assert on_picture["namedCount"] == on_stack["namedCount"] - 1
+
+
+def test_labels_on_the_stack_keep_the_stacks_own_pixels(tmp_path: Path) -> None:
+    """With ``on_stack`` a cropped picture's corner and size are not used.
+
+    Image Processing draws the stack file itself, not its cropped picture, so
+    a star and an object keep their stack pixels and the stack's size.
+    """
+    stack = _write_stack(tmp_path, STAR_NAMES, objects=[FIELD_OBJECT], CROPX0=6, CROPY0=4, CROPW=70, CROPH=60)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+
+    identification = orchestrator.get_stack_identification("M 99", stack, on_stack=True)["identification"]
+    star = identification["stars"][0]
+    (seen,) = identification["objects"]
+
+    assert (star["x"], star["y"]) == (10.0, 20.0)
+    assert (star["referenceWidth"], star["referenceHeight"]) == (100, 80)
+    assert (seen["x"], seen["y"]) == (50.0, 40.0)
+    assert (seen["referenceWidth"], seen["referenceHeight"]) == (100, 80)
+
+
+def test_a_stack_made_before_objects_were_kept_has_an_empty_object_list(tmp_path: Path) -> None:
+    """No ``objects`` in the labels file gives ``objects: []``."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+    assert orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"] == []
+
+
 def test_a_picture_with_no_crop_cards_has_no_offset(tmp_path: Path) -> None:
     """With no crop cards the offset is 0 and the size is the stack's."""
     stack = _write_stack(tmp_path, STAR_NAMES, OBJECT="M 99")
@@ -312,8 +419,28 @@ def test_every_photometry_star_is_marked_past_five_hundred(tmp_path: Path) -> No
     identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
 
     assert (identification["namedCount"], identification["photometryCount"]) == (650, 650)
-    assert "limit" not in orchestrator.astrometrics.stars.query.call_args.kwargs
-    assert orchestrator.astrometrics.stars.query.call_args.kwargs["has_photometry"] is True
+    asked = [call.kwargs for call in orchestrator.astrometrics.stars.query.call_args_list]
+    assert all("limit" not in kwargs for kwargs in asked)
+    assert any(kwargs.get("has_photometry") is True for kwargs in asked)
+
+
+def test_a_star_with_a_spectrum_is_marked_and_counted(tmp_path: Path) -> None:
+    """A star with a spectrum is marked apart from one with photometry."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    (first_name, first_id), (second_name, second_id) = STAR_NAMES[:2]
+    orchestrator = _orchestrator(
+        tmp_path,
+        target=_target(stack),
+        records=[_record(first_id, first_name)],
+        spectra_records=[_record(second_id, second_name)],
+    )
+
+    identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
+    by_id = {star["id"]: star for star in identification["stars"]}
+
+    assert (by_id[first_id]["hasPhotometry"], by_id[first_id]["hasSpectroscopy"]) == (True, False)
+    assert (by_id[second_id]["hasPhotometry"], by_id[second_id]["hasSpectroscopy"]) == (False, True)
+    assert (identification["photometryCount"], identification["spectroscopyCount"]) == (1, 1)
 
 
 def test_a_label_is_marked_by_alias_or_gaia_number_and_takes_the_records_name(tmp_path: Path) -> None:
@@ -358,18 +485,18 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(tmp_path: Path) -> N
     query = orchestrator.astrometrics.stars.query
     orchestrator.get_stack_identification("M 99", stack)
     orchestrator.get_stack_identification("M 99", stack)
-    assert query.call_count == 1  # the same catalog version: read once
+    assert query.call_count == 2  # the same catalog version: read once (photometry and spectra)
 
     orchestrator.astrometrics.stars.get_data_version.return_value = "v2"
     job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
     _wait_until(lambda: orchestrator.get_stack_identification("M 99", stack)["progress"])
     orchestrator.get_stack_identification("M 99", stack)
-    assert query.call_count == 1  # a job runs: the kept set is used
+    assert query.call_count == 2  # a job runs: the kept sets are used
 
     release.set()
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
     orchestrator.get_stack_identification("M 99", stack)
-    assert query.call_count == 2  # the job is over: the new version rebuilds it
+    assert query.call_count == 4  # the job is over: the new version rebuilds both
 
 
 def test_a_stack_with_no_plate_solution_says_so(tmp_path: Path) -> None:

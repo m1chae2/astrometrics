@@ -13,6 +13,7 @@ from astrometricslib import Astrometrics
 from mcp_servers.common.app_job_tools import APP_JOB_TOOLS
 from mcp_servers.common.field_selection import (
     FieldSelection,
+    serialize_field_objects,
     serialize_field_stars,
     serialize_plain_property,
     serialize_stack_wcs,
@@ -76,14 +77,15 @@ TARGET_READABLE_PROPERTIES = {
     f"stacks.*.{name}": serializer
     for name, serializer in (
         ("field_stars", serialize_field_stars),
+        ("field_objects", serialize_field_objects),
         ("wcs", serialize_stack_wcs),
         ("pictures", serialize_plain_property),
     )
 }
 """The plain properties of a target that ``target_query``'s ``fields`` may
-read, each with its serializer: the ``field_stars``, ``wcs`` and ``pictures``
-of each stack entry (``*`` stands for every entry of the list). Any other
-path that is not a field of the record is refused."""
+read, each with its serializer: the ``field_stars``, ``field_objects``,
+``wcs`` and ``pictures`` of each stack entry (``*`` stands for every entry
+of the list). Any other path that is not a field of the record is refused."""
 
 CLIENT_LIMITS = {
     "target_query": ClientLimits(field_selection=FieldSelection(TARGET_READABLE_PROPERTIES)),

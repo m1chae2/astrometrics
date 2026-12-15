@@ -163,8 +163,10 @@ from astrometricslib.pipelines.stacking.post_processing.cluster_nebula import (
     refine_object_category,
 )
 from astrometricslib.pipelines.stacking.post_processing.masked_stretch import (
+    MASKED_STRETCH_CATEGORIES,
     MaskedStretchPlan,
     TargetAnchor,
+    anchor_for_seen_object,
     apply_masked_stretch_in_file,
     plan_masked_stretch_for_file,
 )
@@ -236,6 +238,7 @@ def _picture_script(
     background_outcomes: list[BackgroundGradientOutcome] | None = None,
     object_category: str | None = None,
     target_anchor: TargetAnchor | None = None,
+    seen_anchor: TargetAnchor | None = None,
 ) -> list[str] | None:
     """Run the cleanup steps on the scratch copy and choose the final script.
 
@@ -290,6 +293,10 @@ def _picture_script(
     target_anchor : `TargetAnchor` or `None`, optional
         The target's catalog position and size, so the masked stretch is
         kept to the region at the target (see `masked_stretch`).
+    seen_anchor : `TargetAnchor` or `None`, optional
+        The largest galaxy or nebula seen on the stack
+        (`anchor_for_seen_object`). The masked stretch uses it in the
+        target's place when the target's kind does not qualify.
 
     Returns
     -------
@@ -469,8 +476,14 @@ def _picture_script(
         category_verdict = refine_object_category(
             object_category, target_anchor, os.path.join(scratch, linear_name)
         )
+        # A target whose kind does not qualify, such as the cluster M 52,
+        # hands the step to the largest galaxy or nebula seen on the stack
+        # (the Bubble Nebula), when astrometry has seen one.
+        anchor = target_anchor
+        if category_verdict.category not in MASKED_STRETCH_CATEGORIES and seen_anchor is not None:
+            anchor = seen_anchor
         masked = plan_masked_stretch_for_file(
-            os.path.join(scratch, linear_name), category_verdict.category, target_anchor
+            os.path.join(scratch, linear_name), category_verdict.category, anchor
         )
     logger.info("Masked stretch: %s.", masked.step_sentence())
     denoise_executable = configuration.get_cosmic_clarity_denoise_executable()
@@ -752,6 +765,10 @@ def write_stack_preview(
         the step is not used. Pass `None` for a spectral stack.
     target_anchor : `TargetAnchor` or `None`, optional
         The target's catalog position and size (see `anchor_for_target`).
+        When the target's kind does not get the masked stretch, the largest
+        galaxy or nebula seen on the stack is used instead
+        (`anchor_for_seen_object`); a spectral stack, with no anchor, never
+        gets one.
 
     Returns
     -------
@@ -813,6 +830,7 @@ def write_stack_preview(
             background_outcomes,
             object_category,
             target_anchor,
+            None if target_anchor is None else anchor_for_seen_object(stacked_path),
         )
         if steps_log is not None:
             steps_log.extend(steps_taken)

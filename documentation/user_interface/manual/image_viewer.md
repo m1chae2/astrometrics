@@ -16,7 +16,7 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 | --- | --- |
 | Image Viewer panel, center | Shows the processed image of the selected target. Drag to move the image. Scroll the mouse wheel to zoom |
 | Picture | Appears when the target has more than one picture. Each choice names the camera, the focal length and Color or Black and white |
-| Astrometry | Labels the named stars of the target's stack and marks the stars that have photometry. It is off when the target has no stack. A No plate solution chip appears when the stack has not been plate solved |
+| Astrometry | Labels the identified stars and the galaxies and nebulae seen in the target's stack, and marks the stars that have photometry or a spectrum. Galaxies, nebulae and galaxy groups get a light-green outline with a name; hover a name to see the kind and size. A key after the viewer's title gives each color and how many are on the picture. It is off when the target has no stack. A No plate solution chip appears when the stack has not been plate solved |
 | + and - | Zoom in and zoom out |
 | Fit | Fits the whole image in the panel |
 | 1:1 | Shows the image at actual size |

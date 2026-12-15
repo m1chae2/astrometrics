@@ -35,8 +35,6 @@ from astrometricslib.models.moving_object import (
     MovingObjectTrack,
 )
 from astrometricslib.models.processing_results import (
-    BrightObjectChoice,
-    BrightObjectChoices,
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
@@ -141,7 +139,6 @@ from astrometricslib.models.target import (
     FrameMeasurements,
     FrameRecord,
     ImageType,
-    PreviewBrightObject,
     StackConfigurationResult,
     StackQualitySummaries,
     StretchParameters,
@@ -575,7 +572,6 @@ def render_types() -> str:
         generate_interface(StackQualitySummaries, "StackQualitySummaries"),
         generate_interface(StackConfigurationResult, "StackConfigurationResult"),
         generate_interface(AsteroidDetectionResult, "AsteroidDetectionResult"),
-        generate_interface(PreviewBrightObject, "PreviewBrightObject"),
         generate_interface(Target, "TargetObject"),
         generate_interface(FileItem, "FileItem"),
         generate_interface(ListedFile, "ListedFile"),
@@ -760,8 +756,6 @@ def render_types() -> str:
                 JobWarning,
                 StackSummary,
                 PreviewRemakeResult,
-                BrightObjectChoice,
-                BrightObjectChoices,
                 StackPrediction,
                 PredictedGroup,
                 PredictedCalibration,

@@ -17,7 +17,6 @@ from astropy.table import Table
 
 from astrometricslib._internal.drivers.cached_simbad_driver import CachedSimbadDriver
 from astrometricslib.foundation.errors import ExternalServiceError
-from astrometricslib.models.target import PreviewBrightObject, Target
 from astrometricslib.pipelines.stacking.post_processing import bright_object_choices
 from astrometricslib.pipelines.stacking.post_processing.bright_object_choices import (
     common_name_rank,
@@ -200,15 +199,6 @@ def test_refresh_style_call_skips_the_stored_answer(tmp_path: Path, monkeypatch:
     list_bright_object_choices("M 52", stack, simbad, use_cache=False)
 
     assert len(fake.tap_calls) > asked
-
-
-def test_the_target_record_defaults_to_automatic_and_loads_without_the_field() -> None:
-    """A target saved before the choice existed reads as Automatic."""
-    assert Target(id="M 52").preview_bright_object.mode == "auto"
-    loaded = Target.model_validate({"id": "M 52", "previewBrightObject": {"mode": "off"}})
-    assert loaded.preview_bright_object == PreviewBrightObject(mode="off")
-    with pytest.raises(ValueError, match="mode"):
-        PreviewBrightObject(mode="sometimes")
 
 
 def test_hii_regions_inside_a_galaxy_are_dropped_and_the_galaxy_takes_its_common_name(

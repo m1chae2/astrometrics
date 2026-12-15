@@ -117,6 +117,50 @@ def test_the_run_names_the_stack_with_its_own_solution(
     assert taken["queried_at"] == measured_at
 
 
+def test_a_step_moves_the_running_jobs_bar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A step becomes the job's stage as a percent; outside a job, nothing."""
+    from astrometricslib.foundation.jobs import runner as job_runner
+
+    staged: list[tuple[int, str]] = []
+    job = SimpleNamespace(stage=lambda percent, message: staged.append((percent, message)))
+    monkeypatch.setattr(job_runner, "get_current_job", lambda: job)
+    runner._report_step(0.355, "Solving the field")
+    assert staged == [(36, "Solving the field")]
+
+    monkeypatch.setattr(job_runner, "get_current_job", lambda: None)
+    runner._report_step(0.5, "Not seen")
+    assert staged == [(36, "Solving the field")]
+
+
+def test_the_naming_steps_fill_the_end_of_the_bar(
+    monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any]
+) -> None:
+    """The naming step's own shares land between 80% and 98% of the run."""
+    from astrometricslib.foundation.jobs import runner as job_runner
+
+    staged: list[int] = []
+    job = SimpleNamespace(stage=lambda percent, _message: staged.append(percent))
+    monkeypatch.setattr(job_runner, "get_current_job", lambda: job)
+
+    def fake_identify(_path: str, **keywords: Any) -> SimpleNamespace:
+        """Report the start and the end of the naming, then finish.
+
+        Returns
+        -------
+        identification : `SimpleNamespace`
+            A result with the fields the step reads.
+        """
+        keywords["progress"](0.0, "Checking the stack's plate solution")
+        keywords["progress"](1.0, "Done")
+        return SimpleNamespace(matched_count=1, simbad_used=True, gaia_tiles_missing=0, notes=[])
+
+    monkeypatch.setattr(stack_identification, "identify_stack_stars", fake_identify)
+
+    runner._name_stack_stars("stack.fits", _context(), _request())
+
+    assert staged == [80, 98]
+
+
 def test_a_run_without_missing_pieces_is_not_complete(
     monkeypatch: pytest.MonkeyPatch, stack_header: dict[str, Any]
 ) -> None:

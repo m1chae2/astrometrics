@@ -7,6 +7,7 @@ and checking the database to identify what objects are in the picture.
 
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -96,6 +97,7 @@ class AstrometryPipeline:
         target_ra: float | None = None,
         target_dec: float | None = None,
         known_target: KnownTarget | None = None,
+        on_step: Callable[[float, str], None] | None = None,
     ) -> AnalysisContext:
         """Run the whole pipeline on an image.
 
@@ -111,6 +113,9 @@ class AstrometryPipeline:
             What the library's own target record says about the target. It
             stands in for SIMBAD when SIMBAD cannot be reached (see
             `check_extended_source`).
+        on_step : `Callable`, optional
+            Called with the share done (0 to 1) and a sentence as each step
+            starts (see `StarIdentifier.process_image`).
 
         Returns
         -------
@@ -127,6 +132,7 @@ class AstrometryPipeline:
             image,
             center_ra=ra_hint,
             center_dec=dec_hint,
+            on_step=on_step,
         )
         return self._build_context(image, stellar_objects, wcs, target_ra, target_dec, known_target)
 

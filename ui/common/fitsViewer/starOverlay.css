@@ -101,6 +101,36 @@
   stroke: var(--star-marker-photometry-color);
 }
 
+/* A named star with a spectrum: the same marks in its own color (it wins over photometry). */
+.fits-renderer__star-group--spectroscopy .fits-renderer__reticle-ring,
+.fits-renderer__star-group--spectroscopy .fits-renderer__reticle-ticks {
+  stroke: var(--star-marker-spectroscopy-color);
+}
+
+.fits-renderer__star-group--spectroscopy .fits-renderer__reticle-center {
+  fill: var(--star-marker-spectroscopy-color);
+}
+
+.fits-renderer__star-group--spectroscopy .fits-renderer__badge-bg {
+  stroke: var(--star-marker-spectroscopy-color);
+}
+
+/* The name badge of a galaxy, nebula or galaxy group has a green edge. It is a plain label: no click, no reticle. */
+.fits-renderer__object-group {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.fits-renderer__badge-bg--object {
+  stroke: var(--field-object-marker);
+}
+
+/* The short line from an object's label to its outline, so a label in a tight group points at its galaxy. */
+.fits-renderer__object-leader {
+  stroke: var(--field-object-marker);
+  stroke-width: 1px;
+}
+
 /* Hover and Focus States */
 .fits-renderer__star-group:hover .fits-renderer__reticle-ring {
   stroke: var(--adwaita-blue-light, var(--adwaita-blue-light));
@@ -172,6 +202,52 @@
   /* A stack's detection with no catalog star, and a catalog star with no detection. */
   --star-marker-unmatched-color: var(--warning-orange);
   --star-marker-catalog-color: var(--accent-purple);
+  /* The outline of a galaxy, nebula or galaxy group, and its dark under-stroke. */
+  --field-object-color: var(--field-object-marker);
+  --field-object-shadow-color: var(--field-object-marker-shadow);
+}
+
+/* The key to the overlay's colors, a quiet line after the viewer's title. It is the first part of the
+   header row to give way when the row is narrow. */
+.overlay-legend {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  /* The header's tall line height would lift the small text above its dots and the title's middle. */
+  line-height: 1;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--small-font-size);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.overlay-legend__entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.overlay-legend__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-sky);
+}
+
+.overlay-legend__dot--photometry {
+  border-color: var(--star-marker-photometry-color);
+}
+
+.overlay-legend__dot--spectroscopy {
+  border-color: var(--star-marker-spectroscopy-color);
+}
+
+.overlay-legend__dot--object {
+  border-color: var(--field-object-marker);
 }
 
 /* The pixel readout floats over the bottom-left corner of the image, so the image keeps its full height.
@@ -205,7 +281,8 @@
   gap: 6px;
   padding: 3px 8px;
   border-radius: var(--radius-md);
-  background: var(--grey-darker);
+  /* Opaque, so labels under the tooltip never show through its text. */
+  background: var(--grey-darkest);
   border: 1px solid var(--ubuntu-cyan);
   color: var(--text-primary);
   font-size: var(--small-font-size);

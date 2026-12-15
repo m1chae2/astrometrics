@@ -1064,29 +1064,6 @@
   color: var(--danger-red);
 }
 
-.bright-object-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 6px var(--space-3);
-  border-top: 1px solid var(--grey-medium, var(--text-darkest));
-  font-size: var(--compact-font-size);
-}
-
-.bright-object-row__choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.bright-object-row__note {
-  color: var(--text-muted);
-}
-
-.bright-object-row--error {
-  color: var(--danger-red);
-}
-
 /* -------------------------------------------------------------------------- */
 /* Stack Summary (Data tab)                                                   */
 

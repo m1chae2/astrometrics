@@ -271,8 +271,36 @@ def _picture_place(astrometrics: Any, stack_path: str) -> tuple[int, int, int, i
     return 0, 0, int(picture_header.get("NAXIS1", 0) or 0), int(picture_header.get("NAXIS2", 0) or 0)
 
 
+def _stack_place(astrometrics: Any, stack_path: str) -> tuple[int, int, int, int]:
+    """Give the place of a stack on itself: no corner, the stack's size.
+
+    Used when a viewer draws the stack file and not its processed picture,
+    so the labels keep the stack's own pixels.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library.
+    stack_path : `str`
+        The stack.
+
+    Returns
+    -------
+    place : `tuple` [`int`, `int`, `int`, `int`]
+        ``(0, 0, width, height)``; ``(0, 0, 0, 0)`` when no size can be read.
+    """
+    header = _read_header(astrometrics, stack_path)
+    if not header:
+        return 0, 0, 0, 0
+    return 0, 0, int(header.get("NAXIS1", 0) or 0), int(header.get("NAXIS2", 0) or 0)
+
+
 def _label_payload(
-    labels: Any, place: tuple[int, int, int, int], index: _PhotometryIndex | None
+    labels: Any,
+    place: tuple[int, int, int, int],
+    index: _PhotometryIndex | None,
+    field_objects: Any = (),
+    spectra_index: _PhotometryIndex | None = None,
 ) -> dict[str, Any]:
     """Turn a stack's labels into the plain data the app reads.
 
@@ -285,23 +313,49 @@ def _label_payload(
         The processed picture's corner on the stack and its size.
     index : `_PhotometryIndex` or `None`
         The stars with photometry, or `None` when none are known.
+    field_objects : `list` [`FieldObject`], optional
+        The galaxies, nebulae and groups seen on the stack, in 1-based
+        pixels of the stack.
+    spectra_index : `_PhotometryIndex` or `None`, optional
+        The stars with a spectrum, built the same way, or `None` when none
+        are known.
 
     Returns
     -------
     payload : `dict`
         ``stars`` in the overlay layout (placed on the picture: moved by its
-        crop corner), each with ``id``, ``name``, ``x``, ``y``,
+        crop corner; a star outside the picture is left out), each with
+        ``id``, ``name``, ``x``, ``y``,
         ``referenceWidth``, ``referenceHeight``, ``libraryId``,
-        ``matchKind``, ``isCatalogIdentified`` and ``hasPhotometry``;
-        ``namedCount`` and ``photometryCount``.
+        ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry`` and
+        ``hasSpectroscopy``; ``namedCount``, ``photometryCount`` and
+        ``spectroscopyCount``; ``objects``, the field
+        objects moved by the same corner (only ``x`` and ``y`` change; a
+        crop leaves the axes and the angle alone), each with ``name``,
+        ``simbadId``, ``kind``, ``x``, ``y``, ``majorAxisPx``,
+        ``minorAxisPx``, ``angleDeg``, ``raDeg``, ``decDeg``,
+        ``majorAxisArcmin``, ``minorAxisArcmin``, ``shapeAssumed``,
+        ``members``, ``referenceWidth`` and ``referenceHeight``. It is
+        empty for a stack made before objects were kept.
     """
     offset_x, offset_y, width, height = place
     stars = []
     for position, label in enumerate(labels):
+        # A star in a margin the crop cut off is outside the picture shown,
+        # so it gets no label (it would be drawn beside the picture). Pixel
+        # centers run from 1 to the size; each pixel reaches half a pixel
+        # either side.
+        if (
+            width
+            and height
+            and not (0.5 <= label.x - offset_x <= width + 0.5 and 0.5 <= label.y - offset_y <= height + 0.5)
+        ):
+            continue
         record_name = index.find(label.star_id) if index is not None else None
+        spectrum_name = spectra_index.find(label.star_id) if spectra_index is not None else None
         stars.append({
             "id": label.star_id or f"label-{position}",
-            "name": record_name or label.name,
+            "name": record_name or spectrum_name or label.name,
             "x": label.x - offset_x,
             "y": label.y - offset_y,
             "referenceWidth": width,
@@ -310,11 +364,35 @@ def _label_payload(
             "matchKind": "matched",
             "isCatalogIdentified": True,
             "hasPhotometry": record_name is not None,
+            "hasSpectroscopy": spectrum_name is not None,
         })
+    objects = [
+        {
+            "name": seen.name,
+            "simbadId": seen.simbad_id,
+            "kind": seen.kind,
+            "x": seen.x - offset_x,
+            "y": seen.y - offset_y,
+            "majorAxisPx": seen.major_axis_px,
+            "minorAxisPx": seen.minor_axis_px,
+            "angleDeg": seen.angle_deg,
+            "raDeg": seen.ra_deg,
+            "decDeg": seen.dec_deg,
+            "majorAxisArcmin": seen.major_axis_arcmin,
+            "minorAxisArcmin": seen.minor_axis_arcmin,
+            "shapeAssumed": seen.shape_assumed,
+            "members": list(seen.members),
+            "referenceWidth": width,
+            "referenceHeight": height,
+        }
+        for seen in field_objects
+    ]
     return {
         "stars": stars,
         "namedCount": len(stars),
         "photometryCount": sum(1 for star in stars if star["hasPhotometry"]),
+        "spectroscopyCount": sum(1 for star in stars if star["hasSpectroscopy"]),
+        "objects": objects,
     }
 
 
@@ -433,7 +511,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self._analysis_abandonments: dict[str, RunAbandonment] = {}
         # The stars with photometry of each target, with the star catalog
         # version they were read at, by target id. See `_photometry_index`.
-        self._photometry_indexes: dict[str, tuple[str | None, _PhotometryIndex]] = {}
+        self._photometry_indexes: dict[tuple[str, str], tuple[str | None, _PhotometryIndex]] = {}
         self._photometry_indexes_lock = threading.Lock()
         # What the last naming run said about each stack, by target id and
         # real path: ``no plate solution`` and the like.
@@ -938,8 +1016,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     return True
         return False
 
-    def _photometry_index(self, target: Any, target_id: str, keep_current: bool) -> _PhotometryIndex:
-        """Give the target's stars with photometry, read only when needed.
+    def _photometry_index(
+        self, target: Any, target_id: str, keep_current: bool, *, spectra: bool = False
+    ) -> _PhotometryIndex:
+        """Give the target's stars with photometry or spectra, when needed.
 
         The stars are read once for each version of the star catalog
         (`star_catalog_version`) and kept. While a naming job runs
@@ -955,37 +1035,48 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The target's id, the key of the kept index.
         keep_current : `bool`
             `True` while a naming job for this target runs.
+        spectra : `bool`, optional
+            Give the stars with a spectrum instead of those with photometry.
 
         Returns
         -------
         index : `_PhotometryIndex`
-            The stars with photometry. Empty when they cannot be read.
+            The stars with photometry, or with a spectrum. Empty when they
+            cannot be read.
         """
         from backend.services.data.stellar_service import star_catalog_version
 
+        kind = "spectra" if spectra else "photometry"
         with self._photometry_indexes_lock:
-            kept = self._photometry_indexes.get(target_id)
+            kept = self._photometry_indexes.get((target_id, kind))
         if kept is not None and keep_current:
             return kept[1]
         version = star_catalog_version(self.astrometrics)
         if kept is not None and version is not None and kept[0] == version:
             return kept[1]
         try:
-            records = self.astrometrics.stars.query(target=target, has_photometry=True).items
+            if spectra:
+                records = self.astrometrics.stars.query(target=target, has_spectra=True).items
+            else:
+                records = self.astrometrics.stars.query(target=target, has_photometry=True).items
         except AstrometricsError:
-            logger.warning("[%s] Could not read the stars with photometry.", target_id, exc_info=True)
+            logger.warning("[%s] Could not read the stars with %s.", target_id, kind, exc_info=True)
             return kept[1] if kept is not None else _PhotometryIndex({})
         index = _PhotometryIndex.from_records(records)
         with self._photometry_indexes_lock:
-            self._photometry_indexes[target_id] = (version, index)
+            self._photometry_indexes[target_id, kind] = (version, index)
         return index
 
-    def get_stack_identification(self, target_id: str, stack_path: str) -> dict[str, Any]:
+    def get_stack_identification(
+        self, target_id: str, stack_path: str, on_stack: bool = False
+    ) -> dict[str, Any]:
         """Read the star names of a stack, and whether a job is making them.
 
         The names are the ``field_stars`` of the target's stack entry for the
-        stack. Each label is moved onto the stack's processed
-        picture by the crop corner its FITS header records (read each time).
+        stack. By default each label is moved onto the stack's processed
+        picture by the crop corner its FITS header records (read each time),
+        for a viewer that shows that picture. A viewer that shows the stack
+        itself asks with ``on_stack``.
 
         Parameters
         ----------
@@ -993,6 +1084,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The target.
         stack_path : `str`
             The stack, inside the library folders.
+        on_stack : `bool`, optional
+            Place the labels on the stack's own pixels (no crop corner, the
+            stack's size), for a viewer that draws the stack file and not its
+            processed picture.
 
         Returns
         -------
@@ -1003,8 +1098,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             ``identification``: `None` when the target or its entry for the
             stack is unknown, else ``stars`` (``id``, ``name``, ``x``, ``y``,
             ``referenceWidth``, ``referenceHeight``, ``libraryId``,
-            ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry``),
-            ``namedCount``, ``photometryCount`` and ``noPlateSolution``.
+            ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry``,
+            ``hasSpectroscopy``), ``namedCount``, ``photometryCount``,
+            ``spectroscopyCount`` and ``noPlateSolution``.
         """
         checked = self._checked_stack_path(stack_path)
         answer: dict[str, Any] = {
@@ -1032,10 +1128,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     answer["error"] = latest.message
             if not answer["running"] and self._astrometry_job_running(target_id):
                 answer["running"] = True
-        answer["identification"] = self._identification_for(target_id, checked, bool(answer["running"]))
+        answer["identification"] = self._identification_for(
+            target_id, checked, bool(answer["running"]), on_stack=on_stack
+        )
         return answer
 
-    def _identification_for(self, target_id: str, stack_path: str, running: bool) -> dict[str, Any] | None:
+    def _identification_for(
+        self, target_id: str, stack_path: str, running: bool, *, on_stack: bool = False
+    ) -> dict[str, Any] | None:
         """Build the ``identification`` part of `get_stack_identification`.
 
         Parameters
@@ -1046,6 +1146,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The checked stack path.
         running : `bool`
             Whether a job is working on the stack's names now.
+        on_stack : `bool`, optional
+            Place the labels on the stack's own pixels, not its picture.
 
         Returns
         -------
@@ -1063,7 +1165,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
         labels = entry.field_stars
         if labels:
             index = self._photometry_index(target, target_id, running)
-            payload = _label_payload(labels, _picture_place(self.astrometrics, stack_path), index)
+            spectra_index = self._photometry_index(target, target_id, running, spectra=True)
+            place = (
+                _stack_place(self.astrometrics, stack_path)
+                if on_stack
+                else _picture_place(self.astrometrics, stack_path)
+            )
+            payload = _label_payload(labels, place, index, entry.field_objects, spectra_index)
             payload["noPlateSolution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")

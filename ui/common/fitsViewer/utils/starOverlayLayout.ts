@@ -127,7 +127,7 @@ export function labelBudgetForView(transform: StarScreenTransform): number {
 }
 
 /** A rectangle on screen. */
-interface ScreenBox { left: number; right: number; top: number; bottom: number }
+export interface ScreenBox { left: number; right: number; top: number; bottom: number }
 
 /**
  * Gives the screen area a star's reticle and badge cover, with the minimum gap around it.
@@ -164,6 +164,7 @@ function labelFootprint(position: { x: number; y: number }, badgeWidth: number, 
  * @param estimateLabelWidth Gives a star's badge width in screen pixels.
  * @param budget The most labels to choose; the view's cap when omitted.
  * @param isSelected Tells whether a star is the selected one.
+ * @param reservedBoxes Screen areas already taken (the badges of object labels); no label may touch them.
  * @returns The ids of the stars to label.
  */
 export function chooseLabeledStarIds(
@@ -171,10 +172,11 @@ export function chooseLabeledStarIds(
   transform: StarScreenTransform,
   estimateLabelWidth: (star: AstrometryOverlayStar) => number,
   budget: number = labelBudgetForView(transform),
-  isSelected: (star: AstrometryOverlayStar) => boolean = () => false
+  isSelected: (star: AstrometryOverlayStar) => boolean = () => false,
+  reservedBoxes: readonly ScreenBox[] = []
 ): Set<string> {
   const chosen = new Set<string>();
-  const boxes: ScreenBox[] = [];
+  const boxes: ScreenBox[] = [...reservedBoxes];
   const candidates: Array<{ star: AstrometryOverlayStar; rank: number; magnitude: number; index: number; selected: boolean }> = [];
   stars.forEach((star, index) => {
     if (!isInView(starScreenPosition(star, transform), transform)) return;
@@ -186,7 +188,8 @@ export function chooseLabeledStarIds(
   candidates.sort((a, b) => Number(b.selected) - Number(a.selected)
     || a.rank - b.rank || a.magnitude - b.magnitude || a.index - b.index);
   for (const { star } of candidates) {
-    if (chosen.size >= budget) break;
+    // The selected star is always labeled, even when the objects have used the whole budget.
+    if (chosen.size >= budget && !isSelected(star)) break;
     const box = labelFootprint(starScreenPosition(star, transform), estimateLabelWidth(star), transform.viewWidth);
     const overlaps = boxes.some(
       (other) => box.left < other.right && box.right > other.left
@@ -243,11 +246,7 @@ export function findStarNearPointer(
  */
 export function formatStarDisplayName(name: string): string {
   if (!name) return '';
-  // Strip verbose cluster member prefix: e.g. "CI* NGC 6205 KAD 656" -> "KAD 656"
-  const clusterMemberMatch = name.match(/^(?:CI\*|Cl\*)\s*(?:NGC\s*\d+|IC\s*\d+|M\s*\d+)\s+(.+)$/i);
-  if (clusterMemberMatch) {
-    name = clusterMemberMatch[1].trim();
-  }
+  name = withoutClusterPrefix(name);
   // Survey names encode the star's position. Keep whole seconds of RA and
   // Dec (a few arcseconds), so two stars in one field never share a label:
   // 2MASS J16413289+3626285 -> 2MASS 164132+362628.
@@ -269,11 +268,24 @@ export function formatStarDisplayName(name: string): string {
 }
 
 /**
+ * Removes a cluster member's verbose prefix from a star name.
+ *
+ * @param name The star name, such as "CI* NGC 6205 KAD 656".
+ * @returns The name without the prefix, such as "KAD 656"; any other name as it is.
+ */
+export function withoutClusterPrefix(name: string): string {
+  const clusterMemberMatch = name.match(/^(?:CI\*|Cl\*)\s*(?:NGC\s*\d+|IC\s*\d+|M\s*\d+)\s+(.+)$/i);
+  return clusterMemberMatch ? clusterMemberMatch[1].trim() : name;
+}
+
+/**
  * Checks if a given overlay star matches the currently selected star identifier.
  *
  * The match is exact and ignores case: the star's own id, its library record id, its name, or
- * its display name with cluster prefixes removed (so "Cl* NGC 6205 KAD 656" matches "KAD 656").
- * It never matches part of an id, so "detection-5" does not select "detection-50".
+ * its name with cluster prefixes removed (so "Cl* NGC 6205 KAD 656" matches "KAD 656").
+ * It never matches part of an id, so "detection-5" does not select "detection-50". The shortened
+ * display name is not compared: "Gaia DR3 ...155136" stands for every Gaia star whose number ends
+ * that way, so comparing it selected several stars at once.
  *
  * @param star Astrometry overlay star item.
  * @param selectedId Target selected star identifier string.
@@ -286,9 +298,10 @@ export function isStarSelected(star: AstrometryOverlayStar, selectedId?: string 
   const keys = [star.id || '', star.libraryId || '', star.name || ''].map((key) => key.trim().toLowerCase());
   if (keys.includes(wanted)) return true;
 
-  // Compare formatted display names (e.g. "Cl* NGC 6205 KAD 656" vs "CI* NGC 6205 KAD 656" both normalize to "KAD 656")
-  const normSelected = formatStarDisplayName(selectedId).trim().toLowerCase();
-  const normStarName = formatStarDisplayName(star.name || star.id).trim().toLowerCase();
+  // Compare the names without cluster prefixes (e.g. "Cl* NGC 6205 KAD 656" and "CI* NGC 6205 KAD 656"
+  // both become "KAD 656"), never the shortened display names.
+  const normSelected = withoutClusterPrefix(selectedId.trim()).toLowerCase();
+  const normStarName = withoutClusterPrefix((star.name || star.id).trim()).toLowerCase();
   return Boolean(normSelected && normStarName && normSelected === normStarName);
 }
 

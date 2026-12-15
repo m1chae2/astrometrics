@@ -220,7 +220,48 @@ export type AstrometryOverlayStar = OverlayStar & {
     libraryId?: string | null;
     /** True when the star has photometry (a light curve), so the overlay marks it. Stack stars only. */
     hasPhotometry?: boolean;
+    /** True when the star has a spectrum, so the overlay marks it (over photometry). Stack stars only. */
+    hasSpectroscopy?: boolean;
 };
+
+/**
+ * One galaxy, nebula or group of galaxies seen on a stack, as an ellipse in the picture's pixels.
+ * The backend moves it by the picture's crop corner, as it does the stars.
+ */
+export interface AstrometryOverlayObject {
+    /** The text to draw: the object's most familiar catalog name. */
+    name: string;
+    /** SIMBAD's main identifier of the object. */
+    simbadId: string;
+    /** `galaxy`, `nebula` or `group` (a group of galaxies). */
+    kind: string;
+    /** Center x, in 1-based pixels of the processed picture. */
+    x: number;
+    /** Center y, in 1-based pixels of the processed picture. */
+    y: number;
+    /** Full length of the ellipse's major axis, in pixels. */
+    majorAxisPx: number;
+    /** Full length of the ellipse's minor axis, in pixels. */
+    minorAxisPx: number;
+    /** Angle of the major axis in the picture, in degrees from +x toward +y. */
+    angleDeg: number;
+    /** Catalog right ascension, in degrees. */
+    raDeg: number;
+    /** Catalog declination, in degrees. */
+    decDeg: number;
+    /** The catalog's full major axis on the sky, in arcminutes. */
+    majorAxisArcmin: number;
+    /** The catalog's full minor axis on the sky, in arcminutes. */
+    minorAxisArcmin: number;
+    /** True when the catalog gave no minor axis or angle, so the outline is a circle. */
+    shapeAssumed: boolean;
+    /** For a group, the names of its members seen on the stack; empty for any other object. */
+    members: string[];
+    /** Width of the picture the pixels refer to. */
+    referenceWidth: number;
+    /** Height of the picture the pixels refer to. */
+    referenceHeight: number;
+}
 
 /** The saved star names of a stack. */
 export interface StackIdentificationResult {
@@ -230,6 +271,10 @@ export interface StackIdentificationResult {
     namedCount: number;
     /** How many of the named stars have photometry. */
     photometryCount: number;
+    /** How many of the named stars have a spectrum. */
+    spectroscopyCount?: number;
+    /** The galaxies, nebulae and groups seen on the stack; absent or empty for a stack made before they were kept. */
+    objects?: AstrometryOverlayObject[];
     /** True when the stack has no real plate solution (a pointing read from the header does not count). */
     noPlateSolution?: boolean;
     /** Sentences for the person, such as why SIMBAD names are missing. */
@@ -275,13 +320,20 @@ export async function startStackIdentification(
  * Reads the saved star names of a stack and the state of the job that makes them.
  * @param targetId The target.
  * @param stackPath The stack shown.
+ * @param onStack True when the viewer draws the stack file itself: the labels keep the stack's own pixels.
+ *   Left false, they are placed on the stack's processed picture (moved by its crop corner).
  * @returns The state.
  */
 export async function fetchStackIdentification(
     targetId: string,
-    stackPath: string
+    stackPath: string,
+    onStack = false
 ): Promise<StackIdentificationState> {
-    return callBackend("analysis:get_stack_identification", { target_id: targetId.trim(), stack_path: stackPath });
+    return callBackend("analysis:get_stack_identification", {
+        target_id: targetId.trim(),
+        stack_path: stackPath,
+        ...(onStack ? { on_stack: true } : {})
+    });
 }
 
 /**

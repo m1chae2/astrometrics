@@ -525,21 +525,32 @@ def test_a_region_that_does_not_fit_the_catalog_size_is_not_used(major_axis_arcm
     assert plan.size_ratio is not None
 
 
-def test_a_chosen_object_gets_the_step_for_a_cluster_target() -> None:
-    """An explicit choice skips the kind check and is named in the record."""
-    anchor = TargetAnchor(10.0, 20.0, 1.5, mode="object", object_id="NGC  7635")
+def test_a_seen_object_gets_the_step_for_a_cluster_target() -> None:
+    """A seen object skips the kind check and is named in the record."""
+    anchor = TargetAnchor(10.0, 20.0, 1.5, mode="seen", object_id="NGC  7635")
     plan = plan_masked_stretch(ring_stack(), "cluster", anchor, solved_header())
 
     assert plan.used is True
-    assert plan.mode == "object"
-    assert plan.record()["mode"] == "object"
+    assert plan.mode == "seen"
+    assert plan.record()["mode"] == "seen"
     assert plan.record()["object"] == "NGC  7635"
     assert plan.record()["category"] == "cluster"
 
 
-def test_a_chosen_object_still_needs_a_smooth_region_at_its_place() -> None:
-    """The position check still applies to an explicit choice."""
-    elsewhere = TargetAnchor(10.0 + 60 * 1.9 / 3600.0, 20.0, 1.5, mode="object", object_id="Elsewhere")
+def test_a_seen_object_is_not_refused_for_the_targets_kind_in_the_file_planner(tmp_path: Path) -> None:
+    """The file planner skips the kind check for a seen object."""
+    broken = tmp_path / "broken.fits"
+    broken.write_bytes(b"not a fits file")
+    anchor = TargetAnchor(10.0, 20.0, 1.5, mode="seen", object_id="NGC  7635")
+    plan = plan_masked_stretch_for_file(str(broken), "cluster", anchor)
+
+    assert plan.used is False
+    assert plan.reason == masked_stretch.REASON_UNREADABLE
+
+
+def test_a_seen_object_still_needs_a_smooth_region_at_its_place() -> None:
+    """The position check still applies to a seen object."""
+    elsewhere = TargetAnchor(10.0 + 60 * 1.9 / 3600.0, 20.0, 1.5, mode="seen", object_id="Elsewhere")
     plan = plan_masked_stretch(ring_stack(), "cluster", elsewhere, solved_header())
 
     assert plan.used is False
@@ -547,33 +558,17 @@ def test_a_chosen_object_still_needs_a_smooth_region_at_its_place() -> None:
     assert plan.object_id == "Elsewhere"
 
 
-def test_a_chosen_object_still_has_its_size_checked() -> None:
-    """The size check still applies to an explicit choice."""
-    anchor = TargetAnchor(10.0, 20.0, 600.0, mode="object", object_id="Huge cloud")
+def test_a_seen_object_still_has_its_size_checked() -> None:
+    """The size check still applies to a seen object."""
+    anchor = TargetAnchor(10.0, 20.0, 600.0, mode="seen", object_id="Huge cloud")
     plan = plan_masked_stretch(ring_stack(), "cluster", anchor, solved_header())
 
     assert plan.used is False
     assert plan.reason.startswith(masked_stretch.REASON_SIZE_MISMATCH)
 
 
-def test_off_never_uses_the_step_even_for_a_nebula() -> None:
-    """Off skips the step for a target that would qualify."""
-    plan = plan_masked_stretch(ring_stack(), "nebula", TargetAnchor(mode="off"))
-
-    assert plan.used is False
-    assert plan.reason == masked_stretch.REASON_TURNED_OFF
-    assert plan.record()["mode"] == "off"
-
-
-def test_off_is_answered_without_reading_the_file(tmp_path: Path) -> None:
-    """The file planner stops at Off before it opens the stack."""
-    plan = plan_masked_stretch_for_file(str(tmp_path / "missing.fits"), "nebula", TargetAnchor(mode="off"))
-
-    assert plan.reason == masked_stretch.REASON_TURNED_OFF
-
-
-def test_automatic_is_the_rule_used_before_the_choice_existed() -> None:
-    """The default anchor gives the same plan as no anchor mode at all."""
+def test_automatic_anchors_on_the_target_and_checks_its_kind() -> None:
+    """The default anchor is the target, so a cluster target is refused."""
     anchor = TargetAnchor(10.0, 20.0, 1.5)
     automatic = plan_masked_stretch(ring_stack(), "nebula", anchor, solved_header())
 
@@ -583,24 +578,90 @@ def test_automatic_is_the_rule_used_before_the_choice_existed() -> None:
     assert plan_masked_stretch(ring_stack(), "cluster", anchor, solved_header()).used is False
 
 
-def test_the_anchor_reads_the_targets_choice() -> None:
-    """`anchor_for_target` turns the saved choice into an anchor."""
-    from astrometricslib.models.target import PreviewBrightObject, Target
+def test_the_anchor_for_a_target_is_its_catalog_position() -> None:
+    """`anchor_for_target` reads the target's own position and size."""
+    from astrometricslib.models.target import Target
     from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_target
 
     target = Target(id="M 52", ra="23h 24m 48s", dec="+61° 35′ 36′′", major_axis_arcmin=13.0)
+    anchor = anchor_for_target(target)
 
-    assert anchor_for_target(target).mode == "auto"
-    target.preview_bright_object = PreviewBrightObject(mode="off")
-    assert anchor_for_target(target).mode == "off"
-    target.preview_bright_object = PreviewBrightObject(
-        mode="object", simbad_id="NGC  7635", ra_deg=350.2, dec_deg=61.2, major_axis_arcmin=9.0
+    assert anchor.mode == "auto"
+    assert anchor.object_id is None
+    assert anchor.major_axis_arcmin == pytest.approx(13.0)
+    assert anchor.ra_deg == pytest.approx(351.2, abs=0.01)
+
+
+def seen_object(name: str, kind: str, major_axis_arcmin: float) -> dict[str, object]:
+    """Build one object entry of a stack's labels file.
+
+    Parameters
+    ----------
+    name : `str`
+        The object's name and SIMBAD id.
+    kind : `str`
+        ``"galaxy"``, ``"nebula"`` or ``"group"``.
+    major_axis_arcmin : `float`
+        The catalog major axis in arcminutes.
+
+    Returns
+    -------
+    entry : `dict` [`str`, `object`]
+        The entry, as the labels file holds it.
+    """
+    return {
+        "name": name,
+        "simbad_id": name,
+        "kind": kind,
+        "x": 100.0,
+        "y": 100.0,
+        "major_axis_px": 30.0,
+        "minor_axis_px": 30.0,
+        "angle_deg": 0.0,
+        "ra_deg": 350.2,
+        "dec_deg": 61.2,
+        "major_axis_arcmin": major_axis_arcmin,
+        "minor_axis_arcmin": major_axis_arcmin,
+    }
+
+
+def test_the_largest_seen_galaxy_or_nebula_is_the_anchor_and_a_group_is_skipped(tmp_path: Path) -> None:
+    """Of a small galaxy, a larger nebula and a group, the nebula wins."""
+    from astrometricslib.pipelines.shared.stack_sidecar import write_stamped_record
+    from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_seen_object
+    from astrometricslib.utilities.stack_labels import (
+        LABELS_FILE_VERSION,
+        LABELS_STAMP_KEY,
+        labels_path_for,
     )
-    chosen = anchor_for_target(target)
-    assert (chosen.mode, chosen.ra_deg, chosen.dec_deg, chosen.major_axis_arcmin) == (
-        "object",
-        350.2,
-        61.2,
-        9.0,
+
+    stack = str(tmp_path / "M 52.fits")
+    fits.PrimaryHDU(ring_stack().astype(np.float32), header=solved_header(350.2, 61.2)).writeto(stack)
+    objects = [
+        seen_object("Small galaxy", "galaxy", 2.0),
+        seen_object("NGC  7635", "nebula", 9.0),
+        seen_object("Galaxy group", "group", 30.0),
+    ]
+    write_stamped_record(
+        labels_path_for(stack),
+        stack,
+        LABELS_FILE_VERSION,
+        LABELS_STAMP_KEY,
+        {"object_search": {"status": "measured"}, "stars": [], "objects": objects},
     )
-    assert chosen.object_id == "NGC  7635"
+
+    anchor = anchor_for_seen_object(stack)
+
+    assert anchor is not None
+    assert (anchor.mode, anchor.object_id, anchor.major_axis_arcmin) == ("seen", "NGC  7635", 9.0)
+    assert (anchor.ra_deg, anchor.dec_deg) == (350.2, 61.2)
+
+
+def test_a_stack_without_a_labels_file_has_no_seen_anchor(tmp_path: Path) -> None:
+    """A stack that has not been through astrometry gives no seen anchor."""
+    from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_seen_object
+
+    stack = str(tmp_path / "M 52.fits")
+    fits.PrimaryHDU(ring_stack().astype(np.float32)).writeto(stack)
+
+    assert anchor_for_seen_object(stack) is None

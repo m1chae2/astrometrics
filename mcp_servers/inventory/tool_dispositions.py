@@ -134,12 +134,6 @@ DECISIONS = {
         "change-data",
     ),
     "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
-    "processing_enhancement_get_bright_objects": ToolDecision(
-        "withhold",
-        "Asks SIMBAD and saves a list beside the stack; the AI works with bright objects through "
-        "processing_enhance.",
-        tool_class="observe",
-    ),
     # ---- Drop ----
     "planning_sky_get_constellation_lines": ToolDecision(
         "drop", "Draws the Planetarium with about 750 fixed line segments, which is of no use to an AI."
@@ -184,7 +178,6 @@ DECISIONS = {
         ),
     ),
     "processing_cancel": ToolDecision("keep", "", "process"),
-    "processing_enhance": ToolDecision("keep", "", "process"),
     "processing_enhancement_run": ToolDecision("keep", "", "process"),
     "processing_stacking_run": ToolDecision("keep", "", "process"),
     "target_measure_field_centers": ToolDecision("keep"),

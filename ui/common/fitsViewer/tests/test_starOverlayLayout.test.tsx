@@ -1,8 +1,9 @@
 /**
  * @file test_starOverlayLayout.test.tsx
  * @description Tests for the star overlay: every star gets a circle, labels
- * follow a fixed budget on the stars in view, and hovering any circle shows
- * the star's name, and clicking any circle (but not ending a pan on one) opens the star.
+ * follow a fixed budget on the stars in view, a named star with no label does not answer the pointer,
+ * hovering an unmatched mark shows its name, and clicking a labeled star (but not ending a pan on one)
+ * opens it.
  */
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,6 +52,18 @@ function makeGridStars() {
     }
   }
   return stars;
+}
+
+/**
+ * Builds the same grid with star S49_39, at the bottom right away from the labels, as an unmatched detection
+ * (a small mark that opens nothing), so hovering it shows a tooltip.
+ *
+ * @returns The stars.
+ */
+function makeGridStarsWithMark() {
+  return makeGridStars().map((star) => (
+    star.id === 'S49_39' ? { ...star, matchKind: 'unmatched' as const, libraryId: null } : star
+  ));
 }
 
 const fitTransform: StarScreenTransform = {
@@ -184,19 +197,25 @@ describe('FitsRenderer star overlay', () => {
   });
 
   /**
-   * Hovering an unlabeled star shows its tooltip with the name only.
+   * A named star with no label does not answer the pointer: no tooltip, so it never looks selectable.
    */
-  it('shows a tooltip when hovering a star that has no label', async () => {
-    const stars = makeGridStars();
-    const { container } = await renderOverlay(stars, () => {});
+  it('shows no tooltip for a named star that has no label', async () => {
+    const { container } = await renderOverlay(makeGridStars(), () => {});
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     // Star S49_39 sits at the bottom right of the fitted image (zoom 0.95, pan 20 and 25), away from the labels.
+    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
+    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
+  });
+
+  /**
+   * Hovering an unmatched mark shows its name only: it opens nothing.
+   */
+  it('names a hovered unmatched mark without an open hint', async () => {
+    const { container } = await renderOverlay(makeGridStarsWithMark(), () => {});
+    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
     fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    const tooltip = container.querySelector('.fits-renderer__star-tooltip');
-    expect(tooltip?.textContent).toContain('Star 49-39');
-    expect(tooltip?.textContent).toBe('Open Star 49-39 in the Astronomy Manager');
-    expect(tooltip?.textContent).not.toContain('G2V');
+    expect(container.querySelector('.fits-renderer__star-tooltip')?.textContent).toBe('Star 49-39');
   });
 
   /**
@@ -214,16 +233,6 @@ describe('FitsRenderer star overlay', () => {
   });
 
   /**
-   * With nothing to open (a stack's own star names), the tooltip gives only the name.
-   */
-  it('names the hovered star without an open hint when stars cannot be opened', async () => {
-    const { container } = await renderOverlay(makeGridStars());
-    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')?.textContent).toBe('Star 49-39');
-  });
-
-  /**
    * Label badges show the star name and no spectral type.
    */
   it('labels show the name without the spectral type', async () => {
@@ -235,16 +244,15 @@ describe('FitsRenderer star overlay', () => {
   });
 
   /**
-   * A press and release in place on an unlabeled circle opens that star.
+   * A press and release in place on a named star with no label does not open it.
    */
-  it('opens a star when an unlabeled circle is clicked', async () => {
+  it('does not open a named star that has no label', async () => {
     const onStarClick = vi.fn();
     const { container } = await renderOverlay(makeGridStars(), onStarClick);
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     fireEvent.pointerDown(viewer, { clientX: 770.5, clientY: 965.5 });
     fireEvent.pointerUp(viewer, { clientX: 771, clientY: 966 });
-    expect(onStarClick).toHaveBeenCalledTimes(1);
-    expect(onStarClick.mock.calls[0][0]).toMatchObject({ id: 'S49_39' });
+    expect(onStarClick).not.toHaveBeenCalled();
   });
 
   /**
@@ -310,8 +318,6 @@ describe('FitsRenderer star overlay', () => {
     const stars = makeGridStars().map((star) => ({ ...star, name: 'Gaia DR3 123456', libraryId: null, matchKind: 'matched' as const }));
     const { container } = await renderOverlay(stars, onStarClick);
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')?.textContent).toBe('Gaia DR3 123456');
     fireEvent.pointerDown(viewer, { clientX: 770.5, clientY: 965.5 });
     fireEvent.pointerUp(viewer, { clientX: 771, clientY: 966 });
     expect(onStarClick).not.toHaveBeenCalled();
@@ -325,7 +331,7 @@ describe('FitsRenderer star overlay', () => {
    * The tooltip goes when the pointer leaves the viewer.
    */
   it('hides the hover tooltip when the pointer leaves', async () => {
-    const { container } = await renderOverlay(makeGridStars(), () => {});
+    const { container } = await renderOverlay(makeGridStarsWithMark(), () => {});
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
     expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
@@ -341,7 +347,7 @@ describe('FitsRenderer star overlay', () => {
    */
   it('hides the tooltip when the overlay turns off or the star moves away from the pointer', async () => {
     const { FitsRenderer } = await import('../FitsRenderer');
-    const stars = makeGridStars();
+    const stars = makeGridStarsWithMark();
     const { container, rerender } = await renderOverlay(stars, () => {});
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     const props = {
@@ -367,7 +373,7 @@ describe('FitsRenderer star overlay', () => {
    * A tooltip near the right edge flips to the left of the pointer and stays inside the viewer.
    */
   it('keeps the tooltip inside the viewer near the right edge', async () => {
-    const { container } = await renderOverlay(makeGridStars(), () => {});
+    const { container } = await renderOverlay(makeGridStarsWithMark(), () => {});
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
     const tooltip = container.querySelector('.fits-renderer__star-tooltip') as HTMLElement;

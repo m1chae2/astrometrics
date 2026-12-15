@@ -74,18 +74,6 @@ export function chooseDefaultStack(stacks: readonly ListedStack[]): ListedStack 
     return newest;
 }
 
-/**
- * Tells whether a stack is the newest of its kind (image or spectrum) in the list.
- *
- * @param stacks The stacks from the file list, newest first.
- * @param stack The stack to check.
- * @returns True when no stack of the same kind is listed before it.
- */
-export function isNewestOfKind(stacks: readonly ListedStack[], stack: ListedStack): boolean {
-    const first = stacks.find((item) => Boolean(item.isSpectrum) === Boolean(stack.isSpectrum));
-    return first?.stackedImage === stack.stackedImage;
-}
-
 /** The File Browser filters that match one stack. null means "no match, leave that filter alone". */
 export interface StackFilterMatch {
     /** The camera name exactly as the File Browser's camera filter lists it, or null. */

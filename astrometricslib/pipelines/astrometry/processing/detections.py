@@ -421,6 +421,34 @@ def _load_saved(path: str, saved_path: str) -> FoundStars | None:
         return None
 
 
+def read_saved_dropped_detections(path: str) -> list[dict[str, Any]] | None:
+    """List the extended detections from the saved file, if there is one.
+
+    Unlike `read_dropped_detections`, this tells "no valid file" apart from
+    "the file lists nothing dropped".
+
+    Parameters
+    ----------
+    path : `str`
+        The image. The list is read from the file saved next to a stack, else
+        from the cache folder, when it is still valid (see `_load_saved`).
+
+    Returns
+    -------
+    dropped : `list` [`dict`] or `None`
+        Each with ``x`` and ``y`` in 1-based pixels, ``flux``,
+        ``point_source`` (``probability``, ``qfit``, ``cfit``, ``snr`` and
+        ``status`` ``"dropped"``) and ``reason``. Empty when a valid file
+        lists nothing dropped (a color stack skips the test). `None` when
+        there is no valid file, or it cannot be read.
+    """
+    for saved_path in (sidecar_path(path, DETECTIONS_SIDECAR_SUFFIX), _cache_path(path)):
+        record = read_stamped_record(saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY)
+        if record is not None and record.get("finder_settings") == _finder_settings():
+            return list(record.get("dropped", []))
+    return None
+
+
 def read_dropped_detections(path: str) -> list[dict[str, Any]]:
     """List the detections the finder left out as extended, from the file.
 
@@ -438,11 +466,7 @@ def read_dropped_detections(path: str) -> list[dict[str, Any]]:
         ``status`` ``"dropped"``) and ``reason``. Empty when there is no valid
         file, or nothing was dropped.
     """
-    for saved_path in (sidecar_path(path, DETECTIONS_SIDECAR_SUFFIX), _cache_path(path)):
-        record = read_stamped_record(saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY)
-        if record is not None and record.get("finder_settings") == _finder_settings():
-            return list(record.get("dropped", []))
-    return []
+    return read_saved_dropped_detections(path) or []
 
 
 def _write_saved(saved_path: str, path: str, measurement: FoundStars, dropped: list[dict[str, Any]]) -> bool:

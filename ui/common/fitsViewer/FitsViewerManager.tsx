@@ -3,7 +3,7 @@ import { ImageViewer } from './imageViewer/ImageViewer';
 import { FitsRenderer } from './FitsRenderer';
 import type { FitsRendererHandle } from './FitsRenderer';
 
-import { AstrometryOverlayStar } from '../services/astronomyService';
+import { AstrometryOverlayObject, AstrometryOverlayStar } from '../services/astronomyService';
 import { StretchParameters } from '../types/backendTypes';
 import type { FocusStar, RestoreView } from './hooks/useViewPlacement';
 import type { SavedViewport } from '../utils/imageViewStore';
@@ -43,6 +43,8 @@ interface Props {
   stretchParameters?: StretchParameters | null;
   /** Identified star overlay items. */
   overlayStars?: AstrometryOverlayStar[];
+  /** Galaxies, nebulae and galaxy groups seen on the picture. */
+  overlayObjects?: AstrometryOverlayObject[];
   /** Whether astrometry overlay is enabled. */
   showOverlay?: boolean;
   /** Callback when a star in the overlay is clicked. */
@@ -90,6 +92,7 @@ export const FitsViewerManager = React.forwardRef<FitsRendererHandle, Props>(({
   displayRange,
   stretchParameters,
   overlayStars,
+  overlayObjects,
   showOverlay,
   onStarClick,
   selectedStarId,
@@ -122,6 +125,7 @@ export const FitsViewerManager = React.forwardRef<FitsRendererHandle, Props>(({
         displayRange={displayRange}
         stretchParameters={stretchParameters}
         overlayStars={overlayStars}
+        overlayObjects={overlayObjects}
         showOverlay={showOverlay}
         onStarClick={onStarClick}
         selectedStarId={selectedStarId}

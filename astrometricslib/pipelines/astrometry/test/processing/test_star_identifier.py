@@ -168,6 +168,35 @@ def test_process_image_names_the_stars_with_the_solution_it_finds(monkeypatch: p
     assert named[0][0] is identifier.stellar_objects
 
 
+def test_process_image_reports_each_step_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The steps reach ``on_step`` in order, with growing shares."""
+    identifier = _make_star_identifier()
+    sources = [{"x_centroid": 10.0 * i, "y_centroid": 10.0 * i, "flux": 1000.0 - i} for i in range(1, 8)]
+    # No background-subtracted image: the point-source test is skipped.
+    identifier.detector = MagicMock(last_background_subtracted=None, last_background_noise=None)
+    identifier.detector.detect.return_value = sources
+    identifier.detector.deduplicate.return_value = sources
+    identifier.solver = MagicMock()
+    identifier.solver.solve.return_value = _solved_header()
+    monkeypatch.setattr(identifier, "_calculate_scale_hints", lambda _image: (1.0, 3.0))
+    monkeypatch.setattr(identifier, "_measure_wcs_against_gaia", lambda *_args: None)
+    monkeypatch.setattr(identifier, "identify_stars_with_wcs", lambda *_args: None)
+    steps: list[tuple[float, str]] = []
+
+    identifier.process_image(
+        np.zeros((100, 100)), on_step=lambda share, message: steps.append((share, message))
+    )
+
+    assert [message for _, message in steps] == [
+        "Finding the stars",
+        "Solving the field",
+        "Checking the solution against Gaia",
+        "Naming the stars with SIMBAD and Gaia",
+    ]
+    shares = [share for share, _ in steps]
+    assert shares == sorted(shares) and 0.0 < shares[0] and shares[-1] < 1.0
+
+
 def test_a_frame_with_no_solution_gets_no_star_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify detection only: no SIMBAD query, no name from the mount."""
     identifier = _make_star_identifier()

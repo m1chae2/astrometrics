@@ -6,8 +6,10 @@ are laid out in the library database, and how they are read and saved.
 Layout (``library_schema`` version 2):
 
 - ``targets``: one row per target. Each scalar field of `Target` has its own
-  column; the bright-object preview and the asteroid-detection result are
-  small JSON texts.
+  column; the asteroid-detection result is a small JSON text. A library
+  made before the preview's protected-object choice was removed has a
+  ``preview_bright_object_json`` column too; opening it drops that column
+  (`_drop_removed_columns`), so the layout stays version 2.
 - ``frames``: one row per frame record of a target, keyed by
   ``(target_key, path)``, with a ``position`` that keeps the target's order.
 - ``stacks``: one row per stack of a target, keyed by
@@ -95,7 +97,6 @@ _SCHEMA_STATEMENTS = (
   simbad_object_type TEXT, major_axis_arcmin REAL,
   field_of_view TEXT NOT NULL, main_camera TEXT NOT NULL, main_scope TEXT NOT NULL,
   exposure_s REAL NOT NULL,
-  preview_bright_object_json TEXT NOT NULL,
   asteroid_detection_json TEXT NOT NULL,
   extra_json TEXT,
   revision INTEGER NOT NULL DEFAULT 0,
@@ -307,9 +308,33 @@ def create_library_tables(connection: sqlite3.Connection) -> None:
     """
     for statement in _SCHEMA_STATEMENTS:
         connection.execute(statement)
+    _drop_removed_columns(connection)
     if connection.execute("SELECT COUNT(*) FROM library_schema").fetchone()[0] == 0:
         connection.execute("INSERT INTO library_schema (version) VALUES (?)", (LIBRARY_SCHEMA_VERSION,))
     connection.commit()
+
+
+_REMOVED_TARGET_COLUMNS = ("preview_bright_object_json",)
+"""Columns of ``targets`` that the library no longer uses.
+
+``preview_bright_object_json`` held the preview's protected-object choice,
+removed in issue #229. It is ``NOT NULL`` with no default, so a library that
+still has it could not take a new target.
+"""
+
+
+def _drop_removed_columns(connection: sqlite3.Connection) -> None:
+    """Drop the columns in `_REMOVED_TARGET_COLUMNS` from an older library.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection with no transaction of its own in progress.
+    """
+    present = _table_columns(connection, "targets")
+    for column in _REMOVED_TARGET_COLUMNS:
+        if column in present:
+            connection.execute(f"ALTER TABLE targets DROP COLUMN {column}")
 
 
 def open_library_database(database_path: str, *, read_only: bool = False) -> sqlite3.Connection:
@@ -437,7 +462,6 @@ _TARGET_COLUMNS = _ColumnMap((
     ("main_camera", "main_camera", _TEXT),
     ("main_scope", "main_scope", _TEXT),
     ("exposure_s", "exposure_s", _REAL),
-    ("preview_bright_object_json", "preview_bright_object", _JSON),
     ("asteroid_detection_json", "asteroid_detection", _JSON),
 ))
 """The target's own columns. ``frames`` and ``stacks`` have tables."""

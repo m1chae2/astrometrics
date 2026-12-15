@@ -72,13 +72,6 @@
       "interim_block": "",
       "note": ""
     },
-    "processing_enhance": {
-      "tool_class": "process",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "processing_enhancement_run": {
       "tool_class": "process",
       "category": "image-processing",

@@ -6,11 +6,13 @@ result next to the stack in two files. The full record is
 detection and every catalog star the finder missed). The small one is
 ``<stack>_labels.json``. It holds only what a label on the picture needs for
 each matched star: the name, the 1-based pixel position on the stack and the
-id of the star's library record.
+id of the star's library record. A file of the current version also lists the
+galaxies, nebulae and groups of galaxies the run saw on the stack (see
+`FieldObject`); a file of the first version has none.
 
 This module reads the small file and the stack's plate solution. A stack
-entry of a target gives them as its ``field_stars`` and ``wcs`` properties
-(see `StackConfigurationResult`). It
+entry of a target gives them as its ``field_stars``, ``field_objects`` and
+``wcs`` properties (see `StackConfigurationResult`). It
 imports no pipeline code, so reading a target stays cheap. The pipeline code
 that writes the file lives in
 `astrometricslib.pipelines.astrometry.processing.stack_identification`.
@@ -36,8 +38,10 @@ __all__ = [
     "LABELS_FILE_VERSION",
     "LABELS_SIDECAR_SUFFIX",
     "LABELS_STAMP_KEY",
+    "FieldObject",
     "FieldStar",
     "labels_path_for",
+    "read_field_objects",
     "read_field_stars",
     "read_labels_record",
     "read_stack_wcs",
@@ -49,8 +53,14 @@ logger = logging.getLogger(__name__)
 # What follows the stack's name (without .fits) in the labels file's name.
 LABELS_SIDECAR_SUFFIX = "_labels.json"
 
-# Raise this when the layout of the labels file changes.
-LABELS_FILE_VERSION = 1
+# Raise this when the layout of the labels file changes. Version 2 added the
+# ``objects`` list and its header (``object_search``).
+LABELS_FILE_VERSION = 2
+
+# The versions `read_labels_record` still reads. A version 1 file has stars
+# only (no ``objects``), so it reads as a file with no objects; the run that
+# names stars treats it as not current and writes version 2.
+READABLE_LABELS_VERSIONS = (1, LABELS_FILE_VERSION)
 
 # The key that holds the stack's stamp in the labels file.
 LABELS_STAMP_KEY = "stack_stamp"
@@ -82,6 +92,60 @@ class FieldStar(BaseModel):
     x: float
     y: float
     star_id: str
+
+
+class FieldObject(BaseModel):
+    """One galaxy, nebula or group of galaxies seen on a stack.
+
+    The catalog (SIMBAD) lists the object with a size and an angle; the run
+    keeps it only when the stack shows it (see
+    `astrometricslib.pipelines.astrometry.processing.field_objects`).
+
+    Parameters
+    ----------
+    name : `str`
+        The text drawn: the object's most familiar catalog name.
+    simbad_id : `str`
+        SIMBAD's main identifier of the object.
+    kind : `str`
+        ``"galaxy"``, ``"nebula"`` or ``"group"`` (a group of galaxies).
+    x, y : `float`
+        The center in 1-based pixels of the stack, as for `FieldStar`.
+    major_axis_px, minor_axis_px : `float`
+        The full lengths of the ellipse's two axes, in pixels.
+    angle_deg : `float`
+        The angle of the major axis in the pixel frame, in degrees from the
+        +x direction toward +y (the sky angle already went through the plate
+        solution, so a mirrored picture is right).
+    ra_deg, dec_deg : `float`
+        The catalog position, in degrees.
+    major_axis_arcmin, minor_axis_arcmin : `float`
+        The catalog's full axes on the sky, in arcminutes. The minor axis
+        equals the major axis when the catalog gave no shape.
+    shape_assumed : `bool`
+        True when the catalog gave no minor axis or no angle, so the outline
+        is a circle of the major axis.
+    members : `list` [`str`]
+        For a group, the names of its members seen in the stack; empty for
+        any other object.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    simbad_id: str
+    kind: str
+    x: float
+    y: float
+    major_axis_px: float
+    minor_axis_px: float
+    angle_deg: float
+    ra_deg: float
+    dec_deg: float
+    major_axis_arcmin: float
+    minor_axis_arcmin: float
+    shape_assumed: bool = False
+    members: list[str] = []
 
 
 def labels_path_for(stack_path: str) -> str:
@@ -133,7 +197,9 @@ def read_labels_record(stack_path: str) -> dict[str, Any] | None:
     -------
     record : `dict` or `None`
         The whole saved record, or `None` when there is no file, it cannot be
-        read, or its version or its stamp differs from the stack now.
+        read, its version is not one that is still read (1 and 2), or its
+        stamp differs from the stack now. The record's ``version`` says which
+        layout it has.
     """
     stamp = stack_stamp(stack_path)
     if stamp is None:
@@ -147,7 +213,7 @@ def read_labels_record(stack_path: str) -> dict[str, Any] | None:
     except (OSError, ValueError) as error:
         logger.debug("Could not read the labels file %s: %s", saved_path, error)
         return None
-    if not isinstance(record, dict) or record.get("version") != LABELS_FILE_VERSION:
+    if not isinstance(record, dict) or record.get("version") not in READABLE_LABELS_VERSIONS:
         return None
     return record if record.get(LABELS_STAMP_KEY) == stamp else None
 
@@ -172,6 +238,33 @@ def read_field_stars(stack_path: str) -> list[FieldStar]:
         return [FieldStar.model_validate(star) for star in record.get("stars", [])]
     except (ValueError, TypeError) as error:
         logger.debug("The labels file of %s holds a bad star: %s", stack_path, error)
+        return []
+
+
+def read_field_objects(stack_path: str) -> list[FieldObject]:
+    """Read the objects seen on a stack from its labels file.
+
+    The star lists are not read into models: only the ``objects`` list is.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack's FITS file.
+
+    Returns
+    -------
+    objects : `list` [`FieldObject`]
+        The objects, in the file's order. Empty when there is no current
+        file, the file has no objects (a version 1 file, or none seen), or a
+        listed object is bad.
+    """
+    record = read_labels_record(stack_path)
+    if record is None:
+        return []
+    try:
+        return [FieldObject.model_validate(entry) for entry in record.get("objects", [])]
+    except (ValueError, TypeError) as error:
+        logger.debug("The labels file of %s holds a bad object: %s", stack_path, error)
         return []
 
 

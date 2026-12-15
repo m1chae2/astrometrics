@@ -57,8 +57,7 @@ The package root holds 29 names:
   `FilterType`;
 - the input models: `CaptureSetting`, which says which calibration sets a
   call means, `EnhancementSettings`, the picture choices of one
-  enhancement run, `PreviewBrightObject`, the object a target's picture
-  protects, `JobSummary`, the recorded job that ``jobs.get_log`` and
+  enhancement run, `JobSummary`, the recorded job that ``jobs.get_log`` and
   ``jobs.get_warnings`` take, and `SkyPosition`, a place on the sky in
   ICRS degrees that is neither a target nor a star;
 - the equipment: `ObservatoryConfiguration` and the models it is built
@@ -119,7 +118,7 @@ from astrometricslib.models.processing_results import EnhancementSettings
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.sky_position import SkyPosition
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, PreviewBrightObject, Target
+from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.stacking.post_processing.interrupted_jobs import restore_interrupted_stacks
 
 if TYPE_CHECKING:
@@ -318,7 +317,6 @@ __all__ = [
     "Mount",
     "Observatories",
     "ObservatoryConfiguration",
-    "PreviewBrightObject",
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",

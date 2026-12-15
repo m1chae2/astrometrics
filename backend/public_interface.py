@@ -195,13 +195,6 @@ RPC_METHODS: tuple[str, ...] = (
     # the target's stacks by camera and optic; that stack gets its own
     # pictures and the pointer is left alone.
     "processing:remake_preview",
-    # The nebulae and galaxies SIMBAD lists inside a target's stack (a read;
-    # asks SIMBAD once per stack file and keeps the list beside the stack).
-    "processing:list_bright_objects",
-    # Saves which object the preview's masked stretch protects on the target
-    # (a write; used the next time the stack or its preview is made). With
-    # mode "object", a `name` in any spelling picks an object of the list.
-    "processing:set_bright_object",
     # What a stack would do with its frames: the frames it would set aside and
     # why, and the darks, flats and bias each exposure group would use (a read;
     # a background job, because it reads every frame).
@@ -244,7 +237,13 @@ RPC_METHODS: tuple[str, ...] = (
     # Runs the astrometry run on one stack (`target_id`, `stack_path`, optional
     # `force`) as its own job; the run names the stack's stars last.
     # `get_stack_identification` gives the stack's labels with `hasPhotometry`,
-    # `namedCount`, `photometryCount` and `noPlateSolution`.
+    # `hasSpectroscopy`, `namedCount`, `photometryCount`, `spectroscopyCount`
+    # and `noPlateSolution`, and its `objects`
+    # (galaxies, nebulae and groups with their ellipse in picture pixels and
+    # on the sky; an empty list for a stack made before objects were kept).
+    # The labels sit on the stack's processed picture (moved by its crop
+    # corner); `on_stack: true` keeps them on the stack's own pixels, for a
+    # viewer that draws the stack file.
     "analysis:identify_stack",
     "analysis:get_stack_identification",
     # Target library

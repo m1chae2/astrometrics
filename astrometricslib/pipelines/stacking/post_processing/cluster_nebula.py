@@ -11,9 +11,9 @@ The rule is this. A target that SIMBAD calls a cluster counts as a nebula
 when the stack's field holds a nebula that contains the target's position.
 "Contains" means the target lies within half the nebula's major axis of the
 nebula's position, so the target is inside the nebula's disc. The nebulae
-come from `list_bright_object_choices`, the same list the user can choose
-from in the image viewer, so no target name is written in the code and the
-rule needs only data the library already keeps (the stack's plate solution
+come from `list_bright_object_choices`, SIMBAD's list of the nebulae and
+galaxies in the stack's field, so no target name is written in the code and
+the rule needs only data the library already keeps (the stack's plate solution
 and SIMBAD's stored answers).
 
 A cluster with no such nebula stays a cluster. That covers real open and
@@ -158,8 +158,8 @@ def refine_object_category(
         The target's kind from its SIMBAD type (`Target.object_category`).
     anchor : `TargetAnchor` or `None`
         The target's catalog position. Without one the cluster stays a
-        cluster. An anchor set to a chosen object (mode ``"object"``) or to
-        off is not refined: the user's choice stands.
+        cluster. An anchor set to a seen object (mode ``"seen"``) is not
+        refined.
     stacked_path : `str`
         A FITS file with the stack's plate solution (the stack or the
         scratch copy of it the preview works on).

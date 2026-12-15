@@ -2,7 +2,7 @@
  * @fileoverview Tests for `useStackAstrometryOverlay`, the Astrometry switch logic that Image Processing and
  * the Image Viewer share: every named star is returned (those with photometry flagged), the count line is
  * written from the backend's counts, the first click on a stack with no names starts the job, and a stack
- * with no plate solution is a status.
+ * with no plate solution is a status. A viewer that draws the stack file asks for the stack's own pixels.
  */
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -77,6 +77,20 @@ describe('useStackAstrometryOverlay', () => {
     rerender({ enabled: true });
     await waitFor(() => expect(result.current.stars).toHaveLength(2));
     expect(callBackendMock).not.toHaveBeenCalledWith('analysis:identify_stack', expect.anything());
+  });
+
+  it('asks for the stack pixels only when the viewer draws the stack file', async () => {
+    callBackendMock.mockResolvedValue(NAMED);
+    const picture = renderHook(() => useStackAstrometryOverlay('M 81', '/stack.fits', true), { wrapper });
+    await waitFor(() => expect(picture.result.current.stars).toHaveLength(2));
+    expect(callBackendMock).toHaveBeenLastCalledWith(
+      'analysis:get_stack_identification', { target_id: 'M 81', stack_path: '/stack.fits' }
+    );
+    const stack = renderHook(() => useStackAstrometryOverlay('M 81', '/stack.fits', true, true), { wrapper });
+    await waitFor(() => expect(stack.result.current.stars).toHaveLength(2));
+    expect(callBackendMock).toHaveBeenLastCalledWith(
+      'analysis:get_stack_identification', { target_id: 'M 81', stack_path: '/stack.fits', on_stack: true }
+    );
   });
 
   it('reports a stack with no plate solution as a status and draws nothing', async () => {

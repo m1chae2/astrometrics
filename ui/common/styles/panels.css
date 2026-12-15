@@ -45,6 +45,16 @@
     min-width: 0;
 }
 
+/* Quiet content after the title: normal weight, and the first part of the row to give way. */
+.panel__title-end {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    margin-left: var(--space-2);
+    overflow: hidden;
+    font-weight: normal;
+}
+
 .panel__header-start > .panel__title-text {
     overflow: hidden;
     text-overflow: ellipsis;

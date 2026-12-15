@@ -30,7 +30,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 
 if TYPE_CHECKING:
-    from astrometricslib.utilities.stack_labels import FieldStar
+    from astrometricslib.utilities.stack_labels import FieldObject, FieldStar
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -362,6 +362,29 @@ class StackConfigurationResult(BaseModel):
 
         return read_field_stars(self.stacked_image) if self.stacked_image else []
 
+    @property
+    def field_objects(self) -> list[FieldObject]:
+        """Read the galaxies, nebulae and groups astrometry saw on this stack.
+
+        The objects come from the stack's labels file on every use, without
+        reading its star lists, and only while the file's stamp matches the
+        stack. This is a plain property, not a field: it is not saved or
+        serialized.
+
+        Returns
+        -------
+        field_objects : `list` [`FieldObject`]
+            Each object has ``name``, ``simbad_id``, ``kind``, ``x``, ``y``
+            (1-based pixels), ``major_axis_px``, ``minor_axis_px``,
+            ``angle_deg``, ``ra_deg``, ``dec_deg``, ``major_axis_arcmin``,
+            ``minor_axis_arcmin``, ``shape_assumed`` and ``members``. Empty
+            when no run has looked for objects on the stack, none was seen,
+            or the stack changed since.
+        """
+        from astrometricslib.utilities.stack_labels import read_field_objects
+
+        return read_field_objects(self.stacked_image) if self.stacked_image else []
+
 
 class AsteroidDetectionResult(BaseModel):
     """One asteroid-detection run's candidates and quality assessment."""
@@ -386,36 +409,6 @@ class TargetObjectType(StrEnum):
     COMET = "comet"
     CALIBRATION = "calibration"
     STAR = "star"
-
-
-class PreviewBrightObject(BaseModel):
-    """Which object the preview's masked stretch protects, as the user chose.
-
-    Attributes
-    ----------
-    mode : `str`
-        ``"auto"`` (the default) lets the stretch use the target's own
-        catalog position and kind. ``"off"`` never uses the masked stretch.
-        ``"object"`` protects the object named below, whatever the target's
-        kind.
-    simbad_id : `str` or `None`
-        SIMBAD's main name of the chosen object (mode ``"object"``).
-    ra_deg : `float` or `None`
-        The chosen object's right ascension in degrees (ICRS, J2000).
-    dec_deg : `float` or `None`
-        The chosen object's declination in degrees.
-    major_axis_arcmin : `float` or `None`
-        SIMBAD's major axis of the chosen object in arcminutes, or `None`
-        when SIMBAD gives none (then only its position is checked).
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    mode: str = Field(default="auto", alias="mode", pattern="^(auto|off|object)$")
-    simbad_id: str | None = Field(default=None, alias="simbadId")
-    ra_deg: float | None = Field(default=None, alias="raDeg")
-    dec_deg: float | None = Field(default=None, alias="decDeg")
-    major_axis_arcmin: float | None = Field(default=None, alias="majorAxisArcmin")
 
 
 class Target(BaseModel):
@@ -453,13 +446,6 @@ class Target(BaseModel):
     # records it as the target-size basis (issue #175), so the values sized to
     # the target follow it.
     major_axis_arcmin: float | None = Field(default=None, alias="majorAxisArcmin")
-    # Which object the preview's masked stretch protects (see
-    # `astrometricslib.pipelines.stacking.post_processing.masked_stretch`).
-    # The default, "auto", is the rule used before the choice existed. The
-    # choice is read the next time the stack's preview is made.
-    preview_bright_object: PreviewBrightObject = Field(
-        default_factory=PreviewBrightObject, alias="previewBrightObject"
-    )
     field_of_view: str = Field(default="0′", alias="fieldOfView")
     main_camera: str = Field(default="", alias="mainCamera")
     main_scope: str = Field(default="", alias="mainScope")

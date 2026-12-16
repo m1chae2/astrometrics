@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Starts, watches and stops the Python backend that the desktop app talks to.
+ *
+ * It spawns the backend, logs its output, waits for it to finish warming up and ends it when the app quits.
+ */
+
 import { spawn } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -7,6 +13,7 @@ import log from 'electron-log';
 import { getPlatform } from './platforms/index.js';
 import { checkReady, readyUrl as backendReadyUrl } from './backend_client.js';
 import { isHarnessRun } from './harness_mode.js';
+import { BackendLineReader } from './backend_log_level.js';
 
 /**
  * Manages the backend process lifecycle.
@@ -288,27 +295,36 @@ export class BackendManager {
     return path.join(this.app.getAppPath(), ...parts);
   }
 
+  /**
+   * Logs the spawned backend's output and watches it for the line that says the backend is ready.
+   *
+   * Output is logged one whole line at a time, at the level the backend wrote into the line (see
+   * `backend_log_level.js`), so a normal start-up message on stderr is not logged as an error.
+   *
+   * @private
+   * @param {(() => void) | undefined} onReady - Called each time a line says the backend is ready.
+   * @return {void}
+   */
   _setupListeners(onReady) {
-    const checkReady = (data) => {
-      const str = data.toString();
-      if (str.includes('Application startup complete') || str.includes('Astrometrics Backend Running')) {
-        log.info('Backend signaled readiness!');
-        if (onReady) onReady();
+    const readers = { stdout: new BackendLineReader('stdout'), stderr: new BackendLineReader('stderr') };
+
+    const handleLines = (lines) => {
+      for (const { line, level } of lines) {
+        log[level](`[Backend]: ${line}`);
+        if (line.includes('Application startup complete') || line.includes('Astrometrics Backend Running')) {
+          log.info('Backend signaled readiness!');
+          if (onReady) onReady();
+        }
       }
     };
 
-    this.backendProcess.stdout.on('data', (data) => {
-      log.info(`[Backend]: ${data}`);
-      checkReady(data);
-    });
-
-    this.backendProcess.stderr.on('data', (data) => {
-      log.error(`[Backend]: ${data}`);
-      checkReady(data);
-    });
+    this.backendProcess.stdout.on('data', (data) => handleLines(readers.stdout.push(data)));
+    this.backendProcess.stderr.on('data', (data) => handleLines(readers.stderr.push(data)));
 
     this.backendProcess.on('error', (err) => log.error('Backend process error:', err));
     this.backendProcess.on('close', (code) => {
+      handleLines(readers.stdout.flush());
+      handleLines(readers.stderr.flush());
       this.backendExited = true;
       log.info(`Backend exited with code ${code}`);
     });

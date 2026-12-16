@@ -120,6 +120,40 @@ describe('Electron Platform Adapters', () => {
       expect(args[args.length - 1]).toBe('-Url');
     });
 
+    /** Verifies the installed app's advice points to the Start menu and its own log */
+    it('gives installed-app advice for a backend that is not running', () => {
+      const advice = platform.backendStartAdvice(true);
+      expect(advice).toContain('Start menu');
+      expect(advice).not.toContain('run_astrometrics.ps1');
+    });
+
+    /** Verifies the installed app's Jump List starts its own program with --mode */
+    it('registers Jump List tasks that start the installed program', () => {
+      const mockApp = {
+        isPackaged: true,
+        setUserTasks: vi.fn(),
+        getAppPath: vi.fn(() => 'C:/Programs/Astrometrics/resources/app')
+      } as any;
+
+      platform.setupUserTasks(mockApp);
+      const tasks = mockApp.setUserTasks.mock.calls[0][0];
+      expect(tasks[0].program).toBe(process.execPath);
+      expect(tasks[0].arguments).toBe('--mode="Planetarium"');
+      expect(tasks[2].arguments).toBe('--mode="Image Processing"');
+    });
+
+    /** Verifies the installed app registers its own program for astrometrics:// links */
+    it('registers the installed program as the astrometrics:// handler', () => {
+      const mockApp = {
+        isPackaged: true,
+        setAsDefaultProtocolClient: vi.fn(),
+        getAppPath: vi.fn(() => 'C:/Programs/Astrometrics/resources/app')
+      } as any;
+
+      platform.registerProtocolClient(mockApp);
+      expect(mockApp.setAsDefaultProtocolClient).toHaveBeenCalledWith('astrometrics', process.execPath, []);
+    });
+
     /** Verifies notification option adapting for Windows Toast */
     it('adapts notification options and action buttons for Windows', () => {
       const mockApp = {

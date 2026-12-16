@@ -17,10 +17,13 @@ The method, in five steps:
    (the shape changes over the field), combined into a `GriddedPSFModel`.
    When a cell has too few clean stars, one ePSF for the whole image is
    used; when there are too few stars for that, nothing is tested.
-3. Fit every detection with that shape (`PSFPhotometry`). The fit gives
-   ``qfit`` (the fit residual, relative to the flux) and ``cfit`` (the
-   residual of the central pixel, relative to the flux). A point source fits
-   well, an extended source leaves a residual.
+3. Fit every detection with that shape (`PSFPhotometry`, one round, close
+   detections fitted together). The fit gives ``qfit`` (the fit residual,
+   relative to the flux) and ``cfit`` (the residual of the central pixel,
+   relative to the flux). A point source fits well, an extended source
+   leaves a residual. The residual is not searched for more sources: on a
+   bright star the small mismatch of the shape would be found as false
+   sources inside the star itself.
 4. Measure the signal-to-noise ratio of each detection in an aperture, with
    the background and the noise taken from a ring around the detection.
 5. Turn ``qfit``, ``cfit`` and the signal-to-noise ratio into a probability
@@ -95,12 +98,11 @@ from astropy.stats import SigmaClip
 from astropy.table import Table
 from photutils.aperture import ApertureStats, CircularAnnulus, CircularAperture, aperture_photometry
 from photutils.background import LocalBackground, MedianBackground
-from photutils.detection import DAOStarFinder
 from photutils.psf import (
     EPSFBuilder,
     GriddedPSFModel,
     ImagePSF,
-    IterativePSFPhotometry,
+    PSFPhotometry,
     SourceGrouper,
     extract_stars,
 )
@@ -349,20 +351,6 @@ POINT_SOURCE_LOCAL_BACKGROUND_FWHM_RANGE = _method_choice(
     (2.5, 4.5),
     "× star width",
     "Inner and outer radius of the ring whose median is the local background of each fit.",
-    ParameterRole.MEASUREMENT,
-)
-POINT_SOURCE_RESIDUAL_MAXIMUM_ITERATIONS = _method_choice(
-    "residual_maximum_iterations",
-    2,
-    "iterations",
-    "Rounds of the fit: the first fits the detections, each later one the sources the residual shows.",
-    ParameterRole.MEASUREMENT,
-)
-POINT_SOURCE_RESIDUAL_DETECTION_SIGMA = _method_choice(
-    "residual_detection_sigma",
-    5.0,
-    "× pixel noise",
-    "Threshold, above the pixel noise, for a source found in the residual of a fit round.",
     ParameterRole.MEASUREMENT,
 )
 POINT_SOURCE_SHAPE_STAMP_FWHM = _method_choice(
@@ -1373,12 +1361,6 @@ class _FitSettings:
         Detections closer than this are fitted together, in pixels.
     aperture_radius : `float`
         The radius of the first flux estimate, in pixels.
-    detection_threshold : `float`
-        The residual-finder threshold, in the image's units.
-    width : `float`
-        The star width, the residual finder's kernel, in pixels.
-    maximum_iterations : `int`
-        The most residual rounds.
     noise : `float`
         The pixel noise, the weight of the fit.
     """
@@ -1388,9 +1370,6 @@ class _FitSettings:
     background_outer: float
     grouping_distance: float
     aperture_radius: float
-    detection_threshold: float
-    width: float
-    maximum_iterations: int
     noise: float
 
 
@@ -1406,12 +1385,13 @@ def _fit(
 
     Each fit has its own local background (the median of a ring around the
     detection, which keeps the unresolved light of a crowded field out of the
-    shape) and runs as photutils `IterativePSFPhotometry`: after the first
-    round, sources that the residual still shows are fitted with the
-    detections, so a close neighbor does not leave its light in a detection's
-    ``qfit``. These extra sources only help the fit; they are not returned,
-    and no detection is added to the list. Both settings were chosen on the
-    crowded M 13 field.
+    shape) and runs as photutils `PSFPhotometry`, in one round. Detections
+    closer than the grouping distance are fitted together, so a listed
+    neighbor does not leave its light in a detection's ``qfit``. No sources
+    are looked for in the residual: on a bright star a shape mismatch of 1%
+    is already far above the noise, so a residual search found false sources
+    inside the star's own profile and its ``qfit`` jumped (see the comment in
+    `_fit_here`).
 
     A list of two blocks' worth of detections or more is cut into blocks
     (`_split_into_blocks`), each fitted on its own part of the image; the
@@ -1453,9 +1433,6 @@ def _fit(
         background_outer=outer,
         grouping_distance=float(resolve(POINT_SOURCE_GROUPING_FWHM).value) * width,
         aperture_radius=float(resolve(POINT_SOURCE_FIT_APERTURE_FWHM).value) * width,
-        detection_threshold=float(resolve(POINT_SOURCE_RESIDUAL_DETECTION_SIGMA).value) * noise,
-        width=width,
-        maximum_iterations=int(resolve(POINT_SOURCE_RESIDUAL_MAXIMUM_ITERATIONS).value),
         noise=noise,
     )
     block_count = len(positions) // _SOURCES_PER_BLOCK
@@ -1559,19 +1536,21 @@ def _fit_here(
     local_background = LocalBackground(
         settings.background_inner, settings.background_outer, bkg_estimator=MedianBackground()
     )
-    photometry = IterativePSFPhotometry(
+    # One round, with no search of the residual for missed sources. A second
+    # round (photutils `IterativePSFPhotometry`, residual sources above 5 times
+    # the pixel noise) split bright stars: a 1% shape mismatch leaves a
+    # residual of about 10 times the noise, so it added false sources inside
+    # the star's own profile. On the M 27 ZWO stack (2026-12-16), a slightly
+    # different star shape then moved isolated bright stars from P 0.99 to
+    # 0.06, and log10(qfit) by 0.49 dex (0.06 dex with one round). The finder
+    # keeps close pairs down to 4 pixels, so the neighbors the second round
+    # was meant to catch are mostly listed and fitted together already.
+    photometry = PSFPhotometry(
         model,
         (settings.box, settings.box),
-        finder=DAOStarFinder(
-            threshold=settings.detection_threshold,
-            fwhm=settings.width,
-            exclude_border=False,
-        ),
         grouper=SourceGrouper(min_separation=settings.grouping_distance),
         aperture_radius=settings.aperture_radius,
         local_bkg_estimator=local_background,
-        maxiters=settings.maximum_iterations,
-        mode="all",
     )
     with warnings.catch_warnings():
         # Fits that do not converge, or touch the image edge, are expected for
@@ -1582,8 +1561,6 @@ def _fit_here(
             error=np.full(image.shape, settings.noise),
             init_params=Table({"x_init": positions[:, 0], "y_init": positions[:, 1]}),
         )
-    # Sources found in the residual helped the fit and are not returned.
-    result = result[np.asarray(result["iter_detected"]) == 1]
     result.sort("id")
     return np.asarray(result["qfit"], dtype=float), np.asarray(result["cfit"], dtype=float)
 

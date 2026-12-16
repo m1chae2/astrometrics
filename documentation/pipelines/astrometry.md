@@ -22,7 +22,7 @@ Astrometry works out where an image points on the sky and which stars it contain
    :::{admonition} Tools used
    :class: tip
    - Star shape model: [`photutils.psf.EPSFBuilder`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.EPSFBuilder.html).
-   - Fit of each detection: [`photutils.psf.IterativePSFPhotometry`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.IterativePSFPhotometry.html).
+   - Fit of each detection: [`photutils.psf.PSFPhotometry`](https://photutils.readthedocs.io/en/stable/api/photutils.psf.PSFPhotometry.html).
    :::
 3. **Solve the plate.** The solver returns the center, rotation and scale of the image. Siril solves on this computer when the image header holds a starting position, which the capture software records from the mount. Otherwise the online astrometry.net service is used.
 

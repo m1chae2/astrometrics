@@ -12,15 +12,16 @@
 # on windows-latest, then build/windows/test_install.ps1 installs it silently,
 # starts the installed backend and waits for /api/ready, uninstalls it, and
 # checks that the user's data folder is kept. The installer is kept for 14
-# days, like the .deb. It takes about 15 to 25 minutes. It is not yet part of
-# the release below.
+# days, like the .deb. It takes about 15 to 25 minutes.
 #
-# On a version tag (v*), a second job adds a SHA-256 checksum file and a
-# signed build-provenance attestation (who built the .deb, from which commit
-# and workflow), then attaches both and the .deb to a draft GitHub release.
-# The draft stays unpublished until someone publishes it by hand. Anyone can
-# check a downloaded .deb with:
+# On a version tag (v*), a third job, once both builds pass, writes a SHA-256
+# checksum file for the .deb and the installer and a signed build-provenance
+# attestation (who built them, from which commit and workflow), then attaches
+# the checksums, the .deb and the installer to a draft GitHub release. The
+# draft stays unpublished until someone publishes it by hand. Anyone can check
+# a downloaded file with:
 #   gh attestation verify astrometrics_*.deb --repo m1chae2/astrometrics
+#   gh attestation verify Astrometrics-Setup-*.exe --repo m1chae2/astrometrics
 # ==============================================================================
 
 name: package
@@ -169,7 +170,7 @@ jobs:
 
   release:
     name: Attest and Draft the Release
-    needs: deb
+    needs: [deb, windows-installer]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -183,22 +184,32 @@ jobs:
           name: astrometrics-deb
           path: release
 
+      # The .exe only: the .blockmap is for automatic updates, which the app
+      # does not use.
+      - name: Get the Windows installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: astrometrics-windows-installer
+          path: release/windows
+
       - name: Write the checksum file
         working-directory: release
         run: |
-          find . -mindepth 2 -name '*.deb' -exec mv {} . \;
-          sha256sum ./*.deb | sed 's| \./| |' > SHA256SUMS
+          find . -mindepth 2 \( -name '*.deb' -o -name 'Astrometrics-Setup-*.exe' \) -exec mv {} . \;
+          sha256sum ./*.deb ./*.exe | sed 's| \./| |' > SHA256SUMS
           cat SHA256SUMS
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: release/*.deb
+          subject-path: |
+            release/*.deb
+            release/*.exe
 
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/*.deb release/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" release/*.deb release/*.exe release/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
             --title "Astrometrics $GITHUB_REF_NAME"

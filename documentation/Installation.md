@@ -1,10 +1,25 @@
 # Installation
 
-This page covers the installation of the Astrometrics desktop app from source on Ubuntu Linux. For the Python libraries, see [Using the libraries](api/using_the_libraries.md). This page explains the requirements, the installation steps, the configuration, the check of the installation, updates, removal and troubleshooting.
+This page covers the installation of the Astrometrics desktop app from source on Ubuntu Linux, and the Windows installer. For the Python libraries, see [Using the libraries](api/using_the_libraries.md). This page explains the requirements, the installation steps, the configuration, the check of the installation, updates, removal and troubleshooting.
 
 :::{note}
-Ubuntu is the main supported system. Windows 11 runs the app from source for frames already on disk: viewing, stacking and quality measurements. Run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
+Ubuntu is the main supported system. Windows 11 runs the app for frames already on disk: viewing, stacking and quality measurements. Use the [Windows installer](#windows-installer), or install from source: run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
 :::
+
+## Windows installer
+
+The installer puts the app on Windows 11 for the current user, without administrator rights. It needs no Python or Node.js, because the app carries its own copy of the backend.
+
+1. Download `Astrometrics-Setup-<version>-x64.exe` and `SHA256SUMS` from the [releases page](https://github.com/m1chae2/astrometrics/releases).
+2. Optional: check the download. In PowerShell, `Get-FileHash .\Astrometrics-Setup-<version>-x64.exe` prints a checksum that must match the line for the installer in `SHA256SUMS`.
+3. Run the installer. It is not signed, so Windows SmartScreen warns that it protected the PC. Select More info, then Run anyway.
+4. Start Astrometrics from the Start menu or the desktop shortcut.
+
+The app is installed in `%LOCALAPPDATA%\Programs\astrometrics`. Its settings, databases and logs are in `%LOCALAPPDATA%\Astrometrics`. The installer adds Astrometrics to the Open with menu of FITS files without making it the default program.
+
+The installer does not set up Siril, GraXpert or Siril's star catalog. To stack, install Siril for Windows and set Siril Executable in [Settings](user_interface/manual/settings.md) to its `siril-cli.exe`. Plate solving with Siril's star catalog and gradient removal with GraXpert need the installation from source.
+
+To update, run the newer installer. To remove the app, use Settings, then Apps, then Installed apps in Windows. Removing it keeps `%LOCALAPPDATA%\Astrometrics` and the frames.
 
 ## Requirements
 
@@ -142,6 +157,7 @@ The frames stay in the library folder set as Library Path.
 - Four settings need a check before use: Library Path, astrometry.net API Key, Siril Executable and Stack Weight.
 - The status command and the status dot in the status header confirm that the app runs.
 - Updating repeats the setup script after `git pull`, and uninstalling removes the repository folder.
+- On Windows, the installer puts the app in place without Python or Node.js; stacking also needs Siril, set in Settings.
 
 ## Sections
 

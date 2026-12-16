@@ -412,7 +412,7 @@ def get_star_spectrum(storage: Any, star: StellarObject) -> SpectroscopyResult |
         The star's spectrum, or `None` when it has none.
     """
     del storage
-    return star.spectroscopy if star.has_spectra else None
+    return star.spectroscopy if star.spectrum is not None else None
 
 
 def _within_magnitudes(

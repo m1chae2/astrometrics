@@ -444,7 +444,8 @@ def read_field(
         if star is None or star.photometry is None or len(star.photometry.fluxes_normalized) < minimum_points:
             continue
         stars.append(star)
-        if star.known_variability == KnownVariability.KNOWN_VARIABLE:
+        variability = star.catalog.variability if star.catalog is not None else None
+        if variability is not None and variability.verdict == KnownVariability.KNOWN_VARIABLE:
             known.add(star.id)
     return stars, known
 

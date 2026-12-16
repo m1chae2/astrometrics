@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 from astrometricslib import StellarObject
 from wayfindinglib.drivers.catalog.base_catalog_driver import CatalogDriver
+from wayfindinglib.models.planning.star_values import sky_from_degrees
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,7 @@ class DeepStarCatalogDriver(CatalogDriver):
                 name=f"Gaia DR3 {source_id}",
                 ra=star_ra,
                 dec=star_dec,
+                sky=sky_from_degrees(star_ra, star_dec),
                 magnitude=magnitude,
                 spectralType="",
             )

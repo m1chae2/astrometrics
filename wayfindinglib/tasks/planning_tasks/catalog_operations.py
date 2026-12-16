@@ -32,6 +32,7 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     read_simbad_field,
     resolve_simbad_radec,
 )
+from wayfindinglib.models.planning.star_values import sky_from_degrees, star_position_degrees
 
 if TYPE_CHECKING:
     from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
@@ -297,13 +298,11 @@ def astrometrics_catalog(
     candidate_star_ra: list[Any] = []
     candidate_star_dec: list[Any] = []
     for star in stars:
-        # Skip uninitialized or empty coordinates to prevent massive overhead
-        ra_degrees_value = star.right_ascension
-        dec_degrees_value = star.declination
-        if ra_degrees_value in (None, "", "None", 0.0, 0) and dec_degrees_value in (None, "", "None", 0.0, 0):
+        # Skip stars with no position to prevent massive overhead
+        position = star_position_degrees(star)
+        if position is None:
             continue
-        if ra_degrees_value in (None, "", "None") or dec_degrees_value in (None, "", "None"):
-            continue
+        ra_degrees_value, dec_degrees_value = position
         candidate_stars.append(star)
         candidate_star_ra.append(ra_degrees_value)
         candidate_star_dec.append(dec_degrees_value)
@@ -406,6 +405,7 @@ def global_catalog(
                         name=main_id,
                         ra=ra_degrees_value,
                         dec=dec_degrees_value,
+                        sky=sky_from_degrees(ra_degrees_value, dec_degrees_value),
                         magnitude=magnitude,
                         spectralType=sp_type or "",
                     )

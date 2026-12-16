@@ -15,6 +15,11 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     read_simbad_field,
     resolve_simbad_radec,
 )
+from wayfindinglib.models.planning.star_values import (
+    sky_from_degrees,
+    star_catalog_magnitude,
+    star_position_degrees,
+)
 
 if TYPE_CHECKING:
     from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
@@ -68,10 +73,7 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
     name_matches.sort(key=lambda star: star.id != target_name)
     for star in name_matches:
         # Only return if coordinates are initialized (nonzero)
-        if (
-            star.right_ascension != 0.0  # ruff: ignore[float-equality-comparison] -- exact sentinel: 0.0 means "uninitialized"
-            or star.declination != 0.0  # ruff: ignore[float-equality-comparison] -- exact sentinel: 0.0 means "uninitialized"
-        ):
+        if star_position_degrees(star) is not None:
             return star
 
     # 3. Fallback to SIMBAD query by name
@@ -113,6 +115,7 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
                     name=main_id,
                     ra=ra_degrees_value,
                     dec=dec_degrees_value,
+                    sky=sky_from_degrees(ra_degrees_value, dec_degrees_value),
                     magnitude=magnitude,
                     spectralType=sp_type or "",
                 )
@@ -228,16 +231,17 @@ def get_library_star_summaries(
         {
             "id": star.id,
             "name": star.name,
-            "ra": star.right_ascension,
-            "dec": star.declination,
+            "ra": position[0] if position else None,
+            "dec": position[1] if position else None,
             "targetIds": star.target_ids,
-            "hasSpectra": star.has_spectra,
-            "hasPhotometry": star.has_photometry,
-            "magnitude": star.magnitude,
-            "hasCatalogMagnitude": star.has_catalog_magnitude,
-            "spectralType": star.spectral_type,
+            "hasSpectra": bool(star.spectra),
+            "hasPhotometry": star.light_curve is not None,
+            "magnitude": star_catalog_magnitude(star),
+            "hasCatalogMagnitude": star_catalog_magnitude(star) is not None,
+            "spectralType": (star.catalog.spectral_type if star.catalog is not None else None) or "",
         }
         for star in stars
+        for position in [star_position_degrees(star)]
     ]
 
 

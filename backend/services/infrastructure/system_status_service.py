@@ -231,7 +231,7 @@ class SystemStatusService:
             return None
         # The library marks the star as having a spectrum, but its arrays
         # came back empty: the file is missing.
-        missing = sorted(star.id for star in page.items if not star.has_spectra)
+        missing = sorted(star.id for star in page.items if not star.spectra)
         self._spectrum_files = {"missing": len(missing), "stars": missing[: self.MISSING_SPECTRA_LISTED]}
         self._spectrum_files_checked_at = now
         return self._spectrum_files

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_spectrum import LegacySpectrumContext, _from_legacy
 
 
 def _star(star_id: str, with_spectrum: bool) -> StellarObject:
@@ -29,6 +30,9 @@ def _star(star_id: str, with_spectrum: bool) -> StellarObject:
     star = StellarObject(id=star_id)
     if with_spectrum:
         star.spectroscopy = SpectroscopyResult(wavelengths_angstrom=[4000.0, 5000.0], intensities=[1.0, 2.0])
+        # A star read from the library carries its spectra as records.
+        context = LegacySpectrumContext(target_id="T", configuration_id="c", job_id="j")
+        star.__dict__["spectra"] = [_from_legacy(star.spectroscopy, context)]
     return star
 
 

@@ -40,6 +40,7 @@ from astrometricslib.parameters import (
 )
 from wayfindinglib.analytics.tuning_support import percentile
 from wayfindinglib.drivers.catalog.deep_star_catalog_builder import DEFAULT_MAGNITUDE_LIMIT
+from wayfindinglib.models.planning.star_values import star_catalog_magnitude
 
 __all__ = [
     "MAGNITUDE_LIMIT_PERCENTILE",
@@ -159,7 +160,11 @@ def tune_magnitude_limit(inputs: TuningInputs) -> TuningResult:
     except (AttributeError, OSError, ValueError) as error:
         raise TuningSkippedError(f"the library's stars cannot be read: {error}") from error
     magnitudes = gaia_magnitudes_of(
-        {"id": star.id, "magnitude": star.magnitude, "hasCatalogMagnitude": star.has_catalog_magnitude}
+        {
+            "id": star.id,
+            "magnitude": star_catalog_magnitude(star),
+            "hasCatalogMagnitude": star_catalog_magnitude(star) is not None,
+        }
         for star in stars
     )
     if not magnitudes:

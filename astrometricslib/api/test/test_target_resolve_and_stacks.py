@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -74,6 +76,8 @@ def test_a_library_target_is_found_first(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_a_library_star_comes_next(monkeypatch: pytest.MonkeyPatch) -> None:
     """A star with a position answers when no target has the name."""
     star = StellarObject(id="Vega", name="Vega", ra=279.23, dec=38.78)
+    # A star read from the library carries the position we measured.
+    star.__dict__["sky"] = SkyCoord(279.23 * u.deg, 38.78 * u.deg)
     catalog = _catalog([], [star], _Simbad())
     monkeypatch.setattr(target_records, "list_targets", lambda api: [])
 

@@ -21,7 +21,11 @@ from astrometricslib import StellarObject
 from astrometricslib._internal.catalog import SpectralClassCount, TargetStarCount
 from astrometricslib._internal.results import SpectroscopyResult
 from astrometricslib.arguments import Page
+from astrometricslib.models.catalog_values import _from_legacy as catalog_from_legacy
+from astrometricslib.models.stellar_spectrum import LegacySpectrumContext
+from astrometricslib.models.stellar_spectrum import _from_legacy as spectrum_from_legacy
 from backend.services.data import stellar_service as stellar_service_module
+from backend.services.data.star_transfer import StarTransfer, star_to_transfer
 from backend.services.data.stellar_service import DEEP_CATALOG_INSTALL_COMMAND, StellarService
 from wayfindinglib._internal.planning import DeepCatalogStatus, SkySource
 
@@ -56,6 +60,29 @@ def _service() -> StellarService:
         A service whose ``astrometrics`` and ``wayfinder`` are mocks.
     """
     return StellarService(config=MagicMock(), astrometrics=MagicMock(), wayfinder=MagicMock())
+
+
+def _with_records(star: StellarObject) -> StellarObject:
+    """Give a star the new records the library fills when it reads a star.
+
+    The records are built from the star's older fields, as the library does
+    while both exist.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        A star with older fields set.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The same star, with ``catalog`` and (for a spectrum) ``spectra``.
+    """
+    star.catalog = catalog_from_legacy(star)
+    if star.spectroscopy is not None and star.spectroscopy.wavelengths_angstrom:
+        context = LegacySpectrumContext(target_id="T", configuration_id="C", job_id="job")
+        star.spectra = [spectrum_from_legacy(star.spectroscopy, context)]
+    return star
 
 
 def _page(*stars: StellarObject, total: int | None = None) -> Page[StellarObject]:
@@ -168,15 +195,24 @@ def test_the_class_star_colors_list_every_classed_star_and_our_own_type() -> Non
         SpectralClassCount(spectral_class="A", label="White", count=1),
         SpectralClassCount(spectral_class="C", label="Carbon", count=1),
     ])
-    vega = StellarObject(
-        id="Vega",
-        spectral_type="A0V",
-        b_minus_v=0.004,
-        spectroscopy=SpectroscopyResult(
-            wavelengths_angstrom=[5000.0], intensities=[1.0], self_determined_spectral_type="A1V"
-        ),
+    vega = _with_records(
+        StellarObject(
+            id="Vega",
+            ra=279.0,
+            dec=38.0,
+            is_catalog_identified=True,
+            spectral_type="A0V",
+            b_minus_v=0.004,
+            spectroscopy=SpectroscopyResult(
+                wavelengths_angstrom=[5000.0], intensities=[1.0], self_determined_spectral_type="A1V"
+            ),
+        )
     )
-    carbon = StellarObject(id="Case 36", spectral_type="C5:,4", b_minus_v=2.0)
+    carbon = _with_records(
+        StellarObject(
+            id="Case 36", ra=10.0, dec=20.0, is_catalog_identified=True, spectral_type="C5:,4", b_minus_v=2.0
+        )
+    )
     service.astrometrics.stars.query.side_effect = [_page(vega), _page(carbon), _page(vega)]
 
     colors = service.get_class_star_colors()
@@ -196,11 +232,16 @@ def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
     service.astrometrics.stars.count_by_class.return_value = Page[SpectralClassCount].of([
         SpectralClassCount(spectral_class="G", label="Yellow dwarfs", count=2)
     ])
-    matched = StellarObject(
-        id="HD 1",
-        spectroscopy=SpectroscopyResult(
-            wavelengths_angstrom=[5000.0], intensities=[1.0], self_determined_spectral_type_rms=0.02
-        ),
+    matched = _with_records(
+        StellarObject(
+            id="HD 1",
+            ra=1.0,
+            dec=2.0,
+            is_catalog_identified=True,
+            spectroscopy=SpectroscopyResult(
+                wavelengths_angstrom=[5000.0], intensities=[1.0], self_determined_spectral_type_rms=0.02
+            ),
+        )
     )
     service.astrometrics.stars.query.return_value = _page(matched, StellarObject(id="HD 2"))
 
@@ -498,16 +539,21 @@ def test_deep_catalog_status_adds_the_install_command() -> None:
 
 
 def test_star_records_serialize_their_data_flags_for_the_app() -> None:
-    """The data flags of a star record reach the RPC reply."""
+    """The data flags of a star reach the RPC reply, from the new records."""
     from backend.services.rpc_protocol import serialize_rpc_result
 
-    star = StellarObject(
-        id="Vega",
-        magnitude=0.03,
-        spectroscopy=SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0]),
+    star = _with_records(
+        StellarObject(
+            id="Vega",
+            ra=279.0,
+            dec=38.0,
+            is_catalog_identified=True,
+            magnitude=0.03,
+            spectroscopy=SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0]),
+        )
     )
 
-    reply = serialize_rpc_result(star)
+    reply = serialize_rpc_result(star_to_transfer(star))
 
     assert reply["hasSpectra"] is True
     assert reply["hasPhotometry"] is False
@@ -515,16 +561,59 @@ def test_star_records_serialize_their_data_flags_for_the_app() -> None:
     assert reply["plotData"] == {"wavelengths": [5000.0], "intensities": [1.0]}
 
 
+def test_the_star_rpc_returns_the_app_shaped_star() -> None:
+    """astronomy:get sends the transfer record, not the library's star."""
+    service = _service()
+    service.astrometrics.stars.get.return_value = _with_records(
+        StellarObject(id="Vega", ra=279.0, dec=38.0, is_catalog_identified=True, magnitude=0.03)
+    )
+
+    result = service.get_object_fuzzy_by_id(star_id="Vega")
+
+    assert isinstance(result, StarTransfer)
+    assert result.id == "Vega"
+    assert result.has_catalog_magnitude is True
+    service.astrometrics.stars.get.return_value = None
+    assert service.get_object_fuzzy_by_id(search_term="nobody") is None
+
+
+def test_a_stack_detection_fills_the_pixel_position_of_the_star() -> None:
+    """The star's detection row in a target's stack becomes ``starData``."""
+    import astropy.units as u
+    from astropy.table import QTable
+
+    service = _service()
+    stack = SimpleNamespace(
+        detections=QTable({
+            "star_id": ["Other", "Vega"],
+            "xcentroid": [1.0, 10.5] * u.pix,
+            "ycentroid": [2.0, 20.5] * u.pix,
+            "flux": [5.0, 9000.0] * u.adu,
+            "fwhm": [3.0, float("nan")] * u.pix,
+        })
+    )
+    service.astrometrics.targets.get.return_value = SimpleNamespace(stacks=[stack])
+    service.astrometrics.stars.get.return_value = StellarObject(id="Vega", target_ids=["M 57"])
+
+    result = service.get_object_fuzzy_by_id(star_id="Vega")
+
+    assert result is not None
+    assert result.star_data == {"xcentroid": 10.5, "ycentroid": 20.5, "flux": 9000.0, "fwhm": None}
+    assert result.flux == pytest.approx(9000.0)
+
+
 def test_analyze_periodicity_records_the_search_on_the_star() -> None:
     """The RPC reads the star and records its search; unknown gives None."""
     service = _service()
     star = service.astrometrics.stars.get.return_value
+    service.astrometrics.stars.record_periodicity.return_value = StellarObject(id="Gaia DR3 1")
 
     result = service.analyze_periodicity("Gaia DR3 1")
 
     service.astrometrics.stars.get.assert_called_once_with("Gaia DR3 1")
     service.astrometrics.stars.record_periodicity.assert_called_once_with(star)
-    assert result is service.astrometrics.stars.record_periodicity.return_value
+    assert isinstance(result, StarTransfer)
+    assert result.id == "Gaia DR3 1"
 
     service.astrometrics.stars.get.return_value = None
     assert service.analyze_periodicity("missing") is None
@@ -554,8 +643,14 @@ def test_period_searches_are_limited_to_two_at_a_time() -> None:
     lock = threading.Lock()
     release = threading.Event()
 
-    def slow_search(_star: object) -> None:
-        """Hold a search slot until released, recording the peak count."""
+    def slow_search(_star: object) -> StellarObject:
+        """Hold a search slot until released, recording the peak count.
+
+        Returns
+        -------
+        star : `StellarObject`
+            An empty star, as the library answers.
+        """
         nonlocal running, peak
         with lock:
             running += 1
@@ -563,6 +658,7 @@ def test_period_searches_are_limited_to_two_at_a_time() -> None:
         release.wait(timeout=2.0)
         with lock:
             running -= 1
+        return StellarObject(id="searched")
 
     service = _service()
     service.astrometrics.stars.record_periodicity.side_effect = slow_search

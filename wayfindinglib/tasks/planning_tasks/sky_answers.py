@@ -23,6 +23,7 @@ from astrometricslib.arguments import TimeInput, check_include, to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.mosaic import MosaicPanel
 from wayfindinglib.models.planning.sky_catalogs import ConstellationLineSegment
+from wayfindinglib.models.planning.star_values import sky_from_degrees
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
@@ -46,7 +47,9 @@ def _as_sky_object(item: Target | StellarObject | SkyPosition) -> Target | Stell
     if not isinstance(item, SkyPosition):
         return item
     name = f"{item.ra_deg:.4f} {item.dec_deg:+.4f}"
-    return StellarObject(id=name, name=name, ra=item.ra_deg, dec=item.dec_deg)
+    return StellarObject(
+        id=name, name=name, ra=item.ra_deg, dec=item.dec_deg, sky=sky_from_degrees(item.ra_deg, item.dec_deg)
+    )
 
 
 def _check_objects(objects: Sequence[Target | StellarObject | SkyPosition] | None) -> None:

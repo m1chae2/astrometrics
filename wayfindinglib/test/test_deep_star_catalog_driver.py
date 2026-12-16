@@ -76,8 +76,8 @@ def test_driver_turns_catalog_rows_into_stars_named_like_the_library_names_them(
     # stars exactly "Gaia DR3 <source_id>".
     assert [star.id for star in stars] == ["Gaia DR3 1067177056683315584", "Gaia DR3 42"]
     assert stars[0].name == "Gaia DR3 1067177056683315584"
-    assert stars[0].right_ascension == pytest.approx(250.1)
-    assert stars[0].declination == pytest.approx(36.2)
+    assert stars[0].sky.ra.deg == pytest.approx(250.1)
+    assert stars[0].sky.dec.deg == pytest.approx(36.2)
     assert stars[1].magnitude == pytest.approx(15.25)
 
 

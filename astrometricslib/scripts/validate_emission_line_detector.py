@@ -124,7 +124,8 @@ def load_spectra(connection: sqlite3.Connection, stacks_path: str | None = None)
             continue
         if star.stellar_spectral_type == _EXTENDED_TARGET_TYPE or star_id.endswith("_Cluster"):
             continue
-        if any(code in (star.simbad_object_types or "").split("|") for code in _EMITTING_TYPES):
+        object_types = star.catalog.object_types if star.catalog is not None else []
+        if any(code in object_types for code in _EMITTING_TYPES):
             continue
         wavelength_values = np.array(spectroscopy.wavelengths_angstrom, dtype=float)
         corrected = spectroscopy.response_corrected_intensities

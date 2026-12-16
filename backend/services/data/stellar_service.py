@@ -12,12 +12,16 @@ arguments, and the summary rows the app's lists read.
 """
 
 import logging
+import math
 import os
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
+
+import astropy.units as u
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import Astrometrics, StellarObject, Target
 from astrometricslib.arguments import Page
@@ -29,6 +33,14 @@ from astrometricslib.drivers import (
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
 from backend.services.data.deletion_archive import archive_record_before_delete
 from backend.services.data.stack_kinds import default_configuration_id, newest_stack_path
+from backend.services.data.star_transfer import (
+    StarTransfer,
+    own_spectral_type_score,
+    star_has_catalog_magnitude,
+    star_position_degrees,
+    star_spectral_type_text,
+    star_to_transfer,
+)
 from backend.services.infrastructure.heavy_read_limiter import DEFAULT_SHARED_WAIT_SECONDS, HeavyReadLimiter
 
 logger = logging.getLogger(__name__)
@@ -146,18 +158,46 @@ def _summary_row(star: StellarObject) -> dict[str, Any]:
         ``hasPhotometry``, ``magnitude``, ``hasCatalogMagnitude`` and
         ``spectralType``.
     """
+    right_ascension, declination = star_position_degrees(star)
     return {
         "id": star.id,
         "name": star.name,
-        "ra": star.right_ascension,
-        "dec": star.declination,
+        "ra": right_ascension,
+        "dec": declination,
         "targetIds": star.target_ids,
-        "hasSpectra": star.has_spectra,
-        "hasPhotometry": star.has_photometry,
-        "magnitude": star.magnitude,
-        "hasCatalogMagnitude": star.has_catalog_magnitude,
-        "spectralType": star.spectral_type,
+        "hasSpectra": bool(star.spectra),
+        "hasPhotometry": star.light_curve is not None,
+        "magnitude": None if star.catalog is None else star.catalog.mag,
+        "hasCatalogMagnitude": star_has_catalog_magnitude(star),
+        "spectralType": star_spectral_type_text(star),
     }
+
+
+def _star_at(star_id: str, name: str, ra_deg: float, dec_deg: float) -> StellarObject:
+    """Make a star that is only a point in the sky, for a visibility answer.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The id of the point.
+    name : `str`
+        Its name.
+    ra_deg, dec_deg : `float`
+        Its position in degrees.
+
+    Returns
+    -------
+    star : `StellarObject`
+        A star with the position in ``sky`` (and in the older ``ra`` and
+        ``dec``, which the planning library may still read).
+    """
+    return StellarObject(
+        id=star_id,
+        name=name,
+        ra=ra_deg,
+        dec=dec_deg,
+        sky=SkyCoord(ra_deg * u.deg, dec_deg * u.deg),
+    )
 
 
 def _overlay_reference_image_path(target: Any, default_configuration_id: str | None = None) -> str | None:
@@ -684,11 +724,7 @@ class StellarService:
             lambda: [
                 {
                     **_summary_row(star),
-                    "selfDeterminedSpectralTypeRms": (
-                        star.spectroscopy.self_determined_spectral_type_rms
-                        if star.has_spectra and star.spectroscopy
-                        else None
-                    ),
+                    "selfDeterminedSpectralTypeRms": own_spectral_type_score(star),
                 }
                 for star in self.astrometrics.stars.query(spectral_class=spectral_class, order_by="match")
             ],
@@ -734,11 +770,15 @@ class StellarService:
             for star in stars_by_id.values():
                 # Our own spectral type and the B-V color are given only for
                 # the stars with a spectrum.
-                spectrum = star.spectroscopy if star.has_spectra else None
+                spectrum = star.spectrum
                 answer.append({
                     **_summary_row(star),
-                    "ownSpectralType": (spectrum.self_determined_spectral_type or "") if spectrum else "",
-                    "bMinusV": _rounded(star.b_minus_v, 2) if spectrum else None,
+                    "ownSpectralType": (spectrum.classification.spectral_type or "") if spectrum else "",
+                    "bMinusV": (
+                        _rounded(None if star.catalog is None else star.catalog.b_minus_v, 2)
+                        if spectrum
+                        else None
+                    ),
                 })
             return answer
 
@@ -812,15 +852,16 @@ class StellarService:
 
     def get_object_fuzzy_by_id(
         self, star_id: str | None = None, search_term: str | None = None
-    ) -> StellarObject | None:
+    ) -> StarTransfer | None:
         """RPC wrapper to resolve an astronomy object using fuzzy matching.
 
         Accepts either param name (star_id or search_term).
 
         Returns
         -------
-        result : `StellarObject` or `None`
-            The resolved stellar object, or `None` if not found.
+        result : `StarTransfer` or `None`
+            The resolved star in the shape the app reads (see
+            `star_to_transfer`), or `None` if not found.
 
         Raises
         ------
@@ -830,9 +871,58 @@ class StellarService:
         term = search_term or star_id
         if not term:
             raise InvalidArgumentError("Missing search term or star_id")
-        return self.get_object_fuzzy(term)
+        star = self.get_object_fuzzy(term)
+        return None if star is None else self._transfer(star)
 
-    def analyze_periodicity(self, star_id: str) -> StellarObject | None:
+    def _transfer(self, star: StellarObject) -> StarTransfer:
+        """Put a star in the shape the app reads.
+
+        Parameters
+        ----------
+        star : `StellarObject`
+            The star, from the library.
+
+        Returns
+        -------
+        transfer : `StarTransfer`
+            The star's record for the app, with its pixel position and
+            brightness from the newest stack that detected it.
+        """
+        return star_to_transfer(star, self._detection_of(star))
+
+    def _detection_of(self, star: StellarObject) -> dict[str, float | None] | None:
+        """Find where a stack's star finder placed a star.
+
+        Parameters
+        ----------
+        star : `StellarObject`
+            The star.
+
+        Returns
+        -------
+        detection : `dict` or `None`
+            ``xcentroid``, ``ycentroid``, ``flux`` and ``fwhm`` as plain
+            numbers (`None` for a missing one), from the first stack of the
+            star's targets that holds a detection of it; `None` when none does.
+        """
+        for target_id in star.target_ids:
+            try:
+                target = self.astrometrics.targets.get(target_id)
+            except AstrometricsError:
+                logger.debug("No detections for %s: target %s could not be read", star.id, target_id)
+                continue
+            for stack in () if target is None else target.stacks:
+                table = stack.detections
+                rows = table[table["star_id"] == star.id]
+                if len(rows):
+                    return {
+                        name: (None if math.isnan(value) else value)
+                        for name in ("xcentroid", "ycentroid", "flux", "fwhm")
+                        for value in (float(rows[name][0].value),)
+                    }
+        return None
+
+    def analyze_periodicity(self, star_id: str) -> StarTransfer | None:
         """Search a star's light curve for a repeating pattern, and save it.
 
         Parameters
@@ -842,15 +932,15 @@ class StellarService:
 
         Returns
         -------
-        result : `StellarObject` or `None`
-            The star with any new analysis saved, or `None` if no such
-            star exists.
+        result : `StarTransfer` or `None`
+            The star, in the shape the app reads, with any new analysis
+            saved, or `None` if no such star exists.
         """
         star = self.astrometrics.stars.get(star_id)
         if star is None:
             return None
         with self._period_search_slots:
-            return self.astrometrics.stars.record_periodicity(star)
+            return self._transfer(self.astrometrics.stars.record_periodicity(star))
 
     def add_object(self, new_object: StellarObject) -> None:
         """Add a stellar object, or update the stored one with the same id."""
@@ -1119,7 +1209,7 @@ class StellarService:
             return resolution.target
         if resolution.star is not None:
             return resolution.star
-        return StellarObject(id=name, name=resolution.name, ra=resolution.ra_deg, dec=resolution.dec_deg)
+        return _star_at(name, resolution.name, resolution.ra_deg, resolution.dec_deg)
 
     def get_visibility(
         self,
@@ -1165,12 +1255,7 @@ class StellarService:
                 ):
                     point_id = str(object_entry.get("id"))
                     resolved.append(
-                        StellarObject(
-                            id=point_id,
-                            name=point_id,
-                            ra=float(object_entry["ra"]),
-                            dec=float(object_entry["dec"]),
-                        )
+                        _star_at(point_id, point_id, float(object_entry["ra"]), float(object_entry["dec"]))
                     )
             else:
                 resolved.append(self._sky_object(str(object_entry.get("id"))))

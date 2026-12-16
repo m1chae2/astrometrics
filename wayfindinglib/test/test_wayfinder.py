@@ -7,6 +7,7 @@ planning configurations correctly.
 
 from astrometricslib import AppConfiguration, StellarObject
 from wayfindinglib import Wayfinder
+from wayfindinglib.models.planning.star_values import sky_from_degrees
 
 
 def test_wayfinder_initialization() -> None:
@@ -38,7 +39,9 @@ def test_wayfinder_planning() -> None:
     config = AppConfiguration()
     wayfinder = Wayfinder(config)
 
-    center = StellarObject(id="M 13", name="M 13", ra=250.172, dec=36.4599)
+    center = StellarObject(
+        id="M 13", name="M 13", ra=250.172, dec=36.4599, sky=sky_from_degrees(250.172, 36.4599)
+    )
     panels = wayfinder.planning.sky.get_panels(center, 2, 2, overlap_pct=10.0)
     assert len(panels) == 4
 
@@ -52,6 +55,6 @@ def test_wayfinder_get_panels_handles_a_center_at_zero() -> None:
     config = AppConfiguration()
     wayfinder = Wayfinder(config)
 
-    center = StellarObject(id="P", name="P", ra=0.0, dec=0.0)
+    center = StellarObject(id="P", name="P", ra=0.0, dec=0.0, sky=sky_from_degrees(0.0, 0.0))
     panels = wayfinder.planning.sky.get_panels(center, 2, 2, overlap_pct=10.0)
     assert len(panels) == 4

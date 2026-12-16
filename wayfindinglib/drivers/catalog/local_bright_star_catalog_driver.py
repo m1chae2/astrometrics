@@ -20,6 +20,7 @@ import numpy as np
 
 from astrometricslib import StellarObject
 from wayfindinglib.drivers.catalog.base_catalog_driver import CatalogDriver
+from wayfindinglib.models.planning.star_values import sky_from_degrees
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,7 @@ class LocalBrightStarCatalogDriver(CatalogDriver):
                 name=f"HIP {int(row['hip_id'])}",
                 ra=float(row["ra"]),
                 dec=float(row["dec"]),
+                sky=sky_from_degrees(float(row["ra"]), float(row["dec"])),
                 magnitude=float(row["magnitude"]),
                 spectralType="",
             )

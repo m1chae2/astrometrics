@@ -72,8 +72,16 @@ def test_a_shape_written_for_a_field_brings_the_shapes_it_names() -> None:
     generator.USED_ASTROPY_SHAPES.clear()
 
 
-def test_the_star_record_nested_models_are_written() -> None:
-    """The models the star record names are in the generated file."""
+def test_the_star_types_are_the_shape_the_app_reads() -> None:
+    """The star is written under the app's names, with the app's keys.
+
+    The backend sends the star through its transfer models, so the generated
+    types keep the older names (``Spectrum``, ``PhotometryResult`` and
+    ``SpectroscopyResult``) and keys until the screens read the new records.
+    """
     text = (Path(__file__).resolve().parents[2] / "ui" / "common" / "types" / "backendTypes.ts").read_text()
-    for name in ("CatalogValues", "Variability", "StellarSpectrum"):
+    for name in ("Spectrum", "PhotometryResult", "SpectroscopyResult", "PeriodogramResult"):
         assert f"export interface {name} " in text
+    star = text.split("export interface Spectrum {", 1)[1].split("\n}\n", 1)[0]
+    for key in ("ra?:", "magnitude?:", "photometry?: PhotometryResult | null;", "hasSpectra?: boolean;"):
+        assert key in star

@@ -9,8 +9,10 @@ databases so tests run offline, and a stop on starting Siril for previews.
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -279,3 +281,60 @@ def no_siril_stack_preview(monkeypatch: pytest.MonkeyPatch) -> None:
         "astrometricslib.pipelines.stacking.post_processing.stack_preview.denoise_with_cosmic_clarity",
         lambda executable, input_path, output_path, strength: False,
     )
+
+
+@pytest.fixture
+def fill_stored_parts() -> Callable[..., Any]:
+    """Give a test star the record parts a library read fills.
+
+    A star made in memory from the older fields has none of the approved
+    parts (``sky``, ``catalog``, ``light_curve``, ``spectra``). A star read
+    from the library has them. This fixture fills them the same way the
+    library does (from the older fields), so a test can pass a star to code
+    that reads the parts.
+
+    Returns
+    -------
+    fill : `~collections.abc.Callable`
+        ``fill(star)`` fills the parts of the star in place and gives it
+        back. A catalog-identified star gets its ``catalog``; any other star
+        with a position gets its ``sky``. A star with light-curve points gets
+        its ``light_curve``, and one with a spectrum gets its ``spectra``.
+    """
+    from astropy.coordinates import SkyCoord
+
+    from astrometricslib.models.catalog_values import _from_legacy as catalog_from_legacy
+    from astrometricslib.models.light_curve import _light_curve_from_legacy
+    from astrometricslib.models.stellar_spectrum import LegacySpectrumContext
+    from astrometricslib.models.stellar_spectrum import _from_legacy as spectrum_from_legacy
+
+    def fill(star: Any) -> Any:
+        """Fill the parts of one star in place.
+
+        Parameters
+        ----------
+        star : `StellarObject`
+            The star, made from the older fields.
+
+        Returns
+        -------
+        star : `StellarObject`
+            The same star.
+        """
+        if star.is_catalog_identified:
+            star.__dict__["catalog"] = catalog_from_legacy(star)
+        elif star.right_ascension is not None and star.declination is not None:
+            star.__dict__["sky"] = SkyCoord(float(star.right_ascension), float(star.declination), unit="deg")
+        if star.photometry is not None and star.photometry.timestamps:
+            star.__dict__["light_curve"] = _light_curve_from_legacy(star.photometry)
+        else:
+            star.__dict__["light_curve"] = None
+        spectroscopy = star.spectroscopy
+        if spectroscopy is not None and spectroscopy.wavelengths_angstrom:
+            context = LegacySpectrumContext(target_id="T", configuration_id="c", job_id="j")
+            star.__dict__["spectra"] = [spectrum_from_legacy(spectroscopy, context)]
+        else:
+            star.__dict__["spectra"] = []
+        return star
+
+    return fill

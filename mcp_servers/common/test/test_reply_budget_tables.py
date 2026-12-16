@@ -11,8 +11,11 @@ import pytest
 from astropy.table import QTable
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
+from specutils import Spectrum
 
 from astrometricslib.models.astropy_fields import AstropyRecord, QTableField, TimeSeriesField
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import StellarSpectrum
 from mcp_servers.common import reply_budget
 from mcp_servers.common.reply_budget import HeavyList, shape_reply
 
@@ -71,3 +74,70 @@ def test_a_small_table_is_left_alone(table_heavy_lists: None) -> None:
     shaped = shape_reply(holder)
     assert shaped.reply is holder
     assert shaped.notes == ()
+
+
+def _star_with_light_curve_and_spectrum(points: int) -> StellarObject:
+    """Build a star whose light curve and spectrum have many points.
+
+    Parameters
+    ----------
+    points : `int`
+        The number of light-curve rows and spectrum samples.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star, with ``light_curve`` and one entry of ``spectra``.
+    """
+    series = TimeSeries(time=Time(np.arange(points) + 60000.0, format="mjd"))
+    series["flux"] = np.arange(points, dtype=float) * u.electron
+    spectrum = StellarSpectrum(
+        data=Spectrum(
+            spectral_axis=(4000.0 + np.arange(points)) * u.AA, flux=np.ones(points) * u.dimensionless_unscaled
+        ),
+        target_id="T",
+        configuration_id="C",
+        job_id="job",
+    )
+    return StellarObject(id="Vega", light_curve=series, spectra=[spectrum])
+
+
+def test_a_stars_light_curve_and_spectrum_are_cut() -> None:
+    """A star's table is cut to nothing and its spectrum to one sample."""
+    star = _star_with_light_curve_and_spectrum(6000)
+
+    # The reply text is the star's own serialized record, which does not hold
+    # the new parts yet, so a small budget stands in for a long reply.
+    shaped = shape_reply(star, budget=50)
+
+    assert len(shaped.reply.light_curve) == 0
+    assert len(shaped.reply.spectra[0].data.flux) == 1
+    assert len(star.light_curve) == 6000
+    assert len(star.spectra[0].data.flux) == 6000
+    assert any("light curve points" in note for note in shaped.notes)
+    assert any("spectrum points" in note for note in shaped.notes)
+
+
+def test_parts_a_star_has_not_loaded_are_not_loaded_to_shape_the_reply() -> None:
+    """A star that loads its light curve on first use is not loaded."""
+    star = StellarObject(id="Vega")
+    loaded: list[str] = []
+
+    def load() -> dict[str, object]:
+        """Record the read and give empty parts.
+
+        Returns
+        -------
+        parts : `dict`
+            No light curve and no spectra.
+        """
+        loaded.append("read")
+        return {"light_curve": None, "spectra": []}
+
+    star.__dict__.pop("light_curve")
+    star.__dict__.pop("spectra")
+    star._parts_loader = load
+
+    shape_reply(star)
+
+    assert loaded == []

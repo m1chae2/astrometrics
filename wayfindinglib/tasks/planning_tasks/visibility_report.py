@@ -36,6 +36,7 @@ from astropy.time import Time
 from astrometricslib import StellarObject, Target
 from astrometricslib.arguments import to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.models.planning.star_values import sky_from_degrees, star_position_degrees
 from wayfindinglib.models.planning.visibility import (
     HorizonZone,
     MeridianCrossing,
@@ -165,6 +166,7 @@ def resolve_sky_objects(sky: Any, objects: Sequence[Any] | None) -> list[Target 
                     name=str(item.get("name", item["id"])),
                     ra=float(item["ra_deg"]),
                     dec=float(item["dec_deg"]),
+                    sky=sky_from_degrees(float(item["ra_deg"]), float(item["dec_deg"])),
                 )
             )
         else:
@@ -344,7 +346,7 @@ def _object_coordinates(sky_object: Target | StellarObject) -> tuple[float, floa
     """
     try:
         if isinstance(sky_object, StellarObject):
-            return float(sky_object.right_ascension), float(sky_object.declination)
+            return star_position_degrees(sky_object)
         return (
             sky_object.ra_deg,
             sky_object.dec_deg,

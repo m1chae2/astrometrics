@@ -27,8 +27,8 @@ def _library(stars: list[SimpleNamespace]) -> MagicMock:
 def test_missing_spectrum_files_are_counted_and_listed() -> None:
     """Stars marked with a spectrum whose arrays read empty are listed."""
     library = _library([
-        SimpleNamespace(id="Vega", has_spectra=True),
-        SimpleNamespace(id="Alcor", has_spectra=False),
+        SimpleNamespace(id="Vega", spectra=[object()]),
+        SimpleNamespace(id="Alcor", spectra=[]),
     ])
     service = SystemStatusService(astrometrics_service=MagicMock(), astrometrics=library)
 

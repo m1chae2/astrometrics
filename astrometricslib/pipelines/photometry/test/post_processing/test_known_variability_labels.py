@@ -8,6 +8,7 @@ listed".
 from types import SimpleNamespace
 
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.models.catalog_values import _from_legacy as catalog_from_legacy
 from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.models.stellar_source import StellarObject, VariableCandidate
 from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
@@ -49,7 +50,11 @@ class FakeCatalog:
         """
         if self.fail:
             raise ExternalServiceError("The catalog could not be read.")
-        return [self.stars[star_id] for star_id in ids if star_id in self.stars]
+        found = [self.stars[star_id] for star_id in ids if star_id in self.stars]
+        for star in found:
+            # A star read from the library carries its catalog values.
+            star.__dict__["catalog"] = catalog_from_legacy(star)
+        return found
 
 
 def test_a_listed_variable_is_labelled_with_the_catalogs_that_said_so() -> None:
@@ -154,9 +159,9 @@ def test_the_scores_of_a_run_are_split_by_what_the_catalogs_say() -> None:
         with_score("Missing", 0.3),
     ]
     catalog = FakeCatalog([
-        StellarObject(id="V", simbadObjectTypes="*|V*"),
-        StellarObject(id="U", simbadObjectTypes="*|IR"),
-        StellarObject(id="Asked-nothing"),
+        StellarObject(id="V", isCatalogIdentified=True, ra=10.0, dec=20.0, simbadObjectTypes="*|V*"),
+        StellarObject(id="U", isCatalogIdentified=True, ra=10.0, dec=20.0, simbadObjectTypes="*|IR"),
+        StellarObject(id="Asked-nothing", isCatalogIdentified=True, ra=10.0, dec=20.0),
     ])
 
     known, unlisted = split_scores_by_catalog_status(run, catalog)

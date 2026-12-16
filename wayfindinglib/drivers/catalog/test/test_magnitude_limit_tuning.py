@@ -58,15 +58,14 @@ def _inputs(rows: list[dict] | Exception) -> TuningInputs:
         Returns
         -------
         stars : `list` [`types.SimpleNamespace`]
-            Stand-ins with ``id``, ``magnitude`` and ``has_catalog_magnitude``.
+            Stand-ins with ``id`` and ``catalog`` (which holds ``mag``).
         """
         if isinstance(rows, Exception):
             raise rows
         return [
             SimpleNamespace(
                 id=row["id"],
-                magnitude=row.get("magnitude"),
-                has_catalog_magnitude=row.get("hasCatalogMagnitude"),
+                catalog=None if row.get("magnitude") is None else SimpleNamespace(mag=row["magnitude"]),
             )
             for row in rows
         ]

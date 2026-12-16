@@ -14,11 +14,11 @@ them from the raw stored JSON of the catalog database (read-only). A
 summary saved after the
 removal has no flag: its flag is true when a gate failed, and it has no flag
 reasons, because its warnings are the rows. The old side covers stacking,
-spectral stacking, astrometry, photometry, spectroscopy and asteroid detection,
-plus a star's match distance and gaps, read against their limits. The new side
-is the statements of
-`review.targets.get_report` for a target and `review.targets.get_result` for a
-star. A rule is tied to a gate when the rule reads the gate's metric
+spectral stacking, astrometry, photometry, spectroscopy and asteroid detection.
+The per-star spectral flags are no longer compared: the stored match distances
+and gaps they came from are gone from the star record (issue #239). The new
+side is the statements of `review.targets.get_report` for a target. A rule is
+tied to a gate when the rule reads the gate's metric
 (``<pipeline>.gate_<name>``). A gate that no rule reads is listed as having no
 rule. Detection labels (period, transit, spectral feature verdicts) stay in
 `astrometricslib` and are not compared.
@@ -58,11 +58,6 @@ from typing import Any
 from urllib.parse import quote
 
 from astrometricslib import FilterType
-from astrometricslib.parameters import resolve_parameter
-from wayfindinglib.analytics.result_quality.star_result_rules import (
-    AMBIGUOUS_RMS_GAP_LIMIT,
-    POOR_MATCH_RMS_LIMIT,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -77,22 +72,11 @@ PIPELINE_METRIC_PREFIX = {
     "asteroid_detection": "asteroid_detection",
 }
 
-STAR_PIPELINE = "star_spectrum"
-"""The label for the per-star spectral comparison."""
-
 UNATTRIBUTED = "(no pipeline)"
 """The label for rules that read no pipeline metric, or only frame metrics."""
 
 FIRING_KINDS = frozenset({"warning", "recommendation"})
 """Statement kinds that count as the rule saying "something is wrong"."""
-
-# Star rules the old star flags map to. The flags are gone from stored results,
-# so each is worked out from the stored number it rested on.
-STAR_FLAG_RULES = {
-    "is_poor_match": "spectral_type_poor_match",
-    "is_class_ambiguous": "spectral_class_ambiguous",
-    "is_ambiguous": "spectral_subtype_ambiguous",
-}
 
 NEW_ROWS_SINCE = datetime(2026, 11, 2, tzinfo=UTC)
 """When the warning rows (gates and notices) started to be stored.
@@ -112,9 +96,6 @@ FLAGGED_NO_RULE_FIRED = "pipeline flagged, no rule of the pipeline fired"
 FLAG_REASON_NOT_A_GATE = "flag reason with no failed gate"
 RULE_FIRED_NOT_FLAGGED = "pipeline rule fired, pipeline not flagged"
 RULE_NO_FLAG_COUNTERPART = "rule fired, no pipeline flag to compare"
-STAR_FLAG_RULE_QUIET = "star flag set, rule did not fire"
-STAR_RULE_FIRED_FLAG_CLEAR = "star rule fired, flag not set"
-STAR_FLAG_NO_RULE = "star flag with no rule"
 FLAG_REASON_NO_WARNING_ROW = "flag reason with no warning row"
 FLAG_REASON_OLD_DATA = "flag reason, rows predate the warning rows"
 COULD_NOT_JUDGE = "could not be judged"
@@ -127,9 +108,6 @@ DIFFERENCE_KIND_ORDER = (
     FLAGGED_NO_RULE_FIRED,
     FLAG_REASON_NOT_A_GATE,
     RULE_FIRED_NOT_FLAGGED,
-    STAR_FLAG_RULE_QUIET,
-    STAR_RULE_FIRED_FLAG_CLEAR,
-    STAR_FLAG_NO_RULE,
     RULE_NO_FLAG_COUNTERPART,
     FLAG_REASON_NO_WARNING_ROW,
     FLAG_REASON_OLD_DATA,
@@ -150,7 +128,7 @@ class Difference:
     kind : `str`
         One of the difference kind constants.
     item : `str`
-        The gate name, rule name or star flag the difference is about.
+        The gate name or rule name the difference is about.
     detail : `str`
         A short sentence with the old and new outcome.
     """
@@ -648,70 +626,6 @@ def compare_target_pipelines(
     return differences
 
 
-def star_flags_from_numbers(spectroscopy: Any) -> dict[str, bool]:
-    """Work out a star's old spectral flags from its stored numbers.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        The star's spectrum result.
-
-    Returns
-    -------
-    flags : `dict` [`str`, `bool`]
-        Each old flag's name to whether its number crosses the limit. A number
-        that is missing leaves its flag clear.
-    """
-    rms = getattr(spectroscopy, "self_determined_spectral_type_rms", None)
-    class_gap = getattr(spectroscopy, "rms_gap_to_next_class", None)
-    subtype_gap = getattr(spectroscopy, "rms_gap_to_second_best", None)
-    poor_match_limit = resolve_parameter(POOR_MATCH_RMS_LIMIT).value
-    ambiguous_gap_limit = resolve_parameter(AMBIGUOUS_RMS_GAP_LIMIT).value
-    return {
-        "is_poor_match": rms is not None and rms > poor_match_limit,
-        "is_class_ambiguous": class_gap is not None and class_gap < ambiguous_gap_limit,
-        "is_ambiguous": subtype_gap is not None and subtype_gap < ambiguous_gap_limit,
-    }
-
-
-def compare_star(
-    target_id: str, star_id: str, spectroscopy: Any, statements: Iterable[Any]
-) -> list[Difference]:
-    """List the differences between a star's spectral flags and the star rules.
-
-    Parameters
-    ----------
-    target_id : `str`
-        The target id.
-    star_id : `str`
-        The star's id.
-    spectroscopy : `SpectroscopyResult`
-        The star's spectrum result, with its match distance and the gaps
-        to the next match and the next class.
-    statements : iterable of `TargetStatement`
-        The star's statements from the ``"result"`` advisory.
-
-    Returns
-    -------
-    differences : `list` [`Difference`]
-        Every disagreement for this star.
-    """
-    fired, _ = fired_and_unsure_rules(statements)
-    flags = star_flags_from_numbers(spectroscopy)
-    differences = []
-    for flag_name, rule_name in STAR_FLAG_RULES.items():
-        rule_fired = rule_name in fired
-        if flags[flag_name] and not rule_fired:
-            differences.append(
-                Difference(target_id, STAR_PIPELINE, STAR_FLAG_RULE_QUIET, flag_name, f"star {star_id}")
-            )
-        elif rule_fired and not flags[flag_name]:
-            differences.append(
-                Difference(target_id, STAR_PIPELINE, STAR_RULE_FIRED_FLAG_CLEAR, rule_name, f"star {star_id}")
-            )
-    return differences
-
-
 @dataclass
 class WarningRows:
     """The stored warning rows of one target, by pipeline prefix.
@@ -875,7 +789,6 @@ def gates_without_rule(gate_metric_names: Iterable[str], index: RuleIndex) -> li
 def build_report(
     differences: list[Difference],
     targets_checked: int,
-    stars_checked: int,
     unruled_gates: list[str],
     gate_counts: Mapping[str, Mapping[str, int]],
     warning_counts: WarningCheckCounts | None = None,
@@ -887,8 +800,8 @@ def build_report(
     ----------
     differences : `list` [`Difference`]
         Every difference found.
-    targets_checked, stars_checked : `int`
-        How many targets and stars were compared.
+    targets_checked : `int`
+        How many targets were compared.
     unruled_gates : `list` [`str`]
         Registered gate metrics that no rule reads.
     gate_counts : `dict` [`str`, `dict` [`str`, `int`]]
@@ -907,8 +820,7 @@ def build_report(
     lines = [
         "# Shadow comparison: wayfindinglib rules against astrometricslib flags",
         "",
-        f"Targets compared: {targets_checked}. Stars compared (spectra): {stars_checked}. "
-        f"Differences: {len(differences)}.",
+        f"Targets compared: {targets_checked}. Differences: {len(differences)}.",
         "",
         "Every difference must be marked as a bug fixed or a change approved before a reader switches.",
         "",
@@ -1024,7 +936,6 @@ def run_comparison(
     differences: list[Difference] = []
     gate_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     targets_checked = 0
-    stars_checked = 0
     warning_counts = WarningCheckCounts()
     for target in astrometrics.targets.query(include_empty=True).items:
         if only_targets and target.id not in only_targets:
@@ -1055,44 +966,8 @@ def run_comparison(
             differences.append(
                 Difference(target.id, UNATTRIBUTED, COULD_NOT_JUDGE, repr(error)[:120], "quality report")
             )
-        stars_checked += _compare_target_stars(wayfinder, target, differences)
-    text = build_report(
-        differences, targets_checked, stars_checked, unruled, gate_counts, warning_counts, new_rows_since
-    )
+    text = build_report(differences, targets_checked, unruled, gate_counts, warning_counts, new_rows_since)
     return text, differences
-
-
-def _compare_target_stars(wayfinder: Any, target: Any, differences: list[Difference]) -> int:
-    """Compare the spectra of one target's stars and add the differences.
-
-    Parameters
-    ----------
-    wayfinder : `Wayfinder`
-        The library handle.
-    target : `Target`
-        The target.
-    differences : `list` [`Difference`]
-        Appended to.
-
-    Returns
-    -------
-    count : `int`
-        How many stars with a spectrum were compared.
-    """
-    count = 0
-    for star in wayfinder.astrometrics.stars.query(target=target, include=["light_curves"]):
-        spectroscopy = star.spectroscopy
-        if spectroscopy is None or not spectroscopy.intensities:
-            continue
-        count += 1
-        try:
-            statements = wayfinder.review.targets.get_result(star, target=target)
-            differences += compare_star(target.id, star.id, spectroscopy, statements)
-        except Exception as error:  # ruff: ignore[blind-except] - one bad star must not stop the run
-            differences.append(
-                Difference(target.id, STAR_PIPELINE, COULD_NOT_JUDGE, repr(error)[:120], f"star {star.id}")
-            )
-    return count
 
 
 def _build_argument_parser() -> argparse.ArgumentParser:

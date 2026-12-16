@@ -462,7 +462,9 @@ class HeavyList:
         are parallel lists of one series (a light curve's times and fluxes).
         A field may also hold an astropy table (a `QTable` or `TimeSeries`):
         its rows are cut the same way, and the columns, units and metadata
-        stay, so a cut table still says what it holds.
+        stay, so a cut table still says what it holds. A field may hold a
+        specutils spectrum too: it is cut to its first samples, and never
+        below one, because a spectrum cannot be empty.
     keep : `int`
         How many items the first cut keeps. Each later cut halves it. 0
         drops the list at once: a part of a spectrum or light curve would
@@ -480,7 +482,10 @@ class HeavyList:
     how_to_ask: str
 
 
-_LIGHT_CURVE_FIELDS = (
+# The older lists of a star's result, still sent until step 3h of issue #239
+# removes them. The approved records (the light curve and the spectra) have
+# their own rows below.
+_OLDER_LIGHT_CURVE_FIELDS = (
     "timestamps",
     "fluxes",
     "fluxes_normalized",
@@ -493,7 +498,7 @@ _LIGHT_CURVE_FIELDS = (
     "fluxes_detrended_errors",
     "time_bjd_tdb",
 )
-_SPECTRUM_FIELDS = (
+_OLDER_SPECTRUM_FIELDS = (
     "wavelengths_angstrom",
     "intensities",
     "intensity_errors",
@@ -514,11 +519,18 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
     ),
     HeavyList("Page", ("items",), 50, "items", _PAGE_NOTE),
     HeavyList(
-        "PhotometryResult", _LIGHT_CURVE_FIELDS, 0, "light curve points", "Read one star with star_get."
+        "PhotometryResult",
+        _OLDER_LIGHT_CURVE_FIELDS,
+        0,
+        "light curve points",
+        "Read one star with star_get.",
     ),
     HeavyList(
-        "SpectroscopyResult", _SPECTRUM_FIELDS, 0, "spectrum points", "Read it with star_get_spectrum."
+        "SpectroscopyResult", _OLDER_SPECTRUM_FIELDS, 0, "spectrum points", "Read one star with star_get."
     ),
+    HeavyList("StellarObject", ("light_curve",), 0, "light curve points", "Read one star with star_get."),
+    HeavyList("StellarSpectrum", ("data",), 0, "spectrum points", "Read one star with star_get."),
+    HeavyList("StellarSpectrum", ("features",), 50, "spectral lines", "Read one star with star_get."),
     HeavyList("ObservationSession", ("guiding_samples",), 0, "guiding samples", _NIGHT_SAMPLES_NOTE),
     HeavyList("ObservationSession", ("weather_samples",), 0, "weather samples", _NIGHT_SAMPLES_NOTE),
     HeavyList("LiveGuidingStatus", ("history",), 50, "guiding samples", "The newest samples are first."),
@@ -566,6 +578,25 @@ def _model_name(model: BaseModel) -> str:
     return (origin or type(model)).__name__
 
 
+def _is_spectrum(value: Any) -> bool:
+    """Say whether a value is a specutils spectrum.
+
+    specutils is slow to import (issue #246), so the value is recognized by
+    what it holds, not by its class.
+
+    Parameters
+    ----------
+    value : `Any`
+        Any value.
+
+    Returns
+    -------
+    is_spectrum : `bool`
+        `True` for an object with a spectral axis and a flux.
+    """
+    return hasattr(value, "spectral_axis") and hasattr(value, "flux")
+
+
 def _cut_heavy_lists(value: Any, halvings: int, cut: dict[HeavyList, list[int]]) -> Any:
     """Copy a reply with each heavy list cut, recursively.
 
@@ -593,15 +624,23 @@ def _cut_heavy_lists(value: Any, halvings: int, cut: dict[HeavyList, list[int]])
         updates: dict[str, Any] = {}
         counted: set[HeavyList] = set()
         for field_name in type(value).model_fields:
-            item = getattr(value, field_name)
+            # A part the record has not loaded yet (a star's light curve and
+            # spectra load on first use) is not in the reply either, so it is
+            # not loaded here.
+            if field_name not in value.__dict__:
+                continue
+            item = value.__dict__[field_name]
             entry = heavy.get(field_name)
-            if entry is not None and isinstance(item, list | tuple | Table):
-                keep = entry.keep >> halvings
-                if len(item) > keep:
+            if entry is not None and (isinstance(item, list | tuple | Table) or _is_spectrum(item)):
+                is_spectrum = _is_spectrum(item)
+                # A spectrum cannot be empty, so it keeps at least one sample.
+                keep = max(entry.keep >> halvings, 1 if is_spectrum else 0)
+                length = len(item.flux) if is_spectrum else len(item)
+                if length > keep:
                     if entry not in counted:
                         totals = cut.setdefault(entry, [0, 0])
-                        totals[0] += len(item) - keep
-                        totals[1] += len(item)
+                        totals[0] += length - keep
+                        totals[1] += length
                         counted.add(entry)
                     item = item[:keep]
                     updates[field_name] = item

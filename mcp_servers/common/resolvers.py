@@ -189,6 +189,9 @@ def _find_sky_object(api_root: Any, name: str) -> Any:
         The library target or star; for a name only SIMBAD knows, a point
         with that name at SIMBAD's position; `None` when nobody knows it.
     """
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
     from astrometricslib import StellarObject
 
     resolution = _astrometrics(api_root).targets.resolve(name)
@@ -198,7 +201,13 @@ def _find_sky_object(api_root: Any, name: str) -> Any:
         return resolution.target
     if resolution.star is not None:
         return resolution.star
-    return StellarObject(id=name, name=resolution.name, ra=resolution.ra_deg, dec=resolution.dec_deg)
+    return StellarObject(
+        id=name,
+        name=resolution.name,
+        ra=resolution.ra_deg,
+        dec=resolution.dec_deg,
+        sky=SkyCoord(resolution.ra_deg * u.deg, resolution.dec_deg * u.deg),
+    )
 
 
 def _sky_point(value: dict[str, Any]) -> Any:
@@ -219,6 +228,9 @@ def _sky_point(value: dict[str, Any]) -> Any:
     InvalidArgumentError
         If a key is missing or a position is not a number.
     """
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
     from astrometricslib import StellarObject
     from astrometricslib.exceptions import InvalidArgumentError
 
@@ -228,6 +240,7 @@ def _sky_point(value: dict[str, Any]) -> Any:
             name=str(value.get("name", value["id"])),
             ra=float(value["ra_deg"]),
             dec=float(value["dec_deg"]),
+            sky=SkyCoord(float(value["ra_deg"]) * u.deg, float(value["dec_deg"]) * u.deg),
         )
     except (KeyError, TypeError, ValueError) as error:
         raise InvalidArgumentError(

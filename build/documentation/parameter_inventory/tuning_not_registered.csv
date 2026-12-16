@@ -1,1 +1,2 @@
 file,name,draft_role,draft_source,draft_equipment,related_entry,note
+astrometricslib/models/stellar_spectrum.py,_CONTINUUM_WINDOW_ANGSTROM,,,,,"Tuning value (half-width of the local continuum window around a line); to become a TunedParameter once measured"

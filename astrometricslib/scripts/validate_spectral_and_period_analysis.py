@@ -206,7 +206,7 @@ def validate_standards(astrometrics: Astrometrics) -> None:
     summaries = [s for s in astrometrics._catalog_access.list_star_summaries() if s.has_spectra]
     good = agree = total = 0
     for star in astrometrics._catalog_access.get_by_ids("stellar_catalog", [s.id for s in summaries]):
-        reference = nearest_reference_type(star.spectral_type)
+        reference = nearest_reference_type(star.catalog.spectral_type if star.catalog is not None else None)
         spectroscopy = star.spectroscopy
         if reference is None or spectroscopy.self_determined_spectral_type in ("", "Unknown"):
             continue

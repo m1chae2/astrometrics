@@ -208,18 +208,21 @@ def target_amplitude_inputs(
             return TargetAmplitudeInputs(light_curve_reason=reason, catalog_reason=reason)
 
     saved = _saved_catalog_row(catalog_access, star.id)
-    catalog_amplitude = None if saved is None else saved.vsx_amplitude_mag
+    variability = saved.catalog.variability if saved is not None and saved.catalog is not None else None
+    vsx_entry = variability.vsx if variability is not None else None
+    vsx_was_asked = variability is not None and "VSX" in variability.catalogs
+    catalog_amplitude = None if vsx_entry is None else vsx_entry.amplitude_mag
     if catalog_amplitude is not None:
         catalog_reason = ""
     elif saved is None:
         catalog_reason = "the target star's saved row could not be loaded"
-    elif not saved.vsx_variability_type:
+    elif not vsx_was_asked:
         catalog_reason = "VSX was never asked about the target star"
-    elif not saved.vsx_range_checked:
+    elif vsx_entry is not None and not vsx_entry.range_checked:
         catalog_reason = "saved before VSX ranges were kept; run backfill with --refresh-vsx-ranges"
     else:
         catalog_reason = "VSX lists no brightness range for the target star"
-    catalog_band = "" if saved is None else saved.vsx_magnitude_band
+    catalog_band = "" if vsx_entry is None else vsx_entry.band
 
     if not star.can_run_period_search:
         return TargetAmplitudeInputs(
@@ -235,8 +238,8 @@ def target_amplitude_inputs(
         period_days: float | None = periodogram.best_period_days
         label = "possible, not confirmed" if periodogram.verdict == VERDICT_POSSIBLE else periodogram.verdict
         period_source = f"the target star's own periodogram ({label})"
-    elif saved is not None and saved.vsx_period_days is not None:
-        period_days = saved.vsx_period_days
+    elif vsx_entry is not None and vsx_entry.period_days is not None:
+        period_days = vsx_entry.period_days
         period_source = "the VSX period"
     else:
         period_days, period_source = None, ""

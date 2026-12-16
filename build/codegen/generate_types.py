@@ -156,6 +156,7 @@ from astrometricslib.models.wavelength_scale import (
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.image_service import TargetPicture, ViewerImage
+from backend.services.data.star_transfer import StarPhotometryTransfer, StarSpectroscopyTransfer, StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
@@ -415,7 +416,7 @@ warnings. The replies carry those records, and the UI wants their types.
 """
 
 
-def generate_interface(model: type[BaseModel], name: str) -> str:
+def generate_interface(model: type[BaseModel], name: str, doc: str | None = None) -> str:
     """Generate a TypeScript interface definition from a Pydantic model.
 
     Parameters
@@ -424,6 +425,10 @@ def generate_interface(model: type[BaseModel], name: str) -> str:
         The Pydantic model to parse.
     name : `str`
         The name of the output interface.
+    doc : `str`, optional
+        The comment to write above the interface, when it is not the model's
+        own docstring (the star's transfer models keep the library records'
+        comments).
 
     Returns
     -------
@@ -431,7 +436,7 @@ def generate_interface(model: type[BaseModel], name: str) -> str:
         The complete TypeScript interface definition.
     """
     lines = []
-    doc = model.__doc__ or ""
+    doc = (model.__doc__ or "") if doc is None else doc
     if doc:
         lines.append("/**")
         for line in doc.strip().split("\n"):
@@ -491,7 +496,41 @@ def referenced_types(py_type: Any) -> list[type]:
     return found
 
 
-def nested_types(model: type[BaseModel]) -> list[type]:
+def _record_types(older_model: type[BaseModel], transfer_model: type[BaseModel]) -> dict[str, Any]:
+    """Name the library records a transfer model's dictionary fields hold.
+
+    The star's transfer models (`backend.services.data.star_transfer`) hold
+    nested records as plain dictionaries, because the backend may not import
+    the library's result classes. The app's types for those fields stay the
+    ones the older result classes give them.
+
+    Parameters
+    ----------
+    older_model : `type` [`BaseModel`]
+        The library's result class whose shape the transfer model keeps.
+    transfer_model : `type` [`BaseModel`]
+        The backend's transfer model.
+
+    Returns
+    -------
+    types : `dict` [`str`, `Any`]
+        For each field of the transfer model whose older annotation names a
+        record or enum, the older annotation.
+    """
+    older_hints = get_type_hints(older_model, include_extras=True)
+    return {
+        name: older_hints[name]
+        for name in transfer_model.model_fields
+        if name in older_hints and referenced_types(older_hints[name])
+    }
+
+
+FIELD_TYPE_OVERRIDES["Spectrum"] = _record_types(StellarObject, StarTransfer)
+FIELD_TYPE_OVERRIDES["PhotometryResult"] = _record_types(PhotometryResult, StarPhotometryTransfer)
+FIELD_TYPE_OVERRIDES["SpectroscopyResult"] = _record_types(SpectroscopyResult, StarSpectroscopyTransfer)
+
+
+def nested_types(model: type[BaseModel], overrides: dict[str, Any] | None = None) -> list[type]:
     """List the enums and models the fields of a model name.
 
     Parameters
@@ -499,6 +538,9 @@ def nested_types(model: type[BaseModel]) -> list[type]:
     model : `type` [`BaseModel`]
         A model written by hand under another name, so `generate_closure`
         cannot start from it.
+    overrides : `dict` [`str`, `Any`], optional
+        Field types to use in place of the model's own annotations (see
+        `FIELD_TYPE_OVERRIDES`).
 
     Returns
     -------
@@ -507,6 +549,7 @@ def nested_types(model: type[BaseModel]) -> list[type]:
         of the annotation, without the model itself.
     """
     hints = get_type_hints(model, include_extras=True)
+    hints.update(overrides or {})
     found: list[type] = []
     for field_name in model.model_fields:
         found.extend(referenced_types(hints[field_name]))
@@ -641,12 +684,12 @@ def render_types() -> str:
         generate_interface(CalibrationGroupMatch, "CalibrationGroupMatch"),
         generate_interface(GroupedFrameStat, "GroupedFrameStat"),
         generate_interface(PlotData, "PlotData"),
-        generate_interface(StellarObject, "Spectrum"),
+        generate_interface(StarTransfer, "Spectrum", StellarObject.__doc__),
         generate_interface(StellarSessionMatch, "StellarSessionMatch"),
         generate_interface(CatalogMatchQuality, "CatalogMatchQuality"),
         generate_interface(OverlayStar, "OverlayStar"),
         generate_interface(TargetStarCount, "TargetStarCount"),
-        generate_interface(SpectroscopyResult, "SpectroscopyResult"),
+        generate_interface(StarSpectroscopyTransfer, "SpectroscopyResult", SpectroscopyResult.__doc__),
         generate_interface(SpectralExtractionDiagnostics, "SpectralExtractionDiagnostics"),
         generate_interface(DifferentialRefractionRecord, "DifferentialRefractionRecord"),
         generate_interface(MeasuredLineSpread, "MeasuredLineSpread"),
@@ -675,7 +718,7 @@ def render_types() -> str:
         generate_interface(PeriodogramResult, "PeriodogramResult"),
         generate_interface(TransitCandidate, "TransitCandidate"),
         generate_interface(SessionPhotometrySummary, "SessionPhotometrySummary"),
-        generate_interface(PhotometryResult, "PhotometryResult"),
+        generate_interface(StarPhotometryTransfer, "PhotometryResult", PhotometryResult.__doc__),
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
@@ -827,9 +870,10 @@ def render_types() -> str:
                 BlinkPair,
                 StackReviewStart,
                 StackQualityReport,
-                # `StellarObject` is written above as `Spectrum`; the models
-                # and enums its fields name follow here.
-                *nested_types(StellarObject),
+                # `StarTransfer` is written above as `Spectrum`; the models
+                # and enums its fields name (through the library records the
+                # app's types keep) follow here.
+                *nested_types(StarTransfer, FIELD_TYPE_OVERRIDES["Spectrum"]),
             ],
             written,
         )

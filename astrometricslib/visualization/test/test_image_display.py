@@ -19,6 +19,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.models.light_curve import _light_curve_from_legacy
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.visualization import image_display
@@ -205,7 +206,13 @@ def _library_stars(monkeypatch: pytest.MonkeyPatch, *records: StellarObject) -> 
             The star with exactly that id.
         """
         asked.append(star_id)
-        return by_id.get(star_id)
+        star = by_id.get(star_id)
+        if star is not None:
+            # A star read from the library carries its light curve table.
+            star.__dict__["light_curve"] = (
+                _light_curve_from_legacy(star.photometry) if star.photometry.timestamps else None
+            )
+        return star
 
     monkeypatch.setattr(star_catalog_queries, "get_star", find)
     return asked

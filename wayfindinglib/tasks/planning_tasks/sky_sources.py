@@ -31,6 +31,7 @@ from typing import Any
 from astrometricslib import FilterType, StellarObject, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
+from wayfindinglib.models.planning.star_values import star_catalog_magnitude, star_position_degrees
 
 logger = logging.getLogger(__name__)
 
@@ -209,11 +210,13 @@ def _library_star_sources(
     for star in stars:
         # A star with either coordinate exactly zero has no position saved
         # yet, so there is nowhere to draw it.
-        if not star.right_ascension or not star.declination:
+        position = star_position_degrees(star)
+        if position is None:
             continue
+        magnitude = star_catalog_magnitude(star)
         if not _keeps_star(
-            star.magnitude,
-            star.has_catalog_magnitude,
+            magnitude,
+            magnitude is not None,
             limiting_magnitude,
             include_stars_without_catalog_magnitude,
             magnitude_min,
@@ -223,14 +226,14 @@ def _library_star_sources(
         sources.append(
             SkySource(
                 id=star.id,
-                ra=float(star.right_ascension),
-                dec=float(star.declination),
+                ra=position[0],
+                dec=position[1],
                 name=name,
                 common_name=name,
-                spectral_type=star.spectral_type,
-                magnitude=star.magnitude,
-                has_spectra=star.has_spectra,
-                has_photometry=star.has_photometry,
+                spectral_type=(star.catalog.spectral_type if star.catalog is not None else None) or "",
+                magnitude=magnitude,
+                has_spectra=bool(star.spectra),
+                has_photometry=star.light_curve is not None,
                 type="star",
             )
         )
@@ -344,14 +347,14 @@ def _online_star_source(star: StellarObject, catalog_source: str | None) -> SkyS
     source : `SkySource` or `None`
         The star, marked global, or `None` when it has no position.
     """
-    if not star.right_ascension or not star.declination:
-        return None
     try:
-        ra_deg = float(star.right_ascension)
-        dec_deg = float(star.declination)
+        position = star_position_degrees(star)
     except ValueError, TypeError:
         logger.warning("Online catalog star %s has an unreadable position", star.id)
         return None
+    if position is None:
+        return None
+    ra_deg, dec_deg = position
     name = star.name or star.id
     return SkySource(
         id=star.id,

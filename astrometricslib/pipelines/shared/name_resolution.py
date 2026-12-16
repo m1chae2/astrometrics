@@ -59,6 +59,24 @@ def _target_resolution(catalog: Any, name: str) -> Resolution | None:
     return None
 
 
+def _catalog_sky(star: Any) -> Any:
+    """Give the catalog's position of a star that has no position of ours.
+
+    An older catalog-identified star holds only the catalog's position.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    sky : `astropy.coordinates.SkyCoord` or `None`
+        The catalog position, `None` when the star has no catalog values.
+    """
+    return star.catalog.sky if star.catalog is not None else None
+
+
 def _star_resolution(storage: Any, name: str) -> Resolution | None:
     """Look a name up among the library's stars.
 
@@ -81,9 +99,10 @@ def _star_resolution(storage: Any, name: str) -> Resolution | None:
     by_id = {star.id: star for star in storage.get_by_ids("stellar_catalog", matching_ids)}
     for star_id in matching_ids:
         star = by_id.get(star_id)
-        if star is None or star.right_ascension is None or star.declination is None:
+        position = None if star is None else (star.sky if star.sky is not None else _catalog_sky(star))
+        if position is None:
             continue
-        ra_deg, dec_deg = float(star.right_ascension), float(star.declination)
+        ra_deg, dec_deg = float(position.ra.deg), float(position.dec.deg)
         if ra_deg == 0.0 and dec_deg == 0.0:  # ruff: ignore[float-equality-comparison] -- 0, 0 means unset
             continue
         return Resolution(name=star.name or star.id, ra_deg=ra_deg, dec_deg=dec_deg, source="star", star=star)

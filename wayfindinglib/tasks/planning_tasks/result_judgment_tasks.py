@@ -26,6 +26,34 @@ from wayfindinglib.analytics.result_quality.star_result_rules import judge_star_
 from wayfindinglib.models.quality.statements import TargetStatement
 
 
+def _variability_with_period_search(star: StellarObject) -> Any | None:
+    """Pick the variability result that holds a period search.
+
+    A star seen with two setups has one variability result for each. The
+    result with the most light-curve points is the best tested.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    variability : `Variability` or `None`
+        The result with a period or repeating-dip search that has the most
+        points, else the first result, else `None` when the star has none.
+    """
+    searched = [
+        item
+        for item in star.variability
+        if (item.periodogram is not None and item.periodogram.verdict)
+        or (item.transit_candidate is not None and item.transit_candidate.verdict)
+    ]
+    if searched:
+        return max(searched, key=lambda item: item.point_count)
+    return star.variability[0] if star.variability else None
+
+
 def judge_star_result(
     star: StellarObject, *, astrometrics: Any, target: Target | None = None
 ) -> list[TargetStatement]:
@@ -64,7 +92,13 @@ def judge_star_result(
             f"Star {star.id!r} is not recorded for target {target.id!r}.",
             details={"object_id": star.id, "target_id": target.id, "target_ids": list(record.target_ids)},
         )
-    statements = judge_star_record(record.id or star.id, record.spectroscopy, record.photometry)
+    summary = record._photometry_summary()
+    statements = judge_star_record(
+        record.id or star.id,
+        record.spectrum,
+        _variability_with_period_search(record),
+        summary.job_id if summary is not None else None,
+    )
     return order_statements(statements)
 
 

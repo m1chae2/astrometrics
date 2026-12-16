@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig
+from astrometricslib.models.catalog_values import _from_legacy as catalog_from_legacy
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.models.stellar_source import PeriodogramResult, PhotometryResult, StellarObject
 from astrometricslib.models.target import Target
@@ -396,6 +397,10 @@ def _light_curve_star(
     )
 
 
+_IDENTIFIED = {"isCatalogIdentified": True, "ra": 10.0, "dec": 20.0}
+"""The fields that make a saved star identified, with a position."""
+
+
 class _Catalog:
     """A catalog stand-in that returns saved rows by id."""
 
@@ -411,7 +416,11 @@ class _Catalog:
             The rows whose ids were asked for.
         """
         assert table == "stellar_catalog"
-        return [row for row in self.rows if row.id in identifiers]
+        found = [row for row in self.rows if row.id in identifiers]
+        for row in found:
+            # A star read from the library carries its catalog values.
+            row.__dict__["catalog"] = catalog_from_legacy(row)
+        return found
 
 
 def test_the_target_amplitude_comes_from_the_light_curve_and_the_catalog_separately() -> None:
@@ -420,6 +429,9 @@ def test_the_target_amplitude_comes_from_the_light_curve_and_the_catalog_separat
     saved = StellarObject(
         id=star.id,
         name=star.name,
+        isCatalogIdentified=True,
+        ra=10.0,
+        dec=20.0,
         vsxVariabilityType="EA/SD",
         vsxAmplitudeMag=1.21,
         vsxPeriodDays=2.867,
@@ -444,7 +456,14 @@ def test_without_a_periodogram_the_vsx_period_is_used_and_named() -> None:
     """With no periodogram result, the fold uses the VSX period."""
     star = _light_curve_star(period=None)
     saved = StellarObject(
-        id=star.id, name=star.name, vsxVariabilityType="EA/SD", vsxAmplitudeMag=1.21, vsxPeriodDays=2.87
+        id=star.id,
+        name=star.name,
+        isCatalogIdentified=True,
+        ra=10.0,
+        dec=20.0,
+        vsxVariabilityType="EA/SD",
+        vsxAmplitudeMag=1.21,
+        vsxPeriodDays=2.87,
     )
     inputs = target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([saved]))
     assert inputs.period_source == "the VSX period"
@@ -454,7 +473,15 @@ def test_without_a_periodogram_the_vsx_period_is_used_and_named() -> None:
 def test_no_period_means_no_light_curve_amplitude_but_the_catalog_one_stays() -> None:
     """With neither periodogram nor VSX period there is nothing to fold on."""
     star = _light_curve_star(period=None)
-    saved = StellarObject(id=star.id, name=star.name, vsxVariabilityType="EA/SD", vsxAmplitudeMag=1.21)
+    saved = StellarObject(
+        id=star.id,
+        name=star.name,
+        isCatalogIdentified=True,
+        ra=10.0,
+        dec=20.0,
+        vsxVariabilityType="EA/SD",
+        vsxAmplitudeMag=1.21,
+    )
     rows = target_amplitude_measurements(
         target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([saved])), CONTEXT
     )
@@ -517,8 +544,16 @@ def test_vsx_never_asked_is_told_apart_from_vsx_with_no_range() -> None:
     """The catalog row's reason says whether VSX was asked at all."""
     star = _light_curve_star()
     never = StellarObject(id=star.id, name=star.name)
-    no_range = StellarObject(id=star.id, name=star.name, vsxVariabilityType="LPV", vsxRangeChecked=True)
-    legacy = StellarObject(id=star.id, name=star.name, vsxVariabilityType="LPV")
+    no_range = StellarObject(
+        id=star.id,
+        name=star.name,
+        isCatalogIdentified=True,
+        ra=10.0,
+        dec=20.0,
+        vsxVariabilityType="LPV",
+        vsxRangeChecked=True,
+    )
+    legacy = StellarObject(id=star.id, name=star.name, **_IDENTIFIED, vsxVariabilityType="LPV")
     assert (
         "never asked"
         in target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([never])).catalog_reason

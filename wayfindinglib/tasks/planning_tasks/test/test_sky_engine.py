@@ -16,6 +16,7 @@ from astropy.time import Time
 from astrometricslib import StellarObject, Target
 from wayfindinglib.astronomy.coordinate_transforms import compute_altaz
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
+from wayfindinglib.models.planning.star_values import sky_from_degrees
 from wayfindinglib.tasks.planning_tasks.catalog_operations import astrometrics_catalog
 from wayfindinglib.tasks.planning_tasks.resolution_operations import get_library_star_summaries, get_sources
 from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
@@ -55,7 +56,7 @@ def test_get_sources(mock_global: MagicMock, mock_local: MagicMock) -> None:
     """Verifies regional source query delegation."""
     sky = SkyEngine()
 
-    star = StellarObject(id="S1", name="Star 1", ra=12.0, dec=34.0)
+    star = StellarObject(id="S1", name="Star 1", ra=12.0, dec=34.0, sky=sky_from_degrees(12.0, 34.0))
     target = Target(id="T1", commonName="Target 1", ra="12h", dec="34d")
 
     mock_local.return_value = [target]
@@ -132,8 +133,8 @@ def test_astrometrics_catalog_filters_stellar_objects_by_radius() -> None:
     `SkyEngine.get_sources`, which used to return every stellar object
     regardless of the requested region.
     """
-    near_star = StellarObject(id="NEAR", ra=250.17, dec=36.46)
-    far_star = StellarObject(id="FAR", ra=10.0, dec=-60.0)
+    near_star = StellarObject(id="NEAR", ra=250.17, dec=36.46, sky=sky_from_degrees(250.17, 36.46))
+    far_star = StellarObject(id="FAR", ra=10.0, dec=-60.0, sky=sky_from_degrees(10.0, -60.0))
     no_coordinates_star = StellarObject(id="BLANK", ra="", dec="")
 
     fake_astrometrics = MagicMock()
@@ -175,7 +176,9 @@ def test_astrometrics_catalog_leaves_the_stars_alone_when_asked_not_to_load_them
 def test_get_library_star_summaries_reads_the_region_summaries_from_astrometrics() -> None:
     """Verifies the summaries come from the library's fast region read."""
     fake_sky = MagicMock()
-    fake_sky._astrometrics.stars.query.return_value = [StellarObject(id="S1", ra=250.2, dec=36.5)]
+    fake_sky._astrometrics.stars.query.return_value = [
+        StellarObject(id="S1", ra=250.2, dec=36.5, sky=sky_from_degrees(250.2, 36.5))
+    ]
 
     summaries = get_library_star_summaries(fake_sky, 250.17, 36.46, 2.0)
 
@@ -202,8 +205,20 @@ def test_meridian_status_and_flips() -> None:
 
     # One target transiting (RA = LST), one past the meridian by 15 minutes.
     objects = [
-        StellarObject(id="transiting", name="transiting", ra=lst * 15.0, dec=40.0),
-        StellarObject(id="past", name="past", ra=(lst - 0.25) * 15.0, dec=40.0),
+        StellarObject(
+            id="transiting",
+            name="transiting",
+            ra=lst * 15.0,
+            dec=40.0,
+            sky=sky_from_degrees(lst * 15.0, 40.0),
+        ),
+        StellarObject(
+            id="past",
+            name="past",
+            ra=(lst - 0.25) * 15.0,
+            dec=40.0,
+            sky=sky_from_degrees((lst - 0.25) * 15.0, 40.0),
+        ),
     ]
     report = build_visibility_report(
         sky, objects, to_astropy_time(time), None, None, frozenset({"meridian"}), 0.0, [], 0.0
@@ -292,7 +307,10 @@ def test_query_online_catalogs_names_the_drivers_that_failed() -> None:
     working = MagicMock()
     working.driver_name = "hipparcos"
     working.maximum_query_radius_deg = 90.0
-    working.query_region_with_status.return_value = ([StellarObject(id="HIP 1", ra=1.0, dec=2.0)], False)
+    working.query_region_with_status.return_value = (
+        [StellarObject(id="HIP 1", ra=1.0, dec=2.0, sky=sky_from_degrees(1.0, 2.0))],
+        False,
+    )
     sky = SimpleNamespace(_catalog_driver_registry={"deep_stars": broken, "hipparcos": working})
 
     tagged, truncated, failed = query_online_catalogs(sky, 1.0, 2.0, 0.5, ["deep_stars", "hipparcos"])
@@ -328,8 +346,10 @@ def test_resolve_target_coordinates_asks_the_library_for_the_named_star_only() -
     """
     from wayfindinglib.tasks.planning_tasks.resolution_operations import resolve_target_coordinates
 
-    unset = StellarObject(id="Vega", name="Vega", ra=0.0, dec=0.0)
-    placed = StellarObject(id="* alf Lyr", name="Vega", ra=279.23, dec=38.78)
+    unset = StellarObject(id="Vega", name="Vega")
+    placed = StellarObject(
+        id="* alf Lyr", name="Vega", ra=279.23, dec=38.78, sky=sky_from_degrees(279.23, 38.78)
+    )
     fake_sky = MagicMock()
     fake_sky._astrometrics.targets.query.return_value.items = []
     fake_sky._astrometrics.stars.query.return_value = [unset, placed]

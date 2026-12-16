@@ -120,7 +120,7 @@ def select_samples(catalog_access: Any, minimum_snr: float = MINIMUM_NATIVE_SNR)
                     wavelength_angstrom=np.asarray(spectrum.wavelengths_angstrom, dtype=float),
                     intensity=np.asarray(spectrum.response_corrected_intensities, dtype=float),
                     resolution_element_angstrom=float(spectrum.input_quality.resolution_element_angstrom),
-                    catalog_type=star.spectral_type,
+                    catalog_type=(star.catalog.spectral_type if star.catalog is not None else None) or "",
                     native_snr=float(snr),
                 )
             )

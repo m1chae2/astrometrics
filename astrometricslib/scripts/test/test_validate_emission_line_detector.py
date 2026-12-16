@@ -131,6 +131,9 @@ def test_spectra_of_stars_that_may_emit_are_left_out_of_the_null(tmp_path: Path)
                 "intensities": spectrum.intensity.tolist(),
                 "rectangle": [0, 0, 600, 21],
             },
+            "isCatalogIdentified": bool(object_types),
+            "ra": 10.0,
+            "dec": 20.0,
             "simbadObjectTypes": object_types,
             "stellarSpectralType": stellar_type,
         })

@@ -131,7 +131,8 @@ def split_scores_by_catalog_status(
             for saved in catalog_access.get_by_ids(
                 "stellar_catalog", identifiers[start : start + chunk_size]
             ):
-                status = saved.known_variability
+                variability = saved.catalog.variability if saved.catalog is not None else None
+                status = variability.verdict if variability is not None else KnownVariability.UNKNOWN
                 if status is KnownVariability.KNOWN_VARIABLE:
                     known.append(scores[saved.id])
                 elif status is KnownVariability.NOT_LISTED:

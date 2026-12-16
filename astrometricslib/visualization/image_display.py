@@ -145,7 +145,7 @@ def _photometry_star_names(storage: Any, keys: list[str], target_id: str | None)
     names: dict[str, str] = {}
     for key in keys:
         star = get_star(storage, key)
-        if star is None or star.id != key or not star.has_photometry:
+        if star is None or star.id != key or star.light_curve is None:
             continue
         if target_id and target_id not in (star.target_ids or []):
             continue

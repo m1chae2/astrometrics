@@ -182,8 +182,9 @@ class _PhotometryIndex:
         names_by_key: dict[str, str] = {}
         for record in records:
             record_name = record.name or record.id
-            keys = [record.id, *(record.aliases or [])]
-            gaia_number = getattr(record, "gaia_dr3_source_id", None)
+            catalog = record.catalog
+            keys = [record.id, *(catalog.aliases if catalog is not None else [])]
+            gaia_number = None if catalog is None else catalog.gaia_source_id
             if gaia_number:
                 keys.append(f"Gaia DR3 {gaia_number}")
             for key in keys:

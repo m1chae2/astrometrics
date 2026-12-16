@@ -1,0 +1,202 @@
+# Sections of OpenStax "Introductory Statistics 2e" (CC BY 4.0), one per line: web address slug, tab, number and title.
+# Read from the book's table of contents on openstax.org on 2026-12-16. A "Learn more" link on the documentation site must name a section listed in one of the book files (test_documentation_site.py).
+preface	Preface
+1-introduction	Introduction
+1-1-definitions-of-statistics-probability-and-key-terms	1.1 Definitions of Statistics, Probability, and Key Terms
+1-2-data-sampling-and-variation-in-data-and-sampling	1.2 Data, Sampling, and Variation in Data and Sampling
+1-3-frequency-frequency-tables-and-levels-of-measurement	1.3 Frequency, Frequency Tables, and Levels of Measurement
+1-4-experimental-design-and-ethics	1.4 Experimental Design and Ethics
+1-5-data-collection-experiment	1.5 Data Collection Experiment
+1-6-sampling-experiment	1.6 Sampling Experiment
+1-key-terms	Key Terms
+1-chapter-review	Chapter Review
+1-practice	Practice
+1-homework	Homework
+1-bringing-it-together-homework	Bringing It Together: Homework
+1-references	References
+1-solutions	Solutions
+2-introduction	Introduction
+2-1-stem-and-leaf-graphs-stemplots-line-graphs-and-bar-graphs	2.1 Stem-and-Leaf Graphs (Stemplots), Line Graphs, and Bar Graphs
+2-2-histograms-frequency-polygons-and-time-series-graphs	2.2 Histograms, Frequency Polygons, and Time Series Graphs
+2-3-measures-of-the-location-of-the-data	2.3 Measures of the Location of the Data
+2-4-box-plots	2.4 Box Plots
+2-5-measures-of-the-center-of-the-data	2.5 Measures of the Center of the Data
+2-6-skewness-and-the-mean-median-and-mode	2.6 Skewness and the Mean, Median, and Mode
+2-7-measures-of-the-spread-of-the-data	2.7 Measures of the Spread of the Data
+2-8-descriptive-statistics	2.8 Descriptive Statistics
+2-key-terms	Key Terms
+2-chapter-review	Chapter Review
+2-formula-review	Formula Review
+2-practice	Practice
+2-homework	Homework
+2-bringing-it-together-homework	Bringing It Together: Homework
+2-references	References
+2-solutions	Solutions
+3-introduction	Introduction
+3-1-terminology	3.1 Terminology
+3-2-independent-and-mutually-exclusive-events	3.2 Independent and Mutually Exclusive Events
+3-3-two-basic-rules-of-probability	3.3 Two Basic Rules of Probability
+3-4-contingency-tables	3.4 Contingency Tables
+3-5-tree-and-venn-diagrams	3.5 Tree and Venn Diagrams
+3-6-probability-topics	3.6 Probability Topics
+3-key-terms	Key Terms
+3-chapter-review	Chapter Review
+3-formula-review	Formula Review
+3-practice	Practice
+3-bringing-it-together-practice	Bringing It Together: Practice
+3-homework	Homework
+3-bringing-it-together-homework	Bringing It Together: Homework
+3-references	References
+3-solutions	Solutions
+4-introduction	Introduction
+4-1-probability-distribution-function-pdf-for-a-discrete-random-variable	4.1 Probability Distribution Function (PDF) for a Discrete Random Variable
+4-2-mean-or-expected-value-and-standard-deviation	4.2 Mean or Expected Value and Standard Deviation
+4-3-binomial-distribution	4.3 Binomial Distribution
+4-4-geometric-distribution	4.4 Geometric Distribution
+4-5-hypergeometric-distribution	4.5 Hypergeometric Distribution
+4-6-poisson-distribution	4.6 Poisson Distribution
+4-7-discrete-distribution-playing-card-experiment	4.7 Discrete Distribution (Playing Card Experiment)
+4-8-discrete-distribution-dice-experiment-using-three-regular-dice	4.8 Discrete Distribution (Dice Experiment Using Three Regular Dice)
+4-key-terms	Key Terms
+4-chapter-review	Chapter Review
+4-formula-review	Formula Review
+4-practice	Practice
+4-homework	Homework
+4-references	References
+4-solutions	Solutions
+5-introduction	Introduction
+5-1-continuous-probability-functions	5.1 Continuous Probability Functions
+5-2-the-uniform-distribution	5.2 The Uniform Distribution
+5-3-the-exponential-distribution	5.3 The Exponential Distribution
+5-4-continuous-distribution	5.4 Continuous Distribution
+5-key-terms	Key Terms
+5-chapter-review	Chapter Review
+5-formula-review	Formula Review
+5-practice	Practice
+5-homework	Homework
+5-references	References
+5-solutions	Solutions
+6-introduction	Introduction
+6-1-the-standard-normal-distribution	6.1 The Standard Normal Distribution
+6-2-using-the-normal-distribution	6.2 Using the Normal Distribution
+6-3-normal-distribution-lap-times	6.3 Normal Distribution (Lap Times)
+6-4-normal-distribution-pinkie-length	6.4 Normal Distribution (Pinkie Length)
+6-key-terms	Key Terms
+6-chapter-review	Chapter Review
+6-formula-review	Formula Review
+6-practice	Practice
+6-homework	Homework
+6-references	References
+6-solutions	Solutions
+7-introduction	Introduction
+7-1-the-central-limit-theorem-for-sample-means-averages	7.1 The Central Limit Theorem for Sample Means (Averages)
+7-2-the-central-limit-theorem-for-sums	7.2 The Central Limit Theorem for Sums
+7-3-using-the-central-limit-theorem	7.3 Using the Central Limit Theorem
+7-4-central-limit-theorem-pocket-change	7.4 Central Limit Theorem (Pocket Change)
+7-5-central-limit-theorem-cookie-recipes	7.5 Central Limit Theorem (Cookie Recipes)
+7-key-terms	Key Terms
+7-chapter-review	Chapter Review
+7-formula-review	Formula Review
+7-practice	Practice
+7-homework	Homework
+7-references	References
+7-solutions	Solutions
+8-introduction	Introduction
+8-1-a-single-population-mean-using-the-normal-distribution	8.1 A Single Population Mean using the Normal Distribution
+8-2-a-single-population-mean-using-the-student-t-distribution	8.2 A Single Population Mean using the Student t Distribution
+8-3-a-population-proportion	8.3 A Population Proportion
+8-4-confidence-interval-home-costs	8.4 Confidence Interval (Home Costs)
+8-5-confidence-interval-place-of-birth	8.5 Confidence Interval (Place of Birth)
+8-6-confidence-interval-womens-heights	8.6 Confidence Interval (Women's Heights)
+8-key-terms	Key Terms
+8-chapter-review	Chapter Review
+8-formula-review	Formula Review
+8-practice	Practice
+8-homework	Homework
+8-references	References
+8-solutions	Solutions
+9-introduction	Introduction
+9-1-null-and-alternative-hypotheses	9.1 Null and Alternative Hypotheses
+9-2-outcomes-and-the-type-i-and-type-ii-errors	9.2 Outcomes and the Type I and Type II Errors
+9-3-probability-distribution-needed-for-hypothesis-testing	9.3 Probability Distribution Needed for Hypothesis Testing
+9-4-rare-events-the-sample-decision-and-conclusion	9.4 Rare Events, the Sample, Decision and Conclusion
+9-5-additional-information-and-full-hypothesis-test-examples	9.5 Additional Information and Full Hypothesis Test Examples
+9-6-hypothesis-testing-of-a-single-mean-and-single-proportion	9.6 Hypothesis Testing of a Single Mean and Single Proportion
+9-key-terms	Key Terms
+9-chapter-review	Chapter Review
+9-formula-review	Formula Review
+9-practice	Practice
+9-homework	Homework
+9-references	References
+9-solutions	Solutions
+10-introduction	Introduction
+10-1-two-population-means-with-unknown-standard-deviations	10.1 Two Population Means with Unknown Standard Deviations
+10-2-two-population-means-with-known-standard-deviations	10.2 Two Population Means with Known Standard Deviations
+10-3-comparing-two-independent-population-proportions	10.3 Comparing Two Independent Population Proportions
+10-4-matched-or-paired-samples	10.4 Matched or Paired Samples
+10-5-hypothesis-testing-for-two-means-and-two-proportions	10.5 Hypothesis Testing for Two Means and Two Proportions
+10-key-terms	Key Terms
+10-chapter-review	Chapter Review
+10-formula-review	Formula Review
+10-practice	Practice
+10-homework	Homework
+10-bringing-it-together-homework	Bringing It Together: Homework
+10-references	References
+10-solutions	Solutions
+11-introduction	Introduction
+11-1-facts-about-the-chi-square-distribution	11.1 Facts About the Chi-Square Distribution
+11-2-goodness-of-fit-test	11.2 Goodness-of-Fit Test
+11-3-test-of-independence	11.3 Test of Independence
+11-4-test-for-homogeneity	11.4 Test for Homogeneity
+11-5-comparison-of-the-chi-square-tests	11.5 Comparison of the Chi-Square Tests
+11-6-test-of-a-single-variance	11.6 Test of a Single Variance
+11-7-lab-1-chi-square-goodness-of-fit	11.7 Lab 1: Chi-Square Goodness-of-Fit
+11-8-lab-2-chi-square-test-of-independence	11.8 Lab 2: Chi-Square Test of Independence
+11-key-terms	Key Terms
+11-chapter-review	Chapter Review
+11-formula-review	Formula Review
+11-practice	Practice
+11-homework	Homework
+11-bringing-it-together-homework	Bringing It Together: Homework
+11-references	References
+11-solutions	Solutions
+12-introduction	Introduction
+12-1-linear-equations	12.1 Linear Equations
+12-2-scatter-plots	12.2 Scatter Plots
+12-3-the-regression-equation	12.3 The Regression Equation
+12-4-testing-the-significance-of-the-correlation-coefficient	12.4 Testing the Significance of the Correlation Coefficient
+12-5-prediction	12.5 Prediction
+12-6-outliers	12.6 Outliers
+12-7-regression-distance-from-school	12.7 Regression (Distance from School)
+12-8-regression-textbook-cost	12.8 Regression (Textbook Cost)
+12-9-regression-fuel-efficiency	12.9 Regression (Fuel Efficiency)
+12-key-terms	Key Terms
+12-chapter-review	Chapter Review
+12-formula-review	Formula Review
+12-practice	Practice
+12-homework	Homework
+12-bringing-it-together-homework	Bringing It Together: Homework
+12-references	References
+12-solutions	Solutions
+13-introduction	Introduction
+13-1-one-way-anova	13.1 One-Way ANOVA
+13-2-the-f-distribution-and-the-f-ratio	13.2 The F Distribution and the F-Ratio
+13-3-facts-about-the-f-distribution	13.3 Facts About the F Distribution
+13-4-test-of-two-variances	13.4 Test of Two Variances
+13-5-lab-one-way-anova	13.5 Lab: One-Way ANOVA
+13-key-terms	Key Terms
+13-chapter-review	Chapter Review
+13-formula-review	Formula Review
+13-practice	Practice
+13-homework	Homework
+13-references	References
+13-solutions	Solutions
+a-review-exercises-ch-3-13	Appendix A Review Exercises (Ch 3-13)
+b-practice-tests-1-4-and-final-exams	Appendix B Practice Tests (1-4) and Final Exams
+c-data-sets	Appendix C Data Sets
+d-group-and-partner-projects	Appendix D Group and Partner Projects
+e-solution-sheets	Appendix E Solution Sheets
+f-mathematical-phrases-symbols-and-formulas	Appendix F Mathematical Phrases, Symbols, and Formulas
+g-notes-for-the-ti-83-83-84-84-calculators	Appendix G NOTEs for the TI-83, 83+, 84, 84+ Calculators
+h-tables	Appendix H Tables
+index	Index

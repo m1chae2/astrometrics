@@ -8,17 +8,20 @@ spectrums.
 import math
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field
 
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.astropy_fields import AngleField, SkyCoordField, TimeSeriesField
+from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.known_variability import (
     KnownVariability,
     catalogs_consulted,
     combine_known_variability,
     is_confirmed_constant,
 )
+from astrometricslib.models.light_curve import Variability
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
@@ -36,6 +39,12 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     StageQualityCheckpoint,
 )
 from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
+from astrometricslib.models.spectrum_records import (
+    DifferentialRefractionRecord,
+    ExtinctionCorrectionRecord,
+    SpectralExtractionDiagnostics,
+)
+from astrometricslib.models.stellar_spectrum import StellarSpectrum
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -46,6 +55,9 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 from astrometricslib.utilities.iso_text import SettingNumber
+
+if TYPE_CHECKING:
+    from astrometricslib.models.light_curve import PhotometrySummary
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -76,6 +88,9 @@ __all__ = [
     "rms_gap_to_second_best",
     "types_differ_on_ladder",
 ]
+
+_LAZY_PARTS = frozenset({"light_curve", "spectra"})
+"""The record parts a star read from storage loads on first use."""
 
 BRIGHTEST_CATALOG_MAGNITUDE = -2.0
 """The brightest value a real catalog magnitude can have. Real apparent
@@ -798,134 +813,6 @@ class StellarSessionMatch(BaseModel):
     angular_separation_arcsec: float = Field(alias="angularSeparationArcsec")
 
 
-class SpectralExtractionDiagnostics(BaseModel):
-    """What the extractor did while it read one star's spectrum.
-
-    A short summary of the extractor's `ExtractionDiagnostics`. It shows
-    whether the sky background was read cleanly and how wide the reading
-    box was, so a reader can judge the spectrum without re-running the
-    extraction.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    # How many sky readings used each mode, keyed by mode name (for example
-    # "both_bands" or "upper_band_contaminated"). Each step along the
-    # spectrum makes one reading.
-    sky_mode_counts: dict[str, int] = Field(default_factory=dict, alias="skyModeCounts")
-    # The mode used by the most readings. `None` when no sky was read.
-    dominant_sky_mode: str | None = Field(default=None, alias="dominantSkyMode")
-    # The share of sky readings (0 to 1) that had to drop one sky band
-    # because a neighbouring star's light fell in it. 0.0 when no sky was read.
-    contaminated_sky_fraction: float = Field(default=0.0, alias="contaminatedSkyFraction")
-    # The median half-width of the reading box, in pixels. A box reaches this
-    # far each side of its centre. `None` for an extraction that does not
-    # trace the spectrum, which uses one fixed radius.
-    aperture_half_width_median_px: float | None = Field(default=None, alias="apertureHalfWidthMedianPx")
-    # How much the half-width varied along the spectrum, as a standard
-    # deviation in pixels. `None` for an untraced extraction.
-    aperture_half_width_spread_px: float | None = Field(default=None, alias="apertureHalfWidthSpreadPx")
-
-
-class ExtinctionCorrectionRecord(BaseModel):
-    """Whether the airmass correction was applied to a spectrum, and with what.
-
-    Mirrors `ExtinctionCorrection` in the spectroscopy pipeline. Airmass is
-    how much air the light crossed (1.0 straight overhead, larger nearer the
-    horizon). The instrument response removes the air's dimming at the
-    standard star's airmass, and this correction rescales the spectrum for
-    the airmass of the target's frame.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    # True when the correction scaled the spectrum.
-    is_applied: bool = Field(alias="isApplied")
-    # The airmass of the target's frame. `None` when unknown.
-    target_airmass: float | None = Field(default=None, alias="targetAirmass")
-    # The airmass of the standard star the instrument response was fitted
-    # to. `None` when unknown.
-    reference_airmass: float | None = Field(default=None, alias="referenceAirmass")
-    # The extinction curve used (or that would have been used).
-    curve_name: str = Field(alias="curveName")
-    # Why the correction was skipped. `None` when it was applied.
-    reason: str | None = Field(default=None, alias="reason")
-
-
-class DifferentialRefractionRecord(BaseModel):
-    """What the refraction correction did to a spectrum's wavelengths.
-
-    Mirrors `DifferentialRefraction` in the spectroscopy pipeline. Air bends
-    blue light toward the zenith (the point straight overhead) more than red
-    light. The zero-order image is a white-light image, so each wavelength of
-    the spectrum lands slightly off the place the wavelength scale gives it.
-    The part of that shift along the dispersion changes the wavelength. The
-    part across it only widens the trail. Every number is `None` when it
-    could not be computed.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    # True when the displacement was computed. False without an observatory
-    # site, a WCS or a time, and for a target below 20 degrees altitude.
-    is_computed: bool = Field(alias="isComputed")
-    # True when the wavelengths were shifted (`dar_correction_applied`).
-    is_applied: bool = Field(alias="isApplied")
-    # Why the displacement was not computed or the shift was not made.
-    reason: str | None = Field(default=None, alias="reason")
-    # The time of mid-exposure, UTC, as an ISO string.
-    mid_exposure_utc: str | None = Field(default=None, alias="midExposureUtc")
-    # The target's altitude above the horizon, in degrees.
-    altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
-    # The position angle of the zenith as seen from the target, in degrees
-    # from north through east.
-    parallactic_angle_deg: float | None = Field(default=None, alias="parallacticAngleDeg")
-    # The position angle of the direction of increasing wavelength along
-    # the trail, in degrees from north through east.
-    dispersion_position_angle_deg: float | None = Field(default=None, alias="dispersionPositionAngleDeg")
-    # The dispersion position angle minus the parallactic angle, wrapped to
-    # -180 to 180 degrees. 0 means the red end of the spectrum points at the
-    # zenith.
-    parallactic_to_dispersion_angle_deg: float | None = Field(
-        default=None,
-        alias="parallacticToDispersionAngleDeg",
-    )
-    # The sky angle of one pixel along the dispersion, in arcseconds.
-    pixel_scale_arcsec: float | None = Field(default=None, alias="pixelScaleArcsec")
-    # The wavelength of the zero-order image, in Angstroms: the mean
-    # wavelength weighted by the camera's sensitivity and the star's spectrum.
-    effective_wavelength_angstrom: float | None = Field(default=None, alias="effectiveWavelengthAngstrom")
-    # The air's conditions and where they came from ("config", or the
-    # standard atmosphere scaled to the site's elevation).
-    pressure_hpa: float | None = Field(default=None, alias="pressureHpa")
-    temperature_c: float | None = Field(default=None, alias="temperatureC")
-    relative_humidity_pct: float | None = Field(default=None, alias="relativeHumidityPct")
-    atmosphere_source: str | None = Field(default=None, alias="atmosphereSource")
-    # The displacement of the light along the dispersion, relative to the
-    # zero order, in arcseconds. Positive is toward longer wavelengths.
-    along_dispersion_arcsec_at_4200: float | None = Field(default=None, alias="alongDispersionArcsecAt4200")
-    along_dispersion_arcsec_at_8000: float | None = Field(default=None, alias="alongDispersionArcsecAt8000")
-    # The same displacement as a wavelength error before the correction (the
-    # labelled wavelength minus the true one), in Angstroms.
-    along_dispersion_angstrom_at_4200: float | None = Field(
-        default=None, alias="alongDispersionAngstromAt4200"
-    )
-    along_dispersion_angstrom_at_8000: float | None = Field(
-        default=None, alias="alongDispersionAngstromAt8000"
-    )
-    # The displacement across the dispersion, in arcseconds. It widens the
-    # trail and changes no wavelength. Positive is toward the dispersion
-    # position angle plus 90 degrees.
-    across_dispersion_arcsec_at_4200: float | None = Field(default=None, alias="acrossDispersionArcsecAt4200")
-    across_dispersion_arcsec_at_8000: float | None = Field(default=None, alias="acrossDispersionArcsecAt8000")
-    # The absolute difference between the wavelength errors at 4200 and
-    # 8000 Angstroms.
-    along_dispersion_span_angstrom: float | None = Field(default=None, alias="alongDispersionSpanAngstrom")
-    # The absolute difference between the across-dispersion displacements at
-    # 4200 and 8000 Angstroms, in pixels: how much the trail widens.
-    across_dispersion_span_px: float | None = Field(default=None, alias="acrossDispersionSpanPx")
-
-
 class SpectralNoiseModelRecord(BaseModel):
     """The camera numbers behind a spectrum's per-sample errors.
 
@@ -1379,11 +1266,135 @@ class StellarObject(BaseModel):
     # see CatalogMatchQuality. `None` for a star that was never matched
     # (a FIELD_J... position-only id).
     catalog_match_quality: CatalogMatchQuality | None = Field(default=None, alias="catalogMatchQuality")
+    # The parts of the star's approved public record (issue #239, step 3f),
+    # kept BESIDE the fields above until step 3h removes those. They are not
+    # part of `model_dump` (so the saved record and the user interface see
+    # nothing new yet): the library fills them when it reads the star, and
+    # `catalog` is also saved, in its own key (see `stellar_storage_payload`).
+    #
+    # Where we measured the star, through our plate solution, with the time of
+    # the measurement as its ``obstime``. `None` when the library holds no
+    # position of ours (an older record whose position the catalog replaced).
+    sky: SkyCoordField | None = Field(default=None, exclude=True)
+    # The 1-sigma error of `sky`. `None` when it was not recorded.
+    sky_err: AngleField | None = Field(default=None, exclude=True)
+    # The job that measured `sky`. Empty when it was not recorded.
+    sky_job_id: str = Field(default="", exclude=True)
+    # What the catalog (SIMBAD or Gaia DR3) says about the star. `None` when
+    # no catalog named it.
+    catalog: CatalogValues | None = Field(default=None, exclude=True)
+    # The star's light curve, one row per frame. `None` when none is stored.
+    # A star read with `StellarCatalog.query` loads it on first use.
+    light_curve: TimeSeriesField | None = Field(default=None, exclude=True)
+    # The variability results, one per setup and filter.
+    variability: list[Variability] = Field(default_factory=list, exclude=True)
+    # The star's spectra, one per Star Analyzer stack. Empty when none is
+    # stored; a star read with `StellarCatalog.query` loads them on first use.
+    spectra: list[StellarSpectrum] = Field(default_factory=list, exclude=True)
+    # Reads `light_curve` and `spectra` the first time one is asked for.
+    # Set by the library when it reads the star; `None` otherwise.
+    _parts_loader: Any = PrivateAttr(default=None)
+
     # The stored lengths of the light-curve lists ("timestamps",
     # "magnitudes", "fluxes") when the star was read without its light
     # curve (`light_curves_included` is then False). `None` when the lists
     # are on the record itself. Kept out of the saved record.
     _left_out_light_curve_lengths: dict[str, int] | None = PrivateAttr(default=None)
+
+    def __eq__(self, other: object) -> bool:
+        """Compare two stars by their saved record.
+
+        The approved record parts (``sky``, ``catalog``, ``light_curve``,
+        ``variability`` and ``spectra``) are filled in when a star is read, and
+        some of them load only when used. They are left out here, so a star
+        read back from the library equals the star that was saved.
+
+        Parameters
+        ----------
+        other : `object`
+            The other value.
+
+        Returns
+        -------
+        is_equal : `bool`
+            `True` when both are stars with the same saved record.
+        """
+        if not isinstance(other, StellarObject):
+            return NotImplemented
+        return self.model_dump() == other.model_dump()
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __getattr__(self, name: str) -> Any:
+        """Load the light curve or the spectra the first time one is read.
+
+        Only a star the library read from storage has a loader, and its
+        ``light_curve`` and ``spectra`` are then missing from the record until
+        here. Any other missing name is handled as usual.
+
+        Parameters
+        ----------
+        name : `str`
+            The attribute asked for.
+
+        Returns
+        -------
+        value : `Any`
+            The attribute's value.
+        """
+        if name in _LAZY_PARTS:
+            private = getattr(self, "__pydantic_private__", None) or {}
+            loader = private.get("_parts_loader")
+            if loader is not None:
+                private["_parts_loader"] = None
+                self.__dict__.update(loader())
+                return self.__dict__[name]
+        return super().__getattr__(name)
+
+    @property
+    def spectrum(self) -> StellarSpectrum | None:
+        """Give the star's spectrum with the highest signal-to-noise ratio.
+
+        Returns
+        -------
+        spectrum : `StellarSpectrum` or `None`
+            The best of `spectra` by its headline signal-to-noise ratio. A
+            spectrum with no ratio ranks after every spectrum with one, and
+            the first of equals wins. `None` when the star has no spectrum.
+        """
+        best: StellarSpectrum | None = None
+        best_ratio = -math.inf
+        for candidate in self.spectra:
+            headline = candidate.quality.headline
+            ratio = headline.value if headline is not None else None
+            if ratio is None or not math.isfinite(ratio):
+                ratio = -math.inf
+            if best is None or ratio > best_ratio:
+                best, best_ratio = candidate, ratio
+        return best
+
+    def _photometry_summary(self, job_id: str | None = None) -> PhotometrySummary | None:
+        """Build the new photometry summary from today's photometry result.
+
+        The public name ``photometry`` still holds today's result. This
+        private accessor gives the new summary (sessions, crowding, mean flux,
+        notes) until step 3h swaps the types.
+
+        Parameters
+        ----------
+        job_id : `str`, optional
+            The job to name when the result does not carry one.
+
+        Returns
+        -------
+        summary : `PhotometrySummary` or `None`
+            The summary, `None` when the star has no photometry result.
+        """
+        if self.photometry is None:
+            return None
+        from astrometricslib.models.light_curve import _photometry_summary_from_legacy
+
+        return _photometry_summary_from_legacy(self.photometry, job_id)
 
     def _light_curve_length(self, list_name: str) -> int:
         """Count the points of one light-curve list, even when it was left out.

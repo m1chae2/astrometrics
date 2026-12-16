@@ -70,7 +70,7 @@ __all__ = [
 STAR_INCLUDE_PARTS = ("light_curves",)
 """The heavy parts a star read can add with ``include=``."""
 
-STAR_ORDERS = ("id", "useful", "match")
+STAR_ORDERS = ("id", "useful", "match", "class_probability")
 """The orders `query_stars` can sort stars in."""
 
 POSITION_ONLY_STAR_ID_PREFIX = "FIELD_J"
@@ -118,7 +118,8 @@ class StarFilters:
         Keep only stars whose magnitude is (or is not) a real catalog
         magnitude (see `has_catalog_magnitude`).
     spectral_class : `str` or `None`
-        Keep only stars of this catalog spectral class.
+        Keep only stars whose own spectrum gives this spectral class (the
+        letter of `StellarObject.spectrum`'s classified type).
     variable : `bool` or `None`
         Keep only stars the catalogs list (or do not list) as variable.
     text : `str` or `None`
@@ -384,7 +385,11 @@ def get_star(
         if required:
             raise NotFoundError(f"No star with id {star_id!r} in the library.", details={"star_id": star_id})
         return None
-    return found[0]
+    star = found[0]
+    # `get` fills every part of the record (a query leaves the light curve
+    # and the spectra to load on first use).
+    _ = (star.light_curve, star.spectra)
+    return star
 
 
 def get_star_spectrum(storage: Any, star: StellarObject) -> SpectroscopyResult | None:
@@ -473,6 +478,45 @@ def _known_variability_of(storage: Any, star_ids: list[str]) -> dict[str, KnownV
     return {star.id: star.known_variability for star in read_stars(storage, star_ids, light_curves=False)}
 
 
+def _with_measured_spectral_class(
+    storage: Any, rows: list[dict[str, Any]], wanted_letter: str
+) -> list[dict[str, Any]]:
+    """Keep the stars whose own spectrum gives a spectral class.
+
+    The class is the letter of ``star.spectrum.classification.spectral_type``.
+    `StellarObject.spectrum` is the star's spectrum with the highest
+    signal-to-noise ratio, so a star with several spectra is judged on its
+    best one. Only stars that have a spectrum can match, so only those are
+    read (without their light curves); the catalog's type is not used.
+
+    Parameters
+    ----------
+    storage : `AbstractCatalogAccess`
+        The catalog storage.
+    rows : `list` [`dict`]
+        Summary rows.
+    wanted_letter : `str`
+        The class letter to keep, such as ``"G"``.
+
+    Returns
+    -------
+    rows : `list` [`dict`]
+        The rows whose star has a classified spectrum of that class.
+    """
+    candidates = [row for row in rows if row["hasSpectra"]]
+    stars = {
+        star.id: star for star in read_stars(storage, [row["id"] for row in candidates], light_curves=False)
+    }
+    kept = []
+    for row in candidates:
+        star = stars.get(row["id"])
+        best = star.spectrum if star is not None else None
+        measured_type = best.classification.spectral_type if best is not None else None
+        if measured_type and spectral_class_letter(measured_type) == wanted_letter:
+            kept.append(row)
+    return kept
+
+
 def _filtered_rows(storage: Any, filters: StarFilters) -> list[dict[str, Any]]:
     """Find the stars the filters select, as summary rows, not yet sorted.
 
@@ -491,8 +535,7 @@ def _filtered_rows(storage: Any, filters: StarFilters) -> list[dict[str, Any]]:
     if filters.has_catalog_magnitude is not None:
         rows = [row for row in rows if row["hasCatalogMagnitude"] is filters.has_catalog_magnitude]
     if filters.spectral_class is not None:
-        wanted = spectral_class_letter(filters.spectral_class)
-        rows = [row for row in rows if spectral_class_letter(row["spectralType"] or "") == wanted]
+        rows = _with_measured_spectral_class(storage, rows, spectral_class_letter(filters.spectral_class))
     needle = (filters.text or "").strip().lower()
     if needle:
         rows = [
@@ -531,6 +574,37 @@ def _best_matched_first(storage: Any, rows: list[dict[str, Any]]) -> list[dict[s
         if rms is not None:
             scored[star.id] = rms
     return sorted(rows, key=lambda row: (row["id"] not in scored, scored.get(row["id"], 0.0)))
+
+
+def _most_probable_class_first(storage: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Put stars whose spectral class is most probable first.
+
+    Only stars that have a spectrum are read, without their light curves.
+    The probability is the one of the star's best spectrum
+    (`StellarObject.spectrum`). No classifier writes it yet, so until one
+    does every star is without one and the order is the id order.
+
+    Parameters
+    ----------
+    storage : `AbstractCatalogAccess`
+        The catalog storage.
+    rows : `list` [`dict`]
+        Summary rows, already in id order.
+
+    Returns
+    -------
+    rows : `list` [`dict`]
+        The same rows, highest probability first. A star with no probability
+        keeps its place, in id order, after those that have one.
+    """
+    with_spectra = [row["id"] for row in rows if row["hasSpectra"]]
+    scored: dict[str, float] = {}
+    for star in read_stars(storage, with_spectra, light_curves=False):
+        best = star.spectrum
+        probability = None if best is None else best.classification.class_probability
+        if probability is not None:
+            scored[star.id] = probability
+    return sorted(rows, key=lambda row: (row["id"] not in scored, -scored.get(row["id"], 0.0)))
 
 
 def _useful_order_key(row: dict[str, Any]) -> tuple:
@@ -633,6 +707,8 @@ def _matching_page(
         rows.sort(key=lambda row: row["id"])
     if order == "match":
         rows = _best_matched_first(storage, rows)
+    elif order == "class_probability":
+        rows = _most_probable_class_first(storage, rows)
     page = rows[offset:] if limit is None else rows[offset : offset + limit]
     return len(rows), page
 
@@ -685,7 +761,8 @@ def query_stars(
         ``"id"`` (the default), ``"useful"`` (stars with spectra first, then
         named stars, then stars with photometry, then brightest first) or
         ``"match"`` (stars whose own spectrum best matches a reference
-        spectrum first).
+        spectrum first) or ``"class_probability"`` (stars whose spectral class
+        is most probable first).
     include : `Iterable` [`str`] or `None`, optional
         Heavy parts to read too: ``"light_curves"``.
     limit : `int` or `None`, optional

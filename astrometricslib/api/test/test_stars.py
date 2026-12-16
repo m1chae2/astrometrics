@@ -96,7 +96,11 @@ def _three_star_catalog(tmp_path: Path, mocker: MockerFixture) -> StellarCatalog
     catalog : `StellarCatalog`
         A three-star catalog whose whole-table read is booby-trapped.
     """
-    spectrum = SpectroscopyResult(wavelengths_angstrom=[4000.0, 5000.0], intensities=[1.0, 2.0])
+    # Our own type is B9 though the catalog says A0V, so the class filter
+    # shows it follows our measurement.
+    spectrum = SpectroscopyResult(
+        wavelengths_angstrom=[4000.0, 5000.0], intensities=[1.0, 2.0], self_determined_spectral_type="B9"
+    )
     catalog = _make_real_catalog(
         tmp_path,
         [
@@ -227,7 +231,9 @@ class TestQuery:
         in_region = catalog.query(ra_deg=279.2347, dec_deg=38.7837, radius_deg=0.05)
         assert [star.id for star in in_region] == ["* alf Lyr", "HD 172167"]
         assert [star.id for star in catalog.query(text="vega")] == ["* alf Lyr"]
-        assert [star.id for star in catalog.query(spectral_class="G")] == ["HD 172167"]
+        assert [star.id for star in catalog.query(spectral_class="B")] == ["* alf Lyr"]
+        assert catalog.query(spectral_class="A").total == 0
+        assert catalog.query(spectral_class="G").total == 0
         assert [star.id for star in catalog.query(variable=True)] == ["* alf Lyr"]
         assert [star.id for star in catalog.query(variable=False)] == ["Far Away", "HD 172167"]
         assert [star.id for star in catalog.query(magnitude_max=5.0)] == ["* alf Lyr"]

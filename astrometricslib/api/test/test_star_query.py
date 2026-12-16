@@ -12,7 +12,8 @@ import pytest
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_spectrum import LegacySpectrumContext, StellarSpectrum, _from_legacy
 
 
 def _star(number: int, magnitude: float | None, spectra: bool = False) -> SimpleNamespace:
@@ -43,6 +44,23 @@ def _star(number: int, magnitude: float | None, spectra: bool = False) -> Simple
         magnitude=magnitude,
         spectral_type="G",
     )
+
+
+def _own_spectrum() -> StellarSpectrum:
+    """Build a spectrum whose own classified type is G2.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        A two-point spectrum of the fake target.
+    """
+    measured = SpectroscopyResult(
+        wavelengths_angstrom=[5000.0, 5100.0], intensities=[1.0, 1.0], self_determined_spectral_type="G2"
+    )
+    context = LegacySpectrumContext(
+        target_id="T 1", configuration_id="c", filter="x", job_id="j", instrument_camera_name=None
+    )
+    return _from_legacy(measured, context)
 
 
 @pytest.fixture
@@ -113,7 +131,12 @@ def catalog() -> StellarCatalog:
         """
         by_id = {star.id: star for star in stars}
         return [
-            StellarObject(id=star_id, name=by_id[star_id].name, magnitude=by_id[star_id].magnitude)
+            StellarObject(
+                id=star_id,
+                name=by_id[star_id].name,
+                magnitude=by_id[star_id].magnitude,
+                spectra=[_own_spectrum()] if by_id[star_id].has_spectra else [],
+            )
             for star_id in ids
             if star_id in by_id
         ]
@@ -194,8 +217,8 @@ def test_bad_requests_are_errors(catalog: StellarCatalog) -> None:
 
 
 def test_spectral_class_filter_and_counts(catalog: StellarCatalog) -> None:
-    """The fake stars are all class G, so G keeps them all and K keeps none."""
-    assert catalog.query(spectral_class="G2V").total == 30
+    """Only the six stars with a class G spectrum of their own match G."""
+    assert catalog.query(spectral_class="G2V").total == 6
     assert catalog.query(spectral_class="K").total == 0
     with pytest.raises(InvalidArgumentError, match="spectral_class must"):
         catalog.query(spectral_class="Z")

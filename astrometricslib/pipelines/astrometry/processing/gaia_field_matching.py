@@ -27,6 +27,7 @@ from astrometricslib._internal.drivers.interfaces.plate_solve_driver import (
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.catalog_values import _GAIA_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.post_processing.assess_match_quality import assess_match_quality
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
@@ -121,6 +122,35 @@ def read_catalog_magnitude(match: Any, column_names: list[str]) -> float | None:
         if column_name in match.colnames:
             return optional_float(match[column_name])
     return None
+
+
+def read_proper_motion(match: Any) -> tuple[float | None, float | None]:
+    """Read a star's proper motion from a catalog row, if the row has one.
+
+    Proper motion is how fast a star drifts across the sky. Gaia's tiles
+    carry it; a SIMBAD answer has it only when the query asked for it.
+
+    Parameters
+    ----------
+    match : `astropy.table.Row`
+        One row of a SIMBAD or Gaia result table.
+
+    Returns
+    -------
+    pm_ra_cosdec_mas_yr, pm_dec_mas_yr : `float` or `None`
+        The motion along right ascension (with the cosine of the declination
+        included, as both catalogs give it) and along declination, in
+        milliarcseconds per year. Both `None` unless the row has both as
+        finite numbers.
+    """
+    columns = {name.lower(): name for name in match.colnames}
+    if "pmra" not in columns or "pmdec" not in columns:
+        return None, None
+    pm_ra = optional_float(match[columns["pmra"]])
+    pm_dec = optional_float(match[columns["pmdec"]])
+    if pm_ra is None or pm_dec is None or not (math.isfinite(pm_ra) and math.isfinite(pm_dec)):
+        return None, None
+    return pm_ra, pm_dec
 
 
 def _table_has_proper_motion(result_table: Any) -> bool:
@@ -477,6 +507,7 @@ class GaiaFieldMatching:
                         gaia_table[index],
                         float(gaia_coords[index].ra.deg),
                         float(gaia_coords[index].dec.deg),
+                        measured_position=(ra, dec),
                     )
                     # Same reason as the SIMBAD match above: the residual
                     # RMS must cover every catalog match, not just
@@ -658,11 +689,34 @@ class GaiaFieldMatching:
                 stellar_object.right_ascension = ra
                 stellar_object.declination = dec
 
-    def _apply_gaia_match(self, stellar_object: StellarObject, match: Any, ra: float, dec: float) -> None:
+    def _apply_gaia_match(
+        self,
+        stellar_object: StellarObject,
+        match: Any,
+        ra: float,
+        dec: float,
+        *,
+        measured_position: tuple[float, float] | None = None,
+    ) -> None:
         """Copy the star details from Gaia into our star object.
 
-        The star takes Gaia's position (at the image's date), not the
-        position measured on the image.
+        Gaia's position goes into the star's `catalog` values: the table's
+        own position for epoch 2016.0 with the proper motion when the row has
+        them, else the position given (moved to the image's date) labeled
+        2016.0 with no proper motion. The star keeps the position we measured
+        through the plate solution. Without a measured position (a caller
+        that has none) the star takes the Gaia position given.
+
+        Parameters
+        ----------
+        stellar_object : `StellarObject`
+            The star. Changed in place.
+        match : `astropy.table.Row`
+            The Gaia row.
+        ra, dec : `float`
+            Gaia's position for the star at the image's date, in degrees.
+        measured_position : `tuple` [`float`, `float`], optional
+            Our measured position, ``(ra, dec)`` in degrees.
         """
         source_id = None
         for col in ["DESIGNATION", "designation", "source_id", "SOURCE_ID"]:
@@ -686,8 +740,26 @@ class GaiaFieldMatching:
         stellar_object.spectral_type = "Unknown"
         stellar_object.stellar_spectral_type = "Unknown"
         stellar_object.magnitude = magnitude
-        stellar_object.right_ascension = float(ra)
-        stellar_object.declination = float(dec)
+        own_ra, own_dec = measured_position if measured_position is not None else (ra, dec)
+        stellar_object.right_ascension = float(own_ra)
+        stellar_object.declination = float(own_dec)
+        proper_motion = read_proper_motion(match)
+        columns = {name.lower() for name in match.colnames}
+        if "ra" in columns and "dec" in columns and proper_motion[0] is not None:
+            catalog_ra, catalog_dec = float(match["ra"]), float(match["dec"])
+        else:
+            catalog_ra, catalog_dec, proper_motion = float(ra), float(dec), (None, None)
+        stellar_object.catalog = CatalogValues(
+            source="Gaia DR3",
+            # The astrometry run stamps its job on the match record; the
+            # reader fills this from there.
+            job_id="",
+            sky=_catalog_sky(catalog_ra, catalog_dec, _GAIA_EPOCH, *proper_motion),
+            spectral_type=None,
+            mag=magnitude,
+            band="G" if magnitude is not None else None,
+            gaia_source_id=stellar_object.gaia_dr3_source_id,
+        )
         stellar_object.is_catalog_identified = True
         magnitude_text = f"{magnitude:.2f}" if magnitude is not None else "unknown"
         logger.info(

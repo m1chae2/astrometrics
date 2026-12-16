@@ -143,6 +143,32 @@ def test_json_shape_name_marks_the_types() -> None:
     assert json_shape_name(int) is None
 
 
+def test_masked_columns_keep_their_masks_and_dtypes() -> None:
+    """Bool, float and string columns come back masked, same dtype."""
+    table = QTable()
+    table["flag"] = np.ma.MaskedArray([True, False, True], mask=[False, True, False])
+    table["flux"] = np.ma.MaskedArray([1.5, 2.5, np.nan], mask=[True, False, False])
+    table["label"] = np.ma.MaskedArray(["a", "bb", "c"], mask=[False, False, True])
+    table["plain"] = [1, 2, 3]
+    shape = json.loads(json.dumps(_RecordTable(table=table).model_dump(mode="json")))
+    restored = _RecordTable.model_validate(shape).table
+    for name in ("flag", "flux", "label"):
+        assert isinstance(restored[name], np.ma.MaskedArray), name
+        assert restored[name].dtype == table[name].dtype, name
+        assert restored[name].mask.tolist() == table[name].mask.tolist(), name
+    assert restored["flag"].tolist() == [True, None, True]
+    assert restored["label"].tolist() == ["a", "bb", None]
+    assert restored["flux"][1] == pytest.approx(2.5)
+    assert np.isnan(restored["flux"][2])
+    assert not isinstance(restored["plain"], np.ma.MaskedArray)
+
+
+class _RecordTable(AstropyRecord):
+    """A record with one table field."""
+
+    table: QTableField
+
+
 def test_importing_the_library_does_not_import_specutils() -> None:
     """A fresh interpreter that imports `astrometricslib` has no specutils."""
     code = "import sys, astrometricslib; print('specutils' in sys.modules)"

@@ -62,6 +62,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import numpy as np
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
 
 from astrometricslib.foundation.errors import InvalidArgumentError, StorageError
 from astrometricslib.foundation.storage.data_versions import STARS_KIND, TARGETS_KIND, bump_data_version
@@ -904,6 +906,69 @@ _TARGET_WRITE_COLUMNS = (*_TARGET_COLUMNS.column_names, "ra_deg", "dec_deg")
 """The target columns a save writes (besides revision and update time)."""
 
 
+@dataclass(frozen=True)
+class _StackDetectionReader:
+    """Reads the stars detected on one stack, for its `detections` table.
+
+    It holds only the database path and the stack's key, so a stack that is
+    copied or sent to another process still reads its own rows.
+
+    Attributes
+    ----------
+    database_path : `str`
+        The library database file.
+    stack_key : `int`
+        The stack's key.
+    """
+
+    database_path: str
+    stack_key: int
+
+    def __call__(self) -> Any:
+        """Read the stack's detection rows as a table.
+
+        Returns
+        -------
+        detections : `astropy.table.QTable`
+            One row per star in star id order, with the columns of
+            `STACK_DETECTION_COLUMNS`.
+        """
+        from astrometricslib.models.target import _detection_table
+
+        connection = open_library_database(self.database_path, read_only=True)
+        try:
+            rows = connection.execute(
+                "SELECT o.id AS star_id, d.xcentroid, d.ycentroid, d.flux, d.fwhm FROM stack_detections d "
+                "JOIN stellar_objects o USING (star_key) WHERE d.stack_key = ? ORDER BY o.id",
+                (self.stack_key,),
+            ).fetchall()
+        finally:
+            connection.close()
+        return _detection_table(
+            [row["star_id"] for row in rows],
+            [row["xcentroid"] for row in rows],
+            [row["ycentroid"] for row in rows],
+            [row["flux"] for row in rows],
+            [row["fwhm"] for row in rows],
+        )
+
+
+def _database_file(connection: sqlite3.Connection) -> str:
+    """Give the file an open connection reads.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection to the library database.
+
+    Returns
+    -------
+    path : `str`
+        The main database's file path.
+    """
+    return str(connection.execute("PRAGMA database_list").fetchone()["file"])
+
+
 class TargetStore:
     """Reads and saves targets, their frames and their stacks.
 
@@ -1008,6 +1073,7 @@ class TargetStore:
                     "SELECT * FROM stacks WHERE target_key = ? ORDER BY position, stack_key", (key,)
                 ).fetchall()
         targets = []
+        database_file = _database_file(connection)
         for row in target_rows:
             key = row["target_key"]
             payload = _payload(row, _TARGET_COLUMNS, Target)
@@ -1019,6 +1085,8 @@ class TargetStore:
                 for stack_row in stacks_by_target[key]
             ]
             target = Target.model_validate(payload)
+            for stack, stack_row in zip(target.stacks, stacks_by_target[key], strict=True):
+                stack._detection_reader = _StackDetectionReader(database_file, int(stack_row["stack_key"]))
             _set_baseline(target, _baseline_of(target, key, int(row["revision"])))
             targets.append(target)
         return targets
@@ -1993,6 +2061,11 @@ def stellar_storage_payload(stellar_object: Any, *, detections_stored: bool = Fa
     if detections_stored:
         for key in _DETECTION_RECORD_KEYS:
             payload.pop(key, None)
+    # The catalog values are not part of `model_dump` (the other new parts
+    # are read from their own tables), so they are written by name.
+    catalog = getattr(stellar_object, "catalog", None)
+    if catalog is not None:
+        payload["catalog"] = catalog.model_dump(mode="json")
     return payload
 
 
@@ -2522,6 +2595,330 @@ file was missing, so a save keeps the stored spectrum instead of erasing it."""
 
 
 # ---------------------------------------------------------------------------
+# The star's approved record parts (issue #239, step 3f)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _StarPartsLoader:
+    """Reads a star's light curve and spectra the first time they are used.
+
+    The star calls it once (`StellarObject.__getattr__`). It holds only paths
+    and keys, so a star that is copied or sent to another process can still
+    load its parts.
+
+    Attributes
+    ----------
+    database_path : `str`
+        The library database file.
+    stacks_path : `str` or `None`
+        The stacks folder, where the spectrum files live.
+    star_key : `int`
+        The star's key.
+    star_id : `str`
+        The star's id.
+    """
+
+    database_path: str
+    stacks_path: str | None
+    star_key: int
+    star_id: str
+
+    def __call__(self) -> dict[str, Any]:
+        """Read the star's light curve and spectra.
+
+        Returns
+        -------
+        parts : `dict` [`str`, `Any`]
+            ``light_curve`` (a `TimeSeries`, or `None` when none is stored)
+            and ``spectra`` (a list of `StellarSpectrum`, empty when none is
+            stored).
+        """
+        connection = open_library_database(self.database_path, read_only=True)
+        try:
+            return {
+                "light_curve": self._light_curve(connection),
+                "spectra": self._spectra(connection),
+            }
+        finally:
+            connection.close()
+
+    def _light_curve(self, connection: sqlite3.Connection) -> Any:
+        """Build the light curve from the star's measurement rows.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            An open connection.
+
+        Returns
+        -------
+        light_curve : `astropy.timeseries.TimeSeries` or `None`
+            One row per frame, `None` when the star has no measurement.
+        """
+        from astrometricslib.models.light_curve import _light_curve_from_rows
+
+        rows = connection.execute(
+            "SELECT m.*, f.path AS frame_path, t.id AS target_text FROM photometry_measurements m "
+            "JOIN frames f USING (frame_key) JOIN targets t ON t.target_key = f.target_key "
+            "WHERE m.star_key = ? ORDER BY m.time_us, m.frame_key",
+            (self.star_key,),
+        ).fetchall()
+        return _light_curve_from_rows(rows)
+
+    def _spectra(self, connection: sqlite3.Connection) -> list[Any]:
+        """Build one `StellarSpectrum` for each stored spectrum of the star.
+
+        The arrays come from each spectrum's FITS file. A spectrum whose
+        file is missing or unreadable is left out, with a warning.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            An open connection.
+
+        Returns
+        -------
+        spectra : `list` [`StellarSpectrum`]
+            The spectra, oldest first.
+        """
+        from astrometricslib.models.stellar_source import SpectroscopyResult
+        from astrometricslib.models.stellar_spectrum import LegacySpectrumContext, _from_legacy
+
+        store = StarStore(self.database_path, self.stacks_path)
+        spectra = []
+        for row in connection.execute(
+            "SELECT sp.*, s.configuration_id AS stack_configuration_id, s.configuration_key, "
+            "s.filter AS stack_filter, s.camera AS stack_camera, t.id AS target_text FROM spectra sp "
+            "JOIN stacks s ON s.stack_key = sp.stack_key JOIN targets t ON t.target_key = s.target_key "
+            "WHERE sp.star_key = ? ORDER BY sp.updated_at, sp.spectrum_key",
+            (self.star_key,),
+        ):
+            record, _missing = store._spectroscopy_record(self.star_id, row)
+            spectroscopy = SpectroscopyResult.model_validate(record)
+            context = LegacySpectrumContext(
+                target_id=row["target_text"],
+                configuration_id=row["stack_configuration_id"] or row["configuration_key"],
+                filter=row["stack_filter"],
+                job_id=row["generated_by_job_id"] or "",
+                instrument_camera_name=row["stack_camera"] or None,
+            )
+            try:
+                spectra.append(_from_legacy(spectroscopy, context))
+            except ValueError:
+                logger.warning(
+                    "Star %s has a spectrum row for stack %s with no readable arrays; it is left out of "
+                    "`spectra`.",
+                    self.star_id,
+                    row["stack_key"],
+                )
+        return spectra
+
+
+_UNIX_EPOCH_TEXT = "unix"
+"""The `astropy.time.Time` format of a frame's ``timestamp`` column (seconds
+since 1970, UTC)."""
+
+
+def _stack_epochs(connection: sqlite3.Connection, stack_keys: Iterable[int]) -> dict[int, float]:
+    """Give the time our measurement of each stack was made.
+
+    The time is the mean ``timestamp`` of the target's light frames shot with
+    the stack's setup (its configuration, or its camera when the stack has no
+    configuration). The filter is not compared: the proper motion of a star
+    moves it by far less than the plate solution's error over a night.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection.
+    stack_keys : `Iterable` [`int`]
+        The stacks to look up.
+
+    Returns
+    -------
+    epochs : `dict` [`int`, `float`]
+        The mean time of each stack that has timed frames, in seconds since
+        1970 (UTC).
+    """
+    keys = sorted(set(stack_keys))
+    epochs: dict[int, float] = {}
+    for start in range(0, len(keys), _IDS_PER_QUERY):
+        chunk = keys[start : start + _IDS_PER_QUERY]
+        for row in connection.execute(
+            "SELECT s.stack_key, AVG(f.timestamp) AS epoch FROM stacks s JOIN frames f "
+            "ON f.target_key = s.target_key AND UPPER(f.role) = 'LIGHT' AND f.timestamp IS NOT NULL "
+            "AND ((s.configuration_id IS NOT NULL AND f.configuration_id = s.configuration_id) "
+            "OR (s.configuration_id IS NULL AND f.camera = s.camera)) "
+            f"WHERE s.stack_key IN ({','.join('?' * len(chunk))}) GROUP BY s.stack_key",
+            chunk,
+        ):
+            if row["epoch"] is not None:
+                epochs[int(row["stack_key"])] = float(row["epoch"])
+    return epochs
+
+
+def _batch_positions(ra_deg: list[float], dec_deg: list[float], epochs: Time | None) -> SkyCoord | None:
+    """Build many sky positions in one step.
+
+    Building one `SkyCoord` for each star costs far more than building one
+    array of positions and picking each star's out of it.
+
+    Parameters
+    ----------
+    ra_deg, dec_deg : `list` [`float`]
+        The positions in degrees (ICRS).
+    epochs : `astropy.time.Time` or `None`
+        The ``obstime`` of each position, or one time for all, or `None`.
+
+    Returns
+    -------
+    positions : `astropy.coordinates.SkyCoord` or `None`
+        The positions, `None` when there are none.
+    """
+    if not ra_deg:
+        return None
+    from astropy import units as u
+
+    return SkyCoord(np.array(ra_deg) * u.deg, np.array(dec_deg) * u.deg, obstime=epochs)
+
+
+def _usable_position(star: Any) -> tuple[float, float] | None:
+    """Read a star's right ascension and declination if both are sound.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    position : `tuple` [`float`, `float`] or `None`
+        ``(ra, dec)`` in degrees, `None` when the star has no usable position.
+    """
+    ra = coerce_float(star.right_ascension)
+    dec = coerce_float(star.declination)
+    if ra is None or dec is None or not (math.isfinite(ra) and math.isfinite(dec)) or abs(dec) > 90.0:
+        return None
+    return ra, dec
+
+
+def _attach_positions(
+    stars: Sequence[Any], detections: dict[int, Any], star_keys: Sequence[int], epochs: dict[int, float]
+) -> None:
+    """Give each star its measured position (`sky`) and its `catalog` values.
+
+    A star whose record holds a stored ``catalog`` (written by a run since
+    #239 step 3f) keeps the position we measured in its right ascension and
+    declination. An older catalog-identified star holds the catalog's
+    position there and no position of ours, so its ``sky`` stays `None`, and
+    its ``catalog`` is built from the old fields. A star no catalog named has
+    only the position we measured.
+
+    The positions are built in batches, not one `SkyCoord` per star.
+
+    Parameters
+    ----------
+    stars : `Sequence` [`StellarObject`]
+        The stars, changed in place.
+    detections : `dict` [`int`, `sqlite3.Row`]
+        Each star's detection row by star key.
+    star_keys : `Sequence` [`int`]
+        The ``star_key`` of each star, in the order of ``stars``.
+    epochs : `dict` [`int`, `float`]
+        The time of our measurement of each stack (see `_stack_epochs`).
+    """
+    from astrometricslib.models.catalog_values import (
+        _GAIA_EPOCH,
+        _SIMBAD_EPOCH,
+        _from_legacy,
+        _is_gaia_star,
+    )
+
+    measured: list[tuple[Any, float, float, float | None]] = []
+    legacy: list[tuple[Any, float, float, bool]] = []
+    for star, star_key in zip(stars, star_keys, strict=True):
+        position = _usable_position(star)
+        if position is None:
+            continue
+        if star.catalog is not None or not star.is_catalog_identified:
+            detection = detections.get(star_key)
+            epoch = epochs.get(int(detection["stack_key"])) if detection is not None else None
+            measured.append((star, position[0], position[1], epoch))
+        else:
+            legacy.append((star, position[0], position[1], _is_gaia_star(star)))
+
+    timed = [entry for entry in measured if entry[3] is not None]
+    untimed = [entry for entry in measured if entry[3] is None]
+    timed_positions = _batch_positions(
+        [e[1] for e in timed],
+        [e[2] for e in timed],
+        Time([e[3] for e in timed], format=_UNIX_EPOCH_TEXT) if timed else None,
+    )
+    untimed_positions = _batch_positions([e[1] for e in untimed], [e[2] for e in untimed], None)
+    for index, entry in enumerate(timed):
+        entry[0].__dict__["sky"] = timed_positions[index]
+    for index, entry in enumerate(untimed):
+        entry[0].__dict__["sky"] = untimed_positions[index]
+
+    for is_gaia, epoch in ((True, _GAIA_EPOCH), (False, _SIMBAD_EPOCH)):
+        group = [entry for entry in legacy if entry[3] is is_gaia]
+        positions = _batch_positions([e[1] for e in group], [e[2] for e in group], epoch)
+        for index, entry in enumerate(group):
+            entry[0].__dict__["catalog"] = _from_legacy(entry[0], catalog_sky=positions[index])
+
+    for star in stars:
+        catalog = star.catalog
+        quality = star.catalog_match_quality
+        if catalog is not None and not catalog.job_id and quality is not None:
+            # The astrometry run stamps the match with its job; the same job
+            # found the catalog values and our position.
+            star.__dict__["catalog"] = catalog.model_copy(
+                update={"job_id": quality.generated_by_job_id or ""}
+            )
+        if star.sky is not None and quality is not None and not star.sky_job_id:
+            star.__dict__["sky_job_id"] = quality.generated_by_job_id or ""
+
+
+def _variability_of(star: Any, groups: Sequence[Any]) -> list[Any]:
+    """Build a star's `variability` list from its photometry result.
+
+    Today's result holds one set of variability numbers for the whole star.
+    The setup and filter come from the frames the light curve was measured
+    on; the point count and time span come from the measurement rows.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+    groups : `Sequence` [`sqlite3.Row`]
+        The star's measurement rows grouped by setup and filter, each with
+        ``configuration_id``, ``filter``, ``point_count``, ``first_time`` and
+        ``last_time``.
+
+    Returns
+    -------
+    variability : `list` [`Variability`]
+        One record, or none when the star has no light curve.
+    """
+    if not groups or star.photometry is None:
+        return []
+    from astrometricslib.models.light_curve import _LightCurvePoint, _variability_from_legacy
+
+    contexts = [_LightCurvePoint(configuration_id=g["configuration_id"], filter=g["filter"]) for g in groups]
+    records = _variability_from_legacy(star.photometry, contexts)
+    point_count = sum(int(g["point_count"]) for g in groups)
+    first = min(float(g["first_time"]) for g in groups)
+    last = max(float(g["last_time"]) for g in groups)
+    return [
+        record.model_copy(
+            update={"point_count": point_count, "time_span_days": last - first if point_count > 1 else None}
+        )
+        for record in records
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Stars: the store
 # ---------------------------------------------------------------------------
 
@@ -2676,17 +3073,63 @@ class StarStore:
             ):
                 spectra[row["star_key"]] = row
             detections = self._detection_rows(connection, star_rows, keys, target_id)
-            for row in star_rows:
-                stars.append(
-                    self._star_from_rows(
-                        row,
-                        points.get(row["star_key"], []),
-                        spectra.get(row["star_key"]),
-                        detections.get(row["star_key"]),
-                        light_curves=light_curves,
-                    )
+            chunk_stars = [
+                self._star_from_rows(
+                    row,
+                    points.get(row["star_key"], []),
+                    spectra.get(row["star_key"]),
+                    detections.get(row["star_key"]),
+                    light_curves=light_curves,
                 )
+                for row in star_rows
+            ]
+            self._attach_record_parts(connection, chunk_stars, keys, detections)
+            stars.extend(chunk_stars)
         return stars
+
+    def _attach_record_parts(
+        self,
+        connection: sqlite3.Connection,
+        stars: Sequence[Any],
+        keys: Sequence[int],
+        detections: dict[int, Any],
+    ) -> None:
+        """Fill the approved record parts of the stars of one chunk.
+
+        The position, catalog values and variability are built now. The
+        light curve and spectra are left to load on first use: the star gets
+        a loader and its ``light_curve`` and ``spectra`` are taken out of the
+        record until then.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            An open connection.
+        stars : `Sequence` [`StellarObject`]
+            The stars, changed in place.
+        keys : `Sequence` [`int`]
+            The ``star_key`` of each star, in the same order.
+        detections : `dict` [`int`, `sqlite3.Row`]
+            Each star's detection row by star key.
+        """
+        key_marks = ",".join("?" * len(keys))
+        groups: dict[int, list[Any]] = {}
+        for row in connection.execute(
+            "SELECT star_key, configuration_id, filter, COUNT(*) AS point_count, "
+            "MIN(time_bjd_tdb) AS first_time, MAX(time_bjd_tdb) AS last_time FROM photometry_measurements "
+            f"WHERE star_key IN ({key_marks}) GROUP BY star_key, configuration_id, filter",
+            list(keys),
+        ):
+            groups.setdefault(row["star_key"], []).append(row)
+        epochs = _stack_epochs(connection, (int(row["stack_key"]) for row in detections.values()))
+        _attach_positions(stars, detections, keys, epochs)
+        for star, star_key in zip(stars, keys, strict=True):
+            star.__dict__["variability"] = _variability_of(star, groups.get(star_key, []))
+            star.__dict__.pop("light_curve", None)
+            star.__dict__.pop("spectra", None)
+            star._parts_loader = _StarPartsLoader(
+                self.database_path, self.stacks_path, int(star_key), star.id
+            )
 
     @staticmethod
     def _detection_rows(

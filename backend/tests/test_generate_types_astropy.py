@@ -60,3 +60,20 @@ def test_astropy_fields_become_their_json_shapes() -> None:
     shapes = "\n".join(generator.render_astropy_shapes())
     for name in ("SkyCoordJson", "TableJson", "SpectrumJson", "QuantityJson"):
         assert f"export type {name} =" in shapes
+
+
+def test_a_shape_written_for_a_field_brings_the_shapes_it_names() -> None:
+    """`SkyCoordJson` names `TimeJson`, so a sky field writes both."""
+    generator = _load_generator()
+    generator.USED_ASTROPY_SHAPES.clear()
+    generator.USED_ASTROPY_SHAPES.add("SkyCoordJson")
+    shapes = "\n".join(generator.render_astropy_shapes())
+    assert "export type TimeJson =" in shapes
+    generator.USED_ASTROPY_SHAPES.clear()
+
+
+def test_the_star_record_nested_models_are_written() -> None:
+    """The models the star record names are in the generated file."""
+    text = (Path(__file__).resolve().parents[2] / "ui" / "common" / "types" / "backendTypes.ts").read_text()
+    for name in ("CatalogValues", "Variability", "StellarSpectrum"):
+        assert f"export interface {name} " in text

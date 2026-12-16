@@ -6,7 +6,10 @@ filters; `count_by_class`, `count_by_target` and `get_statistics` count
 them. `create`, `update` and `delete` change the catalog, and
 `measure_periodicity` and `record_periodicity` search a light curve for a
 period. A star's light curve comes only with ``include=["light_curves"]``;
-its spectrum comes from `get_spectrum`.
+its spectrum comes from `get_spectrum`. `get` fills every part of the star's
+record (``light_curve``, ``spectra`` and the rest); `query` loads
+``light_curve`` and ``spectra`` the first time they are read, and `None`
+or an empty list means nothing is stored.
 
 Each method is a thin wrapper of one function in
 `astrometricslib.pipelines.shared.star_catalog_queries` or
@@ -142,9 +145,11 @@ class StellarCatalog:
         target : `Target`, optional
             Only the stars that belong to this target.
         spectral_class : `str`, optional
-            Only stars whose catalog spectral type is this class (O, B, A,
-            F, G, K, M, C or W; a full type such as ``"G2V"`` uses its
-            first letter).
+            Only stars whose class is this letter (O, B, A, F, G, K, M, C
+            or W; a full type such as ``"G2V"`` uses its first letter).
+            The class is the letter of the type that our own highest
+            signal-to-noise spectrum gives
+            (`star.spectrum.classification.spectral_type`).
         variable : `bool`, optional
             `True` keeps the stars that SIMBAD, Gaia DR3 or VSX list as
             variable or suspected variable (`StellarObject.known_variability`);
@@ -162,10 +167,11 @@ class StellarCatalog:
             ``has_catalog_magnitude=True`` to keep catalog values only.
         has_photometry, has_spectra : `bool`, optional
             Only stars that do (or do not) have a light curve, or a
-            spectrum.
+            spectrum. These use our measurements.
         has_catalog_magnitude : `bool`, optional
             Only stars whose magnitude is (or is not) a real catalog
-            magnitude (SIMBAD V or Gaia G).
+            magnitude (SIMBAD V or Gaia G). It uses catalog values, like
+            ``magnitude_min``, ``magnitude_max`` and ``variable``.
         include_unresolved : `bool`, optional
             Also list single-frame detections: the point sources that
             photometry finds in one frame and saves with ids ending in
@@ -173,8 +179,9 @@ class StellarCatalog:
         order_by : `str`, optional
             ``"id"`` (the default), ``"useful"`` (stars with spectra first,
             then named stars, then stars with photometry, then brightest
-            first) or ``"match"`` (stars whose own spectrum best matches a
-            reference spectrum first).
+            first), ``"match"`` (stars whose own spectrum best matches a
+            reference spectrum first) or ``"class_probability"`` (stars whose
+            spectral class is most probable first).
         include : `Iterable` [`str`] or `None`, optional
             Heavy parts to read too: ``"light_curves"`` (see `get`).
         limit : `int` or `None`, optional

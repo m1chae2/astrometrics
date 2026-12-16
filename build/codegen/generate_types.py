@@ -8,6 +8,7 @@ UI can only name methods and routes the backend serves.
 """
 
 import os
+import re
 import sys
 from datetime import date, datetime
 from enum import Enum
@@ -258,6 +259,15 @@ def render_astropy_shapes() -> list[str]:
         One ``export type`` block per shape named by a field written so far,
         in name order. Empty when no field uses an astropy type.
     """
+    # A shape can name another shape (`SkyCoordJson` holds `TimeJson`), so
+    # add what the used shapes mention until nothing new appears.
+    pending = sorted(USED_ASTROPY_SHAPES)
+    while pending:
+        text = ASTROPY_JSON_SHAPES[pending.pop()]
+        for other_name in ASTROPY_JSON_SHAPES:
+            if other_name not in USED_ASTROPY_SHAPES and re.search(rf"\b{other_name}\b", text):
+                USED_ASTROPY_SHAPES.add(other_name)
+                pending.append(other_name)
     return [f"export type {name} = {ASTROPY_JSON_SHAPES[name]};" for name in sorted(USED_ASTROPY_SHAPES)]
 
 
@@ -479,6 +489,30 @@ def referenced_types(py_type: Any) -> list[type]:
     for argument in get_args(py_type):
         found.extend(referenced_types(argument))
     return found
+
+
+def nested_types(model: type[BaseModel]) -> list[type]:
+    """List the enums and models the fields of a model name.
+
+    Parameters
+    ----------
+    model : `type` [`BaseModel`]
+        A model written by hand under another name, so `generate_closure`
+        cannot start from it.
+
+    Returns
+    -------
+    found : `list` [`type`]
+        The enums and models its fields and computed fields use, at any depth
+        of the annotation, without the model itself.
+    """
+    hints = get_type_hints(model, include_extras=True)
+    found: list[type] = []
+    for field_name in model.model_fields:
+        found.extend(referenced_types(hints[field_name]))
+    for computed_info in model.model_computed_fields.values():
+        found.extend(referenced_types(computed_info.return_type))
+    return [item for item in found if item is not model]
 
 
 def generate_closure(roots: list[type], already_named: set[str]) -> list[str]:
@@ -793,6 +827,9 @@ def render_types() -> str:
                 BlinkPair,
                 StackReviewStart,
                 StackQualityReport,
+                # `StellarObject` is written above as `Spectrum`; the models
+                # and enums its fields name follow here.
+                *nested_types(StellarObject),
             ],
             written,
         )

@@ -9,8 +9,9 @@ in Python, and turns into plain JSON when the record is dumped:
   the proper motion (how fast the star drifts across the sky) when present;
 * a time becomes ``{iso, scale}``;
 * an angle or quantity becomes ``{value, unit}``;
-* a table becomes ``{columns, units, dtypes, time_scales, meta}`` (a time
-  series is a table whose first column is the time);
+* a table becomes ``{columns, units, dtypes, time_scales, masks, meta}`` (a
+  time series is a table whose first column is the time; ``masks`` holds the
+  mask of each masked column, so it comes back masked with its own dtype);
 * a spectrum becomes ``{spectral_axis, flux, uncertainty, mask, meta}``.
 
 Each field has a validator that rebuilds the object from that JSON, and a
@@ -135,6 +136,39 @@ def _array_from_json(values: Any, dtype: str | None = None) -> np.ndarray:
     if _has_none(values):
         return np.array(values, dtype=object).astype(float)
     return np.array(values, dtype=dtype) if dtype is not None else np.array(values)
+
+
+def _masked_array_from_json(values: Any, mask: Any, dtype: str | None) -> np.ma.MaskedArray:
+    """Rebuild a masked array, keeping its dtype and its mask.
+
+    A masked value is written as `None` (or an empty string), which no
+    boolean or integer array can hold, so the masked slots are filled with a
+    placeholder (0 or an empty string) before the dtype is applied; the mask
+    hides the placeholder. A `None` that is not masked is a non-finite float
+    and comes back as NaN.
+
+    Parameters
+    ----------
+    values : `Any`
+        A (nested) list from `_array_to_json`.
+    mask : `Any`
+        A list of booleans of the same shape; True marks a masked value.
+    dtype : `str`, optional
+        The array's dtype name. Taken from the values when omitted.
+
+    Returns
+    -------
+    array : `numpy.ma.MaskedArray`
+        The masked array.
+    """
+    data = np.array(values, dtype=object)
+    mask_array = np.array(mask, dtype=bool)
+    resolved = np.dtype(dtype) if dtype is not None else None
+    placeholder: Any = "" if resolved is not None and resolved.kind in "USO" else 0
+    is_none = np.equal(data, None)
+    data[is_none & mask_array] = placeholder
+    data[is_none & ~mask_array] = np.nan
+    return np.ma.MaskedArray(data.astype(resolved) if resolved is not None else data, mask=mask_array)
 
 
 def _has_none(values: Any) -> bool:
@@ -401,12 +435,14 @@ def _table_to_json(table: Table) -> dict[str, Any]:
         ``columns`` (name to list of values), ``units`` (name to unit text
         or `None`), ``dtypes`` (name to NumPy dtype text, for a plain
         column), ``time_scales`` (name to time scale, for a time column;
-        its values are ISO text) and ``meta``.
+        its values are ISO text), ``masks`` (name to list of booleans, for a
+        masked column only; True marks a masked value) and ``meta``.
     """
     columns: dict[str, Any] = {}
     units: dict[str, str | None] = {}
     dtypes: dict[str, str] = {}
     time_scales: dict[str, str] = {}
+    masks: dict[str, Any] = {}
     for name in table.colnames:
         column = table[name]
         units[name] = None
@@ -420,6 +456,8 @@ def _table_to_json(table: Table) -> dict[str, Any]:
             dtypes[name] = str(column.dtype)
         else:
             columns[name] = _array_to_json(column)
+            if isinstance(column, np.ma.MaskedArray):
+                masks[name] = np.ma.getmaskarray(column).tolist()
             if isinstance(column, Column):
                 unit = column.unit
                 units[name] = None if unit is None else unit.to_string()
@@ -429,6 +467,7 @@ def _table_to_json(table: Table) -> dict[str, Any]:
         "units": units,
         "dtypes": dtypes,
         "time_scales": time_scales,
+        "masks": masks,
         "meta": _meta_to_json(table.meta),
     }
 
@@ -451,12 +490,15 @@ def _table_from_json(value: Any, table_class: Callable[..., Table]) -> Table:
     columns: dict[str, Any] = {}
     time_scales = value.get("time_scales", {})
     dtypes = value.get("dtypes", {})
+    masks = value.get("masks", {})
     for name, values in value["columns"].items():
         unit = value.get("units", {}).get(name)
         if name in time_scales:
             columns[name] = Time(
                 values, format="isot", scale=time_scales[name], precision=_TIME_PRECISION_DIGITS
             )
+        elif name in masks:
+            columns[name] = _masked_array_from_json(values, masks[name], dtypes.get(name))
         else:
             array = _array_from_json(values, dtypes.get(name))
             columns[name] = u.Quantity(array, u.Unit(unit)) if unit is not None else array
@@ -674,6 +716,7 @@ _TABLE_SCHEMA = _schema(
         "units": {"type": "object", "additionalProperties": _NULLABLE_TEXT},
         "dtypes": {"type": "object", "additionalProperties": {"type": "string"}},
         "time_scales": {"type": "object", "additionalProperties": {"type": "string"}},
+        "masks": {"type": "object"},
         "meta": {"type": "object"},
     },
     ["columns", "units"],
@@ -776,7 +819,7 @@ ASTROPY_JSON_SHAPES: dict[str, str] = {
     "TableJson": (
         "{ columns: Record<string, any[]>; units: Record<string, string | null>; "
         "dtypes: Record<string, string>; time_scales: Record<string, string>; "
-        "meta: Record<string, any> }"
+        "masks?: Record<string, any[]>; meta: Record<string, any> }"
     ),
     "SpectrumJson": (
         "{ spectral_axis: QuantityJson; flux: QuantityJson; "

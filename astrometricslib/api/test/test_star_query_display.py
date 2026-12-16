@@ -128,10 +128,12 @@ def catalog(tmp_path: Path) -> StellarCatalog:
     ]
     stars[0].spectroscopy = _spectrum(0.04)
     stars[0].spectral_type = "G2V"
+    stars[0].spectroscopy.self_determined_spectral_type = "G2"
     stars[1].photometry = _light_curve()
     stars[1].spectral_type = "G8III"
     stars[2].spectroscopy = _spectrum(0.02)
     stars[2].spectral_type = "G5"
+    stars[2].spectroscopy.self_determined_spectral_type = "G5"
     stars[4].spectral_type = "G0"
     stars[5].spectral_type = "K1"
     # The light curve and spectra belong to frames and a stack of M 13.
@@ -215,8 +217,8 @@ def test_match_order_ranks_by_spectrum_match(catalog: StellarCatalog) -> None:
     """The best-matched star comes first; each star carries its difference."""
     stars = list(catalog.query(spectral_class="G", order_by="match"))
 
-    assert [star.id for star in stars] == ["HD 3", "HD 1", "HD 2"]
-    assert [star.spectroscopy.self_determined_spectral_type_rms for star in stars] == [0.02, 0.04, None]
+    assert [star.id for star in stars] == ["HD 3", "HD 1"]
+    assert [star.spectroscopy.self_determined_spectral_type_rms for star in stars] == [0.02, 0.04]
 
 
 def test_bad_orders_and_overlay_arguments_are_refused(catalog: StellarCatalog) -> None:

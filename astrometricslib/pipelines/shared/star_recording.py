@@ -1050,9 +1050,10 @@ def merge_astrometry_stellar_object(
     `_take_position`, and the star's pixel values in the stack, which
     replace the saved row of that stack only) without throwing
     away data from other targets that might be attached to this star.
-    Astrometry measures no light curve or spectrum, so it never adds a
-    star: a star with no saved record is saved only when it took a
-    measurement from a position-only row it replaced.
+    The catalog values of a new match replace the saved ones
+    (`_take_catalog_match`). Astrometry measures no light curve or
+    spectrum, so it never adds a star: a star with no saved record is saved
+    only when it took a measurement from a position-only row it replaced.
 
     Parameters
     ----------
@@ -1092,7 +1093,32 @@ def merge_astrometry_stellar_object(
     # Likewise for the Gaia DR3 source number: keep one an earlier run found.
     if updated_stellar_object.gaia_dr3_source_id is not None:
         existing_stellar_object.gaia_dr3_source_id = updated_stellar_object.gaia_dr3_source_id
+    _take_catalog_match(existing_stellar_object, updated_stellar_object)
     return existing_stellar_object
+
+
+def _take_catalog_match(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
+    """Copy what a catalog match gave the update onto the saved star.
+
+    A match keeps our measured position (`_take_position` copies it) and
+    fills the star's `catalog` values and its match quality. Without this
+    copy only a new star would get them; a star that was saved already would
+    keep its old catalog values. An update with no match changes nothing, so
+    a photometry run never erases an earlier match.
+
+    Parameters
+    ----------
+    existing_stellar_object : `StellarObject`
+        The saved record. Changed in place.
+    updated_stellar_object : `StellarObject`
+        The star as this run found it.
+    """
+    if updated_stellar_object.catalog is not None:
+        existing_stellar_object.catalog = updated_stellar_object.catalog
+    if updated_stellar_object.catalog_match_quality is not None:
+        existing_stellar_object.catalog_match_quality = updated_stellar_object.catalog_match_quality
+    if updated_stellar_object.is_catalog_identified:
+        existing_stellar_object.is_catalog_identified = True
 
 
 def merge_spectroscopy_stellar_object(

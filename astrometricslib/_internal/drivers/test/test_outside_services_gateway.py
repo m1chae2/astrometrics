@@ -99,20 +99,6 @@ def _http_error(status: int, retry_after: str | None = None) -> requests.excepti
     return requests.exceptions.HTTPError(f"HTTP {status}", response=response)
 
 
-def _advance(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
-    """Move the gateway's clock forward.
-
-    Parameters
-    ----------
-    monkeypatch : `pytest.MonkeyPatch`
-        Replaces the clock.
-    seconds : `float`
-        How far to move it.
-    """
-    real_clock = host_state._clock
-    monkeypatch.setattr(host_state, "_clock", lambda: real_clock() + seconds)
-
-
 # --- Rate limit -------------------------------------------------------------
 
 
@@ -230,15 +216,19 @@ def test_a_429_with_retry_after_is_honored_and_not_repeated(monkeypatch: pytest.
         calls.append(host)
         raise _http_error(429, "120")
 
+    # Hold the clock still: the gateway waits between the two hosts, so on a
+    # slow runner more than a second could pass before the pause is read.
+    start = host_state._clock()
+    monkeypatch.setattr(host_state, "_clock", lambda: start)
     with pytest.raises(requests.exceptions.HTTPError):
         call_service(SIMBAD, ask)
 
     assert len(calls) == len(SIMBAD.hosts)  # no repeat on the same host
     assert host_state.pause_remaining(HARVARD) == pytest.approx(120.0, abs=1.0)
-    _advance(monkeypatch, 119.0)
+    monkeypatch.setattr(host_state, "_clock", lambda: start + 119.0)
     with pytest.raises(ServicePausedError):
         call_service(SIMBAD, lambda host: "ok")
-    _advance(monkeypatch, 122.0)
+    monkeypatch.setattr(host_state, "_clock", lambda: start + 122.0)
     assert call_service(SIMBAD, lambda host: "ok") == "ok"
 
 

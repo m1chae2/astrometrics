@@ -61,9 +61,16 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
 )
 from astrometricslib.pipelines.astrometry.processing.gaia_match import GaiaMatch, record_plate_scale
 from astrometricslib.pipelines.astrometry.processing.plate_solution_steps import PlateSolutionSteps
-from astrometricslib.pipelines.astrometry.processing.point_source_test import PointSourceReport
+from astrometricslib.pipelines.astrometry.processing.point_source_test import (
+    PointSourceReport,
+    point_source_worker_pool,
+)
 from astrometricslib.pipelines.astrometry.processing.simbad_matching import SimbadRegionAnswer
-from astrometricslib.pipelines.astrometry.processing.star_detection import find_unique_stars
+from astrometricslib.pipelines.astrometry.processing.star_detection import (
+    ViewingStars,
+    find_run_stars,
+    find_unique_stars,
+)
 from astrometricslib.utilities.exceptions import PlateSolveFailedError
 
 logger = logging.getLogger(__name__)
@@ -191,6 +198,15 @@ class StarIdentifier(PlateSolutionSteps):
         # (before the cap on how many are named). The astrometry run saves
         # them next to a stack for the viewer's Detections overlay.
         self.detected_unique_sources: list[dict] = []
+        # Whether `detect_stars` also finds the viewing list (close pairs
+        # kept), from the same search and the same point-source test (see
+        # `find_run_stars`). The astrometry run of a stack sets it, because it
+        # saves that list next to the stack; other callers need only the
+        # solving list.
+        self.find_viewing_stars: bool = False
+        # The viewing list of the last `detect_stars` call, when
+        # `find_viewing_stars` is set; otherwise `None`.
+        self.viewing_stars: ViewingStars | None = None
         # How many detections the point-source test dropped as extended in the
         # last image, and the sentences it wants recorded as job warnings (a
         # fallback to one star shape, no test, a failure). Both are read by the
@@ -424,8 +440,19 @@ class StarIdentifier(PlateSolutionSteps):
             Everything we found that looks like a star.
         unique_sources : `list` [`dict`]
             The same list, but with duplicates removed.
+
+        Notes
+        -----
+        With `find_viewing_stars` set, one search gives both this list and
+        the viewing list, which is kept as `viewing_stars` (see
+        `find_run_stars`).
         """
-        return find_unique_stars(self.detector, data, is_color_frame=is_color_frame)
+        self.viewing_stars = None
+        if not self.find_viewing_stars:
+            return find_unique_stars(self.detector, data, is_color_frame=is_color_frame)
+        found = find_run_stars(self.detector, data, is_color_frame=is_color_frame)
+        self.viewing_stars = found.viewing
+        return found.sources, found.unique_sources
 
     def find_stars_in_image(
         self, image_data_or_path: Any, maximum_identified_stars: int | None = None
@@ -585,7 +612,11 @@ class StarIdentifier(PlateSolutionSteps):
         # 2. Detect Stars
         step(0.05, "Finding the stars")
         logger.info("Detecting stars...")
-        sources, unique_sources = self.detect_stars(data, is_color_frame=is_color_frame)
+        # The point-source test's worker processes start now, while the stars
+        # are found, and stop when the step ends (also on an error), so they
+        # do not sit idle through the plate solve and the catalog queries.
+        with point_source_worker_pool(start=not is_color_frame):
+            sources, unique_sources = self.detect_stars(data, is_color_frame=is_color_frame)
         logger.debug("Detected %s sources, %s unique.", len(sources), len(unique_sources))
         self.sources_detected = len(unique_sources)
         self._measure_widths(unique_sources, is_color_frame)

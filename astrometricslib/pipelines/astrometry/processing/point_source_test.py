@@ -48,8 +48,10 @@ Each likelihood is a two-variable Student-t distribution (heavy tails, so a
 point far from both lands on the nearer one) of ``log10(qfit)`` and
 ``cfit``, whose mean and covariance change with the signal-to-noise ratio.
 A faint detection has noisy ``qfit`` and ``cfit``, so the two likelihoods
-overlap and its probability stays near the prior, 0.5. There is no
-signal-to-noise floor.
+overlap and its probability stays near the prior, 0.5. A detection fainter
+than `POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE` is therefore not fitted at
+all: it keeps the prior and is marked untested. It still counts as a neighbor
+when the clean stars and the star width are chosen.
 
 A source whose pixels reach the saturation level is left out of the test: a
 saturated core is cut flat, and the fit of a flat top says nothing about the
@@ -68,17 +70,22 @@ long list of fits is cut into blocks of the image, with a margin around each
 block (see `_fit`), and each process fits one block at a time. The cut
 depends only on the detections, so the numbers are the same for one worker
 and for many. With one worker, or when the caller is itself a worker process,
-everything runs in this process.
+everything runs in this process. A caller that tests several lists, or wants
+the processes started while it does other work, keeps one set of processes
+for all its calls with `point_source_worker_pool`.
 """
 
 import hashlib
 import logging
 import multiprocessing
+import os
 import warnings
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -125,6 +132,7 @@ __all__ = [
     "PointSourceScores",
     "measure_star_width",
     "point_source_settings",
+    "point_source_worker_pool",
     "score_point_sources",
 ]
 
@@ -255,6 +263,27 @@ POINT_SOURCE_CLEAN_MINIMUM_SIGNAL_TO_NOISE = _method_choice(
     "Faintest detection (aperture signal-to-noise ratio) that counts as a clean star.",
     ParameterRole.EXCLUSION_CRITERIA,
     measured=False,
+)
+# A detection fainter than this aperture signal-to-noise ratio is not fitted:
+# its probability is the prior and its status "untested". Such a detection
+# has noisy qfit and cfit, so the two likelihoods overlap and its probability
+# stays near the prior anyway. On the M 27 ZWO stack of 2026-12-16 nothing
+# below 5 was dropped, in the separated list or the close-pair list (lowest
+# probability 0.084 and 0.064, against the drop limit of 0.05); the first
+# drops were at 5.3 and 5.7. There the floor skipped 7,959 of the 35,632
+# detections of the close-pair list. The detection still counts as a
+# neighbor when the clean stars and the star width are chosen.
+POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
+    name="astrometry.point_source_fit_minimum_signal_to_noise",
+    default=5.0,
+    unit="signal-to-noise",
+    description="Faintest detection (aperture signal-to-noise ratio) whose shape is fitted.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry=_REGISTER_ENTRY,
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 27",),
 )
 POINT_SOURCE_CLEAN_ISOLATION_FWHM = _method_choice(
     "clean_isolation_fwhm",
@@ -625,6 +654,40 @@ class _WorkerPool:
         """Say whether tasks go to other processes."""
         return self.worker_count > 1
 
+    def _new_executor(self) -> ProcessPoolExecutor:
+        """Make the process pool; its processes start with the first tasks.
+
+        Returns
+        -------
+        executor : `ProcessPoolExecutor`
+            The pool.
+        """
+        from astrometricslib.foundation.config import get_configuration
+
+        return ProcessPoolExecutor(
+            max_workers=self.worker_count,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=lower_process_priority,
+            initargs=(get_configuration().get_worker_niceness(),),
+        )
+
+    def start(self) -> None:
+        """Start the worker processes now, without waiting for them.
+
+        Each process loads this module (a few seconds each), so starting them
+        while the caller still finds the stars saves that wait later. A
+        process that cannot start makes the first `map` fall back to this
+        process, as it would without the early start.
+        """
+        if not self.parallel or self._executor is not None:
+            return
+        self._executor = self._new_executor()
+        try:
+            for _ in range(self.worker_count):
+                self._executor.submit(_warm_up)
+        except (BrokenProcessPool, OSError, RuntimeError) as error:
+            logger.debug("The point-source workers could not be started early: %s", error)
+
     def map(self, function: Callable[[Any], Any], tasks: list[Any]) -> list[Any]:
         """Run ``function`` on each task and give the results in task order.
 
@@ -643,14 +706,7 @@ class _WorkerPool:
         if not self.parallel or len(tasks) < 2:
             return [function(task) for task in tasks]
         if self._executor is None:
-            from astrometricslib.foundation.config import get_configuration
-
-            self._executor = ProcessPoolExecutor(
-                max_workers=self.worker_count,
-                mp_context=multiprocessing.get_context("spawn"),
-                initializer=lower_process_priority,
-                initargs=(get_configuration().get_worker_niceness(),),
-            )
+            self._executor = self._new_executor()
         try:
             return list(self._executor.map(function, tasks))
         except (BrokenProcessPool, OSError) as error:
@@ -670,6 +726,56 @@ class _WorkerPool:
         if self._executor is not None:
             self._executor.shutdown(wait=True, cancel_futures=True)
             self._executor = None
+
+
+def _warm_up() -> int:
+    """Do nothing in a worker process but load this module.
+
+    Returns
+    -------
+    process_id : `int`
+        The worker's process id.
+    """
+    return os.getpid()
+
+
+# The pool of the `point_source_worker_pool` block the caller is in, if any.
+_shared_pool: ContextVar[_WorkerPool | None] = ContextVar("point_source_worker_pool", default=None)
+
+
+@contextmanager
+def point_source_worker_pool(start: bool = True) -> Generator[None]:
+    """Keep one set of worker processes for every test inside the block.
+
+    Without it, each `score_point_sources` call starts its own processes and
+    stops them at its end. Inside it, every call uses the block's processes,
+    and the processes stop when the block ends, also when it ends with an
+    error. A block inside another uses the outer block's processes.
+
+    Parameters
+    ----------
+    start : `bool`, optional
+        Start the processes at once (see `_WorkerPool.start`), so they are
+        ready when the first test needs them. `False` starts them with the
+        first test, if one comes.
+
+    Yields
+    ------
+    None
+        The block runs with the shared processes.
+    """
+    if _shared_pool.get() is not None:
+        yield
+        return
+    pool = _WorkerPool(_worker_count())
+    token = _shared_pool.set(pool)
+    try:
+        if start:
+            pool.start()
+        yield
+    finally:
+        _shared_pool.reset(token)
+        pool.close()
 
 
 def _crop(image: np.ndarray, points: np.ndarray, pad: float) -> tuple[np.ndarray, int, int]:
@@ -1987,7 +2093,8 @@ def score_point_sources(
         return _untested(0, None)
     if not (np.isfinite(star_width_px) and star_width_px > 0 and np.isfinite(noise) and noise > 0):
         return _untested(count, "Detections were not tested as point sources: no usable star width or noise.")
-    pool = _WorkerPool(_worker_count())
+    shared = _shared_pool.get()
+    pool = shared if shared is not None else _WorkerPool(_worker_count())
     try:
         return _score(image, sources, float(noise), float(star_width_px), saturation_level, pool)
     except DATA_ERRORS as error:
@@ -1996,7 +2103,8 @@ def score_point_sources(
             count, f"Detections were not tested as point sources: the star-shape fit failed ({error})."
         )
     finally:
-        pool.close()
+        if shared is None:
+            pool.close()
 
 
 def _score(
@@ -2043,10 +2151,12 @@ def _score(
         return _untested(len(sources), fixture.warning)
     exempt, wide = _saturated_flags(image, positions, width, saturation_level)
     keys = [_position_key(position) for position in positions]
+    # Too faint to tell apart: not fitted, and left at the prior below.
+    faint = ~(snr >= float(resolve(POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE).value))
     todo = [
         i
         for i, k in enumerate(keys)
-        if k not in fixture.measured and inside[i] and not exempt[i] and not wide[i]
+        if k not in fixture.measured and inside[i] and not exempt[i] and not wide[i] and not faint[i]
     ]
     if todo:
         qfit_new, cfit_new = _fit(image, fixture.model, positions[todo], width, noise, pool)
@@ -2055,12 +2165,13 @@ def _score(
     qfit = np.full(len(sources), np.nan)
     cfit = np.full(len(sources), np.nan)
     for i, k in enumerate(keys):
-        if k in fixture.measured and not exempt[i] and not wide[i]:
+        if k in fixture.measured and not exempt[i] and not wide[i] and not faint[i]:
             qfit[i], cfit[i], _ = fixture.measured[k]
     measured = np.isfinite(qfit) & np.isfinite(cfit) & np.isfinite(snr) & (snr > 0)
+    prior = float(resolve(POINT_SOURCE_PRIOR).value)
     probability = np.full(len(sources), 0.5)
+    probability[faint] = prior
     if measured.any():
-        prior = float(resolve(POINT_SOURCE_PRIOR).value)
         star = _likelihood(fixture.likelihoods, "star", qfit[measured], cfit[measured], snr[measured])
         extended = _likelihood(fixture.likelihoods, "extended", qfit[measured], cfit[measured], snr[measured])
         denominator = prior * star + (1.0 - prior) * extended

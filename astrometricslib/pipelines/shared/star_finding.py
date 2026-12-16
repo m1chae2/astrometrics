@@ -15,6 +15,10 @@ the roundness range. The source detector keeps only nearly round sources,
 which suits matching stars to a catalog. The frame measurement keeps every
 roundness, because a trailed star is exactly what it has to measure.
 
+`separated_sources` tells which sources of a close-pair search the finder
+would also have kept at a wider spacing, so one search can give both the
+close-pair list and the wider-spaced list.
+
 Two filters pick the stars whose shape can be measured. `isolated_sources`
 drops a source that has another source near it, whose light would mix with
 its own. `unsaturated_boxes` drops a star whose box reaches a ceiling (a
@@ -29,6 +33,7 @@ from typing import Any
 import numpy as np
 from photutils.detection import DAOStarFinder
 from photutils.utils import NoDetectionsWarning
+from scipy.ndimage import convolve
 from scipy.spatial import cKDTree
 
 from astrometricslib.foundation.parameters import resolve
@@ -43,6 +48,7 @@ __all__ = [
     "STAR_SHARPNESS_RANGE",
     "find_sources_above_background",
     "isolated_sources",
+    "separated_sources",
     "source_positions",
     "unsaturated_boxes",
 ]
@@ -134,6 +140,77 @@ def find_sources_above_background(
         alone = isolated_sources(source_positions(sources), isolation_px)
         sources = [source for source, keep in zip(sources, alone, strict=True) if keep]
     return sources
+
+
+# How far, in whole pixels each way, the finder's peak pixel is looked for
+# around a source's rounded centroid. The finder's peak is the pixel whose
+# smoothed value is the largest within its spacing, and its centroid lies
+# close to it. On the M 27 stack of 2026-12-16 a box of 2 pixels each way
+# found the peak of all 35,632 sources (the list it gave equals the finder's
+# own wider-spaced list); 1 pixel each way missed one. Structure of the
+# method, not a tuned value.
+_PEAK_SEARCH_HALF_BOX_PX = 2
+
+
+def separated_sources(
+    background_subtracted: np.ndarray,
+    sources: list[dict[str, Any]],
+    *,
+    expected_fwhm_px: float,
+    min_separation: float | None = None,
+) -> np.ndarray:
+    """Tell which sources the finder would also keep at a wider spacing.
+
+    The finder (`find_sources_above_background`) smooths the picture with its
+    star-shaped template and keeps a source only where the smoothed value is
+    the largest within ``min_separation`` pixels. A search with a small
+    spacing (close pairs kept) finds every source a search with a wider
+    spacing finds, at the very same position, plus the ones a brighter peak
+    nearby hides. This repeats the wider test on the smoothed picture for the
+    sources already found, so the wider list comes from the close-pair list
+    without searching again.
+
+    Parameters
+    ----------
+    background_subtracted : `numpy.ndarray`
+        The picture the close-pair search ran on, background removed.
+    sources : `list` [`dict`]
+        What that search returned, with ``x_centroid`` and ``y_centroid``.
+    expected_fwhm_px : `float`
+        The kernel width the search used, in pixels.
+    min_separation : `float`, optional
+        The wider spacing, in pixels. `None` takes the finder's own default
+        (2.5 kernel widths), the spacing of a search that keeps no close
+        pairs.
+
+    Returns
+    -------
+    separated : `numpy.ndarray`
+        One `True` or `False` per source, in the order given.
+    """
+    if not sources:
+        return np.zeros(0, dtype=bool)
+    finder = DAOStarFinder(threshold=1.0, fwhm=expected_fwhm_px)
+    radius = float(finder.min_separation if min_separation is None else min_separation)
+    smoothed = convolve(np.asarray(background_subtracted, dtype=float), finder.kernel.data, mode="constant")
+    # The finder's peak search ignores pixels with no value, and treats the
+    # area outside the picture as zero.
+    smoothed = np.where(np.isfinite(smoothed), smoothed, -np.inf)
+    half = int(radius)
+    search = _PEAK_SEARCH_HALF_BOX_PX
+    pad = half + search + 1
+    padded = np.pad(smoothed, pad, mode="constant", constant_values=0.0)
+    offsets = np.arange(-half, half + 1)
+    circle = (offsets[np.newaxis, :] ** 2 + offsets[:, np.newaxis] ** 2) <= radius**2
+    separated = np.zeros(len(sources), dtype=bool)
+    for index, (x, y) in enumerate(source_positions(sources)):
+        column, row = round(float(x)) + pad, round(float(y)) + pad
+        box = padded[row - search : row + search + 1, column - search : column + search + 1]
+        box_row, box_column = np.unravel_index(int(np.argmax(box)), box.shape)
+        peak_row, peak_column = row - search + box_row, column - search + box_column
+        window = padded[peak_row - half : peak_row + half + 1, peak_column - half : peak_column + half + 1]
+        separated[index] = padded[peak_row, peak_column] >= window[circle].max()
+    return separated
 
 
 def source_positions(sources: list[dict[str, Any]]) -> np.ndarray:

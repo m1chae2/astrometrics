@@ -280,22 +280,24 @@ def _save_stack_detections(path: str, star_identifier: Any) -> None:
 
     The list goes next to the stack (see `save_run_detections`), so the
     Detections overlay opens at once. It keeps close pairs, unlike the run's
-    own list. A failure is ignored: the viewer finds the stars itself when
-    there is no file.
+    own list. The run found it with its own list, in the same search (see
+    `find_run_stars`), so the stars are not searched for again. A failure is
+    ignored: the viewer finds the stars itself when there is no file.
 
     Parameters
     ----------
     path : `str`
         The analyzed image.
     star_identifier : `StarIdentifier`
-        The identifier that did the run; only used to check it found stars.
+        The identifier that did the run: it found the stars, and holds the
+        viewing list in ``viewing_stars``.
     """
     from astrometricslib.pipelines.astrometry.processing.detections import save_run_detections
 
     sources = getattr(star_identifier, "detected_unique_sources", None)
     if not path or not isinstance(sources, list) or not sources:
         return
-    save_run_detections(path)
+    save_run_detections(path, getattr(star_identifier, "viewing_stars", None))
 
 
 def _report_step(share: float, message: str) -> None:
@@ -539,6 +541,11 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         plate_solve_attempt_tally = RunTally()
 
         pipeline = AstrometryPipeline(drivers=request.options.get("drivers"))
+        # The run saves the viewing list next to the stack: find it with the
+        # run's own list, in one search and one point-source test.
+        star_identifier = getattr(pipeline, "star_identifier", None)
+        if star_identifier is not None:
+            star_identifier.find_viewing_stars = True
         with bind_plate_solve_attempts(plate_solve_attempt_tally):
             context = pipeline.process(
                 path,
@@ -571,7 +578,7 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         _fill_target_position(target, context, request.options.get("drivers"))
         _write_solved_wcs_to_fits_header(path, context)
         # After the header write, so the saved file's stamp is the final one.
-        _report_step(_OVERLAY_SHARE, "Finding the stars again for the overlay, keeping close pairs")
+        _report_step(_OVERLAY_SHARE, "Saving the stars for the overlay, keeping close pairs")
         _save_stack_detections(path, getattr(pipeline, "star_identifier", None))
 
         # The stars the catalogs named take the VSX and Gaia variability

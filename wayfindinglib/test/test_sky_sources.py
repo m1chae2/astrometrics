@@ -15,6 +15,10 @@ import pytest
 
 from astrometricslib import AppConfiguration, FrameRecord, StellarCatalog, StellarObject, Target
 from astrometricslib._internal.drivers import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from wayfindinglib._internal.planning import SkySource
 from wayfindinglib.tasks.planning_tasks import resolution_operations, sky_sources
 
@@ -35,7 +39,9 @@ def _sky(tmp_path: Path, stars: list[StellarObject], targets: list[Target]) -> S
     config.update_config({"Image Library": {"path": str(library_path)}})
     catalog = StellarCatalog(config, CatalogAccess(config))
     if stars:
-        catalog._catalog_access.put(stars, "stellar_catalog", {})
+        # Layout version 3 stores each light-curve point on a library frame.
+        seed_measurement_targets(catalog._catalog_access._database_path())
+        put_stars(catalog._catalog_access, stars)
     astrometrics = SimpleNamespace(
         stars=catalog, targets=SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
     )

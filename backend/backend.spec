@@ -7,7 +7,7 @@
 
 import os
 
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 # specutils reads and writes spectra through asdf (a file format with
 # extensions that asdf finds through the entry points of installed packages),
@@ -27,6 +27,14 @@ SPECTRUM_PACKAGES = [
 SPECTRUM_PACKAGE_FILES = []
 for package_name in SPECTRUM_PACKAGES:
     SPECTRUM_PACKAGE_FILES += copy_metadata(package_name) + collect_data_files(package_name)
+
+
+# asdf imports its extensions by name from entry points (for example
+# asdf_astropy.integration and gwcs.extension), which PyInstaller cannot see
+# in the code, so every submodule of these packages is listed as a hidden import.
+SPECTRUM_HIDDEN_IMPORTS = []
+for package_name in ('asdf', 'asdf_astropy', 'gwcs', 'specutils.io.asdf'):
+    SPECTRUM_HIDDEN_IMPORTS += collect_submodules(package_name)
 
 ROOT = os.path.dirname(SPECPATH)
 
@@ -74,6 +82,7 @@ a = Analysis(
         'specutils',
         'dust_extinction',
         'dust_extinction.parameter_averages',
+    ] + SPECTRUM_HIDDEN_IMPORTS + [
         'email',
         'pydoc',
         'http.server',
@@ -95,7 +104,8 @@ check_analysis = Analysis(
     pathex=[ROOT],
     binaries=[],
     datas=SPECTRUM_PACKAGE_FILES + collect_data_files('astropy'),
-    hiddenimports=['specutils', 'dust_extinction', 'dust_extinction.parameter_averages'],
+    hiddenimports=['specutils', 'dust_extinction', 'dust_extinction.parameter_averages'] +
+                  SPECTRUM_HIDDEN_IMPORTS,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

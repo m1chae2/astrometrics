@@ -424,12 +424,6 @@ astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,_MAXI
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,class_gap_table.seed,Random seed; reproducibility only
 astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,CCM89_MAXIMUM_WAVELENGTH_ANGSTROM,CCM89 law validity range
 astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,CCM89_MINIMUM_WAVELENGTH_ANGSTROM,CCM89 law validity range
-astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_OPTICAL_A,Published CCM89 constant
-astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_OPTICAL_B,Published CCM89 constant
-astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_OPTICAL_Y_OFFSET,Published CCM89 constant
-astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_X_INFRARED_TO_OPTICAL,Published CCM89 constant
-astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_X_OPTICAL_TO_ULTRAVIOLET,Published CCM89 constant
-astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,_X_ULTRAVIOLET_BUMP_END,Published CCM89 constant
 astrometricslib/pipelines/spectroscopy/processing/second_order_risk.py,MAXIMUM_STORED_RATIO,Numerical cap on stored ratio
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DIP_BATCH_SAMPLES,Memory batch size of the dip measurements; never changes a result
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_MINIMUM_NOISE_WIDTH,"1.0 is the unit of the depth uncertainty, not a choice"
@@ -591,7 +585,6 @@ astrometricslib/utilities/parallel_batch.py,run_parallel_batch.max_tasks_per_chi
 astrometricslib/utilities/parallel_batch.py,run_parallel_batch.max_worker_memory_mb,Worker memory limit; resource plumbing
 astrometricslib/utilities/parallel_batch.py,run_parallel_batch.max_workers,Worker count cap; resource plumbing
 astrometricslib/utilities/parallel_batch.py,run_parallel_batch.niceness,Process priority; resource plumbing
-astrometricslib/utilities/robust_statistics.py,MAD_TO_SIGMA,Mathematical constant: median absolute deviation to standard deviation for a normal distribution
 astrometricslib/utilities/robust_statistics.py,_QUANTIZED_MINIMUM_SHARING,Numerics: how often values must repeat before the data count as lying on a grid
 astrometricslib/utilities/robust_statistics.py,_SAME_VALUE_FRACTION,Numerics: relative tolerance for treating two floating-point values as equal
 astrometricslib/utilities/spectroscopy_models.py,ConfigLoader.load_spectroscopy_config.get_f.default,Fallback of a config reader helper; the caller passes the real default
@@ -867,3 +860,12 @@ wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_SPAN_OBJECTS,Tab
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_TIME_STEPS,Table size cap
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_DAY_HOURS,unit or physical constant
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_RATE,unit or physical constant
+astrometricslib/_internal/drivers/catalog_cache.py,SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,"Storage layout key: the tile level older stored SIMBAD answers used; not a tuned value"
+astrometricslib/_internal/drivers/library_migration_v3.py,SOURCE_LAYOUT_VERSION,"Storage layout version the migration reads; not a tuned value"
+astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_REGION_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+astrometricslib/models/astropy_fields.py,_TIME_PRECISION_DIGITS,"Numeric precision of a stored time; not a tuned value"
+astrometricslib/pipelines/shared/airmass.py,_MINIMUM_HEADER_AIRMASS,"Physical limit: airmass is 1.0 at the zenith and cannot be lower"
+astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,"Physical limit: beyond 10 the object is within 6 degrees of the horizon and a header value is a guess"
+astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,"Formatting width of generated docstrings; not a tuned value"
+astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,LEFT_OUT_HALF_WIDTH_WIDTHS,"Geometry: the 3.5 sigma wing of a blurred line is 1.5 widths, as for SIDE_BAND_GAP_WIDTHS; not tuned"
+astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,"Floating-point tolerance for a depth sitting on the bound of 1; not tuned"

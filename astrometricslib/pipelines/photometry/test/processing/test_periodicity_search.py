@@ -31,6 +31,7 @@ from astrometricslib.pipelines.photometry.processing.periodicity_search import (
     describe_frequency_grid,
     lomb_scargle_search,
 )
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 
 def _times(count: int, cadence_days: float, seed: int = 0) -> np.ndarray:
@@ -57,7 +58,7 @@ def test_robust_point_scatter_matches_a_hand_computed_scaled_mad() -> None:
     scatter = _robust_point_scatter(flux)
 
     differences = np.diff(flux)
-    hand_rolled_spread = 1.4826 * float(np.median(np.abs(differences - np.median(differences))))
+    hand_rolled_spread = MAD_TO_SIGMA * float(np.median(np.abs(differences - np.median(differences))))
     expected = max(hand_rolled_spread / math.sqrt(2.0), 1e-6)
     assert scatter == pytest.approx(expected)
 

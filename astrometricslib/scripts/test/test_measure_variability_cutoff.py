@@ -14,6 +14,10 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import area_under_curve
@@ -162,10 +166,12 @@ def test_stars_are_read_from_the_database_with_their_catalog_status(tmp_path: Pa
             **fields,
         })
 
+    # Layout version 3 stores each light-curve point on a frame of the library.
+    seed_measurement_targets(database, ["T"])
     StarStore(database, str(tmp_path)).save([
-        star("Algol", simbadObjectTypes="*|**|EB*|SB*|V*"),
-        star("Quiet", simbadObjectTypes="*|IR", vsxVariabilityType="NOT_IN_VSX"),
-        star("Unasked"),
+        name_measurements(star("Algol", simbadObjectTypes="*|**|EB*|SB*|V*")),
+        name_measurements(star("Quiet", simbadObjectTypes="*|IR", vsxVariabilityType="NOT_IN_VSX")),
+        name_measurements(star("Unasked")),
     ])
 
     connection = open_library_database(database, read_only=True)

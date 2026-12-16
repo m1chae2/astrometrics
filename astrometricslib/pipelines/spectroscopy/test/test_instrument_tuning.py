@@ -19,6 +19,7 @@ from astrometricslib.pipelines.spectroscopy.spectrum_tuning_data import (
     symmetric_limit_from_spread,
     upper_limit_from_spread,
 )
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 ALL_TUNERS = (
     instrument_tuning.USABLE_RANGE_TUNER,
@@ -185,8 +186,8 @@ def test_wing_radius_is_zero_without_a_wing_and_none_without_samples() -> None:
 def test_spread_limits() -> None:
     """The limits sit the stated number of robust deviations out."""
     values = np.array([-1.0, 0.0, 1.0, 2.0, 3.0])
-    assert upper_limit_from_spread(values, 2.0) == pytest.approx(1.0 + 2.0 * 1.4826)
-    assert symmetric_limit_from_spread(-values, 2.0) == pytest.approx(1.0 + 2.0 * 1.4826)
+    assert upper_limit_from_spread(values, 2.0) == pytest.approx(1.0 + 2.0 * MAD_TO_SIGMA)
+    assert symmetric_limit_from_spread(-values, 2.0) == pytest.approx(1.0 + 2.0 * MAD_TO_SIGMA)
 
 
 def test_reference_label_takes_the_longest_match_on_the_ladder() -> None:

@@ -50,18 +50,36 @@ export function windowsStateFolder(app) {
 }
 
 /**
- * Gives the command that starts the app the way its desktop shortcut does: Windows PowerShell
- * running `build\windows\run_astrometrics.ps1` from the app's folder, with no window.
+ * Gives the command that starts the app the way its Start menu shortcut does, and how that
+ * command takes a workspace and an `astrometrics://` link.
+ *
+ * An installed (packaged) app is started by its own program, `astrometrics.exe`, which takes
+ * `--mode="<name>"` and the link as a bare argument. A copy of the source code is started by
+ * Windows PowerShell running `build\windows\run_astrometrics.ps1` with no window, which takes
+ * `-Mode "<name>"` and `-Url <link>`: `electron.exe` alone would start without the Vite server.
  *
  * @param {Electron.App} app
- * @returns {{ program: string, args: string[] }}
+ * @returns {{ program: string, args: string[], modeArgs: (mode: string) => string, urlArgs: string[] }}
  */
 export function launcherCommand(app) {
+  if (app.isPackaged) {
+    return {
+      program: process.execPath,
+      args: [],
+      modeArgs: (mode) => `--mode="${mode}"`,
+      urlArgs: []
+    };
+  }
   const launcher = path.join(app.getAppPath(), 'build', 'windows', 'run_astrometrics.ps1');
   const program = path.join(
     process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'
   );
-  return { program, args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', launcher] };
+  return {
+    program,
+    args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', launcher],
+    modeArgs: (mode) => `-Mode "${mode}"`,
+    urlArgs: ['-Url']
+  };
 }
 
 /**
@@ -102,9 +120,15 @@ export class WindowsPlatform extends BasePlatform {
   /**
    * Says how to start the backend and where its log is, for the "backend not running" dialog.
    *
+   * @param {boolean} [isPackaged=false] Whether this is the installed app, which starts the
+   *   backend itself, or a copy of the source code, started by `run_astrometrics.ps1`.
    * @returns {string}
    */
-  backendStartAdvice() {
+  backendStartAdvice(isPackaged = false) {
+    if (isPackaged) {
+      return 'Start Astrometrics again from the Start menu. ' +
+        'If it stops again, check logs\\main.log in %LOCALAPPDATA%\\Astrometrics, then retry.';
+    }
     return 'Start Astrometrics again from its shortcut (build\\windows\\run_astrometrics.ps1). ' +
       'If it stops again, check logs\\run\\backend.err.log in %LOCALAPPDATA%\\Astrometrics, then retry.';
   }
@@ -134,39 +158,39 @@ export class WindowsPlatform extends BasePlatform {
   }
 
   /**
-   * Registers the launcher, `build\windows\run_astrometrics.ps1`, as the handler of
-   * `astrometrics://` links, as the desktop shortcut and the Jump List use it. The app runs
-   * from its source folder, where `electron.exe` alone would start without the Vite server.
-   * Windows adds the link after the arguments, so it arrives as the launcher's `-Url`. When
-   * the app is already open, the new Electron hands the link to the open window.
+   * Registers the app as the handler of `astrometrics://` links. The installed app registers
+   * its own program. A copy of the source code registers the launcher,
+   * `build\windows\run_astrometrics.ps1`, as the desktop shortcut and the Jump List use it:
+   * `electron.exe` alone would start without the Vite server. Windows adds the link after the
+   * arguments, so it arrives as the launcher's `-Url`. When the app is already open, the new
+   * Electron hands the link to the open window.
    *
    * @param {Electron.App} app
    */
   registerProtocolClient(app) {
-    const { program, args } = launcherCommand(app);
-    app.setAsDefaultProtocolClient('astrometrics', program, [...args, '-Url']);
+    const { program, args, urlArgs } = launcherCommand(app);
+    app.setAsDefaultProtocolClient('astrometrics', program, [...args, ...urlArgs]);
   }
 
   /**
    * Configures the Windows Jump List tasks on the taskbar icon.
    *
-   * Each task runs the same launcher as the desktop shortcut,
-   * `build\windows\run_astrometrics.ps1`, with `-Mode`. The app runs from its source folder,
-   * where `electron.exe` alone would open an empty Electron window. When the app is already
-   * open, the launcher reuses its backend and Vite server, and the new Electron hands the mode
-   * to the open window (the `second-instance` event).
+   * Each task starts the app the way its shortcut does (see `launcherCommand`), with a
+   * workspace. When the app is already open, the new instance hands the mode to the open
+   * window (the `second-instance` event); from a copy of the source code, the launcher also
+   * reuses the running backend and Vite server.
    *
    * @param {Electron.App} app
    */
   setupUserTasks(app) {
-    const { program, args } = launcherCommand(app);
+    const { program, args, modeArgs } = launcherCommand(app);
     // Paths are quoted, since a folder name may hold a space.
     const quoted = args.map((arg) => (/[\s\\/]/.test(arg) ? `"${arg}"` : arg)).join(' ');
     const icon = path.join(app.getAppPath(), 'assets', 'orbit.ico');
     try {
       app.setUserTasks(JUMP_LIST_MODES.map(([mode, title, description]) => ({
         program,
-        arguments: `${quoted} -Mode "${mode}"`,
+        arguments: [quoted, modeArgs(mode)].filter(Boolean).join(' '),
         title,
         description,
         iconPath: icon,

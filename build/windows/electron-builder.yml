@@ -1,0 +1,61 @@
+# electron-builder.yml
+# Builds the Astrometrics Windows installer with electron-builder (NSIS).
+#
+# build\windows\build_astrometrics.ps1 runs it after Vite has built the UI into dist\ and
+# PyInstaller has bundled the backend into dist\backend\backend.exe. The Linux .deb is still made
+# by Electron Forge (forge.config.js, build/linux/build_astrometrics.sh); this file is used only on
+# Windows.
+#
+# The installer installs for the current user, with no administrator rights, into
+# %LOCALAPPDATA%\Programs\astrometrics. That is a different folder from the app's data folder,
+# %LOCALAPPDATA%\Astrometrics, and the uninstaller removes only the program, never the user's data.
+
+# The taskbar ID (AppUserModelID) the shortcuts carry. It must match app.setAppUserModelId in
+# electron\platforms\windows.js, so a pinned icon and the running window share one taskbar button.
+appId: astrometrics
+productName: Astrometrics
+executableName: astrometrics
+
+directories:
+  output: out/electron-builder
+  # electron-builder's default is build\, this repository's tooling folder.
+  buildResources: build/windows
+
+# Only what the installed app reads: the built UI and the bundled backend (dist), Electron's own
+# files and the icons. electron-builder adds the production Node packages itself. The Python
+# source is left out: the bundled backend already holds the code it runs.
+files:
+  - package.json
+  - electron/**/*
+  - assets/**/*
+  - dist/**/*
+  - "!dist/**/*.map"
+
+# The bundled backend is started as its own program, so the app is not packed into an asar archive.
+asar: false
+# No package here has native Node code to rebuild for Electron.
+npmRebuild: false
+# Releases are attached by hand or by CI, not published by electron-builder.
+publish: null
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/orbit.ico
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Astrometrics
+  installerIcon: assets/orbit.ico
+  uninstallerIcon: assets/orbit.ico
+  license: LICENSE
+  artifactName: Astrometrics-Setup-${version}-x64.${ext}
+  # "Open with Astrometrics" for FITS files, and astrometrics:// links.
+  include: build/windows/installer.nsh

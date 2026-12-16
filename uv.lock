@@ -160,6 +160,9 @@ notebooks = [
     { name = "jupyter-client" },
     { name = "nbconvert" },
 ]
+package = [
+    { name = "pyinstaller" },
+]
 test = [
     { name = "coverage" },
     { name = "lxml" },
@@ -238,6 +241,7 @@ notebooks = [
     { name = "jupyter-client", specifier = ">=8.6.0" },
     { name = "nbconvert", specifier = ">=7.16.0" },
 ]
+package = [{ name = "pyinstaller" }]
 test = [
     { name = "coverage" },
     { name = "lxml" },

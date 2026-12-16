@@ -84,7 +84,12 @@ def run_pipeline(target_id: str = "M 13") -> None:
         "spectroscopy"
     ]
     spectral_stars = spectroscopy_result.get("stellar_objects", [])
-    matched = sum(1 for star in spectral_stars if astrometrics.stars.get_spectrum(star) is not None)
+    # A star counts as registered when the star database holds a spectrum for it.
+    matched = 0
+    for star in spectral_stars:
+        stored_star = astrometrics.stars.get(star.id)
+        if stored_star is not None and stored_star.spectrum is not None:
+            matched += 1
     logger.info(
         "Spectroscopy: %s stars extracted, %s registered against astrometry.", len(spectral_stars), matched
     )

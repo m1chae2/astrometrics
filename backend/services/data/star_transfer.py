@@ -487,8 +487,8 @@ def _degrees(position: Any) -> tuple[float | None, float | None]:
 def star_position_degrees(star: Any) -> tuple[float | None, float | None]:
     """Give the position the app shows for a star.
 
-    A star a catalog named is shown where the catalog puts it, as the app
-    always has; any other star at the position we measured.
+    The position is the one we measured (``star.sky``). A catalog position
+    is a separate value and is not sent as the star's RA and Dec.
 
     Parameters
     ----------
@@ -500,7 +500,7 @@ def star_position_degrees(star: Any) -> tuple[float | None, float | None]:
     degrees : `tuple` [`float` or `None`, `float` or `None`]
         ``(right ascension, declination)``; both `None` when the star has none.
     """
-    return _degrees(star.catalog.sky if star.catalog is not None else star.sky)
+    return _degrees(star.sky)
 
 
 def star_spectral_type_text(star: Any) -> str:

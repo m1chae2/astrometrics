@@ -1,6 +1,6 @@
 # Stored data
 
-The app stores its results in two objects, the target and the star. Frames, stacks and plate solutions belong to a target, and light curves and spectra belong to a star. Frames and stacks are FITS files in the image library folder, and the library database holds the rest. This page explains the target, the star, the link between them, quality measurements and sessions.
+The app stores its results in two objects, the target and the star. Frames, stacks, plate solutions and the detections of a stack belong to a target, and light curves and spectra belong to a star. Frames and stacks are FITS files in the image library folder, and the library database holds the rest. This page explains the target, the star, the link between them, quality measurements and sessions.
 
 ## Target
 
@@ -12,21 +12,26 @@ A target is one object in the sky, such as a galaxy or a star cluster. It is mad
 | Description | The object type and size from the SIMBAD database, and the bright objects in the field. |
 | Equipment | The main camera, telescope and field of view used for the target. |
 | Frames | One record per frame: file, type (light, dark, bias or flat), filter, exposure, gain, offset, time, camera, telescope, pointing, sensor temperature and the frame's quality measurements. |
-| Stacks | One record per equipment setup and filter: the stack file, the number of frames stacked and the quality of the stack. The plate solution is written into the header of the stack file. |
+| Stacks | One record per equipment setup and filter: the stack file, the number of frames stacked, the quality of the stack and its detections (the stars found in it, with pixel position and flux). The plate solution is written into the header of the stack file. |
 | Asteroid detection | The moving objects found in the frames. |
 
 ## Star
 
-A star is one point source found in a stack and matched to the catalogs. Light curves and spectra are properties of the star.
+A star is one point source that the app detected in a stack. A star exists only because it was detected, so a catalog star that no image shows has no record. The record keeps what the app measured apart from what a catalog says, and each part is labeled as one or the other.
 
-| Property | What it holds |
-| --- | --- |
-| Name and position | The name, other names, and the sky position. |
-| Brightness and color | The measured flux, and the V magnitude and B−V color from SIMBAD. |
-| Catalog information | The Gaia source number, the SIMBAD object types, known variability from the VSX variable star catalog, and how well the star matched the catalogs. |
-| Targets and sessions | The targets whose fields contain the star, and the sessions in which it was detected. |
-| Photometry | The light curve: time, brightness and uncertainty of each point, the frame each point came from, the variability measures and the period search. |
-| Spectroscopy | The spectrum: wavelength, intensity and uncertainty, the suggested spectral type, the features found and the comparison with catalogs. |
+| Property | Kind | What it holds |
+| --- | --- | --- |
+| Name and targets | Measured | The name, and the targets whose fields contain the star. |
+| Sky position | Measured | Where the app found the star through the plate solution, with its error bar (1σ) and the date of the measurement. |
+| Catalog | Catalog | What SIMBAD or Gaia says: the position and its date, other names, spectral type, object types, magnitude, B−V color, Gaia source number, dust reddening, and whether the catalogs list the star as variable, with the match quality. |
+| Light curve | Measured | One point for each frame: time, flux, relative flux, instrumental magnitude, airmass, saturation flag, and the frame, session, setup and filter it came from. Each value has an error bar. |
+| Photometry | Measured | What surrounds the light curve: the sessions that were joined, crowding by neighbors, mean flux and notes. The offsets between setups stay empty until they are measured. |
+| Variability | Measured | One result for each setup and filter: the scatter measures, the chance of noise, the false-discovery value and the period searches. |
+| Spectra | Measured | One spectrum for each spectral stack: wavelengths, flux and error bar, the spectral type with its likely range and class probability, the lines tested, the calibration and the quality checks. The best spectrum is the one with the highest signal-to-noise ratio. |
+
+A catalog value is never mixed into a measured one. A comparison between the two, such as the distance between the measured and the catalog position, is stored under the quality of the part. Every result records the job that made it.
+
+The library data layout has a version, and the library refuses a database with an older one. The migration script `migrate_library_v4.py` reports what it would change and changes nothing until told to apply it. It saves a backup first and keeps the targets, frames and stacks. It removes every star record, because the old records cannot be converted. Run astrometry, photometry and spectroscopy again on each target to rebuild the stars.
 
 ## Link between targets and stars
 
@@ -64,7 +69,7 @@ A session is the set of frames of one target from one continuous run with the sa
 ## Summary
 
 - The target holds frames, stacks and plate solutions.
-- The star holds light curves and spectra.
+- The star holds its measured position, light curve, variability and spectra, and keeps the catalog values apart.
 - A star is linked to the targets whose fields contain it and is stored once.
 - Quality measurements are never changed, and a new run adds new values.
 

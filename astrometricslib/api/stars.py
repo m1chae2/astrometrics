@@ -3,7 +3,7 @@
 `StellarCatalog` is `Astrometrics.stars`, the one door to the library's star
 catalog. `get` reads one star and `query` lists the stars that match some
 filters; `count_by_class`, `count_by_target` and `get_statistics` count
-them. `create`, `update` and `delete` change the catalog, and
+them. `update` and `delete` change the catalog, and
 `measure_periodicity` and `record_periodicity` search a light curve for a
 period. A star's light curve comes only with ``include=["light_curves"]``.
 `get` fills every part of the star's record (``sky``, ``catalog``,

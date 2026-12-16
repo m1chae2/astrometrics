@@ -224,6 +224,16 @@ def test_the_catalog_record_fills_the_catalog_fields() -> None:
     assert sent["targetIds"] == ["Lyra"]
 
 
+def test_the_position_is_the_measured_one_not_the_catalog_one() -> None:
+    """A star with a catalog position is still placed where we measured it."""
+    star = _star()
+    star.catalog = star.catalog.model_copy(
+        update={"sky": SkyCoord(280.0 * u.deg, 39.0 * u.deg, obstime=Time(2000.0, format="jyear"))}
+    )
+
+    assert star_position_degrees(star) == pytest.approx((279.23, 38.78))
+
+
 def test_a_catalog_star_without_a_type_reads_unknown() -> None:
     """The app has always read ``Unknown`` for a named star with no type."""
     star = _star(with_light_curve=False, with_spectrum=False)

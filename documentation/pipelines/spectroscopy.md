@@ -1,6 +1,6 @@
 # Spectroscopy
 
-A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spectroscopy pipeline turns an image taken through a [grating](../basics/spectra.md#grating) into a calibrated spectrum for every star in the field. It then suggests a spectral type (a letter class for the temperature of a star), finds dark and bright features, and compares the result with star catalogs. The resolution is low, so the pipeline recovers the broad shape of a spectrum and its strongest features, not fine detail. This page explains the processing steps, the results, the desktop app controls and the quality checks of spectroscopy.
+A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spectroscopy pipeline turns an image taken through a [grating](../basics/spectra.md#grating) into a calibrated spectrum for every star in the field. It then suggests a spectral type (a letter class for the temperature of a star), tests for dark and bright features, and compares the result with star catalogs. The resolution is low, so the pipeline recovers the broad shape of a spectrum and its strongest features, not fine detail. The analysis of each spectrum uses no catalog value. A catalog only places the dots and, at the end, serves as a check. This page explains the processing steps, the results, the desktop app controls and the quality checks of spectroscopy.
 
 ## Process
 
@@ -12,63 +12,72 @@ A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spec
 :::
 
 1. **Prepare inputs.** The pipeline needs a stack of frames taken through the grating and a normal stack of the same field, taken without the grating and solved by the [astrometry](astrometry.md) pipeline. Without that solution the pipeline is skipped and reports the reason.
-2. **Find each star.** The plate solution of a normal stack is shifted onto the spectral stack. Each catalog star is placed at its zero order, the point image of the star that the grating does not bend, and kept when a spectrum trail is present.
+2. **Find each star.** The plate solution of a normal stack is shifted onto the spectral stack. The stars that [astrometry](astrometry.md) detected on the normal stack are placed at their zero orders, the point images of the stars that the grating does not bend. Only their positions are used, and a star is kept when a spectrum trail is present. A bright star that astrometry did not detect, such as a saturated one, is not placed.
 
    :::{admonition} Tools used
    :class: tip
    - Plate solution fit: [`astropy.wcs.utils.fit_wcs_from_points`](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html).
    :::
-3. **Extract the spectrum.** The pipeline adds up the light across each spectrum trail at every step along its length and subtracts the sky on both sides.
-4. **Assign wavelengths.** Distance from the zero order is converted to wavelength, the color of the light. Corrections for the bending of light by the atmosphere and a check against known features fix small errors.
+3. **Extract the spectrum.** The pipeline adds up the light across each spectrum trail at every step along its length and subtracts the sky on both sides. A trail much wider than the trails of the other stars marks an extended object, such as a nebula. Its width is measured from the image, not looked up in a catalog. The object is then read through a wider box.
+4. **Assign wavelengths.** Distance from the zero order is converted to wavelength, the color of the light. A saturated or crowded zero order is found a pixel or two off, and that shifts every wavelength of the spectrum by the same amount. This shift is the wavelength zero point. The pipeline measures it from each star's own spectrum: it slides the spectrum against reference spectra until the lines line up, and cross-checks the result with a few known lines. It removes the shift only when the two agree. The scale of the wavelengths (the distance from grating to sensor) is fitted once for each camera. Corrections for the bending of light by the atmosphere are applied first.
 
    :::{admonition} Tools used
    :class: tip
    - Atmospheric refraction: [`astropy.coordinates.AltAz`](https://docs.astropy.org/en/stable/api/astropy.coordinates.AltAz.html).
    - Outlier rejection: [`astropy.stats.sigma_clip`](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
    :::
-5. **Remove instrument effects.** The pipeline divides out the color response of the sensor and optics, measured on Vega, a star whose true spectrum is known. It also corrects for dimming by the atmosphere.
-6. **Find features.** Absorption features are dips in the spectrum, and emission features are bright peaks. Each dip and each peak receives a significance score, the chance that noise alone would produce it. A bright hydrogen line counts as emission only when a second, separate fit of the line also finds it, and the spectral type then ends in e.
+5. **Remove instrument effects.** The pipeline divides out the color response of the sensor and optics, measured once for each camera on Vega, a star whose true spectrum is known. It also corrects for the difference between the dimming by the atmosphere in this frame and in the Vega frame.
+6. **Test for features.** An absorption feature is a dip in the spectrum, and an emission feature is a bright peak. For each named line the pipeline measures the depth as a fraction of the continuum (between 0 and 1) with a 68% range, the equivalent width with its error bar, and the significance in σ. It also gives the chance of noise: how often noise in this spectrum would give a feature this strong, found by running the same test at many other places in the same spectrum. The verdict is detected, possible, not seen or not measurable, the last when the spectrum next to the line is too faint to read or the depth falls outside 0 to 100%.
+
+   For a nebula, glowing gas can reach the star's reading box from the sky. An emission line is refused as nebula light when the sky band on either side of the trail shows the same line. A bright hydrogen line counts as emission only when a second, separate fit also finds it, and the spectral type then ends in e.
 
    :::{admonition} Tools used
    :class: tip
-   - Dip significance: [`scipy.stats.gumbel_r`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.gumbel_r.html).
    - Emission feature fit: [`scipy.optimize.nnls`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.nnls.html).
    :::
-7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The result is checked against catalog values and, when one is already stored, the low-resolution spectrum published by the Gaia space telescope. Stars with spectra are saved to the star catalog.
+7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The type is the class letter only, because that is the precision the data supports. Where the classifier measures them, the type comes with a likely range, the two types that hold the true type with 68% likelihood, and a class probability, how likely the class letter is right. Then a quality check compares the result with the catalog type and color and, when one is already stored, with the low-resolution spectrum published by the Gaia space telescope. A difference from the catalog is noted and does not change the result. Stars with spectra are saved to the star catalog.
 
    :::{admonition} Tools used
    :class: tip
    - Gaia spectra, stored copies only: [`astroquery.gaia.Gaia`](https://astroquery.readthedocs.io/en/latest/gaia/gaia.html), using the [Gaia archive](https://gea.esac.esa.int/archive/documentation/).
    :::
 
+The pipeline does not measure radial velocities, the speeds of stars toward or away from us. A star at 30 km/s shifts the H-alpha line by only 0.65 Å, far less than the blur of a spectrum, which is tens of Å. Learn more: [*University Physics Volume 3*, 5.7 Doppler Effect for Light](https://openstax.org/books/university-physics-volume-3/pages/5-7-doppler-effect-for-light).
+
+Learn more about the star classes: [*Astronomy 2e*, 17.3 The Spectra of Stars (and Brown Dwarfs)](https://openstax.org/books/astronomy-2e/pages/17-3-the-spectra-of-stars-and-brown-dwarfs). Learn more about the chance of noise, which is a p-value: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses).
+
 ## Results
 
-- A calibrated spectrum with its uncertainty for each star.
-- A spectral type with match scores.
-- A list of features, and an approximate B−V color read from the spectrum and compared with the catalog color as a check.
-- Quality check results.
+- A calibrated spectrum for each star, with an error bar (1σ) on every sample.
+- A spectral type, with its likely range and class probability where they are measured.
+- A table of the lines tested, with depth, equivalent width, significance, chance of noise and verdict.
+- Quality results, including the comparison with the catalog type and color.
+
+A star can have several spectra, one for each spectral stack. The best one is the spectrum with the highest signal-to-noise ratio, the star signal compared with the noise.
 
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`astrometrics.stars.get("star id") <astrometricslib.StellarCatalog.get>` reads a star.
-- {py:meth}`astrometrics.stars.get_spectrum(star) <astrometricslib.StellarCatalog.get_spectrum>` returns the spectrum of that star.
+- {py:meth}`astrometrics.stars.get("star id") <astrometricslib.StellarCatalog.get>` reads a star. `star.spectrum` is its best spectrum, and `star.spectra` lists all of them.
+- `star.spectrum.classification.spectral_type` gives the type, and `star.spectrum.data.wavelength` and `star.spectrum.data.flux` give the spectrum.
+- `star.spectrum.features` is the table of lines.
 - {py:meth}`astrometrics.visualization.plot_spectroscopy(target, star=star) <astrometricslib.Visualization.plot_spectroscopy>` draws the spectral stack beside the spectrum.
 - The [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb) runs these calls on sample data.
 :::
 
 ## In the desktop app
 
-Open the Image Processing view and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow menu of Analyze Target runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked, the star summary card shows the spectral type, and the Stellar Analysis panel lists the features.
+Open the Image Processing view and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow menu of Analyze Target runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked. The star summary card shows the catalog type and the type measured from the spectrum as two separate chips. The Stellar Analysis panel has a Stellar Classification card (type, 68% range, class likelihood and Differs from catalog), an Emission Lines table and an Absorption Features table. A line the sky bands also show reads Nebula light.
 
 ## Quality checks
 
-Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. A disagreement with the catalog can mean that light from a bright neighbor overlapped the spectrum trail.
+Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. The comparison with the catalog is a quality check: a disagreement can mean that light from a bright neighbor overlapped the spectrum trail.
 
 ## Summary
 
 - The spectroscopy pipeline turns an image taken through a grating into a calibrated spectrum for every star in the field.
-- It suggests a spectral type, finds absorption and emission features and compares the result with catalogs.
+- It suggests a spectral type, tests absorption and emission features and compares the result with catalogs as a quality check.
+- The analysis uses no catalog value, and radial velocities are out of reach at this resolution.
 - The low resolution limits the result to the broad shape of a spectrum and its strongest features.
 
 ## Sections

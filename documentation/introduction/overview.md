@@ -10,7 +10,7 @@ All data from the telescope is organized by target. A target is one object in th
 - the stacks, one for each camera, telescope and filter, each with its plate solution
 - the asteroid candidates found in its frames
 
-The stars found in a target's images are stored as stars, each linked to the targets whose fields contain it. A star holds its brightness measurements, its light curve and its spectrum. The [Stored data](stored_data.md) section describes both objects.
+The stars found in a target's images are stored as stars, each linked to the targets whose fields contain it. A star holds its measured position, its light curve, its variability results and its spectra, one for each spectral stack. What a catalog says about the star, such as its catalog magnitude and type, is kept apart and labeled as catalog values, so that a measured value is never taken for a catalog value. The [Stored data](stored_data.md) section describes both objects.
 
 ## Pipelines
 
@@ -19,9 +19,9 @@ A pipeline is a series of processing steps.
 | Pipeline | Input | Result |
 | --- | --- | --- |
 | [Stacking](../pipelines/stacking.md) | The frames of a target | A stack, many frames combined into one cleaner image |
-| [Astrometry](../pipelines/astrometry.md) | A stack | A plate solution, which gives the sky position of each pixel, and the names of the stars |
-| [Photometry](../pipelines/photometry.md) | The stars of a plate-solved stack and its frames | A light curve for each star, and a list of stars that vary |
-| [Spectroscopy](../pipelines/spectroscopy.md) | The stars of a stack taken through a grating | A spectrum and a spectral type for each star |
+| [Astrometry](../pipelines/astrometry.md) | A stack | A plate solution, which gives the sky position of each pixel, and the measured position and name of each detected star |
+| [Photometry](../pipelines/photometry.md) | The stars of a plate-solved stack and its frames | A light curve for each star, and variability results for each setup |
+| [Spectroscopy](../pipelines/spectroscopy.md) | The stars of a stack taken through a grating | A spectrum, a spectral type and a table of tested lines for each star |
 | [Asteroid detection](../pipelines/asteroid_detection.md) | The frames and the plate-solved stack | Moving objects, each matched to a known asteroid or marked unidentified |
 
 Each pipeline measures the quality of its input and of its result, and marks a result that may be statistically weak. The [Quality checks](judging_quality.md) section explains these marks.

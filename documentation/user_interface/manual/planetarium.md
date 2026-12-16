@@ -15,7 +15,7 @@ The left column lists targets and stars. The center is the sky map, with a toolb
 | By target and By spectral class | Work as in the [Astronomy Manager](astronomy_manager.md). Selecting a star centers the map on it |
 | Layers menu | Check boxes for Stars, Constellations, Coordinate Grid, Deep Catalog, Ground Horizon and Tracking Risk Heatmap. The heatmap colors the sky by how likely the mount's tracking is to smear stars into short lines |
 | Telescope and FOV Outline check boxes | Show the mount's pointing mark and the outline of the camera's field of view |
-| Session menu | No Session Selected, All Sessions (Cumulative), or one dated session. A session draws its alignment points on the map. A click on a point opens a card with the pointing error, frame count and exposure total |
+| Session menu | No Session Selected, All Sessions (Cumulative), or one dated session. A session draws its alignment points on the map. A click on a point opens a card with the pointing error, frame count and exposure total. The card plots the frame centers around their mean. Its ellipse is the 1σ error ellipse, which holds about 39% of the points (a 1σ interval holds 68% of a single measurement, but an ellipse covers two directions at once) |
 | Date & Time button | Opens the Date and Time dialog. The Date and Time tab has arrows for each part of the date and time. The Julian Day tab moves in steps of one day, counting days in a continuous series. Reset to Now returns to the live sky |
 | FOV readout | Field of view of the map in degrees |
 | Mouse drag and wheel | Drag moves the view. The wheel zooms |
@@ -27,7 +27,7 @@ The left column lists targets and stars. The center is the sky map, with a toolb
 | --- | --- |
 | Click on an object | Selects the object and opens an information card |
 | Right-click on an object | Opens a menu with the star ID and coordinates. Open in Astronomy Manager appears when the object has a spectrum or photometry. Slew Telescope Here appears when a mount is connected. It is grayed out while Ekos, the imaging module of KStars, controls the equipment, with a Why unavailable? button beside it |
-| Information card | Lists Magnitude and Spectral Type for stars, RA/Dec, Alt/Az, Hour Angle (the time since the object crossed the north-south line of the sky) and Rise/Set. View in Astronomy Manager appears for stars with data |
+| Information card | Lists Magnitude and Spectral Type for stars (both are catalog values), RA/Dec, Alt/Az, Hour Angle (the time since the object crossed the north-south line of the sky) and Rise/Set. View in Astronomy Manager appears for stars with data |
 | Add to observation package | On the information card. Opens the target's package in the [Observation Manager](observation_manager.md) library, or creates an empty one |
 
 ## Framing

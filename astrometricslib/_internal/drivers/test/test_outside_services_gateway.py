@@ -355,7 +355,7 @@ def test_a_good_answer_clears_the_failures() -> None:
 
 
 def test_the_other_server_is_asked_when_the_first_is_down() -> None:
-    """A refused connection hands the question to the other host."""
+    """A refused connection hands that one question to the other host."""
     asked: list[str] = []
 
     def ask(host: str) -> str:
@@ -366,7 +366,7 @@ def test_the_other_server_is_asked_when_the_first_is_down() -> None:
 
     assert call_service(SIMBAD, ask) == "rows"
     assert call_service(SIMBAD, ask) == "rows"
-    assert asked == [HARVARD, CDS, CDS]
+    assert asked == [HARVARD, CDS, HARVARD, CDS]
 
 
 def test_a_paused_host_is_skipped_and_the_other_is_used() -> None:

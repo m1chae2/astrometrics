@@ -561,8 +561,9 @@ def test_an_unreachable_server_falls_back_to_the_other(monkeypatch: pytest.Monke
     driver = AstroquerySimbadDriver()
     assert driver.query_tap("SELECT 1") == "rows"
     assert driver.query_tap("SELECT 2") == "rows"
-    assert client.asked == [MAIN_SERVER, MIRROR_SERVER, MIRROR_SERVER]
-    assert host_state.pause_remaining(MAIN_SERVER) == 0
+    assert client.asked == [MAIN_SERVER, MIRROR_SERVER, MAIN_SERVER, MIRROR_SERVER]
+    # Two refusals in a row pause the preferred host (see the pause tests).
+    assert host_state.pause_remaining(MAIN_SERVER) > 0
 
 
 def test_a_pyvo_error_with_no_http_status_counts_as_unreachable() -> None:
@@ -613,6 +614,16 @@ def test_harvard_is_asked_first_by_default(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
     assert AstroquerySimbadDriver().query_tap("SELECT 1") == "harvard"
     assert client.asked == [HARVARD_SERVER]
+
+
+def test_harvard_is_asked_first_again_after_strasbourg_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Strasbourg is a per-request fallback; Harvard is asked first again."""
+    client = _TwoServerSimbad({HARVARD_SERVER: ConnectionError("down"), CDS_SERVER: "cds"})
+    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
+    driver = AstroquerySimbadDriver()
+    assert driver.query_tap("SELECT 1") == "cds"
+    assert driver.query_tap("SELECT 2") == "cds"
+    assert client.asked == [HARVARD_SERVER, CDS_SERVER, HARVARD_SERVER, CDS_SERVER]
 
 
 def test_a_strasbourg_preference_asks_strasbourg_first(monkeypatch: pytest.MonkeyPatch) -> None:

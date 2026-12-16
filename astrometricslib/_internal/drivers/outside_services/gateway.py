@@ -9,10 +9,13 @@ this program's own run time:
    service is paused, `ServicePausedError` is raised with no network use, and
    the caller falls back to a stored answer (see ``catalog_cache``).
 3. The host's rate limit is applied, across all processes (``host_state``).
-4. The question is asked of the hosts in order: the preferred one (the
-   ``[Catalogs]`` setting for SIMBAD and VizieR, or the one that answered last)
-   first. A host that cannot be reached, is too busy, or has a server error
-   hands the question to the next host. A host that answers "too busy" is first
+4. The question is asked of the hosts in order. For SIMBAD and VizieR the
+   ``[Catalogs]`` preferred host (Harvard by default) is always first, and
+   the others are a fallback for that one request only; a host that answered
+   after the preferred one failed is not asked first next time. Other
+   services ask the host that answered last first. A host that cannot be
+   reached, is too busy, or has a server error hands the question to the
+   next host. A host that answers "too busy" is first
    asked again after a short wait.
 5. Trouble is recorded for the host: a 429 or 503 pauses it (for the
    ``Retry-After`` time when the host gives one, otherwise for a growing time),
@@ -137,11 +140,15 @@ def _note(service: OutsideService, host: str, kind: str, seconds: float = 0.0) -
         sink.append(ServiceEvent(service.name, host, kind, seconds))
 
 
-# The host that last answered, for each service, and the preference set
-# then. A changed setting drops the memory so the new preference takes effect.
+# The host that last answered, for each service without a configured
+# preference, and the preference set then. SIMBAD and VizieR are never
+# remembered: they always ask the preferred host first.
 _last_answered: dict[str, str] = {}
 _preference_when_remembered: dict[str, str] = {}
 _memory_lock = threading.Lock()
+
+
+_SERVICES_WITH_PREFERENCE = frozenset({"SIMBAD", "VizieR"})
 
 
 def _preferred_host(service: OutsideService) -> str:
@@ -172,11 +179,15 @@ def hosts_in_order(service: OutsideService | str) -> list[str]:
     Returns
     -------
     hosts : `list` [`str`]
-        The host that last answered first, unless the setting changed;
-        then the preferred host; then the rest.
+        For SIMBAD and VizieR, the ``[Catalogs]`` preferred host first and
+        then the rest, every time: a host that answered as a fallback is
+        never moved ahead of it. For other services, the host that last
+        answered first (unless the setting changed), then the rest.
     """
     service = SERVICES[service] if isinstance(service, str) else service
     preferred = _preferred_host(service)
+    if service.name in _SERVICES_WITH_PREFERENCE:
+        return [preferred, *(host for host in service.hosts if host != preferred)]
     with _memory_lock:
         if _preference_when_remembered.get(service.name) != preferred:
             _last_answered.pop(service.name, None)
@@ -191,6 +202,8 @@ def hosts_in_order(service: OutsideService | str) -> list[str]:
 def _remember(service: OutsideService, host: str) -> None:
     """Remember the host that answered, so the next call asks it first.
 
+    SIMBAD and VizieR are not remembered; they always ask the preferred host.
+
     Parameters
     ----------
     service : `OutsideService`
@@ -198,6 +211,8 @@ def _remember(service: OutsideService, host: str) -> None:
     host : `str`
         The host that answered.
     """
+    if service.name in _SERVICES_WITH_PREFERENCE:
+        return
     preferred = _preferred_host(service)
     with _memory_lock:
         _last_answered[service.name] = host

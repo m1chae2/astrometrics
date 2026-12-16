@@ -106,12 +106,18 @@ test = [
 build = [
     "setuptools",
 ]
+# Bundles the backend as one program for the .deb and the Windows installer
+# (backend/backend.spec; build/windows/build_astrometrics.ps1 installs only this
+# group and build).
+package = [
+    "pyinstaller",
+]
 dev = [
     { include-group = "test" },
     { include-group = "build" },
+    { include-group = "package" },
     # CI (.github/workflows/lint.yml) and the pre-commit hook run this version from .venv.
     "ruff==0.17.6",
-    "pyinstaller",
     # Type checker configured by pyrefly.toml.
     "pyrefly>=1.2.0",
     # Checks the layer contracts in [tool.importlinter] (`lint-imports`, run by .github/workflows/lint.yml).

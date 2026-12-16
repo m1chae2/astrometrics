@@ -41,6 +41,21 @@ if (-not $Uv) {
         if (-not (Test-Path $Uv)) { throw "Installing uv failed. See https://docs.astral.sh/uv/getting-started/installation/" }
     }
 }
+
+# 1b. A uv older than the pinned one refuses this project (pyproject.toml sets the lowest
+# version). Update it to the pinned version with uv's own updater, or, for a uv that was not
+# installed by uv's installer (winget, pip), install the pinned one into %USERPROFILE%\.local\bin.
+$UvFound = ((& $Uv --version) -split '\s+')[1] -replace '[^0-9.].*$', ''
+if ([version]$UvFound -lt [version]$UvVersion) {
+    Write-Host "uv $UvFound is older than $UvVersion; updating it..." -ForegroundColor Yellow
+    & $Uv self update $UvVersion
+    if ($LASTEXITCODE -ne 0) {
+        $Uv = Join-Path $env:USERPROFILE ".local\bin\uv.exe"
+        $env:UV_INSTALL_DIR = Split-Path $Uv
+        powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/$UvVersion/install.ps1 | iex"
+        if (-not (Test-Path $Uv)) { throw "Updating uv to $UvVersion failed. See https://docs.astral.sh/uv/getting-started/installation/" }
+    }
+}
 Write-Host "Using $(& $Uv --version)" -ForegroundColor Cyan
 
 # 2. Python 3.15 from uv's own builds (kept if already installed).

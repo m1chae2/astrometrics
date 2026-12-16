@@ -50,6 +50,8 @@ function extractFilePath(args) {
     if (!arg || arg.startsWith('-') || arg === '.' || arg.startsWith('astrometrics://')) continue;
     // The program itself: `electron` on Linux, `electron.exe` on Windows.
     if (arg.endsWith('electron') || arg.endsWith('electron.exe') || arg.endsWith('electron.js') || arg.endsWith('main.js')) continue;
+    // The installed Windows app's own program, astrometrics.exe.
+    if (process.platform === 'win32' && path.resolve(arg).toLowerCase() === process.execPath.toLowerCase()) continue;
     return path.resolve(arg);
   }
   return null;
@@ -309,7 +311,7 @@ async function openMainWindowWhenBackendIsWarm() {
       type: 'error',
       title: 'Astrometrics backend not running',
       message: 'The Astrometrics backend is not running.',
-      detail: `Nothing answered on ${backendBaseUrl()}. ${platform.backendStartAdvice()}`,
+      detail: `Nothing answered on ${backendBaseUrl()}. ${platform.backendStartAdvice(app.isPackaged)}`,
       buttons: ['Retry', 'Quit'],
       defaultId: 0,
       cancelId: 1,

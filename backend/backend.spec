@@ -1,8 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller recipe that bundles the backend as one program, dist/backend/backend.
-# build/linux/build_astrometrics.sh runs it from the repository root with the
-# .venv that uv.lock defines. PyInstaller resolves relative paths in a spec from
-# the spec's own folder (SPECPATH), so every path below starts at ROOT.
+# build/linux/build_astrometrics.sh and build/windows/build_astrometrics.ps1 run it
+# from the repository root with an environment that uv.lock defines. PyInstaller
+# resolves relative paths in a spec from the spec's own folder (SPECPATH), so
+# every path below starts at ROOT.
 
 import os
 
@@ -25,6 +26,15 @@ a = Analysis(
         # so falls back to AppConfiguration._populate_defaults(); the
         # template travels alongside as the reference to copy from.
         (os.path.join(ROOT, 'astrometricslib', 'astrometrics.config.example.toml'), '.'),
+        # Data files the code reads from its own folders (Path(__file__)), kept at the
+        # same place inside the bundle: the spectroscopy reference spectra and
+        # calibrations, and the Planetarium's bright-star catalog and constellation lines.
+        (os.path.join(ROOT, 'astrometricslib', 'pipelines', 'spectroscopy', 'data'),
+         os.path.join('astrometricslib', 'pipelines', 'spectroscopy', 'data')),
+        (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'catalog', 'bright_star_catalog.sqlite'),
+         os.path.join('wayfindinglib', 'drivers', 'catalog')),
+        (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'catalog', 'constellation_lines.json'),
+         os.path.join('wayfindinglib', 'drivers', 'catalog')),
     ] + collect_data_files('astroquery') + collect_data_files('photutils') +
         collect_data_files('astropy') + collect_data_files('scipy'),
     hiddenimports=[

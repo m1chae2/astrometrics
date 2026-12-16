@@ -13,9 +13,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from astropy import units as u
 
 from astrometricslib.foundation.tuning import TuningInputs, TuningSkippedError
 from astrometricslib.models.stellar_source import ladder_position
+from astrometricslib.models.stellar_spectrum import EXTRA_ARRAYS_KEY
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -43,11 +45,14 @@ class StoredStarSpectrum:
     wavelength_angstrom : `numpy.ndarray`
         The wavelengths, in Angstroms.
     intensity : `numpy.ndarray`
-        The extracted brightness.
+        The stored brightness: the response-corrected flux, or the extracted
+        brightness when the camera has no response.
     intensity_error : `numpy.ndarray` or `None`
         The 1-sigma error of each brightness, or `None` when none was stored.
     quantum_efficiency_corrected : `numpy.ndarray` or `None`
-        The brightness corrected for the sensor's quantum efficiency.
+        The brightness corrected for the sensor's quantum efficiency, read
+        from the spectrum's private ``QE_FLUX`` array. `None` for a spectrum
+        stored without it (the camera has no quantum-efficiency curve).
     response_corrected : `numpy.ndarray` or `None`
         The brightness with the instrument response removed (NaN outside the
         response's range).
@@ -112,46 +117,40 @@ def stored_star_spectrum(star: Any) -> StoredStarSpectrum | None:
     record : `StoredStarSpectrum` or `None`
         The record, or `None` when the star has no usable spectrum.
     """
-    spectrum = star.spectroscopy
-    if spectrum is None or not spectrum.wavelengths_angstrom or not spectrum.intensities:
+    spectrum = star.spectrum
+    if spectrum is None:
         return None
-    wavelengths = np.asarray(spectrum.wavelengths_angstrom, dtype=float)
-    intensity = np.asarray(spectrum.intensities, dtype=float)
-    if wavelengths.shape != intensity.shape:
+    wavelengths = np.asarray(spectrum.data.spectral_axis.to_value(u.AA), dtype=float)
+    intensity = np.asarray(spectrum.data.flux.value, dtype=float)
+    if wavelengths.size == 0 or wavelengths.shape != intensity.shape:
         return None
-
-    def matching(values: Sequence[float] | None) -> np.ndarray | None:
-        """Keep a stored list only when it lines up with the wavelengths.
-
-        Parameters
-        ----------
-        values : `Sequence` [`float`] or `None`
-            The stored list.
-
-        Returns
-        -------
-        array : `numpy.ndarray` or `None`
-            The list as an array, or `None` when missing or misaligned.
-        """
-        if not values:
-            return None
-        array = np.asarray(values, dtype=float)
-        return array if array.shape == wavelengths.shape else None
-
-    comparison = spectrum.gaia_xp_comparison
+    uncertainty = spectrum.data.uncertainty
+    errors = None if uncertainty is None else np.asarray(uncertainty.array, dtype=float)
+    meta_arrays = spectrum.data.meta.get(EXTRA_ARRAYS_KEY, {})
+    trail_width = meta_arrays.get("TRAIL_WIDTH")
+    is_response_corrected = bool(spectrum.data.meta.get("is_response_corrected", False))
+    comparison = spectrum.quality.gaia_xp_comparison
     compared = comparison is not None and comparison.status == "compared"
+    rms_entry = spectrum.quality.classification_rms
+    # The flux is the response-corrected brightness (or the extracted one when
+    # the camera has no response). The quantum-efficiency-corrected brightness
+    # is kept as a private array of the spectrum, for the response tuner.
+    qe_flux = meta_arrays.get("QE_FLUX")
+    quantum_efficiency_corrected = None if qe_flux is None else np.asarray(qe_flux, dtype=float)
+    if quantum_efficiency_corrected is not None and quantum_efficiency_corrected.shape != wavelengths.shape:
+        quantum_efficiency_corrected = None
     return StoredStarSpectrum(
         star_id=str(star.id),
         wavelength_angstrom=wavelengths,
         intensity=intensity,
-        intensity_error=matching(spectrum.intensity_errors),
-        quantum_efficiency_corrected=matching(spectrum.quantum_efficiency_corrected_intensities),
-        response_corrected=matching(spectrum.response_corrected_intensities),
-        resolution_element_angstrom=optional_float(spectrum.resolution_element_angstrom),
-        trail_width_px=matching(spectrum.trail_width_px),
+        intensity_error=errors if errors is not None and errors.shape == wavelengths.shape else None,
+        quantum_efficiency_corrected=quantum_efficiency_corrected,
+        response_corrected=intensity if is_response_corrected else None,
+        resolution_element_angstrom=optional_float(spectrum.extraction.resolution_element_angstrom),
+        trail_width_px=None if trail_width is None else np.asarray(trail_width, dtype=float),
         catalog_type=str((star.catalog.spectral_type if star.catalog is not None else None) or ""),
         catalog_b_minus_v=optional_float(star.catalog.b_minus_v if star.catalog is not None else None),
-        own_rms=optional_float(spectrum.self_determined_spectral_type_rms),
+        own_rms=optional_float(None if rms_entry is None else rms_entry.value),
         gaia_residual_rms=optional_float(comparison.residual_rms_fraction) if compared else None,
         gaia_slope_percent=optional_float(comparison.slope_pct_per_1000_angstrom) if compared else None,
     )

@@ -161,17 +161,17 @@ describe('chart settings are all known to Plotly', () => {
     expect(problemsWith(plot)).toEqual([]);
   });
 
-  /** A spectrum with a detected, an inconclusive and a possible feature line and their labels. */
+  /** A spectrum with a detected, a not-measurable and a possible feature line and their labels. */
   it('SpectrumViewer with feature lines and labels', async () => {
     const features = [
-      { feature: 'H-alpha', wavelength_angstrom: 6563, measured_wavelength_angstrom: 6561, verdict: 'detected', depth: 0.3, p_value: 0.001 },
-      { feature: 'H-beta', wavelength_angstrom: 4861, verdict: 'inconclusive' },
-      { feature: 'Na D', wavelength_angstrom: 5893, verdict: 'possible', depth: 0.1 },
+      { name: 'H-alpha', restWavelength: 6563, lineType: 'absorption', measuredWavelength: 6561, verdict: 'detected', depth: 0.3, pValue: 0.001 },
+      { name: 'H-beta', restWavelength: 4861, lineType: 'absorption', measuredWavelength: 4870, verdict: 'not_measurable' },
+      { name: 'Na D', restWavelength: 5893, lineType: 'absorption', verdict: 'possible', depth: 0.1 },
     ];
     const astronomyData = {
       wavelength: [4000, 5000, 6000, 7000],
       spectrumFlux: [1, 0.8, 0.9, 1.1],
-      spectroscopy: { probableSpectralFeatures: features, emissionLines: [] },
+      spectroscopy: { features },
     } as any;
     render(<SpectrumViewer astronomyData={astronomyData} loading={false} />);
     const plot = await lastPlot();

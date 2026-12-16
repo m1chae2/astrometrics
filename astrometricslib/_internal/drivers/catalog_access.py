@@ -18,12 +18,11 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from astrometricslib._internal.drivers.library_tables import (
-    LIGHT_CURVE_FIELDS,
     STAR_RECORD_COLUMNS,
+    StackReference,
     StarStore,
     TargetStore,
     open_library_database,
-    stellar_storage_payload,
 )
 from astrometricslib._internal.drivers.library_tables import coerce_float as _coerce_float
 from astrometricslib._internal.drivers.library_tables import split_target_ids as _split_target_ids
@@ -52,7 +51,6 @@ __all__ = [
     "StarPosition",
     "StarSummary",
     "holds_measurements",
-    "stellar_storage_payload",
 ]
 
 logger = logging.getLogger(__name__)
@@ -553,37 +551,11 @@ class AbstractCatalogAccess(ABC):
         """
         pass
 
-    # The four methods below are ordinary (not abstract) so that a simple
+    # The methods below are ordinary (not abstract) so that a simple
     # stand-in for a database, such as the ones tests use, keeps working
     # without writing them. These versions read the whole catalog through
     # `get` and so are slow on a real library; `CatalogAccess` replaces every
     # one of them with a query that touches only the rows it needs.
-
-    def get_stars_without_light_curves(self, ids: list[str]) -> list[Any]:
-        """Load some stars without the points of their light curves.
-
-        Parameters
-        ----------
-        ids : `list` [`str`]
-            The star ids to look for.
-
-        Returns
-        -------
-        stars : `list` [`StellarObject`]
-            The stars found, in no particular order. Each has the lists
-            named in `LIGHT_CURVE_FIELDS` emptied and remembers their
-            stored lengths, so `StellarObject.has_photometry` still answers
-            for the stored star (`StellarObject.light_curves_included` is
-            `False`).
-        """
-        stars = []
-        for star in self.get_by_ids("stellar_catalog", ids):
-            lengths = {
-                key: len(getattr(star.photometry, field_name, None) or [])
-                for key, field_name in _LIGHT_CURVE_KEY_FIELDS
-            }
-            stars.append(_left_out_light_curve(star, lengths))
-        return stars
 
     def get_by_ids(self, dataset_type: str, ids: list[str]) -> list[Any]:
         """Load only the records with the given ids.
@@ -602,6 +574,45 @@ class AbstractCatalogAccess(ABC):
         """
         wanted_ids = set(ids)
         return [record for record in self.get(dataset_type, {}) if record.id in wanted_ids]
+
+    def write_stack_detections(self, stack: StackReference, table: Any) -> int:
+        """Replace the detection rows of one stack (library use only).
+
+        Parameters
+        ----------
+        stack : `StackReference`
+            The stack the detections belong to.
+        table : `astropy.table.QTable`
+            One row per detected star (see `StarStore.write_stack_detections`).
+            The stars must already be saved.
+
+        Returns
+        -------
+        row_count : `int`
+            The number of rows written.
+        """
+        raise NotImplementedError("This catalog access does not store stack detections.")
+
+    def write_light_curve_rows(
+        self, star_id: str, columns: Any, *, light_curve_meta: dict[str, Any] | None = None
+    ) -> int:
+        """Write light-curve rows of one saved star (library use only).
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id. The star must already be saved.
+        columns : `~collections.abc.Mapping` or `astropy.timeseries.TimeSeries`
+            The rows by column name (see `StarStore.write_light_curve_rows`).
+        light_curve_meta : `dict`, optional
+            New table metadata to keep with the star.
+
+        Returns
+        -------
+        row_count : `int`
+            The number of rows written.
+        """
+        raise NotImplementedError("This catalog access does not store light-curve rows.")
 
     def list_star_ids(self) -> list[str]:
         """List the id of every star in the catalog.
@@ -624,9 +635,10 @@ class AbstractCatalogAccess(ABC):
         Returns
         -------
         radii : `dict` [`str`, `float` or `None`]
-            The radius in pixels of each star found, `None` when it has none.
+            Each star found with `None`: a stand-in keeps no stack detections,
+            so it holds no radius.
         """
-        return {record.id: record.radius_px for record in self.get_by_ids("stellar_catalog", ids)}
+        return {record.id: None for record in self.get_by_ids("stellar_catalog", ids)}
 
     def existing_star_ids(self, ids: list[str]) -> set[str]:
         """Say which of the given star ids are in the catalog.
@@ -669,57 +681,19 @@ class AbstractCatalogAccess(ABC):
         return [
             record.id
             for record in self.get_by_ids("stellar_catalog", self.list_star_ids())
-            if any(alias.lower() == wanted_name for alias in record.aliases)
+            if record.catalog is not None
+            and any(alias.lower() == wanted_name for alias in record.catalog.aliases)
         ]
 
 
-_LIGHT_CURVE_KEY_FIELDS = (("timestamps", "timestamps"), ("magnitudes", "magnitudes"), ("fluxes", "fluxes"))
-"""The light-curve keys whose stored lengths a star keeps when its points
-are left out, with the `PhotometryResult` field of each."""
-
-
-def _light_curve_field_names() -> tuple[str, ...]:
-    """Name the `PhotometryResult` fields that hold one value per point.
-
-    Returns
-    -------
-    field_names : `tuple` [`str`, ...]
-        The field names, from `LIGHT_CURVE_FIELDS`.
-    """
-    return tuple(spec.field_name for spec in LIGHT_CURVE_FIELDS)
-
-
-def _left_out_light_curve(star: Any, lengths: dict[str, int]) -> Any:
-    """Empty a star's light-curve lists and remember their stored lengths.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The star as read. It is changed in place.
-    lengths : `dict` [`str`, `int`]
-        The stored length of ``timestamps``, ``magnitudes`` and ``fluxes``.
-
-    Returns
-    -------
-    star : `StellarObject`
-        The same star, now with `StellarObject.light_curves_included`
-        `False`.
-    """
-    photometry = star.photometry
-    field_names = _light_curve_field_names()
-    if photometry is not None and any(getattr(photometry, name) for name in field_names):
-        star.photometry = photometry.model_copy(update={name: [] for name in field_names})
-    star._left_out_light_curve_lengths = dict(lengths)
-    return star
-
-
 def holds_measurements(stellar_object: Any) -> bool:
-    """Tell whether a star record holds a measurement worth saving.
+    """Tell whether a star record holds a measurement of a run.
 
-    The star catalog keeps a star only when this library measured it: a
-    light curve (``has_photometry``) or a spectrum (``has_spectra``). A star
-    that was only detected and named holds neither, and is not saved; its
-    name for the image overlay lives in the stack's own identification file.
+    A star holds a measurement when it has light-curve rows or a spectrum
+    (loaded, or stored in the library for a star whose parts are not loaded
+    yet). Photometry and spectroscopy use this to save only the stars they
+    measured. It does not limit what the library keeps: every detected star
+    is a star record.
 
     Parameters
     ----------
@@ -733,48 +707,7 @@ def holds_measurements(stellar_object: Any) -> bool:
     """
     if stellar_object is None:
         return False
-    return bool(
-        getattr(stellar_object, "has_photometry", False) or getattr(stellar_object, "has_spectra", False)
-    )
-
-
-def _keep_measured_stars(
-    merge_function: Callable[[Any | None, Any], Any],
-) -> Callable[[Any | None, Any], Any]:
-    """Wrap a star merge rule so a record with no measurement is not saved.
-
-    Parameters
-    ----------
-    merge_function : `Callable`
-        The caller's rule for combining a saved record with a new one.
-
-    Returns
-    -------
-    guarded : `Callable`
-        The same rule, giving `None` (save nothing) when the merged record
-        has neither a light curve nor a spectrum. A saved row is then left
-        as it is.
-    """
-
-    def guarded(existing: Any | None, updated: Any) -> Any | None:
-        """Merge, then drop a record with no measurement.
-
-        Parameters
-        ----------
-        existing : `StellarObject` or `None`
-            The saved record, or `None` for a new star.
-        updated : `StellarObject`
-            The new record.
-
-        Returns
-        -------
-        merged : `StellarObject` or `None`
-            The merged record, or `None` when it holds no measurement.
-        """
-        merged = merge_function(existing, updated)
-        return merged if holds_measurements(merged) else None
-
-    return guarded
+    return stellar_object._holds_part("light_curve") or stellar_object._holds_part("spectra")
 
 
 class CatalogAccess(AbstractCatalogAccess):
@@ -786,7 +719,7 @@ class CatalogAccess(AbstractCatalogAccess):
     disk it sits.
     """
 
-    def __init__(self, config=None) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, config: Any = None) -> None:
         """Set up the CatalogAccess.
 
         Parameters
@@ -1067,9 +1000,8 @@ class CatalogAccess(AbstractCatalogAccess):
 
         Notes
         -----
-        A star whose merged record has neither a light curve nor a spectrum
-        is not saved (see `holds_measurements`), so no pipeline can add a
-        star that was only detected and named.
+        A detected star is a star record, so every merged record is saved. The
+        merge rule may still give `None` to leave a saved row as it is.
         """
         if dataset_type not in ("stellar_catalog", "target_catalog"):
             raise InvalidArgumentError(f"merge_and_record is not supported for dataset type: {dataset_type}")
@@ -1077,9 +1009,48 @@ class CatalogAccess(AbstractCatalogAccess):
         if not objects:
             return
         if dataset_type == "stellar_catalog":
-            self._stars().save(objects, _keep_measured_stars(merge_function))
+            self._stars().save(objects, merge_function)
         else:
             self._targets().save(objects, merge_function)
+
+    def write_stack_detections(self, stack: StackReference, table: Any) -> int:
+        """Replace the detection rows of one stack (library use only).
+
+        Parameters
+        ----------
+        stack : `StackReference`
+            The stack the detections belong to.
+        table : `astropy.table.QTable`
+            One row per detected star (see `StarStore.write_stack_detections`).
+            The stars must already be saved.
+
+        Returns
+        -------
+        row_count : `int`
+            The number of rows written.
+        """
+        return self._stars().write_stack_detections(stack, table)
+
+    def write_light_curve_rows(
+        self, star_id: str, columns: Any, *, light_curve_meta: dict[str, Any] | None = None
+    ) -> int:
+        """Write light-curve rows of one saved star (library use only).
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id. The star must already be saved.
+        columns : `~collections.abc.Mapping` or `astropy.timeseries.TimeSeries`
+            The rows by column name (see `StarStore.write_light_curve_rows`).
+        light_curve_meta : `dict`, optional
+            New table metadata to keep with the star.
+
+        Returns
+        -------
+        row_count : `int`
+            The number of rows written.
+        """
+        return self._stars().write_light_curve_rows(star_id, columns, light_curve_meta=light_curve_meta)
 
     def delete_by_ids(self, dataset_type: str, ids: list[str]) -> None:
         """Delete specific records from the database using their IDs.
@@ -1103,25 +1074,6 @@ class CatalogAccess(AbstractCatalogAccess):
             self._stars().delete(list(ids))
         else:
             self._targets().delete(list(ids))
-
-    def get_stars_without_light_curves(self, ids: list[str]) -> list[Any]:
-        """Load some stars without the points of their light curves.
-
-        The light-curve points live in their own table, which is not read,
-        so a star with a long light curve reads quickly.
-
-        Parameters
-        ----------
-        ids : `list` [`str`]
-            The star ids to look for.
-
-        Returns
-        -------
-        stars : `list` [`StellarObject`]
-            The stars found, in no particular order, as the base class
-            describes.
-        """
-        return self._stars().get_by_ids(ids, light_curves=False)
 
     def get_by_ids(self, dataset_type: str, ids: list[str]) -> list[Any]:
         """Load only specific records from the database instead of everything.
@@ -1202,9 +1154,8 @@ class CatalogAccess(AbstractCatalogAccess):
     def read_star_known_variability(self, ids: list[str]) -> dict[str, Any]:
         """Say what the catalogs record about some stars being variable.
 
-        Only the three catalog fields (SIMBAD object types, the Gaia DR3
-        variable flag and the VSX type) are read out of each stored record,
-        so no record is parsed.
+        Only the catalogs' verdict is read out of each stored record, so no
+        record is parsed into a model.
 
         Parameters
         ----------
@@ -1214,19 +1165,27 @@ class CatalogAccess(AbstractCatalogAccess):
         Returns
         -------
         answers : `dict` [`str`, `KnownVariability`]
-            The answer of `combine_known_variability` for each star found.
+            The verdict of each star found: the star's
+            ``catalog.variability.verdict``, or ``UNKNOWN`` when the star has
+            no catalog values or no catalog was asked.
         """
-        from astrometricslib.models.known_variability import combine_known_variability
+        from astrometricslib.models.known_variability import KnownVariability
 
-        simbad = self._star_rows().read_record_field("stellar_catalog", ids, "simbadObjectTypes")
-        gaia = self._star_rows().read_record_field("stellar_catalog", ids, "gaiaVariableFlag")
-        vsx = self._star_rows().read_record_field("stellar_catalog", ids, "vsxVariabilityType")
-        return {
-            star_id: combine_known_variability(
-                simbad.get(star_id) or "", gaia.get(star_id) or "", vsx.get(star_id) or ""
-            )
-            for star_id in simbad
-        }
+        answers: dict[str, Any] = {}
+        if not ids or not os.path.exists(self._database_path()):
+            return answers
+        self._stars().ensure_ready()
+        connection = open_library_database(self._database_path(), read_only=True)
+        try:
+            for row in connection.execute(
+                "SELECT id, json_extract(data_json, '$.catalog.variability.verdict') FROM stellar_objects "
+                "WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(list(ids)),),
+            ):
+                answers[row[0]] = KnownVariability(row[1]) if row[1] else KnownVariability.UNKNOWN
+        finally:
+            connection.close()
+        return answers
 
     def existing_star_ids(self, ids: list[str]) -> set[str]:
         """Say which of the given star ids are in the catalog.
@@ -1304,7 +1263,7 @@ class CatalogAccess(AbstractCatalogAccess):
         matching_ids = []
         for row in candidate_rows:
             try:
-                aliases = json.loads(row["data_json"]).get("aliases") or []
+                aliases = (json.loads(row["data_json"]).get("catalog") or {}).get("aliases") or []
             except TypeError, ValueError, AttributeError:
                 continue
             if any(str(alias).lower() == wanted_name for alias in aliases):

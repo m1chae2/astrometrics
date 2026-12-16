@@ -959,13 +959,13 @@ def gaia_xp_metrics(comparison: GaiaXpComparison | None) -> list[StageQualityMet
     ]
 
 
-def gaia_xp_rows(stellar_objects: Iterable[Any]) -> list[dict[str, Any]]:
+def gaia_xp_rows(records: Iterable[Any]) -> list[dict[str, Any]]:
     """Collect the compared spectra's Gaia XP records as plain dictionaries.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        Stars carrying a ``spectroscopy`` result (or `None`).
+    records : `Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra (see `post_processing.spectrum_record`).
 
     Returns
     -------
@@ -974,11 +974,10 @@ def gaia_xp_rows(stellar_objects: Iterable[Any]) -> list[dict[str, Any]]:
         dictionary plus ``"star_id"``.
     """
     rows = []
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        comparison = getattr(spectroscopy, "gaia_xp_comparison", None) if spectroscopy is not None else None
+    for record in records:
+        comparison = record.gaia_xp_comparison
         if comparison is not None and comparison.status == "compared":
-            rows.append({"star_id": str(getattr(star, "id", "")), **comparison.model_dump()})
+            rows.append({"star_id": str(record.star_id), **comparison.model_dump()})
     return rows
 
 

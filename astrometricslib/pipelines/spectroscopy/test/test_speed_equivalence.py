@@ -18,13 +18,13 @@ import numpy as np
 import pytest
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.shared.neighbor_masking import clipped_median_and_sigma
 from astrometricslib.pipelines.spectroscopy.pipeline import (
     _neighbor_second_order_window,
     _project_onto_dispersion_axis,
     find_neighbor_contamination_windows,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import (
     _clipped_band_statistics,
     _sky_from_band_statistics,
@@ -257,19 +257,15 @@ def test_sky_from_band_statistics_is_the_sky_of_measure_sky() -> None:
         assert _sky_from_band_statistics(lower, upper) == measure_sky(line, center, half_width)
 
 
-def _neighbor(x: float | None, y: float | None, flux: float | None = None) -> StellarObject:
-    """Build a `StellarObject` neighbor at a position, which may be missing.
+def _neighbor(x: float | None, y: float | None, flux: float | None = None) -> SpectralPlacement:
+    """Build a neighbor dot at a position, which may be missing.
 
     Returns
     -------
-    star : `StellarObject`
-        A stand-in for a detected neighbor.
+    star : `SpectralPlacement`
+        A stand-in for a neighbor dot.
     """
-    star = StellarObject()
-    star.star_data = {"xcentroid": x, "ycentroid": y}
-    if flux is not None:
-        star.star_data["flux"] = flux
-    return star
+    return SpectralPlacement(star_id="N", x=x, y=y, position_source="seed", flux=flux)
 
 
 def test_neighbor_windows_equal_a_check_of_every_neighbor() -> None:
@@ -303,13 +299,13 @@ def test_neighbor_windows_equal_a_check_of_every_neighbor() -> None:
 
     expected = []
     for neighbor in neighbors:
-        x, y = neighbor.star_data["xcentroid"], neighbor.star_data["ycentroid"]
+        x, y = neighbor.x, neighbor.y
         if x is None or y is None:
             continue
         along, across = _project_onto_dispersion_axis((float(x), float(y)), star_pos, vector)
         if across > tolerance:
             continue
-        flux = neighbor.star_data.get("flux")
+        flux = neighbor.flux
         ratio = flux / 200.0 if flux is not None else None
         second_order = _neighbor_second_order_window(along, ratio, 120.0, 630.0, instrument)
         if second_order is not None:

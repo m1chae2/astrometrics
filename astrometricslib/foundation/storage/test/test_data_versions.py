@@ -18,8 +18,8 @@ from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.local_database import save_target
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.drivers.test.library_measurement_support import (
-    name_measurements,
     seed_measurement_targets,
+    star_with_measurements,
 )
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.storage.data_versions import (
@@ -45,7 +45,7 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 
 
@@ -149,8 +149,8 @@ def test_star_catalog_writers_count_in_the_stars_kind(config: AppConfiguration) 
     targets_before = _counters(config)[TARGETS_KIND]
     stars_before = _counters(config)[STARS_KIND]
     access.put([StellarObject(id="Vega")], "stellar_catalog", {})
-    # Only a measured star is saved, so Altair carries a light curve.
-    measured = name_measurements(StellarObject(id="Altair", photometry=PhotometryResult(fluxes=[1.0])))
+    # Altair carries a light curve on the seeded frames.
+    measured = star_with_measurements("Altair", "M 13", point_count=1)
     access.merge_and_record("stellar_catalog", [measured], lambda _old, new: new)
     access.delete_by_ids("stellar_catalog", ["Vega"])
 

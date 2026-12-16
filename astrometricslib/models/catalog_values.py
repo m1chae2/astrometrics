@@ -9,25 +9,23 @@ first moves the catalog position to the epoch of our measurement
 (`_sky_at_epoch`), because a star with a large proper motion (how fast it
 drifts across the sky) moves between the two dates.
 
-`_from_legacy` builds the record from today's `StellarObject` fields, so the
-new record can be filled from old data while the old fields still exist.
+The astrometry pipeline builds the record from one row of a SIMBAD or Gaia
+answer with `catalog_values_from_simbad` and `catalog_values_from_gaia` (in
+`astrometricslib.pipelines.shared.catalog_values_from_rows`, because they use
+the pipelines' naming rules).
 """
 
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
 
 import astropy.units as u
-from astropy.coordinates import Angle, SkyCoord
+from astropy.coordinates import SkyCoord
 from astropy.time import Time
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.astropy_fields import AngleField, AstropyRecord, SkyCoordField
-from astrometricslib.models.known_variability import KnownVariability, catalogs_consulted
-
-if TYPE_CHECKING:
-    from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.known_variability import KnownVariability
 
 # The epoch of Gaia DR3 positions. Gaia DR3 gives every position at the
 # reference epoch J2016.0 (the middle of the survey), together with a proper
@@ -38,12 +36,9 @@ _GAIA_EPOCH = Time(2016.0, format="jyear")
 # J2000.0 (its own proper motions move them to other dates).
 _SIMBAD_EPOCH = Time(2000.0, format="jyear")
 
-# SIMBAD names a star "Unknown" in the legacy record when the catalog gave
-# no spectral type. The new record uses `None` instead.
+# SIMBAD names a star "Unknown" when the catalog gave no spectral type. The
+# record uses `None` instead.
 _NO_SPECTRAL_TYPE_TEXT = "Unknown"
-
-# VSX text values that say "no entry", not a variable type.
-_VSX_NO_ENTRY_TEXT = frozenset({"", "NOT_IN_VSX"})
 
 
 class VsxEntry(BaseModel):
@@ -206,77 +201,6 @@ def _sky_at_epoch(catalog_sky: SkyCoord, epoch: Time) -> SkyCoord:
     return catalog_sky.apply_space_motion(new_obstime=epoch)
 
 
-def _build_vsx_entry(star: StellarObject) -> VsxEntry | None:
-    """Read the VSX fields of a legacy star.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The legacy star record.
-
-    Returns
-    -------
-    entry : `VsxEntry`, optional
-        The entry, `None` when VSX was never asked or lists no such star.
-    """
-    if star.vsx_variability_type in _VSX_NO_ENTRY_TEXT:
-        return None
-    return VsxEntry(
-        type=star.vsx_variability_type,
-        bright_mag=star.vsx_bright_magnitude,
-        faint_mag=star.vsx_faint_magnitude,
-        amplitude_mag=star.vsx_amplitude_mag,
-        period_days=star.vsx_period_days,
-        band=star.vsx_magnitude_band,
-        range_checked=star.vsx_range_checked,
-    )
-
-
-def _build_variability(star: StellarObject) -> CatalogVariability | None:
-    """Read the variability fields of a legacy star.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The legacy star record.
-
-    Returns
-    -------
-    variability : `CatalogVariability`, optional
-        `None` when no catalog was asked.
-    """
-    if star.known_variability is KnownVariability.UNKNOWN:
-        return None
-    return CatalogVariability(
-        verdict=star.known_variability,
-        catalogs=catalogs_consulted(
-            star.simbad_object_types, star.gaia_variable_flag, star.vsx_variability_type
-        ),
-        gaia_flag=star.gaia_variable_flag or None,
-        vsx=_build_vsx_entry(star),
-    )
-
-
-def _gaia_reddening(star: StellarObject) -> float | None:
-    """Read Gaia's reddening from a legacy star's spectroscopy result.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The legacy star record.
-
-    Returns
-    -------
-    ebv : `float`, optional
-        E(B-V) in magnitudes, `None` when there is none or it did not come
-        from Gaia.
-    """
-    reddening = getattr(star.spectroscopy, "reddening", None)
-    if reddening is None or "gaia" not in reddening.ebv_source.lower():
-        return None
-    return float(reddening.ebv)
-
-
 def _catalog_sky(
     ra_deg: float,
     dec_deg: float,
@@ -318,81 +242,4 @@ def _catalog_sky(
         pm_ra_cosdec=pm_ra_cosdec_mas_yr * u.mas / u.yr,
         pm_dec=pm_dec_mas_yr * u.mas / u.yr,
         obstime=epoch,
-    )
-
-
-def _is_gaia_star(star: StellarObject) -> bool:
-    """Say whether a legacy star was named from Gaia DR3.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The legacy star record.
-
-    Returns
-    -------
-    is_gaia : `bool`
-        `True` when the catalog match went through Gaia (or, with no match
-        record, the star's name is a Gaia DR3 name).
-    """
-    quality_old: Any = star.catalog_match_quality
-    matched_via = quality_old.matched_via if quality_old is not None else None
-    return matched_via == "gaia" or (matched_via is None and star.name.startswith("Gaia DR3"))
-
-
-def _from_legacy(star: StellarObject, catalog_sky: SkyCoord | None = None) -> CatalogValues | None:
-    """Build the catalog record from a legacy star's fields.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The legacy star record. For a catalog-identified star its
-        ``right_ascension`` and ``declination`` are the catalog's position.
-    catalog_sky : `astropy.coordinates.SkyCoord`, optional
-        The catalog position, already built with the right epoch. A caller
-        that converts many stars builds all the positions in one batch and
-        passes each one here, which is much faster than building one per
-        star.
-
-    Returns
-    -------
-    catalog : `CatalogValues`, optional
-        The record, `None` when the star has no catalog identification or no
-        position.
-    """
-    if not star.is_catalog_identified or star.right_ascension is None or star.declination is None:
-        return None
-    quality_old: Any = star.catalog_match_quality
-    matched_via = quality_old.matched_via if quality_old is not None else None
-    is_gaia = _is_gaia_star(star)
-    epoch = _GAIA_EPOCH if is_gaia else _SIMBAD_EPOCH
-    # Today's record keeps no proper motion, so a Gaia position carries only
-    # its epoch.
-    sky = catalog_sky
-    if sky is None:
-        sky = SkyCoord(float(star.right_ascension) * u.deg, float(star.declination) * u.deg, obstime=epoch)
-    has_magnitude = isinstance(star.magnitude, int | float) and not isinstance(star.magnitude, bool)
-    magnitude = float(star.magnitude) if has_magnitude and star.magnitude != 0 else None
-    spectral_type = star.spectral_type.strip()
-    quality = None
-    if quality_old is not None and quality_old.separation_arcsec is not None:
-        quality = CatalogMatch(
-            separation=Angle(quality_old.separation_arcsec, u.arcsec),
-            matched_via=matched_via,
-            is_ambiguous=quality_old.is_ambiguous,
-        )
-    return CatalogValues(
-        source="Gaia DR3" if is_gaia else "SIMBAD",
-        job_id=(quality_old.generated_by_job_id if quality_old is not None else None) or "",
-        sky=sky,
-        aliases=list(star.aliases),
-        spectral_type=None if spectral_type in {"", _NO_SPECTRAL_TYPE_TEXT} else spectral_type,
-        object_types=[text for text in star.simbad_object_types.split("|") if text],
-        mag=magnitude,
-        band=("G" if is_gaia else "V") if magnitude is not None else None,
-        b_minus_v=star.b_minus_v,
-        gaia_source_id=star.gaia_dr3_source_id,
-        reddening_ebv=_gaia_reddening(star),
-        variability=_build_variability(star),
-        quality=quality,
     )

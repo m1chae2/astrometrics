@@ -1,20 +1,16 @@
-"""Purpose: Send a star to the app in the shape the app reads today.
+"""Purpose: Send a star to the app in the shape the app reads.
 
 Description: The libraries describe a star with the approved records (`sky`,
-`catalog`, `light_curve`, `variability`, `spectra`; issue #239). The screens
-still read the older shape: one record with ``ra``, ``dec``, ``magnitude``,
-``photometry`` (the light curve as parallel lists) and ``spectroscopy`` (the
-spectrum arrays and its lines). `star_to_transfer` fills that shape from the
-approved records, so the screens keep working until they read the new records
-(the app screens step of #239). The transfer models hold plain numbers, text
-and lists: astropy values (positions, times, quantities, spectra, tables) are
-turned into floats and lists here. The key names (camelCase) are the app's
-and the code generator writes them to ``backendTypes.ts`` under the names the
-app uses (``Spectrum``, ``PhotometryResult`` and ``SpectroscopyResult``).
-
-A few items have no home in the approved records yet. They are filled from
-the star's older fields, in one place (`_older_spectroscopy_fields`), or left
-empty; each is listed in the comments there.
+`catalog`, `light_curve`, `variability`, `spectra`; issue #239). The app reads
+one record with ``ra``, ``dec``, ``magnitude``, ``photometry`` (the light
+curve as parallel lists, and one variability result for each setup) and
+``spectroscopy`` (the spectrum arrays, the classification and the table of
+tested lines). `star_to_transfer` fills that shape from the approved records
+only. The transfer models hold plain numbers, text and lists: astropy values
+(positions, times, quantities, spectra, tables) are turned into floats and
+lists here. The key names (camelCase) are the app's and the code generator
+writes them to ``backendTypes.ts`` under the names the app uses
+(``Spectrum``, ``StarPhotometry`` and ``StarSpectroscopy``).
 """
 
 from __future__ import annotations
@@ -24,6 +20,7 @@ from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 # The old plot of a spectrum was in Angstroms. A wavelength list whose
 # largest value is under this number was given in nanometers (10 A each).
@@ -34,12 +31,155 @@ _ANGSTROMS_PER_NANOMETER = 10
 _BARYCENTRIC_TIME_SCALE = "tdb"
 
 
+class _CamelCaseTransfer(BaseModel):
+    """Base of the transfer records with camelCase key names."""
+
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
+
+class StarSpectralFeatureTransfer(_CamelCaseTransfer):
+    """One line the classifier tested in a spectrum, as the app reads it.
+
+    A value that was not measured is `None`. The verdict is ``detected``,
+    ``possible``, ``not_seen`` or ``not_measurable``, or ``nebula_light`` for
+    a line the sky bands show too, so it is not the star's own.
+    """
+
+    name: str
+    rest_wavelength: float | None = Field(
+        default=None, description="Where the line sits at rest, in Angstroms."
+    )
+    line_type: str = Field(description="absorption (a dip), band (a molecular dip) or emission (a bump).")
+    measured_wavelength: float | None = Field(
+        default=None, description="Where the dip or bump was found, in Angstroms."
+    )
+    depth: float | None = Field(
+        default=None,
+        description="How far a dip falls below the continuum, or a bump rises above it, as a fraction of it.",
+    )
+    depth_lower: float | None = Field(default=None, description="Lower end of the 68% range of the depth.")
+    depth_upper: float | None = Field(default=None, description="Upper end of the 68% range of the depth.")
+    equivalent_width: float | None = Field(
+        default=None, description="Width of continuum with the same area as the line, in Angstroms."
+    )
+    equivalent_width_err: float | None = Field(
+        default=None, description="The 1-sigma error bar of the equivalent width, in Angstroms."
+    )
+    significance: float | None = Field(
+        default=None, description="The depth divided by its error bar, in sigma."
+    )
+    p_value: float | None = Field(
+        default=None, description="Chance that noise alone gives a feature this strong."
+    )
+    verdict: str
+    blended_with: str | None = Field(
+        default=None, description="A nearby line or band that shares the dip, or `None`."
+    )
+
+
+class StarPeriodogramTransfer(_CamelCaseTransfer):
+    """The result of searching a star's brightness for repeating cycles."""
+
+    best_period_days: float = 0.0
+    power: float = 0.0
+    false_alarm_probability: float = 1.0
+    verdict: str = ""
+    note: str = ""
+    cycles_observed: float | None = None
+    searched_min_period_days: float | None = None
+    searched_max_period_days: float | None = None
+    shuffle_count: int | None = None
+    null_block_length: int | None = None
+    q_value: float | None = Field(
+        default=None, description="The false-discovery value of the search among the field's searches."
+    )
+    searches_in_family: int | None = None
+    uncorrected_verdict: str = ""
+    verdict_checks: list[dict[str, Any]] = Field(default_factory=list)
+    unconfirmed: bool = False
+
+
+class StarTransitTransfer(_CamelCaseTransfer):
+    """A brief, repeating dip in a star's brightness."""
+
+    period_days: float = 0.0
+    transit_depth_mag: float = 0.0
+    transit_duration_hours: float = 0.0
+    epoch_t0: float = 0.0
+    transit_snr: float = 0.0
+    transit_confidence: float = 0.0
+    false_alarm_probability: float = 1.0
+    transit_count: int = 0
+    points_in_transit: int = 0
+    verdict: str = ""
+    note: str = ""
+    searched_min_period_days: float | None = None
+    searched_max_period_days: float | None = None
+    shuffle_count: int | None = None
+    null_block_length: int | None = None
+    q_value: float | None = Field(
+        default=None, description="The false-discovery value of the search among the field's searches."
+    )
+    searches_in_family: int | None = None
+    uncorrected_verdict: str = ""
+    verdict_checks: list[dict[str, Any]] = Field(default_factory=list)
+    unconfirmed: bool = False
+
+
+class StarSetupVariabilityTransfer(_CamelCaseTransfer):
+    """Whether a star's brightness changes, for one setup and filter."""
+
+    configuration_id: str | None = None
+    filter: str | None = None
+    point_count: int = 0
+    time_span_days: float | None = None
+    score: float | None = None
+    excess_scatter: float | None = None
+    reduced_chi_square: float | None = None
+    stetson_j: float | None = None
+    coefficient_of_variation: float | None = None
+    p_value: float | None = Field(
+        default=None, description="Chance that a constant star scatters this much by noise alone."
+    )
+    p_value_method: str | None = None
+    q_value: float | None = Field(
+        default=None, description="The false-discovery value of the test among the field's stars."
+    )
+    q_family: int | None = Field(
+        default=None, description="How many stars the false-discovery correction ran over."
+    )
+    between_session_amplitude_mag: float | None = None
+    between_session_significance: float | None = None
+    periodogram: StarPeriodogramTransfer | None = None
+    transit_candidate: StarTransitTransfer | None = None
+    reason: str | None = Field(default=None, description="Why the variability was not judged, or `None`.")
+    notes: list[str] = Field(default_factory=list)
+
+
+class StarSessionTransfer(_CamelCaseTransfer):
+    """What one observing session contributed to a merged light curve."""
+
+    session_id: str
+    point_count: int = 0
+    median_normalized_flux: float | None = None
+    normalized_flux_scatter: float | None = None
+    comparison_star_count: int | None = None
+    ensemble_median_flux: float | None = None
+    comparison_star_ids: list[str] = Field(default_factory=list)
+    comparison_scatter_mag: float | None = None
+    comparison_rejected_count: int | None = None
+    tie_status: str | None = None
+    tie_factor: float | None = None
+    tie_uncertainty: float | None = None
+
+
 class StarPhotometryTransfer(BaseModel):
     """The star's brightness over time, as the app reads it.
 
-    The lists hold one entry per light-curve point, in time order. Records
-    the app does not read keep their names and stay empty when the approved
-    records hold no value for them.
+    The lists hold one entry per light-curve point, in time order. The
+    single numbers and the ``periodogram`` and ``transitCandidate`` are those
+    of the setup with the most points; ``setups`` holds the result of every
+    setup.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -51,7 +191,6 @@ class StarPhotometryTransfer(BaseModel):
     airmasses: list[float] = Field(default_factory=list, alias="airmasses")
     magnitudes: list[float] = Field(default_factory=list, alias="magnitudes")
     is_saturated: list[bool] = Field(default_factory=list, alias="isSaturated")
-    saturated_points_removed: int = Field(default=0, alias="saturatedPointsRemoved")
     light_curve_withheld_reason: str | None = Field(default=None, alias="lightCurveWithheldReason")
     not_judged_reason: str | None = Field(default=None, alias="notJudgedReason")
     flux_errors: list[float] = Field(default_factory=list, alias="fluxErrors")
@@ -65,18 +204,15 @@ class StarPhotometryTransfer(BaseModel):
     nearest_neighbor_flux_ratio: float | None = Field(default=None, alias="nearestNeighborFluxRatio")
     masked_sky_fraction: float | None = Field(default=None, alias="maskedSkyFraction")
     crowded: bool | None = Field(default=None, alias="crowded")
-    periodogram: dict[str, Any] | None = Field(default=None, alias="periodogram")
-    transit_candidate: dict[str, Any] | None = Field(default=None, alias="transitCandidate")
+    periodogram: StarPeriodogramTransfer | None = Field(default=None, alias="periodogram")
+    transit_candidate: StarTransitTransfer | None = Field(default=None, alias="transitCandidate")
     mean_flux: float | None = Field(default=None, alias="meanFlux")
     coefficient_of_variation: float | None = Field(default=None, alias="coefficientOfVariation")
-    input_quality: dict[str, Any] | None = Field(default=None, alias="inputQuality")
-    output_quality: dict[str, Any] | None = Field(default=None, alias="outputQuality")
     generated_by_job_id: str | None = Field(default=None, alias="generatedByJobId")
-    session_summaries: list[dict[str, Any]] = Field(default_factory=list, alias="sessionSummaries")
+    session_summaries: list[StarSessionTransfer] = Field(default_factory=list, alias="sessionSummaries")
+    setups: list[StarSetupVariabilityTransfer] = Field(default_factory=list, alias="setups")
     between_session_amplitude_mag: float | None = Field(default=None, alias="betweenSessionAmplitudeMag")
     between_session_significance: float | None = Field(default=None, alias="betweenSessionSignificance")
-    instrumental_mag: float | None = Field(default=None, alias="instrumentalMag")
-    rms_mag: float | None = Field(default=None, alias="rmsMag")
     excess_scatter: float | None = Field(default=None, alias="excessScatter")
     reduced_chi_square: float | None = Field(default=None, alias="reducedChiSquare")
     stetson_j: float | None = Field(default=None, alias="stetsonJ")
@@ -88,8 +224,8 @@ class StarPhotometryTransfer(BaseModel):
 class StarSpectroscopyTransfer(BaseModel):
     """The star's spectrum and what it suggests, as the app reads it.
 
-    Arrays are plain lists. Records the app does not read keep their names
-    and stay empty when the approved records hold no value for them.
+    Arrays are plain lists. ``features`` holds the lines the classifier
+    tested, one entry per row of the spectrum's features table.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -97,10 +233,6 @@ class StarSpectroscopyTransfer(BaseModel):
     wavelengths_angstrom: list[float] = Field(default_factory=list, alias="wavelengthsAngstrom")
     intensities: list[float] = Field(default_factory=list, alias="intensities")
     intensity_errors: list[float] | None = Field(default=None, alias="intensityErrors")
-    quantum_efficiency_corrected_intensities: list[float] | None = Field(
-        default=None,
-        alias="quantumEfficiencyCorrectedIntensities",
-    )
     response_corrected_intensities: list[float] | None = Field(
         default=None,
         alias="responseCorrectedIntensities",
@@ -109,22 +241,29 @@ class StarSpectroscopyTransfer(BaseModel):
         default=None,
         alias="responseCorrectedIntensityErrors",
     )
-    intensity_noise_model: dict[str, Any] | None = Field(default=None, alias="intensityNoiseModel")
     self_determined_spectral_type: str = Field(default="", alias="selfDeterminedSpectralType")
-    self_determined_spectral_type_rms: float | None = Field(
+    spectral_type_range: list[str] | None = Field(
         default=None,
-        alias="selfDeterminedSpectralTypeRms",
+        alias="spectralTypeRange",
+        description="The two types that bound the 68% range of the type, earlier type first.",
+    )
+    class_probability: float | None = Field(
+        default=None,
+        alias="classProbability",
+        description="How likely it is, from 0 to 1, that the spectral class (the letter) is right.",
     )
     self_determined_spectral_type_note: str = Field(default="", alias="selfDeterminedSpectralTypeNote")
-    self_determined_spectral_type_candidates: list[dict[str, Any]] = Field(
-        default_factory=list,
-        alias="selfDeterminedSpectralTypeCandidates",
+    reddening_ebv: float | None = Field(default=None, alias="reddeningEbv")
+    reddening_ebv_lower: float | None = Field(default=None, alias="reddeningEbvLower")
+    reddening_ebv_upper: float | None = Field(default=None, alias="reddeningEbvUpper")
+    redshift: float | None = Field(default=None, alias="redshift")
+    redshift_err: float | None = Field(default=None, alias="redshiftErr")
+    features: list[StarSpectralFeatureTransfer] = Field(default_factory=list, alias="features")
+    p_value_method: str | None = Field(
+        default=None,
+        alias="pValueMethod",
+        description="How the p-values of the absorption tests were made.",
     )
-    probable_spectral_features: list[dict[str, Any]] = Field(
-        default_factory=list,
-        alias="probableSpectralFeatures",
-    )
-    emission_lines: list[dict[str, Any]] = Field(default_factory=list, alias="emissionLines")
     detection_label_limits: dict[str, Any] | None = Field(default=None, alias="detectionLabelLimits")
     is_emission_line_source: bool = Field(default=False, alias="isEmissionLineSource")
     star_position_px: list[float] | None = Field(default=None, alias="starPositionPx")
@@ -155,26 +294,12 @@ class StarSpectroscopyTransfer(BaseModel):
     )
     counts_per_second_factor: float | None = Field(default=None, alias="countsPerSecondFactor")
     catalog_comparison: dict[str, Any] | None = Field(default=None, alias="catalogComparison")
-    input_quality: dict[str, Any] | None = Field(default=None, alias="inputQuality")
-    stage_quality: list[dict[str, Any]] = Field(default_factory=list, alias="stageQuality")
     wavelength_zero_point: dict[str, Any] | None = Field(default=None, alias="wavelengthZeroPoint")
-    reddening: dict[str, Any] | None = Field(default=None, alias="reddening")
-    line_index_classification: dict[str, Any] | None = Field(default=None, alias="lineIndexClassification")
     extraction_diagnostics: dict[str, Any] | None = Field(default=None, alias="extractionDiagnostics")
     extinction_correction: dict[str, Any] | None = Field(default=None, alias="extinctionCorrection")
     differential_refraction: dict[str, Any] | None = Field(default=None, alias="differentialRefraction")
     gaia_xp_comparison: dict[str, Any] | None = Field(default=None, alias="gaiaXpComparison")
     generated_by_job_id: str | None = Field(default=None, alias="generatedByJobId")
-    rms_gap_to_second_best: float | None = Field(
-        default=None,
-        alias="rmsGapToSecondBest",
-        description="Measure how much closer the best reference is than the runner-up.",
-    )
-    rms_gap_to_next_class: float | None = Field(
-        default=None,
-        alias="rmsGapToNextClass",
-        description="Measure how much closer the best reference is than the next class.",
-    )
 
 
 class StarTransfer(BaseModel):
@@ -208,7 +333,6 @@ class StarTransfer(BaseModel):
     )
     stellar_spectral_type: str = Field(default="", alias="stellarSpectralType")
     target_ids: list[str] = Field(default_factory=list, alias="targetIds")
-    session_matches: list[dict[str, Any]] = Field(default_factory=list, alias="sessionMatches")
     is_catalog_identified: bool = Field(default=False, alias="isCatalogIdentified")
     simbad_object_types: str = Field(default="", alias="simbadObjectTypes")
     gaia_variable_flag: str = Field(default="", alias="gaiaVariableFlag")
@@ -414,28 +538,6 @@ def star_has_catalog_magnitude(star: Any) -> bool:
     return star.catalog is not None and star.catalog.mag is not None
 
 
-def own_spectral_type_score(star: Any) -> float | None:
-    """Give how closely a star's spectrum matched its best reference type.
-
-    The approved classification holds no match score, so this reads the older
-    ``spectroscopy`` result (see `_older_spectroscopy_fields`).
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The star.
-
-    Returns
-    -------
-    score : `float` or `None`
-        The relative RMS of the best match (lower is closer); `None` for a
-        star with no spectrum or no match yet.
-    """
-    if star.spectrum is None or star.spectroscopy is None:
-        return None
-    return star.spectroscopy.self_determined_spectral_type_rms
-
-
 def _column_values(light_curve: Any, name: str) -> list[float]:
     """Read one numeric light-curve column as a list.
 
@@ -491,64 +593,59 @@ def _light_curve_lists(light_curve: Any) -> dict[str, Any]:
     return fields
 
 
-def _periodogram_values(periodogram: Any) -> dict[str, Any]:
-    """Write a period-search result with the app's key names.
+def _search_values(result: Any, transfer_model: type[BaseModel]) -> Any:
+    """Write a period-search or dip-search result with the app's key names.
 
     Parameters
     ----------
-    periodogram : `Periodogram`
+    result : `Periodogram` or `TransitCandidate`
         The result.
+    transfer_model : `type` [`BaseModel`]
+        `StarPeriodogramTransfer` or `StarTransitTransfer`.
 
     Returns
     -------
-    values : `dict`
-        The result with camelCase keys; ``notes`` is the one ``note`` text.
+    values : `pydantic.BaseModel`
+        The result; ``note`` is the one text made of the result's ``notes``.
     """
-    values = periodogram.model_dump(mode="json", exclude={"notes", "verdict_checks"})
-    values["note"] = " ".join(periodogram.notes)
-    values["verdict_checks"] = [_camel_keys(check) for check in _checks(periodogram)]
-    return _camel_keys(values)
+    values = result.model_dump(mode="json", exclude={"notes", "verdict_checks"})
+    values["note"] = " ".join(result.notes)
+    values["verdict_checks"] = [_camel_keys(check.model_dump(mode="json")) for check in result.verdict_checks]
+    return transfer_model(**values)
 
 
-def _transit_values(candidate: Any) -> dict[str, Any]:
-    """Write a dip-search result with the app's key names.
+def _setup_values(variability: Any) -> StarSetupVariabilityTransfer:
+    """Write the variability result of one setup and filter for the app.
 
     Parameters
     ----------
-    candidate : `TransitCandidate`
-        The result.
+    variability : `Variability`
+        The record of one setup and filter.
 
     Returns
     -------
-    values : `dict`
-        The result with camelCase keys; ``notes`` is the one ``note`` text.
+    setup : `StarSetupVariabilityTransfer`
+        The record, with its period search and dip search.
     """
-    return _periodogram_values(candidate)
+    values = variability.model_dump(mode="json", exclude={"periodogram", "transit_candidate"})
+    periodogram = variability.periodogram
+    transit = variability.transit_candidate
+    return StarSetupVariabilityTransfer(
+        **values,
+        periodogram=None if periodogram is None else _search_values(periodogram, StarPeriodogramTransfer),
+        transit_candidate=None if transit is None else _search_values(transit, StarTransitTransfer),
+    )
 
 
-def _checks(record: Any) -> list[dict[str, Any]]:
-    """Dump the verdict checks of a search result.
-
-    Parameters
-    ----------
-    record : `Periodogram` or `TransitCandidate`
-        The result.
-
-    Returns
-    -------
-    checks : `list` [`dict`]
-        One dictionary per check, with snake_case keys.
-    """
-    return [check.model_dump(mode="json") for check in record.verdict_checks]
-
-
-def _variability_fields(variability: Any) -> dict[str, Any]:
-    """Read the variability numbers of a star into photometry fields.
+def _variability_fields(variability: Any, setup: StarSetupVariabilityTransfer) -> dict[str, Any]:
+    """Read the variability numbers of the main setup into photometry fields.
 
     Parameters
     ----------
     variability : `Variability`
         The record of the star's main setup and filter.
+    setup : `StarSetupVariabilityTransfer`
+        The same record, written for the app.
 
     Returns
     -------
@@ -566,16 +663,12 @@ def _variability_fields(variability: Any) -> dict[str, Any]:
         "between_session_amplitude_mag": variability.between_session_amplitude_mag,
         "between_session_significance": variability.between_session_significance,
         "not_judged_reason": variability.reason,
-        "periodogram": None
-        if variability.periodogram is None
-        else _periodogram_values(variability.periodogram),
-        "transit_candidate": (
-            None if variability.transit_candidate is None else _transit_values(variability.transit_candidate)
-        ),
+        "periodogram": setup.periodogram,
+        "transit_candidate": setup.transit_candidate,
     }
 
 
-def _session_values(session: Any) -> dict[str, Any]:
+def _session_values(session: Any) -> StarSessionTransfer:
     """Write one session's photometry summary with the app's key names.
 
     Parameters
@@ -585,23 +678,15 @@ def _session_values(session: Any) -> dict[str, Any]:
 
     Returns
     -------
-    values : `dict`
-        The summary with camelCase keys; ``tie_err`` is ``tieUncertainty``.
+    values : `StarSessionTransfer`
+        The summary; ``tie_err`` is ``tie_uncertainty``.
     """
-    return {
-        "sessionId": session.session_id,
-        "pointCount": session.point_count,
-        "medianNormalizedFlux": session.median_normalized_flux,
-        "normalizedFluxScatter": session.normalized_flux_scatter,
-        "comparisonStarCount": session.comparison_star_count,
-        "ensembleMedianFlux": _plain_number(session.ensemble_median_flux),
-        "comparisonStarIds": list(session.comparison_star_ids),
-        "comparisonScatterMag": session.comparison_scatter_mag,
-        "comparisonRejectedCount": session.comparison_rejected_count,
-        "tieStatus": session.tie_status,
-        "tieFactor": session.tie_factor,
-        "tieUncertainty": session.tie_err,
-    }
+    values = session.model_dump(mode="json", exclude={"ensemble_median_flux", "tie_err"})
+    return StarSessionTransfer(
+        **values,
+        ensemble_median_flux=_plain_number(session.ensemble_median_flux),
+        tie_uncertainty=session.tie_err,
+    )
 
 
 def _summary_fields(summary: Any) -> dict[str, Any]:
@@ -652,51 +737,78 @@ def _photometry_transfer(star: Any) -> StarPhotometryTransfer:
     if light_curve is not None and len(light_curve) > 0:
         fields.update(_light_curve_lists(light_curve))
     if star.variability:
-        # The app shows one set of numbers per star: the setup that has
-        # the most points.
-        main = max(star.variability, key=lambda record: record.point_count)
-        fields.update(_variability_fields(main))
-    # The library's private accessor, until step 3h makes it public.
-    summary = star._photometry_summary()
+        setups = [_setup_values(record) for record in star.variability]
+        fields["setups"] = setups
+        # The single numbers are those of the setup with the most points.
+        main = max(range(len(setups)), key=lambda index: setups[index].point_count)
+        fields.update(_variability_fields(star.variability[main], setups[main]))
+    summary = star.photometry
     if summary is not None:
         fields.update(_summary_fields(summary))
     return StarPhotometryTransfer(**fields)
 
 
-def _older_spectroscopy_fields(star: Any) -> dict[str, Any]:
-    """Read the spectrum items the approved records do not hold yet.
-
-    The screens read these from the star's older ``spectroscopy`` result: the
-    absorption and emission line lists in their older dictionary shape, the
-    spectral type candidates with their match scores (``rms``) and the stage
-    checks. The new ``features`` table holds fewer values per line and the
-    new classification holds no candidates, so they cannot be rebuilt. Step
-    3h cannot remove the older result until the screens read the new records
-    or the library keeps these values.
+def _number(value: Any) -> float | None:
+    """Give a table value as a plain number.
 
     Parameters
     ----------
-    star : `StellarObject`
-        The star.
+    value : `astropy.units.Quantity`, `float` or `None`
+        A cell of a features-table column.
 
     Returns
     -------
-    fields : `dict`
-        The `StarSpectroscopyTransfer` fields they fill; empty when the star
-        has no older result.
+    number : `float` or `None`
+        The number in the cell's own unit, `None` for a missing value (NaN).
     """
-    older = star.spectroscopy
-    if older is None:
-        return {}
-    return {
-        "self_determined_spectral_type_rms": older.self_determined_spectral_type_rms,
-        "self_determined_spectral_type_candidates": older.self_determined_spectral_type_candidates,
-        "probable_spectral_features": older.probable_spectral_features,
-        "emission_lines": older.emission_lines,
-        "stage_quality": [_dump(checkpoint) for checkpoint in older.stage_quality],
-        "rms_gap_to_second_best": older.rms_gap_to_second_best,
-        "rms_gap_to_next_class": older.rms_gap_to_next_class,
-    }
+    number = float(getattr(value, "value", value))
+    return None if np.isnan(number) else number
+
+
+# The flag in a features row's private ``_flags`` column that marks nebula
+# light: a line the sky bands show too, so it is not the star's own.
+_NEBULA_LIGHT_FLAG = "nebula_light"
+
+
+def _feature_rows(features: Any) -> list[StarSpectralFeatureTransfer]:
+    """Write the rows of a spectrum's features table for the app.
+
+    Parameters
+    ----------
+    features : `astropy.table.QTable`
+        The spectrum's table of tested lines.
+
+    Returns
+    -------
+    rows : `list` [`StarSpectralFeatureTransfer`]
+        One entry per row. A line the library marked as not seen because the
+        sky bands show it too gets the verdict ``nebula_light``.
+    """
+    rows = []
+    has_flags = "_flags" in features.colnames
+    for row in features:
+        blended_with = str(row["blended_with"]) or None
+        verdict = str(row["verdict"])
+        if verdict == "not_seen" and has_flags and _NEBULA_LIGHT_FLAG in str(row["_flags"]).split(","):
+            verdict = "nebula_light"
+        rows.append(
+            StarSpectralFeatureTransfer(
+                name=str(row["name"]),
+                rest_wavelength=_number(row["rest_wavelength"]),
+                line_type=str(row["line_type"]),
+                measured_wavelength=_number(row["measured_wavelength"]),
+                depth=_number(row["depth"]),
+                depth_lower=_number(row["depth_lower"]),
+                depth_upper=_number(row["depth_upper"]),
+                equivalent_width=_number(row["equivalent_width"]),
+                equivalent_width_err=_number(row["equivalent_width_err"]),
+                significance=_number(row["significance"]),
+                p_value=_number(row["p_value"]),
+                verdict=verdict,
+                blended_with=blended_with,
+            )
+        )
+    return rows
 
 
 def _spectrum_arrays(spectrum: Any) -> dict[str, Any]:
@@ -747,8 +859,19 @@ def _spectrum_records(spectrum: Any) -> dict[str, Any]:
     calibration = spectrum.calibration
     return {
         "self_determined_spectral_type": classification.spectral_type or "",
+        "spectral_type_range": (
+            None if classification.spectral_type_range is None else list(classification.spectral_type_range)
+        ),
+        "class_probability": classification.class_probability,
         "self_determined_spectral_type_note": classification.reason or "",
+        "reddening_ebv": classification.reddening_ebv,
+        "reddening_ebv_lower": classification.reddening_ebv_lower,
+        "reddening_ebv_upper": classification.reddening_ebv_upper,
+        "redshift": classification.redshift,
+        "redshift_err": classification.redshift_err,
         "is_emission_line_source": classification.is_emission_source,
+        "features": _feature_rows(spectrum.features),
+        "p_value_method": spectrum.features.meta.get("p_value_method"),
         "detection_label_limits": spectrum.features.meta.get("detection_label_limits"),
         "star_position_px": extraction.star_position_px,
         "requested_wavelength_range_angstrom": extraction.requested_wavelength_range_angstrom,
@@ -793,7 +916,6 @@ def _spectroscopy_transfer(star: Any) -> StarSpectroscopyTransfer:
         return StarSpectroscopyTransfer()
     fields = _spectrum_arrays(spectrum)
     fields.update(_spectrum_records(spectrum))
-    fields.update(_older_spectroscopy_fields(star))
     return StarSpectroscopyTransfer(**fields)
 
 

@@ -6,13 +6,10 @@ faint until the ring leaves it out. A neighbor inside the circle makes the
 star crowded. A crowded star is never chosen as a comparison star.
 """
 
-from datetime import datetime, timedelta
-
 import numpy as np
 import pytest
 from photutils.aperture import CircularAnnulus, CircularAperture
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
     ApertureMeasurement,
     detect_neighbor_field,
@@ -22,6 +19,7 @@ from astrometricslib.pipelines.photometry.processing.comparison_ensemble import 
     build_flux_table,
     select_comparison_set,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import frame_starts, make_state
 from astrometricslib.pipelines.shared.neighbor_masking import NeighborField
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import detect_stars_without_shape_cut
 
@@ -132,26 +130,25 @@ def test_a_field_without_neighbors_keeps_the_defaults() -> None:
 def test_comparison_selection_never_chooses_a_crowded_star() -> None:
     """The brightest-band star flagged crowded is left out of the set."""
     count, frames = 60, 12
-    stamps = [datetime(2026, 1, 1) + timedelta(minutes=5 * index) for index in range(frames)]
     stars = []
     for index in range(count):
-        star = StellarObject(id=f"Star_{index}")
-        star.photometry = PhotometryResult(
-            timestamps=list(stamps),
-            fluxes=[(count - index) * 100.0] * frames,
-            flux_errors=[1.0] * frames,
-            is_saturated=[False] * frames,
-            crowded=index == 10,
+        state = make_state(
+            f"Star_{index}",
+            np.ones(frames),
+            flux=np.full(frames, (count - index) * 100.0),
+            flux_err=np.full(frames, 1.0),
         )
-        stars.append(star)
-    table = build_flux_table(stars)
+        state.crowded = index == 10
+        stars.append(state)
+    starts = frame_starts(frames)
+    table = build_flux_table(stars, starts)
     assert table is not None
     chosen = {table.star_ids[row] for row in select_comparison_set(table).member_rows}
     assert "Star_10" not in chosen
     assert chosen
-    for star in stars:
-        star.photometry.crowded = False
-    table = build_flux_table(stars)
+    for state in stars:
+        state.crowded = False
+    table = build_flux_table(stars, starts)
     assert table is not None
     assert "Star_10" in {table.star_ids[row] for row in select_comparison_set(table).member_rows}
 

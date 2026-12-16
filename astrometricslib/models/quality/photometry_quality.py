@@ -4,7 +4,7 @@
 frames were rejected, how many stars were found). This module is about
 a single star's own light curve instead: how good the raw per-frame
 measurements behind it were, and how much its variability verdict
-should be trusted. These are attached directly to `PhotometryResult` on
+should be trusted. These are attached to `PhotometrySummary` on
 `StellarObject`, one set per star, so a reader can judge a single
 result without re-deriving any of this themselves.
 """
@@ -64,7 +64,7 @@ class OutputQualityAssessment(BaseModel):
 
     # This star's own coefficient of variation, re-surfaced here so a
     # reader of the assessment does not also need to fetch it from
-    # `PhotometryResult.coefficient_of_variation`.
+    # `Variability.coefficient_of_variation`.
     coefficient_of_variation: float = Field(alias="coefficientOfVariation")
     # The population-wide cutoff this star's CV was compared against
     # (see `_adaptive_cv_cutoff`).

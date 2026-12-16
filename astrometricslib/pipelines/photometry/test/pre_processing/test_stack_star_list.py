@@ -4,22 +4,31 @@ Description: The run measures one list of stars in every session. It holds the
 stack's matched stars, then the Gaia stars on a frame but outside the stack's
 trimmed area (moved to each frame's date by their proper motion), and it
 merges sources that sit closer together than the aperture radius. These tests
-use a hand-made identification and stand-in catalog and sky-map readers, so no
-file or network is read. They check which stars enter the list and in what
-order, that a star is never placed from its stack pixels, that fainter
-neighbors are merged into the brightest source and flagged blended, and that
-each session gets its own fresh records.
+use a hand-made detections table, stand-in stored stars and stand-in catalog
+and sky-map readers, so no file or network is read. They check which stars
+enter the list and in what order, that a star is never placed from its
+stack pixels, that fainter
+neighbors are merged into the brightest source and flagged blended, that
+each session gets its own positions, and that the stored catalog values
+(magnitude, band, color, ambiguity and the variability listing) are read into
+the list.
 """
 
+from dataclasses import dataclass, field
 from datetime import datetime
+from types import SimpleNamespace
+from typing import Any
 
+import astropy.units as u
 import numpy as np
 import pytest
-from astropy.table import Table
+from astropy.coordinates import Angle, SkyCoord
+from astropy.table import QTable, Table
 from astropy.time import Time
 from astropy.wcs import WCS
 
-from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
+from astrometricslib.models.catalog_values import CatalogMatch, CatalogValues, CatalogVariability
+from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import FieldGaiaStars
 from astrometricslib.pipelines.photometry.pre_processing import stack_star_list
 from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import (
@@ -49,86 +58,186 @@ def _stack_wcs() -> WCS:
     return wcs
 
 
-def _detection(
-    index: int, kind: str, g_mag: float | None, ra_offset_px: float = 0.0, library_id: str | None = "auto"
-) -> NamedDetection:
-    """Build one star of an identification.
+@dataclass
+class _Field:
+    """A hand-made stack field: its detections and its stored stars.
+
+    Attributes
+    ----------
+    detections : `astropy.table.QTable`
+        The stack's ``detections`` table (the ``star_id`` column).
+    stored : `dict` [`str`, `types.SimpleNamespace`]
+        The stored star records, by id.
+    requests : `list` [`list` [`str`]]
+        The ids of each request made to `get_by_ids`.
+    """
+
+    detections: QTable
+    stored: dict[str, SimpleNamespace]
+    requests: list[list[str]] = field(default_factory=list)
+
+    def get_by_ids(self, table: str, identifiers: list[str]) -> list[SimpleNamespace]:
+        """Give the stored stars among the requested ids.
+
+        Parameters
+        ----------
+        table : `str`
+            The table asked for.
+        identifiers : `list` [`str`]
+            The star ids requested.
+
+        Returns
+        -------
+        stars : `list` [`types.SimpleNamespace`]
+            The stored records among the ids.
+        """
+        assert table == "stellar_catalog"
+        self.requests.append(list(identifiers))
+        return [self.stored[identifier] for identifier in identifiers if identifier in self.stored]
+
+
+def _values(
+    g_mag: float | None,
+    *,
+    mag: float | None = None,
+    band: str | None = None,
+    b_minus_v: float | None = None,
+    verdict: KnownVariability | None = None,
+    ambiguous: bool = False,
+    index: int = 0,
+) -> CatalogValues | None:
+    """Build the catalog values a stored star holds.
+
+    Parameters
+    ----------
+    g_mag : `float` or `None`
+        The Gaia G magnitude. With `None` and no `mag`, the star has no
+        catalog values.
+    mag : `float`, optional
+        A magnitude in another band, used when `g_mag` is `None`.
+    band : `str`, optional
+        The band of `mag`.
+    b_minus_v : `float`, optional
+        The catalog color.
+    verdict : `KnownVariability`, optional
+        What the catalogs say about variability.
+    ambiguous : `bool`, optional
+        Whether the catalog match is flagged ambiguous.
+    index : `int`, optional
+        The star's number, which gives its Gaia number.
+
+    Returns
+    -------
+    values : `CatalogValues` or `None`
+        The synthetic record.
+    """
+    if g_mag is None and mag is None:
+        return None
+    return CatalogValues(
+        source="Gaia DR3" if g_mag is not None else "SIMBAD",
+        job_id="job-1",
+        sky=SkyCoord(150.0 * u.deg, 30.0 * u.deg),
+        mag=g_mag if g_mag is not None else mag,
+        band="G" if g_mag is not None else band,
+        b_minus_v=b_minus_v,
+        gaia_source_id=1000 + index if g_mag is not None else None,
+        variability=None if verdict is None else CatalogVariability(verdict=verdict),
+        quality=CatalogMatch(separation=Angle(1.0, u.arcsec), is_ambiguous=ambiguous),
+    )
+
+
+def _field(*stars: tuple[str, CatalogValues | None, float]) -> _Field:
+    """Build a field from stars given as id, catalog values and x offset.
+
+    Parameters
+    ----------
+    *stars : `tuple`
+        Each star's id, its catalog values (or `None`) and how far it sits
+        from the stack's middle along right ascension, in pixels. An id that
+        starts with ``Star_`` has no stored record.
+
+    Returns
+    -------
+    field : `_Field`
+        The detections and the stored stars.
+    """
+    wcs = _stack_wcs()
+    stored: dict[str, SimpleNamespace] = {}
+    for star_id, values, offset_px in stars:
+        if star_id.startswith("Star_"):
+            continue
+        ra, dec = wcs.all_pix2world(STACK_SIZE / 2.0 + offset_px, STACK_SIZE / 2.0, 0)
+        stored[star_id] = SimpleNamespace(
+            id=star_id,
+            name=f"Name of {star_id}",
+            sky=SkyCoord(float(ra) * u.deg, float(dec) * u.deg),
+            catalog=values,
+        )
+    detections = QTable({
+        "star_id": [star_id for star_id, _values_, _offset in stars],
+        "xcentroid": [-999.0] * len(stars) * u.pix,
+        "ycentroid": [-999.0] * len(stars) * u.pix,
+    })
+    return _Field(detections, stored)
+
+
+def _matched(
+    index: int, g_mag: float | None, offset_px: float = 0.0
+) -> tuple[str, CatalogValues | None, float]:
+    """Build one named star of a field.
 
     Parameters
     ----------
     index : `int`
-        The star's number, which gives its id and Gaia number.
-    kind : `str`
-        ``matched``, ``unmatched`` or ``catalog_only``.
+        The star's number, which gives its id ``Gaia DR3 <1000 + index>``.
     g_mag : `float` or `None`
         The Gaia magnitude.
-    ra_offset_px : `float`, optional
-        How far the star sits from the stack's middle along right ascension,
-        in pixels.
-    library_id : `str` or `None`, optional
-        The record id. ``"auto"`` gives ``Gaia DR3 <number>``.
+    offset_px : `float`, optional
+        Its distance from the stack's middle along right ascension, in pixels.
 
     Returns
     -------
-    star : `NamedDetection`
-        The star. Its stack pixel is a wrong number on purpose (-999): a run
-        must place stars from their sky position.
+    star : `tuple`
+        The star as `_field` takes it.
     """
-    wcs = _stack_wcs()
-    ra, dec = wcs.all_pix2world(STACK_SIZE / 2.0 + ra_offset_px, STACK_SIZE / 2.0, 0)
-    return NamedDetection(
-        id=f"s{index}",
-        name=f"Star {index}",
-        kind=kind,
-        x=-999.0,
-        y=-999.0,
-        ra_deg=float(ra),
-        dec_deg=float(dec),
-        g_mag=g_mag,
-        gaia_source_id=str(1000 + index) if g_mag is not None else None,
-        name_source="gaia" if g_mag is not None else "none",
-        library_id=f"Gaia DR3 {1000 + index}" if library_id == "auto" else library_id,
-    )
+    return (f"Gaia DR3 {1000 + index}", _values(g_mag, index=index), offset_px)
 
 
-def _identification(stars: list[NamedDetection]) -> StackIdentification:
-    """Wrap stars into an identification of the 200 by 200 stack.
+def _read(field: _Field) -> Any:
+    """Read the star list of a field.
+
+    Parameters
+    ----------
+    field : `_Field`
+        The field.
 
     Returns
     -------
-    identification : `StackIdentification`
-        The record, with Gaia read to magnitude 18.
+    star_list : `RunStarList`
+        The run's star list.
     """
-    return StackIdentification(
-        path="/stack.fits",
-        width=STACK_SIZE,
-        height=STACK_SIZE,
-        solution_reused=True,
-        stars=stars,
-        matched_count=sum(star.kind == "matched" for star in stars),
-        unmatched_count=sum(star.kind == "unmatched" for star in stars),
-        catalog_only_count=sum(star.kind == "catalog_only" for star in stars),
-        gaia_depth=18.0,
-        catalog_only_limit=17.0,
+    return read_run_star_list(field.detections, field)
+
+
+def test_the_list_holds_only_the_named_stars_the_library_holds_brightest_first() -> None:
+    """Unnamed and unstored stars are skipped; no magnitude is first."""
+    field = _field(
+        _matched(1, 12.0, 10.0),
+        ("Star_7", None, 20.0),
+        _matched(4, None, 40.0),
+        _matched(5, 9.5, 50.0),
+        ("Gaia DR3 1099", _values(11.0, index=99), 60.0),
     )
+    del field.stored["Gaia DR3 1099"]
 
-
-def test_the_list_holds_only_the_matched_stars_that_have_a_library_id_brightest_first() -> None:
-    """Unmatched and catalog-only stars are skipped; no magnitude is first."""
-    identification = _identification([
-        _detection(1, "matched", 12.0, 10.0),
-        _detection(2, "unmatched", None, 20.0, library_id=None),
-        _detection(3, "catalog_only", 16.0, 30.0),
-        _detection(4, "matched", None, 40.0),
-        _detection(5, "matched", 9.5, 50.0),
-        _detection(6, "matched", 11.0, 60.0, library_id=None),
-    ])
-
-    star_list = read_run_star_list(identification)
+    star_list = _read(field)
 
     assert star_list.library_ids == ["Gaia DR3 1004", "Gaia DR3 1005", "Gaia DR3 1001"]
     assert not star_list.outside_stack.any()
     assert np.isnan(star_list.g_mag[0])
+    assert star_list.names[2] == "Name of Gaia DR3 1001"
+    assert star_list.gaia_source_ids[2] == 1001
+    assert star_list.ra_deg[2] == pytest.approx(_star_at(STACK_SIZE / 2.0 + 10.0, STACK_SIZE / 2.0)[0])
 
 
 def _gaia_table(rows: list[tuple[int, float, float, float, float, float]]) -> Table:
@@ -205,9 +314,7 @@ def test_gaia_stars_outside_the_stack_but_on_a_frame_are_added(
     The frame is the stack's grid widened by 50 pixels on every side, so it
     holds stars the trimmed stack does not.
     """
-    in_list = _detection(1, "matched", 14.0, 0.0)
-    identification = _identification([in_list, _detection(2, "matched", 15.0, 20.0)])
-    star_list = read_run_star_list(identification)
+    star_list = _read(_field(_matched(1, 14.0, 0.0), _matched(2, 15.0, 20.0)))
     inside = (3001, *_star_at(100.0, 100.0), 13.0, 5.0, -3.0)
     outside_bright = (3002, *_star_at(-20.0, 100.0), 12.0, 10.0, 20.0)
     outside_faint = (3003, *_star_at(-27.0, 120.0), 14.5, np.nan, np.nan)
@@ -222,7 +329,11 @@ def test_gaia_stars_outside_the_stack_but_on_a_frame_are_added(
     widened.wcs.crpix = [widened.wcs.crpix[0] + 50, widened.wcs.crpix[1] + 50]
 
     add_stars_outside_the_stack(
-        star_list, identification, "/stack.fits", {"/f.fits": (widened, frame[1], frame[2])}
+        star_list,
+        "/stack.fits",
+        (STACK_SIZE, STACK_SIZE),
+        18.0,
+        {"/f.fits": (widened, frame[1], frame[2])},
     )
 
     assert star_list.library_ids[2:] == ["Gaia DR3 3002", "Gaia DR3 3003"]
@@ -237,13 +348,14 @@ def test_an_outside_star_moves_with_its_proper_motion_to_the_date_of_a_frame(
     monkeypatch: pytest.MonkeyPatch, stack_readers: None
 ) -> None:
     """A star of 1 arcsecond a year has moved 10 arcseconds after ten years."""
-    identification = _identification([_detection(1, "matched", 14.0, 0.0)])
-    star_list = read_run_star_list(identification)
+    star_list = _read(_field(_matched(1, 14.0, 0.0)))
     ra, dec = _star_at(-20.0, 100.0)
     _use_gaia_rows(monkeypatch, [(3002, ra, dec, 12.0, 0.0, 1000.0)])
     widened = _stack_wcs()
     widened.wcs.crpix = [widened.wcs.crpix[0] + 50, widened.wcs.crpix[1] + 50]
-    add_stars_outside_the_stack(star_list, identification, "/stack.fits", {"/f.fits": (widened, 300, 300)})
+    add_stars_outside_the_stack(
+        star_list, "/stack.fits", (STACK_SIZE, STACK_SIZE), 18.0, {"/f.fits": (widened, 300, 300)}
+    )
 
     motion = star_list.proper_motion()
     assert motion is not None
@@ -262,12 +374,7 @@ def test_sources_closer_than_the_aperture_radius_become_one_blended_star(
     The aperture radius is 4 pixels, 8 arcseconds at 2 arcseconds a pixel. A
     third star 20 arcseconds away is untouched.
     """
-    identification = _identification([
-        _detection(1, "matched", 12.0, 0.0),
-        _detection(2, "matched", 14.0, 2.5),
-        _detection(3, "matched", 13.0, 10.0),
-    ])
-    star_list = read_run_star_list(identification)
+    star_list = _read(_field(_matched(1, 12.0, 0.0), _matched(2, 14.0, 2.5), _matched(3, 13.0, 10.0)))
 
     merged = merge_blended_stars(star_list, "/stack.fits")
 
@@ -276,27 +383,64 @@ def test_sources_closer_than_the_aperture_radius_become_one_blended_star(
     assert list(star_list.blended) == [True, False]
 
 
-def test_each_session_gets_fresh_star_records_with_the_catalog_answers(stack_readers: None) -> None:
-    """A session's records are its own, and copy the answers read once."""
-    identification = _identification([
-        _detection(1, "matched", 12.0, 0.0),
-        _detection(2, "matched", 13.0, 30.0),
-    ])
-    star_list = read_run_star_list(identification)
-    prototypes = seed_stars_for_session(star_list)
-    prototypes[0].simbad_object_types = "*|EB*"
-    prototypes[1].vsx_variability_type = "EA"
+def test_each_session_gets_its_own_positions_and_the_list_columns(stack_readers: None) -> None:
+    """A session gets its own positions and the list's columns."""
+    star_list = _read(_field(_matched(1, 12.0, 0.0), _matched(2, 13.0, 30.0)))
 
-    first = seed_stars_for_session(star_list, prototypes, datetime(2026, 9, 24, 3, 0, 0))
-    second = seed_stars_for_session(star_list, prototypes, datetime(2026, 9, 24, 3, 0, 0))
+    first = seed_stars_for_session(star_list, datetime(2026, 9, 24, 3, 0, 0))
+    second = seed_stars_for_session(star_list, datetime(2026, 9, 24, 3, 0, 0))
 
-    assert [star.id for star in first] == ["Gaia DR3 1001", "Gaia DR3 1002"]
-    assert first[0].simbad_object_types == "*|EB*"
-    assert first[1].vsx_variability_type == "EA"
-    assert first[0].is_catalog_identified
-    assert first[0].magnitude == pytest.approx(12.0)
-    assert first[0] is not second[0]
-    assert first[0].photometry is not second[0].photometry
+    assert first.ids == ["Gaia DR3 1001", "Gaia DR3 1002"]
+    assert first.names == ["Name of Gaia DR3 1001", "Name of Gaia DR3 1002"]
+    assert first.catalog_mag[0] == pytest.approx(12.0)
+    assert first.catalog_band == ["G", "G"]
+    assert first.ra_deg is not second.ra_deg
+    first.ra_deg[0] = 0.0
+    assert second.ra_deg[0] == pytest.approx(star_list.ra_deg[0])
     # The stack's pixels (-999) never place a star; the catalog's sky
     # position does.
-    assert first[0].right_ascension == pytest.approx(star_list.ra_deg[0])
+    assert first.ra_deg[1] == pytest.approx(star_list.ra_deg[1])
+    assert first.dec_deg[1] == pytest.approx(star_list.dec_deg[1])
+
+
+def test_stored_catalog_values_fill_magnitude_band_color_ambiguity_and_the_variable_listing() -> None:
+    """The list takes the stored values; no values count as not listed."""
+    field = _field(
+        (
+            "Gaia DR3 1001",
+            _values(None, mag=11.5, band="V", b_minus_v=0.65, verdict=KnownVariability.KNOWN_VARIABLE),
+            0.0,
+        ),
+        ("Gaia DR3 1002", _values(13.2, ambiguous=True, verdict=KnownVariability.NOT_LISTED, index=2), 20.0),
+        (
+            "Gaia DR3 1003",
+            _values(14.0, b_minus_v=0.4, verdict=KnownVariability.SUSPECTED_VARIABLE, index=3),
+            40.0,
+        ),
+        ("Gaia DR3 1004", None, 60.0),
+    )
+
+    star_list = read_run_star_list(field.detections, field, chunk_size=3)
+
+    assert [len(request) for request in field.requests] == [3, 1]
+    order = {library_id: row for row, library_id in enumerate(star_list.library_ids)}
+    first, second, third, fourth = (order[f"Gaia DR3 {1000 + index}"] for index in range(1, 5))
+    assert star_list.catalog_mag[first] == pytest.approx(11.5)
+    assert star_list.catalog_band[first] == "V"
+    assert star_list.b_minus_v[first] == pytest.approx(0.65)
+    assert np.isnan(star_list.g_mag[first])
+    assert star_list.catalog_mag[second] == pytest.approx(13.2)
+    assert star_list.ambiguous[second]
+    assert not star_list.ambiguous[first]
+    assert np.isnan(star_list.b_minus_v[second])
+    assert star_list.catalog_band[third] == "G"
+    assert star_list.b_minus_v[third] == pytest.approx(0.4)
+    assert [bool(star_list.listed_variable[row]) for row in (first, second, third, fourth)] == [
+        True,
+        False,
+        True,
+        False,
+    ]
+    assert star_list.catalog[first] is field.stored["Gaia DR3 1001"].catalog
+    assert star_list.catalog[fourth] is None
+    assert star_list.simbad_named_count == 1

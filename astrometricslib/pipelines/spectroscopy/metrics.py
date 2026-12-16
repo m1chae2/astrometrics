@@ -1401,9 +1401,22 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         Direction.HIGHER,
         "How strongly the spectrum stands out from its own noise.",
         "Worked out from the spectrum's propagated uncertainty (its `uncertainty`): the flux divided by "
-        "its error bar, over the usable samples. The limit is `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`; below it "
-        "the spectrum is not classified and the flag ``low_signal_to_noise`` is raised. When the gain or "
-        "read noise was assumed, the entry's status is ``assumed`` and its reason says which.",
+        "its error bar, over the usable samples. Its check compares this value with "
+        "`MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification and the flag "
+        "``low_signal_to_noise`` read the post-hoc estimate (``signal_to_noise_post_hoc``), not this "
+        "value. When the gain or read noise was assumed, the entry's status is ``assumed`` and its reason "
+        "says which.",
+        _INPUT_CHECK,
+    ),
+    (
+        "spectroscopy.signal_to_noise_post_hoc",
+        "",
+        Direction.HIGHER,
+        "The spectrum's signal-to-noise per resolution element, from its own scatter.",
+        "The post-hoc estimate: the finished spectrum is averaged into resolution elements, the noise is "
+        "the robust spread of each element's second difference, and the signal is the middle element. The "
+        "limit is `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`; below it the spectrum is not classified and the "
+        "flag ``low_signal_to_noise`` is raised. The feature-analysis cut reads this number too.",
         _INPUT_CHECK,
     ),
     (

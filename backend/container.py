@@ -411,9 +411,7 @@ class Container:
 
         from backend.services.infrastructure.system_status_service import SystemStatusService
 
-        self.system_status_service = SystemStatusService(
-            astrometrics_service=self.astrometrics_service, astrometrics=self.astrometrics
-        )
+        self.system_status_service = SystemStatusService(astrometrics_service=self.astrometrics_service)
 
         from backend.services.infrastructure.scripting_service import ScriptingService
 

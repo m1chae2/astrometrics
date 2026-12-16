@@ -47,7 +47,7 @@ def kind_of_star_id(star_id: str) -> StarKind:
 
 
 def stored_position_degrees(star: StellarObject) -> tuple[float, float] | None:
-    """Read a star's stored position in degrees.
+    """Read the position we measured for a star, in degrees.
 
     Parameters
     ----------
@@ -57,13 +57,17 @@ def stored_position_degrees(star: StellarObject) -> tuple[float, float] | None:
     Returns
     -------
     position : `tuple` [`float`, `float`] or `None`
-        Right ascension and declination, or `None` if the star has no usable
-        numeric position.
+        Right ascension and declination (ICRS) of ``star.sky``, or `None` if
+        the star has no usable position.
     """
+    sky = star.sky
+    if sky is None:
+        return None
     try:
-        right_ascension = float(star.right_ascension)
-        declination = float(star.declination)
-    except TypeError, ValueError:
+        icrs = sky.icrs
+        right_ascension = float(icrs.ra.deg)
+        declination = float(icrs.dec.deg)
+    except TypeError, ValueError, AttributeError:
         return None
     if right_ascension != right_ascension or declination != declination:  # NaN
         return None

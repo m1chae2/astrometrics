@@ -11,12 +11,15 @@ import numpy as np
 
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    TARGET_SOURCE,
+    SpectralPlacement,
 )
 
 # How far, in pixels, the standard star's zero order may sit from the frame
@@ -42,11 +45,11 @@ MAXIMUM_STAR_OFFSET_FROM_CENTER_PX = TunedParameter(
 
 
 def select_standard_star(
-    stellar_objects: list[StellarObject],
+    placements: list[SpectralPlacement],
     image_shape: tuple[int, int],
     star_position: tuple[float, float] | None = None,
     maximum_offset_px: float | None = None,
-) -> StellarObject:
+) -> SpectralPlacement:
     """Choose which detected source is the standard star.
 
     The brightest source is not always the standard star: a bright star
@@ -56,8 +59,8 @@ def select_standard_star(
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
-        The detected sources.
+    placements : `list` [`SpectralPlacement`]
+        The dots of the spectral image.
     image_shape : `tuple` [`int`, `int`]
         The image's ``(height, width)`` in pixels.
     star_position : `tuple` [`float`, `float`], optional
@@ -70,8 +73,8 @@ def select_standard_star(
 
     Returns
     -------
-    star : `StellarObject`
-        The chosen star.
+    star : `SpectralPlacement`
+        The chosen dot.
 
     Raises
     ------
@@ -83,21 +86,14 @@ def select_standard_star(
         maximum_offset_px = resolve(MAXIMUM_STAR_OFFSET_FROM_CENTER_PX).value
     if star_position is not None:
         x_position, y_position = float(star_position[0]), float(star_position[1])
-        return StellarObject(
-            id="manual_standard_star",
-            name="Standard star (position given)",
-            star_data={"xcentroid": x_position, "ycentroid": y_position},
+        return SpectralPlacement(
+            star_id="manual_standard_star", x=x_position, y=y_position, position_source=TARGET_SOURCE
         )
 
     height, width = image_shape
     best_star, best_offset = None, float("inf")
-    for star in stellar_objects:
-        # Detections name the centroid `x_centroid` or `xcentroid`.
-        x_position = star.star_data.get("x_centroid", star.star_data.get("xcentroid"))
-        y_position = star.star_data.get("y_centroid", star.star_data.get("ycentroid"))
-        if x_position is None or y_position is None:
-            continue
-        offset = float(np.hypot(x_position - width / 2, y_position - height / 2))
+    for star in placements:
+        offset = float(np.hypot(star.x - width / 2, star.y - height / 2))
         if offset < best_offset:
             best_star, best_offset = star, offset
 

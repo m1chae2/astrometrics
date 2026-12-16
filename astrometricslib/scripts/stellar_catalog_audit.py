@@ -1,7 +1,7 @@
 """Demo script demonstrating stellar catalog quality auditing.
 
-Queries database audit log history and statistics metrics to audit
-overall database health.
+Queries the star catalog's counts and how much of it has a name, a catalog
+spectral type and a catalog magnitude, to audit overall database health.
 """
 
 import argparse
@@ -43,13 +43,13 @@ def run_catalog_audit() -> None:
         print("==========================================")
         print(f"Total Discovered Stellar Objects:   {audit_results.total_objects}")
         print(f"Identified (Named) Star Profiles:   {audit_results.identified_objects}")
-        print(f"Spectral Profile Coverage:          {audit_results.spectral_coverage_pct}%")
-        print(f"Photometric Lightcurve Coverage:    {audit_results.photometric_coverage_pct}%")
+        print(f"Catalog Spectral Type Coverage:     {audit_results.spectral_coverage_pct}%")
+        print(f"Catalog Magnitude Coverage:         {audit_results.photometric_coverage_pct}%")
 
         print("\nBreakdown Statistics:")
         print(f"  Named Stars:                      {audit_results.identified_objects}")
-        print(f"  Stars with Spectral Data:         {audit_results.with_spectral_type}")
-        print(f"  Stars with Magnitude Data:        {audit_results.with_magnitude}")
+        print(f"  Stars with Catalog Spectral Type: {audit_results.with_spectral_type}")
+        print(f"  Stars with Catalog Magnitude:     {audit_results.with_magnitude}")
         print("==========================================")
 
         # Basic verification check

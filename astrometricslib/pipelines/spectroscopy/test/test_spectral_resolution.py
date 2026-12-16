@@ -16,7 +16,6 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter1d
 
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
@@ -47,6 +46,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     detect_named_features,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 ANGSTROM_PER_PIXEL = 11.0
@@ -313,27 +313,21 @@ def _extraction_result(trail_width_px: list[float] | None) -> dict[str, object]:
 def test_pipeline_stores_the_measured_resolution_on_the_star() -> None:
     """The measured resolution is recorded with the spectrum it was used on."""
     pipeline = _build_pipeline()
-    star = StellarObject(id="TestStar")
 
-    pipeline._apply_result_to_stellar_object(
-        star, _extraction_result([1.7] * SAMPLE_COUNT), SimpleNamespace(timestamp=1700000000.0)
+    applied = apply_result(
+        pipeline, _extraction_result([1.7] * SAMPLE_COUNT), SimpleNamespace(timestamp=1700000000.0)
     )
 
-    assert star.spectroscopy.resolution_element_angstrom == pytest.approx(
-        FWHM_PER_SIGMA * 1.7 * ANGSTROM_PER_PIXEL
-    )
+    assert applied.resolution_element_angstrom == pytest.approx(FWHM_PER_SIGMA * 1.7 * ANGSTROM_PER_PIXEL)
 
 
 def test_pipeline_records_no_resolution_when_the_fallback_was_used() -> None:
     """`None` on the star means the fixed fallback resolution was used."""
     pipeline = _build_pipeline()
-    star = StellarObject(id="TestStar")
 
-    pipeline._apply_result_to_stellar_object(
-        star, _extraction_result(None), SimpleNamespace(timestamp=1700000000.0)
-    )
+    applied = apply_result(pipeline, _extraction_result(None), SimpleNamespace(timestamp=1700000000.0))
 
-    assert star.spectroscopy.resolution_element_angstrom is None
+    assert applied.resolution_element_angstrom is None
 
 
 def _varying_trail(sigma_at: Callable[[float], float]) -> tuple[np.ndarray, np.ndarray]:

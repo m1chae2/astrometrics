@@ -12,11 +12,12 @@ from typing import Any, ClassVar
 import pytest
 from astropy.table import Table
 
-from astrometricslib import StellarObject, Target
+from astrometricslib import Target
 from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     format_target_coordinates,
     read_simbad_field,
 )
+from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.tasks.planning_tasks import catalog_operations, resolution_operations
 
 
@@ -148,7 +149,9 @@ def test_a_star_resolves_with_its_spectral_type_and_magnitude(fake_simbad: None)
     """A star is read from lower-case columns and gets its V magnitude."""
     resolved = resolution_operations.resolve_target_coordinates(_sky_with_empty_library(), "Vega")
 
-    assert isinstance(resolved, StellarObject)
+    assert isinstance(resolved, SkySource)
+    assert resolved.type == "star"
+    assert resolved.is_global is True
     assert resolved.spectral_type == "A0Va"
     assert resolved.magnitude == pytest.approx(0.03)
 

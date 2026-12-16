@@ -45,6 +45,12 @@ Physical equations:
 
    Wavelength lambda is converted to nanometers by multiplying by 1,000,000.
 
+   The equation assumes the light meets the grating head on (normal
+   incidence) for every star. A star off the optical axis meets it at a
+   small angle instead. At 1 degree off axis the wavelength is off by about
+   0.1%, about 5 Angstroms. That error is nearly the same along one star's
+   spectrum, so the per-star wavelength zero point absorbs it.
+
 4. Inverse equation (wavelength to pixel offset):
 
    .. math::

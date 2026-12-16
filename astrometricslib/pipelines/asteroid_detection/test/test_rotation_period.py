@@ -35,8 +35,19 @@ def _make_candidate(frame_detections: list[FrameDetection]) -> AsteroidDetection
     )
 
 
-def _make_detection(timestamp: float, brightness, picture_brightness_level) -> FrameDetection:  # ruff: ignore[missing-type-function-argument]
+def _make_detection(
+    timestamp: float, brightness: float | None, picture_brightness_level: float | None
+) -> FrameDetection:
     """Build a `FrameDetection` with only the fields this module reads.
+
+    Parameters
+    ----------
+    timestamp : `float`
+        The picture time, in seconds since 1970.
+    brightness : `float` or `None`
+        The object's measured brightness.
+    picture_brightness_level : `float` or `None`
+        The picture's typical brightness.
 
     Returns
     -------
@@ -67,8 +78,9 @@ def test_build_light_curve_skips_pictures_missing_either_brightness_value() -> N
 
     light_curve = build_light_curve_from_track(candidate)
 
-    assert len(light_curve.timestamps) == 2
-    assert light_curve.fluxes_normalized == [100.0 / 50.0, 120.0 / 60.0]
+    assert len(light_curve) == 2
+    assert light_curve.time_utc.tolist() == [0.0, 240.0]
+    assert light_curve.normalized.tolist() == [100.0 / 50.0, 120.0 / 60.0]
 
 
 def test_build_light_curve_cancels_out_a_shared_sky_brightness_change() -> None:
@@ -82,7 +94,7 @@ def test_build_light_curve_cancels_out_a_shared_sky_brightness_change() -> None:
 
     light_curve = build_light_curve_from_track(candidate)
 
-    assert light_curve.fluxes_normalized[0] == light_curve.fluxes_normalized[1]
+    assert light_curve.normalized[0] == light_curve.normalized[1]
 
 
 def test_find_rotation_period_recovers_a_known_cycle() -> None:

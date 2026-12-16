@@ -13,18 +13,26 @@ trust, and that the plate-solution judge that the astrometry stage still uses
 passes a good map and fails a wrong one.
 """
 
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import astropy.units as u
+import numpy as np
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 
-from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.catalog_values import CatalogMatch, CatalogValues
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
 from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import wcs_from_solved_header
+from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import SeedStars
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.test.state_helpers import (
+    RowWritingAccess,
+    make_frame_table,
+    make_state,
+)
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.shared.session_identification import plate_solution_problem
 from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_photometry_fits
@@ -41,12 +49,15 @@ def _identified_stars(matched: int, total: int, offset_arcsec: float = 0.5) -> l
     """
     stars = []
     for index in range(total):
-        star = StellarObject(id=f"FIELD_J{index}", right_ascension=10.0 + index * 0.01, declination=41.0)
+        sky = SkyCoord(ra=(10.0 + index * 0.01) * u.deg, dec=41.0 * u.deg)
+        star = StellarObject(id=f"FIELD_J{index}", sky=sky)
         if index < matched:
             star.id = f"Gaia DR3 {index + 1}"
-            star.is_catalog_identified = True
-            star.catalog_match_quality = CatalogMatchQuality(
-                matched_via="gaia", separation_arcsec=offset_arcsec
+            star.catalog = CatalogValues(
+                source="Gaia DR3",
+                job_id="",
+                sky=sky,
+                quality=CatalogMatch(separation=Angle(offset_arcsec, u.arcsec), matched_via="gaia"),
             )
         stars.append(star)
     return stars
@@ -65,17 +76,20 @@ def _fake_analyzer(session_id: str, map_problem: str | None) -> SimpleNamespace:
     Returns
     -------
     analyzer : `types.SimpleNamespace`
-        A stand-in analyzer with three one-point light curves.
+        A stand-in analyzer with three stars of one point each.
     """
-    stars = []
+    states = []
     for index in range(3):
-        star = StellarObject(id=f"Gaia DR3 {session_id}{index}")
-        star.photometry = PhotometryResult(
-            timestamps=[datetime(2026, 11, 4, 3, 0)], fluxes=[1.0], mean_flux=1.0
+        state = make_state(
+            f"Gaia DR3 {session_id}{index}", [1.0], row=index, ra_deg=10.0 + 0.01 * index, dec_deg=41.0
         )
-        stars.append(star)
+        state.mean_flux = 1.0
+        states.append(state)
     return SimpleNamespace(
-        stellar_objects=stars,
+        states=states,
+        frame_table=make_frame_table(1, session_id=session_id),
+        light_curve_meta={},
+        variability_family_size=0,
         normalization_failure_reason=None,
         frames_without_usable_date_obs=[],
         rejected_files=[],
@@ -91,7 +105,7 @@ def _fake_analyzer(session_id: str, map_problem: str | None) -> SimpleNamespace:
         reference_map_problem=map_problem,
         frame_paths_in_order=[f"/{session_id}/frame_001.fits"],
         frames_without_solution=[],
-        light_curve_signal_to_noise={star.id: 1000.0 for star in stars},
+        light_curve_signal_to_noise={state.star_id: 1000.0 for state in states},
     )
 
 
@@ -141,7 +155,7 @@ def _run(
             )
             for session in photometry_sessions
         ]
-        return analyzers, SimpleNamespace(simbad_named_count=0)
+        return analyzers, SimpleNamespace(simbad_named_count=0, outside_gaia_rows={})
 
     merged_session_ids: list[list[str]] = []
 
@@ -151,10 +165,10 @@ def _run(
         Returns
         -------
         merged : `tuple`
-            The stars, no session without a sky map, and no match.
+            The stars' states, no session without a sky map, and no match.
         """
         merged_session_ids.append([session.id for session in sessions_merged])
-        return [star for analyzer, _ in results for star in analyzer.stellar_objects], [], 0
+        return [state for analyzer, _ in results for state in analyzer.states], [], 0
 
     saved_calls: list[list[str]] = []
 
@@ -168,7 +182,7 @@ def _run(
         """
         saved_calls.append([star.id for star in stars])
         if saved_job_ids is not None:
-            saved_job_ids.extend(star.photometry.generated_by_job_id for star in stars)
+            saved_job_ids.extend(star.photometry.job_id for star in stars)
         return stars, None
 
     period_calls: list[str] = []
@@ -182,7 +196,7 @@ def _run(
 
     request = PipelineRequest(
         target=SimpleNamespace(id="M 31", frames=[]),
-        catalog_access=None,
+        catalog_access=RowWritingAccess(),
         options={"max_workers": 1, "job_id": job_id},
     )
     start = Result(
@@ -191,7 +205,9 @@ def _run(
             "image_paths": [],
             "photometry_frames_without_timestamp": [],
             "stack_path": "/stack.fits",
-            "identification": None,
+            "detections": None,
+            "stack_shape": (100, 100),
+            "gaia_depth": 18.0,
             "orientation": None,
         }
     )
@@ -262,21 +278,31 @@ def test_a_map_that_misses_the_stars_is_found_on_the_reference_frame(tmp_path: P
     make_photometry_fits(path, stars, date_obs="2026-01-01T00:00:00", exptime_s=30.0, shape=(200, 200))
     right_wcs = wcs_from_solved_header(drifted_frame_solves([str(path)], (200, 200))[str(path)].header)
 
-    def tracked_seeds() -> list[StellarObject]:
+    def tracked_seeds() -> SeedStars:
         """Make one seed star per synthetic star, placed by its sky position.
 
         Returns
         -------
-        seeds : `list` [`StellarObject`]
-            The stars, with only a sky position.
+        seeds : `SeedStars`
+            The stars, with only an id, a name and a sky position.
         """
-        seeds = []
-        for index, star in enumerate(stars):
-            right_ascension, declination = right_wcs.all_pix2world(star.x, star.y, 0)
-            seed = StellarObject(id=f"Gaia DR3 {index}")
-            seed.right_ascension, seed.declination = float(right_ascension), float(declination)
-            seeds.append(seed)
-        return seeds
+        sky = np.asarray(
+            right_wcs.all_pix2world(np.array([[star.x, star.y] for star in stars]), 0), dtype=float
+        )
+        count = len(stars)
+        return SeedStars(
+            ids=[f"Gaia DR3 {index}" for index in range(count)],
+            names=[f"Gaia DR3 {index}" for index in range(count)],
+            aliases=[[] for _ in range(count)],
+            ra_deg=sky[:, 0],
+            dec_deg=sky[:, 1],
+            catalog_mag=np.full(count, np.nan),
+            catalog_band=[None] * count,
+            b_minus_v=np.full(count, np.nan),
+            ambiguous=np.zeros(count, dtype=bool),
+            listed_variable=np.zeros(count, dtype=bool),
+            catalog=[None] * count,
+        )
 
     good = VariabilityAnalyzer()
     good.process([str(path)], drifted_frame_solves([str(path)], (200, 200)), seed_stars=tracked_seeds())

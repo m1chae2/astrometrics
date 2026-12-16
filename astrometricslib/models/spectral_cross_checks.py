@@ -13,8 +13,8 @@ reduce that dependence:
   lines point to. A line strength is measured against the continuum right
   next to the line, so it does not depend on the slope.
 
-Both attach to `SpectroscopyResult` (see `stellar_source`). Neither replaces
-the template classifier's decision.
+Both are kept in a spectrum's quality group (see `stellar_spectrum`).
+Neither replaces the template classifier's decision.
 """
 
 from pydantic import BaseModel, ConfigDict, Field

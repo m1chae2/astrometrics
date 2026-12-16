@@ -16,13 +16,12 @@ flux, which made many stars look variable. These tests check that:
 """
 
 import logging
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.light_curve import SessionPhotometry
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
@@ -37,6 +36,11 @@ from astrometricslib.pipelines.photometry.run_warnings import (
 )
 from astrometricslib.pipelines.photometry.test.post_processing.test_runner_science_outcomes import (
     _store_and_request,
+)
+from astrometricslib.pipelines.photometry.test.state_helpers import (
+    RowWritingAccess,
+    make_frame_table,
+    make_state,
 )
 from astrometricslib.pipelines.photometry.test.test_comparison_ensemble_injection import (
     FRAME_COUNT,
@@ -92,18 +96,17 @@ def _fake_analyzer(
     analyzer : `types.SimpleNamespace`
         A stand-in analyzer with one-point light curves.
     """
-    stars = []
-    for star_id in star_ids:
-        star = StellarObject(id=star_id)
-        star.photometry = PhotometryResult(
-            timestamps=[datetime(2026, 9, 24, 3, 0)],
-            fluxes=[1.0],
-            mean_flux=1.0,
-            coefficient_of_variation=0.1,
-        )
-        stars.append(star)
+    states = []
+    for row, star_id in enumerate(star_ids):
+        state = make_state(star_id, [1.0], row=row, ra_deg=150.0 + 0.01 * row, dec_deg=20.0)
+        state.mean_flux = 1.0
+        state.coefficient_of_variation = 0.1
+        states.append(state)
     return SimpleNamespace(
-        stellar_objects=stars,
+        states=states,
+        frame_table=make_frame_table(1),
+        light_curve_meta={},
+        variability_family_size=0,
         not_recentered_star_ids=set(not_recentered_ids),
         normalization_failure_reason=failure_reason,
         frames_without_usable_date_obs=[],
@@ -120,7 +123,7 @@ def _fake_analyzer(
         reference_map_problem=None,
         frame_paths_in_order=[],
         frames_without_solution=[],
-        light_curve_signal_to_noise={star.id: 1000.0 for star in stars},
+        light_curve_signal_to_noise={state.star_id: 1000.0 for state in states},
     )
 
 
@@ -163,7 +166,7 @@ def _run_two_sessions(
         for _session in photometry_sessions:
             DRIVER_LOGGER.warning("Catalog server %s could not be reached; trying the other one.", "primary")
         return [analyzers[session.id] for session in photometry_sessions], SimpleNamespace(
-            simbad_named_count=0
+            simbad_named_count=0, outside_gaia_rows={}
         )
 
     def fake_analyze_session(analyzer: SimpleNamespace) -> list:
@@ -172,9 +175,9 @@ def _run_two_sessions(
         Returns
         -------
         candidates : `list`
-            The analyzer's first star.
+            The analyzer's first star's state.
         """
-        return [analyzer.stellar_objects[0]]
+        return [analyzer.states[0]]
 
     merged_session_ids: list[list[str]] = []
 
@@ -186,17 +189,17 @@ def _run_two_sessions(
         Returns
         -------
         merged : `tuple`
-            The stars, no session without a sky map, and one match.
+            The stars' states, no session without a sky map, and one match.
         """
         merged_session_ids.append([session.id for session in photometry_sessions])
-        stars = [star for analyzer, _ in per_session_results for star in analyzer.stellar_objects]
-        for star in stars:
-            star.photometry.session_summaries = [object(), object()]
-        return stars, [], 1
+        states = [state for analyzer, _ in per_session_results for state in analyzer.states]
+        for state in states:
+            state.sessions = [SessionPhotometry(session_id=session.id) for session in photometry_sessions]
+        return states, [], 1
 
     long_term_calls: list[str] = []
 
-    def fake_long_term(stars: list, **_options: object) -> list:
+    def fake_long_term(states: list, **_options: object) -> list:
         """Record that the long-term search ran.
 
         Returns
@@ -220,7 +223,7 @@ def _run_two_sessions(
 
     request = PipelineRequest(
         target=SimpleNamespace(id="M 27", frames=[]),
-        catalog_access=None,
+        catalog_access=RowWritingAccess(),
         options={"max_workers": 1},
     )
     start = Result(
@@ -229,7 +232,9 @@ def _run_two_sessions(
             "image_paths": [],
             "photometry_frames_without_timestamp": [],
             "stack_path": "/stack.fits",
-            "identification": None,
+            "detections": None,
+            "stack_shape": (100, 100),
+            "gaia_depth": 18.0,
             "orientation": None,
         }
     )
@@ -244,7 +249,7 @@ def test_a_session_without_comparison_stars_is_left_out_of_the_merge(monkeypatch
 
     assert merged_session_ids == [["night-1"]]
     assert long_term_calls == ["called"]
-    assert [star.id for star in result.candidates] == ["night-1:Star_0"]
+    assert [state.star_id for state in result.candidates] == ["night-1:Star_0"]
     (record,) = result.payload["sessions_without_comparison_stars"]
     assert record.session_id == "night-2"
     assert record.excluded_from_merge is True

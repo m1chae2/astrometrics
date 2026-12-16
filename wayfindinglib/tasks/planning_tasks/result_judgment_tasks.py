@@ -92,7 +92,7 @@ def judge_star_result(
             f"Star {star.id!r} is not recorded for target {target.id!r}.",
             details={"object_id": star.id, "target_id": target.id, "target_ids": list(record.target_ids)},
         )
-    summary = record._photometry_summary()
+    summary = record.photometry
     statements = judge_star_record(
         record.id or star.id,
         record.spectrum,

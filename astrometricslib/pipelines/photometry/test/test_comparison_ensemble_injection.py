@@ -31,7 +31,6 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.batch import _summarize_session_for_star
 from astrometricslib.pipelines.photometry.processing import comparison_ensemble
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
@@ -39,6 +38,8 @@ from astrometricslib.pipelines.photometry.processing.comparison_ensemble import 
     MINIMUM_COMPARISON_STARS,
 )
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.test.state_helpers import make_curve, make_frame_table, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState, utc_seconds
 from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_drifted_sequence
 
 START = datetime(2026, 5, 24, 3, 0, 0)
@@ -87,9 +88,11 @@ class SimulatedSession:
 
     Attributes
     ----------
-    stars : `list` [`StellarObject`]
-        Stars with raw light curves: timestamps, fluxes (ADU per second),
-        errors, saturation flags and airmasses.
+    stars : `list` [`StarRunState`]
+        Stars with raw light curves: fluxes (ADU per second), errors,
+        saturation flags and airmasses, one point per frame.
+    listed_variable : `list` [`bool`]
+        Whether a catalog lists each star as variable.
     timestamps : `list` [`datetime.datetime`]
         The frame exposure starts.
     airmass : `numpy.ndarray`
@@ -100,7 +103,8 @@ class SimulatedSession:
         The common flux multiplier from transparency changes in each frame.
     """
 
-    stars: list[StellarObject]
+    stars: list[StarRunState]
+    listed_variable: list[bool]
     timestamps: list[datetime]
     airmass: np.ndarray
     extinction: np.ndarray
@@ -152,7 +156,7 @@ def simulate_session(
     with_errors : `bool`, optional
         Whether the light curves carry flux errors.
     listed_variable : `tuple` [`int`], optional
-        Indices of stars whose SIMBAD object types say variable star.
+        Indices of stars that a catalog lists as variable.
     saturated_in_frame : `dict` [`int`, `int`], optional
         Star index to the one frame in which the star is flagged saturated.
     missing_in_frame : `dict` [`int`, `int`], optional
@@ -202,19 +206,26 @@ def simulate_session(
             # Not measured, as at the frame edge: flux 0 and error 0.
             flux[missing_in_frame[index]] = 0.0
             error[missing_in_frame[index]] = 0.0
-        star = StellarObject(id=f"Star_{index}")
-        star.flux = float(true_flux)
-        if index in listed_variable:
-            star.simbad_object_types = "*|V*"
-        star.photometry = PhotometryResult(
-            timestamps=list(timestamps),
-            fluxes=flux.tolist(),
-            flux_errors=error.tolist() if with_errors else [],
-            is_saturated=flags,
-            airmasses=airmass.tolist(),
+        curve = make_curve(
+            np.full(FRAME_COUNT, np.nan),
+            minutes=CADENCE_MIN,
+            flux=flux,
+            flux_err=error if with_errors else None,
+            saturated=flags,
+            detrended=False,
+            bjd=False,
         )
-        stars.append(star)
-    return SimulatedSession(stars, timestamps, airmass, extinction, flicker)
+        curve.time_utc = np.array([utc_seconds(stamp) for stamp in timestamps])
+        curve.airmass = airmass.copy()
+        stars.append(make_state(f"Star_{index}", row=index, curve=curve))
+    return SimulatedSession(
+        stars,
+        [index in listed_variable for index in range(star_count)],
+        timestamps,
+        airmass,
+        extinction,
+        flicker,
+    )
 
 
 def analyze(session: SimulatedSession, **options: object) -> VariabilityAnalyzer:
@@ -234,7 +245,10 @@ def analyze(session: SimulatedSession, **options: object) -> VariabilityAnalyzer
         `detrend_light_curves_airmass`.
     """
     analyzer = VariabilityAnalyzer(**options)
-    analyzer.stellar_objects = session.stars
+    analyzer.states = session.stars
+    analyzer.listed_variable = np.array(session.listed_variable, dtype=bool)
+    analyzer.frame_table = make_frame_table(FRAME_COUNT, minutes=CADENCE_MIN)
+    analyzer.frame_table.start_utc = list(session.timestamps)
     analyzer.timestamp_to_path = {
         stamp: f"frame_{index:03d}.fits" for index, stamp in enumerate(session.timestamps)
     }
@@ -244,20 +258,19 @@ def analyze(session: SimulatedSession, **options: object) -> VariabilityAnalyzer
     return analyzer
 
 
-def frame_numbers(star: StellarObject) -> np.ndarray:
+def frame_numbers(state: StarRunState) -> np.ndarray:
     """Give the frame number of each point of a light curve.
 
     Returns
     -------
     numbers : `numpy.ndarray`
-        ``round((timestamp - first frame) / cadence)`` for each point.
+        ``round((exposure start - first frame) / cadence)`` for each point.
     """
-    return np.array([
-        round((stamp - START).total_seconds() / (60.0 * CADENCE_MIN)) for stamp in star.photometry.timestamps
-    ])
+    start = utc_seconds(START)
+    return np.round((state.curve.time_utc - start) / (60.0 * CADENCE_MIN)).astype(int)
 
 
-def recovered_dip_depth(star: StellarObject) -> float:
+def recovered_dip_depth(state: StarRunState) -> float:
     """Measure a dip's depth from a star's detrended light curve.
 
     The depth is one minus the mean flux inside the dip over the mean flux
@@ -265,7 +278,7 @@ def recovered_dip_depth(star: StellarObject) -> float:
 
     Parameters
     ----------
-    star : `StellarObject`
+    state : `StarRunState`
         A star whose light curve has been normalized and detrended.
 
     Returns
@@ -274,13 +287,13 @@ def recovered_dip_depth(star: StellarObject) -> float:
         The recovered depth as a fraction of flux. The injected depth is
         `DIP_DEPTH`.
     """
-    numbers = frame_numbers(star)
-    flux = np.array(star.photometry.fluxes_detrended)
+    numbers = frame_numbers(state)
+    flux = state.curve.detrended
     inside = np.isin(numbers, list(DIP_FRAMES))
     return float(1.0 - flux[inside].mean() / flux[~inside].mean())
 
 
-def normalized_scatter(star: StellarObject) -> float:
+def normalized_scatter(state: StarRunState) -> float:
     """Give the fractional scatter of a star's normalized light curve.
 
     Returns
@@ -288,11 +301,11 @@ def normalized_scatter(star: StellarObject) -> float:
     cv : `float`
         The standard deviation over the mean.
     """
-    flux = np.array(star.photometry.fluxes_normalized)
+    flux = state.curve.normalized
     return float(np.std(flux, ddof=1) / np.mean(flux))
 
 
-def expected_fractional_error(star: StellarObject) -> float:
+def expected_fractional_error(state: StarRunState) -> float:
     """Give the typical fractional error the propagated errors predict.
 
     Returns
@@ -300,8 +313,7 @@ def expected_fractional_error(star: StellarObject) -> float:
     error : `float`
         The median of the normalized error over the normalized flux.
     """
-    flux = np.array(star.photometry.fluxes_normalized)
-    return float(np.median(np.array(star.photometry.fluxes_normalized_errors) / flux))
+    return float(np.median(state.curve.normalized_err / state.curve.normalized))
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +348,7 @@ def test_the_dip_is_recovered_when_the_light_curves_have_no_errors() -> None:
     star = session.stars[DIP_STAR]
     assert analyzer.comparison_set is not None
     assert not analyzer.comparison_set.uses_errors
-    assert star.photometry.fluxes_normalized_errors == []
+    assert np.isnan(star.curve.normalized_err).all()
     assert DIP_STAR in {int(star_id.split("_")[1]) for star_id in analyzer.comparison_set.rejected_ids}
     assert recovered_dip_depth(star) == pytest.approx(DIP_DEPTH, rel=RELATIVE_DEPTH_TOLERANCE)
 
@@ -468,7 +480,7 @@ def test_the_dip_is_recovered_from_pixel_frames_with_a_monotonic_airmass_run(
     analyzer.normalize_light_curves()
     analyzer.detrend_light_curves_airmass()
 
-    def distance(star: StellarObject) -> float:
+    def distance(state: StarRunState) -> float:
         """Measure how far a tracked star was detected from the dip star.
 
         Returns
@@ -476,15 +488,9 @@ def test_the_dip_is_recovered_from_pixel_frames_with_a_monotonic_airmass_run(
         distance : `float`
             Distance in pixels.
         """
-        data = star.star_data
-        return float(
-            math.hypot(
-                data.get("xcentroid", data.get("x_centroid")) - stars[DIP_STAR].x,
-                data.get("ycentroid", data.get("y_centroid")) - stars[DIP_STAR].y,
-            )
-        )
+        return float(math.hypot(state.x_px - stars[DIP_STAR].x, state.y_px - stars[DIP_STAR].y))
 
-    target = min(analyzer.stellar_objects, key=distance)
+    target = min(analyzer.states, key=distance)
     assert distance(target) < 2.0
     assert analyzer.comparison_set is not None
     assert len(analyzer.comparison_set.star_ids) >= MINIMUM_COMPARISON_STARS.default
@@ -522,7 +528,7 @@ def test_a_comparison_candidate_with_a_five_percent_sinusoid_is_rejected(with_er
         <= len(comparison_set.star_ids)
         <= DEFAULT_MAXIMUM_COMPARISON_STARS.default
     )
-    summary = _summarize_session_for_star("night_a", analyzer, session.stars[0].photometry)
+    summary = _summarize_session_for_star("night_a", analyzer, session.stars[0].curve)
     assert star_id not in summary.comparison_star_ids
     assert summary.comparison_rejected_count == comparison_set.rejected_count
     assert summary.comparison_star_ids == list(comparison_set.star_ids)
@@ -561,7 +567,7 @@ def test_the_ensemble_scatter_matches_the_propagated_error_to_twenty_percent() -
     assert comparison_set.expected_error_mag is not None
     assert comparison_set.scatter_mag == pytest.approx(comparison_set.expected_error_mag, rel=0.20)
 
-    outside = [star for star in session.stars if star.id not in comparison_set.star_ids]
+    outside = [star for star in session.stars if star.star_id not in comparison_set.star_ids]
     ratios = [normalized_scatter(star) / expected_fractional_error(star) for star in outside]
     assert float(np.median(ratios)) == pytest.approx(1.0, rel=0.20)
 
@@ -571,7 +577,7 @@ def test_the_session_summary_records_the_comparison_scatter() -> None:
     session = simulate_session(seed=7)
     analyzer = analyze(session)
 
-    summary = _summarize_session_for_star("night_a", analyzer, session.stars[0].photometry)
+    summary = _summarize_session_for_star("night_a", analyzer, session.stars[0].curve)
 
     assert analyzer.comparison_set is not None
     assert summary.comparison_scatter_mag == pytest.approx(analyzer.comparison_set.scatter_mag)
@@ -594,14 +600,12 @@ def test_the_ensemble_averages_down_as_one_over_root_n() -> None:
     assert analyzer.comparison_set is not None
     assert len(analyzer.comparison_set.star_ids) == 16
     middle = FRAME_COUNT // 2
-    one_star = np.median([
-        star.photometry.flux_errors[middle] / star.photometry.fluxes[middle] for star in session.stars
-    ])
+    one_star = np.median([star.curve.flux_err[middle] / star.curve.flux[middle] for star in session.stars])
     timestamp = session.timestamps[middle]
     ensemble = analyzer.frame_reference_flux_error[timestamp] / analyzer.frame_reference_flux[timestamp]
     assert ensemble == pytest.approx(one_star / 4.0, rel=0.10)
     # A star outside the set tells the same story.
-    outsider = next(star for star in session.stars if star.id not in analyzer.comparison_set.star_ids)
+    outsider = next(star for star in session.stars if star.star_id not in analyzer.comparison_set.star_ids)
     expected = math.sqrt(1.0 + 1.0 / 16.0) * one_star
     assert normalized_scatter(outsider) == pytest.approx(expected, rel=0.30)
 
@@ -621,8 +625,8 @@ def test_a_three_percent_frame_to_frame_transparency_change_is_removed_from_ever
     percent.
     """
     session = simulate_session(flicker_sigma=0.03, seed=4)
-    bright = session.stars[10].photometry
-    raw_after_extinction = np.array(bright.fluxes) / session.extinction
+    bright = session.stars[10].curve
+    raw_after_extinction = bright.flux / session.extinction
     assert np.std(raw_after_extinction) / np.mean(raw_after_extinction) > 0.02
 
     analyzer = analyze(session)
@@ -630,7 +634,7 @@ def test_a_three_percent_frame_to_frame_transparency_change_is_removed_from_ever
     assert analyzer.comparison_set is not None
     ratios = []
     for star in session.stars:
-        assert len(star.photometry.fluxes_normalized) >= FRAME_COUNT - 3
+        assert len(star.curve.normalized) >= FRAME_COUNT - 3
         ratios.append(normalized_scatter(star) / expected_fractional_error(star))
         assert normalized_scatter(star) < 0.01
     assert float(np.median(ratios)) == pytest.approx(1.0, rel=0.20)
@@ -689,7 +693,7 @@ def test_a_bad_frame_for_one_comparison_candidate_does_not_put_a_step_in_the_cur
     analyze(session)
 
     star = session.stars[30]
-    jumps = np.abs(np.diff(star.photometry.fluxes_normalized)) / np.mean(star.photometry.fluxes_normalized)
+    jumps = np.abs(np.diff(star.curve.normalized)) / np.mean(star.curve.normalized)
     assert jumps.max() < 6.0 * expected_fractional_error(star)
 
 
@@ -700,8 +704,8 @@ def test_the_set_is_the_same_whichever_frame_is_looked_at() -> None:
     analyzer = analyze(session)
 
     assert analyzer.comparison_set is not None
-    members = [star for star in session.stars if star.id in analyzer.comparison_set.star_ids]
-    stamps = [set(star.photometry.timestamps) for star in members]
+    members = [star for star in session.stars if star.star_id in analyzer.comparison_set.star_ids]
+    stamps = [{session.timestamps[index] for index in star.curve.frame_index.tolist()} for star in members]
     assert all(stamp_set == stamps[0] for stamp_set in stamps)
     assert set(analyzer.frame_reference_flux) == stamps[0]
 
@@ -713,7 +717,7 @@ def test_a_session_with_one_candidate_is_left_unnormalized_and_says_so() -> None
     analyzer = analyze(session)
 
     star = session.stars[0]
-    assert star.photometry.fluxes_normalized == star.photometry.fluxes
+    assert np.array_equal(star.curve.normalized, star.curve.flux)
     assert analyzer.comparison_set is not None
     assert len(analyzer.comparison_set.star_ids) < MINIMUM_COMPARISON_STARS.default
 
@@ -723,7 +727,7 @@ def test_a_session_with_one_candidate_is_left_unnormalized_and_says_so() -> None
 # ---------------------------------------------------------------------------
 
 
-def _airmass_slope(star: StellarObject) -> float:
+def _airmass_slope(state: StarRunState) -> float:
     """Fit a straight line of the detrended flux against airmass.
 
     Returns
@@ -731,8 +735,8 @@ def _airmass_slope(star: StellarObject) -> float:
     slope : `float`
         The fractional change of flux per unit of airmass.
     """
-    flux = np.array(star.photometry.fluxes_detrended)
-    return float(np.polyfit(np.array(star.photometry.airmasses) - 1.0, flux / flux.mean(), 1)[0])
+    flux = state.curve.detrended
+    return float(np.polyfit(state.curve.airmass - 1.0, flux / flux.mean(), 1)[0])
 
 
 def test_detrending_equals_normalizing_unless_the_ensemble_option_is_on() -> None:
@@ -742,8 +746,8 @@ def test_detrending_equals_normalizing_unless_the_ensemble_option_is_on() -> Non
     analyze(session)
 
     for star in session.stars:
-        assert star.photometry.fluxes_detrended == star.photometry.fluxes_normalized
-        assert star.photometry.fluxes_detrended_errors == star.photometry.fluxes_normalized_errors
+        assert np.array_equal(star.curve.detrended, star.curve.normalized)
+        assert np.array_equal(star.curve.detrended_err, star.curve.normalized_err, equal_nan=True)
 
 
 def test_the_ensemble_option_removes_the_airmass_slope_the_comparison_stars_share(

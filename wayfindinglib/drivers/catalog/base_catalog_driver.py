@@ -1,14 +1,14 @@
 """Abstract base class for online astronomical catalog query drivers.
 
 Each concrete driver encapsulates the query logic for one online catalog
-service and returns transient StellarObject instances that are NEVER
+service and returns transient `SkySource` records that are NEVER
 recorded to the local astrometrics database.
 """
 
 import abc
 import logging
 
-from astrometricslib import StellarObject
+from wayfindinglib.models.planning.sky_source import SkySource
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class CatalogDriver(abc.ABC):
         dec_degrees: float,
         radius_degrees: float,
         magnitude_limit: float | None = None,
-    ) -> list[StellarObject]:
+    ) -> list[SkySource]:
         """Query the catalog for objects in a circular sky region.
 
         The caller is responsible for clamping radius_degrees to
@@ -76,9 +76,10 @@ class CatalogDriver(abc.ABC):
 
         Returns
         -------
-        List[StellarObject]
-            Transient StellarObject instances. Must not be saved to the
-            database.
+        List[SkySource]
+            Transient sky-source records, marked global, with
+            ``catalog_source`` set to this driver's name. Must not be saved
+            to the database.
         """
 
     def query_region_with_status(
@@ -87,7 +88,7 @@ class CatalogDriver(abc.ABC):
         dec_degrees: float,
         radius_degrees: float,
         magnitude_limit: float | None = None,
-    ) -> tuple[list[StellarObject], bool]:
+    ) -> tuple[list[SkySource], bool]:
         """Query a sky region and say whether the answer was cut short.
 
         A driver that limits how many stars it returns should override this,
@@ -107,7 +108,7 @@ class CatalogDriver(abc.ABC):
 
         Returns
         -------
-        objects : `list` [`StellarObject`]
+        objects : `list` [`SkySource`]
             What `query_region` returns.
         truncated : `bool`
             True when stars inside the region were left out of ``objects``.

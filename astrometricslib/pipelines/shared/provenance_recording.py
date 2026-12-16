@@ -127,54 +127,6 @@ _PIPELINE_DEFINITIONS: dict[str, dict[str, Any]] = {
 }
 
 
-# Which nested result on a StellarObject each pipeline's own run
-# touches -- used by `stamp_generated_by_job_id` to know which field to
-# mark with this run's job id. Astrometry's `catalog_match_quality` is
-# `None` for a star with no catalog match; photometry's and
-# spectroscopy's `PhotometryResult`/`SpectroscopyResult` are always real
-# objects (default-constructed, never `None`), but the `None` check
-# below covers both cases identically.
-_STELLAR_OBJECT_RESULT_FIELD_BY_PIPELINE: dict[str, str] = {
-    "astrometry": "catalog_match_quality",
-    "photometry": "photometry",
-    "spectroscopy": "spectroscopy",
-}
-
-
-def stamp_generated_by_job_id(pipeline_name: str, stellar_objects: list[Any], job_id: str | None) -> None:
-    """Mark every star this run touched with the job that touched it.
-
-    Stamps in place rather than threading `job_id` through each
-    pipeline's internal construction/merge logic (`variability_analyzer.py`,
-    photometry's `batch.py`, `star_recording.py`, `pipeline.py`,
-    `star_identifier.py`) --
-    `stellar_objects` already is "every star this run saved," so this is
-    the one place that needs to know about job ids at all.
-
-    Parameters
-    ----------
-    pipeline_name : `str`
-        Which pipeline ran -- looked up in
-        `_STELLAR_OBJECT_RESULT_FIELD_BY_PIPELINE` to find which nested
-        result to stamp. Does nothing for a pipeline (for example
-        ``"asteroid_detection"``) with no entry there.
-    stellar_objects : `list`
-        The stars this run touched (`Result.stellar_objects`).
-    job_id : `str` or `None`
-        The run's job id. Does nothing at all when `None`, matching
-        `record_pipeline_run`'s own no-job behavior.
-    """
-    if job_id is None:
-        return
-    field_name = _STELLAR_OBJECT_RESULT_FIELD_BY_PIPELINE.get(pipeline_name)
-    if field_name is None:
-        return
-    for stellar_object in stellar_objects:
-        nested_result = getattr(stellar_object, field_name, None)
-        if nested_result is not None:
-            nested_result.generated_by_job_id = job_id
-
-
 def stacked_image_entity_id(target_id: str, stacked_image_path: str) -> str:
     """Compute the deterministic provenance entity id for a stacked image.
 

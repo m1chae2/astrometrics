@@ -108,7 +108,7 @@ def test_a_stars_light_curve_and_spectrum_are_cut() -> None:
 
     # The reply text is the star's own serialized record, which does not hold
     # the new parts yet, so a small budget stands in for a long reply.
-    shaped = shape_reply(star, budget=50)
+    shaped = shape_reply(star, budget=5)
 
     assert len(shaped.reply.light_curve) == 0
     assert len(shaped.reply.spectra[0].data.flux) == 1

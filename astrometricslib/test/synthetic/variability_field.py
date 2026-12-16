@@ -4,7 +4,9 @@ Description: Tests of variable-star detection need a field where the
 answer is known: which stars vary, by how much, and how noisy the
 measurements are. This file builds the raw light curves of a field of
 stars (flux in ADU per second, with the error of each point) as the
-photometry pipeline would hold them before normalization. The stars are
+photometry pipeline would hold them before normalization, both as arrays
+(``flux``, ``flux_error``, ``airmass``) and as each star's ``light_curve``
+table (the normalized and detrended columns are NaN). The stars are
 constant across several magnitudes of brightness. A small fraction carry an
 injected sinusoid or an eclipsing dip of a chosen size.
 
@@ -31,9 +33,13 @@ semi-amplitude of ``a`` (peak to peak ``2a``). An eclipsing dip of amplitude
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import astropy.units as u
 import numpy as np
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.light_curve import build_light_curve
+from astrometricslib.models.stellar_source import StellarObject
 
 SYNTHETIC_FIELD_START = datetime(2026, 5, 24, 3, 0, 0)
 
@@ -42,6 +48,10 @@ ECLIPSE_SIGMA_PHASE = 0.04
 
 # Extinction, in magnitudes per airmass, common to every star.
 EXTINCTION_MAG_PER_AIRMASS = 0.25
+
+# The target and setup the synthetic frames belong to.
+SYNTHETIC_TARGET_ID = "Synthetic Field"
+SYNTHETIC_CONFIGURATION_ID = "synthetic-setup"
 
 
 @dataclass(frozen=True)
@@ -74,10 +84,18 @@ class SyntheticVariabilityField:
     Attributes
     ----------
     stars : `list` [`StellarObject`]
-        The stars, with raw light curves (``timestamps``, ``fluxes`` in ADU
-        per second, ``flux_errors``, ``is_saturated``, ``airmasses``).
+        The stars, each with a raw ``light_curve`` (flux in ADU per second
+        and its error, airmass, nothing saturated). The frames are named
+        ``frame_000.fits``, ``frame_001.fits`` and so on.
     timestamps : `list` [`datetime.datetime`]
         The exposure start of every frame.
+    flux : `numpy.ndarray`
+        The raw flux of every star at every frame (ADU per second), shape
+        ``(star_count, frame_count)``.
+    flux_error : `numpy.ndarray`
+        The recorded error of each flux, the same shape.
+    airmass : `numpy.ndarray`
+        The airmass of each frame.
     true_magnitudes : `numpy.ndarray`
         The true instrumental magnitude of each star.
     is_variable : `numpy.ndarray`
@@ -88,6 +106,9 @@ class SyntheticVariabilityField:
 
     stars: list[StellarObject]
     timestamps: list[datetime]
+    flux: np.ndarray
+    flux_error: np.ndarray
+    airmass: np.ndarray
     true_magnitudes: np.ndarray
     is_variable: np.ndarray
     injected: list[InjectedVariable]
@@ -128,6 +149,84 @@ def variable_magnitude_signal(
         distance = np.minimum(cycle, 1.0 - cycle)
         return amplitude_mag * np.exp(-0.5 * (distance / ECLIPSE_SIGMA_PHASE) ** 2)
     raise ValueError(f"unknown variable kind {kind!r}")
+
+
+def _stars_with_light_curves(
+    flux: np.ndarray,
+    flux_error: np.ndarray,
+    airmass: np.ndarray,
+    timestamps: list[datetime],
+    exposure_s: float,
+) -> list[StellarObject]:
+    """Build one star record with a raw light curve for each row of ``flux``.
+
+    Parameters
+    ----------
+    flux : `numpy.ndarray`
+        Raw flux in ADU per second, shape ``(star_count, frame_count)``.
+    flux_error : `numpy.ndarray`
+        The error of each flux, the same shape.
+    airmass : `numpy.ndarray`
+        The airmass of each frame.
+    timestamps : `list` [`datetime.datetime`]
+        The exposure start of each frame (UTC).
+    exposure_s : `float`
+        The exposure time of every frame, in seconds.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        The stars, named ``Star_<index>``.
+    """
+    frame_count = flux.shape[1]
+    # The middle of each exposure, taken as the barycentric time: the field
+    # is synthetic, so no light-travel correction is needed.
+    time = Time(timestamps, scale="utc") + (exposure_s / 2.0) * u.s
+    time = Time(time.tdb.jd, format="jd", scale="tdb")
+    frames = {
+        "exposure_s": [exposure_s] * frame_count,
+        "nonlinear": [False] * frame_count,
+        "frame_path": [f"frame_{index:03d}.fits" for index in range(frame_count)],
+        "target_id": [SYNTHETIC_TARGET_ID] * frame_count,
+        "session_id": ["synthetic-night"] * frame_count,
+        "configuration_id": [SYNTHETIC_CONFIGURATION_ID] * frame_count,
+        "filter": ["L"] * frame_count,
+        "channel": [""] * frame_count,
+        "job_id": ["synthetic-job"] * frame_count,
+    }
+    meta = {
+        "time_basis": "BJD_TDB",
+        "time_site": "synthetic site",
+        "saturation_level_adu": 65535.0,
+        "nonlinear_level_adu": 60000.0,
+    }
+    unknown = np.full(frame_count, np.nan)
+    stars = []
+    for index in range(flux.shape[0]):
+        light_curve = build_light_curve(
+            time,
+            meta,
+            frames,
+            flux=flux[index],
+            flux_err=flux_error[index],
+            normalized_flux=unknown,
+            normalized_flux_err=unknown,
+            detrended_flux=unknown,
+            detrended_flux_err=unknown,
+            airmass=airmass,
+            saturated=np.zeros(frame_count, dtype=bool),
+        )
+        stars.append(
+            StellarObject(
+                id=f"Star_{index}",
+                name=f"Star_{index}",
+                target_ids=[SYNTHETIC_TARGET_ID],
+                sky=SkyCoord((10.0 + 0.001 * index) * u.deg, 20.0 * u.deg),
+                sky_job_id="synthetic-job",
+                light_curve=light_curve,
+            )
+        )
+    return stars
 
 
 def make_variability_field(
@@ -220,7 +319,8 @@ def make_variability_field(
         )
     injected_by_index = {entry.star_index: entry for entry in injected}
 
-    stars: list[StellarObject] = []
+    flux_matrix = np.empty((star_count, frame_count))
+    error_matrix = np.empty((star_count, frame_count))
     for index in range(star_count):
         true_flux = 10.0 ** (-0.4 * true_magnitudes[index])
         multiplier = np.ones(frame_count)
@@ -235,17 +335,13 @@ def make_variability_field(
         systematic = systematic_fraction * expected * rng.normal(0.0, 1.0, frame_count)
         noise_scale = np.where(rng.uniform(size=frame_count) < outlier_fraction, outlier_scale, 1.0)
         flux = expected + noise_scale * sigma * rng.normal(0.0, 1.0, frame_count) + systematic
-        star = StellarObject(id=f"Star_{index}")
-        star.flux = float(true_flux)
-        star.photometry = PhotometryResult(
-            timestamps=list(timestamps),
-            fluxes=flux.tolist(),
-            flux_errors=sigma.tolist(),
-            is_saturated=[False] * frame_count,
-            airmasses=airmass.tolist(),
-        )
-        stars.append(star)
+        flux_matrix[index] = flux
+        error_matrix[index] = sigma
+
+    stars = _stars_with_light_curves(flux_matrix, error_matrix, airmass, timestamps, exposure_s)
 
     is_variable = np.zeros(star_count, dtype=bool)
     is_variable[list(injected_by_index)] = True
-    return SyntheticVariabilityField(stars, timestamps, true_magnitudes, is_variable, injected)
+    return SyntheticVariabilityField(
+        stars, timestamps, flux_matrix, error_matrix, airmass, true_magnitudes, is_variable, injected
+    )

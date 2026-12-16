@@ -1,12 +1,15 @@
-"""The library's one robust spread: the scaled median absolute deviation.
+"""The library's robust spread: the scaled median absolute deviation.
 
 A robust spread is a measure of how widely numbers scatter that a few stray
 values (a star in a sky sample, a bad match in a list of star offsets) cannot
-inflate. The library uses one: the median absolute deviation about the median
-(MAD), times 1.4826. For numbers that follow a normal distribution (a bell
-curve) this equals the standard deviation, because the middle half of a bell
-curve lies within 0.6745 standard deviations of its center (1 / 0.6745 =
-1.4826).
+inflate. The library's own helpers use the median absolute deviation about
+the median (MAD), times 1.4826. (The quality measurements in
+`pipelines/shared/quality` and `pipelines/astrometry` instead use Astropy's
+`sigma_clipped_stats`, which clips outliers and then takes a standard
+deviation; both are robust, and they agree for normal noise.) For numbers
+that follow a normal distribution (a bell curve) this equals the standard
+deviation, because the middle half of a bell curve lies within 0.6745
+standard deviations of its center (1 / 0.6745 = 1.4826).
 
 A second rule covers distances in a plane. When a star's measured position
 misses its predicted position by a small error in each of the two axes, the

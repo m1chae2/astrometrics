@@ -411,6 +411,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "conftest.py" = ["banned-api"] # and the root test configuration
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library
+"build/agent_tools/benchmark_star_query.py" = ["banned-api"] # saves made-up star records through the private catalog access; star records come only from detections
 "build/agent_tools/validate_plate_solution_check.py" = ["banned-api"] # runs the private plate-solution check on shifted solutions of a library copy; no public call takes a shifted map
 "build/agent_tools/plate_solver_study/judge.py" = ["banned-api"] # measures saved plate solutions with the private detector, refit and Gaia cache reader, as the study records; no public call takes an outside solution
 "build/agent_tools/plate_solver_study/corner_check.py" = ["banned-api"] # reads the private Gaia cache copy, as judge.py does

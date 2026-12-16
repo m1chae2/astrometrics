@@ -76,12 +76,17 @@ def test_the_star_types_are_the_shape_the_app_reads() -> None:
     """The star is written under the app's names, with the app's keys.
 
     The backend sends the star through its transfer models, so the generated
-    types keep the older names (``Spectrum``, ``PhotometryResult`` and
-    ``SpectroscopyResult``) and keys until the screens read the new records.
+    types keep the app's name (``Spectrum``) and keys, and write the transfer
+    models under their own names.
     """
     text = (Path(__file__).resolve().parents[2] / "ui" / "common" / "types" / "backendTypes.ts").read_text()
-    for name in ("Spectrum", "PhotometryResult", "SpectroscopyResult", "PeriodogramResult"):
+    for name in ("Spectrum", "StarPhotometryTransfer", "StarSpectroscopyTransfer", "StarPeriodogramTransfer"):
         assert f"export interface {name} " in text
     star = text.split("export interface Spectrum {", 1)[1].split("\n}\n", 1)[0]
-    for key in ("ra?:", "magnitude?:", "photometry?: PhotometryResult | null;", "hasSpectra?: boolean;"):
+    for key in (
+        "ra?:",
+        "magnitude?:",
+        "photometry?: StarPhotometryTransfer | null;",
+        "hasSpectra?: boolean;",
+    ):
         assert key in star

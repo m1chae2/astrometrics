@@ -237,7 +237,7 @@ def test_visibility_passes_end_and_include() -> None:
     arguments = wayfinder.planning.sky.get_visibility.call_args
     [target, vega] = arguments.args[0]
     assert target.id == "M 81"
-    assert (vega.id, vega.right_ascension) == ("Vega", 279.2)
+    assert (vega["id"], vega["ra_deg"]) == ("Vega", 279.2)
     assert arguments.kwargs == {
         "time": "2026-10-24T20:00:00+00:00",
         "until": "2026-10-25T10:00:00+00:00",
@@ -314,7 +314,7 @@ def test_visibility_places_a_star_the_library_does_not_hold_by_its_position() ->
     service.get_object = lambda star_id: None
     service.get_visibility([{"id": "HIP 57477", "type": "star", "ra": 176.7317, "dec": 55.6283}])
     [point] = wayfinder.planning.sky.get_visibility.call_args.args[0]
-    assert (point.id, point.right_ascension, point.declination) == ("HIP 57477", 176.7317, 55.6283)
+    assert point == {"id": "HIP 57477", "name": "HIP 57477", "ra_deg": 176.7317, "dec_deg": 55.6283}
     wayfinder.planning.sky.get_visibility.reset_mock()
     assert service.get_visibility([{"id": "HIP 57477", "type": "star"}]) == []
     wayfinder.planning.sky.get_visibility.assert_not_called()

@@ -1124,6 +1124,8 @@ def measure_star_colors(
     if check.sum() >= minimum_stars:
         slope, intercept = np.polyfit(bp_rp[check], color_index[check], 1)
         scatter = float(robust_sigma(color_index[check] - (slope * bp_rp[check] + intercept)))
+        # `pearson_r` is a diagnostic. With only a few stars (the minimum can
+        # be 3) a correlation is large by chance; it has no significance.
         colors.record["gaia_check"] = {
             "stars": int(check.sum()),
             "pearson_r": round(float(np.corrcoef(bp_rp[check], color_index[check])[0, 1]), 4),

@@ -15,7 +15,6 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
@@ -33,6 +32,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_co
     interpolate_quantum_efficiency,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import _get_reference_templates
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 CAMERA_NAME = "ZWO ASI 533MM Pro"
@@ -232,7 +232,6 @@ def _run_pipeline_on_a_star_seen_at(
 
     monkeypatch.setattr(pipeline_module, "analyze_spectrum", spy)
     header = {} if airmass is None else {"AIRMASS": airmass}
-    star = StellarObject(id="TestStar")
     result = {
         "detected_angle": 0.0,
         "wavelengths": (wavelength / 10.0).tolist(),
@@ -241,8 +240,8 @@ def _run_pipeline_on_a_star_seen_at(
         "trail_centerline_px": None,
         "trail_width_px": None,
     }
-    _build_pipeline()._apply_result_to_stellar_object(star, result, SimpleNamespace(header=header))
-    return flux, np.array(star.spectroscopy.response_corrected_intensities, dtype=float), captured["record"]
+    applied = apply_result(_build_pipeline(), result, SimpleNamespace(header=header))
+    return flux, applied.flux, captured["record"]
 
 
 def test_the_pipeline_reads_the_header_airmass_and_flattens_the_tilt(monkeypatch: pytest.MonkeyPatch) -> None:

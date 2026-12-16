@@ -170,13 +170,13 @@ FACT_NAMES = (
 _UNCLASSIFIED_TYPES = ("", "Unknown")
 
 
-def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
+def spectrum_facts(records: Iterable[Any]) -> dict[str, int]:
     """Count what the run's spectra offer to each check.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        Stars carrying a ``spectroscopy`` result (or `None`).
+    records : `Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra (see `post_processing.spectrum_record`).
 
     Returns
     -------
@@ -184,10 +184,7 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
         One count for each name in `FACT_NAMES`.
     """
     facts = dict.fromkeys(FACT_NAMES, 0)
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        if spectroscopy is None:
-            continue
+    for spectroscopy in records:
         facts["spectra"] += 1
         spectral_type = spectroscopy.self_determined_spectral_type
         if spectral_type and spectral_type not in _UNCLASSIFIED_TYPES:
@@ -196,7 +193,7 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
                 facts["subtype_ambiguous"] += 1
         # The two types are compared on the O-to-M ladder; `None` means one
         # of them is missing, so there was nothing to compare.
-        differs_from_catalog = types_differ_on_ladder(spectral_type, getattr(star, "spectral_type", None))
+        differs_from_catalog = types_differ_on_ladder(spectral_type, spectroscopy.catalog_spectral_type)
         if differs_from_catalog is not None:
             facts["catalog_compared"] += 1
             if differs_from_catalog:
@@ -232,13 +229,13 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
     return facts
 
 
-def stage_quality_rows(stellar_objects: Iterable[Any]) -> list[list[dict[str, Any]]]:
+def stage_quality_rows(records: Iterable[Any]) -> list[list[dict[str, Any]]]:
     """Collect each spectrum's quality checkpoints as plain dictionaries.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        Stars carrying a ``spectroscopy`` result (or `None`).
+    records : `Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra.
 
     Returns
     -------
@@ -247,21 +244,19 @@ def stage_quality_rows(stellar_objects: Iterable[Any]) -> list[list[dict[str, An
         spectrum's checkpoints in stage order.
     """
     rows = []
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        checkpoints = getattr(spectroscopy, "stage_quality", None) if spectroscopy is not None else None
-        if checkpoints:
-            rows.append([checkpoint.model_dump() for checkpoint in checkpoints])
+    for record in records:
+        if record.stage_quality:
+            rows.append([checkpoint.model_dump() for checkpoint in record.stage_quality])
     return rows
 
 
-def stage_quality_labels(stellar_objects: Iterable[Any]) -> list[str]:
+def stage_quality_labels(records: Iterable[Any]) -> list[str]:
     """Name each spectrum that `stage_quality_rows` gives a row to.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        The same stars passed to `stage_quality_rows`.
+    records : `Iterable` [`SpectrumRunRecord`]
+        The same records passed to `stage_quality_rows`.
 
     Returns
     -------
@@ -270,10 +265,9 @@ def stage_quality_labels(stellar_objects: Iterable[Any]) -> list[str]:
         it has no name.
     """
     labels = []
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        if getattr(spectroscopy, "stage_quality", None):
-            labels.append(str(getattr(star, "name", "") or getattr(star, "id", "") or "unnamed star"))
+    for record in records:
+        if record.stage_quality:
+            labels.append(str(record.name or record.star_id or "unnamed star"))
     return labels
 
 

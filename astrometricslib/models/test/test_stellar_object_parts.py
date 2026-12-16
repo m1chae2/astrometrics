@@ -1,9 +1,9 @@
-"""Tests for the approved record parts on `StellarObject` (#239, step 3f).
+"""Tests for the record parts of `StellarObject` (#239).
 
-The parts sit beside today's fields: ``sky``, ``sky_err``, ``sky_job_id``,
-``catalog``, ``light_curve``, ``variability`` and ``spectra``, the read-only
-``spectrum`` and the private photometry summary. They are not part of the
-saved or serialized record.
+The star holds ``sky``, ``sky_err``, ``sky_job_id``, ``catalog``,
+``light_curve``, ``photometry``, ``variability`` and ``spectra`` and the
+read-only ``spectrum``. The parts are not part of the dumped record, and the
+star refuses the fields of the old star format.
 """
 
 import astropy.units as u
@@ -12,13 +12,14 @@ import pytest
 from astropy.coordinates import SkyCoord
 from specutils import Spectrum
 
+from astrometricslib.models.light_curve import PhotometrySummary
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.product_quality import SpectrumQuality
 from astrometricslib.models.quality.quality_entry import QualityEntry
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import StellarSpectrum, StellarSpectrumQuality
 
-NEW_PARTS = {"sky", "sky_err", "sky_job_id", "catalog", "light_curve", "variability", "spectra"}
+NEW_PARTS = {"sky", "sky_err", "sky_job_id", "catalog", "light_curve", "photometry", "variability", "spectra"}
 
 
 def _spectrum(job_id: str, signal_to_noise: float | None) -> StellarSpectrum:
@@ -84,25 +85,65 @@ def test_spectrum_quality_is_the_registered_group() -> None:
     assert quality.headline.value == pytest.approx(12.0)
 
 
-def test_the_photometry_summary_is_a_private_accessor() -> None:
-    """`photometry` keeps its type; the new summary is private."""
-    star = StellarObject(id="A", photometry=PhotometryResult(mean_flux=10.0, generated_by_job_id="job"))
-    assert isinstance(star.photometry, PhotometryResult)
-    summary = star._photometry_summary()
-    assert summary is not None
-    assert summary.job_id == "job"
-    assert summary.mean_flux.value == pytest.approx(10.0)
-    assert StellarObject(id="B", photometry=None)._photometry_summary() is None
+def test_the_photometry_summary_is_the_photometry_part() -> None:
+    """`photometry` holds the summary and is empty by default."""
+    summary = PhotometrySummary(mean_flux=10.0 * u.adu / u.s, job_id="job")
+    star = StellarObject(id="A", photometry=summary)
+    assert star.photometry is summary
+    assert StellarObject(id="B").photometry is None
 
 
-def test_equality_ignores_the_new_parts() -> None:
-    """Stars with the same saved record are equal."""
-    plain = StellarObject(id="A", right_ascension=1.0, declination=2.0)
-    with_parts = StellarObject(
-        id="A", right_ascension=1.0, declination=2.0, sky=SkyCoord(1 * u.deg, 2 * u.deg)
-    )
-    assert plain == with_parts
-    assert plain != StellarObject(id="B", right_ascension=1.0, declination=2.0)
+@pytest.mark.parametrize(
+    "removed",
+    [
+        "right_ascension",
+        "declination",
+        "magnitude",
+        "b_minus_v",
+        "spectral_type",
+        "stellar_spectral_type",
+        "aliases",
+        "is_catalog_identified",
+        "simbad_object_types",
+        "gaia_variable_flag",
+        "gaia_dr3_source_id",
+        "vsx_variability_type",
+        "catalog_match_quality",
+        "session_matches",
+        "spectroscopy",
+        "star_data",
+        "flux",
+        "radius_px",
+        "photometry_summary",
+    ],
+)
+def test_the_star_refuses_the_fields_of_the_old_format(removed: str) -> None:
+    """A field of the old star format is no longer a field of the star."""
+    assert removed not in StellarObject.model_fields
+    with pytest.raises(ValueError, match=removed):
+        StellarObject(id="A", **{removed: None})
+
+
+def test_the_holds_check_answers_from_the_part_or_the_stored_flags() -> None:
+    """A loaded part answers from its rows; else from the library flags."""
+    star = StellarObject(id="A")
+    assert not star._holds_part("light_curve")
+    star._stored_parts = {"light_curve": True, "spectra": False}
+    del star.__dict__["light_curve"]
+    assert star._holds_part("light_curve")
+    assert not star._holds_part("spectra")
+
+
+def test_equality_compares_the_new_records_by_value() -> None:
+    """Stars are equal when their id, name, targets and records match."""
+    plain = StellarObject(id="A", sky=SkyCoord(1 * u.deg, 2 * u.deg))
+    same = StellarObject(id="A", sky=SkyCoord(1 * u.deg, 2 * u.deg))
+    assert plain == same
+    assert plain != StellarObject(id="A", sky=SkyCoord(1 * u.deg, 3 * u.deg))
+    assert plain != StellarObject(id="A")
+    assert plain != StellarObject(id="B", sky=SkyCoord(1 * u.deg, 2 * u.deg))
+    assert plain != StellarObject(id="A", name="Other", sky=SkyCoord(1 * u.deg, 2 * u.deg))
+    assert plain != StellarObject(id="A", sky=SkyCoord(1 * u.deg, 2 * u.deg), sky_job_id="job")
 
 
 def test_a_loader_fills_the_light_curve_and_spectra_once() -> None:

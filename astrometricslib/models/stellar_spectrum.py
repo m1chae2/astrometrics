@@ -7,18 +7,14 @@ the classifier made of it, the lines it found, how the wavelengths and the
 brightness were calibrated, how the light was read off the image, and how far
 to trust it.
 
-The record sits beside today's `SpectroscopyResult` on `StellarObject`.
-Nothing old is removed yet. `_from_legacy` builds the new record from today's
-result, so the transition can fill the new field from the old data. The arrays
-of the spectrum live in a sidecar FITS file today, so the caller reads them
-and passes them in (see `LegacySpectrumContext`).
+`build_stellar_spectrum` is the one builder the spectroscopy pipeline calls:
+it makes the record from the arrays and the finished sub-records.
 
-The module holds no calculation beyond reshaping: it maps today's names and
-verdicts to the approved ones and writes the line list as a table.
+The module holds no calculation beyond reshaping: it writes the line list as
+a table.
 """
 
-import math
-from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import astropy.units as u
@@ -30,9 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from astrometricslib.models.astropy_fields import AstropyRecord, QTableField, SpectrumField
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
-from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.product_quality import SpectrumQuality
-from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
 from astrometricslib.models.spectrum_records import (
     DifferentialRefractionRecord,
@@ -44,15 +38,6 @@ from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 if TYPE_CHECKING:
     from specutils import Spectrum
 
-    from astrometricslib.models.stellar_source import SpectroscopyResult
-
-# The names of the spectrum arrays in the sidecar FITS file, as
-# `read_spectrum_file` returns them (the stored key of each array).
-_WAVELENGTH_KEY = "wavelengthsAngstrom"
-_RAW_FLUX_KEY = "intensities"
-_RAW_FLUX_ERROR_KEY = "intensityErrors"
-_RESPONSE_FLUX_KEY = "responseCorrectedIntensities"
-_RESPONSE_FLUX_ERROR_KEY = "responseCorrectedIntensityErrors"
 
 LineType = Literal["absorption", "band", "emission"]
 """What kind of feature a line row is."""
@@ -93,6 +78,9 @@ _CONTINUUM_WINDOW_ANGSTROM = 300.0
 # The name of the sky that blocks a nebula-light line, written in
 # `blended_with` for such a row.
 _SKY_BLEND_NAME = "sky bands (nebula light)"
+
+# The flag in a row's private ``_flags`` column that marks nebula light.
+_FLAG_NEBULA_LIGHT = "nebula_light"
 
 # How the p-value of the absorption test was made, as spectral_feature_detector
 # states it (`P_VALUE_METHOD`): calibrated on the spectrum's own control
@@ -371,41 +359,157 @@ class StellarSpectrum(AstropyRecord):
     quality: StellarSpectrumQuality = Field(default_factory=StellarSpectrumQuality)
 
 
-@dataclass
-class LegacySpectrumContext:
-    """What `_from_legacy` needs besides today's `SpectroscopyResult`.
+EXTRA_ARRAYS_KEY = "extra_arrays"
+"""The key of ``data.meta`` that holds the arrays along the trail (its
+centerline and width, the second-order ratio, the neighbor-wing fraction).
+The value maps a name to an array as long as the spectrum. The library keeps
+them in the spectrum's FITS file, not in the star's record."""
 
-    Attributes
+
+def build_spectrum_data(
+    wavelength: np.ndarray,
+    flux: np.ndarray,
+    flux_err: np.ndarray | None,
+    meta: dict[str, Any],
+    *,
+    mask: np.ndarray | None = None,
+) -> Spectrum:
+    """Make the specutils spectrum from plain arrays.
+
+    Parameters
     ----------
+    wavelength : `numpy.ndarray`
+        The air wavelengths in Angstroms.
+    flux : `numpy.ndarray`
+        The relative brightness (no unit).
+    flux_err : `numpy.ndarray` or `None`
+        The 1-sigma error bar of each sample, `None` when it is unknown.
+    meta : `dict`
+        The spectrum's metadata.
+    mask : `numpy.ndarray`, optional
+        Samples that are not to be used (`True`). A sample whose wavelength
+        or brightness is not finite is masked as well.
+
+    Returns
+    -------
+    spectrum : `specutils.Spectrum`
+        The spectrum.
+
+    Raises
+    ------
+    ValueError
+        If the arrays do not all have the same length.
+    """
+    from specutils import Spectrum as SpectrumClass  # lazy: slow to import
+
+    wavelength = np.asarray(wavelength, dtype=float)
+    flux = np.asarray(flux, dtype=float)
+    if flux.shape != wavelength.shape:
+        message = "The spectrum has no brightness that matches its wavelengths."
+        raise ValueError(message)
+    uncertainty = None
+    if flux_err is not None:
+        errors = np.asarray(flux_err, dtype=float)
+        if errors.shape != flux.shape:
+            message = "The spectrum's error bars do not match its brightness."
+            raise ValueError(message)
+        uncertainty = StdDevUncertainty(errors, unit=u.dimensionless_unscaled)
+    return SpectrumClass(
+        spectral_axis=wavelength * u.AA,
+        flux=flux * u.dimensionless_unscaled,
+        uncertainty=uncertainty,
+        mask=~(np.isfinite(wavelength) & np.isfinite(flux))
+        | (False if mask is None else np.asarray(mask, dtype=bool)),
+        meta=meta,
+    )
+
+
+def build_stellar_spectrum(
+    wavelength: np.ndarray,
+    flux: np.ndarray,
+    flux_err: np.ndarray | None,
+    *,
+    target_id: str,
+    configuration_id: str,
+    filter: str,
+    job_id: str,
+    classification: SpectrumClassification | None = None,
+    features: QTable | None = None,
+    calibration: SpectrumCalibration | None = None,
+    extraction: SpectrumExtraction | None = None,
+    quality: StellarSpectrumQuality | None = None,
+    is_response_corrected: bool = True,
+    extra_arrays: Mapping[str, np.ndarray] | None = None,
+) -> StellarSpectrum:
+    """Build a star's spectrum record from arrays and the finished records.
+
+    Parameters
+    ----------
+    wavelength : `numpy.ndarray`
+        The air wavelengths in Angstroms.
+    flux : `numpy.ndarray`
+        The relative brightness, corrected for the camera's response and the
+        airmass (no unit).
+    flux_err : `numpy.ndarray` or `None`
+        The 1-sigma error bar of each sample, `None` when unknown.
     target_id : `str`
-        The target the stack belongs to.
+        The target whose stack the spectrum came from.
     configuration_id : `str`
         The setup that took the frames.
     filter : `str`
-        The filter name, or an empty string.
+        The filter in the light path, or an empty string.
     job_id : `str`
-        The job that made the spectrum (today's ``generated_by_job_id`` when
-        it is set).
-    arrays : `dict` [`str`, `list` [`float`]]
-        The spectrum arrays already read from the sidecar FITS file, by their
-        stored key (`read_spectrum_file` gives this). Used for an array that
-        the result itself holds empty.
-    instrument_camera_name : `str` or `None`
-        The camera the response was derived for, if the caller knows it.
-    instrument_standard_star : `str` or `None`
-        The reference star of the response, if the caller knows it.
-    instrument_reference_source : `str` or `None`
-        Where the reference spectrum came from, if the caller knows it.
-    """
+        The job that made the spectrum.
+    classification, calibration, extraction, quality : optional
+        The finished sub-records; an empty record when omitted.
+    features : `astropy.table.QTable`, optional
+        The line table (see `StellarSpectrum.table_columns`); an empty table
+        when omitted.
+    is_response_corrected : `bool`, optional
+        Whether the brightness was divided by the instrument response. Kept
+        in ``data.meta``.
+    extra_arrays : `~collections.abc.Mapping`, optional
+        Arrays as long as the spectrum that the library keeps in the
+        spectrum's FITS file, such as the trail centerline. Kept in
+        ``data.meta[EXTRA_ARRAYS_KEY]``.
 
-    target_id: str
-    configuration_id: str
-    filter: str = ""
-    job_id: str = ""
-    arrays: dict[str, list[float]] = field(default_factory=dict)
-    instrument_camera_name: str | None = None
-    instrument_standard_star: str | None = None
-    instrument_reference_source: str | None = None
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        The record.
+
+    Raises
+    ------
+    ValueError
+        If an array does not have the length of the wavelengths.
+    """
+    meta: dict[str, Any] = {"is_response_corrected": is_response_corrected, "wavelength_medium": "air"}
+    count = len(wavelength)
+    if extra_arrays:
+        for name, values in extra_arrays.items():
+            if len(values) != count:
+                message = f"The extra array {name!r} has {len(values)} entries for {count} wavelengths."
+                raise ValueError(message)
+        meta[EXTRA_ARRAYS_KEY] = {
+            name: np.asarray(values, dtype=float) for name, values in extra_arrays.items()
+        }
+    fields: dict[str, Any] = {
+        "data": build_spectrum_data(wavelength, flux, flux_err, meta),
+        "target_id": target_id,
+        "configuration_id": configuration_id,
+        "filter": filter,
+        "job_id": job_id,
+    }
+    for name, value in (
+        ("classification", classification),
+        ("features", features),
+        ("calibration", calibration),
+        ("extraction", extraction),
+        ("quality", quality),
+    ):
+        if value is not None:
+            fields[name] = value
+    return StellarSpectrum(**fields)
 
 
 def _empty_features() -> QTable:
@@ -630,281 +734,7 @@ def _emission_row(entry: dict[str, Any], spectrum: Spectrum | None = None) -> di
         "p_value": None,
         "verdict": verdict,
         "blended_with": blended_with,
-        "flags": [],
+        # The sky bands show the line too, so it is nebula light. The flag
+        # lets a reader tell without matching the text of ``blended_with``.
+        "flags": [_FLAG_NEBULA_LIGHT] if raw_verdict == "nebula_light" else [],
     }
-
-
-def _features_from_legacy(spectroscopy: SpectroscopyResult, spectrum: Spectrum | None = None) -> QTable:
-    """Build the features table from today's two line lists.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result, with `probable_spectral_features` (absorption test)
-        and `emission_lines` (emission test).
-    spectrum : `specutils.Spectrum`, optional
-        The spectrum the lines were found in. It gives the continuum level
-        that turns an emission line's height into a fraction (``depth``).
-
-    Returns
-    -------
-    table : `astropy.table.QTable`
-        The absorption and band rows, then the emission rows, each in the
-        order the test gave them (most convincing first). The limits that
-        made the verdicts are in ``meta["detection_label_limits"]``.
-    """
-    rows = [_absorption_row(entry) for entry in spectroscopy.probable_spectral_features]
-    rows += [_emission_row(entry, spectrum) for entry in spectroscopy.emission_lines]
-    table = _features_table([row for row in rows if row is not None], p_value_method=_P_VALUE_METHOD)
-    limits = spectroscopy.detection_label_limits
-    if limits is not None:
-        table.meta["detection_label_limits"] = limits.model_dump(mode="json", by_alias=True)
-    return table
-
-
-def _array_from(
-    spectroscopy: SpectroscopyResult, field_name: str, key: str, context: LegacySpectrumContext
-) -> np.ndarray | None:
-    """Find one spectrum array on the result or in the sidecar arrays.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result.
-    field_name : `str`
-        The field on the result that may hold the array.
-    key : `str`
-        The array's stored key in the sidecar arrays.
-    context : `LegacySpectrumContext`
-        Holds the arrays already read from the sidecar file.
-
-    Returns
-    -------
-    values : `numpy.ndarray` or `None`
-        The array as floats, or `None` when neither place has a non-empty one.
-    """
-    values = getattr(spectroscopy, field_name, None) or context.arrays.get(key)
-    return None if not values else np.asarray(values, dtype=float)
-
-
-def _spectrum_from_legacy(spectroscopy: SpectroscopyResult, context: LegacySpectrumContext) -> Spectrum:
-    """Build the specutils spectrum from today's arrays.
-
-    The brightness is the response-corrected one when it exists. Without a
-    response, the raw extracted brightness is used and the spectrum's
-    ``meta["is_response_corrected"]`` is `False`. A sample whose brightness
-    or wavelength is not finite is masked.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result.
-    context : `LegacySpectrumContext`
-        Holds the arrays already read from the sidecar file.
-
-    Returns
-    -------
-    spectrum : `specutils.Spectrum`
-        The spectrum, with air wavelengths in Angstroms.
-
-    Raises
-    ------
-    ValueError
-        If the result and the sidecar arrays hold no wavelengths, or no
-        brightness the same length as the wavelengths.
-    """
-    from specutils import Spectrum as SpectrumClass  # lazy: slow to import
-
-    wavelengths = _array_from(spectroscopy, "wavelengths_angstrom", _WAVELENGTH_KEY, context)
-    if wavelengths is None:
-        message = "The spectrum has no wavelengths, so no spectrum can be built."
-        raise ValueError(message)
-    flux = _array_from(spectroscopy, "response_corrected_intensities", _RESPONSE_FLUX_KEY, context)
-    errors = _array_from(
-        spectroscopy, "response_corrected_intensity_errors", _RESPONSE_FLUX_ERROR_KEY, context
-    )
-    is_response_corrected = flux is not None
-    if flux is None:
-        flux = _array_from(spectroscopy, "intensities", _RAW_FLUX_KEY, context)
-        errors = _array_from(spectroscopy, "intensity_errors", _RAW_FLUX_ERROR_KEY, context)
-    if flux is None or flux.size != wavelengths.size:
-        message = "The spectrum has no brightness that matches its wavelengths."
-        raise ValueError(message)
-    uncertainty = None
-    if errors is not None and errors.size == flux.size:
-        uncertainty = StdDevUncertainty(errors, unit=u.dimensionless_unscaled)
-    mask = ~(np.isfinite(wavelengths) & np.isfinite(flux))
-    return SpectrumClass(
-        spectral_axis=wavelengths * u.AA,
-        flux=flux * u.dimensionless_unscaled,
-        uncertainty=uncertainty,
-        mask=mask,
-        meta={"is_response_corrected": is_response_corrected, "wavelength_medium": "air"},
-    )
-
-
-def _classification_from_legacy(spectroscopy: SpectroscopyResult) -> SpectrumClassification:
-    """Map today's type fields to the classification record.
-
-    Today's candidates, RMS gaps and line-index cross-check are dropped, and
-    `class_probability`, the type range, the redshift and our own reddening
-    do not exist yet, so they stay `None`. Today's reddening record holds the
-    catalog's value, which is not ours.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result.
-
-    Returns
-    -------
-    classification : `SpectrumClassification`
-        The classification.
-    """
-    spectral_type = spectroscopy.self_determined_spectral_type.strip()
-    has_type = bool(spectral_type) and spectral_type.lower() != "unknown"
-    note = spectroscopy.self_determined_spectral_type_note.strip()
-    return SpectrumClassification(
-        spectral_type=spectral_type if has_type else None,
-        is_emission_source=spectroscopy.is_emission_line_source,
-        reason=note or None,
-    )
-
-
-def _calibration_from_legacy(
-    spectroscopy: SpectroscopyResult, context: LegacySpectrumContext
-) -> SpectrumCalibration:
-    """Regroup today's calibration records.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result.
-    context : `LegacySpectrumContext`
-        May name the response's camera, standard star and reference source.
-
-    Returns
-    -------
-    calibration : `SpectrumCalibration`
-        The calibration group.
-    """
-    extinction = spectroscopy.extinction_correction
-    response = InstrumentResponseRecord(
-        is_applied=bool(
-            _array_from(spectroscopy, "response_corrected_intensities", _RESPONSE_FLUX_KEY, context)
-            is not None
-        ),
-        camera_name=context.instrument_camera_name,
-        standard_star=context.instrument_standard_star,
-        reference_source=context.instrument_reference_source,
-        reference_airmass=None if extinction is None else extinction.reference_airmass,
-    )
-    return SpectrumCalibration(
-        wavelength_zero_point=spectroscopy.wavelength_zero_point,
-        extinction_correction=extinction,
-        differential_refraction=spectroscopy.differential_refraction,
-        instrument_response=response,
-    )
-
-
-def _extraction_from_legacy(spectroscopy: SpectroscopyResult) -> SpectrumExtraction:
-    """Regroup today's extraction fields, with the unit-suffix renames.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result.
-
-    Returns
-    -------
-    extraction : `SpectrumExtraction`
-        The extraction group.
-    """
-    return SpectrumExtraction(
-        star_position_px=spectroscopy.star_position_px,
-        rectangle=spectroscopy.rectangle,
-        detected_angle_deg=spectroscopy.detected_angle,
-        dispersion_angle_deg=spectroscopy.dispersion_angle,
-        extraction_radius_px=spectroscopy.extraction_radius,
-        extraction_diagnostics=spectroscopy.extraction_diagnostics,
-        measured_line_spread=spectroscopy.measured_line_spread,
-        resolution_element_angstrom=spectroscopy.resolution_element_angstrom,
-        neighbor_wing_status=spectroscopy.neighbor_wing_status,
-        neighbor_share_estimate=spectroscopy.neighbor_share_estimate,
-        neighbor_overlap_count=spectroscopy.neighbor_overlap_count,
-        possible_neighbor_contamination=spectroscopy.possible_neighbor_contamination,
-        valid_fraction=spectroscopy.valid_fraction,
-        requested_wavelength_range_angstrom=spectroscopy.requested_wavelength_range_angstrom,
-        counts_per_second_factor=spectroscopy.counts_per_second_factor,
-    )
-
-
-def _quality_from_legacy(spectroscopy: SpectroscopyResult, job_id: str) -> StellarSpectrumQuality:
-    """Regroup today's quality records.
-
-    Only the headline metric (signal-to-noise) can be rebuilt from today's
-    data, from the input assessment, and only when a job id is known. The
-    other registered metrics stay `None` until the pipeline writes them.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's result.
-    job_id : `str`
-        The job to name on the metric entry; empty when unknown.
-
-    Returns
-    -------
-    quality : `StellarSpectrumQuality`
-        The quality group.
-    """
-    assessment = spectroscopy.input_quality
-    signal_to_noise = None if assessment is None else assessment.signal_to_noise
-    entry = None
-    if signal_to_noise is not None and math.isfinite(signal_to_noise) and job_id:
-        model = spectroscopy.intensity_noise_model
-        is_assumed = model is not None and (model.gain_is_assumed or model.read_noise_is_assumed)
-        entry = QualityEntry(
-            value=signal_to_noise,
-            status=MeasurementStatus.ASSUMED if is_assumed else MeasurementStatus.MEASURED,
-            reason="The gain or the read noise was assumed." if is_assumed else "",
-            job_id=job_id,
-        )
-    return StellarSpectrumQuality(
-        signal_to_noise=entry,
-        catalog_comparison=spectroscopy.catalog_comparison,
-        gaia_xp_comparison=spectroscopy.gaia_xp_comparison,
-    )
-
-
-def _from_legacy(spectroscopy: SpectroscopyResult, stack_context: LegacySpectrumContext) -> StellarSpectrum:
-    """Build the new spectrum record from today's `SpectroscopyResult`.
-
-    Parameters
-    ----------
-    spectroscopy : `SpectroscopyResult`
-        Today's spectroscopy result of one star.
-    stack_context : `LegacySpectrumContext`
-        The target, setup, filter and job, plus the arrays already read from
-        the sidecar FITS file.
-
-    Returns
-    -------
-    spectrum : `StellarSpectrum`
-        The new record. It raises `ValueError` when the spectrum arrays
-        are missing (see `_spectrum_from_legacy`).
-    """
-    job_id = stack_context.job_id or spectroscopy.generated_by_job_id or ""
-    spectrum = _spectrum_from_legacy(spectroscopy, stack_context)
-    return StellarSpectrum(
-        data=spectrum,
-        target_id=stack_context.target_id,
-        configuration_id=stack_context.configuration_id,
-        filter=stack_context.filter,
-        job_id=job_id,
-        classification=_classification_from_legacy(spectroscopy),
-        features=_features_from_legacy(spectroscopy, spectrum),
-        calibration=_calibration_from_legacy(spectroscopy, stack_context),
-        extraction=_extraction_from_legacy(spectroscopy),
-        quality=_quality_from_legacy(spectroscopy, job_id),
-    )

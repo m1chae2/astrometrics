@@ -15,6 +15,7 @@ Nothing here is stored, and nothing talks to hardware.
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -23,7 +24,7 @@ from astrometricslib.arguments import TimeInput, check_include, to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.mosaic import MosaicPanel
 from wayfindinglib.models.planning.sky_catalogs import ConstellationLineSegment
-from wayfindinglib.models.planning.star_values import sky_from_degrees
+from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
@@ -31,29 +32,36 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 __all__ = ["get_constellation_lines", "get_panels", "get_tonight_advice", "get_visibility"]
 
 
-def _as_sky_object(item: Target | StellarObject | SkyPosition) -> Target | StellarObject:
-    """Stand a bare sky position in for a star, so it reads like the others.
+def _as_sky_object(
+    item: Target | StellarObject | SkyPosition | dict[str, Any],
+) -> Target | StellarObject | SkySource:
+    """Stand a bare sky point in for a star, so it reads like the others.
 
     Parameters
     ----------
-    item : `Target`, `StellarObject` or `SkyPosition`
-        An object asked about.
+    item : `Target`, `StellarObject`, `SkyPosition` or `dict`
+        An object asked about. A dictionary is a named point,
+        ``{"id", "ra_deg", "dec_deg"}`` with ``"name"`` optional.
 
     Returns
     -------
-    sky_object : `Target` or `StellarObject`
-        The item itself, or for a position a star named by its coordinates.
+    sky_object : `Target`, `StellarObject` or `SkySource`
+        The item itself. A position becomes a sky source named by its
+        coordinates; a dictionary becomes a sky source with its own id and
+        name.
     """
+    if isinstance(item, dict):
+        from wayfindinglib.tasks.planning_tasks.visibility_report import sky_source_at_point
+
+        return sky_source_at_point(item)
     if not isinstance(item, SkyPosition):
         return item
     name = f"{item.ra_deg:.4f} {item.dec_deg:+.4f}"
-    return StellarObject(
-        id=name, name=name, ra=item.ra_deg, dec=item.dec_deg, sky=sky_from_degrees(item.ra_deg, item.dec_deg)
-    )
+    return SkySource(id=name, name=name, common_name=name, ra=item.ra_deg, dec=item.dec_deg, type="star")
 
 
-def _check_objects(objects: Sequence[Target | StellarObject | SkyPosition] | None) -> None:
-    """Refuse anything but library targets, stars and positions as sky objects.
+def _check_objects(objects: Sequence[Target | StellarObject | SkyPosition | dict[str, Any]] | None) -> None:
+    """Refuse anything but targets, stars, positions and points as sky objects.
 
     Parameters
     ----------
@@ -64,13 +72,15 @@ def _check_objects(objects: Sequence[Target | StellarObject | SkyPosition] | Non
     ------
     InvalidArgumentError
         If ``objects`` is text, or an item is not a `Target`,
-        `StellarObject` or `SkyPosition`.
+        `StellarObject`, `SkyPosition` or point dictionary.
     """
     if objects is None:
         return
     if isinstance(objects, str) or not isinstance(objects, Sequence):
         raise InvalidArgumentError("objects must be a list of Target, StellarObject or SkyPosition objects.")
-    wrong = [repr(item) for item in objects if not isinstance(item, Target | StellarObject | SkyPosition)]
+    wrong = [
+        repr(item) for item in objects if not isinstance(item, Target | StellarObject | SkyPosition | dict)
+    ]
     if wrong:
         raise InvalidArgumentError(
             "Each object must be a Target, a StellarObject or a SkyPosition; turn a name into one with "
@@ -81,7 +91,7 @@ def _check_objects(objects: Sequence[Target | StellarObject | SkyPosition] | Non
 
 def get_visibility(
     context: PlanningContext,
-    objects: Sequence[Target | StellarObject | SkyPosition] | None = None,
+    objects: Sequence[Target | StellarObject | SkyPosition | dict[str, Any]] | None = None,
     time: TimeInput | None = None,
     until: TimeInput | None = None,
     step_min: float | None = None,
@@ -96,8 +106,9 @@ def get_visibility(
     ----------
     context : `PlanningContext`
         The shared planning state.
-    objects : `Sequence` [`Target`, `StellarObject` or `SkyPosition`], optional
-        The objects. Every library target, highest first, when omitted.
+    objects : `Sequence`, optional
+        Each a `Target`, `StellarObject`, `SkyPosition` or point `dict`.
+        Every library target, highest first, when omitted.
     time : `TimeInput`, optional
         The moment, or the start of the span. Now when omitted.
     until : `TimeInput`, optional
@@ -198,7 +209,7 @@ def get_constellation_lines(context: PlanningContext) -> list[ConstellationLineS
 
 def get_panels(
     context: PlanningContext,
-    center: Target | StellarObject | SkyPosition,
+    center: Target | StellarObject | SkyPosition | dict[str, Any],
     rows: int = 1,
     cols: int = 1,
     overlap_pct: float = 0.0,
@@ -211,8 +222,8 @@ def get_panels(
     ----------
     context : `PlanningContext`
         The shared planning state.
-    center : `Target`, `StellarObject` or `SkyPosition`
-        The object or position at the grid center.
+    center : `Target`, `StellarObject`, `SkyPosition` or `dict`
+        The object, position or named point at the grid center.
     rows, cols : `int`, optional
         The grid size.
     overlap_pct : `float`, optional

@@ -48,11 +48,12 @@ Plate solving has to happen before catalog lookup, because a catalog can only be
 
 ## Files
 
-- `star_identifier.py`: `StarIdentifier`, which runs detection, plate solving and naming for one image (`process_image`) and holds the run's results and flags. It builds on three layers, each in its own module, and each may use the layers below it:
+- `star_identifier.py`: `StarIdentifier`, which runs detection, plate solving and naming for one image (`process_image`) and holds the run's results and flags. A detected star keeps only its position on the sky (`sky`, with the stack's mid-time) and its catalog values; the pixel position, flux and radius go in the stack's `detections` table (`detection_table`), which the runner writes once per stack. It builds on three layers, each in its own module, and each may use the layers below it:
   - `gaia_field_matching.py` (lowest): the run's state, the projection of stars onto the sky, and the Gaia naming. Gaia positions are moved to the image's date first. Its check of the Gaia query depth estimates the faintest detected star's G magnitude from the stars Gaia matched only, because a SIMBAD match carries a V magnitude.
   - `simbad_matching.py`: the SIMBAD region query and naming, the rule for a star beside a brighter entry it cannot be told apart from, and `identify_stars_with_wcs`, which names stars SIMBAD first, then Gaia, then by position.
   - `plate_solution_steps.py`: the scale hints for the solver and the Gaia match of the solution.
 - `star_detection.py`: `find_unique_stars` (detection without duplicates, on a block-averaged copy of a color frame) and the estimate of the faintest detected magnitude.
+- `detection_widths.py`: `measure_detection_widths`, one photutils `SourceCatalog` call that gives every detection its FWHM for the stack's `detections` table (a color frame, searched on a binned copy, keeps NaN).
 - `gaia_tile_queries.py`: downloads Gaia tiles (VizieR, then the ESA archive) and keeps each run's tallies of lookups and failures.
 - `catalog_matching.py`: the matching step `StarIdentifier` and `stack_identification.py` share. `pixels_to_sky` places detections on the sky through the full plate solution, distortion terms (SIP) included, and `nearest_catalog_entries` gives each one's nearest SIMBAD or Gaia star and its distance. Both then name a SIMBAD star with `catalog_star_identity.name_simbad_star` and a Gaia star as `Gaia DR3 <number>` (`utilities/gaia_record_ids.py`), so an image and the library give a star the same name and id.
 - `gaia_match.py`: the Gaia match: the RMS distance of the detected stars to the Gaia stars under the solved sky map (the sky map is not changed), and `record_plate_scale`.

@@ -11,6 +11,7 @@ Gaia query depth can be checked against it.
 
 import logging
 import math
+from collections.abc import Sequence
 
 import numpy as np
 from astropy.nddata import block_reduce
@@ -125,7 +126,9 @@ def _rescale_source_centroids(sources: list[dict], factor: int) -> None:
             source["radius_px"] = source["radius_px"] * factor
 
 
-def estimate_faintest_detected_magnitude(stellar_objects: list[StellarObject]) -> float | None:
+def estimate_faintest_detected_magnitude(
+    stellar_objects: list[StellarObject], fluxes: Sequence[float | None]
+) -> float | None:
     """Estimate the Gaia G magnitude of the faintest detected star of a frame.
 
     The detected stars that Gaia identified have both a measured flux and a
@@ -143,6 +146,10 @@ def estimate_faintest_detected_magnitude(stellar_objects: list[StellarObject]) -
     ----------
     stellar_objects : `list` [`StellarObject`]
         Every detected star of the frame, after the catalog matching.
+    fluxes : `~collections.abc.Sequence` [`float` or `None`]
+        The star finder's flux of each star, in the order of
+        ``stellar_objects`` (the star holds no flux of its own; the stack's
+        ``detections`` table does). `None` for a star with no flux.
 
     Returns
     -------
@@ -151,25 +158,22 @@ def estimate_faintest_detected_magnitude(stellar_objects: list[StellarObject]) -
         `MINIMUM_STARS_FOR_DEPTH_ESTIMATE` stars have both a positive flux
         and a Gaia G magnitude.
     """
-    fluxes: list[float] = []
+    detected_fluxes: list[float] = []
     zero_points: list[float] = []
-    for star in stellar_objects:
-        flux = optional_float(star.flux)
+    for star, raw_flux in zip(stellar_objects, fluxes, strict=True):
+        flux = optional_float(raw_flux)
         if flux is None or flux <= 0:
             continue
-        fluxes.append(flux)
+        detected_fluxes.append(flux)
         # Only Gaia G magnitudes give a G zero point: a SIMBAD match carries a
         # V magnitude, which differs from G by the star's color.
-        magnitude = optional_float(star.magnitude)
-        if (
-            star.is_catalog_identified
-            and magnitude is not None
-            and catalog_band_of(star) is CatalogBand.GAIA_G
-        ):
+        catalog = star.catalog
+        magnitude = None if catalog is None else optional_float(catalog.mag)
+        if magnitude is not None and catalog_band_of(catalog.band) is CatalogBand.GAIA_G:
             zero_points.append(magnitude + 2.5 * math.log10(flux))
     if len(zero_points) < resolve(MINIMUM_STARS_FOR_DEPTH_ESTIMATE).value:
         return None
-    faint_flux = float(np.percentile(fluxes, FAINT_END_PERCENTILE, method="lower"))
+    faint_flux = float(np.percentile(detected_fluxes, FAINT_END_PERCENTILE, method="lower"))
     return float(np.median(zero_points)) - 2.5 * math.log10(faint_flux)
 
 

@@ -7,7 +7,7 @@ of 120 s): 12 of the 19 flagged stars were not listed as variable in any
 catalog. This module holds the two checks that keep such stars from being
 flagged. Neither check removes a light curve. A star that fails a check keeps
 its light curve and its numbers, and is marked "not judged" with the reason
-(`PhotometryResult.not_judged_reason`), so no warning is lost.
+(`Variability.reason`), so no warning is lost.
 
 * **Steps.** The mount moves the field by several pixels between groups of
   frames, for example when it dithers or re-centers. On M 52 the shift of the

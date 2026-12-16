@@ -18,10 +18,11 @@ from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.test.library_measurement_support import (
     put_stars,
     seed_measurement_targets,
+    star_with_measurements,
 )
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import SpectrumClassification, StellarSpectrum
 from astrometricslib.pipelines.shared.star_catalog_queries import _most_probable_class_first
 
@@ -41,14 +42,7 @@ def _catalog(tmp_path: Path) -> StellarCatalog:
     config.update_config({"Image Library": {"path": str(library_path)}})
     seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13"])
     access = CatalogAccess(config)
-    stars = [
-        StellarObject(
-            id=f"HD {number}",
-            target_ids=["M 13"],
-            photometry=PhotometryResult(fluxes=[1.0, 2.0, 3.0], timestamps=[], time_bjd_tdb=[]),
-        )
-        for number in (1, 2)
-    ]
+    stars = [star_with_measurements(f"HD {number}", "M 13", point_count=3) for number in (1, 2)]
     put_stars(access, stars)
     return StellarCatalog(config, access)
 
@@ -97,7 +91,6 @@ def test_class_probability_order_puts_the_most_probable_first() -> None:
         "D": StellarObject(id="D"),
     }
     storage = SimpleNamespace(
-        get_stars_without_light_curves=lambda ids: [stars[star_id] for star_id in ids],
         get_by_ids=lambda _kind, ids: [stars[star_id] for star_id in ids],
     )
     rows = [{"id": name, "hasSpectra": name != "D"} for name in "ABCD"]

@@ -22,7 +22,7 @@ import pytest
 
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
@@ -41,6 +41,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point
     measure_wavelength_zero_point,
     shift_wavelengths,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
     FRAME_SHAPE,
     ZERO_ORDER_XY,
@@ -474,7 +475,7 @@ def build_pipeline_frame(
 
 def process_star(
     pipeline: pipeline_module.SpectroscopyPipeline, image: _ArrayImage
-) -> tuple[SpectroscopyResult, dict[str, Any]]:
+) -> tuple[AppliedSpectrum, dict[str, Any]]:
     """Extract the star at the zero order and build its result.
 
     Parameters
@@ -486,16 +487,16 @@ def process_star(
 
     Returns
     -------
-    result : `SpectroscopyResult`
+    result : `AppliedSpectrum`
         What the pipeline saved on the star.
     extraction : `dict`
         The extraction result, with the uncorrected wavelengths.
     """
     extraction = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
     star = StellarObject(id="TestStar")
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
-    assert star.spectroscopy is not None
-    return star.spectroscopy, extraction
+    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
+    assert applied is not None
+    return applied, extraction
 
 
 def test_the_pipeline_corrects_the_zero_point_before_the_wavelength_dependent_steps(

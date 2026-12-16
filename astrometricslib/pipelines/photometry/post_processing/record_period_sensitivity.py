@@ -12,13 +12,11 @@ that belongs to the observing side (``wayfindinglib``).
 
 import logging
 from collections.abc import Iterable
-from datetime import datetime
 
 import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import QualityMeasurement
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_METRICS,
     WINDOW_ALIAS_RANKS,
@@ -26,6 +24,7 @@ from astrometricslib.pipelines.photometry.metrics import (
     window_alias_power_metric_name,
 )
 from astrometricslib.pipelines.photometry.processing.observing_window import strongest_window_peaks
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
     build_and_record_measurements,
@@ -37,12 +36,12 @@ logger = logging.getLogger(__name__)
 _SPEC_BY_NAME = {spec.name: spec for spec in PHOTOMETRY_METRICS}
 
 
-def frame_times_days(stellar_objects: Iterable[StellarObject]) -> np.ndarray:
+def frame_times_days(states: Iterable[StarRunState]) -> np.ndarray:
     """Collect the distinct exposure starts of every measured point of a run.
 
     Parameters
     ----------
-    stellar_objects : `Iterable` [`StellarObject`]
+    states : `Iterable` [`StarRunState`]
         The run's stars, with their light curves.
 
     Returns
@@ -51,17 +50,10 @@ def frame_times_days(stellar_objects: Iterable[StellarObject]) -> np.ndarray:
         The distinct exposure starts, in days since 1970-01-01 UTC, sorted.
         Empty when no star has a light curve.
     """
-    stamps: set[datetime] = set()
-    for star in stellar_objects:
-        if star.photometry is not None:
-            stamps.update(star.photometry.timestamps)
-    if not stamps:
+    seconds = [state.curve.time_utc for state in states if len(state.curve)]
+    if not seconds:
         return np.array([], dtype=float)
-    # The light curves keep UTC exposure starts with no zone.
-    epoch = datetime(1970, 1, 1)
-    return np.array(
-        sorted((stamp.replace(tzinfo=None) - epoch).total_seconds() / 86400.0 for stamp in stamps)
-    )
+    return np.unique(np.concatenate(seconds)) / 86400.0
 
 
 def window_alias_measurements(time_days: np.ndarray, context: PipelineRunContext) -> list[QualityMeasurement]:
@@ -111,13 +103,13 @@ def window_alias_measurements(time_days: np.ndarray, context: PipelineRunContext
 
 
 def record_period_sensitivity_quality(
-    stellar_objects: Iterable[StellarObject], context: PipelineRunContext, *, config: object = None
+    states: Iterable[StarRunState], context: PipelineRunContext, *, config: object = None
 ) -> int:
     """Find and store the run's alias peaks; no failure here fails the run.
 
     Parameters
     ----------
-    stellar_objects : `Iterable` [`StellarObject`]
+    states : `Iterable` [`StarRunState`]
         The run's stars, with their light curves.
     context : `PipelineRunContext`
         The run's shared facts.
@@ -130,7 +122,7 @@ def record_period_sensitivity_quality(
         How many rows were new. It is 0 when anything went wrong (logged).
     """
     return build_and_record_measurements(
-        lambda: window_alias_measurements(frame_times_days(stellar_objects), context),
+        lambda: window_alias_measurements(frame_times_days(states), context),
         f"photometry period sensitivity on {context.target_id}",
         config=config,
     )

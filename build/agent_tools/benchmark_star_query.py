@@ -20,34 +20,51 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import astropy.units as u
+import numpy as np
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
+from astropy.timeseries import TimeSeries
+
 from astrometricslib import AppConfiguration, Astrometrics
+from astrometricslib.models.light_curve import build_light_curve
+from astrometricslib.models.stellar_source import StellarObject
 
 
-def _light_curve(points: int, magnitude: float) -> dict[str, list]:
-    """Make one star's light curve, as `StellarObject.photometry` fields.
+def _light_curve(points: int) -> TimeSeries:
+    """Make one star's light curve, as `StellarObject.light_curve`.
 
     Parameters
     ----------
     points : `int`
         Number of points.
-    magnitude : `float`
-        The star's constant magnitude.
 
     Returns
     -------
-    photometry : `dict`
-        Times one minute apart and flat brightness lists.
+    light_curve : `astropy.timeseries.TimeSeries`
+        Times one minute apart and flat brightness columns.
     """
     start = datetime(2026, 1, 1, tzinfo=UTC)
-    return {
-        "timestamps": [start + timedelta(minutes=k) for k in range(points)],
-        "fluxes": [1000.0] * points,
-        "fluxes_normalized": [1.0] * points,
-        "fluxes_detrended": [1.0] * points,
-        "magnitudes": [magnitude] * points,
-        "flux_errors": [10.0] * points,
-        "airmasses": [1.1] * points,
-    }
+    times = Time([(start + timedelta(minutes=k)).timestamp() for k in range(points)], format="unix").tdb
+    ones = np.ones(points)
+    return build_light_curve(
+        times,
+        {
+            "time_basis": "BJD_TDB",
+            "time_site": "benchmark",
+            "saturation_level_adu": 65535.0,
+            "nonlinear_level_adu": 60000.0,
+        },
+        {"exposure_s": [30.0] * points, "nonlinear": [False] * points, "filter": ["L"] * points},
+        flux=1000.0 * ones,
+        flux_err=10.0 * ones,
+        normalized_flux=ones,
+        normalized_flux_err=0.01 * ones,
+        detrended_flux=ones,
+        detrended_flux_err=0.01 * ones,
+        airmass=1.1 * ones,
+        saturated=np.zeros(points, dtype=bool),
+    )
 
 
 def build_library(folder: Path, stars: int, points: int) -> Astrometrics:
@@ -72,14 +89,18 @@ def build_library(folder: Path, stars: int, points: int) -> Astrometrics:
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(folder)}})
     astrometrics = Astrometrics(config)
-    for index in range(stars):
-        astrometrics.stars.create(
-            f"Gaia DR3 {index}",
-            ra_deg=10.0 + index * 1e-4,
-            dec_deg=20.0,
-            magnitude=12.0,
-            photometry=_light_curve(points, 12.0),
+    # Star records come only from detections, so the benchmark saves them
+    # through the library's private catalog access.
+    records = [
+        StellarObject(
+            id=f"Gaia DR3 {index}",
+            name=f"Gaia DR3 {index}",
+            sky=SkyCoord((10.0 + index * 1e-4) * u.deg, 20.0 * u.deg),
+            light_curve=_light_curve(points),
         )
+        for index in range(stars)
+    ]
+    astrometrics.stars._catalog_access.put(records, "stellar_catalog", {})
     return astrometrics
 
 

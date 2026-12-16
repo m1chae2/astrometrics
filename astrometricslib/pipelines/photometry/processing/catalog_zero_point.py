@@ -29,7 +29,7 @@ What the zero point is, in this library:
 
 * **One catalog band per session.** A star's catalog magnitude is either a
   Gaia G magnitude or a SIMBAD V magnitude, and the star record says which
-  catalog it came from (``catalog_match_quality.matched_via``). The two bands
+  catalog it came from (``catalog.quality.matched_via``). The two bands
   are different filters, so mixing them would add scatter that is not the
   sky's. `session_zero_points` prefers Gaia G whenever its fixed set holds at
   least `MINIMUM_STARS_FOR_ZERO_POINT` stars, and falls back to SIMBAD V.
@@ -71,7 +71,7 @@ Every number here is exploratory. The cuts below are design estimates.
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -81,7 +81,7 @@ from astropy.stats import mad_std
 from scipy.stats import theilslopes
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stellar_source import BRIGHTEST_CATALOG_MAGNITUDE, StellarObject
+from astrometricslib.models.stellar_source import BRIGHTEST_CATALOG_MAGNITUDE
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -92,7 +92,6 @@ from astrometricslib.pipelines.shared.quality.frame_statistics import (
     BOOTSTRAP_RESAMPLE_COUNT,
     BOOTSTRAP_SEED,
 )
-from astrometricslib.utilities.table_cells import optional_float
 
 logger = logging.getLogger(__name__)
 
@@ -153,9 +152,11 @@ SESSION_STAR_FRAME_SHARE = TunedParameter(
 )
 
 # The fewest frames a night needs for a spread worth storing by the helper
-# `zero_point_scatter`. Ten frames give a spread whose own error is about a
-# quarter of its value (the standard error of a robust sigma is near
-# 1.2 sigma / sqrt(n)). A design estimate.
+# `zero_point_scatter`. The standard error of a robust sigma is near
+# 1.2 sigma / sqrt(n), so ten frames give an error of 1.2 / sqrt(10) = 0.38,
+# about 38% of the value. A quarter (25%) would need about 23 frames. The
+# ten-frame choice is therefore weaker than first stated; it is kept and
+# reviewed at the #239 validation run. A design estimate.
 MINIMUM_FRAMES_FOR_SCATTER = TunedParameter(
     name="photometry.minimum_frames_for_scatter",
     default=10,
@@ -230,9 +231,9 @@ class CatalogBand(StrEnum):
     SIMBAD_V = "simbad_v"
 
 
-_BAND_BY_MATCH_SOURCE: dict[str, CatalogBand] = {
-    "gaia": CatalogBand.GAIA_G,
-    "simbad": CatalogBand.SIMBAD_V,
+_BAND_BY_CATALOG_BAND: dict[str, CatalogBand] = {
+    "G": CatalogBand.GAIA_G,
+    "V": CatalogBand.SIMBAD_V,
 }
 
 # The bands in the order a session tries them: Gaia G first, because its
@@ -353,61 +354,70 @@ class ZeroPointScatter:
     reason: str
 
 
-def catalog_band_of(star: StellarObject) -> CatalogBand | None:
+@dataclass(frozen=True)
+class StarCatalogColumns:
+    """What the zero point needs to know about each star of a session.
+
+    The columns have one entry per star, in the order of the session's tables.
+
+    Attributes
+    ----------
+    magnitude : `numpy.ndarray`
+        The catalog magnitude (``catalog.mag``), NaN when the star has none.
+    band : `list` [`str` or `None`]
+        The catalog band of that magnitude (``catalog.band``: ``"G"`` for
+        Gaia DR3, ``"V"`` for SIMBAD), `None` for a star with no catalog
+        record.
+    b_minus_v : `numpy.ndarray`
+        The catalog color (``catalog.b_minus_v``), NaN when unknown.
+    ambiguous : `numpy.ndarray`
+        Whether two catalog entries lay close to the star
+        (``catalog.quality.is_ambiguous``), so the magnitude may belong to a
+        neighbor.
+    x_px, y_px : `numpy.ndarray`
+        The star's place on the reference frame, in pixels (private to the
+        run).
+    """
+
+    magnitude: np.ndarray
+    band: list[str | None]
+    b_minus_v: np.ndarray
+    ambiguous: np.ndarray
+    x_px: np.ndarray
+    y_px: np.ndarray
+
+
+def catalog_band_of(band: str | None) -> CatalogBand | None:
     """Say which catalog band a star's magnitude comes from.
 
     Parameters
     ----------
-    star : `StellarObject`
-        A star with its catalog match record.
+    band : `str` or `None`
+        The star's ``catalog.band``.
 
     Returns
     -------
     band : `CatalogBand` or `None`
-        Gaia G for a Gaia match and V for a SIMBAD match. `None` when the
-        star has no match record or an unknown source, because its magnitude
-        cannot then be tied to a band.
+        Gaia G for ``"G"`` and V for ``"V"``. `None` when the star has no
+        band or an unknown one, because its magnitude cannot then be tied to
+        a band.
     """
-    quality = star.catalog_match_quality
-    if quality is None or quality.matched_via is None:
-        return None
-    return _BAND_BY_MATCH_SOURCE.get(quality.matched_via)
-
-
-def _star_position_px(star: StellarObject) -> tuple[float, float] | None:
-    """Read a star's position on the reference frame.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        A star whose ``star_data`` holds its detection.
-
-    Returns
-    -------
-    position : `tuple` [`float`, `float`] or `None`
-        ``(x, y)`` in pixels, or `None` when the star has no position.
-    """
-    data = star.star_data if isinstance(star.star_data, dict) else {}
-    x_px = optional_float(data.get("xcentroid", data.get("x_centroid")))
-    y_px = optional_float(data.get("ycentroid", data.get("y_centroid")))
-    if x_px is None or y_px is None:
-        return None
-    return x_px, y_px
+    return None if band is None else _BAND_BY_CATALOG_BAND.get(band)
 
 
 def central_candidates_by_band(
-    stars: Sequence[StellarObject], frame_shape: tuple[int, int]
+    columns: StarCatalogColumns, frame_shape: tuple[int, int]
 ) -> tuple[dict[CatalogBand, list[int]], str]:
     """List the stars that could join a band's set, before any frame is read.
 
     A star qualifies when it has a catalog magnitude, a recorded catalog
-    source, a position inside the central region and a match that was not
+    band, a position inside the central region and a match that was not
     flagged ambiguous (two catalog entries within the companion radius, so
     the magnitude may belong to a neighbor).
 
     Parameters
     ----------
-    stars : `Sequence` [`StellarObject`]
+    columns : `StarCatalogColumns`
         The session's stars.
     frame_shape : `tuple` [`int`, `int`]
         ``(height, width)`` of the reference frame, in pixels.
@@ -415,7 +425,7 @@ def central_candidates_by_band(
     Returns
     -------
     members : `dict` [`CatalogBand`, `list` [`int`]]
-        For each band, the positions in `stars` of the qualifying stars.
+        For each band, the positions of the qualifying stars.
     summary : `str`
         How many stars each filter left, for a reason text.
     """
@@ -425,20 +435,22 @@ def central_candidates_by_band(
     radius_px = central_radius_half_diagonal_fraction * math.hypot(width, height) / 2.0
     members: dict[CatalogBand, list[int]] = {band: [] for band in CatalogBand}
     with_magnitude = with_band = unambiguous = 0
-    for index, star in enumerate(stars):
-        magnitude = optional_float(star.magnitude)
-        if magnitude is None or magnitude <= BRIGHTEST_CATALOG_MAGNITUDE or star.photometry is None:
+    for index in range(len(columns.band)):
+        magnitude = float(columns.magnitude[index])
+        if not math.isfinite(magnitude) or magnitude <= BRIGHTEST_CATALOG_MAGNITUDE:
             continue
         with_magnitude += 1
-        band = catalog_band_of(star)
+        band = catalog_band_of(columns.band[index])
         if band is None:
             continue
         with_band += 1
-        if star.catalog_match_quality is not None and star.catalog_match_quality.is_ambiguous:
+        if bool(columns.ambiguous[index]):
             continue
         unambiguous += 1
-        position = _star_position_px(star)
-        if position is None or math.hypot(position[0] - center_x, position[1] - center_y) > radius_px:
+        x_px, y_px = float(columns.x_px[index]), float(columns.y_px[index])
+        if not (math.isfinite(x_px) and math.isfinite(y_px)):
+            continue
+        if math.hypot(x_px - center_x, y_px - center_y) > radius_px:
             continue
         members[band].append(index)
     summary = (
@@ -651,62 +663,38 @@ def _color_slope(offsets: np.ndarray, colors: np.ndarray, band: CatalogBand) -> 
     return slope, ""
 
 
-def _light_curve_matrices(
-    stars: Sequence[StellarObject],
-    indices: Sequence[int],
-    frame_count: int,
-    peak_adu_by_star_id: Mapping[str, Sequence[float]],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Stack the chosen stars' light curves into one array per quantity.
+@dataclass(frozen=True)
+class RawFrameTables:
+    """The raw measurements of a session as tables, before any frame goes.
 
-    A star whose light curve does not hold exactly one entry per frame keeps
-    NaN fluxes and peaks, so it fails every cut.
+    Every table has one row per star and one column per measured frame, the
+    frames in the order of their exposure start.
 
-    Parameters
+    Attributes
     ----------
-    stars : `Sequence` [`StellarObject`]
-        The session's stars.
-    indices : `Sequence` [`int`]
-        The positions of the stars to stack.
-    frame_count : `int`
-        The number of frames.
-    peak_adu_by_star_id : `Mapping` [`str`, `Sequence` [`float`]]
-        Each star's peak pixel in each frame, in the order of its light curve.
-
-    Returns
-    -------
-    flux, flux_error, saturated, peak : `tuple` [`numpy.ndarray`]
-        Arrays with one row per star and one column per frame.
+    flux, flux_error : `numpy.ndarray`
+        The flux and its error, in ADU per second.
+    saturated : `numpy.ndarray`
+        Whether the star reached saturation (`bool`).
+    peak : `numpy.ndarray`
+        The largest aperture pixel in ADU (NaN where unknown).
     """
-    shape = (len(indices), frame_count)
-    flux = np.full(shape, np.nan)
-    flux_error = np.full(shape, np.nan)
-    saturated = np.zeros(shape, dtype=bool)
-    peak = np.full(shape, np.nan)
-    for row, star_index in enumerate(indices):
-        star = stars[star_index]
-        light_curve = star.photometry
-        if light_curve is None or len(light_curve.fluxes) != frame_count:
-            continue
-        flux[row] = light_curve.fluxes
-        if len(light_curve.flux_errors) == frame_count:
-            flux_error[row] = light_curve.flux_errors
-        if len(light_curve.is_saturated) == frame_count:
-            saturated[row] = light_curve.is_saturated
-        star_peaks = peak_adu_by_star_id.get(star.id)
-        if star_peaks is not None and len(star_peaks) == frame_count:
-            peak[row] = star_peaks
-    return flux, flux_error, saturated, peak
+
+    flux: np.ndarray
+    flux_error: np.ndarray
+    saturated: np.ndarray
+    peak: np.ndarray
 
 
 def session_zero_points(
     session_id: str,
-    stars: Sequence[StellarObject],
+    columns: StarCatalogColumns,
+    tables: RawFrameTables,
+    frame_starts: Sequence[datetime],
     frame_paths: Sequence[str],
     frame_shape: tuple[int, int],
     *,
     photometric_linearity_limit_adu: float | None,
-    peak_adu_by_star_id: Mapping[str, Sequence[float]],
     errors_assume_unit_gain: bool = False,
 ) -> SessionZeroPoints:
     """Find the zero point of every frame of a session.
@@ -719,20 +707,20 @@ def session_zero_points(
     ----------
     session_id : `str`
         The session's id.
-    stars : `Sequence` [`StellarObject`]
-        The session's stars, with raw light curves and catalog data. Their
-        light curves must still hold every measured frame.
-    frame_paths : `Sequence` [`str`]
-        The path of each measured frame, in the order of the light curves.
-        When its length is not the number of frames, no frame gets a path.
+    columns : `StarCatalogColumns`
+        What the catalog says about each star of the session.
+    tables : `RawFrameTables`
+        The raw measurements, stars by frames.
+    frame_starts : `~collections.abc.Sequence` [`datetime`]
+        The exposure start of each frame, in the order of the tables' columns.
+    frame_paths : `~collections.abc.Sequence` [`str`]
+        The path of each measured frame, in the same order. When its length is
+        not the number of frames, no frame gets a path.
     frame_shape : `tuple` [`int`, `int`]
         ``(height, width)`` of the reference frame, in pixels.
     photometric_linearity_limit_adu : `float` or `None`
         The camera profile's photometric linearity limit. Without it nothing
         is measured, because bright, nonlinear stars could not be left out.
-    peak_adu_by_star_id : `Mapping` [`str`, `Sequence` [`float`]]
-        Each star's largest aperture pixel in each frame, in the order of
-        its light curve.
     errors_assume_unit_gain : `bool`, optional
         Whether the flux errors assumed 1 electron per ADU. It is carried to
         the record step, which marks the rows assumed.
@@ -745,11 +733,7 @@ def session_zero_points(
     """
     minimum_stars_for_zero_point = resolve(MINIMUM_STARS_FOR_ZERO_POINT).value
     session_star_frame_share = resolve(SESSION_STAR_FRAME_SHARE).value
-    # Every star's light curve holds the same frames in the same order, so the
-    # first one that has any names them.
-    timestamps = next(
-        (star.photometry.timestamps for star in stars if star.photometry and star.photometry.timestamps), []
-    )
+    timestamps = list(frame_starts)
     frame_count = len(timestamps)
     paths: list[str | None] = list(frame_paths) if len(frame_paths) == frame_count else [None] * frame_count
     if frame_count == 0 and frame_paths:
@@ -769,7 +753,7 @@ def session_zero_points(
     band: CatalogBand | None = None
     band_reason = ""
     star_set_size = 0
-    candidates, candidate_summary = central_candidates_by_band(stars, frame_shape)
+    candidates, candidate_summary = central_candidates_by_band(columns, frame_shape)
     if photometric_linearity_limit_adu is None:
         band_reason = (
             "the camera profile gives no photometric linearity limit, so stars in the nonlinear range "
@@ -779,9 +763,10 @@ def session_zero_points(
         counts: dict[CatalogBand, int] = {}
         for candidate_band in _BANDS_IN_PREFERENCE_ORDER:
             indices = candidates[candidate_band]
-            flux, flux_error, saturated, peak = _light_curve_matrices(
-                stars, indices, frame_count, peak_adu_by_star_id
-            )
+            flux = tables.flux[indices]
+            flux_error = tables.flux_error[indices]
+            saturated = tables.saturated[indices]
+            peak = tables.peak[indices]
             usable = usable_star_mask(flux, flux_error, saturated, peak, photometric_linearity_limit_adu)
             rows = fixed_star_rows(usable)
             counts[candidate_band] = int(rows.size)
@@ -790,20 +775,10 @@ def session_zero_points(
                 star_set_size = int(rows.size)
                 chosen_indices = [indices[row] for row in rows]
                 estimates = differential_frame_estimates(
-                    np.array(
-                        [optional_float(stars[index].magnitude) for index in chosen_indices], dtype=float
-                    ),
+                    columns.magnitude[chosen_indices].astype(float),
                     flux[rows],
                     usable[rows],
-                    np.array(
-                        [
-                            value
-                            if (value := optional_float(stars[index].b_minus_v)) is not None
-                            else math.nan
-                            for index in chosen_indices
-                        ],
-                        dtype=float,
-                    ),
+                    columns.b_minus_v[chosen_indices].astype(float),
                     band,
                 )
                 break

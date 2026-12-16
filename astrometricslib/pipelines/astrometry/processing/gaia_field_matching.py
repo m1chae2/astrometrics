@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 from astropy import units as u
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 from astropy.wcs import WCS
 from erfa import ErfaWarning
@@ -27,7 +27,6 @@ from astrometricslib._internal.drivers.interfaces.plate_solve_driver import (
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.catalog_values import _GAIA_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.post_processing.assess_match_quality import assess_match_quality
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
@@ -53,10 +52,8 @@ from astrometricslib.pipelines.astrometry.processing.gaia_tile_queries import (
 from astrometricslib.pipelines.astrometry.processing.star_detection import (
     estimate_faintest_detected_magnitude,
 )
-from astrometricslib.pipelines.shared.catalog_star_identity import (
-    CATALOG_MATCH_RADIUS_ARCSEC,
-    gaia_dr3_source_id_from_names,
-)
+from astrometricslib.pipelines.shared.catalog_star_identity import CATALOG_MATCH_RADIUS_ARCSEC
+from astrometricslib.pipelines.shared.catalog_values_from_rows import catalog_values_from_gaia
 from astrometricslib.pipelines.shared.star_kinds import position_only_star_id
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.gaia_record_ids import gaia_record_id
@@ -100,7 +97,7 @@ def read_catalog_magnitude(match: Any, column_names: list[str]) -> float | None:
 
     A catalog often has no brightness for a star (the value is masked, or
     the column is missing). That case must stay `None`, meaning "not yet
-    known" (see `StellarObject.magnitude`). Returning ``0.0`` instead
+    known" (see `CatalogValues.mag`). Returning ``0.0`` instead
     would look like a real measurement, since magnitude 0 is about as
     bright as Vega, and it would also stop a real magnitude from being
     filled in later.
@@ -122,35 +119,6 @@ def read_catalog_magnitude(match: Any, column_names: list[str]) -> float | None:
         if column_name in match.colnames:
             return optional_float(match[column_name])
     return None
-
-
-def read_proper_motion(match: Any) -> tuple[float | None, float | None]:
-    """Read a star's proper motion from a catalog row, if the row has one.
-
-    Proper motion is how fast a star drifts across the sky. Gaia's tiles
-    carry it; a SIMBAD answer has it only when the query asked for it.
-
-    Parameters
-    ----------
-    match : `astropy.table.Row`
-        One row of a SIMBAD or Gaia result table.
-
-    Returns
-    -------
-    pm_ra_cosdec_mas_yr, pm_dec_mas_yr : `float` or `None`
-        The motion along right ascension (with the cosine of the declination
-        included, as both catalogs give it) and along declination, in
-        milliarcseconds per year. Both `None` unless the row has both as
-        finite numbers.
-    """
-    columns = {name.lower(): name for name in match.colnames}
-    if "pmra" not in columns or "pmdec" not in columns:
-        return None, None
-    pm_ra = optional_float(match[columns["pmra"]])
-    pm_dec = optional_float(match[columns["pmdec"]])
-    if pm_ra is None or pm_dec is None or not (math.isfinite(pm_ra) and math.isfinite(pm_dec)):
-        return None, None
-    return pm_ra, pm_dec
 
 
 def _table_has_proper_motion(result_table: Any) -> bool:
@@ -251,6 +219,49 @@ def read_observation_time(header: Any) -> Time | None:
         return None
 
 
+def read_stack_mid_time(header: Any) -> Time | None:
+    """Read the middle of the time an image (or a stack) was exposed.
+
+    A star's measured position (``StellarObject.sky``) carries this time as
+    its ``obstime``. Siril writes ``DATE-OBS`` (the first frame's start) and
+    ``DATE-END`` (the last frame's end) on a stack, so the middle is halfway
+    between them. A single frame has no ``DATE-END``, so its middle is its
+    ``DATE-OBS`` plus half its ``EXPTIME``. A header with only ``DATE-OBS``
+    gives that time. Over a night the difference matters far less than the
+    proper motion of any star (a star moving 1 arcsecond per year shifts
+    0.0001 arcseconds in an hour).
+
+    Parameters
+    ----------
+    header : `astropy.io.fits.Header` or `None`
+        The image header.
+
+    Returns
+    -------
+    mid_time : `astropy.time.Time` or `None`
+        The time in UTC, or `None` when the header has no readable
+        ``DATE-OBS``.
+    """
+    start = read_observation_time(header)
+    if start is None:
+        return None
+    end_text = header.get("DATE-END")
+    if end_text:
+        try:
+            end = Time(str(end_text), scale="utc")
+        except ValueError:
+            end = None
+        if end is not None and end >= start:
+            return start + (end - start) / 2.0
+    try:
+        exposure_s = float(header.get("EXPTIME") or 0.0)
+    except TypeError, ValueError:
+        exposure_s = 0.0
+    if exposure_s > 0 and math.isfinite(exposure_s) and not int(header.get("STACKCNT", 0) or 0) > 1:
+        return start + (exposure_s / 2.0) * u.s
+    return start
+
+
 class GaiaFieldMatching:
     """The Gaia matching layer of `StarIdentifier`, with the run's state.
 
@@ -272,6 +283,8 @@ class GaiaFieldMatching:
     solve_attempted: bool
     catalog_match_separations_arcsec: list[float]
     _nearest_catalog_by_star: dict[int, float]
+    _sources_by_star: dict[int, tuple[StellarObject, dict]]
+    stack_mid_time: Time | None
     plate_solve_fit_residual_rms_arcsec: float | None
     plate_solve_matched_star_count: int | None
     observation_time: Time | None
@@ -295,6 +308,55 @@ class GaiaFieldMatching:
         """
         if flag not in self.astrometry_flags:
             self.astrometry_flags.append(flag)
+
+    def _source_of(self, stellar_object: StellarObject) -> dict:
+        """Give the star finder's own row of a detected star.
+
+        The row is kept by the identifier (not on the star) when
+        `_build_stellar_objects_from_sources` makes the star. Its
+        ``xcentroid`` and ``ycentroid`` count pixels from 0 (the finder's
+        convention).
+
+        Parameters
+        ----------
+        stellar_object : `StellarObject`
+            A star made by `_build_stellar_objects_from_sources`.
+
+        Returns
+        -------
+        source : `dict`
+            The finder's row for the star. Empty for a star this identifier
+            did not make, which then has no pixel position.
+        """
+        kept = self._sources_by_star.get(id(stellar_object))
+        return kept[1] if kept is not None and kept[0] is stellar_object else {}
+
+    def _set_measured_sky(self, stellar_object: StellarObject, ra_deg: float, dec_deg: float) -> None:
+        """Record where the plate solution puts a detected star.
+
+        This is the star's own measured position (``sky``). The time of the
+        position is the middle of the stack's exposure, so a catalog
+        position can be moved to the same date before the two are compared.
+        The error is the solver's fit residual (the RMS distance between its
+        matched stars and their catalog positions), which is the same for
+        every star of the solution and says how well the solution places a
+        star. It stays `None` when the solver gave none (a sky map read
+        from the file's header).
+
+        Parameters
+        ----------
+        stellar_object : `StellarObject`
+            The star. Changed in place.
+        ra_deg, dec_deg : `float`
+            The measured position, in degrees (ICRS).
+        """
+        stellar_object.sky = SkyCoord(
+            ra_deg * u.deg, dec_deg * u.deg, frame="icrs", obstime=self.stack_mid_time
+        )
+        residual = self.plate_solve_fit_residual_rms_arcsec
+        stellar_object.sky_err = (
+            Angle(residual, u.arcsec) if residual is not None and math.isfinite(residual) else None
+        )
 
     @property
     def nearest_catalog_separations_arcsec(self) -> list[float]:
@@ -341,6 +403,8 @@ class GaiaFieldMatching:
     ) -> tuple[dict[int, tuple[float, float]], float, float, float | None]:
         """Project every star's pixel position to sky coordinates.
 
+        Each star that projects also gets its measured position (``sky``).
+
         This allows us to ask SIMBAD/Gaia only for the specific area
         where our stars are, rather than the entire picture. If the
         stars are only in one corner of the image, this makes the
@@ -364,7 +428,7 @@ class GaiaFieldMatching:
         # located.
         sky_positions: dict[int, tuple[float, float]] = {}  # id(obj) -> (ra, dec)
         for stellar_object in stellar_objects:
-            star = stellar_object.star_data
+            star = self._source_of(stellar_object)
             x = star.get("x_centroid", star.get("xcentroid"))
             y = star.get("y_centroid", star.get("ycentroid"))
             if x is None or y is None:
@@ -374,6 +438,8 @@ class GaiaFieldMatching:
                 sky_positions[id(stellar_object)] = (float(ra[0]), float(dec[0]))
             except DATA_ERRORS as e:
                 logger.warning("Failed to project pixel (%s, %s) to sky: %s", x, y, e)
+                continue
+            self._set_measured_sky(stellar_object, *sky_positions[id(stellar_object)])
 
         query_radius_deg = None
         if sky_positions:
@@ -507,17 +573,12 @@ class GaiaFieldMatching:
                         gaia_table[index],
                         float(gaia_coords[index].ra.deg),
                         float(gaia_coords[index].dec.deg),
-                        measured_position=(ra, dec),
+                        separation_arcsec,
                     )
                     # Same reason as the SIMBAD match above: the residual
                     # RMS must cover every catalog match, not just
                     # whichever catalog happened to resolve a star first.
                     self.catalog_match_separations_arcsec.append(separation_arcsec)
-                    # Gaia matching runs no unresolved-companion check
-                    # today (see _is_unresolved_match/
-                    # brightest_unresolved_entry_index, SIMBAD-only), so
-                    # is_ambiguous is always False here, not unknown.
-                    stellar_object.catalog_match_quality = assess_match_quality("gaia", separation_arcsec)
                     logger.info("  Gaia match: %s at (%.4f, %.4f)", stellar_object.name, ra, dec)
                 else:
                     still_unmatched.append(stellar_object)
@@ -603,7 +664,9 @@ class GaiaFieldMatching:
         stellar_objects : `list` [`StellarObject`]
             Every detected star of the image, after the catalog matching.
         """
-        faintest = estimate_faintest_detected_magnitude(stellar_objects)
+        faintest = estimate_faintest_detected_magnitude(
+            stellar_objects, [self._source_of(star).get("flux") for star in stellar_objects]
+        )
         prediction = self.gaia_depth_prediction
         if prediction is None:
             prediction = GaiaDepthPrediction(
@@ -686,8 +749,6 @@ class GaiaFieldMatching:
                 field_id = position_only_star_id(ra, dec)
                 stellar_object.id = field_id
                 stellar_object.name = field_id
-                stellar_object.right_ascension = ra
-                stellar_object.declination = dec
 
     def _apply_gaia_match(
         self,
@@ -695,8 +756,7 @@ class GaiaFieldMatching:
         match: Any,
         ra: float,
         dec: float,
-        *,
-        measured_position: tuple[float, float] | None = None,
+        separation_arcsec: float,
     ) -> None:
         """Copy the star details from Gaia into our star object.
 
@@ -704,8 +764,9 @@ class GaiaFieldMatching:
         own position for epoch 2016.0 with the proper motion when the row has
         them, else the position given (moved to the image's date) labeled
         2016.0 with no proper motion. The star keeps the position we measured
-        through the plate solution. Without a measured position (a caller
-        that has none) the star takes the Gaia position given.
+        through the plate solution (``sky``, set when the stars were placed
+        on the sky). The match quality (distance and ambiguity) goes in the
+        catalog values too.
 
         Parameters
         ----------
@@ -715,8 +776,8 @@ class GaiaFieldMatching:
             The Gaia row.
         ra, dec : `float`
             Gaia's position for the star at the image's date, in degrees.
-        measured_position : `tuple` [`float`, `float`], optional
-            Our measured position, ``(ra, dec)`` in degrees.
+        separation_arcsec : `float`
+            How far our measured position is from Gaia's, in arcseconds.
         """
         source_id = None
         for col in ["DESIGNATION", "designation", "source_id", "SOURCE_ID"]:
@@ -731,37 +792,18 @@ class GaiaFieldMatching:
         elif not source_id.startswith("Gaia"):
             source_id = gaia_record_id(source_id)
 
-        # Stays None when Gaia has no G-band value for this star.
-        magnitude = read_catalog_magnitude(match, ["phot_g_mean_mag", "PHOT_G_MEAN_MAG", "g_mag"])
-
         stellar_object.name = source_id
         stellar_object.id = source_id
-        stellar_object.gaia_dr3_source_id = gaia_dr3_source_id_from_names([source_id])
-        stellar_object.spectral_type = "Unknown"
-        stellar_object.stellar_spectral_type = "Unknown"
-        stellar_object.magnitude = magnitude
-        own_ra, own_dec = measured_position if measured_position is not None else (ra, dec)
-        stellar_object.right_ascension = float(own_ra)
-        stellar_object.declination = float(own_dec)
-        proper_motion = read_proper_motion(match)
-        columns = {name.lower() for name in match.colnames}
-        if "ra" in columns and "dec" in columns and proper_motion[0] is not None:
-            catalog_ra, catalog_dec = float(match["ra"]), float(match["dec"])
-        else:
-            catalog_ra, catalog_dec, proper_motion = float(ra), float(dec), (None, None)
-        stellar_object.catalog = CatalogValues(
-            source="Gaia DR3",
-            # The astrometry run stamps its job on the match record; the
-            # reader fills this from there.
-            job_id="",
-            sky=_catalog_sky(catalog_ra, catalog_dec, _GAIA_EPOCH, *proper_motion),
-            spectral_type=None,
-            mag=magnitude,
-            band="G" if magnitude is not None else None,
-            gaia_source_id=stellar_object.gaia_dr3_source_id,
+        # The astrometry run stamps its job on the record (see the runner).
+        # Gaia's row has no aliases or spectral type, so the record has none.
+        catalog = catalog_values_from_gaia(match, "", ra_deg=ra, dec_deg=dec)
+        # Gaia matching runs no unresolved-companion check today (see
+        # `_is_unresolved_match` and `brightest_unresolved_entry_index`,
+        # SIMBAD only), so ``is_ambiguous`` is always False here, not unknown.
+        stellar_object.catalog = catalog.model_copy(
+            update={"quality": assess_match_quality("gaia", separation_arcsec)}
         )
-        stellar_object.is_catalog_identified = True
-        magnitude_text = f"{magnitude:.2f}" if magnitude is not None else "unknown"
+        magnitude_text = f"{catalog.mag:.2f}" if catalog.mag is not None else "unknown"
         logger.info(
             "  Identified (Gaia): %s (mag: %s) at %.4f, %.4f", stellar_object.name, magnitude_text, ra, dec
         )

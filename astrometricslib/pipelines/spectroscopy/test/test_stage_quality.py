@@ -10,7 +10,6 @@ and that the run-level roll-up counts failures and takes medians.
 """
 
 import math
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -23,11 +22,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     StageQualityMetric,
     metric,
 )
-from astrometricslib.models.stellar_source import (
-    AMBIGUOUS_RMS_GAP,
-    NO_GOOD_MATCH_RMS,
-    SpectroscopyResult,
-)
+from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
 from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATION_FLAG_THRESHOLD
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     output_quality_checkpoint,
@@ -36,6 +31,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.record_quality impor
     stage_quality_rows,
     summarize_stage_quality,
 )
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
     assess_input_quality,
     input_quality_checkpoint,
@@ -49,6 +45,7 @@ from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum
 from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import _build_result
 
 
@@ -477,19 +474,19 @@ def test_final_checkpoint_for_an_unclassified_spectrum_judges_nothing() -> None:
 
 
 @pytest.fixture(scope="module")
-def pipeline_result() -> SpectroscopyResult:
+def pipeline_result() -> AppliedSpectrum:
     """Build one result from a synthetic frame with the real pipeline.
 
     Returns
     -------
-    result : `SpectroscopyResult`
-        What the pipeline saved on the star.
+    result : `AppliedSpectrum`
+        The spectrum record the pipeline built.
     """
     return _build_result("traced")
 
 
 def test_a_pipeline_built_result_has_the_four_checkpoints_in_stage_order(
-    pipeline_result: SpectroscopyResult,
+    pipeline_result: AppliedSpectrum,
 ) -> None:
     """The saved result lists the four stages in order."""
     assert [checkpoint.stage for checkpoint in pipeline_result.stage_quality] == list(STAGE_ORDER)
@@ -497,7 +494,7 @@ def test_a_pipeline_built_result_has_the_four_checkpoints_in_stage_order(
 
 
 def test_every_metric_of_a_pipeline_built_result_follows_its_limit(
-    pipeline_result: SpectroscopyResult,
+    pipeline_result: AppliedSpectrum,
 ) -> None:
     """Each metric is unique, and ``passed`` agrees with limit and value."""
     for checkpoint in pipeline_result.stage_quality:
@@ -514,18 +511,18 @@ def test_every_metric_of_a_pipeline_built_result_follows_its_limit(
 
 
 def test_the_checkpoints_of_a_pipeline_built_result_repeat_the_stored_numbers(
-    pipeline_result: SpectroscopyResult,
+    pipeline_result: AppliedSpectrum,
 ) -> None:
     """Checkpoints 0, 1 and 3 hold the same numbers as the older records."""
     raw, pre, _, post = (by_name(checkpoint) for checkpoint in pipeline_result.stage_quality)
     input_quality = pipeline_result.input_quality
     assert input_quality is not None
 
-    assert raw["valid_fraction"].value == pytest.approx(pipeline_result.valid_fraction)
+    assert raw["valid_fraction"].value == pytest.approx(pipeline_result.extraction.valid_fraction)
     assert raw["zero_order_saturated_fraction"].value == input_quality.zero_order_saturated_pixel_fraction
     assert pre["resolution_element"].value == pytest.approx(input_quality.resolution_element_angstrom)
     assert pre["signal_to_noise"].value == input_quality.signal_to_noise
-    assert pre["valid_fraction"].value == pytest.approx(pipeline_result.valid_fraction)
+    assert pre["valid_fraction"].value == pytest.approx(pipeline_result.extraction.valid_fraction)
     unclassified = pipeline_result.self_determined_spectral_type in ("", "Unknown")
     assert post["rms_gap_to_second_best"].value == (
         None if unclassified else pipeline_result.rms_gap_to_second_best
@@ -533,7 +530,7 @@ def test_the_checkpoints_of_a_pipeline_built_result_repeat_the_stored_numbers(
 
 
 def test_the_processing_checkpoint_of_a_pipeline_built_result_matches_the_classification(
-    pipeline_result: SpectroscopyResult,
+    pipeline_result: AppliedSpectrum,
 ) -> None:
     """Checkpoint 2 repeats the classification RMS and gaps."""
     processing = by_name(pipeline_result.stage_quality[2])
@@ -549,18 +546,15 @@ def test_the_processing_checkpoint_of_a_pipeline_built_result_matches_the_classi
     assert processing["second_order_risky_fraction"].value is not None
 
 
-def test_the_stage_quality_round_trips_through_camel_case(pipeline_result: SpectroscopyResult) -> None:
-    """The result keeps its checkpoints through ``stageQuality`` and back."""
-    dumped = pipeline_result.model_dump(by_alias=True)
+def test_the_stage_quality_round_trips_through_its_dumped_form(pipeline_result: AppliedSpectrum) -> None:
+    """The checkpoints keep their stages and metrics through a reload."""
+    dumped = [checkpoint.model_dump() for checkpoint in pipeline_result.stage_quality]
 
-    assert [checkpoint["stage"] for checkpoint in dumped["stageQuality"]] == list(STAGE_ORDER)
-    assert "metrics" in dumped["stageQuality"][0]
-    assert SpectroscopyResult.model_validate(dumped).stage_quality == pipeline_result.stage_quality
-
-
-def test_a_result_saved_before_the_checkpoints_loads_with_an_empty_list() -> None:
-    """An old stored spectrum has no ``stageQuality`` and still loads."""
-    assert SpectroscopyResult.model_validate({}).stage_quality == []
+    assert [checkpoint["stage"] for checkpoint in dumped] == list(STAGE_ORDER)
+    assert "metrics" in dumped[0]
+    assert [StageQualityCheckpoint.model_validate(checkpoint) for checkpoint in dumped] == (
+        pipeline_result.stage_quality
+    )
 
 
 # ------------------------------------- the older assessment is unchanged
@@ -658,17 +652,16 @@ def test_the_rollup_leaves_out_a_metric_no_spectrum_measured() -> None:
 def test_the_rollup_accepts_the_dictionaries_a_batch_worker_returns() -> None:
     """Worker rows give the same roll-up as the objects."""
     stars = [
-        SimpleNamespace(spectroscopy=SimpleNamespace(stage_quality=checkpoints_for(0.3, 0.5))),
-        SimpleNamespace(spectroscopy=SimpleNamespace(stage_quality=checkpoints_for(0.1, 0.7))),
-        SimpleNamespace(spectroscopy=None),
-        SimpleNamespace(spectroscopy=SimpleNamespace(stage_quality=[])),
+        SpectrumRunRecord(star_id="A", stage_quality=checkpoints_for(0.3, 0.5)),
+        SpectrumRunRecord(star_id="B", stage_quality=checkpoints_for(0.1, 0.7)),
+        SpectrumRunRecord(star_id="C", stage_quality=[]),
     ]
     rows = stage_quality_rows(stars)
 
     assert len(rows) == 2
     assert isinstance(rows[0][0], dict)
     assert summarize_stage_quality(rows) == summarize_stage_quality([
-        star.spectroscopy.stage_quality for star in stars[:2]
+        star.stage_quality for star in stars[:2]
     ])
 
 

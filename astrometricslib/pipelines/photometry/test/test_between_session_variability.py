@@ -8,14 +8,10 @@ fainter in the second session (a flux ratio of 0.759), merge them, and check
 that the merge keeps the ratio and the search flags only the fainter star.
 """
 
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-
+import astropy.units as u
 import numpy as np
 import pytest
 
-from astrometricslib.models.quality.quality_summary import FrameEnsembleComposition
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.batch import (
     _match_and_merge_across_sessions,
     _merge_light_curves,
@@ -26,74 +22,73 @@ from astrometricslib.pipelines.photometry.processing.variability_analyzer import
     identify_long_term_variable_candidates,
 )
 from astrometricslib.pipelines.photometry.runner import _format_variable_candidates
+from astrometricslib.pipelines.photometry.test.state_helpers import (
+    analyzer_stub,
+    make_state,
+)
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 # 0.3 mag fainter: 10 ** (-0.4 * 0.3) = 0.7586, written to three places.
 _FAINT_RATIO = 0.759
 _POINTS_PER_SESSION = 12
 _NOISE_SIGMA = 0.01
-_START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def _session_light_curve(
-    level: float, day_offset: int, seed: int, noise_sigma: float = _NOISE_SIGMA
-) -> PhotometryResult:
+def _session_state(
+    star_id: str, level: float, day_offset: int, seed: int, ra_deg: float = np.nan
+) -> StarRunState:
     """Build one session of a star's light curve at a given normalized level.
 
     Parameters
     ----------
+    star_id : `str`
+        The star's id.
     level : `float`
         The star's normalized flux for the session before noise is added.
     day_offset : `int`
         Days after the first night that the session starts.
     seed : `int`
         Seed for the noise, so every run sees the same numbers.
-    noise_sigma : `float`, optional
-        Standard deviation of the added noise, on the normalized scale.
+    ra_deg : `float`, optional
+        The place the star was measured at.
 
     Returns
     -------
-    light_curve : `PhotometryResult`
+    state : `StarRunState`
         A session with `_POINTS_PER_SESSION` frames, 5 minutes apart.
     """
     rng = np.random.default_rng(seed)
-    normalized = (level + rng.normal(0.0, noise_sigma, _POINTS_PER_SESSION)).tolist()
-    return PhotometryResult(
-        timestamps=[_START + timedelta(days=day_offset, minutes=5 * i) for i in range(_POINTS_PER_SESSION)],
-        fluxes=[1000.0 * value for value in normalized],
-        fluxes_normalized=normalized,
-        fluxes_detrended=normalized,
-        airmasses=[1.1] * _POINTS_PER_SESSION,
-        is_saturated=[False] * _POINTS_PER_SESSION,
-    )
+    normalized = level + rng.normal(0.0, _NOISE_SIGMA, _POINTS_PER_SESSION)
+    return make_state(star_id, normalized, day_offset=day_offset, ra_deg=ra_deg, dec_deg=20.0)
 
 
-def _analyzer_stub(ensemble_size: int, ensemble_flux: float) -> SimpleNamespace:
-    """Build a stand-in for a session's analyzer with ensemble information.
+def _session_summary(state: StarRunState, session_id: str, ensemble_size: int, ensemble_flux: float):  # ruff: ignore[missing-return-type-private-function]
+    """Record what one session contributed to a star.
 
     Parameters
     ----------
+    state : `StarRunState`
+        The star as the session measured it.
+    session_id : `str`
+        The session.
     ensemble_size : `int`
-        The number of comparison stars used in every frame.
+        The comparison stars used in every frame.
     ensemble_flux : `float`
-        The ensemble median flux in every frame, in counts.
+        The ensemble flux in every frame.
 
     Returns
     -------
-    analyzer : `SimpleNamespace`
-        An object with the two attributes the session summary reads.
+    summary : `SessionPhotometry`
+        The summary.
     """
-    return SimpleNamespace(
-        frame_ensemble_composition=[
-            FrameEnsembleComposition(frame_path=f"frame{i}.fits", ensemble_size=ensemble_size)
-            for i in range(_POINTS_PER_SESSION)
-        ],
-        frame_reference_flux={
-            _START + timedelta(minutes=i): ensemble_flux for i in range(_POINTS_PER_SESSION)
-        },
+    return _summarize_session_for_star(
+        session_id,
+        analyzer_stub([state], ensemble_size=ensemble_size, ensemble_flux=ensemble_flux),
+        state.curve,
     )
 
 
-def _merged_star(star_id: str, level_a: float, level_b: float, seed: int) -> StellarObject:
+def _merged_star(star_id: str, level_a: float, level_b: float, seed: int) -> StarRunState:
     """Build a star seen in two sessions and merge the two light curves.
 
     Parameters
@@ -107,31 +102,25 @@ def _merged_star(star_id: str, level_a: float, level_b: float, seed: int) -> Ste
 
     Returns
     -------
-    star : `StellarObject`
-        A star whose photometry is the merge of the two sessions, with
+    state : `StarRunState`
+        A star whose light curve is the merge of the two sessions, with
         session summaries recorded.
     """
-    session_a = _session_light_curve(level_a, 0, seed)
-    session_b = _session_light_curve(level_b, 10, seed + 1)
-    session_a.session_summaries = [
-        _summarize_session_for_star("night_a", _analyzer_stub(100, 5000.0), session_a)
-    ]
-    session_b.session_summaries = [
-        _summarize_session_for_star("night_b", _analyzer_stub(80, 4200.0), session_b)
-    ]
-    star = StellarObject(id=star_id)
-    star.photometry = _merge_light_curves(session_a, session_b)
-    return star
+    session_a = _session_state(star_id, level_a, 0, seed)
+    session_b = _session_state(star_id, level_b, 10, seed + 1)
+    session_a.sessions = [_session_summary(session_a, "night_a", 100, 5000.0)]
+    session_b.sessions = [_session_summary(session_b, "night_b", 80, 4200.0)]
+    return _merge_light_curves(session_a, session_b)
 
 
-def _second_to_first_median_ratio(light_curve: PhotometryResult) -> float:
+def _second_to_first_median_ratio(state: StarRunState) -> float:
     """Measure the level of the second session relative to the first.
 
     Parameters
     ----------
-    light_curve : `PhotometryResult`
-        A merged light curve of two sessions with `_POINTS_PER_SESSION`
-        frames each, sorted by time.
+    state : `StarRunState`
+        A merged star of two sessions with `_POINTS_PER_SESSION` frames each,
+        sorted by time.
 
     Returns
     -------
@@ -139,7 +128,7 @@ def _second_to_first_median_ratio(light_curve: PhotometryResult) -> float:
         Median normalized flux of the later session over that of the
         earlier session.
     """
-    fluxes = np.array(light_curve.fluxes_normalized)
+    fluxes = state.curve.normalized
     return float(np.median(fluxes[_POINTS_PER_SESSION:]) / np.median(fluxes[:_POINTS_PER_SESSION]))
 
 
@@ -151,13 +140,11 @@ def test_merge_keeps_the_ratio_between_session_levels() -> None:
     first session's points, for both the normalized and the detrended flux.
     """
     star = _merged_star("faint", 1.0, _FAINT_RATIO, seed=10)
-    flux_normalized = np.array(star.photometry.fluxes_normalized)
-    flux_detrended = np.array(star.photometry.fluxes_detrended)
 
-    for merged in (flux_normalized, flux_detrended):
+    for merged in (star.curve.normalized, star.curve.detrended):
         ratio = np.median(merged[_POINTS_PER_SESSION:]) / np.median(merged[:_POINTS_PER_SESSION])
         assert ratio == pytest.approx(_FAINT_RATIO, abs=0.01)
-    assert star.photometry.timestamps == sorted(star.photometry.timestamps)
+    assert np.all(np.diff(star.curve.time_utc) >= 0)
 
 
 def test_long_term_search_flags_only_the_star_that_faded() -> None:
@@ -173,12 +160,12 @@ def test_long_term_search_flags_only_the_star_that_faded() -> None:
 
     flagged = identify_long_term_variable_candidates([constant, faded])
 
-    assert [star.id for star in flagged] == ["faded"]
-    assert _second_to_first_median_ratio(faded.photometry) == pytest.approx(_FAINT_RATIO, abs=0.01)
-    assert faded.photometry.between_session_amplitude_mag == pytest.approx(0.30, abs=0.03)
-    assert faded.photometry.between_session_significance > 10.0
-    assert constant.photometry.between_session_amplitude_mag < 0.02
-    assert constant.photometry.between_session_significance < 3.0
+    assert [state.star_id for state in flagged] == ["faded"]
+    assert _second_to_first_median_ratio(faded) == pytest.approx(_FAINT_RATIO, abs=0.01)
+    assert faded.between_session_amplitude_mag == pytest.approx(0.30, abs=0.03)
+    assert faded.between_session_significance > 10.0
+    assert constant.between_session_amplitude_mag < 0.02
+    assert constant.between_session_significance < 3.0
 
 
 def test_long_term_search_leaves_the_within_session_scatter_alone() -> None:
@@ -188,13 +175,13 @@ def test_long_term_search_leaves_the_within_session_scatter_alone() -> None:
     so the long-term search does not mix the two quantities.
     """
     faded = _merged_star("faded", 1.0, _FAINT_RATIO, seed=40)
-    faded.photometry.coefficient_of_variation = 0.011
-    faded.photometry.mean_flux = 0.9
+    faded.coefficient_of_variation = 0.011
+    faded.mean_flux = 0.9
 
     identify_long_term_variable_candidates([faded])
 
-    assert faded.photometry.coefficient_of_variation == pytest.approx(0.011)
-    assert faded.photometry.mean_flux == pytest.approx(0.9)
+    assert faded.coefficient_of_variation == pytest.approx(0.011)
+    assert faded.mean_flux == pytest.approx(0.9)
 
 
 def test_session_summaries_record_the_comparison_ensemble_of_each_session() -> None:
@@ -204,11 +191,12 @@ def test_session_summaries_record_the_comparison_ensemble_of_each_session() -> N
     from the star or from the comparison stars chosen for each night.
     """
     star = _merged_star("faded", 1.0, _FAINT_RATIO, seed=50)
-    summary_a, summary_b = star.photometry.session_summaries
+    summary_a, summary_b = star.sessions
 
     assert (summary_a.session_id, summary_b.session_id) == ("night_a", "night_b")
     assert (summary_a.comparison_star_count, summary_b.comparison_star_count) == (100, 80)
-    assert (summary_a.ensemble_median_flux, summary_b.ensemble_median_flux) == (5000.0, 4200.0)
+    assert summary_a.ensemble_median_flux.to_value(u.adu / u.s) == pytest.approx(5000.0)
+    assert summary_b.ensemble_median_flux.to_value(u.adu / u.s) == pytest.approx(4200.0)
     assert summary_a.point_count == summary_b.point_count == _POINTS_PER_SESSION
     assert summary_a.median_normalized_flux == pytest.approx(1.0, abs=0.02)
     assert summary_b.median_normalized_flux == pytest.approx(_FAINT_RATIO, abs=0.02)
@@ -222,63 +210,27 @@ def test_long_term_search_needs_two_sessions_with_enough_points() -> None:
     with fewer than three usable points has a median too uncertain to use.
     Both cases must leave the between-session fields empty.
     """
-    single = StellarObject(id="single")
-    single.photometry = _session_light_curve(1.0, 0, seed=60)
-    single.photometry.session_summaries = [
-        _summarize_session_for_star("night_a", _analyzer_stub(100, 5000.0), single.photometry)
-    ]
+    single = _session_state("single", 1.0, 0, seed=60)
+    single.sessions = [_session_summary(single, "night_a", 100, 5000.0)]
 
     thin = _merged_star("thin", 1.0, _FAINT_RATIO, seed=70)
-    thin.photometry.session_summaries[1].point_count = 2
+    thin.sessions[1].point_count = 2
 
     assert identify_long_term_variable_candidates([single, thin]) == []
-    for star in (single, thin):
-        assert star.photometry.between_session_amplitude_mag is None
-        assert star.photometry.between_session_significance is None
-
-
-class _LinearWcs:
-    """A flat pixel-to-sky map used to place stars at known sky positions."""
-
-    def __init__(self, ra_offset: float, dec_offset: float) -> None:
-        """Store the sky position of pixel (0, 0).
-
-        Parameters
-        ----------
-        ra_offset, dec_offset : `float`
-            Right ascension and declination of pixel (0, 0), in degrees.
-        """
-        self.ra_offset = ra_offset
-        self.dec_offset = dec_offset
-
-    def wcs_pix2world(self, x_array: np.ndarray, y_array: np.ndarray, _origin: int) -> tuple:
-        """Convert pixel positions to sky positions at 0.36 arcsec per pixel.
-
-        Parameters
-        ----------
-        x_array, y_array : `numpy.ndarray`
-            Pixel positions.
-        _origin : `int`
-            Pixel origin convention; ignored.
-
-        Returns
-        -------
-        sky : `tuple` [`numpy.ndarray`, `numpy.ndarray`]
-            Right ascension and declination in degrees.
-        """
-        scale = 0.0001
-        return self.ra_offset + np.array(x_array) * scale, self.dec_offset + np.array(y_array) * scale
+    for state in (single, thin):
+        assert state.between_session_amplitude_mag is None
+        assert state.between_session_significance is None
 
 
 def test_cross_session_matching_keeps_levels_and_feeds_the_long_term_search() -> None:
     """Check the whole path from two sessions to a flagged star.
 
-    Two sessions each hold a constant star at pixel (10, 10) and a star at
-    pixel (500, 500) that is 0.3 mag fainter in session B. The matching
-    code merges each pair by sky position. The search must flag the fainter
-    star and not the constant one, and the merged result must name both
-    sessions in the faded star's summaries. Thirty more constant stars give
-    the tie to the field enough stars; their factor is 1, so the levels stay.
+    Two sessions each hold a constant star and a star that is 0.3 mag
+    fainter in session B. The matching code merges each pair by sky
+    position. The search must flag the fainter star and not the constant one,
+    and the merged result must name both sessions in the faded star's
+    summaries. Thirty more constant stars give the tie to the field enough
+    stars; their factor is 1, so the levels stay.
     """
     from datetime import date
 
@@ -307,10 +259,8 @@ def test_cross_session_matching_keeps_levels_and_feeds_the_long_term_search() ->
             frame_paths=[f"night{index}_frame0.fits"],
         )
 
-    def make_star(
-        session: TargetSession, name: str, x: float, y: float, level: float, seed: int
-    ) -> StellarObject:
-        """Build a star with a pixel position and a one-session light curve.
+    def make_star(session: TargetSession, name: str, ra_deg: float, level: float, seed: int) -> StarRunState:
+        """Build a star at a sky position with a one-session light curve.
 
         Parameters
         ----------
@@ -318,8 +268,8 @@ def test_cross_session_matching_keeps_levels_and_feeds_the_long_term_search() ->
             The session the star was measured in.
         name : `str`
             Short star name appended to the session id.
-        x, y : `float`
-            Pixel position.
+        ra_deg : `float`
+            Right ascension of the star, in degrees.
         level : `float`
             Normalized level in this session.
         seed : `int`
@@ -327,54 +277,44 @@ def test_cross_session_matching_keeps_levels_and_feeds_the_long_term_search() ->
 
         Returns
         -------
-        star : `StellarObject`
-            The star with its photometry.
+        state : `StarRunState`
+            The star with its light curve.
         """
-        star = StellarObject(id=f"{session.id}:{name}")
-        star.star_data = {"xcentroid": x, "ycentroid": y}
         day = 0 if session.id.endswith("0") else 10
-        star.photometry = _session_light_curve(level, day, seed)
-        return star
+        return _session_state(f"{session.id}:{name}", level, day, seed, ra_deg=ra_deg)
 
     session_a, session_b = make_session(0), make_session(1)
     stars_a = [
-        make_star(session_a, "constant", 10.0, 10.0, 1.0, 1),
-        make_star(session_a, "faded", 500.0, 500.0, 1.0, 2),
+        make_star(session_a, "constant", 100.001, 1.0, 1),
+        make_star(session_a, "faded", 100.05, 1.0, 2),
     ]
     stars_b = [
-        make_star(session_b, "constant", 10.0, 10.0, 1.0, 3),
-        make_star(session_b, "faded", 500.0, 500.0, _FAINT_RATIO, 4),
+        make_star(session_b, "constant", 100.001, 1.0, 3),
+        make_star(session_b, "faded", 100.05, _FAINT_RATIO, 4),
     ]
     # The sessions are tied to the field before the merge, and a tie needs at
     # least `MINIMUM_TIE_STARS` shared stars. These 30 constant stars give it,
     # at the same level in both sessions (a factor of 1).
     for filler in range(30):
-        stars_a.append(
-            make_star(session_a, f"filler{filler}", 20.0 * filler + 50.0, 900.0, 1.0, 100 + filler)
-        )
-        stars_b.append(
-            make_star(session_b, f"filler{filler}", 20.0 * filler + 50.0, 900.0, 1.0, 200 + filler)
-        )
-    wcs = _LinearWcs(100.0, 20.0)
-    analyzer_a = _analyzer_stub(100, 5000.0)
-    analyzer_a.stellar_objects = stars_a
-    analyzer_b = _analyzer_stub(90, 4600.0)
-    analyzer_b.stellar_objects = stars_b
+        stars_a.append(make_star(session_a, f"filler{filler}", 100.1 + 0.002 * filler, 1.0, 100 + filler))
+        stars_b.append(make_star(session_b, f"filler{filler}", 100.1 + 0.002 * filler, 1.0, 200 + filler))
+    analyzer_a = analyzer_stub(stars_a, ensemble_size=100, ensemble_flux=5000.0)
+    analyzer_b = analyzer_stub(stars_b, ensemble_size=90, ensemble_flux=4600.0, day_offset=10)
 
     merged, missing_wcs, match_count = _match_and_merge_across_sessions(
         [session_a, session_b],
         [(analyzer_a, []), (analyzer_b, [])],
         Target(id="T"),
-        session_wcs_map={session_a.id: wcs, session_b.id: wcs},
+        session_wcs_map={session_a.id: object(), session_b.id: object()},
     )
 
     assert missing_wcs == []
     assert match_count == 32
     flagged = identify_long_term_variable_candidates(merged)
-    assert [star.id for star in flagged] == [f"{session_a.id}:faded"]
-    assert _second_to_first_median_ratio(flagged[0].photometry) == pytest.approx(_FAINT_RATIO, abs=0.01)
-    assert [s.session_id for s in flagged[0].photometry.session_summaries] == [session_a.id, session_b.id]
-    assert [s.comparison_star_count for s in flagged[0].photometry.session_summaries] == [100, 90]
+    assert [state.star_id for state in flagged] == [f"{session_a.id}:faded"]
+    assert _second_to_first_median_ratio(flagged[0]) == pytest.approx(_FAINT_RATIO, abs=0.01)
+    assert [s.session_id for s in flagged[0].sessions] == [session_a.id, session_b.id]
+    assert [s.comparison_star_count for s in flagged[0].sessions] == [100, 90]
 
 
 def test_a_merged_star_has_a_mean_and_a_scatter_so_it_can_be_a_candidate() -> None:
@@ -386,17 +326,17 @@ def test_a_merged_star_has_a_mean_and_a_scatter_so_it_can_be_a_candidate() -> No
     """
     star = _merged_star("S1", 1.0, _FAINT_RATIO, seed=21)
 
-    assert star.photometry.mean_flux is not None
-    assert star.photometry.coefficient_of_variation is not None
-    values = np.array(star.photometry.fluxes_detrended)
-    assert star.photometry.mean_flux == pytest.approx(float(np.mean(values)))
-    assert star.photometry.coefficient_of_variation == pytest.approx(float(np.std(values) / np.mean(values)))
+    assert star.mean_flux is not None
+    assert star.coefficient_of_variation is not None
+    values = star.curve.detrended
+    assert star.mean_flux == pytest.approx(float(np.mean(values)))
+    assert star.coefficient_of_variation == pytest.approx(float(np.std(values, ddof=1) / np.mean(values)))
     # The two sessions differ by 0.3 mag, which dominates the merged scatter.
-    assert star.photometry.coefficient_of_variation > 0.1
+    assert star.coefficient_of_variation > 0.1
 
     candidates = _format_variable_candidates([star])
 
-    assert candidates[0].coefficient_of_variation == pytest.approx(star.photometry.coefficient_of_variation)
+    assert candidates[0].coefficient_of_variation == pytest.approx(star.coefficient_of_variation)
 
 
 def test_a_level_difference_inside_the_nights_systematic_error_is_not_flagged() -> None:
@@ -409,14 +349,14 @@ def test_a_level_difference_inside_the_nights_systematic_error_is_not_flagged() 
     is 2.8 times the combined error and must stay below the flag at 3.
     """
     star = _merged_star("steady", 1.0, 0.98, seed=80)
-    for summary, level in zip(star.photometry.session_summaries, (1.0, 0.98), strict=True):
+    for summary, level in zip(star.sessions, (1.0, 0.98), strict=True):
         summary.median_normalized_flux = level
         summary.normalized_flux_scatter = 0.0005
 
     flagged = identify_long_term_variable_candidates([star])
 
     assert flagged == []
-    assert star.photometry.between_session_significance == pytest.approx(2.83, abs=0.1)
+    assert star.between_session_significance == pytest.approx(2.83, abs=0.1)
 
 
 def test_a_star_the_run_could_not_re_center_is_left_out_of_the_long_term_search() -> None:
@@ -428,15 +368,15 @@ def test_a_star_the_run_could_not_re_center_is_left_out_of_the_long_term_search(
     same fade is still flagged.
     """
     refused = _merged_star("pair", 1.0, _FAINT_RATIO, seed=90)
-    refused.photometry.between_session_amplitude_mag = 0.5
-    refused.photometry.between_session_significance = 9.0
+    refused.between_session_amplitude_mag = 0.5
+    refused.between_session_significance = 9.0
     judged = _merged_star("alone", 1.0, _FAINT_RATIO, seed=91)
 
     flagged = identify_long_term_variable_candidates([refused, judged], not_compared_star_ids={"pair"})
 
-    assert [star.id for star in flagged] == ["alone"]
-    assert refused.photometry.between_session_amplitude_mag is None
-    assert refused.photometry.between_session_significance is None
+    assert [state.star_id for state in flagged] == ["alone"]
+    assert refused.between_session_amplitude_mag is None
+    assert refused.between_session_significance is None
 
 
 def test_only_refused_stars_are_named_as_not_re_centered() -> None:

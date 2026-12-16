@@ -115,25 +115,18 @@ from astrometricslib.models.quality.star_profile import (
     StarProfileMeasurement,
 )
 from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
+from astrometricslib.models.spectrum_records import (
+    DifferentialRefractionRecord,
+    ExtinctionCorrectionRecord,
+    SpectralExtractionDiagnostics,
+)
 from astrometricslib.models.stellar_source import (
     AnalysisResult,
     CalibrationGroupMatch,
-    DifferentialRefractionRecord,
-    ExtinctionCorrectionRecord,
     FileItem,
     GroupedFrameStat,
-    PeriodogramResult,
-    PhotometryResult,
     PlotData,
-    SessionPhotometrySummary,
-    SpectralExtractionDiagnostics,
-    SpectralNoiseModelRecord,
-    SpectroscopyResult,
     StackConfigurationRef,
-    StellarObject,
-    StellarSessionMatch,
-    TransitCandidate,
     VariableCandidate,
 )
 from astrometricslib.models.target import (
@@ -156,7 +149,7 @@ from astrometricslib.models.wavelength_scale import (
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.image_service import TargetPicture, ViewerImage
-from backend.services.data.star_transfer import StarPhotometryTransfer, StarSpectroscopyTransfer, StarTransfer
+from backend.services.data.star_transfer import StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
@@ -496,40 +489,6 @@ def referenced_types(py_type: Any) -> list[type]:
     return found
 
 
-def _record_types(older_model: type[BaseModel], transfer_model: type[BaseModel]) -> dict[str, Any]:
-    """Name the library records a transfer model's dictionary fields hold.
-
-    The star's transfer models (`backend.services.data.star_transfer`) hold
-    nested records as plain dictionaries, because the backend may not import
-    the library's result classes. The app's types for those fields stay the
-    ones the older result classes give them.
-
-    Parameters
-    ----------
-    older_model : `type` [`BaseModel`]
-        The library's result class whose shape the transfer model keeps.
-    transfer_model : `type` [`BaseModel`]
-        The backend's transfer model.
-
-    Returns
-    -------
-    types : `dict` [`str`, `Any`]
-        For each field of the transfer model whose older annotation names a
-        record or enum, the older annotation.
-    """
-    older_hints = get_type_hints(older_model, include_extras=True)
-    return {
-        name: older_hints[name]
-        for name in transfer_model.model_fields
-        if name in older_hints and referenced_types(older_hints[name])
-    }
-
-
-FIELD_TYPE_OVERRIDES["Spectrum"] = _record_types(StellarObject, StarTransfer)
-FIELD_TYPE_OVERRIDES["PhotometryResult"] = _record_types(PhotometryResult, StarPhotometryTransfer)
-FIELD_TYPE_OVERRIDES["SpectroscopyResult"] = _record_types(SpectroscopyResult, StarSpectroscopyTransfer)
-
-
 def nested_types(model: type[BaseModel], overrides: dict[str, Any] | None = None) -> list[type]:
     """List the enums and models the fields of a model name.
 
@@ -684,18 +643,13 @@ def render_types() -> str:
         generate_interface(CalibrationGroupMatch, "CalibrationGroupMatch"),
         generate_interface(GroupedFrameStat, "GroupedFrameStat"),
         generate_interface(PlotData, "PlotData"),
-        generate_interface(StarTransfer, "Spectrum", StellarObject.__doc__),
-        generate_interface(StellarSessionMatch, "StellarSessionMatch"),
+        generate_interface(StarTransfer, "Spectrum"),
         generate_interface(CatalogMatchQuality, "CatalogMatchQuality"),
         generate_interface(OverlayStar, "OverlayStar"),
         generate_interface(TargetStarCount, "TargetStarCount"),
-        generate_interface(StarSpectroscopyTransfer, "SpectroscopyResult", SpectroscopyResult.__doc__),
         generate_interface(SpectralExtractionDiagnostics, "SpectralExtractionDiagnostics"),
         generate_interface(DifferentialRefractionRecord, "DifferentialRefractionRecord"),
         generate_interface(MeasuredLineSpread, "MeasuredLineSpread"),
-        generate_interface(SpectralNoiseModelRecord, "SpectralNoiseModelRecord"),
-        generate_interface(ReddeningRecord, "ReddeningRecord"),
-        generate_interface(LineIndexClassification, "LineIndexClassification"),
         generate_interface(GaiaXpBandResidual, "GaiaXpBandResidual"),
         generate_interface(GaiaXpComparison, "GaiaXpComparison"),
         generate_interface(GaiaXpBandSummary, "GaiaXpBandSummary"),
@@ -715,10 +669,6 @@ def render_types() -> str:
         generate_interface(WavelengthZeroPointLineCheck, "WavelengthZeroPointLineCheck"),
         generate_interface(WavelengthZeroPointRecord, "WavelengthZeroPointRecord"),
         generate_interface(WavelengthScaleSummary, "WavelengthScaleSummary"),
-        generate_interface(PeriodogramResult, "PeriodogramResult"),
-        generate_interface(TransitCandidate, "TransitCandidate"),
-        generate_interface(SessionPhotometrySummary, "SessionPhotometrySummary"),
-        generate_interface(StarPhotometryTransfer, "PhotometryResult", PhotometryResult.__doc__),
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
@@ -870,10 +820,9 @@ def render_types() -> str:
                 BlinkPair,
                 StackReviewStart,
                 StackQualityReport,
-                # `StarTransfer` is written above as `Spectrum`; the models
-                # and enums its fields name (through the library records the
-                # app's types keep) follow here.
-                *nested_types(StarTransfer, FIELD_TYPE_OVERRIDES["Spectrum"]),
+                # `StarTransfer` is written above as `Spectrum`; the transfer
+                # models and enums its fields name follow here.
+                *nested_types(StarTransfer),
             ],
             written,
         )

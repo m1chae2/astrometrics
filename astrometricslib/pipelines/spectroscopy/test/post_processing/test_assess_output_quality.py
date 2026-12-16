@@ -12,12 +12,7 @@ number against the limits `NO_GOOD_MATCH_RMS` and `AMBIGUOUS_RMS_GAP`.
 import pytest
 
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
-from astrometricslib.models.stellar_source import (
-    AMBIGUOUS_RMS_GAP,
-    NO_GOOD_MATCH_RMS,
-    SpectroscopyResult,
-    StellarObject,
-)
+from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     build_spectral_classification_concerns,
     is_classification_class_ambiguous,
@@ -27,6 +22,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_qualit
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
     COLOUR_DISAGREEMENT_MAGNITUDES,
 )
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
 
 def _candidates(best_rms: float, second_rms: float, second_type: str = "M0V") -> list[dict[str, object]]:
@@ -70,42 +66,32 @@ def test_is_classification_poor_match_treats_unclassified_as_not_poor() -> None:
 
 def test_build_spectral_classification_concerns_flags_poor_match_and_class_ambiguous() -> None:
     """Verify concerns need a poor match or a class-level tie."""
-    unclassified = StellarObject(
-        id="Unclassified", spectroscopy=SpectroscopyResult(self_determined_spectral_type="Unknown")
+    unclassified = SpectrumRunRecord(star_id="Unclassified", self_determined_spectral_type="Unknown")
+    poor_match = SpectrumRunRecord(
+        star_id="PoorMatchStar",
+        self_determined_spectral_type="O5V",
+        self_determined_spectral_type_rms=0.25,
+        self_determined_spectral_type_candidates=_candidates(0.25, 0.40),
     )
-    poor_match = StellarObject(
-        id="PoorMatchStar",
-        spectroscopy=SpectroscopyResult(
-            self_determined_spectral_type="O5V",
-            self_determined_spectral_type_rms=0.25,
-            self_determined_spectral_type_candidates=_candidates(0.25, 0.40),
+    ambiguous = SpectrumRunRecord(
+        star_id="AmbiguousStar",
+        self_determined_spectral_type="K5V",
+        self_determined_spectral_type_rms=0.05,
+        self_determined_spectral_type_candidates=_candidates(0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 4),
+    )
+    subtype_only = SpectrumRunRecord(
+        star_id="SubtypeOnlyStar",
+        self_determined_spectral_type="K5V",
+        self_determined_spectral_type_rms=0.05,
+        self_determined_spectral_type_candidates=_candidates(
+            0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 4, second_type="K7V"
         ),
     )
-    ambiguous = StellarObject(
-        id="AmbiguousStar",
-        spectroscopy=SpectroscopyResult(
-            self_determined_spectral_type="K5V",
-            self_determined_spectral_type_rms=0.05,
-            self_determined_spectral_type_candidates=_candidates(0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 4),
-        ),
-    )
-    subtype_only = StellarObject(
-        id="SubtypeOnlyStar",
-        spectroscopy=SpectroscopyResult(
-            self_determined_spectral_type="K5V",
-            self_determined_spectral_type_rms=0.05,
-            self_determined_spectral_type_candidates=_candidates(
-                0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 4, second_type="K7V"
-            ),
-        ),
-    )
-    clear = StellarObject(
-        id="ClearStar",
-        spectroscopy=SpectroscopyResult(
-            self_determined_spectral_type="M5V",
-            self_determined_spectral_type_rms=0.05,
-            self_determined_spectral_type_candidates=_candidates(0.05, 0.05 + 2 * AMBIGUOUS_RMS_GAP.default),
-        ),
+    clear = SpectrumRunRecord(
+        star_id="ClearStar",
+        self_determined_spectral_type="M5V",
+        self_determined_spectral_type_rms=0.05,
+        self_determined_spectral_type_candidates=_candidates(0.05, 0.05 + 2 * AMBIGUOUS_RMS_GAP.default),
     )
 
     concerns = build_spectral_classification_concerns([

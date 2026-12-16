@@ -56,7 +56,7 @@ Reddening and the difference between neighboring spectral types look alike at th
 3. **Keep it out of the analysis.** `interstellar_extinction.deredden_spectrum` (kept for the later reddening check) multiplies the spectrum by 10 to the power of 0.4 A(wavelength), where A(wavelength) is the dimming from the Cardelli, Clayton and Mathis (1989) law with R_V = 3.1 (the formula is in the module's docstring). The law gives how dust dimming changes with wavelength; R_V sets its shape, and 3.1 is the usual value for dust in the Milky Way.
 4. **Classify once.** `analyze_spectrum` classifies the observed spectrum and takes no reddening. `compare_to_catalog.record_gaia_reddening` makes the record afterward.
 
-The result keeps `SpectroscopyResult.reddening`: `ebv`, `ebv_source`, `gaia_source_id`, `observed_best_type` (the type measured here), an empty `dereddened_best_type` and no `type_shift_steps`, since nothing was removed. The stored spectrum stays as observed.
+The reddening record (`ReddeningRecord`) holds `ebv`, `ebv_source`, `gaia_source_id`, `observed_best_type` (the type measured here), an empty `dereddened_best_type` and no `type_shift_steps`, since nothing was removed. The stored spectrum stays as observed.
 
 **Evidence.** On the bundled templates (reference spectra), removing the known E(B-V) brings a reddened template back to its own type (partly measured). The removal was dropped from the analysis (#239): the effect of dust is judged across all stars, not taken from a catalog.
 
@@ -75,7 +75,7 @@ The result keeps `SpectroscopyResult.reddening`: `ebv`, `ebv_source`, `gaia_sour
 | `tio_6200` | 6150 to 6250 Å | Titanium oxide band in M stars. |
 | `tio_7100` | 7050 to 7150 Å | Titanium oxide band in M stars. |
 
-The module measures the same indices on every main-sequence reference, blurred to the instrument's line spread. It divides each index by its spread (standard deviation) across the references and picks the reference nearest in that space (the smallest root-mean-square difference over the six scaled indices). The result is `SpectroscopyResult.line_index_classification`: `best_type`, `distance` (unitless, root-mean-square in spread units), `indices`, `template_fit_type` and `steps_from_template_fit`.
+The module measures the same indices on every main-sequence reference, blurred to the instrument's line spread. It divides each index by its spread (standard deviation) across the references and picks the reference nearest in that space (the smallest root-mean-square difference over the six scaled indices). The result is a `LineIndexClassification`: `best_type`, `distance` (unitless, root-mean-square in spread units), `indices`, `template_fit_type` and `steps_from_template_fit`.
 
 **Accuracy.** On the bundled templates, with each template left out of the references in turn (a leave-one-out test, which mimics a star whose exact type is not in the library), it lands within a few subtypes, and its worst miss stays inside the catalog-disagreement limit (partly measured).
 
@@ -160,7 +160,7 @@ The `processing_quality` run gate counts the spectra in which any of these metri
 
 **Class gap against signal-to-noise.** `class_gap_calibration.py` degrades stored spectra of high signal-to-noise with white noise, classifies each copy with `classify_spectral_type`, and records the gap to the next class and to the second-best reference at each signal-to-noise. `class_gap_table` makes the table, `class_gap_for_snr` reads the stored one (`data/class_gap_against_snr_zwo_asi_533mm_pro.json`, one file for each camera; it returns `None` and a reason when the camera, definition version, ambiguity threshold or estimator does not match, or the file does not read), and `scripts/calibrate_class_gap_against_snr.py` rebuilds it. A level is reached where at least half of the cases (`REACHED_SHARE`) have a gap of at least `AMBIGUOUS_RMS_GAP` at that value and every higher one, on the grid 3, 5, 8, 12, 20 and 30 (`DEFAULT_SNR_GRID`; design estimate). When no value passes, the verdict is `CONFIDENCE_LIMITED`, "confidence-limited at this resolution": the classifier's own gap stays under the limit, which says nothing about whether the classes can be told apart. Each row also carries the share of copies that keep the spectrum's own undegraded class, and 16 to 84 percent intervals. The uncertainty comes from resampling star fields, not spectra. The noise is white, so the table says what noise alone does (partly measured).
 
-**Where the label limits are stored.** Each feature and each emission line keeps its statistics and its label, but not the limit that made the label. The limits are the same for every entry in a spectrum. The pipeline and `scripts/recompute_spectral_analysis.py` store them once, as `detection_label_limits` on `SpectroscopyResult`, with the entry id of each detector. Rows saved before this record existed load with it empty. No limit and no label changed.
+**Where the label limits are stored.** Each feature and each emission line keeps its statistics and its label, but not the limit that made the label. The limits are the same for every entry in a spectrum. The pipeline and `scripts/recompute_spectral_analysis.py` store them once, as `detection_label_limits` in the `meta` of the spectrum's features table, with the entry id of each detector. No limit and no label changed.
 
 ## Files
 

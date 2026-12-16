@@ -37,7 +37,6 @@ astrometricslib/_internal/drivers/library_tables.py,ORPHAN_SPECTRUM_FILE_AGE_SEC
 astrometricslib/_internal/drivers/library_tables.py,SPECTRUM_FILE_SCHEMA,Storage format version written into each spectrum file
 astrometricslib/_internal/drivers/library_tables.py,StarStore.save.chunk_size,"Plumbing: stars per transaction, bounds how long the write lock is held"
 astrometricslib/_internal/drivers/library_tables.py,_IDS_PER_QUERY,"Plumbing: query size, retry, report interval"
-astrometricslib/_internal/drivers/library_tables.py,_TIMES_ARE_AWARE_BIT,Bit flag of a stored bit mask; a storage format code
 astrometricslib/_internal/drivers/outside_services/gateway.py,_note.seconds,"Plumbing: a duration to record, zero when none"
 astrometricslib/_internal/drivers/outside_services/services.py,ASTROMETRY_NET_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,BACKOFF_BASE_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
@@ -301,7 +300,6 @@ astrometricslib/pipelines/shared/frame_star_match.py,_refused.matched_count,Defa
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_LIFETIME_DAYS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ANSWER_TILE_LEVEL,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/shared/gaia_star_colors.py,_ROW_LIMIT,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/shared/identified_reference_stars.py,_ARCSEC_PER_DEGREE,unit or physical constant
 astrometricslib/pipelines/shared/image_conversions.py,DEFAULT_MAX_DIMENSIONS,Display size cap for an image; not used in results
 astrometricslib/pipelines/shared/image_conversions.py,LARGEST_MAX_DIMENSIONS,Display size cap for an image; not used in results
 astrometricslib/pipelines/shared/image_conversions.py,SMALLEST_CROP_SIDE_PX,Smallest zoomed piece of a picture; display only
@@ -355,7 +353,6 @@ astrometricslib/pipelines/shared/star_analysis.py,MAXIMUM_ROWS_PER_LIST,List len
 astrometricslib/pipelines/shared/star_analysis.py,TOP_CANDIDATES,List length for display
 astrometricslib/pipelines/shared/star_analysis.py,_round.digits,Rounding digits for display
 astrometricslib/pipelines/shared/star_catalog_queries.py,query_stars.offset,Pagination start; 0 means from the first row
-astrometricslib/pipelines/shared/star_overlay.py,SUMMARY_PASS_MINIMUM,Overlay pass size
 astrometricslib/pipelines/shared/target_overview.py,query_targets.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/shared/target_records.py,_MOST_DOCUMENTS_CHANGED_FRACTION,"Share of changed targets above which the list is read in full; speed only, the result is identical"
 astrometricslib/pipelines/shared/target_sessions.py,SESSION_NIGHT_BOUNDARY_HOUR,Noon night boundary convention; duplicates item 193
@@ -774,7 +771,6 @@ wayfindinglib/models/session/ekos_session.py,EKOS_SESSION_CONTEXT_SCHEMA_VERSION
 wayfindinglib/models/session/guiding_run.py,GUIDING_RUN_SCHEMA_VERSION,software plumbing
 wayfindinglib/session_analysis/capture/processing/measure_capture_performance.py,_EXPOSURE_DECIMALS,software plumbing
 wayfindinglib/session_analysis/live_status.py,RECENT_EXPOSURE_COUNT,List size for display
-wayfindinglib/session_analysis/live_status.py,SIDEREAL_RATE_ARCSEC_PER_SECOND,Physical sidereal rate
 wayfindinglib/session_analysis/recurring_issues.py,_SEVERITY_RANK,Severity ordering
 wayfindinglib/session_analysis/rule_support.py,_SEVERITY_ORDER,Severity ordering
 wayfindinglib/session_analysis/sky/processing/measure_sky_performance.py,_MINIMUM_SPREAD,Division guard
@@ -860,12 +856,22 @@ wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_SPAN_OBJECTS,Tab
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_TIME_STEPS,Table size cap
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_DAY_HOURS,unit or physical constant
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_RATE,unit or physical constant
-astrometricslib/_internal/drivers/catalog_cache.py,SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,"Storage layout key: the tile level older stored SIMBAD answers used; not a tuned value"
-astrometricslib/_internal/drivers/library_migration_v3.py,SOURCE_LAYOUT_VERSION,"Storage layout version the migration reads; not a tuned value"
+astrometricslib/_internal/drivers/catalog_cache.py,SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,Storage layout key: the tile level older stored SIMBAD answers used; not a tuned value
 astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_REGION_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
-astrometricslib/models/astropy_fields.py,_TIME_PRECISION_DIGITS,"Numeric precision of a stored time; not a tuned value"
-astrometricslib/pipelines/shared/airmass.py,_MINIMUM_HEADER_AIRMASS,"Physical limit: airmass is 1.0 at the zenith and cannot be lower"
-astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,"Physical limit: beyond 10 the object is within 6 degrees of the horizon and a header value is a guess"
-astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,"Formatting width of generated docstrings; not a tuned value"
+astrometricslib/models/astropy_fields.py,_TIME_PRECISION_DIGITS,Numeric precision of a stored time; not a tuned value
+astrometricslib/pipelines/shared/airmass.py,_MINIMUM_HEADER_AIRMASS,Physical limit: airmass is 1.0 at the zenith and cannot be lower
+astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,Physical limit: beyond 10 the object is within 6 degrees of the horizon and a header value is a guess
+astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,Formatting width of generated docstrings; not a tuned value
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,LEFT_OUT_HALF_WIDTH_WIDTHS,"Geometry: the 3.5 sigma wing of a blurred line is 1.5 widths, as for SIDE_BAND_GAP_WIDTHS; not tuned"
-astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,"Floating-point tolerance for a depth sitting on the bound of 1; not tuned"
+astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,Floating-point tolerance for a depth sitting on the bound of 1; not tuned
+astrometricslib/_internal/drivers/library_migration_v4.py,SOURCE_LAYOUT_VERSIONS,Storage layout versions the migration reads; not a tuned value
+astrometricslib/conftest.py,make_light_curve.make.first_jd,"Default of a test fixture; synthetic data, not a tuned value"
+astrometricslib/conftest.py,make_light_curve.make.base_flux,"Default of a test fixture; synthetic data, not a tuned value"
+astrometricslib/conftest.py,make_light_curve.make.exposure_s,"Default of a test fixture; synthetic data, not a tuned value"
+astrometricslib/conftest.py,make_spectrum.make.signal_to_noise,"Default of a test fixture; synthetic data, not a tuned value"
+astrometricslib/conftest.py,make_star.make.ra_deg,"Default of a test fixture; synthetic data, not a tuned value"
+astrometricslib/conftest.py,make_star.make.dec_deg,"Default of a test fixture; synthetic data, not a tuned value"
+astrometricslib/pipelines/astrometry/processing/detection_widths.py,_MINIMUM_WINDOW_RADIUS_PX,Geometry: a disk of radius 2 px holds the 13 pixels the moments need; not tuned
+astrometricslib/pipelines/photometry/pre_processing/stack_star_list.py,read_run_star_list.chunk_size,Number of stored stars loaded per request; affects only speed
+astrometricslib/pipelines/photometry/working_light_curve.py,NONLINEAR_UNKNOWN,Code that stands for a not-recorded flag in an integer array; not a tuned value
+astrometricslib/pipelines/shared/star_overlay.py,BATCH_SIZE,Overlay pass size; affects only speed

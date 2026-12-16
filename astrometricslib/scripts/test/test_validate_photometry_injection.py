@@ -6,25 +6,24 @@ noise, where a deep signal must be found, a signal far below the noise must
 not, and untouched stars must almost never be flagged.
 """
 
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
-from astrometricslib._internal.drivers.test.library_measurement_support import (
-    name_measurements,
-    seed_measurement_targets,
-)
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib._internal.drivers.library_tables import open_library_database
+from astrometricslib.api.test.star_library_support import make_catalog, measured_star, save_stars
+from astrometricslib.models.light_curve import Variability
+from astrometricslib.pipelines.photometry.test.state_helpers import make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.scripts import validate_photometry_injection as injection
 
-START = datetime(2026, 1, 1, tzinfo=UTC)
 POINTS = 40
 
 
-def make_field(star_count: int = 120, seed: int = 4) -> list[StellarObject]:
+def make_field(star_count: int = 120, seed: int = 4) -> list[StarRunState]:
     """Build constant stars with 1 percent noise and a range of brightness.
 
     Parameters
@@ -36,27 +35,24 @@ def make_field(star_count: int = 120, seed: int = 4) -> list[StellarObject]:
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
-        Stars with timestamps, fluxes, normalized fluxes and errors, as the
+    stars : `list` [`StarRunState`]
+        Stars with times, fluxes, normalized fluxes and errors, as the
         photometry pipeline leaves them.
     """
     generator = np.random.default_rng(seed)
     stars = []
     for index in range(star_count):
-        normalized = (1.0 + generator.normal(0.0, 0.01, POINTS)).tolist()
+        normalized = 1.0 + generator.normal(0.0, 0.01, POINTS)
         flux = 500.0 * 2.0 ** (index % 8)
-        star = StellarObject(id=f"S{index}")
-        star.photometry = PhotometryResult(
-            timestamps=[START + timedelta(minutes=5 * step) for step in range(POINTS)],
-            fluxes=[flux * value for value in normalized],
-            fluxes_normalized=normalized,
-            fluxes_detrended=normalized,
-            fluxes_normalized_errors=[0.01] * POINTS,
-            fluxes_detrended_errors=[0.01] * POINTS,
-            airmasses=[1.1] * POINTS,
-            is_saturated=[False] * POINTS,
+        stars.append(
+            make_state(
+                f"S{index}",
+                normalized,
+                row=index,
+                flux=flux * normalized,
+                normalized_err=np.full(POINTS, 0.01),
+            )
         )
-        stars.append(star)
     return stars
 
 
@@ -91,16 +87,16 @@ def test_an_unknown_shape_is_refused() -> None:
 def test_injecting_scales_the_fluxes_and_their_errors_together() -> None:
     """Every flux series and error series is multiplied by the same factor."""
     star = make_field(1)[0]
-    before = np.array(star.photometry.fluxes_normalized)
-    errors_before = np.array(star.photometry.fluxes_normalized_errors)
+    before = star.curve.normalized.copy()
+    errors_before = star.curve.normalized_err.copy()
 
     injection.inject_signal(star, "transit", 0.5)
 
-    after = np.array(star.photometry.fluxes_normalized)
+    after = star.curve.normalized
     ratio = after / before
     assert ratio.min() == pytest.approx(10.0 ** (-0.2))
-    assert np.array(star.photometry.fluxes_normalized_errors) / errors_before == pytest.approx(ratio)
-    assert np.array(star.photometry.fluxes_detrended) == pytest.approx(after)
+    assert star.curve.normalized_err / errors_before == pytest.approx(ratio)
+    assert star.curve.detrended == pytest.approx(after)
 
 
 def test_the_wilson_interval_brackets_the_proportion_and_stays_inside_zero_and_one() -> None:
@@ -150,28 +146,28 @@ def test_the_report_has_a_table_for_each_shape_and_the_untouched_rate() -> None:
     assert "untouched stars flagged" in text
 
 
-def test_a_field_is_read_from_the_library_tables(tmp_path: Path) -> None:
+def test_a_field_is_read_from_the_library_tables(
+    tmp_path: Path, make_light_curve: Callable[..., Any]
+) -> None:
     """Read a target's stars with variability numbers and enough points."""
-    stars = make_field(star_count=4)
-    for star in stars:
-        star.target_ids = ["M 13"]
-        star.photometry.false_discovery_q_value = 0.5
-    stars[1].photometry.fluxes_normalized = stars[1].photometry.fluxes_normalized[:5]
-    stars[2].photometry.false_discovery_q_value = None
-    stars[3].target_ids = ["M 92"]
-    database = str(tmp_path / "astrometrics.db")
-    # The points belong to frames of the targets.
-    seed_measurement_targets(database, ["M 13", "M 92"])
-    for star in stars:
-        name_measurements(star)
-    StarStore(database, str(tmp_path)).save(stars)
+    catalog = make_catalog(tmp_path, ["M 13", "M 92"])
+    judged = Variability(configuration_id="setup-1", filter="L", point_count=30, q_value=0.5)
+    stars = [
+        measured_star(make_light_curve, "S0", 299.9, 22.7, target_ids=("M 13",), points=30),
+        measured_star(make_light_curve, "S1", 299.9, 22.8, target_ids=("M 13",), points=5),
+        measured_star(make_light_curve, "S2", 299.9, 22.9, target_ids=("M 13",), points=30),
+        measured_star(make_light_curve, "S3", 299.9, 23.0, target_ids=("M 92",), points=30),
+    ]
+    stars = [star.model_copy(update={"variability": [] if star.id == "S2" else [judged]}) for star in stars]
+    save_stars(catalog, stars)
 
-    connection = open_library_database(database, read_only=True)
+    connection = open_library_database(catalog._catalog_access._database_path(), read_only=True)
     try:
-        field, known = injection.read_field(connection, str(tmp_path), "M 13", minimum_points=25)
+        field, known, setup = injection.read_field(connection, str(tmp_path), "M 13", minimum_points=25)
     finally:
         connection.close()
 
-    assert [star.id for star in field] == ["S0"]
-    assert len(field[0].photometry.fluxes_normalized) == POINTS
+    assert [star.star_id for star in field] == ["S0"]
+    assert len(field[0].curve) == 30
     assert known == set()
+    assert setup == "setup-1, L"

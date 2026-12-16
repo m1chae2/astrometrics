@@ -7,40 +7,41 @@ as labels over the target's reference image: its stacked image.
 The image can be named by the caller (the file the app is showing). Without
 a name, the target's current stack is used.
 
-A star's pixel position comes from the image's world coordinate system (WCS).
-The WCS is the block of FITS header keywords that maps pixels to sky
-positions, so a star's right ascension and declination give its pixel
-column and row. Only a plate solution counts: the sky-map keywords a capture
-program writes are the position the mount was told to point at, and stars
-placed with them can sit tens of pixels off. Such an image is treated as
-having no WCS, with a reason that says so. Stars that land outside the image
-are left out. The pixels are worked out from 0 (as Astropy and the saved
-detection centers count) and given 1-based, as in FITS and DS9. Files ending
-in ``.fits``, ``.fit`` or ``.fts`` (any case) are read.
+A star's pixel position comes from the stack the image belongs to. The star
+finder wrote the stars it found on each stack into the stack's ``detections``
+table, so a star on that table is placed at its measured pixel center. Any
+other star is placed through the image's world coordinate system (WCS) from
+its measured sky position (``star.sky``, our own plate-solved position). The
+WCS is the block of FITS header keywords that maps pixels to sky positions,
+so a star's right ascension and declination give its pixel column and row.
+Only a plate solution counts: the sky-map keywords a capture program writes
+are the position the mount was told to point at, and stars placed with them
+can sit tens of pixels off. Such an image is treated as having no WCS, with a
+reason that says so. Stars that land outside the image are left out. The
+pixels are worked out from 0 (as Astropy and the saved detection centers
+count) and given 1-based, as in FITS and DS9. Files ending in ``.fits``,
+``.fit`` or ``.fts`` (any case) are read.
 
-Two passes find the stars:
+The target's star summaries are read most useful first (stars with spectra,
+then named stars, then stars with photometry, then the brightest). They are
+placed in batches, and each batch's records are read (without light curves)
+for the catalog values: the star's label and whether the catalog named it.
+Reading stops when ``limit`` stars are placed.
 
-1. The target's star summaries, most useful first (stars with spectra, then
-   named stars, then stars with photometry, then the brightest). Each is
-   projected through the WCS. Only the first ``max(100, 3 * limit)`` are
-   tried, which keeps the work small on a target with tens of thousands of
-   stars.
-2. When the first pass places nothing (for example, the image has no WCS),
-   the target's full star records are read. A star then uses the pixel
-   center saved when it was detected, or the WCS when there is one.
+A detection center belongs to the pixel grid of its stack, so it is used only
+when the image is that stack's file, and not when the stack was turned by a
+quarter turn after the centers were measured.
 
-A saved pixel center belongs to the image grid it was measured on, and the
-record does not say which grid that was. So the centers are used only for
-the target's current stack, and only when the target has a single stack
-(one telescope and camera setup). With two or more stacks, a center may
-come from any of them, so an image without a WCS gets no stars and a
-short reason instead of wrongly placed ones.
-
-Star clusters and ``Star_<n>`` field detections are never labeled.
+A star that the catalog lists as a cluster (its ``catalog.object_types``) and
+a ``Star_<n>`` field detection are never labeled. The object types are used
+only as that label; nothing else reads them.
 """
 
 import logging
 from typing import Any
+
+import astropy.units as u
+import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import (
     FITS_READ_ERRORS,
@@ -50,14 +51,13 @@ from astrometricslib._internal.drivers.fits_access import (
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.catalog_queries import OverlayStar
 from astrometricslib.models.star_catalog import StarOverlay
-from astrometricslib.models.stellar_source import StellarObject, has_catalog_magnitude
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of
+from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.star_catalog_queries import (
-    POSITION_ONLY_STAR_ID_PREFIX,
     StarFilters,
-    query_stars,
+    read_stars,
     star_summary_rows,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
@@ -66,8 +66,10 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["build_overlay", "place_target_stars", "target_id_spellings"]
 
-SUMMARY_PASS_MINIMUM = 100
-"""Fewest summaries the first pass tries, whatever the limit."""
+BATCH_SIZE = 200
+"""How many star summaries are placed, and their records read, at a time. A
+batch is small so that a small ``limit`` reads few records, and large enough
+that a target with tens of thousands of stars needs few reads."""
 
 NO_SKY_SOLUTION_REASON = "No sky solution for this image yet"
 """Reason given when an image has no WCS and no saved center fits it."""
@@ -78,8 +80,10 @@ POINTING_ONLY_REASON = "Header pointing only, not plate-solved"
 FITS_SUFFIXES = (".fits", ".fit", ".fts")
 """File name endings (compared in lower case) that are read as FITS."""
 
-CLUSTER_SPECTRAL_TYPES = ("GlC", "Cluster")
-"""Spectral types that mark a star cluster, which is not labeled."""
+CLUSTER_OBJECT_TYPES = frozenset({"GlC", "OpC", "Cl*", "As*"})
+"""SIMBAD object types of a star cluster (globular, open, a cluster of stars,
+an association): a star whose catalog lists one is not labeled. The type is
+used only as this label, never to steer a measurement."""
 
 
 def target_id_spellings(target_id: str) -> list[str]:
@@ -203,45 +207,121 @@ def _inside(pixel: tuple[float, float], width: int | None, height: int | None) -
     return 0 <= pixel[0] <= width and 0 <= pixel[1] <= height
 
 
-def _is_labelable(star_id: str, spectral_type: str, name: str) -> bool:
-    """Tell whether a star should get a label at all.
+def _is_labelable(star_id: str, name: str) -> bool:
+    """Tell whether a star's id and name allow a label at all.
 
     Returns
     -------
     bool
-        `False` for a star cluster and for a ``Star_<n>`` field detection.
+        `False` for a ``Star_<n>`` field detection and for a name that says
+        it is a cluster.
     """
-    if spectral_type in CLUSTER_SPECTRAL_TYPES or "Cluster" in name:
-        return False
-    return not star_id.startswith("Star_")
+    return "Cluster" not in name and not star_id.startswith("Star_")
 
 
-def _summary_pass(
-    rows: list[dict[str, Any]],
+def is_cluster_label(star: StellarObject) -> bool:
+    """Tell whether the catalog lists a star as a star cluster.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star, read without its light curve.
+
+    Returns
+    -------
+    is_cluster : `bool`
+        `True` when ``catalog.object_types`` holds a cluster type. This is a
+        label only: no measurement reads it.
+    """
+    return star.catalog is not None and bool(CLUSTER_OBJECT_TYPES & set(star.catalog.object_types))
+
+
+def _detection_centers(target: Any, image_path: str | None) -> dict[str, tuple[float, float]]:
+    """Read the pixel centers the star finder measured on an image's stack.
+
+    A center belongs to the pixel grid of its stack, so the centers are used
+    only when the image is the stack's own file. A stack saved turned by a
+    quarter turn (header card ``QTURN`` not 0) is not trusted: the centers
+    may have been saved before the turn, so its stars are placed from the
+    plate solution instead.
+
+    Parameters
+    ----------
+    target : `Target` or `None`
+        The target.
+    image_path : `str` or `None`
+        The image the stars are drawn on.
+
+    Returns
+    -------
+    centers : `dict` [`str`, `tuple` [`float`, `float`]]
+        Column and row (counted from 0) of each detected star, by star id.
+        Empty when the image is no stack of the target, the stack has no
+        detections, or the centers cannot be trusted.
+    """
+    stack = stack_entry_for_path(target, image_path) if target is not None else None
+    if stack is None:
+        return {}
+    try:
+        if read_header(str(image_path)).get("QTURN"):
+            return {}
+    except FITS_READ_ERRORS:
+        return {}
+    table = stack.detections
+    if len(table) == 0:
+        return {}
+    columns = np.asarray(table["xcentroid"].to_value(u.pix), dtype=float)
+    rows = np.asarray(table["ycentroid"].to_value(u.pix), dtype=float)
+    return {
+        str(star_id): (float(column), float(row))
+        for star_id, column, row in zip(table["star_id"], columns, rows, strict=True)
+        if np.isfinite(column) and np.isfinite(row)
+    }
+
+
+def _place_batch(
+    storage: Any,
+    batch: list[dict[str, Any]],
+    centers: dict[str, tuple[float, float]],
     wcs: Any,
     width: int | None,
     height: int | None,
-    limit: int | None,
 ) -> list[OverlayStar]:
-    """Place stars from their summary rows through the WCS.
+    """Place one batch of star summaries on the image.
+
+    Parameters
+    ----------
+    storage : `AbstractCatalogAccess`
+        The catalog storage.
+    batch : `list` [`dict`]
+        Star summary rows.
+    centers : `dict`
+        Detection centers by star id (see `_detection_centers`).
+    wcs : `astropy.wcs.WCS` or `None`
+        The image's plate solution.
+    width, height : `int` or `None`
+        The image size.
 
     Returns
     -------
     overlay : `list` [`OverlayStar`]
-        The placed stars, in row order, at most ``limit``. The radius is
-        filled in later.
+        The placed stars in row order. The radius is filled in later.
     """
-    if wcs is None:
-        return []
-    tried = rows if limit is None else rows[: max(SUMMARY_PASS_MINIMUM, limit * 3)]
-    placed: list[OverlayStar] = []
-    for row in tried:
+    pixels: dict[str, tuple[float, float]] = {}
+    for row in batch:
         star_id = str(row["id"] or "")
-        spectral_type = str(row["spectralType"] or "")
-        if not _is_labelable(star_id, spectral_type, str(row["name"] or "")):
+        if not _is_labelable(star_id, str(row["name"] or "")):
             continue
-        pixel = _project(wcs, row["ra"], row["dec"])
-        if pixel is None or not _inside(pixel, width, height):
+        pixel = centers.get(star_id) or _project(wcs, row["ra"], row["dec"])
+        if pixel is not None and _inside(pixel, width, height):
+            pixels[star_id] = pixel
+    records = {star.id: star for star in read_stars(storage, list(pixels))}
+    placed: list[OverlayStar] = []
+    for row in batch:
+        star_id = str(row["id"] or "")
+        pixel = pixels.get(star_id)
+        star = records.get(star_id)
+        if pixel is None or star is None or is_cluster_label(star):
             continue
         placed.append(
             OverlayStar(
@@ -249,144 +329,20 @@ def _summary_pass(
                 name=str(row["name"] or star_id),
                 x=round(pixel[0] + 1.0, 1),
                 y=round(pixel[1] + 1.0, 1),
-                spectral_type=spectral_type,
-                is_catalog_identified=True,
+                # Our own type, from the star's best spectrum.
+                spectral_type=str(row["spectralType"] or ""),
+                is_catalog_identified=star.catalog is not None,
                 reference_width=width,
                 reference_height=height,
             )
         )
-        if limit is not None and len(placed) >= limit:
-            break
     return placed
-
-
-def _saved_center(star: StellarObject) -> tuple[float, float] | None:
-    """Read the pixel center saved when a star was detected.
-
-    Returns
-    -------
-    pixel : `tuple` [`float`, `float`] or `None`
-        The saved center, or `None` when there is none or it is not a
-        number.
-    """
-    star_data = star.star_data if isinstance(star.star_data, dict) else {}
-    column = star_data.get("xcentroid", star_data.get("x_centroid"))
-    row = star_data.get("ycentroid", star_data.get("y_centroid"))
-    if column is None or row is None:
-        return None
-    try:
-        return float(column), float(row)
-    except ValueError, TypeError:
-        return None
-
-
-def _record_order_key(star: StellarObject) -> tuple:
-    """Sort key for the second pass: the most trustworthy stars first.
-
-    Returns
-    -------
-    key : `tuple`
-        Catalog-identified stars first, then stars with a real name (not a
-        ``FIELD_J`` position-only id), then by catalog magnitude, brightest
-        first, then by measured flux, highest first, then by id.
-    """
-    known_magnitude = has_catalog_magnitude(star.magnitude)
-    flux = star.flux if isinstance(star.flux, int | float) and not isinstance(star.flux, bool) else 0.0
-    return (
-        not star.is_catalog_identified,
-        star.id.startswith(POSITION_ONLY_STAR_ID_PREFIX),
-        not known_magnitude,
-        float(star.magnitude) if known_magnitude else 0.0,
-        -float(flux),
-        star.id,
-    )
-
-
-def _record_pass(
-    records: list[StellarObject],
-    target_spellings: list[str],
-    wcs: Any,
-    width: int | None,
-    height: int | None,
-    limit: int | None,
-    use_saved_centers: bool = True,
-) -> list[OverlayStar]:
-    """Place stars from their full records, by saved center or WCS.
-
-    ``use_saved_centers`` is `False` when the saved centers may belong to a
-    different image grid than the one drawn on, so only the WCS is used.
-
-    Returns
-    -------
-    overlay : `list` [`OverlayStar`]
-        The placed stars, most trustworthy first, at most ``limit``.
-    """
-    wanted_targets = {spelling.replace("_", " ").strip().lower() for spelling in target_spellings}
-    candidates: list[tuple[StellarObject, tuple[float, float]]] = []
-    for star in records:
-        star_targets = {str(tid).replace("_", " ").strip().lower() for tid in star.target_ids or []}
-        if not wanted_targets & star_targets:
-            continue
-        if star.stellar_spectral_type == "Cluster" or star.id.startswith("Star_"):
-            continue
-        pixel = (_saved_center(star) if use_saved_centers else None) or _project(
-            wcs, star.right_ascension, star.declination
-        )
-        if pixel is None or not _inside(pixel, width, height):
-            continue
-        candidates.append((star, pixel))
-    candidates.sort(key=lambda candidate: _record_order_key(candidate[0]))
-    kept = candidates if limit is None else candidates[:limit]
-    return [
-        OverlayStar(
-            id=star.id,
-            name=str(star.name or star.id),
-            x=round(pixel[0] + 1.0, 1),
-            y=round(pixel[1] + 1.0, 1),
-            spectral_type=str(star.stellar_spectral_type or star.spectral_type or ""),
-            is_catalog_identified=bool(star.is_catalog_identified),
-            reference_width=width,
-            reference_height=height,
-            radius_px=star.radius_px,
-        )
-        for star, pixel in kept
-    ]
-
-
-def _saved_centers_fit(target: Any, image_path: str | None, reference_path: str | None) -> bool:
-    """Tell whether the saved pixel centers can be trusted for an image.
-
-    The centers carry no tag of the image they were measured on. They are
-    trusted only when the image is the target's current stack and that is
-    the target's only stack, so no other image could have supplied them. A
-    stack saved turned by a quarter turn (header card ``QTURN`` not 0) is not
-    trusted: the centers may have been saved before the turn.
-
-    Returns
-    -------
-    trusted : `bool`
-        `True` when the saved centers belong to this image's pixel grid, or
-        when there is no image to draw on.
-    """
-    if not image_path:
-        return True
-    if image_path != reference_path:
-        return False
-    # The centers were saved on the stack's pixels before it was turned by a
-    # quarter turn to put north near the top, so they do not fit the turned
-    # file. The stars are then placed from the plate solution instead.
-    try:
-        if read_header(image_path).get("QTURN"):
-            return False
-    except FITS_READ_ERRORS:
-        return False
-    return len(imaging_stacks_of(target)) <= 1
 
 
 def build_overlay(
     storage: Any, target_id: str, limit: int | None, image_path: str | None = None
 ) -> tuple[list[OverlayStar], str | None]:
-    """Place a target's catalog stars on an image.
+    """Place a target's stars on an image.
 
     Parameters
     ----------
@@ -406,8 +362,8 @@ def build_overlay(
         The placed stars, most useful first. Empty when the target has no
         stars that can be placed.
     reason : `str` or `None`
-        Why the list is empty when the image has no plate-solved WCS and the
-        saved pixel centers do not fit it, else `None`.
+        Why the list is empty when the image has no plate-solved WCS and no
+        detection center fits it, else `None`.
     """
     spellings = target_id_spellings(target_id)
     target = None
@@ -419,31 +375,28 @@ def build_overlay(
     reference_path = _reference_image_path(target)
     chosen_path = str(image_path) if image_path else reference_path
     width, height, wcs, wcs_reason = _read_reference_geometry(chosen_path)
-    use_saved_centers = _saved_centers_fit(target, chosen_path, reference_path)
+    centers = _detection_centers(target, chosen_path)
 
     for spelling in spellings:
         rows = star_summary_rows(storage, StarFilters(target_id=spelling), order_by="useful")
-        if rows:
-            placed = _summary_pass(rows, wcs, width, height, limit)
-            if placed:
-                # Only the radius is read, never the stars' full records.
-                radii = storage.read_star_radii([star.id for star in placed])
-                for star in placed:
-                    star.radius_px = radii.get(star.id)
-                return placed, None
-            break
-
-    # Only the stars of the target itself are read, under the first spelling
-    # of its id that has any. The other spellings name the same target, and
-    # reading its tens of thousands of stars again only repeats the work.
-    for spelling in spellings:
-        records = list(query_stars(storage, StarFilters(target_id=spelling)))
-        if records:
-            placed = _record_pass(records, spellings, wcs, width, height, limit, use_saved_centers)
-            reason = None
-            if not placed and wcs is None and not use_saved_centers:
-                reason = wcs_reason or NO_SKY_SOLUTION_REASON
-            return placed, reason
+        if not rows:
+            continue
+        placed: list[OverlayStar] = []
+        for start in range(0, len(rows), BATCH_SIZE):
+            placed.extend(
+                _place_batch(storage, rows[start : start + BATCH_SIZE], centers, wcs, width, height)
+            )
+            if limit is not None and len(placed) >= limit:
+                break
+        placed = placed if limit is None else placed[:limit]
+        if placed:
+            # Only the radius is read, never the stars' full records.
+            radii = storage.read_star_radii([star.id for star in placed])
+            for star in placed:
+                star.radius_px = radii.get(star.id)
+            return placed, None
+        reason = None if wcs is not None or centers else wcs_reason or NO_SKY_SOLUTION_REASON
+        return [], reason
     return [], None
 
 

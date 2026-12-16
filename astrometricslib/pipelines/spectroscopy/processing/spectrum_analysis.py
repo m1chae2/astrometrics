@@ -128,14 +128,6 @@ class SpectrumAnalysis:
     line_index_classification: LineIndexClassification | None = None
 
 
-# The `stellar_spectral_type` label the catalog gives extended objects
-# (clusters and nebulae; their `spectral_type` keeps the object kind, for
-# example "PN"). The pipeline still reads it for its own bookkeeping (which
-# record stands for a whole object). The analysis does not: it takes an object
-# to be extended from its own emission lines (see `analyze_spectrum`).
-EXTENDED_TARGET_SPECTRAL_TYPE = "Cluster"
-
-
 # An emission line is left out of the classification over this many resolution
 # elements either side of where it was measured. A line the instrument has
 # blurred is down to 0.2% of its height at 1.5 of its own widths, but a real
@@ -296,7 +288,7 @@ def _neighbor_contamination_windows(
     Parameters
     ----------
     possible_neighbor_contamination : `list` [`dict`], optional
-        `StellarObject.spectroscopy.possible_neighbor_contamination` (see
+        `SpectrumExtraction.possible_neighbor_contamination` (see
         `find_neighbor_contamination_windows`): every window where another
         known star's position falls inside this star's own reading box,
         each with that neighbour's flux relative to this star's own.
@@ -376,7 +368,7 @@ def analyze_spectrum(
         still sets the feature windows and the counting of independent
         measurements.
     possible_neighbor_contamination : `list` [`dict`], optional
-        `StellarObject.spectroscopy.possible_neighbor_contamination` (see
+        `SpectrumExtraction.possible_neighbor_contamination` (see
         `find_neighbor_contamination_windows` in `pipeline.py`): windows
         where a different, independently detected star's own known
         position falls inside this star's reading box. Severe ones (see

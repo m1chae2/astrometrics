@@ -20,7 +20,6 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib.models.quality.detections import StarDetection
 from astrometricslib.models.quality.image_measurements import FoundStars
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.processing import gaia_field_matching, stack_identification
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import FieldGaiaStars
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
@@ -178,12 +177,10 @@ def _run_catalog_steps(path: str, simbad: CountingSimbad) -> StarIdentifier:
     """
     identifier = StarIdentifier(None, drivers=Drivers(simbad=simbad))
     identifier.use_image_header(read_header(path))
-    stars = []
-    for number, (x, y) in enumerate([(1, 1), (SIZE - 1, SIZE - 1), (1, SIZE - 1), (SIZE - 1, 1)]):
-        star = StellarObject()
-        star.name = f"Star {number}"
-        star.star_data = {"x_centroid": float(x), "y_centroid": float(y), "flux": 1000.0}
-        stars.append(star)
+    stars = identifier._build_stellar_objects_from_sources([
+        {"x_centroid": float(x), "y_centroid": float(y), "flux": 1000.0}
+        for x, y in [(1, 1), (SIZE - 1, SIZE - 1), (1, SIZE - 1), (SIZE - 1, 1)]
+    ])
     identifier.identify_stars_with_wcs(stars, _wcs(), SIZE, SIZE)
     return identifier
 
@@ -219,10 +216,10 @@ def test_a_run_on_a_stack_asks_for_the_naming_circle_too(
     simbad = CountingSimbad()
     identifier = StarIdentifier(None, drivers=Drivers(simbad=simbad))
     identifier.use_image_header(read_header(path))
-    star = StellarObject()
-    star.name = "Star 1"
-    star.star_data = {"x_centroid": 100.0, "y_centroid": 100.0, "flux": 1000.0}
-    identifier.identify_stars_with_wcs([star], _wcs(), SIZE, SIZE)
+    stars = identifier._build_stellar_objects_from_sources([
+        {"x_centroid": 100.0, "y_centroid": 100.0, "flux": 1000.0}
+    ])
+    identifier.identify_stars_with_wcs(stars, _wcs(), SIZE, SIZE)
     assert len(simbad.radii) == 1
 
     result = stack_identification.identify_stack_stars(
@@ -297,11 +294,11 @@ def test_a_single_frame_run_keeps_the_detections_circle(
     simbad = CountingSimbad()
     identifier = StarIdentifier(None, drivers=Drivers(simbad=simbad))
     identifier.use_image_header(read_header(path))
-    star = StellarObject()
-    star.name = "Star 1"
-    star.star_data = {"x_centroid": 100.0, "y_centroid": 100.0, "flux": 1000.0}
+    stars = identifier._build_stellar_objects_from_sources([
+        {"x_centroid": 100.0, "y_centroid": 100.0, "flux": 1000.0}
+    ])
 
-    identifier.identify_stars_with_wcs([star], _wcs(), SIZE, SIZE)
+    identifier.identify_stars_with_wcs(stars, _wcs(), SIZE, SIZE)
 
     assert not identifier.image_is_stack
     assert identifier.simbad_region_answer.radius_deg < 0.01

@@ -6,8 +6,7 @@ star's spectra and light curve. `record_pipeline_stars` now matches a new
 star to a saved row by position first. These tests run it end to end on a
 throwaway catalog (never the real one) and check the cases where matching
 must NOT happen: two names from one catalog, a crowded spot, a far star.
-The catalog keeps only measured stars, so each test star carries a short
-light curve unless a test says otherwise.
+Each test star carries a short light curve unless a test says otherwise.
 """
 
 import math
@@ -15,18 +14,25 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
+import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
+from astropy.timeseries import TimeSeries
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.test.library_measurement_support import (
-    name_measurements,
     seed_measurement_targets,
+    seeded_light_curve,
 )
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.stellar_source import (
-    PhotometryResult,
-    SpectroscopyResult,
-    StellarObject,
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
+from astrometricslib.models.light_curve import PhotometrySummary
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import (
+    SpectrumClassification,
+    StellarSpectrum,
+    build_stellar_spectrum,
 )
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     catalog_family,
@@ -42,8 +48,75 @@ from astrometricslib.pipelines.shared.star_recording import (
 _RIGHT_ASCENSION = 250.0
 _DECLINATION = 36.0
 _ONE_ARCSECOND = 1.0 / 3600.0
-# A measured spectrum, for a saved star that must hold no light curve.
-_SPECTRUM = SpectroscopyResult(wavelengths_angstrom=[4000.0, 4100.0], intensities=[1.0, 1.0])
+
+
+def _spectrum(
+    wavelengths: tuple[float, ...] = (4000.0, 4100.0), spectral_type: str | None = None
+) -> StellarSpectrum:
+    """Build a measured spectrum of the seeded spectral stack of M 13.
+
+    Parameters
+    ----------
+    wavelengths : `tuple` [`float`, ...], optional
+        The wavelengths in Angstroms.
+    spectral_type : `str`, optional
+        The spectral type the classification holds.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        The spectrum.
+    """
+    count = len(wavelengths)
+    return build_stellar_spectrum(
+        np.array(wavelengths),
+        np.ones(count),
+        np.full(count, 0.1),
+        target_id="M 13",
+        configuration_id="cam@405mm",
+        filter="Star Analyzer 200",
+        job_id="job-spec",
+        classification=SpectrumClassification(spectral_type=spectral_type),
+    )
+
+
+def _curve(flux: float) -> TimeSeries:
+    """Build a one-point light curve on the first seeded frame of M 13.
+
+    Parameters
+    ----------
+    flux : `float`
+        The flux in ADU per second.
+
+    Returns
+    -------
+    light_curve : `astropy.timeseries.TimeSeries`
+        The light curve.
+    """
+    series = seeded_light_curve("M 13", 1)
+    series["flux"] = [flux] * u.adu / u.s
+    return series
+
+
+def _catalog(gaia_source_id: int | None = None) -> CatalogValues:
+    """Build SIMBAD catalog values for a test star.
+
+    Parameters
+    ----------
+    gaia_source_id : `int`, optional
+        The star's Gaia DR3 source number.
+
+    Returns
+    -------
+    values : `CatalogValues`
+        The values.
+    """
+    return CatalogValues(
+        source="SIMBAD",
+        job_id="job",
+        sky=_catalog_sky(_RIGHT_ASCENSION, _DECLINATION, _SIMBAD_EPOCH),
+        gaia_source_id=gaia_source_id,
+    )
 
 
 @pytest.fixture
@@ -77,22 +150,23 @@ def _star(
     -------
     star : `StellarObject`
         A catalog-identified star, with a one-point light curve unless
-        ``photometry`` is given.
+        ``light_curve`` is given.
     """
-    fields.setdefault("photometry", PhotometryResult(timestamps=["2026-01-01T00:00:00"], fluxes=[1.0]))
-    star = StellarObject(
+    fields.setdefault("light_curve", _curve(1.0))
+    fields.setdefault("catalog", _catalog())
+    return StellarObject(
         id=star_id,
         name=star_id,
         # Right ascension lines squeeze together away from the equator, so
         # a true offset on the sky needs a larger right ascension step.
-        right_ascension=right_ascension
-        + arcseconds_east * _ONE_ARCSECOND / math.cos(math.radians(_DECLINATION)),
-        declination=_DECLINATION,
+        sky=SkyCoord(
+            (right_ascension + arcseconds_east * _ONE_ARCSECOND / math.cos(math.radians(_DECLINATION)))
+            * u.deg,
+            _DECLINATION * u.deg,
+        ),
         target_ids=[target_id],
-        is_catalog_identified=True,
         **fields,
     )
-    return name_measurements(star)
 
 
 def _save(catalog_access: CatalogAccess, *stars: StellarObject) -> None:
@@ -147,14 +221,15 @@ def test_an_hd_star_at_a_saved_gaia_position_reuses_the_row_and_keeps_its_data(
     catalog_access: CatalogAccess,
 ) -> None:
     """Verify the Gaia row survives with its spectrum and curve, named HD 1."""
-    spectrum = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0, 4100.0, 4200.0],
-        intensities=[1.0, 1.0, 1.0],
-        self_determined_spectral_type="K2V",
-    )
+    spectrum = _spectrum((4000.0, 4100.0, 4200.0), "K2V")
     _save(
         catalog_access,
-        _star("Gaia DR3 1", spectroscopy=spectrum, photometry=PhotometryResult(mean_flux=12.0)),
+        _star(
+            "Gaia DR3 1",
+            light_curve=None,
+            spectra=[spectrum],
+            photometry=PhotometrySummary(mean_flux=12.0 * u.adu / u.s, job_id="job-1"),
+        ),
     )
 
     (recorded,) = _record(catalog_access, _star("HD 1", arcseconds_east=0.5))
@@ -163,9 +238,9 @@ def test_an_hd_star_at_a_saved_gaia_position_reuses_the_row_and_keeps_its_data(
     assert _saved_ids(catalog_access) == ["Gaia DR3 1"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
     assert row.name == "HD 1"
-    assert row.spectroscopy.wavelengths_angstrom == [4000.0, 4100.0, 4200.0]
-    assert row.spectroscopy.self_determined_spectral_type == "K2V"
-    assert row.photometry.mean_flux == pytest.approx(12.0)
+    assert list(row.spectrum.data.spectral_axis.value) == [4000.0, 4100.0, 4200.0]
+    assert row.spectrum.classification.spectral_type == "K2V"
+    assert row.photometry.mean_flux.value == pytest.approx(12.0)
 
 
 def test_two_ids_from_one_catalog_are_left_as_two_stars(catalog_access: CatalogAccess) -> None:
@@ -238,8 +313,9 @@ def test_a_star_across_the_zero_right_ascension_seam_is_matched(catalog_access: 
         StellarObject(
             id="Gaia DR3 1",
             name="Gaia DR3 1",
-            right_ascension=0.0001,
-            declination=_DECLINATION,
+            sky=SkyCoord(0.0001 * u.deg, _DECLINATION * u.deg),
+            catalog=_catalog(),
+            light_curve=_curve(1.0),
             target_ids=["M 13"],
         ),
     )
@@ -286,28 +362,49 @@ def test_the_shared_naming_rules() -> None:
     assert catalog_family("HD  151086") == "HD"
 
 
+def _with_object_types(star_id: str, object_types: list[str]) -> StellarObject:
+    """Build a star whose catalog values hold some object types.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+    object_types : `list` [`str`]
+        The SIMBAD object types.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star.
+    """
+    from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
+
+    return StellarObject(
+        id=star_id,
+        catalog=CatalogValues(
+            source="SIMBAD",
+            job_id="job",
+            sky=_catalog_sky(250.0, 36.0, _SIMBAD_EPOCH),
+            object_types=object_types,
+        ),
+    )
+
+
 def test_astrometry_merge_keeps_object_types_when_the_new_run_has_none() -> None:
     """A run that missed SIMBAD must not erase earlier object types."""
-    from astrometricslib.models.stellar_source import StellarObject
-    from astrometricslib.pipelines.shared.star_recording import merge_astrometry_stellar_object
+    saved = _with_object_types("Algol", ["*", "EB*", "V*"])
 
-    saved = StellarObject(id="Algol", simbadObjectTypes="*|EB*|V*")
-    gaia_only = StellarObject(id="Algol")
+    merged = merge_astrometry_stellar_object(saved, StellarObject(id="Algol"))
 
-    merged = merge_astrometry_stellar_object(saved, gaia_only)
-
-    assert merged.simbad_object_types == "*|EB*|V*"
+    assert merged.catalog.object_types == ["*", "EB*", "V*"]
 
 
 def test_astrometry_merge_takes_new_object_types() -> None:
     """A run that found types updates the saved ones."""
-    from astrometricslib.models.stellar_source import StellarObject
-    from astrometricslib.pipelines.shared.star_recording import merge_astrometry_stellar_object
+    saved = _with_object_types("Algol", ["*"])
+    found = _with_object_types("Algol", ["*", "EB*", "V*"])
 
-    saved = StellarObject(id="Algol", simbadObjectTypes="*")
-    found = StellarObject(id="Algol", simbadObjectTypes="*|EB*|V*")
-
-    assert merge_astrometry_stellar_object(saved, found).simbad_object_types == "*|EB*|V*"
+    assert merge_astrometry_stellar_object(saved, found).catalog.object_types == ["*", "EB*", "V*"]
 
 
 def _position_only_star(arcseconds_east: float, **fields: Any) -> StellarObject:
@@ -318,9 +415,8 @@ def _position_only_star(arcseconds_east: float, **fields: Any) -> StellarObject:
     star : `StellarObject`
         A ``FIELD_J`` star of M 13, not catalog-identified.
     """
-    star = _star("FIELD_J", arcseconds_east=arcseconds_east, **fields)
-    star.id = star.name = f"FIELD_J{star.right_ascension:.4f}{star.declination:+.4f}"
-    star.is_catalog_identified = False
+    star = _star("FIELD_J", arcseconds_east=arcseconds_east, catalog=None, **fields)
+    star.id = star.name = f"FIELD_J{star.sky.ra.deg:.4f}{star.sky.dec.deg:+.4f}"
     return star
 
 
@@ -328,33 +424,31 @@ def test_a_named_star_takes_over_a_position_only_row_within_three_arcsec(
     catalog_access: CatalogAccess,
 ) -> None:
     """Verify the FIELD_J row's light curve moves onto the new named star."""
-    curve = PhotometryResult(timestamps=["2026-01-01T00:00:00"], fluxes=[5.0], mean_flux=5.0)
-    field_row = _position_only_star(2.5, photometry=curve)
+    field_row = _position_only_star(2.5, light_curve=_curve(5.0))
     _save(catalog_access, field_row)
 
-    (recorded,) = _record(catalog_access, _star("Gaia DR3 7", photometry=None))
+    (recorded,) = _record(catalog_access, _star("Gaia DR3 7", light_curve=None))
 
     assert recorded.id == "Gaia DR3 7"
     assert _saved_ids(catalog_access) == ["Gaia DR3 7"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 7"])
-    assert row.photometry.fluxes == [5.0]
-    assert row.is_catalog_identified
+    assert list(row.light_curve["flux"].value) == [5.0]
+    assert row.catalog is not None
 
 
 def test_a_position_only_row_merges_into_an_already_saved_named_row(catalog_access: CatalogAccess) -> None:
     """Verify the FIELD_J data fills the saved named row and the row goes."""
-    curve = PhotometryResult(timestamps=["2026-01-01T00:00:00"], fluxes=[5.0], mean_flux=5.0)
     _save(
         catalog_access,
-        _star("Gaia DR3 7", photometry=None, spectroscopy=_SPECTRUM),
-        _position_only_star(1.0, photometry=curve),
+        _star("Gaia DR3 7", light_curve=None, spectra=[_spectrum()]),
+        _position_only_star(1.0, light_curve=_curve(5.0)),
     )
 
-    _record(catalog_access, _star("Gaia DR3 7", arcseconds_east=0.2, photometry=None))
+    _record(catalog_access, _star("Gaia DR3 7", arcseconds_east=0.2, light_curve=None))
 
     assert _saved_ids(catalog_access) == ["Gaia DR3 7"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 7"])
-    assert row.photometry.fluxes == [5.0]
+    assert list(row.light_curve["flux"].value) == [5.0]
 
 
 def test_a_position_only_row_farther_than_three_arcsec_is_kept(catalog_access: CatalogAccess) -> None:
@@ -401,9 +495,9 @@ def test_a_name_keyed_row_three_and_a_half_arcsec_away_is_another_star(catalog_a
 
 def test_two_different_gaia_numbers_are_never_one_star(catalog_access: CatalogAccess) -> None:
     """Verify a named row whose Gaia number differs keeps its own row."""
-    _save(catalog_access, _star("HD 1", gaia_dr3_source_id=7))
+    _save(catalog_access, _star("HD 1", catalog=_catalog(7)))
 
-    (recorded,) = _record(catalog_access, _star("Gaia DR3 8", arcseconds_east=0.5, gaia_dr3_source_id=8))
+    (recorded,) = _record(catalog_access, _star("Gaia DR3 8", arcseconds_east=0.5, catalog=_catalog(8)))
 
     assert recorded.id == "Gaia DR3 8"
     assert _saved_ids(catalog_access) == ["Gaia DR3 8", "HD 1"]
@@ -411,18 +505,17 @@ def test_two_different_gaia_numbers_are_never_one_star(catalog_access: CatalogAc
 
 def test_a_later_run_merges_a_pair_saved_for_one_star(catalog_access: CatalogAccess) -> None:
     """Verify a named row and a Gaia row of one star merge into one."""
-    curve = PhotometryResult(timestamps=["2026-01-02T00:00:00"], fluxes=[7.0])
     _save(
         catalog_access,
-        _star("* bet01 Cyg", photometry=curve),
-        _star("Gaia DR3 5", arcseconds_east=2.9, photometry=None, spectroscopy=_SPECTRUM),
+        _star("* bet01 Cyg", light_curve=_curve(7.0)),
+        _star("Gaia DR3 5", arcseconds_east=2.9, light_curve=None, spectra=[_spectrum()]),
     )
 
-    (recorded,) = _record(catalog_access, _star("Gaia DR3 5", arcseconds_east=2.9, photometry=None))
+    (recorded,) = _record(catalog_access, _star("Gaia DR3 5", arcseconds_east=2.9, light_curve=None))
 
     assert recorded.id == "Gaia DR3 5"
     assert _saved_ids(catalog_access) == ["Gaia DR3 5"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 5"])
-    assert row.photometry.fluxes == [7.0]
-    assert row.has_spectra
-    assert "* bet01 Cyg" in [row.name, *row.aliases]
+    assert list(row.light_curve["flux"].value) == [7.0]
+    assert row._holds_part("spectra")
+    assert "* bet01 Cyg" in [row.name, *row.catalog.aliases]

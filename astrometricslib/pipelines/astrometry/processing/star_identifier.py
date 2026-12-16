@@ -27,6 +27,8 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+from astropy import units as u
+from astropy.table import QTable
 from astropy.time import Time
 from astropy.wcs import WCS, FITSFixedWarning
 
@@ -43,6 +45,7 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
+from astrometricslib.pipelines.astrometry.processing.detection_widths import measure_detection_widths
 from astrometricslib.pipelines.astrometry.processing.gaia_depth import (
     GaiaDepthPrediction,
     predict_gaia_depth_from_header,
@@ -51,6 +54,7 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import 
     FLAG_EXTENDED_DETECTIONS_DROPPED,
     FLAG_POINT_SOURCE_TEST_LIMITED,
     read_observation_time,
+    read_stack_mid_time,
 )
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
     FieldGaiaStars,
@@ -87,6 +91,59 @@ logger = logging.getLogger(__name__)
 MAXIMUM_PLATE_SOLVE_SOURCES = 100
 
 
+_DETECTION_COLUMNS = (
+    ("xcentroid", u.pix),
+    ("ycentroid", u.pix),
+    ("flux", u.adu),
+    ("fwhm", u.pix),
+    ("radius_px", u.pix),
+)
+"""The measured columns of a stack's ``detections`` table and their units."""
+
+
+def detection_table_from_rows(rows: dict[str, tuple[float, float, float, float, float]]) -> QTable:
+    """Build a ``detections`` table from the star finder's rows.
+
+    Parameters
+    ----------
+    rows : `dict` [`str`, `tuple`]
+        For each star id, ``(xcentroid, ycentroid, flux, radius_px, fwhm)``:
+        the pixel position (counted from 0), the flux in ADU, the radius in
+        pixels and the full width at half maximum in pixels. NaN marks a
+        missing number.
+
+    Returns
+    -------
+    detections : `astropy.table.QTable`
+        The table with ``star_id`` and the columns of `_DETECTION_COLUMNS`.
+    """
+    star_ids = list(rows)
+    columns = {
+        "star_id": np.array(star_ids, dtype=str),
+        "xcentroid": [row[0] for row in rows.values()],
+        "ycentroid": [row[1] for row in rows.values()],
+        "flux": [row[2] for row in rows.values()],
+        "fwhm": [row[4] for row in rows.values()],
+        "radius_px": [row[3] for row in rows.values()],
+    }
+    table = QTable()
+    table["star_id"] = columns["star_id"]
+    for name, unit in _DETECTION_COLUMNS:
+        table[name] = u.Quantity(np.asarray(columns[name], dtype=float), unit)
+    return table
+
+
+def empty_detection_table() -> QTable:
+    """Give a ``detections`` table with no rows.
+
+    Returns
+    -------
+    detections : `astropy.table.QTable`
+        The table with the right columns and units and no stars.
+    """
+    return detection_table_from_rows({})
+
+
 class StarIdentifier(PlateSolutionSteps):
     """The main tool for finding stars, mapping the image, and naming them."""
 
@@ -119,6 +176,16 @@ class StarIdentifier(PlateSolutionSteps):
         self.solver: PlateSolveDriver = drivers.plate_solve_or_default(api_key)
         self.simbad: SimbadDriver = drivers.simbad_or_default()
         self.stellar_objects: list[StellarObject] = []
+        # The star finder's own row of each star this identifier made (see
+        # `_build_stellar_objects_from_sources`), keyed by `id(star)`. The
+        # pixel position, flux and radius are not kept on the star: they
+        # belong to the stack, and `detection_table` writes them as its
+        # ``detections`` table. The star is kept beside its row so its `id`
+        # cannot be reused by another object.
+        self._sources_by_star: dict[int, tuple[StellarObject, dict]] = {}
+        # The stars of the last `process_image` call as the stack's
+        # ``detections`` table (see `detection_table`).
+        self.detections: QTable = empty_detection_table()
         self.sources_detected: int = 0
         # The stars the last `process_image` call found, every one of them
         # (before the cap on how many are named). The astrometry run saves
@@ -154,6 +221,9 @@ class StarIdentifier(PlateSolutionSteps):
         # When the last image was taken (from DATE-OBS), or `None`. Gaia
         # positions are moved to this time.
         self.observation_time: Time | None = None
+        # The middle of the last image's exposure (or of a stack's). It is the
+        # time of every measured star position (``StellarObject.sky``).
+        self.stack_mid_time: Time | None = None
         # Stable keys for conditions that limit the last run's results; see
         # the ``FLAG_*`` constants.
         self.astrometry_flags: list[str] = []
@@ -202,6 +272,7 @@ class StarIdentifier(PlateSolutionSteps):
             None if header is None else predict_gaia_depth_from_header(header, self.config)
         )
         self.observation_time = read_observation_time(header)
+        self.stack_mid_time = read_stack_mid_time(header)
         self.field_gaia_stars = None
         self.simbad_region_answer = None
         try:
@@ -209,12 +280,19 @@ class StarIdentifier(PlateSolutionSteps):
         except TypeError, ValueError:
             self.image_is_stack = False
 
-    @staticmethod
-    def _build_stellar_objects_from_sources(sources: list[dict]) -> list[StellarObject]:
+    def _build_stellar_objects_from_sources(self, sources: list[dict]) -> list[StellarObject]:
         """Create a `StellarObject` for each dot of light found.
 
         Every star is given a temporary name like "Star_1", "Star_2".
         Later, an attempt is made to replace these with real database names.
+        The star finder's row of each source (pixel position, flux, radius)
+        is kept by the identifier, not on the star: the stack's
+        ``detections`` table holds it (see `detection_table`).
+
+        Parameters
+        ----------
+        sources : `list` [`dict`]
+            The star finder's rows, one per detected source.
 
         Returns
         -------
@@ -223,33 +301,88 @@ class StarIdentifier(PlateSolutionSteps):
         """
         stellar_objects = []
         for i, src in enumerate(sources):
-            obj = StellarObject()
-
-            # Convert numpy scalars to native Python types for
-            # serialization safety
-            cleaned_src = {}
-            if isinstance(src, dict):
-                for k, v in src.items():
-                    if hasattr(v, "item"):
-                        cleaned_src[k] = v.item()
-                    else:
-                        cleaned_src[k] = v
-            else:
-                cleaned_src = src
-
-            obj.star_data = cleaned_src
-            radius_px = cleaned_src.get("radius_px") if isinstance(cleaned_src, dict) else None
-            obj.radius_px = float(radius_px) if radius_px is not None else None
-            obj.flux = float(cleaned_src.get("flux", 0.0)) if isinstance(cleaned_src, dict) else 0.0
             # Give every object a unique, non-empty placeholder id so
             # it is addressable before catalog identification runs.
             # The underscore format matches VariabilityAnalyzer's own
             # blind-detection id scheme (Star_N), keeping naming
             # consistent across both code paths.
-            obj.id = f"Star_{i + 1}"
-            obj.name = f"Star_{i + 1}"
+            obj = StellarObject(id=f"Star_{i + 1}", name=f"Star_{i + 1}")
+
+            # Convert numpy scalars to native Python types for
+            # serialization safety
+            cleaned_src: dict = {}
+            if isinstance(src, dict):
+                for k, v in src.items():
+                    cleaned_src[k] = v.item() if hasattr(v, "item") else v
+            self._sources_by_star[id(obj)] = (obj, cleaned_src)
             stellar_objects.append(obj)
         return stellar_objects
+
+    def _measure_widths(self, unique_sources: list[dict], is_color_frame: bool) -> None:
+        """Give each detection its width in pixels, for the detections table.
+
+        The width (``fwhm``) is measured on the background-subtracted image
+        the finder worked on (see `measure_detection_widths`). A color frame
+        was searched on a binned copy, so its stars keep no width.
+
+        Parameters
+        ----------
+        unique_sources : `list` [`dict`]
+            The detections; each gets a ``fwhm`` entry in place.
+        is_color_frame : `bool`
+            Whether the frame was searched on its binned copy.
+        """
+        if is_color_frame or not unique_sources:
+            return
+        widths = measure_detection_widths(
+            self.detector.last_background_subtracted, unique_sources, float(self.detector.fwhm)
+        )
+        for source, width in zip(unique_sources, widths.tolist(), strict=True):
+            if math.isfinite(width):
+                source["fwhm"] = width
+
+    def detection_table(self, stellar_objects: list[StellarObject]) -> QTable:
+        """Give the stars' pixel measurements as the stack's detections.
+
+        The rows are the stars this identifier made that have a pixel
+        position, named by the star's id as it is now. When two stars have
+        the same id (two detections the catalogs named as one star), the
+        brighter detection keeps the row, so the table has one row per star.
+
+        Parameters
+        ----------
+        stellar_objects : `list` [`StellarObject`]
+            The stars, normally the run's final list.
+
+        Returns
+        -------
+        detections : `astropy.table.QTable`
+            ``star_id``, ``xcentroid`` and ``ycentroid`` (pixels, counted
+            from 0), ``flux`` (ADU), ``fwhm`` (pixels, measured from the
+            star's pixels, NaN when it could not be) and ``radius_px`` (pixels,
+            NaN when it could not be measured).
+        """
+        best: dict[str, tuple[float, float, float, float, float]] = {}
+        for star in stellar_objects:
+            source = self._source_of(star)
+            x = source.get("xcentroid", source.get("x_centroid"))
+            y = source.get("ycentroid", source.get("y_centroid"))
+            if x is None or y is None:
+                continue
+            flux = source.get("flux")
+            radius = source.get("radius_px")
+            width = source.get("fwhm")
+            row = (
+                float(x),
+                float(y),
+                float("nan") if flux is None else float(flux),
+                float("nan") if radius is None else float(radius),
+                float("nan") if width is None else float(width),
+            )
+            kept = best.get(star.id)
+            if kept is None or (math.isfinite(row[2]) and (not math.isfinite(kept[2]) or row[2] > kept[2])):
+                best[star.id] = row
+        return detection_table_from_rows(best)
 
     def get_catalog_match_separation_rms_arcsec(self) -> float | None:
         """Measure how far detected stars sit from their catalog matches.
@@ -296,7 +429,7 @@ class StarIdentifier(PlateSolutionSteps):
 
     def find_stars_in_image(
         self, image_data_or_path: Any, maximum_identified_stars: int | None = None
-    ) -> list[StellarObject]:
+    ) -> tuple[list[StellarObject], QTable]:
         """Find the stars of an image and name none of them.
 
         Nothing is solved and no catalog is asked: a star is named only with
@@ -316,11 +449,13 @@ class StarIdentifier(PlateSolutionSteps):
         -------
         stellar_objects : `list` [`StellarObject`]
             The detected stars, brightest first.
+        detections : `astropy.table.QTable`
+            The stars' pixel measurements (see `detection_table`).
         """
-        stellar_objects, _wcs = self._run(
+        stellar_objects, _wcs, detections = self._run(
             image_data_or_path, False, None, None, maximum_identified_stars, False
         )
-        return stellar_objects
+        return stellar_objects, detections
 
     def process_image(
         self,
@@ -330,7 +465,7 @@ class StarIdentifier(PlateSolutionSteps):
         maximum_identified_stars: int | None = None,
         solve_only: bool = False,
         on_step: Callable[[float, str], None] | None = None,
-    ) -> tuple[list[StellarObject], WCS | None]:
+    ) -> tuple[list[StellarObject], WCS | None, QTable]:
         """Run the full process: find the stars, map the image, and name them.
 
         With `solve_only`, the process stops as soon as the solver has
@@ -361,6 +496,9 @@ class StarIdentifier(PlateSolutionSteps):
             The final list of named stars (unnamed when `solve_only`).
         wcs : `astropy.wcs.WCS` or `None`
             The map data.
+        detections : `astropy.table.QTable`
+            The stars' pixel measurements (see `detection_table`), with the
+            names the stars have now.
         """
         return self._run(
             image_data_or_path, True, center_ra, center_dec, maximum_identified_stars, solve_only, on_step
@@ -375,7 +513,7 @@ class StarIdentifier(PlateSolutionSteps):
         maximum_identified_stars: int | None,
         solve_only: bool,
         on_step: Callable[[float, str], None] | None = None,
-    ) -> tuple[list[StellarObject], WCS | None]:
+    ) -> tuple[list[StellarObject], WCS | None, QTable]:
         """Detect the stars and, when asked, solve the field and name them.
 
         The one body behind `process_image` and `find_stars_in_image`.
@@ -402,6 +540,8 @@ class StarIdentifier(PlateSolutionSteps):
             `solve_only`.
         wcs : `astropy.wcs.WCS` or `None`
             The solution, or `None` when none was made.
+        detections : `astropy.table.QTable`
+            The stars' pixel measurements, kept as `detections` too.
 
         Raises
         ------
@@ -448,6 +588,7 @@ class StarIdentifier(PlateSolutionSteps):
         sources, unique_sources = self.detect_stars(data, is_color_frame=is_color_frame)
         logger.debug("Detected %s sources, %s unique.", len(sources), len(unique_sources))
         self.sources_detected = len(unique_sources)
+        self._measure_widths(unique_sources, is_color_frame)
         self.detected_unique_sources = list(unique_sources)
         report = self.detector.last_point_source_report
         self.extended_detections_dropped_count = (
@@ -503,11 +644,13 @@ class StarIdentifier(PlateSolutionSteps):
                 )
             unique_sources = unique_sources[:identification_limit]
 
+        self._sources_by_star = {}
         self.stellar_objects = self._build_stellar_objects_from_sources(unique_sources)
+        self.detections = self.detection_table(self.stellar_objects)
         self.solve_attempted = False
 
         if not self.stellar_objects:
-            return [], None
+            return [], None, self.detections
 
         # 3. Plate Solve
         wcs = None
@@ -560,7 +703,7 @@ class StarIdentifier(PlateSolutionSteps):
                         wcs = WCS(solved_header, naxis=2)
                     record_plate_scale(wcs)
                     if solve_only:
-                        return self.stellar_objects, wcs
+                        return self.stellar_objects, wcs, self.detections
                     step(0.55, "Checking the solution against Gaia")
                     self._measure_wcs_against_gaia(wcs, all_detected_sources, h, w)
                     step(0.7, "Naming the stars with SIMBAD and Gaia")
@@ -570,12 +713,12 @@ class StarIdentifier(PlateSolutionSteps):
                     logger.error("Could not solve field: %s", reason)
                     raise PlateSolveFailedError(f"Plate solving failed: {reason}.")
 
-        return self.stellar_objects, wcs
-
-        # If we never got a sky position (centroid projection failed),
-        # keep the Star_N placeholder id from
-        # _build_stellar_objects_from_sources -- it is at least unique
-        # and non-empty.
+        # A star the catalogs could not name and that has no sky position
+        # (the centroid projection failed) keeps the Star_N placeholder id
+        # from _build_stellar_objects_from_sources -- it is at least unique
+        # and non-empty. The table follows the names the stars have now.
+        self.detections = self.detection_table(self.stellar_objects)
+        return self.stellar_objects, wcs, self.detections
 
 
 def solve_image(image_path: str, *, config: Any = None, drivers: Any = None) -> PlateSolution | None:
@@ -604,7 +747,7 @@ def solve_image(image_path: str, *, config: Any = None, drivers: Any = None) -> 
     from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
     from astrometricslib.pipelines.shared.header_wcs import describe_plate_solution
 
-    _, wcs = StarIdentifier(config=config, drivers=drivers).process_image(image_path)
+    wcs = StarIdentifier(config=config, drivers=drivers).process_image(image_path)[1]
     if wcs is None:
         return None
     if wcs.pixel_shape:

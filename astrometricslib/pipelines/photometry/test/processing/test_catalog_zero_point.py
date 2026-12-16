@@ -12,13 +12,12 @@ is the robust spread of its frames.
 """
 
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 
-from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.processing.catalog_zero_point import (
     CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION,
     MINIMUM_FRAMES_FOR_SCATTER,
@@ -26,7 +25,9 @@ from astrometricslib.pipelines.photometry.processing.catalog_zero_point import (
     NO_BAND_REASON_PREFIX,
     SESSION_STAR_FRAME_SHARE,
     CatalogBand,
+    RawFrameTables,
     SessionZeroPoints,
+    StarCatalogColumns,
     catalog_band_of,
     central_candidates_by_band,
     differential_frame_estimates,
@@ -35,6 +36,8 @@ from astrometricslib.pipelines.photometry.processing.catalog_zero_point import (
     usable_star_mask,
     zero_point_scatter,
 )
+from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.test.state_helpers import make_frame_table
 
 TRUE_ZERO_POINT_MAG = 21.0
 LINEARITY_LIMIT_ADU = 60000.0
@@ -42,6 +45,7 @@ FRAME_SHAPE = (3000, 3000)
 CENTER_PX = (1500.0, 1500.0)
 START = datetime(2026, 10, 3, 4, 0, 0)
 FIVE_STEADY_FRAMES = (TRUE_ZERO_POINT_MAG,) * 5
+QUIET_PEAK_ADU = 2000.0
 
 
 def flux_for(catalog_magnitude: float, zero_point: float = TRUE_ZERO_POINT_MAG) -> float:
@@ -62,27 +66,63 @@ def flux_for(catalog_magnitude: float, zero_point: float = TRUE_ZERO_POINT_MAG) 
     return 10.0 ** (-0.4 * (catalog_magnitude - zero_point))
 
 
+@dataclass
+class SyntheticStar:
+    """A catalog star and its raw measurements in every frame of a session.
+
+    Attributes
+    ----------
+    magnitude : `float`
+        The catalog magnitude.
+    band : `str` or `None`
+        The catalog band (``"G"``, ``"V"``) or `None` for no catalog record.
+    b_minus_v : `float`
+        The B-V color, NaN when unknown.
+    ambiguous : `bool`
+        Whether the match is flagged ambiguous.
+    x_px, y_px : `float`
+        The place on the reference frame, in pixels.
+    fluxes, flux_errors : `list` [`float`]
+        The flux and its error in each frame, in ADU per second.
+    saturated : `list` [`bool`]
+        Whether the star was saturated in each frame.
+    peaks : `list` [`float`]
+        The largest aperture pixel in each frame, in ADU.
+    """
+
+    magnitude: float
+    band: str | None
+    b_minus_v: float
+    ambiguous: bool
+    x_px: float
+    y_px: float
+    fluxes: list[float]
+    flux_errors: list[float]
+    saturated: list[bool] = field(default_factory=list)
+    peaks: list[float] = field(default_factory=list)
+
+
 def make_star(
     index: int,
     magnitude: float,
-    matched_via: str | None,
+    band: str | None,
     *,
     x_px: float = 1500.0,
     color: float | None = None,
     ambiguous: bool = False,
     zero_points: tuple[float, ...] = FIVE_STEADY_FRAMES,
     own_offset: float = 0.0,
-) -> StellarObject:
-    """Build a catalog star whose light curve follows the given zero points.
+) -> SyntheticStar:
+    """Build a catalog star whose fluxes follow the given zero points.
 
     Parameters
     ----------
     index : `int`
-        Star number, used for the id and a small y offset.
+        Star number, used for a small y offset.
     magnitude : `float`
         Catalog magnitude.
-    matched_via : `str` or `None`
-        ``"gaia"``, ``"simbad"`` or `None` for no source record.
+    band : `str` or `None`
+        ``"G"`` (Gaia), ``"V"`` (SIMBAD) or `None` for no catalog record.
     x_px : `float`, optional
         Position on the reference frame.
     color : `float` or `None`, optional
@@ -97,78 +137,98 @@ def make_star(
 
     Returns
     -------
-    star : `StellarObject`
+    star : `SyntheticStar`
         The star with one flux per frame.
     """
     fluxes = [flux_for(magnitude, zero_point + own_offset) for zero_point in zero_points]
-    quality = (
-        None
-        if matched_via is None
-        else CatalogMatchQuality(matchedVia=matched_via, separationArcsec=0.3, isAmbiguous=ambiguous)
-    )
-    return StellarObject(
-        id=f"star_{index}",
+    frame_count = len(zero_points)
+    return SyntheticStar(
         magnitude=magnitude,
-        bMinusV=color,
-        catalogMatchQuality=quality,
-        starData={"xcentroid": x_px, "ycentroid": 1500.0 + index},
-        photometry=PhotometryResult(
-            timestamps=[START + timedelta(minutes=minute) for minute in range(len(zero_points))],
-            fluxes=fluxes,
-            flux_errors=[0.01 * flux for flux in fluxes],
-            is_saturated=[False] * len(zero_points),
-            airmasses=[1.3] * len(zero_points),
-        ),
+        band=band,
+        b_minus_v=np.nan if color is None else color,
+        ambiguous=ambiguous,
+        x_px=x_px,
+        y_px=1500.0 + index,
+        fluxes=fluxes,
+        flux_errors=[0.01 * flux for flux in fluxes],
+        saturated=[False] * frame_count,
+        peaks=[QUIET_PEAK_ADU] * frame_count,
     )
 
 
 def make_stars(
     count: int,
-    matched_via: str,
+    band: str,
     **keywords: object,
-) -> list[StellarObject]:
-    """Build several stars of one source with magnitudes from 10 to 14.
+) -> list[SyntheticStar]:
+    """Build several stars of one band with magnitudes from 10 to 14.
 
     Parameters
     ----------
     count : `int`
         How many stars.
-    matched_via : `str`
-        The catalog source.
+    band : `str`
+        The catalog band.
     **keywords
         Passed to `make_star`.
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`SyntheticStar`]
         The stars.
     """
-    return [make_star(i, 10.0 + 4.0 * i / max(count - 1, 1), matched_via, **keywords) for i in range(count)]
+    return [make_star(i, 10.0 + 4.0 * i / max(count - 1, 1), band, **keywords) for i in range(count)]
 
 
-def quiet_peaks(stars: list[StellarObject], peak_adu: float = 2000.0) -> dict[str, list[float]]:
-    """Give every star a peak pixel well below the linearity limit.
+def catalog_columns_of(stars: list[SyntheticStar]) -> StarCatalogColumns:
+    """Lay the catalog values of the stars out as the session's columns.
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
-        The stars.
-    peak_adu : `float`, optional
-        The peak value to give every frame.
+    stars : `list` [`SyntheticStar`]
+        The session's stars.
 
     Returns
     -------
-    peaks : `dict` [`str`, `list` [`float`]]
-        Each star id with one peak per frame of its light curve.
+    columns : `StarCatalogColumns`
+        One entry per star.
     """
-    return {star.id: [peak_adu] * len(star.photometry.fluxes) for star in stars}
+    return StarCatalogColumns(
+        magnitude=np.array([star.magnitude for star in stars], dtype=float),
+        band=[star.band for star in stars],
+        b_minus_v=np.array([star.b_minus_v for star in stars], dtype=float),
+        ambiguous=np.array([star.ambiguous for star in stars], dtype=bool),
+        x_px=np.array([star.x_px for star in stars], dtype=float),
+        y_px=np.array([star.y_px for star in stars], dtype=float),
+    )
+
+
+def raw_tables_of(stars: list[SyntheticStar]) -> RawFrameTables:
+    """Lay the raw measurements of the stars out as stars-by-frames tables.
+
+    Parameters
+    ----------
+    stars : `list` [`SyntheticStar`]
+        The session's stars.
+
+    Returns
+    -------
+    tables : `RawFrameTables`
+        One row per star, one column per frame.
+    """
+    return RawFrameTables(
+        flux=np.array([star.fluxes for star in stars], dtype=float),
+        flux_error=np.array([star.flux_errors for star in stars], dtype=float),
+        saturated=np.array([star.saturated for star in stars], dtype=bool),
+        peak=np.array([star.peaks for star in stars], dtype=float),
+    )
 
 
 def run_session(
-    stars: list[StellarObject],
+    stars: list[SyntheticStar],
     paths: list[str] | None = None,
     *,
-    peaks: dict[str, list[float]] | None = None,
+    frame_starts: list[datetime] | None = None,
     linearity_limit_adu: float | None = LINEARITY_LIMIT_ADU,
     errors_assume_unit_gain: bool = False,
 ) -> SessionZeroPoints:
@@ -176,12 +236,12 @@ def run_session(
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`SyntheticStar`]
         The session's stars.
     paths : `list` [`str`], optional
         One path per frame. Made up if omitted.
-    peaks : `dict` [`str`, `list` [`float`]], optional
-        Peak pixels. Quiet ones if omitted.
+    frame_starts : `list` [`datetime.datetime`], optional
+        The exposure start of each frame, one minute apart by default.
     linearity_limit_adu : `float` or `None`, optional
         The linearity limit.
     errors_assume_unit_gain : `bool`, optional
@@ -192,25 +252,29 @@ def run_session(
     session : `SessionZeroPoints`
         The session's zero points.
     """
-    frame_count = len(stars[0].photometry.fluxes)
+    frame_count = len(stars[0].fluxes)
     if paths is None:
         paths = [f"/library/lights/M 99/Apertura 75Q/frame_{i}.fits" for i in range(frame_count)]
+    if frame_starts is None:
+        frame_starts = [START + timedelta(minutes=minute) for minute in range(frame_count)]
     return session_zero_points(
         "night",
-        stars,
+        catalog_columns_of(stars),
+        raw_tables_of(stars),
+        frame_starts,
         paths,
         FRAME_SHAPE,
         photometric_linearity_limit_adu=linearity_limit_adu,
-        peak_adu_by_star_id=quiet_peaks(stars) if peaks is None else peaks,
         errors_assume_unit_gain=errors_assume_unit_gain,
     )
 
 
-def test_the_catalog_band_follows_the_match_source() -> None:
-    """A Gaia match is G, a SIMBAD match is V, and no record gives no band."""
-    assert catalog_band_of(make_star(0, 10.0, "gaia")) is CatalogBand.GAIA_G
-    assert catalog_band_of(make_star(0, 10.0, "simbad")) is CatalogBand.SIMBAD_V
-    assert catalog_band_of(make_star(0, 10.0, None)) is None
+def test_the_catalog_band_follows_the_catalog_band() -> None:
+    """Band G is Gaia G, band V is SIMBAD V, and others give none."""
+    assert catalog_band_of("G") is CatalogBand.GAIA_G
+    assert catalog_band_of("V") is CatalogBand.SIMBAD_V
+    assert catalog_band_of(None) is None
+    assert catalog_band_of("R") is None
 
 
 def test_stars_outside_the_central_region_and_ambiguous_matches_are_left_out() -> None:
@@ -219,13 +283,13 @@ def test_stars_outside_the_central_region_and_ambiguous_matches_are_left_out() -
     inside = CENTER_PX[0] + 0.9 * CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION.default * half_diagonal
     outside = CENTER_PX[0] + 1.1 * CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION.default * half_diagonal
     stars = [
-        make_star(0, 11.0, "gaia", x_px=inside),
-        make_star(1, 11.0, "gaia", x_px=outside),
-        make_star(2, 11.0, "gaia", ambiguous=True),
+        make_star(0, 11.0, "G", x_px=inside),
+        make_star(1, 11.0, "G", x_px=outside),
+        make_star(2, 11.0, "G", ambiguous=True),
         make_star(3, 11.0, None),
-        make_star(4, 11.0, "simbad"),
+        make_star(4, 11.0, "V"),
     ]
-    members, summary = central_candidates_by_band(stars, FRAME_SHAPE)
+    members, summary = central_candidates_by_band(catalog_columns_of(stars), FRAME_SHAPE)
     assert members[CatalogBand.GAIA_G] == [0]
     assert members[CatalogBand.SIMBAD_V] == [4]
     assert "5 stars have a catalog magnitude" in summary
@@ -233,9 +297,9 @@ def test_stars_outside_the_central_region_and_ambiguous_matches_are_left_out() -
 
 def test_gaia_g_is_preferred_whenever_it_has_enough_stars_even_with_fewer_than_v() -> None:
     """Twelve Gaia G stars beat thirty SIMBAD V stars; nine fall back to V."""
-    enough = [*make_stars(30, "simbad"), *make_stars(MINIMUM_STARS_FOR_ZERO_POINT.default + 2, "gaia")]
+    enough = [*make_stars(30, "V"), *make_stars(MINIMUM_STARS_FOR_ZERO_POINT.default + 2, "G")]
     assert run_session(enough).band is CatalogBand.GAIA_G
-    too_few = [*make_stars(30, "simbad"), *make_stars(MINIMUM_STARS_FOR_ZERO_POINT.default - 1, "gaia")]
+    too_few = [*make_stars(30, "V"), *make_stars(MINIMUM_STARS_FOR_ZERO_POINT.default - 1, "G")]
     session = run_session(too_few)
     assert session.band is CatalogBand.SIMBAD_V
     assert session.star_set_size == 30
@@ -243,7 +307,7 @@ def test_gaia_g_is_preferred_whenever_it_has_enough_stars_even_with_fewer_than_v
 
 def test_a_session_with_no_band_with_enough_stars_says_so() -> None:
     """With too few stars in both bands every frame has the same reason."""
-    stars = [*make_stars(4, "simbad"), *make_stars(5, "gaia")]
+    stars = [*make_stars(4, "V"), *make_stars(5, "G")]
     session = run_session(stars)
     assert session.band is None
     assert session.band_reason.startswith(NO_BAND_REASON_PREFIX)
@@ -258,7 +322,7 @@ def test_each_star_keeps_its_own_offset_and_the_frame_change_is_still_exact() ->
     zero_points = (21.0, 21.0, 20.4, 21.0, 21.0)
     offsets = np.random.default_rng(4).normal(0.0, 0.15, 30)
     stars = [
-        make_star(i, 10.0 + 0.1 * i, "gaia", zero_points=zero_points, own_offset=float(offsets[i]))
+        make_star(i, 10.0 + 0.1 * i, "G", zero_points=zero_points, own_offset=float(offsets[i]))
         for i in range(30)
     ]
     session = run_session(stars)
@@ -293,9 +357,9 @@ def test_the_frame_error_is_the_standard_error_of_the_median_change() -> None:
 
 def test_a_frame_with_too_few_passing_stars_has_no_value_and_a_reason() -> None:
     """A frame where only 5 of 30 stars pass the cuts is not measured."""
-    stars = [make_star(i, 10.0 + 0.1 * i, "gaia") for i in range(30)]
+    stars = [make_star(i, 10.0 + 0.1 * i, "G") for i in range(30)]
     for star in stars[5:]:
-        star.photometry.flux_errors[2] = star.photometry.fluxes[2] / 5.0
+        star.flux_errors[2] = star.fluxes[2] / 5.0
     session = run_session(stars)
     assert session.star_set_size == 30
     thin = session.frames[2].estimate
@@ -307,9 +371,9 @@ def test_a_frame_with_too_few_passing_stars_has_no_value_and_a_reason() -> None:
 
 def test_a_star_that_fails_the_cuts_in_too_many_frames_is_not_in_the_fixed_set() -> None:
     """A star saturated in 2 of 5 frames passes in 60 percent: too few."""
-    stars = [make_star(i, 10.0 + 0.1 * i, "gaia") for i in range(30)]
-    stars[0].photometry.is_saturated = [False, True, True, False, False]
-    stars[1].photometry.is_saturated = [False, True, False, False, False]
+    stars = [make_star(i, 10.0 + 0.1 * i, "G") for i in range(30)]
+    stars[0].saturated = [False, True, True, False, False]
+    stars[1].saturated = [False, True, False, False, False]
     assert SESSION_STAR_FRAME_SHARE.default == pytest.approx(0.8)
     session = run_session(stars)
     assert session.star_set_size == 29
@@ -318,18 +382,17 @@ def test_a_star_that_fails_the_cuts_in_too_many_frames_is_not_in_the_fixed_set()
 
 def test_a_star_above_the_linearity_limit_is_left_out() -> None:
     """A peak above 60,000 ADU removes the star; an unknown peak does too."""
-    stars = [make_star(i, 10.0 + 0.1 * i, "gaia") for i in range(30)]
-    peaks = quiet_peaks(stars)
-    peaks["star_0"] = [61000.0] * 5
-    peaks["star_1"] = [float("nan")] * 5
-    peaks["star_2"][3] = LINEARITY_LIMIT_ADU
-    session = run_session(stars, peaks=peaks)
+    stars = [make_star(i, 10.0 + 0.1 * i, "G") for i in range(30)]
+    stars[0].peaks = [61000.0] * 5
+    stars[1].peaks = [float("nan")] * 5
+    stars[2].peaks[3] = LINEARITY_LIMIT_ADU
+    session = run_session(stars)
     assert session.star_set_size == 28
 
 
 def test_without_a_linearity_limit_nothing_is_measured() -> None:
     """The reason names the missing limit."""
-    stars = make_stars(30, "gaia")
+    stars = make_stars(30, "G")
     session = run_session(stars, linearity_limit_adu=None)
     assert session.band is None
     assert "no photometric linearity limit" in session.band_reason
@@ -348,7 +411,7 @@ def test_the_usable_mask_applies_every_cut() -> None:
 
 def test_the_unit_gain_flag_is_carried_to_the_session() -> None:
     """The session says when the flux errors assumed unit gain."""
-    stars = make_stars(30, "gaia")
+    stars = make_stars(30, "G")
     assert run_session(stars, errors_assume_unit_gain=True).errors_assume_unit_gain is True
     assert run_session(stars).errors_assume_unit_gain is False
 
@@ -357,7 +420,7 @@ def test_the_color_slope_is_fitted_for_v_stars_with_enough_spread() -> None:
     """A slope of 0.12 is recovered; the zero point keeps the true level."""
     colors = np.linspace(0.0, 1.6, 40)
     stars = [
-        make_star(i, 10.0 + 0.1 * i, "simbad", color=float(colors[i]), own_offset=float(0.12 * colors[i]))
+        make_star(i, 10.0 + 0.1 * i, "V", color=float(colors[i]), own_offset=float(0.12 * colors[i]))
         for i in range(40)
     ]
     session = run_session(stars)
@@ -395,21 +458,19 @@ def test_the_color_term_is_not_fitted_and_the_reason_says_why(
 
 def test_frames_keep_their_own_path_even_when_two_share_an_exposure_start() -> None:
     """Two frames with the same DATE-OBS stay two frames with two paths."""
-    stars = make_stars(30, "gaia")
-    for star in stars:
-        star.photometry.timestamps = [START] + [START + timedelta(minutes=m) for m in (0, 2, 3, 4)]
+    stars = make_stars(30, "G")
+    frame_starts = [START] + [START + timedelta(minutes=m) for m in (0, 2, 3, 4)]
     paths = [f"/library/lights/M 99/Apertura 75Q/frame_{i}.fits" for i in range(5)]
-    session = run_session(stars, paths)
+    session = run_session(stars, paths, frame_starts=frame_starts)
     assert [frame.frame_path for frame in session.frames] == paths
 
 
 def test_frames_are_sorted_by_exposure_start() -> None:
     """A light curve in another order still gives frames in time order."""
-    stars = make_stars(30, "gaia", zero_points=(21.0, 21.2, 21.4, 21.6, 21.8))
-    for star in stars:
-        star.photometry.timestamps = [START + timedelta(minutes=minute) for minute in (4, 3, 2, 1, 0)]
+    stars = make_stars(30, "G", zero_points=(21.0, 21.2, 21.4, 21.6, 21.8))
+    frame_starts = [START + timedelta(minutes=minute) for minute in (4, 3, 2, 1, 0)]
     paths = [f"frame_{i}.fits" for i in range(5)]
-    session = run_session(stars, paths)
+    session = run_session(stars, paths, frame_starts=frame_starts)
     assert [frame.frame_path for frame in session.frames] == paths[::-1]
     values = [frame.estimate.zero_point_mag for frame in session.frames]
     assert values == sorted(values, reverse=True)
@@ -417,7 +478,7 @@ def test_frames_are_sorted_by_exposure_start() -> None:
 
 def test_a_path_list_of_the_wrong_length_leaves_the_frames_without_a_path() -> None:
     """No frame is stored under a made-up name."""
-    stars = make_stars(30, "gaia")
+    stars = make_stars(30, "G")
     session = run_session(stars, ["only_one.fits"])
     assert len(session.frames) == 5
     assert all(frame.frame_path is None for frame in session.frames)
@@ -429,11 +490,17 @@ def test_a_session_with_no_measured_star_does_not_warn_about_paths(caplog: pytes
     with caplog.at_level(logging.INFO):
         session = session_zero_points(
             "night",
+            catalog_columns_of([]),
+            RawFrameTables(
+                flux=np.zeros((0, 0)),
+                flux_error=np.zeros((0, 0)),
+                saturated=np.zeros((0, 0), dtype=bool),
+                peak=np.zeros((0, 0)),
+            ),
             [],
             ["a.fits", "b.fits"],
             FRAME_SHAPE,
             photometric_linearity_limit_adu=LINEARITY_LIMIT_ADU,
-            peak_adu_by_star_id={},
         )
     assert len(session.frames) == 0
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
@@ -465,12 +532,12 @@ def test_the_analyzer_records_zero_points_before_any_frame_is_dropped(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The analyzer fills `session_zero_points` and survives bad input."""
-    from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
-
     analyzer = VariabilityAnalyzer()
-    analyzer.stellar_objects = make_stars(25, "gaia", zero_points=(21.0, 21.0, 21.0))
+    stars = make_stars(25, "G", zero_points=(21.0, 21.0, 21.0))
+    analyzer.catalog_columns = catalog_columns_of(stars)
+    analyzer.raw_tables = raw_tables_of(stars)
+    analyzer.frame_table = make_frame_table(3)
     analyzer.frame_paths_in_order = [f"/lib/lights/M 99/a/f{i}.fits" for i in range(3)]
-    analyzer.star_peak_adu = quiet_peaks(analyzer.stellar_objects)
     analyzer.photometric_linearity_limit_adu = LINEARITY_LIMIT_ADU
     analyzer._record_catalog_zero_points((3000, 3000))
     session = analyzer.session_zero_points

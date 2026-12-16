@@ -86,6 +86,32 @@ MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
     measured_on=("94 stored spectra of 17 targets",),
 )
 
+# The limit for the headline signal-to-noise, which is worked out from the
+# propagated uncertainty (the spectrum's error bars) and not from the
+# spectrum's own scatter. The two numbers measure the same thing on different
+# scales: the propagated estimate reads about five times the post-hoc one
+# (SPE-09; the median ratio of the two on stored spectra), so the post-hoc
+# feature cut of 7 (`MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE`) becomes
+# 7 x 5 = 35 on the propagated scale. This is a design estimate: it is the
+# one number carried over by that ratio, and it has not been measured on the
+# propagated scale. It is to be measured at the six-target real-data run,
+# which is why `measured_on` is not set. The run's gates keep reading the
+# post-hoc estimate and its own limits.
+MINIMUM_PROPAGATED_SIGNAL_TO_NOISE = TunedParameter(
+    name="spectroscopy.minimum_propagated_signal_to_noise",
+    default=35.0,
+    unit="signal-to-noise",
+    description=(
+        "A spectrum below this signal-to-noise per resolution element, worked out from its error bars, "
+        "is flagged as faint in its quality group."
+    ),
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="SPE-09",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
 # Fewest usable samples, as a share of the trail, for the feature tests to be
 # run. Part of a trail can run off the image or out of the camera's range;
 # those samples are dropped, and what is left is a spectrum with gaps. The

@@ -77,11 +77,12 @@ def airmass_from_altitude(altitude_deg: float) -> float | None:
     The formula is ``1 / sin(h + 244 / (165 + 47 * h**1.1))`` for the
     apparent altitude ``h`` in degrees. It was chosen over ``sec(z)`` and
     over Astropy's ``AltAz.secz`` because both treat the air as flat layers,
-    which is about 1% too small at 15 degrees and wrong by a factor of two
-    near the horizon. Pickering's formula follows the curved, refracting
-    atmosphere down to the horizon (about 38 there), and gives 1.0 at the
-    zenith to within 0.00001. Kasten and Young (1989) is as good; Pickering
-    is the one kept because it is a single line with no tabulated terms.
+    which is about 1.5% too large at 15 degrees (3.864 against Pickering's
+    3.808) and about twice too large near the horizon. Pickering's formula
+    follows the curved, refracting atmosphere down to the horizon (about 38
+    there), and gives 1.0 at the zenith to within 0.00001.
+    Kasten and Young (1989) is as good; Pickering is the one kept because
+    it is a single line with no tabulated terms.
 
     Parameters
     ----------

@@ -15,6 +15,7 @@ import pytest
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.driver_set import Drivers
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.stellar_source import StellarObject
@@ -28,12 +29,14 @@ from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp i
     REASON_NO_SOURCE_ID,
     REASON_NO_XP,
 )
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import load_instrument_response
 from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_correction import (
     curve_from_profile_record,
     interpolate_quantum_efficiency,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import _get_reference_templates
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.test.synthetic.gaia_xp_spectra import FakeGaiaXpDriver, make_xp_spectrum
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
@@ -106,15 +109,20 @@ def extraction_result(spectral_type: str = "G2V") -> dict[str, object]:
     }
 
 
-def checkpoint_metrics(star: StellarObject) -> dict[str, float | None]:
+def checkpoint_metrics(applied: AppliedSpectrum) -> dict[str, float | None]:
     """Read the post-processing checkpoint's metrics as name and value.
+
+    Parameters
+    ----------
+    applied : `AppliedSpectrum`
+        The finished spectrum.
 
     Returns
     -------
     values : `dict` [`str`, `float` or `None`]
         Each metric's value.
     """
-    checkpoint = next(entry for entry in star.spectroscopy.stage_quality if entry.stage == "post_processing")
+    checkpoint = next(entry for entry in applied.stage_quality if entry.stage == "post_processing")
     return {entry.name: entry.value for entry in checkpoint.metrics}
 
 
@@ -124,16 +132,16 @@ def test_the_pipeline_checks_a_gaia_star_against_the_drivers_xp_spectrum() -> No
     pipeline = build_pipeline(driver)
     star = StellarObject(id=f"Gaia DR3 {SOURCE_ID}")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
+    applied = apply_result(pipeline, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    comparison = star.spectroscopy.gaia_xp_comparison
+    comparison = applied.gaia_xp_comparison
     assert driver.requested_ids == [SOURCE_ID]
     assert comparison.status == "compared"
     assert comparison.gaia_source_id == SOURCE_ID
     # The instrument response was applied exactly, so the star only differs
     # from XP by the template's own sharpness.
     assert abs(comparison.slope_pct_per_1000_angstrom) < 1.0
-    values = checkpoint_metrics(star)
+    values = checkpoint_metrics(applied)
     assert values["gaia_xp_available"] == pytest.approx(1.0)
     assert values["gaia_xp_residual_rms_fraction"] == pytest.approx(comparison.residual_rms_fraction)
     assert values["gaia_xp_slope_percent_per_1000_angstrom"] == pytest.approx(
@@ -145,12 +153,20 @@ def test_a_star_found_through_simbad_uses_its_stored_gaia_id() -> None:
     """A star named by SIMBAD is compared through its stored Gaia source id."""
     driver = FakeGaiaXpDriver({SOURCE_ID: make_xp_spectrum("G2V")})
     pipeline = build_pipeline(driver)
-    star = StellarObject(id="HD 151086", gaia_dr3_source_id=SOURCE_ID)
+    star = StellarObject(
+        id="HD 151086",
+        catalog=CatalogValues(
+            source="SIMBAD",
+            job_id="job-astrometry",
+            sky=_catalog_sky(250.0, 36.0, _SIMBAD_EPOCH),
+            gaia_source_id=SOURCE_ID,
+        ),
+    )
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
+    applied = apply_result(pipeline, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
 
     assert driver.requested_ids == [SOURCE_ID]
-    assert star.spectroscopy.gaia_xp_comparison.status == "compared"
+    assert applied.gaia_xp_comparison.status == "compared"
 
 
 def test_a_star_with_no_gaia_id_is_not_checked_and_the_driver_is_not_asked() -> None:
@@ -159,13 +175,13 @@ def test_a_star_with_no_gaia_id_is_not_checked_and_the_driver_is_not_asked() -> 
     pipeline = build_pipeline(driver)
     star = StellarObject(id="HD 151086")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
+    applied = apply_result(pipeline, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    comparison = star.spectroscopy.gaia_xp_comparison
+    comparison = applied.gaia_xp_comparison
     assert comparison.status == "not_checked"
     assert comparison.not_checked_reason == REASON_NO_SOURCE_ID
     assert driver.requested_ids == []
-    values = checkpoint_metrics(star)
+    values = checkpoint_metrics(applied)
     assert values["gaia_xp_available"] == pytest.approx(0.0)
     assert values["gaia_xp_residual_rms_fraction"] is None
 
@@ -176,9 +192,9 @@ def test_a_gaia_star_with_no_xp_spectrum_is_not_checked_with_that_reason() -> No
     pipeline = build_pipeline(driver)
     star = StellarObject(id=f"Gaia DR3 {SOURCE_ID}")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
+    applied = apply_result(pipeline, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    assert star.spectroscopy.gaia_xp_comparison.not_checked_reason == REASON_NO_XP
+    assert applied.gaia_xp_comparison.not_checked_reason == REASON_NO_XP
     assert driver.requested_ids == [SOURCE_ID]
 
 
@@ -187,8 +203,8 @@ def test_a_missing_spectrum_is_not_counted_as_a_failed_download() -> None:
     star = StellarObject(id=f"Gaia DR3 {SOURCE_ID}")
 
     missing = build_pipeline(FakeGaiaXpDriver())
-    missing._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
-    assert star.spectroscopy.gaia_xp_comparison.not_checked_reason == REASON_NO_XP
+    applied = apply_result(missing, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
+    assert applied.gaia_xp_comparison.not_checked_reason == REASON_NO_XP
     assert missing.last_run_gaia_xp_download_failed_count == 0
 
 
@@ -213,14 +229,14 @@ def test_a_failing_comparison_never_stops_the_spectrum(monkeypatch: pytest.Monke
     pipeline = build_pipeline(driver)
     star = StellarObject(id=f"Gaia DR3 {SOURCE_ID}")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
+    applied = apply_result(pipeline, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    assert star.spectroscopy.gaia_xp_comparison.status == "not_checked"
-    assert "singular matrix" in star.spectroscopy.gaia_xp_comparison.not_checked_reason
-    assert star.spectroscopy.wavelengths_angstrom
+    assert applied.gaia_xp_comparison.status == "not_checked"
+    assert "singular matrix" in applied.gaia_xp_comparison.not_checked_reason
+    assert applied.wavelengths_angstrom
 
 
-def compared_star(star_id: str, slope: float) -> SimpleNamespace:
+def compared_star(star_id: str, slope: float) -> SpectrumRunRecord:
     """Build a stand-in star whose spectrum was compared with Gaia XP.
 
     Parameters
@@ -232,8 +248,8 @@ def compared_star(star_id: str, slope: float) -> SimpleNamespace:
 
     Returns
     -------
-    star : `SimpleNamespace`
-        A star with the fields the run summary reads.
+    star : `SpectrumRunRecord`
+        The run record the run summary reads.
     """
     comparison = GaiaXpComparison(
         status="compared",
@@ -248,29 +264,22 @@ def compared_star(star_id: str, slope: float) -> SimpleNamespace:
             for low, high in ((4200.0, 5000.0), (5000.0, 6000.0), (6000.0, 7000.0), (7000.0, 8000.0))
         ],
     )
-    spectroscopy = SimpleNamespace(
-        self_determined_spectral_type="Unknown",
-        catalog_comparison=None,
-        probable_spectral_features=[],
-        resolution_element_angstrom=None,
-        dispersion_angle=0.0,
-        trail_width_px=[],
-        stage_quality=[],
-        gaia_xp_comparison=comparison,
+    return SpectrumRunRecord(
+        star_id=star_id, self_determined_spectral_type="Unknown", gaia_xp_comparison=comparison
     )
-    return SimpleNamespace(id=star_id, spectroscopy=spectroscopy)
 
 
 def test_the_runner_records_the_gaia_summary_and_fails_the_gate_for_tilted_stars() -> None:
     """Three stars tilted by 5 percent per 1000 A fail `gaia_xp_agreement`."""
     stars = [compared_star(f"star {index}", 5.0) for index in range(3)]
     result = Result(
-        stellar_objects=stars,
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=3, position_only=0, unresolved=0
             ),
             "spectroscopy": SimpleNamespace(
+                last_run_records=stars,
                 last_run_zero_order_saturation_fractions=[0.0],
                 last_run_skipped_no_trail_count=0,
                 last_run_skipped_unidentified_count=0,
@@ -296,16 +305,15 @@ def test_the_runner_records_the_gaia_summary_and_fails_the_gate_for_tilted_stars
 def test_the_runner_leaves_the_gate_unchecked_when_no_star_was_compared() -> None:
     """With no compared star the gate is not checked; there is no summary."""
     star = compared_star("star", 0.0)
-    star.spectroscopy.gaia_xp_comparison = GaiaXpComparison(
-        status="not_checked", not_checked_reason=REASON_NO_SOURCE_ID
-    )
+    star.gaia_xp_comparison = GaiaXpComparison(status="not_checked", not_checked_reason=REASON_NO_SOURCE_ID)
     result = Result(
-        stellar_objects=[star],
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=1, position_only=0, unresolved=0
             ),
             "spectroscopy": SimpleNamespace(
+                last_run_records=[star],
                 last_run_zero_order_saturation_fractions=[0.0],
                 last_run_skipped_no_trail_count=0,
                 last_run_skipped_unidentified_count=0,

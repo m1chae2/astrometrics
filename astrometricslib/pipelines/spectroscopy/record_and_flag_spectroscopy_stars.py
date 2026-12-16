@@ -6,6 +6,7 @@ ones shouldn't be trusted as-is. Keeping both steps here means a caller
 cannot do one without the other.
 """
 
+from collections.abc import Iterable
 from typing import Any
 
 from astrometricslib.models.stellar_source import StellarObject
@@ -17,11 +18,13 @@ from astrometricslib.pipelines.shared.star_recording import (
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     build_spectral_classification_concerns,
 )
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
 
 def record_and_flag_spectroscopy_stars(
     stellar_objects: list[StellarObject],
     *,
+    records: Iterable[SpectrumRunRecord],
     catalog_access: Any,
     target_id: str,
 ) -> tuple[list[StellarObject], StarIdentificationBreakdown | None, list[dict[str, object]]]:
@@ -37,7 +40,10 @@ def record_and_flag_spectroscopy_stars(
     Parameters
     ----------
     stellar_objects : `list` [`StellarObject`]
-        The stars this run extracted spectra for.
+        The stars this run extracted spectra for, each with its spectrum.
+    records : `~collections.abc.Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra (`SpectroscopyPipeline.last_run_records`).
+        The classification concerns are built from them.
     catalog_access : `Any`
         Provides catalog reads and the merge/record call.
     target_id : `str`
@@ -62,5 +68,5 @@ def record_and_flag_spectroscopy_stars(
         pipeline_name="spectroscopy",
         measured_only=True,
     )
-    concerns = build_spectral_classification_concerns(stellar_objects)
+    concerns = build_spectral_classification_concerns(records)
     return stellar_objects, breakdown, concerns

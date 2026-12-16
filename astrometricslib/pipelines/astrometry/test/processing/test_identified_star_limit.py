@@ -44,7 +44,9 @@ def test_every_detected_star_is_identified_by_default() -> None:
     """Verify no ceiling applies when configuration reports none."""
     identifier = _build_identifier(None)
 
-    stellar_objects = identifier.find_stars_in_image(MagicMock(data=MagicMock(ndim=2, shape=(100, 100))))
+    stellar_objects, _detections = identifier.find_stars_in_image(
+        MagicMock(data=MagicMock(ndim=2, shape=(100, 100)))
+    )
 
     assert len(stellar_objects) == 500
     assert identifier.sources_detected == 500
@@ -54,7 +56,9 @@ def test_a_configured_ceiling_is_honoured() -> None:
     """Verify the configured limit caps identification, brightest first."""
     identifier = _build_identifier(50)
 
-    stellar_objects = identifier.find_stars_in_image(MagicMock(data=MagicMock(ndim=2, shape=(100, 100))))
+    stellar_objects, _detections = identifier.find_stars_in_image(
+        MagicMock(data=MagicMock(ndim=2, shape=(100, 100)))
+    )
 
     assert len(stellar_objects) == 50
     # sources_detected still records the true count, so a capped run
@@ -66,7 +70,7 @@ def test_an_explicit_argument_overrides_configuration() -> None:
     """Verify the call argument wins over the configured value."""
     identifier = _build_identifier(50)
 
-    stellar_objects = identifier.find_stars_in_image(
+    stellar_objects, _detections = identifier.find_stars_in_image(
         MagicMock(data=MagicMock(ndim=2, shape=(100, 100))), maximum_identified_stars=10
     )
 
@@ -77,7 +81,7 @@ def test_an_explicit_zero_removes_a_configured_ceiling() -> None:
     """Verify 0 means no limit even when configuration sets one."""
     identifier = _build_identifier(50)
 
-    stellar_objects = identifier.find_stars_in_image(
+    stellar_objects, _detections = identifier.find_stars_in_image(
         MagicMock(data=MagicMock(ndim=2, shape=(100, 100))), maximum_identified_stars=0
     )
 
@@ -92,6 +96,8 @@ def test_the_ceiling_is_larger_than_the_plate_solver_subset() -> None:
     """
     identifier = _build_identifier(None)
 
-    stellar_objects = identifier.find_stars_in_image(MagicMock(data=MagicMock(ndim=2, shape=(100, 100))))
+    stellar_objects, _detections = identifier.find_stars_in_image(
+        MagicMock(data=MagicMock(ndim=2, shape=(100, 100)))
+    )
 
     assert len(stellar_objects) > MAXIMUM_PLATE_SOLVE_SOURCES

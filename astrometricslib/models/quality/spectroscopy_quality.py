@@ -5,7 +5,7 @@ stars were found, how many frames were skipped). This module is about a
 single star's own spectrum instead: how good the raw data behind it was,
 what it looks like next to the star's catalog entry, and how much the
 resulting classification should be trusted. These are attached directly
-to `SpectroscopyResult` on `StellarObject`, one set per star, so a reader
+to `StellarSpectrum` on `StellarObject`, one set per spectrum, so a reader
 can judge a single result without re-deriving any of this themselves.
 
 The module also holds the common record for the pipeline's quality

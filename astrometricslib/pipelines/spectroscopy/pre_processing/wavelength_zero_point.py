@@ -16,6 +16,12 @@ or pulled by a neighbour, the centre is wrong by a few pixels. Every wavelength
 of that spectrum then shifts by the same amount. This is the zero-point error.
 Nothing else in the pipeline measures it for a single spectrum.
 
+Radial velocities (the Doppler shift of a star's motion) are not measured.
+A typical star moves at about 30 km/s along the line of sight, which shifts
+H-alpha by only 0.65 A. That is far below one resolution element of this
+instrument (tens of Angstroms), so it cannot be told apart from the zero
+point.
+
 How the measurement works, for one spectrum:
 
 1. For each line in `ZERO_POINT_LINES`, take the part of the spectrum around
@@ -688,7 +694,9 @@ def _scan_line(
     keep = in_side.copy()
     coefficients = np.polyfit(scaled_offsets[keep], scaled_brightness[keep], 2)
     residual = scaled_brightness - np.polyval(coefficients, scaled_offsets)
-    scatter = float(np.std(residual[keep]))
+    # The parabola uses 3 fitted numbers, so the spread divides by n - 3.
+    sample_count = int(keep.sum())
+    scatter = float(np.sqrt(np.sum(residual[keep] ** 2) / (sample_count - 3))) if sample_count > 3 else 0.0
     if scatter > 0:
         keep &= np.abs(residual) <= resolve(SIDE_BAND_CLIP_SIGMAS).value * scatter
         if keep.sum() < 2 * resolve(MINIMUM_SIDE_BAND_SAMPLES).value:

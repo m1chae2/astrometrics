@@ -4,8 +4,8 @@ Description: `StellarCatalog` is the public door to the star catalog. Each of
 its methods is a thin wrapper of one function here, which does the work
 against the catalog storage (`AbstractCatalogAccess`):
 
-* `get_star` finds one star by id, allowing small spelling differences, and
-  `get_star_spectrum` reads its spectrum.
+* `get_star` finds one star by id, allowing small spelling differences. The
+  star carries its own spectra (`StellarObject.spectra`).
 * `query_stars` lists the stars that match some filters (a target, a patch
   of sky, a magnitude range, the data they hold, a spectral class, whether
   the catalogs list them as variable, a search text) as a `Page` of star
@@ -13,9 +13,9 @@ against the catalog storage (`AbstractCatalogAccess`):
   library code that must stay cheap on a large catalog (the image overlay).
 * `count_stars_by_class`, `count_stars_by_target` and
   `get_star_catalog_statistics` count stars without reading their records.
-* `create_star`, `update_star` and `delete_star` change the catalog, and
+* `update_star` and `delete_star` change the catalog, and
   `find_or_create_star` finds the star at a sky position or gives a new,
-  unsaved one there (the catalog keeps only measured stars).
+  unsaved one there.
 
 A star's light curve is the bulk of its record, so it is read only when the
 caller asks for it (``include=["light_curves"]``). The filters run on the
@@ -29,16 +29,18 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+
 from astrometricslib._internal.drivers.catalog_access import UNRESOLVED_DETECTION_ID
 from astrometricslib.foundation.arguments import check_choice, check_include, check_limit
-from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.catalog_queries import TargetStarCount
 from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.models.page import Page
 from astrometricslib.models.star_catalog import SpectralClassCount, StarCatalogStatistics
 from astrometricslib.models.stellar_source import (
     BRIGHTEST_CATALOG_MAGNITUDE,
-    SpectroscopyResult,
     StellarObject,
     has_catalog_magnitude,
 )
@@ -51,13 +53,11 @@ __all__ = [
     "StarFilters",
     "count_stars_by_class",
     "count_stars_by_target",
-    "create_star",
     "delete_star",
     "find_or_create_star",
     "find_star",
     "get_star",
     "get_star_catalog_statistics",
-    "get_star_spectrum",
     "is_unresolved_detection",
     "query_stars",
     "read_stars",
@@ -182,8 +182,10 @@ def summary_row(star: Any) -> dict[str, Any]:
 
     Parameters
     ----------
-    star : `StellarObject` or `StarSummary`
-        The star, as a full record or as an indexed summary.
+    star : `StarSummary`
+        The star's indexed summary (its position is the one we measured, its
+        magnitude and spectral type the library's index of the catalog and
+        spectrum values).
 
     Returns
     -------
@@ -292,8 +294,11 @@ def _stored_star_id(storage: Any, star_id: str) -> str | None:
     return _spelling_free_index(storage).get(_spelling_free(star_id))
 
 
-def read_stars(storage: Any, star_ids: list[str], *, light_curves: bool) -> list[StellarObject]:
+def read_stars(storage: Any, star_ids: list[str]) -> list[StellarObject]:
     """Read some stars by their exact ids, in the order given.
+
+    A star's light curve and spectra load on first use, so a star read here
+    costs little until one of them is read.
 
     Parameters
     ----------
@@ -301,9 +306,6 @@ def read_stars(storage: Any, star_ids: list[str], *, light_curves: bool) -> list
         The catalog storage.
     star_ids : `list` [`str`]
         The stored ids.
-    light_curves : `bool`
-        Read the light-curve points too. Without them a star reads much
-        faster; its `StellarObject.light_curves_included` is then `False`.
 
     Returns
     -------
@@ -313,11 +315,7 @@ def read_stars(storage: Any, star_ids: list[str], *, light_curves: bool) -> list
     """
     if not star_ids:
         return []
-    if light_curves:
-        found = storage.get_by_ids("stellar_catalog", star_ids)
-    else:
-        found = storage.get_stars_without_light_curves(star_ids)
-    by_id = {star.id: star for star in found}
+    by_id = {star.id: star for star in storage.get_by_ids("stellar_catalog", star_ids)}
     return [by_id[star_id] for star_id in star_ids if star_id in by_id]
 
 
@@ -376,11 +374,11 @@ def get_star(
     NotFoundError
         If ``required`` is `True` and no star has the id.
     """
-    parts = check_include(include, STAR_INCLUDE_PARTS)
+    check_include(include, STAR_INCLUDE_PARTS)
     if not isinstance(star_id, str) or not star_id.strip():
         raise InvalidArgumentError("star_id must be a non-empty star id.", details={"star_id": star_id})
     stored_id = _stored_star_id(storage, star_id)
-    found = read_stars(storage, [stored_id], light_curves="light_curves" in parts) if stored_id else []
+    found = read_stars(storage, [stored_id]) if stored_id else []
     if not found:
         if required:
             raise NotFoundError(f"No star with id {star_id!r} in the library.", details={"star_id": star_id})
@@ -390,29 +388,6 @@ def get_star(
     # and the spectra to load on first use).
     _ = (star.light_curve, star.spectra)
     return star
-
-
-def get_star_spectrum(storage: Any, star: StellarObject) -> SpectroscopyResult | None:
-    """Read a star's spectrum.
-
-    The spectrum lives on the star's own record: the newest of the spectra
-    stored for its stacks.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage (not used now that no copy is read; kept so the
-        callers stay as they are).
-    star : `StellarObject`
-        The star, as `get_star` or `query_stars` gave it.
-
-    Returns
-    -------
-    spectrum : `SpectroscopyResult` or `None`
-        The star's spectrum, or `None` when it has none.
-    """
-    del storage
-    return star.spectroscopy if star.spectrum is not None else None
 
 
 def _within_magnitudes(
@@ -463,9 +438,9 @@ def _selected_rows(storage: Any, filters: StarFilters) -> list[dict[str, Any]]:
 def _known_variability_of(storage: Any, star_ids: list[str]) -> dict[str, KnownVariability]:
     """Say what the catalogs record about each star being variable.
 
-    Only the three catalog fields are read where the storage can read
-    single fields; other storages read the stars without their light
-    curves.
+    Only the catalogs' verdict is read where the storage can read single
+    fields; other storages read the stars without their light curves and
+    take the verdict of each star's ``catalog.variability``.
 
     Returns
     -------
@@ -475,7 +450,14 @@ def _known_variability_of(storage: Any, star_ids: list[str]) -> dict[str, KnownV
     reader = getattr(storage, "read_star_known_variability", None)
     if callable(reader):
         return reader(star_ids)
-    return {star.id: star.known_variability for star in read_stars(storage, star_ids, light_curves=False)}
+    return {
+        star.id: (
+            star.catalog.variability.verdict
+            if star.catalog is not None and star.catalog.variability is not None
+            else KnownVariability.UNKNOWN
+        )
+        for star in read_stars(storage, star_ids)
+    }
 
 
 def _with_measured_spectral_class(
@@ -504,9 +486,7 @@ def _with_measured_spectral_class(
         The rows whose star has a classified spectrum of that class.
     """
     candidates = [row for row in rows if row["hasSpectra"]]
-    stars = {
-        star.id: star for star in read_stars(storage, [row["id"] for row in candidates], light_curves=False)
-    }
+    stars = {star.id: star for star in read_stars(storage, [row["id"] for row in candidates])}
     kept = []
     for row in candidates:
         star = stars.get(row["id"])
@@ -569,8 +549,10 @@ def _best_matched_first(storage: Any, rows: list[dict[str, Any]]) -> list[dict[s
     """
     with_spectra = [row["id"] for row in rows if row["hasSpectra"]]
     scored: dict[str, float] = {}
-    for star in read_stars(storage, with_spectra, light_curves=False):
-        rms = star.spectroscopy.self_determined_spectral_type_rms if star.spectroscopy else None
+    for star in read_stars(storage, with_spectra):
+        best = star.spectrum
+        entry = None if best is None else best.quality.classification_rms
+        rms = None if entry is None else entry.value
         if rms is not None:
             scored[star.id] = rms
     return sorted(rows, key=lambda row: (row["id"] not in scored, scored.get(row["id"], 0.0)))
@@ -599,7 +581,7 @@ def _most_probable_class_first(storage: Any, rows: list[dict[str, Any]]) -> list
     """
     with_spectra = [row["id"] for row in rows if row["hasSpectra"]]
     scored: dict[str, float] = {}
-    for star in read_stars(storage, with_spectra, light_curves=False):
+    for star in read_stars(storage, with_spectra):
         best = star.spectrum
         probability = None if best is None else best.classification.class_probability
         if probability is not None:
@@ -781,9 +763,9 @@ def query_stars(
     Raises `InvalidArgumentError` if the filters do not make sense, an
     argument is out of range, or an include part is unknown.
     """
-    parts = check_include(include, STAR_INCLUDE_PARTS)
+    check_include(include, STAR_INCLUDE_PARTS)
     total, rows = _matching_page(storage, filters, order_by, limit, offset)
-    stars = read_stars(storage, [row["id"] for row in rows], light_curves="light_curves" in parts)
+    stars = read_stars(storage, [row["id"] for row in rows])
     end = offset + len(rows)
     return Page[StellarObject](items=tuple(stars), total=total, next_offset=end if end < total else None)
 
@@ -791,7 +773,7 @@ def query_stars(
 def count_stars_by_class(
     storage: Any, *, target_id: str | None = None, include_unresolved: bool = False
 ) -> Page[SpectralClassCount]:
-    """Count the library's stars by catalog spectral class.
+    """Count the library's stars by the spectral class our own spectra gave.
 
     One grouped count over the stars' indexed columns; no star record is
     read.
@@ -809,7 +791,7 @@ def count_stars_by_class(
     -------
     classes : `Page` [`SpectralClassCount`]
         One entry per class present, in class order (O, B, A, F, G, K, M, C,
-        W). Stars with no catalog type are not counted.
+        W). Stars with no classified spectrum are not counted.
     """
     counts: dict[str, int] = {}
     for group in storage.count_star_groups(include_unresolved):
@@ -911,77 +893,6 @@ def _check_fields(changes: Collection[str], refused: Collection[str] = ()) -> No
         )
 
 
-def _check_position(ra_deg: float | None, dec_deg: float | None) -> None:
-    """Refuse a sky position that is not a number in range.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``ra_deg`` is outside 0 to 360 or ``dec_deg`` outside -90 to 90.
-    """
-    for name, value, low, high in (("ra_deg", ra_deg, 0.0, 360.0), ("dec_deg", dec_deg, -90.0, 90.0)):
-        if value is None:
-            continue
-        if isinstance(value, bool) or not isinstance(value, int | float) or not low <= value <= high:
-            raise InvalidArgumentError(
-                f"{name} must be a number of degrees from {low:g} to {high:g}.", details={name: value}
-            )
-
-
-def create_star(
-    storage: Any, name: str, ra_deg: float | None = None, dec_deg: float | None = None, **fields: Any
-) -> StellarObject:
-    """Record a new star in the catalog.
-
-    The catalog keeps only stars with a light curve or a spectrum, so a new
-    star given neither (in ``fields``) is returned but not saved.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    name : `str`
-        The star's name, which is also its id.
-    ra_deg, dec_deg : `float`, optional
-        The position (ICRS), in degrees: 0 up to 360 and -90 to 90.
-    **fields
-        Other `StellarObject` fields, by field name (``spectral_type``,
-        ``photometry``, ``target_ids`` and so on).
-
-    Returns
-    -------
-    star : `StellarObject`
-        The new star, read back with its light curve when it was saved.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``name`` is empty, a position is not a number in range, or a
-        field is not a star field (or is ``id``, ``right_ascension`` or
-        ``declination``, which the arguments give).
-    ConflictError
-        If a star with that id is already in the catalog.
-    """
-    if not isinstance(name, str) or not name.strip():
-        raise InvalidArgumentError("A star's name cannot be empty.", details={"name": name})
-    _check_position(ra_deg, dec_deg)
-    _check_fields(fields, refused=("id", "right_ascension", "declination"))
-    if _stored_star_id(storage, name) is not None:
-        raise ConflictError(f"A star with id {name!r} is already in the catalog.", details={"star_id": name})
-    new_star = StellarObject(id=name, name=fields.pop("name", name) or name)
-    if ra_deg is not None:
-        new_star.right_ascension = float(ra_deg)
-    if dec_deg is not None:
-        new_star.declination = float(dec_deg)
-    for field_name, value in fields.items():
-        setattr(new_star, field_name, value)
-    storage.merge_and_record(
-        "stellar_catalog", [new_star], lambda current, updated: current if current is not None else updated
-    )
-    saved = read_stars(storage, [name], light_curves=True)
-    return saved[0] if saved else new_star
-
-
 def update_star(storage: Any, star: StellarObject, **changes: Any) -> StellarObject:
     """Change some of a stored star's fields and save it.
 
@@ -996,8 +907,8 @@ def update_star(storage: Any, star: StellarObject, **changes: Any) -> StellarObj
     star : `StellarObject`
         The star, as `get_star` or `query_stars` gave it.
     **changes
-        New values, by `StellarObject` field name (``spectral_type``, not
-        ``spectralType``). The id cannot change.
+        New values, by `StellarObject` field name (``target_ids``, not
+        ``targetIds``). The id cannot change.
 
     Returns
     -------
@@ -1017,7 +928,7 @@ def update_star(storage: Any, star: StellarObject, **changes: Any) -> StellarObj
     ``id``. Nothing is changed then.
     """
     _check_fields(changes, refused=("id",))
-    stored = read_stars(storage, [star.id], light_curves=True)
+    stored = read_stars(storage, [star.id])
     if not stored:
         raise NotFoundError(f"No star with id {star.id!r} in the catalog.", details={"star_id": star.id})
     changed = stored[0].model_copy(deep=True)
@@ -1038,7 +949,7 @@ def update_star(storage: Any, star: StellarObject, **changes: Any) -> StellarObj
         return target_obj
 
     storage.merge_and_record("stellar_catalog", [changed], _apply_changes)
-    saved = read_stars(storage, [star.id], light_curves=True)
+    saved = read_stars(storage, [star.id])
     return saved[0] if saved else changed
 
 
@@ -1075,9 +986,6 @@ def _find_nearest(
         The nearest star inside the tolerance, with its light curve, or
         `None`.
     """
-    import astropy.units as u
-    from astropy.coordinates import SkyCoord
-
     spot = SkyCoord(ra=ra_deg, dec=dec_deg, unit=(u.deg, u.deg))
     nearest_id: str | None = None
     nearest_separation = tolerance_arcsec
@@ -1123,8 +1031,6 @@ def find_or_create_star(
     ra_deg: float,
     dec_deg: float,
     name: str | None = None,
-    spectral_type: str | None = None,
-    magnitude: float | None = None,
     target_id: str | None = None,
     tolerance_arcsec: float | None = None,
 ) -> StellarObject:
@@ -1132,10 +1038,11 @@ def find_or_create_star(
 
     A star with the given name is the same star wherever it sits. Otherwise
     a star within ``tolerance_arcsec`` is the same star. Whichever saved
-    star is used gets any of the spectral type, magnitude and target that it
-    does not have yet. When neither exists, a new star is returned but not
-    saved: it holds no light curve or spectrum, and the catalog keeps only
-    measured stars (see `catalog_access.holds_measurements`).
+    star is used gets the target it does not have yet. When neither exists,
+    a new star is returned but not saved; the caller saves it once it has
+    measured it. Its ``sky`` is the position given. The catalog values
+    (spectral type, magnitude) come only from a catalog match, so the call
+    takes none.
 
     Parameters
     ----------
@@ -1145,10 +1052,6 @@ def find_or_create_star(
         The position, in degrees.
     name : `str` or `None`, optional
         The star's catalog name. Also becomes the id of a new star.
-    spectral_type : `str` or `None`, optional
-        Spectral type to record if the star has none.
-    magnitude : `float` or `None`, optional
-        Magnitude to record if the star has none.
     target_id : `str` or `None`, optional
         Target to add to the star's list of targets.
     tolerance_arcsec : `float` or `None`, optional
@@ -1173,14 +1076,9 @@ def find_or_create_star(
         Returns
         -------
         updates : `dict` [`str`, `Any`]
-            The spectral type, magnitude and target the star lacks.
+            The target the star lacks.
         """
         updates: dict[str, Any] = {}
-        if spectral_type and not star.spectral_type:
-            updates["spectral_type"] = spectral_type
-            updates["stellar_spectral_type"] = spectral_type
-        if magnitude is not None and star.magnitude is None:
-            updates["magnitude"] = magnitude
         if target_id and target_id not in star.target_ids:
             updates["target_ids"] = [*list(star.target_ids), target_id]
         return updates
@@ -1225,15 +1123,11 @@ def find_or_create_star(
             new_star_id = f"{base_id}_{counter}"
             counter += 1
 
-    # A new star holds no measurement, so it is returned without saving.
+    # A new star is returned without saving: the caller has not measured it.
     return StellarObject(
         id=new_star_id,
         name=name or new_star_id,
-        right_ascension=ra_deg,
-        declination=dec_deg,
-        spectral_type=spectral_type or "",
-        stellar_spectral_type=spectral_type or "",
-        magnitude=magnitude,
+        sky=SkyCoord(ra_deg * u.deg, dec_deg * u.deg, frame="icrs"),
         target_ids=[target_id] if target_id else [],
     )
 

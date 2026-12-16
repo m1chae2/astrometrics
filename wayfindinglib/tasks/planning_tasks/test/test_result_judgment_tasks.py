@@ -46,7 +46,7 @@ def _star(
         target_ids=target_ids or [],
         spectrum=spectra[0] if spectra else None,
         variability=variability or [],
-        _photometry_summary=lambda: None,
+        photometry=None,
     )
 
 

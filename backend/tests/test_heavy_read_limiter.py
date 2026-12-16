@@ -183,7 +183,8 @@ def test_stellar_service_listing_and_count_use_the_limiter() -> None:
     for thread in threads:
         thread.join(timeout=10)
 
-    assert len(calls) == 2
+    # One listing: the page and the two data-flag queries; one count.
+    assert len(calls) == 4
     listings = [result for result in results if isinstance(result, list)]
     assert [[row["id"] for row in listing] for listing in listings] == [["A"]] * 5
     assert [result for result in results if not isinstance(result, list)] == [1] * 5

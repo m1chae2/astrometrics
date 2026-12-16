@@ -1,31 +1,13 @@
 """StarOverlay: Draws star centroids and selection circles.
 
-Includes catalog labels with limit filtering.
+Includes name labels with limit filtering. A star's center and circle size
+come from the stack's detections (`StarPixels`) and the type beside its name
+is the type of its own best spectrum.
 """
 
 from matplotlib.patches import Circle
 
-
-def resolve_star_radius(obj: object, default_radius: float) -> float:
-    """Pick the circle radius for a star, in pixels.
-
-    Parameters
-    ----------
-    obj : `object`
-        A stellar object or a dict shaped like one.
-    default_radius : `float`
-        Radius to use when the star has no measured size.
-
-    Returns
-    -------
-    radius : `float`
-        The star's `radius_px` if it is a positive number, else
-        `default_radius`.
-    """
-    radius_px = obj.get("radius_px") if isinstance(obj, dict) else getattr(obj, "radius_px", None)
-    if isinstance(radius_px, int | float) and radius_px > 0:
-        return float(radius_px)
-    return default_radius
+from astrometricslib.visualization.star_values import StarPixels, spectral_type_label
 
 
 class StarOverlay:
@@ -46,15 +28,18 @@ class StarOverlay:
     def render(
         self,
         stellar_objects: list,
+        pixels: StarPixels,
         active_index: int = 0,
         limit: int | None = None,
-    ) -> list[Circle]:
+    ) -> list[Circle | None]:
         """Draw star selection circles and text labels.
 
         Parameters
         ----------
-        stellar_objects : `list`
-            List of stellar objects or coordinate dicts.
+        stellar_objects : `list` [`StellarObject`]
+            The stars.
+        pixels : `StarPixels`
+            The pixel center and circle size of each star on the image.
         active_index : `int`, optional
             Active star index to highlight, default `0`.
         limit : `int` or `None`, optional
@@ -63,59 +48,23 @@ class StarOverlay:
 
         Returns
         -------
-        star_patches : `list[Circle]`
-            List of drawn circle patches.
+        star_patches : `list` [`Circle` or `None`]
+            One entry per star drawn, in order: the circle patch, or `None`
+            for a star the stack has no detection of.
         """
-        star_patches = []
+        star_patches: list[Circle | None] = []
         target_list = stellar_objects[:limit] if limit is not None else stellar_objects
 
         for i, obj in enumerate(target_list):
-            is_obj = hasattr(obj, "star_data") or not isinstance(obj, dict)
-            if is_obj:
-                star_data = getattr(obj, "star_data", {}) or {}
-                if isinstance(star_data, dict):
-                    x = star_data.get("xcentroid", star_data.get("x_centroid"))
-                    y = star_data.get("ycentroid", star_data.get("y_centroid"))
-                else:
-                    x, y = None, None
-
-                if x is None:
-                    x = getattr(obj, "x", getattr(obj, "xcentroid", getattr(obj, "x_centroid", 0.0)))
-                if y is None:
-                    y = getattr(obj, "y", getattr(obj, "ycentroid", getattr(obj, "y_centroid", 0.0)))
-            else:
-                star_data = obj.get("star_data", {}) if isinstance(obj.get("star_data"), dict) else {}
-                x = obj.get(
-                    "xcentroid",
-                    obj.get(
-                        "x_centroid",
-                        obj.get("x", star_data.get("xcentroid", star_data.get("x_centroid", 0.0))),
-                    ),
-                )
-                y = obj.get(
-                    "ycentroid",
-                    obj.get(
-                        "y_centroid",
-                        obj.get("y", star_data.get("ycentroid", star_data.get("y_centroid", 0.0))),
-                    ),
-                )
-
-            name = getattr(obj, "name", "") if is_obj else obj.get("name", "")
-            spectral_type = (
-                getattr(obj, "stellar_spectral_type", "") if is_obj else obj.get("stellar_spectral_type", "")
-            )
-
+            center = pixels.center(obj.id)
+            if center is None:
+                star_patches.append(None)
+                continue
+            x, y = center
             is_active = i == active_index
             color = self.config.active_color if is_active else self.config.inactive_color
             lw = 3 if is_active else 2
-
-            # Prefer the size source detection measured for this star.
-            radius_px = getattr(obj, "radius_px", None) if is_obj else obj.get("radius_px")
-            radius = (
-                radius_px
-                if isinstance(radius_px, int | float) and radius_px > 0
-                else self.config.fixed_radius
-            )
+            radius = pixels.radius(obj.id, self.config.fixed_radius)
 
             circle = Circle(
                 (x, y),
@@ -129,8 +78,9 @@ class StarOverlay:
             self.ax.add_patch(circle)
             star_patches.append(circle)
 
-            if name:
-                label = name
+            if obj.name:
+                label = obj.name
+                spectral_type = spectral_type_label(obj)
                 if spectral_type:
                     label += f" ({spectral_type})"
                 self.ax.text(

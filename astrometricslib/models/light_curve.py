@@ -12,20 +12,15 @@ and E of "Public names for the star, revision 2"):
 * `Variability`, one record per setup and filter, with the indices, the
   p-value and q-value, the period search and the transit search.
 
-The old fields stay on `StellarObject` for now. Private converters
-(`_light_curve_from_legacy`, `_photometry_summary_from_legacy` and
-`_variability_from_legacy`) build the new records from today's
-`PhotometryResult`, so the transition can fill both. The module holds no
-measurement of its own.
+`build_light_curve` is the one builder every pipeline calls to make the table
+from arrays and a frame table. The module holds no measurement of its own.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 import astropy.units as u
 import numpy as np
@@ -37,25 +32,9 @@ from astrometricslib.models.astropy_fields import AstropyRecord, QuantityField, 
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.product_quality import LightCurveQuality
 
-if TYPE_CHECKING:
-    from astrometricslib.models.stellar_source import (
-        PeriodogramResult,
-        PhotometryResult,
-        SessionPhotometrySummary,
-    )
-    from astrometricslib.models.stellar_source import TransitCandidate as LegacyTransitCandidate
-
 # Converts a relative flux error to a magnitude error: 2.5 / ln(10) = 1.0857.
 # A flux F with error dF has a magnitude error of 2.5 / ln(10) * dF / F.
 _MAG_PER_RELATIVE_FLUX_ERROR = 2.5 / math.log(10.0)
-
-# The three variability indices of a light curve have a threshold each; the
-# score of the old record is the smallest index over its threshold. The new
-# record calls it a ranking, because only its order is meaningful.
-_LEGACY_P_VALUE_METHOD = "analytic"
-"""How the old false-alarm probability was made: the upper tail of the
-chi-square distribution (see `false_alarm_probability` in the variability
-indices). It is the analytic method, not one calibrated on control windows."""
 
 LIGHT_CURVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     (
@@ -106,68 +85,6 @@ A column's unit is a Quantity unit with no suffix in the name. An empty unit
 means a plain number or text."""
 
 
-@dataclass(frozen=True, slots=True)
-class _LightCurvePoint:
-    """The frame context of one light-curve point.
-
-    The storage layer keeps this beside each point (`LightCurveFrame` in
-    `library_tables.py`); the exposure time, setup and filter come from the
-    frame's record. Every field may be unknown.
-
-    Attributes
-    ----------
-    frame_path : `str` or `None`
-        The frame's path.
-    session_id : `str` or `None`
-        The observing session.
-    target_id : `str` or `None`
-        The target that holds the frame.
-    configuration_id : `str` or `None`
-        The equipment setup of the frame.
-    filter : `str` or `None`
-        The filter of the frame.
-    channel : `str` or `None`
-        The Bayer channel of a color camera.
-    nonlinear : `bool` or `None`
-        Whether the measurement reached the camera's nonlinear range.
-    exposure_s : `float` or `None`
-        The exposure time in seconds.
-    job_id : `str` or `None`
-        The job that made the measurement.
-    """
-
-    frame_path: str | None = None
-    session_id: str | None = None
-    target_id: str | None = None
-    configuration_id: str | None = None
-    filter: str | None = None
-    channel: str | None = None
-    nonlinear: bool | None = None
-    exposure_s: float | None = None
-    job_id: str | None = None
-
-
-def _padded(values: Sequence[float], length: int) -> np.ndarray:
-    """Make a float array of a given length from a possibly shorter list.
-
-    Parameters
-    ----------
-    values : `~collections.abc.Sequence` [`float`]
-        The values; empty when the quantity was not recorded.
-    length : `int`
-        The number of rows.
-
-    Returns
-    -------
-    array : `numpy.ndarray`
-        The values, followed by NaN where the list ended early.
-    """
-    array = np.full(length, np.nan)
-    count = min(length, len(values))
-    array[:count] = np.asarray(values[:count], dtype=float)
-    return array
-
-
 def _instrumental_magnitudes(flux: np.ndarray, flux_err: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Turn fluxes into instrumental magnitudes and their errors.
 
@@ -194,103 +111,49 @@ def _instrumental_magnitudes(flux: np.ndarray, flux_err: np.ndarray) -> tuple[np
     return mag, mag_err
 
 
-def _light_curve_times(legacy: PhotometryResult, meta: dict[str, object]) -> Time:
-    """Choose the time column of the light curve and note its basis.
+_FRAME_TEXT_COLUMNS = (
+    "frame_path",
+    "session_id",
+    "target_id",
+    "configuration_id",
+    "filter",
+    "channel",
+    "job_id",
+)
+"""The text columns of the frame table `build_light_curve` takes."""
+
+
+def _text_column(values: Sequence[Any] | None, count: int) -> np.ndarray:
+    """Make one text column of the light curve, with ``""`` for a gap.
 
     Parameters
     ----------
-    legacy : `PhotometryResult`
-        Today's light curve.
-    meta : `dict`
-        The table meta; ``time_basis`` is set here.
+    values : `~collections.abc.Sequence` or `None`
+        The text of each point, or `None` when the table has no such column.
+    count : `int`
+        The number of rows.
 
     Returns
     -------
-    time : `astropy.time.Time`
-        BJD_TDB mid-exposure times when recorded for every point. Otherwise
-        the exposure start in UTC, and ``time_basis`` says so.
-    """
-    if legacy.timestamps and len(legacy.time_bjd_tdb) == len(legacy.timestamps):
-        meta["time_basis"] = legacy.time_basis or "BJD_TDB"
-        return Time(np.asarray(legacy.time_bjd_tdb, dtype=float), format="jd", scale="tdb")
-    if not legacy.timestamps and legacy.time_bjd_tdb:
-        meta["time_basis"] = legacy.time_basis or "BJD_TDB"
-        return Time(np.asarray(legacy.time_bjd_tdb, dtype=float), format="jd", scale="tdb")
-    meta["time_basis"] = "exposure start, UTC (BJD_TDB was not recorded)"
-    stamps = [
-        (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).astimezone(UTC) for stamp in legacy.timestamps
-    ]
-    return Time([stamp.replace(tzinfo=None) for stamp in stamps], scale="utc")
-
-
-def _light_curve_from_legacy(
-    legacy: PhotometryResult,
-    points: Sequence[_LightCurvePoint] | None = None,
-    *,
-    time_site: str | None = None,
-    saturation_level_adu: float | None = None,
-    nonlinear_level_adu: float | None = None,
-) -> TimeSeries:
-    """Build the light-curve `TimeSeries` from today's `PhotometryResult`.
-
-    Parameters
-    ----------
-    legacy : `PhotometryResult`
-        Today's light curve (parallel lists, one entry per point). A list
-        shorter than the points is padded with NaN, so an unrecorded error
-        or airmass reads as missing.
-    points : `~collections.abc.Sequence` [`_LightCurvePoint`], optional
-        The frame context of each point, in the order of the lists. When
-        omitted, the context columns are empty.
-    time_site : `str`, optional
-        The site the barycentric correction used, kept in the table meta.
-    saturation_level_adu : `float`, optional
-        The saturation level of the camera in ADU, kept in the table meta.
-    nonlinear_level_adu : `float`, optional
-        The level where the camera turns nonlinear, in ADU, kept in the meta.
-
-    Returns
-    -------
-    light_curve : `astropy.timeseries.TimeSeries`
-        One row per point with the columns of `LIGHT_CURVE_COLUMNS`.
+    column : `numpy.ndarray`
+        An array of text with ``count`` entries.
 
     Raises
     ------
     ValueError
-        If ``points`` does not have one entry per point.
+        If ``values`` does not have ``count`` entries.
     """
-    meta: dict[str, object] = {}
-    time = _light_curve_times(legacy, meta)
-    count = len(time)
-    context = list(points) if points is not None else [_LightCurvePoint()] * count
-    if len(context) != count:
-        raise ValueError(f"{len(context)} frame contexts for {count} light-curve points")
-    meta.update({
-        "time_site": time_site,
-        "saturation_level_adu": saturation_level_adu,
-        "nonlinear_level_adu": nonlinear_level_adu,
-    })
-    saturated = np.zeros(count, dtype=bool)
-    saturated[: min(count, len(legacy.is_saturated))] = np.asarray(legacy.is_saturated[:count], dtype=bool)
-    return _assemble_light_curve(
-        time,
-        meta,
-        context,
-        flux=_padded(legacy.fluxes, count),
-        flux_err=_padded(legacy.flux_errors, count),
-        normalized_flux=_padded(legacy.fluxes_normalized, count),
-        normalized_flux_err=_padded(legacy.fluxes_normalized_errors, count),
-        detrended_flux=_padded(legacy.fluxes_detrended, count),
-        detrended_flux_err=_padded(legacy.fluxes_detrended_errors, count),
-        airmass=_padded(legacy.airmasses, count),
-        saturated=saturated,
-    )
+    if values is None:
+        return np.full(count, "", dtype=str)
+    if len(values) != count:
+        raise ValueError(f"A frame-table column has {len(values)} entries for {count} light-curve points")
+    return np.array(["" if value is None else str(value) for value in values], dtype=str)
 
 
-def _assemble_light_curve(
+def build_light_curve(
     time: Time,
     meta: dict[str, object],
-    context: Sequence[_LightCurvePoint],
+    frames: Mapping[str, Sequence[Any]],
     *,
     flux: np.ndarray,
     flux_err: np.ndarray,
@@ -300,17 +163,30 @@ def _assemble_light_curve(
     detrended_flux_err: np.ndarray,
     airmass: np.ndarray,
     saturated: np.ndarray,
+    mag: np.ndarray | None = None,
+    mag_err: np.ndarray | None = None,
 ) -> TimeSeries:
     """Write the arrays of a light curve as the `TimeSeries` with its columns.
+
+    This is the one builder of the star's ``light_curve``. A pipeline keeps
+    its numbers in plain arrays while it works and calls this once per star
+    at the end of the run.
 
     Parameters
     ----------
     time : `astropy.time.Time`
-        The time of each point.
+        The time of each point (BJD_TDB, mid-exposure).
     meta : `dict`
-        The table meta. The flux unit and magnitude kind are added here.
-    context : `~collections.abc.Sequence` [`_LightCurvePoint`]
-        The frame context of each point.
+        The table meta: ``time_basis``, ``time_site``,
+        ``saturation_level_adu`` and ``nonlinear_level_adu``. The flux unit
+        and magnitude kind are added here.
+    frames : `~collections.abc.Mapping` [`str`, `~collections.abc.Sequence`]
+        The frame table: one entry per point in each column. Known columns
+        are ``exposure_s`` (seconds), ``nonlinear`` (`bool`, or `None` for
+        not recorded) and the text columns ``frame_path``, ``session_id``,
+        ``target_id``, ``configuration_id``, ``filter``, ``channel`` and
+        ``job_id``. A column that is missing reads as unknown (NaN, masked,
+        or an empty string).
     flux, flux_err : `numpy.ndarray`
         The flux in ADU per second and its 1-sigma error (NaN when unknown).
     normalized_flux, normalized_flux_err : `numpy.ndarray`
@@ -321,44 +197,71 @@ def _assemble_light_curve(
         The airmass of each point (NaN when unknown).
     saturated : `numpy.ndarray`
         Whether each point reached the saturation level.
+    mag, mag_err : `numpy.ndarray`, optional
+        The instrumental magnitude and its error. Worked out from ``flux``
+        and ``flux_err`` when omitted (NaN where the flux is not positive).
 
     Returns
     -------
     light_curve : `astropy.timeseries.TimeSeries`
         One row per point with the columns of `LIGHT_CURVE_COLUMNS`.
+
+    Raises
+    ------
+    ValueError
+        If a frame-table column or an array does not have one entry per
+        point.
     """
+    count = len(time)
+    arrays = {
+        "flux": flux,
+        "flux_err": flux_err,
+        "normalized_flux": normalized_flux,
+        "normalized_flux_err": normalized_flux_err,
+        "detrended_flux": detrended_flux,
+        "detrended_flux_err": detrended_flux_err,
+        "airmass": airmass,
+        "saturated": saturated,
+    }
+    for name, values in arrays.items():
+        if len(values) != count:
+            raise ValueError(f"{name} has {len(values)} entries for {count} light-curve points")
     meta.update({"flux_unit": "adu / s", "mag_kind": "instrumental"})
-    mag, mag_err = _instrumental_magnitudes(flux, flux_err)
+    if mag is None or mag_err is None:
+        mag, mag_err = _instrumental_magnitudes(
+            np.asarray(flux, dtype=float), np.asarray(flux_err, dtype=float)
+        )
+    exposure = frames.get("exposure_s")
+    nonlinear = frames.get("nonlinear")
+    if exposure is not None and len(exposure) != count:
+        raise ValueError(f"exposure_s has {len(exposure)} entries for {count} light-curve points")
+    if nonlinear is not None and len(nonlinear) != count:
+        raise ValueError(f"nonlinear has {len(nonlinear)} entries for {count} light-curve points")
     series = TimeSeries(time=time)
     series.meta.update(meta)
-    series["exposure"] = np.array([np.nan if p.exposure_s is None else p.exposure_s for p in context]) * u.s
-    series["flux"] = flux * u.adu / u.s
-    series["flux_err"] = flux_err * u.adu / u.s
-    series["normalized_flux"] = normalized_flux * u.dimensionless_unscaled
-    series["normalized_flux_err"] = normalized_flux_err * u.dimensionless_unscaled
-    series["detrended_flux"] = detrended_flux * u.dimensionless_unscaled
-    series["detrended_flux_err"] = detrended_flux_err * u.dimensionless_unscaled
-    series["mag"] = mag * u.mag
-    series["mag_err"] = mag_err * u.mag
-    series["airmass"] = airmass * u.dimensionless_unscaled
-    series["saturated"] = saturated
+    series["exposure"] = (
+        np.full(count, np.nan)
+        if exposure is None
+        else np.array([np.nan if value is None else value for value in exposure], dtype=float)
+    ) * u.s
+    series["flux"] = np.asarray(flux, dtype=float) * u.adu / u.s
+    series["flux_err"] = np.asarray(flux_err, dtype=float) * u.adu / u.s
+    series["normalized_flux"] = np.asarray(normalized_flux, dtype=float) * u.dimensionless_unscaled
+    series["normalized_flux_err"] = np.asarray(normalized_flux_err, dtype=float) * u.dimensionless_unscaled
+    series["detrended_flux"] = np.asarray(detrended_flux, dtype=float) * u.dimensionless_unscaled
+    series["detrended_flux_err"] = np.asarray(detrended_flux_err, dtype=float) * u.dimensionless_unscaled
+    series["mag"] = np.asarray(mag, dtype=float) * u.mag
+    series["mag_err"] = np.asarray(mag_err, dtype=float) * u.mag
+    series["airmass"] = np.asarray(airmass, dtype=float) * u.dimensionless_unscaled
+    series["saturated"] = np.asarray(saturated, dtype=bool)
     # A point whose nonlinear state was never recorded is masked (unknown),
     # not False (known to be linear).
+    known = [None] * count if nonlinear is None else list(nonlinear)
     series["nonlinear"] = np.ma.array(
-        [bool(p.nonlinear) for p in context],
-        mask=[p.nonlinear is None for p in context],
-        dtype=bool,
+        [bool(value) for value in known], mask=[value is None for value in known], dtype=bool
     )
-    for column in (
-        "frame_path",
-        "session_id",
-        "target_id",
-        "configuration_id",
-        "filter",
-        "channel",
-        "job_id",
-    ):
-        series[column] = np.array([getattr(p, column) or "" for p in context], dtype=str)
+    for column in _FRAME_TEXT_COLUMNS:
+        series[column] = _text_column(frames.get(column), count)
     return series
 
 
@@ -378,23 +281,29 @@ def _optional_floats(values: Sequence[float | None]) -> np.ndarray:
     return np.array([np.nan if value is None else float(value) for value in values], dtype=float)
 
 
-def _light_curve_from_rows(rows: Sequence[Mapping[str, Any]]) -> TimeSeries | None:
+def _light_curve_from_rows(
+    rows: Sequence[Mapping[str, Any]], meta: Mapping[str, object] | None = None
+) -> TimeSeries | None:
     """Build the light-curve `TimeSeries` from stored measurement rows.
 
     Each row is one star and frame: the stored measurement joined with its
-    frame's path and target. The exposure time, setup, filter, session,
-    channel, job and nonlinear flag come from the row, so no old
-    `PhotometryResult` is needed.
+    frame's path and target. The stored magnitude and its error are read
+    back as they were written, not worked out again.
 
     Parameters
     ----------
     rows : `~collections.abc.Sequence` [`~collections.abc.Mapping`]
         The rows in time order. Each has ``time_bjd_tdb``, ``flux``,
         ``flux_error``, ``flux_normalized``, ``flux_normalized_error``,
-        ``flux_detrended``, ``flux_detrended_error``, ``airmass``,
-        ``is_saturated``, ``nonlinear``, ``exposure_s``, ``configuration_id``,
-        ``filter``, ``session_id``, ``channel``, ``job_id``, ``frame_path``
-        and ``target_text``. A missing number is `None`.
+        ``flux_detrended``, ``flux_detrended_error``, ``magnitude``,
+        ``magnitude_error``, ``airmass``, ``is_saturated``, ``nonlinear``,
+        ``exposure_s``, ``configuration_id``, ``filter``, ``session_id``,
+        ``channel``, ``job_id``, ``frame_path`` and ``target_text``. A
+        missing number is `None`.
+    meta : `~collections.abc.Mapping`, optional
+        The table meta stored with the star (``time_basis``, ``time_site``,
+        ``saturation_level_adu``, ``nonlinear_level_adu``). Defaults are
+        used for a key it lacks.
 
     Returns
     -------
@@ -404,30 +313,25 @@ def _light_curve_from_rows(rows: Sequence[Mapping[str, Any]]) -> TimeSeries | No
     if not rows:
         return None
     time = Time(np.array([row["time_bjd_tdb"] for row in rows], dtype=float), format="jd", scale="tdb")
-    meta: dict[str, object] = {
+    table_meta: dict[str, object] = {
         "time_basis": "BJD_TDB",
         "time_site": None,
         "saturation_level_adu": None,
         "nonlinear_level_adu": None,
     }
-    context = [
-        _LightCurvePoint(
-            frame_path=row["frame_path"],
-            session_id=row["session_id"],
-            target_id=row["target_text"],
-            configuration_id=row["configuration_id"],
-            filter=row["filter"],
-            channel=row["channel"],
-            nonlinear=None if row["nonlinear"] is None else bool(row["nonlinear"]),
-            exposure_s=row["exposure_s"],
-            job_id=row["job_id"],
-        )
-        for row in rows
-    ]
-    return _assemble_light_curve(
+    table_meta.update(meta or {})
+    frames: dict[str, list[Any]] = {
+        "exposure_s": [row["exposure_s"] for row in rows],
+        "nonlinear": [None if row["nonlinear"] is None else bool(row["nonlinear"]) for row in rows],
+        "frame_path": [row["frame_path"] for row in rows],
+        "target_id": [row["target_text"] for row in rows],
+    }
+    for name in ("session_id", "configuration_id", "filter", "channel", "job_id"):
+        frames[name] = [row[name] for row in rows]
+    return build_light_curve(
         time,
-        meta,
-        context,
+        table_meta,
+        frames,
         flux=_optional_floats([row["flux"] for row in rows]),
         flux_err=_optional_floats([row["flux_error"] for row in rows]),
         normalized_flux=_optional_floats([row["flux_normalized"] for row in rows]),
@@ -436,6 +340,8 @@ def _light_curve_from_rows(rows: Sequence[Mapping[str, Any]]) -> TimeSeries | No
         detrended_flux_err=_optional_floats([row["flux_detrended_error"] for row in rows]),
         airmass=_optional_floats([row["airmass"] for row in rows]),
         saturated=np.array([bool(row["is_saturated"]) for row in rows], dtype=bool),
+        mag=_optional_floats([row["magnitude"] for row in rows]),
+        mag_err=_optional_floats([row["magnitude_error"] for row in rows]),
     )
 
 
@@ -590,9 +496,11 @@ class Periodogram(AstropyRecord):
     # against, and how many consecutive points moved together in them.
     shuffle_count: int | None = None
     null_block_length: int | None = None
-    # The false-alarm probability for the whole family of searches on the
-    # target, and how many searches were in it.
-    family_wise_false_alarm_probability: float | None = None
+    # The false-discovery q-value (Benjamini and Hochberg 1995) of this
+    # search among the field's searches: the smallest rate of false
+    # discoveries at which the result is still accepted. Also how many
+    # searches were in the field.
+    q_value: float | None = None
     searches_in_family: int | None = None
     uncorrected_verdict: str = ""
     # The checks made against data the result was not found from.
@@ -627,7 +535,9 @@ class TransitCandidate(AstropyRecord):
     searched_max_period_days: float | None = None
     shuffle_count: int | None = None
     null_block_length: int | None = None
-    family_wise_false_alarm_probability: float | None = None
+    # The false-discovery q-value of this search among the field's searches,
+    # and how many searches were in the field (see `Periodogram`).
+    q_value: float | None = None
     searches_in_family: int | None = None
     uncorrected_verdict: str = ""
     verdict_checks: list[GateResult] = Field(default_factory=list)
@@ -681,228 +591,3 @@ class Variability(AstropyRecord):
     # curve. `None` when it was judged.
     reason: str | None = None
     notes: list[str] = Field(default_factory=list)
-
-
-def _split_note(note: str) -> list[str]:
-    """Turn an old single-sentence note into the new list of notes.
-
-    Parameters
-    ----------
-    note : `str`
-        The old note; empty for none.
-
-    Returns
-    -------
-    notes : `list` [`str`]
-        An empty list, or the note as one entry.
-    """
-    return [note] if note else []
-
-
-def _periodogram_from_legacy(legacy: PeriodogramResult) -> Periodogram:
-    """Copy today's `PeriodogramResult` with ``note`` turned into ``notes``.
-
-    Parameters
-    ----------
-    legacy : `PeriodogramResult`
-        Today's period-search result.
-
-    Returns
-    -------
-    periodogram : `Periodogram`
-        The new record.
-    """
-    values = legacy.model_dump(exclude={"note"})
-    return Periodogram(**values, notes=_split_note(legacy.note))
-
-
-def _transit_candidate_from_legacy(legacy: LegacyTransitCandidate) -> TransitCandidate:
-    """Copy today's `TransitCandidate` with ``note`` turned into ``notes``.
-
-    Parameters
-    ----------
-    legacy : `TransitCandidate` (today's, in `stellar_source`)
-        Today's transit-search result.
-
-    Returns
-    -------
-    candidate : `TransitCandidate`
-        The new record.
-    """
-    values = legacy.model_dump(exclude={"note"})
-    return TransitCandidate(**values, notes=_split_note(legacy.note))
-
-
-def _quantity_or_none(value: float | None, unit: u.UnitBase) -> u.Quantity | None:
-    """Give a number a unit, keeping a missing number missing.
-
-    Parameters
-    ----------
-    value : `float` or `None`
-        The number.
-    unit : `astropy.units.UnitBase`
-        Its unit.
-
-    Returns
-    -------
-    quantity : `astropy.units.Quantity` or `None`
-        The quantity, or `None` when ``value`` is `None`.
-    """
-    return None if value is None else value * unit
-
-
-def _session_from_legacy(legacy: SessionPhotometrySummary) -> SessionPhotometry:
-    """Build a `SessionPhotometry` from today's `SessionPhotometrySummary`.
-
-    Parameters
-    ----------
-    legacy : `SessionPhotometrySummary`
-        One session summary of today's light curve.
-
-    Returns
-    -------
-    session : `SessionPhotometry`
-        The same values; ``tie_uncertainty`` is now ``tie_err``.
-    """
-    values = legacy.model_dump(exclude={"tie_uncertainty", "ensemble_median_flux"})
-    return SessionPhotometry(
-        **values,
-        ensemble_median_flux=_quantity_or_none(legacy.ensemble_median_flux, u.adu / u.s),
-        tie_err=legacy.tie_uncertainty,
-    )
-
-
-def _photometry_summary_from_legacy(legacy: PhotometryResult, job_id: str | None = None) -> PhotometrySummary:
-    """Build the `PhotometrySummary` from today's `PhotometryResult`.
-
-    Parameters
-    ----------
-    legacy : `PhotometryResult`
-        Today's light curve record.
-    job_id : `str`, optional
-        The job to name. Defaults to ``legacy.generated_by_job_id``; when
-        neither is known the id is empty and a note says so.
-
-    Returns
-    -------
-    summary : `PhotometrySummary`
-        The summary. ``quality`` is `None`, because today's record keeps no
-        frame-coverage value. The ``notes`` carry the error-model
-        assumptions, the saturated points removed and the comparison stars
-        turned away (today's count joins noisy stars and catalog variables).
-    """
-    notes: list[str] = []
-    if legacy.errors_assume_unit_gain:
-        notes.append("Errors assume a gain of 1 electron per ADU; the camera's gain was unknown.")
-    if legacy.errors_assume_zero_read_noise:
-        notes.append("Errors assume zero read noise; the camera's read noise was unknown.")
-    if legacy.saturated_points_removed:
-        notes.append(f"{legacy.saturated_points_removed} saturated points were removed from the light curve.")
-    rejected = [
-        session.comparison_rejected_count
-        for session in legacy.session_summaries
-        if session.comparison_rejected_count is not None
-    ]
-    if rejected:
-        notes.append(
-            f"{sum(rejected)} comparison stars were turned away (too noisy for their errors, or listed "
-            "as variable in a catalog); the two causes are not counted apart in the old record."
-        )
-    resolved_job_id = job_id or legacy.generated_by_job_id or ""
-    if not resolved_job_id:
-        notes.append("The job that made this light curve was not recorded.")
-    crowding_values = (
-        legacy.nearest_neighbor_distance_px,
-        legacy.nearest_neighbor_flux_ratio,
-        legacy.masked_sky_fraction,
-        legacy.crowded,
-    )
-    crowding = (
-        None
-        if all(value is None for value in crowding_values)
-        else Crowding(
-            nearest_neighbor_distance=_quantity_or_none(legacy.nearest_neighbor_distance_px, u.pix),
-            nearest_neighbor_flux_ratio=legacy.nearest_neighbor_flux_ratio,
-            masked_sky_fraction=legacy.masked_sky_fraction,
-            crowded=legacy.crowded,
-        )
-    )
-    return PhotometrySummary(
-        sessions=[_session_from_legacy(session) for session in legacy.session_summaries],
-        crowding=crowding,
-        mean_flux=_quantity_or_none(legacy.mean_flux, u.adu / u.s),
-        configuration_offsets=[],
-        quality=None,
-        reason=legacy.light_curve_withheld_reason,
-        notes=notes,
-        job_id=resolved_job_id,
-    )
-
-
-def _variability_from_legacy(
-    legacy: PhotometryResult, points: Sequence[_LightCurvePoint] | None = None
-) -> list[Variability]:
-    """Build the list of `Variability` records from today's `PhotometryResult`.
-
-    Today there is one variability result per star, so the list has one entry.
-    Its setup and filter come from the frame context when every point shares
-    one; otherwise both are `None` and ``notes`` says so.
-
-    Parameters
-    ----------
-    legacy : `PhotometryResult`
-        Today's light curve record.
-    points : `~collections.abc.Sequence` [`_LightCurvePoint`], optional
-        The frame context of each point.
-
-    Returns
-    -------
-    variability : `list` [`Variability`]
-        One record. ``q_family`` is `None`: today's record does not keep the
-        number of stars the correction ran over.
-    """
-    notes: list[str] = []
-    configuration_id: str | None = None
-    filter_name: str | None = None
-    if points:
-        configurations = {point.configuration_id for point in points}
-        filters = {point.filter for point in points}
-        if len(configurations) == 1 and None not in configurations:
-            configuration_id = next(iter(configurations))
-        if len(filters) == 1 and None not in filters:
-            filter_name = next(iter(filters))
-    if configuration_id is None or filter_name is None:
-        notes.append(
-            "The setup and filter of this star's light curve are not known, or the curve mixes several; "
-            "the indices cover every point."
-        )
-    stamps: list[datetime] = list(legacy.timestamps)
-    span = (max(stamps) - min(stamps)).total_seconds() / 86400.0 if len(stamps) > 1 else None
-    has_p_value = legacy.false_alarm_probability is not None
-    return [
-        Variability(
-            configuration_id=configuration_id,
-            filter=filter_name,
-            point_count=len(legacy.timestamps),
-            time_span_days=span,
-            score=legacy.variability_score,
-            excess_scatter=legacy.excess_scatter,
-            reduced_chi_square=legacy.reduced_chi_square,
-            stetson_j=legacy.stetson_j,
-            coefficient_of_variation=legacy.coefficient_of_variation,
-            p_value=legacy.false_alarm_probability,
-            p_value_method=_LEGACY_P_VALUE_METHOD if has_p_value else None,
-            q_value=legacy.false_discovery_q_value,
-            q_family=None,
-            between_session_amplitude_mag=legacy.between_session_amplitude_mag,
-            between_session_significance=legacy.between_session_significance,
-            periodogram=None if legacy.periodogram is None else _periodogram_from_legacy(legacy.periodogram),
-            transit_candidate=(
-                None
-                if legacy.transit_candidate is None
-                else _transit_candidate_from_legacy(legacy.transit_candidate)
-            ),
-            reason=legacy.not_judged_reason,
-            notes=notes,
-        )
-    ]

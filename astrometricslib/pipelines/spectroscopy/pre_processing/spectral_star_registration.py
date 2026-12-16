@@ -10,7 +10,9 @@ If how the two images overlap can be figured out, the star
 names can be copied from the normal image to the spectroscopy image.
 """
 
+import copy
 import logging
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -20,7 +22,6 @@ from astropy.wcs.utils import fit_wcs_from_points
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -31,7 +32,11 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.astrometry.processing.gaia_match import CLIP_SIGMAS, MAXIMUM_PASSES
-from astrometricslib.pipelines.shared.star_recording import is_unresolved_star
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    ReferenceStar,
+    SpectralPlacement,
+    is_unnamed_placement,
+)
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
@@ -332,20 +337,22 @@ _SKY_MAP_MINIMUM_SPAN_FRACTION = TunedParameter(
 )
 
 
-def _pixel_position(obj: StellarObject) -> tuple[float, float] | None:
-    """Get the X and Y coordinates of a star in the image.
+def _pixel_position(obj: SpectralPlacement | ReferenceStar) -> tuple[float, float] | None:
+    """Get the X and Y coordinates of a star in its image.
+
+    Parameters
+    ----------
+    obj : `SpectralPlacement` or `ReferenceStar`
+        A dot of the spectral image, or a star of the direct image.
 
     Returns
     -------
     position : `tuple[float, float]` or `None`
         The (X, Y) pixel location, or None if it's missing.
     """
-    star_data = obj.star_data if isinstance(obj.star_data, dict) else {}
-    x = star_data.get("xcentroid", star_data.get("x_centroid"))
-    y = star_data.get("ycentroid", star_data.get("y_centroid"))
-    if x is None or y is None:
+    if obj.x is None or obj.y is None:
         return None
-    return float(x), float(y)
+    return float(obj.x), float(obj.y)
 
 
 def _estimate_translation_offset(
@@ -408,48 +415,27 @@ def _estimate_translation_offset(
     return float(dx), float(dy)
 
 
-def _copy_identity(spectral_obj: StellarObject, reference_star: StellarObject) -> None:
-    """Give a spectroscopy detection the name and catalog data of a star.
+def _copy_identity(spectral_obj: SpectralPlacement, reference_star: ReferenceStar) -> None:
+    """Name a spectroscopy dot after a star of the direct image.
 
-    The detection gets the same id as the reference star, so the catalog
-    merge adds its spectrum to that star's existing row instead of creating
-    a second row for the same star.
-
-    This also carries over the star's own measured photometry (its light
-    curve from the photometry stage, which the batch pipeline already runs
-    before spectroscopy), not just its external catalog magnitude. A fresh
-    spectroscopy detection otherwise only has whatever brightness the
-    spectral image's own point-source detector measured for it -- a single,
-    uncalibrated, one-frame estimate -- while `reference_star.photometry`
-    is the star's own calibrated brightness, measured across many frames.
-    Nothing downstream writes this back to the catalog (the merge step
-    keeps the existing row's own photometry untouched), so this is purely
-    for use during this processing run, such as comparing two stars'
-    relative brightness (see `find_neighbor_contamination_windows`).
+    The dot gets the same id as the reference star, so the result is saved on
+    that star's record instead of a second record for the same star. The
+    star's own record (its sky position, its catalog values and its
+    photometry) is read from the library by that id, not copied here.
 
     Parameters
     ----------
-    spectral_obj : `StellarObject`
-        The detection in the spectroscopy image. Changed in place.
-    reference_star : `StellarObject`
-        The named catalog star it is the same star as.
+    spectral_obj : `SpectralPlacement`
+        The dot in the spectroscopy image. Changed in place.
+    reference_star : `ReferenceStar`
+        The star it is the same star as.
     """
-    spectral_obj.id = reference_star.id
-    spectral_obj.name = reference_star.name
-    spectral_obj.right_ascension = reference_star.right_ascension
-    spectral_obj.declination = reference_star.declination
-    spectral_obj.spectral_type = reference_star.spectral_type
-    spectral_obj.stellar_spectral_type = reference_star.stellar_spectral_type
-    spectral_obj.magnitude = reference_star.magnitude
-    spectral_obj.b_minus_v = reference_star.b_minus_v
-    spectral_obj.is_catalog_identified = reference_star.is_catalog_identified
-    spectral_obj.gaia_dr3_source_id = reference_star.gaia_dr3_source_id
-    spectral_obj.photometry = reference_star.photometry
+    spectral_obj.star_id = reference_star.star_id
 
 
 def _apply_matches(
-    spectral_objs: list[StellarObject],
-    reference_objs: list[StellarObject],
+    spectral_objs: list[SpectralPlacement],
+    reference_objs: list[ReferenceStar],
     transformed_points: np.ndarray,
     target_points: np.ndarray,
     max_match_distance_px: float,
@@ -482,8 +468,8 @@ def _apply_matches(
 
 
 def identify_spectral_stars_via_registration(
-    spectral_stellar_objects: list[StellarObject],
-    reference_stellar_objects: list[StellarObject],
+    placements: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar],
     max_match_distance_px: float | None = None,
     max_translation_offset_px: float | None = None,
 ) -> int:
@@ -496,9 +482,9 @@ def identify_spectral_stars_via_registration(
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The unnamed stars from the spectroscopy image.
-    reference_stellar_objects : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The named stars from the normal image.
     max_match_distance_px : `float`, optional
         How close the stars have to line up to be considered a match.
@@ -514,8 +500,8 @@ def identify_spectral_stars_via_registration(
         max_match_distance_px = resolve(_DEFAULT_MAX_MATCH_DISTANCE_PX).value
     if max_translation_offset_px is None:
         max_translation_offset_px = resolve(_DEFAULT_MAX_TRANSLATION_OFFSET_PX).value
-    spectral_positions = {id(obj): pos for obj in spectral_stellar_objects if (pos := _pixel_position(obj))}
-    reference_positions = {id(obj): pos for obj in reference_stellar_objects if (pos := _pixel_position(obj))}
+    spectral_positions = {id(obj): pos for obj in placements if (pos := _pixel_position(obj))}
+    reference_positions = {id(obj): pos for obj in reference_stars if (pos := _pixel_position(obj))}
 
     if (
         len(spectral_positions) < resolve(_MIN_CONTROL_POINTS).value
@@ -531,8 +517,8 @@ def identify_spectral_stars_via_registration(
         )
         return 0
 
-    spectral_objs = [obj for obj in spectral_stellar_objects if id(obj) in spectral_positions]
-    reference_objs = [obj for obj in reference_stellar_objects if id(obj) in reference_positions]
+    spectral_objs = [obj for obj in placements if id(obj) in spectral_positions]
+    reference_objs = [obj for obj in reference_stars if id(obj) in reference_positions]
     source_points = np.array([spectral_positions[id(obj)] for obj in spectral_objs])
     target_points = np.array([reference_positions[id(obj)] for obj in reference_objs])
 
@@ -585,8 +571,8 @@ def identify_spectral_stars_via_registration(
 
 
 def identify_spectral_stars_via_solution(
-    spectral_stellar_objects: list[StellarObject],
-    reference_stellar_objects: list[StellarObject],
+    placements: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar],
     reference_wcs: Any,
     max_match_distance_px: float | None = None,
     solution_fits_this_image: bool = False,
@@ -609,9 +595,9 @@ def identify_spectral_stars_via_solution(
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The detections in the spectroscopy image. Renamed in place.
-    reference_stellar_objects : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The named catalog stars. Only their sky positions are used to place
         them, not their stored pixel positions.
     reference_wcs : `astropy.wcs.WCS`
@@ -633,11 +619,9 @@ def identify_spectral_stars_via_solution(
     """
     if max_match_distance_px is None:
         max_match_distance_px = resolve(_DEFAULT_MAX_MATCH_DISTANCE_PX).value
-    reference_by_id = {
-        star.id: star for star in reference_stellar_objects if star.id and star.right_ascension is not None
-    }
+    reference_by_id = {star.star_id: star for star in reference_stars if star.star_id}
     placed = _positions_through_wcs(list(reference_by_id.values()), reference_wcs)
-    detections = [(obj, pos) for obj in spectral_stellar_objects if (pos := _pixel_position(obj))]
+    detections = [(obj, pos) for obj in placements if (pos := _pixel_position(obj))]
     if not placed or not detections:
         return 0
 
@@ -651,8 +635,8 @@ def identify_spectral_stars_via_solution(
         None
         if solution_fits_this_image
         else estimate_registration_offset(
-            spectral_stellar_objects,
-            reference_stellar_objects,
+            placements,
+            reference_stars,
             reference_wcs,
             resolve(_SOLUTION_MAX_TRANSLATION_OFFSET_PX).value,
         )
@@ -706,7 +690,7 @@ def identify_spectral_stars_via_solution(
         matched_count += 1
     if offset is not None:
         matched_count += _split_blended_pairs(
-            spectral_stellar_objects, detections, used_detections, reference_by_id, placed, offset
+            placements, detections, used_detections, reference_by_id, placed, offset
         )
     logger.info(
         "Spectral field identified %s / %s detections from the plate solution (%s).",
@@ -718,9 +702,9 @@ def identify_spectral_stars_via_solution(
 
 
 def _fit_sky_map_from_named_detections(
-    named_detections: list[StellarObject],
-    reference_stellar_objects: list[StellarObject],
-    all_detections: list[StellarObject],
+    named_detections: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar],
+    all_detections: list[SpectralPlacement],
 ) -> Any | None:
     """Fit a pixel-to-sky map for a spectral image from its registered stars.
 
@@ -731,12 +715,12 @@ def _fit_sky_map_from_named_detections(
 
     Parameters
     ----------
-    named_detections : `list` [`StellarObject`]
+    named_detections : `list` [`SpectralPlacement`]
         The detections registration named. A name given to more than one
         detection is left out, since at most one of them can be right.
-    reference_stellar_objects : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The named catalog stars, which supply the sky positions.
-    all_detections : `list` [`StellarObject`]
+    all_detections : `list` [`SpectralPlacement`]
         Every detection in the image, for the range the map must cover.
 
     Returns
@@ -750,16 +734,16 @@ def _fit_sky_map_from_named_detections(
     clip_sigmas = resolve(CLIP_SIGMAS).value
     sky_map_clip_floor_px = resolve(_SKY_MAP_CLIP_FLOOR_PX).value
     sky_by_id = {
-        star.id: (float(star.right_ascension), float(star.declination))
-        for star in reference_stellar_objects
-        if star.id and star.right_ascension is not None and star.declination is not None
+        star.star_id: (float(star.right_ascension), float(star.declination))
+        for star in reference_stars
+        if star.star_id
     }
-    names = [detection.id for detection in named_detections]
+    names = [detection.star_id for detection in named_detections]
     rows = [
-        (*position, *sky_by_id[detection.id])
+        (*position, *sky_by_id[detection.star_id])
         for detection in named_detections
-        if detection.id in sky_by_id
-        and names.count(detection.id) == 1
+        if detection.star_id in sky_by_id
+        and names.count(detection.star_id) == 1
         and (position := _pixel_position(detection)) is not None
     ]
     if len(rows) < sky_map_minimum_stars:
@@ -824,8 +808,8 @@ def _fit_sky_map_from_named_detections(
 
 
 def identify_spectral_stars_via_registered_sky_map(
-    spectral_stellar_objects: list[StellarObject],
-    reference_stellar_objects: list[StellarObject],
+    placements: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar],
 ) -> tuple[int, Any | None]:
     """Name a spectral image's stars when no plate solution is available.
 
@@ -845,9 +829,9 @@ def identify_spectral_stars_via_registered_sky_map(
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The detections in the spectroscopy image. Renamed in place.
-    reference_stellar_objects : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The named catalog stars.
 
     Returns
@@ -858,23 +842,23 @@ def identify_spectral_stars_via_registered_sky_map(
         The fitted map, or `None` when the registered names were used as they
         are.
     """
-    trial_detections = [detection.model_copy(deep=True) for detection in spectral_stellar_objects]
-    registered_count = identify_spectral_stars_via_registration(trial_detections, reference_stellar_objects)
+    trial_detections = [copy.copy(detection) for detection in placements]
+    registered_count = identify_spectral_stars_via_registration(trial_detections, reference_stars)
     renamed = [
         (detection, trial)
-        for detection, trial in zip(spectral_stellar_objects, trial_detections, strict=True)
-        if trial.id != detection.id
+        for detection, trial in zip(placements, trial_detections, strict=True)
+        if trial.star_id != detection.star_id
     ]
     sky_map = _fit_sky_map_from_named_detections(
-        [trial for _, trial in renamed], reference_stellar_objects, trial_detections
+        [trial for _, trial in renamed], reference_stars, trial_detections
     )
     if sky_map is None:
         for detection, trial in renamed:
             _copy_identity(detection, trial)
         return registered_count, None
     matched_count = identify_spectral_stars_via_solution(
-        spectral_stellar_objects,
-        reference_stellar_objects,
+        placements,
+        reference_stars,
         sky_map,
         max_match_distance_px=resolve(_SKY_MAP_MATCH_RADIUS_PX).value,
         solution_fits_this_image=True,
@@ -883,17 +867,17 @@ def identify_spectral_stars_via_registered_sky_map(
 
 
 def solution_shifted_onto_spectral_image(
-    spectral_stellar_objects: list[StellarObject],
-    reference_stellar_objects: list[StellarObject],
+    placements: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar],
     reference_wcs: Any,
 ) -> Any | None:
     """Move a solved stack's plate solution onto the spectral image.
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The detections in the spectroscopy image.
-    reference_stellar_objects : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The named catalog stars.
     reference_wcs : `astropy.wcs.WCS`
         The plate solution of the solved standard stack.
@@ -905,8 +889,8 @@ def solution_shifted_onto_spectral_image(
         not share one shift.
     """
     offset = estimate_registration_offset(
-        spectral_stellar_objects,
-        reference_stellar_objects,
+        placements,
+        reference_stars,
         reference_wcs,
         resolve(_SOLUTION_MAX_TRANSLATION_OFFSET_PX).value,
     )
@@ -914,7 +898,7 @@ def solution_shifted_onto_spectral_image(
 
 
 def set_sky_positions_of_unnamed_detections(
-    spectral_stellar_objects: list[StellarObject], spectral_image_wcs: Any
+    placements: list[SpectralPlacement], spectral_image_wcs: Any
 ) -> int:
     """Record where each unnamed detection sits on the sky.
 
@@ -925,7 +909,7 @@ def set_sky_positions_of_unnamed_detections(
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The detections. Those still unnamed are changed in place.
     spectral_image_wcs : `astropy.wcs.WCS`
         A map from this spectral image's pixels to the sky.
@@ -936,9 +920,9 @@ def set_sky_positions_of_unnamed_detections(
         How many detections were given a sky position.
     """
     placed_count = 0
-    for detection in spectral_stellar_objects:
+    for detection in placements:
         position = _pixel_position(detection)
-        if position is None or not is_unresolved_star(detection):
+        if position is None or not is_unnamed_placement(detection):
             continue
         right_ascension, declination = spectral_image_wcs.all_pix2world(position[0], position[1], 0)
         if np.isfinite(right_ascension) and np.isfinite(declination):
@@ -949,10 +933,10 @@ def set_sky_positions_of_unnamed_detections(
 
 
 def _split_blended_pairs(
-    spectral_stellar_objects: list[StellarObject],
-    detections: list[tuple[StellarObject, tuple[float, float]]],
+    placements: list[SpectralPlacement],
+    detections: list[tuple[SpectralPlacement, tuple[float, float]]],
     used_detections: set[int],
-    reference_by_id: dict[str, StellarObject],
+    reference_by_id: dict[str, ReferenceStar],
     placed: dict[str, tuple[float, float]],
     offset: tuple[float, float],
 ) -> int:
@@ -969,14 +953,14 @@ def _split_blended_pairs(
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The detections, added to in place.
     detections : `list` [`tuple`]
         Each detection with its pixel position, in the same order the
         matching used.
     used_detections : `set` [`int`]
         Indexes into `detections` that were named.
-    reference_by_id : `dict` [`str`, `StellarObject`]
+    reference_by_id : `dict` [`str`, `ReferenceStar`]
         The catalog stars by id.
     placed : `dict` [`str`, `tuple`]
         Each catalog star's pixel position in the solved image.
@@ -996,21 +980,21 @@ def _split_blended_pairs(
     handled: set[str] = set()
     for detection_index in sorted(used_detections):
         detection, _ = detections[detection_index]
-        star = reference_by_id.get(detection.id)
-        if star is None or star.id in handled:
+        star = reference_by_id.get(detection.star_id)
+        if star is None or star.star_id in handled:
             continue
-        star_position = np.array(placed[star.id]) + shift
+        star_position = np.array(placed[star.star_id]) + shift
         for other_id, other in reference_by_id.items():
-            if other_id == star.id or other_id in handled or other_id not in placed:
+            if other_id == star.star_id or other_id in handled or other_id not in placed:
                 continue
             other_position = np.array(placed[other_id]) + shift
             separation = float(np.hypot(*(other_position - star_position)))
             if not resolved_pair_minimum_separation_px <= separation <= blended_pair_search_radius_px:
                 continue
             if any(
-                other_id == used.id or float(np.hypot(*(np.array(pos) - other_position))) < 5.0
+                other_id == used.star_id or float(np.hypot(*(np.array(pos) - other_position))) < 5.0
                 for used, pos in detections
-                if used.id == other_id
+                if used.star_id == other_id
             ):
                 continue
             if (
@@ -1019,33 +1003,29 @@ def _split_blended_pairs(
                 and other.magnitude - star.magnitude > blended_pair_maximum_magnitude_difference
             ):
                 continue
-            companion = detection.model_copy(deep=True)
+            companion = replace(detection)
             _copy_identity(companion, other)
             _set_pixel_position(companion, other_position)
             _set_pixel_position(detection, star_position)
-            spectral_stellar_objects.insert(spectral_stellar_objects.index(detection) + 1, companion)
-            handled.update({star.id, other_id})
+            placements.insert(placements.index(detection) + 1, companion)
+            handled.update({star.star_id, other_id})
             added += 1
             break
     return added
 
 
-def _set_pixel_position(obj: StellarObject, position: np.ndarray) -> None:
+def _set_pixel_position(obj: SpectralPlacement, position: np.ndarray) -> None:
     """Move a detection to a pixel position.
 
     Parameters
     ----------
-    obj : `StellarObject`
-        The detection. Its ``star_data`` centroid is changed.
+    obj : `SpectralPlacement`
+        The dot. Its position is changed.
     position : `numpy.ndarray`
         The new ``(x, y)``.
     """
-    star_data = obj.star_data if isinstance(obj.star_data, dict) else {}
-    x_key = "xcentroid" if "xcentroid" in star_data else "x_centroid"
-    y_key = "ycentroid" if "ycentroid" in star_data else "y_centroid"
-    star_data[x_key] = float(position[0])
-    star_data[y_key] = float(position[1])
-    obj.star_data = star_data
+    obj.x = float(position[0])
+    obj.y = float(position[1])
 
 
 # The fewest identified stars needed to trust an offset between the two star
@@ -1055,14 +1035,13 @@ def _set_pixel_position(obj: StellarObject, position: np.ndarray) -> None:
 _MINIMUM_OFFSET_PAIR_COUNT = _MIN_CONTROL_POINTS
 
 
-def _positions_through_wcs(stellar_objects: list[StellarObject], wcs: Any) -> dict[str, tuple[float, float]]:
+def _positions_through_wcs(stars: list[ReferenceStar], wcs: Any) -> dict[str, tuple[float, float]]:
     """Find where a plate solution puts each star that has a sky position.
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
-        The stars to place. Stars without a right ascension and declination
-        are skipped.
+    stars : `list` [`ReferenceStar`]
+        The stars to place.
     wcs : `astropy.wcs.WCS`
         The plate solution that turns a sky position into a pixel position.
 
@@ -1072,20 +1051,18 @@ def _positions_through_wcs(stellar_objects: list[StellarObject], wcs: Any) -> di
         Each placed star's `(x, y)` pixel position, keyed by star id.
     """
     positions = {}
-    for stellar_object in stellar_objects:
-        right_ascension = stellar_object.right_ascension
-        declination = stellar_object.declination
-        if not stellar_object.id or right_ascension is None or declination is None:
+    for star in stars:
+        if not star.star_id:
             continue
-        x, y = wcs.all_world2pix(float(right_ascension), float(declination), 0)
+        x, y = wcs.all_world2pix(float(star.right_ascension), float(star.declination), 0)
         if np.isfinite(x) and np.isfinite(y):
-            positions[stellar_object.id] = (float(x), float(y))
+            positions[star.star_id] = (float(x), float(y))
     return positions
 
 
 def estimate_registration_offset(
-    spectral_stellar_objects: list[StellarObject],
-    reference_stellar_objects: list[StellarObject],
+    placements: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar],
     reference_wcs: Any | None = None,
     max_offset_px: float | None = None,
 ) -> tuple[float, float] | None:
@@ -1102,9 +1079,9 @@ def estimate_registration_offset(
 
     Parameters
     ----------
-    spectral_stellar_objects : `list` [`StellarObject`]
+    placements : `list` [`SpectralPlacement`]
         The stars found in the spectroscopy image, after identification.
-    reference_stellar_objects : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The named stars of the reference image.
     reference_wcs : `astropy.wcs.WCS`, optional
         The plate solution that will be shifted by the result. When given,
@@ -1131,12 +1108,8 @@ def estimate_registration_offset(
     if max_offset_px is None:
         max_offset_px = resolve(_DEFAULT_MAX_TRANSLATION_OFFSET_PX).value
     if reference_wcs is not None:
-        reference_points = np.array(
-            list(_positions_through_wcs(reference_stellar_objects, reference_wcs).values())
-        )
-        spectral_points = np.array(
-            list({pos for obj in spectral_stellar_objects if (pos := _pixel_position(obj))})
-        )
+        reference_points = np.array(list(_positions_through_wcs(reference_stars, reference_wcs).values()))
+        spectral_points = np.array(list({pos for obj in placements if (pos := _pixel_position(obj))}))
         if (
             len(reference_points) < resolve(_MINIMUM_OFFSET_PAIR_COUNT).value
             or len(spectral_points) < resolve(_MINIMUM_OFFSET_PAIR_COUNT).value
@@ -1150,12 +1123,12 @@ def estimate_registration_offset(
         )
 
     reference_positions = {
-        obj.id: pos for obj in reference_stellar_objects if obj.id and (pos := _pixel_position(obj))
+        obj.star_id: pos for obj in reference_stars if obj.star_id and (pos := _pixel_position(obj))
     }
     differences = []
-    for spectral_obj in spectral_stellar_objects:
+    for spectral_obj in placements:
         spectral_position = _pixel_position(spectral_obj)
-        reference_position = reference_positions.get(spectral_obj.id)
+        reference_position = reference_positions.get(spectral_obj.star_id)
         if spectral_position is None or reference_position is None:
             continue
         differences.append((

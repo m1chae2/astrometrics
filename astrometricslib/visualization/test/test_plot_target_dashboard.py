@@ -6,20 +6,29 @@ from the catalog storage through the star query owner; here a stand-in
 storage answers that query with its own ``query`` return value.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage, FrameDetection
-from astrometricslib.models.stellar_source import SpectroscopyResult
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import (
+    SpectrumClassification,
+    SpectrumExtraction,
+    build_stellar_spectrum,
+)
+from astrometricslib.models.target import StackConfigurationResult, _detection_table
 from astrometricslib.visualization.helpers import (
     plot_stellar_analyses,
     plot_stellar_analysis,
@@ -28,6 +37,9 @@ from astrometricslib.visualization.helpers import (
     plot_target_dashboard,
     plot_target_spectroscopy,
 )
+
+FRAMES = ["/f/1.fits", "/f/2.fits", "/f/3.fits"]
+"""The frames of the test light curves."""
 
 
 @pytest.fixture(autouse=True)
@@ -54,22 +66,144 @@ def stars_from_the_stand_in_storage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(star_catalog_queries, "query_stars", query)
 
 
-def test_plot_stellar_photometry_renders_light_curve() -> None:
+def _spectrum(
+    spectral_type: str = "G2V",
+    angle: float | None = None,
+    rectangle: list[float] | None = None,
+    position: list[float] | None = None,
+) -> Any:
+    """Build a three-point spectrum of our own.
+
+    Parameters
+    ----------
+    spectral_type : `str`, optional
+        The type our classifier gave.
+    angle : `float`, optional
+        The dispersion angle in degrees.
+    rectangle : `list` [`float`], optional
+        The extraction box ``[x, y, width, height]``.
+    position : `list` [`float`], optional
+        The zero-order star position in the spectral image.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        The record.
+    """
+    return build_stellar_spectrum(
+        np.array([4000.0, 5000.0, 6000.0]),
+        np.array([10.0, 25.0, 15.0]),
+        np.array([1.0, 1.0, 1.0]),
+        target_id="M 13",
+        configuration_id="setup-1",
+        filter="Star Analyzer 200",
+        job_id="job-1",
+        classification=SpectrumClassification(spectral_type=spectral_type),
+        extraction=SpectrumExtraction(
+            dispersion_angle_deg=angle, rectangle=rectangle, star_position_px=position
+        ),
+    )
+
+
+def _star(
+    star_id: str,
+    target_id: str = "M 13",
+    *,
+    magnitude: float | None = None,
+    light_curve: Any = None,
+    spectra: list[Any] | None = None,
+) -> StellarObject:
+    """Build a star of a target.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id, also its name.
+    target_id : `str`, optional
+        The target the star belongs to.
+    magnitude : `float`, optional
+        The catalog magnitude.
+    light_curve : `astropy.timeseries.TimeSeries`, optional
+        The light curve.
+    spectra : `list`, optional
+        The spectra.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star.
+    """
+    fields: dict[str, Any] = {
+        "id": star_id,
+        "name": star_id,
+        "target_ids": [target_id],
+        "sky": SkyCoord(150.0 * u.deg, 30.0 * u.deg),
+        "spectra": spectra or [],
+    }
+    if light_curve is not None:
+        fields["light_curve"] = light_curve
+    if magnitude is not None:
+        fields["catalog"] = CatalogValues(
+            source="SIMBAD",
+            job_id="job-1",
+            sky=_catalog_sky(150.0, 30.0, _SIMBAD_EPOCH),
+            mag=magnitude,
+            band="V",
+        )
+    return StellarObject(**fields)
+
+
+def _stack(path: str, centers: dict[str, tuple[float, float]] | None = None, **fields: str) -> Any:
+    """Build a stack record with the stars its star finder detected.
+
+    Parameters
+    ----------
+    path : `str`
+        The stacked image file.
+    centers : `dict` [`str`, `tuple` [`float`, `float`]], optional
+        The pixel center of each detected star, by star id.
+    **fields
+        Other stack fields, such as ``filter``.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult`
+        The stack.
+    """
+    stack = StackConfigurationResult(configuration_key="main", stacked_image=path, **fields)
+    ids = list(centers or {})
+    stack._detections = _detection_table(
+        ids,
+        [centers[i][0] for i in ids],
+        [centers[i][1] for i in ids],
+        [1000.0] * len(ids),
+        [3.0] * len(ids),
+    )
+    return stack
+
+
+def _storage(*stars: StellarObject) -> MagicMock:
+    """Build a stand-in storage that holds some stars.
+
+    Returns
+    -------
+    storage : `unittest.mock.MagicMock`
+        Answers ``query`` with the stars and ``read_star_radii`` with none.
+    """
+    storage = MagicMock()
+    storage.query.return_value = list(stars)
+    storage.read_star_radii.return_value = {}
+    return storage
+
+
+def test_plot_stellar_photometry_renders_light_curve(make_light_curve: Callable[..., Any]) -> None:
     """Verify plot_stellar_photometry returns a figure.
 
     Tests basic photometry rendering when light curve data is present.
     """
-    mock_light_curve = MagicMock()
-    mock_light_curve.timestamps = [2459000.0, 2459001.0, 2459002.0]
-    mock_light_curve.fluxes_detrended = [1.0, 0.98, 1.02]
-    mock_light_curve.fluxes_normalized = [1.0, 0.98, 1.02]
+    star = _star("Test Star Photometry", light_curve=make_light_curve(FRAMES))
 
-    mock_star = MagicMock()
-    mock_star.name = "Test Star Photometry"
-    mock_star.photometry = mock_light_curve
-    mock_star.is_variable_candidate = True
-
-    fig = plot_stellar_photometry(mock_star)
+    fig = plot_stellar_photometry(star)
     assert isinstance(fig, plt.Figure)
     plt.close(fig)
 
@@ -79,11 +213,8 @@ def test_plot_stellar_photometry_raises_on_missing_light_curve() -> None:
 
     Tests error handling for missing photometry data.
     """
-    mock_star = MagicMock()
-    mock_star.photometry = None
-
     with pytest.raises(InvalidArgumentError, match="no photometry attribute"):
-        plot_stellar_photometry(mock_star)
+        plot_stellar_photometry(StellarObject(id="Bare"))
 
 
 def test_plot_stellar_spectroscopy_renders_spectrum() -> None:
@@ -91,16 +222,9 @@ def test_plot_stellar_spectroscopy_renders_spectrum() -> None:
 
     Tests basic spectroscopy rendering when spectrum data is present.
     """
-    mock_star = MagicMock()
-    mock_star.name = "Test Star Spectrum"
-    mock_star.stellar_spectral_type = "G2V"
-    mock_star.spectroscopy = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0, 5000.0, 6000.0],
-        intensities=[10.0, 25.0, 15.0],
-        quantum_efficiency_corrected_intensities=[12.0, 28.0, 17.0],
-    )
+    star = _star("Test Star Spectrum", spectra=[_spectrum()])
 
-    fig = plot_stellar_spectroscopy(mock_star)
+    fig = plot_stellar_spectroscopy(star)
     assert isinstance(fig, plt.Figure)
     plt.close(fig)
 
@@ -110,11 +234,8 @@ def test_plot_stellar_spectroscopy_raises_on_missing_spectrum() -> None:
 
     Tests error handling for missing spectrum data.
     """
-    mock_star = MagicMock()
-    mock_star.spectroscopy = None
-
     with pytest.raises(InvalidArgumentError, match="no processed spectrum data"):
-        plot_stellar_spectroscopy(mock_star)
+        plot_stellar_spectroscopy(StellarObject(id="Bare"))
 
 
 def test_plot_target_dashboard_raises_on_missing_stacked_image() -> None:
@@ -134,36 +255,26 @@ def test_plot_target_dashboard_raises_on_missing_stacked_image() -> None:
 def test_plot_target_dashboard_raises_on_no_catalog_stars() -> None:
     """Verify plot_target_dashboard raises InvalidArgumentError.
 
-    Tests star list validation when no catalog stars are present.
+    Tests star list validation when the stack detected none of the stars.
     """
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacks = [
-        StackConfigurationResult(configuration_key="main", stacked_image="/fake/path/stacked.fits")
-    ]
+    mock_target.stacks = [_stack("/fake/path/stacked.fits")]
+    synthetic = _star("Star_1")
 
-    mock_star_synthetic = MagicMock()
-    mock_star_synthetic.id = "Star_1"
-    mock_star_synthetic.target_ids = ["M 13"]
-    mock_star_synthetic.spectroscopy.dispersion_angle = None
-
-    mock_astrometrics = MagicMock()
-    mock_astrometrics.stars.query.return_value = [mock_star_synthetic]
-
-    with pytest.raises(InvalidArgumentError, match="No catalog-identified stars found"):
-        plot_target_dashboard(mock_target, mock_astrometrics.stars)
+    with pytest.raises(InvalidArgumentError, match="No detected stars found"):
+        plot_target_dashboard(mock_target, _storage(synthetic))
 
 
-def test_plot_target_dashboard_dynamic_layout_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plot_target_dashboard_dynamic_layout_cases(
+    monkeypatch: pytest.MonkeyPatch, make_light_curve: Callable[..., Any]
+) -> None:
     """Verify dynamic figure layout generation.
 
     Tests 3-panel, 2-panel, and 1-panel dynamic layout cases.
     """
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacks = [
-        StackConfigurationResult(configuration_key="main", stacked_image="/fake/path/stacked.fits")
-    ]
 
     # Mock AstrometricsImage so no disk read occurs
     mock_img_instance = MagicMock()
@@ -173,89 +284,51 @@ def test_plot_target_dashboard_dynamic_layout_cases(monkeypatch: pytest.MonkeyPa
         lambda p: mock_img_instance,
     )
 
-    # 1. One star row holding both photometry and spectroscopy
-    star_catalog = MagicMock()
-    star_catalog.id = "Gaia DR3 12345"
-    star_catalog.target_ids = ["M 13"]
-    star_catalog.stellar_spectral_type = "G2V"
-    star_catalog.spectroscopy = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0, 5000.0],
-        intensities=[10.0, 20.0],
-        dispersion_angle=45.0,
+    # 1. One star holding both a light curve and a spectrum with a box
+    mock_target.stacks = [_stack("/fake/path/stacked.fits", {"Gaia DR3 12345": (100.0, 100.0)})]
+    both = _star(
+        "Gaia DR3 12345",
+        magnitude=10.5,
+        light_curve=make_light_curve(FRAMES),
+        spectra=[_spectrum(angle=45.0)],
     )
-    star_catalog.magnitude = 10.5
-    star_catalog.name = "Gaia 12345"
-    star_catalog.star_data = {"xcentroid": 100.0, "ycentroid": 100.0}
-
-    mock_light_curve = MagicMock()
-    mock_light_curve.timestamps = [1.0, 2.0]
-    mock_light_curve.fluxes_detrended = [1.0, 1.1]
-    mock_light_curve.fluxes_normalized = [1.0, 1.1]
-    star_catalog.photometry = mock_light_curve
-
-    mock_astrometrics = MagicMock()
-    mock_astrometrics.stars.query.return_value = [star_catalog]
-
-    # Both photometry + spectroscopy -> 3 axes
-    fig_both = plot_target_dashboard(mock_target, mock_astrometrics.stars)
+    fig_both = plot_target_dashboard(mock_target, _storage(both))
     assert len(fig_both.axes) == 3
     plt.close(fig_both)
 
     # Photometry only -> 2 axes
-    star_catalog_no_spec = MagicMock()
-    star_catalog_no_spec.id = "Gaia DR3 99999"
-    star_catalog_no_spec.target_ids = ["M 13"]
-    star_catalog_no_spec.spectroscopy.dispersion_angle = None
-    star_catalog_no_spec.magnitude = 11.0
-    star_catalog_no_spec.star_data = {"xcentroid": 50.0, "ycentroid": 50.0}
-    star_catalog_no_spec.photometry = mock_light_curve
-
-    mock_astrometrics.stars.query.return_value = [star_catalog_no_spec]
-    fig_photo_only = plot_target_dashboard(mock_target, mock_astrometrics.stars)
+    mock_target.stacks = [_stack("/fake/path/stacked.fits", {"Gaia DR3 99999": (50.0, 50.0)})]
+    photometry_only = _star("Gaia DR3 99999", magnitude=11.0, light_curve=make_light_curve(FRAMES))
+    fig_photo_only = plot_target_dashboard(mock_target, _storage(photometry_only))
     assert len(fig_photo_only.axes) == 2
     plt.close(fig_photo_only)
 
     # Neither (star field only) -> 1 axis
-    star_catalog_bare = MagicMock()
-    star_catalog_bare.id = "Gaia DR3 88888"
-    star_catalog_bare.target_ids = ["M 13"]
-    star_catalog_bare.spectroscopy.dispersion_angle = None
-    star_catalog_bare.magnitude = 12.0
-    star_catalog_bare.star_data = {"xcentroid": 20.0, "ycentroid": 20.0}
-    star_catalog_bare.photometry = None
-
-    mock_astrometrics.stars.query.return_value = [star_catalog_bare]
-    fig_bare = plot_target_dashboard(mock_target, mock_astrometrics.stars)
+    mock_target.stacks = [_stack("/fake/path/stacked.fits", {"Gaia DR3 88888": (20.0, 20.0)})]
+    bare = _star("Gaia DR3 88888", magnitude=12.0)
+    fig_bare = plot_target_dashboard(mock_target, _storage(bare))
     assert len(fig_bare.axes) == 1
     plt.close(fig_bare)
 
 
-def test_plot_stellar_analysis_renders_both_panels() -> None:
+def test_plot_stellar_analysis_renders_both_panels(make_light_curve: Callable[..., Any]) -> None:
     """Verify plot_stellar_analysis renders both photometry and spectroscopy.
 
     Tests 2-panel figure generation when both data types are available.
     """
-    mock_light_curve = MagicMock()
-    mock_light_curve.timestamps = [1.0, 2.0]
-    mock_light_curve.fluxes_detrended = [1.0, 0.9]
-    mock_light_curve.fluxes_normalized = [1.0, 0.9]
-
-    mock_star = MagicMock()
-    mock_star.name = "Combined Star"
-    mock_star.photometry = mock_light_curve
-    mock_star.stellar_spectral_type = "K0V"
-    mock_star.spectroscopy = SpectroscopyResult(
-        wavelengths_angstrom=[4500.0, 5500.0],
-        intensities=[15.0, 25.0],
+    star = _star(
+        "Combined Star",
+        light_curve=make_light_curve(FRAMES[:2]),
+        spectra=[_spectrum("K0V")],
     )
 
-    fig = plot_stellar_analysis(mock_star)
+    fig = plot_stellar_analysis(star)
     assert isinstance(fig, plt.Figure)
     assert len(fig.axes) == 2
     plt.close(fig)
 
     # Alias check
-    fig_alias = plot_stellar_analyses(mock_star)
+    fig_alias = plot_stellar_analyses(star)
     assert isinstance(fig_alias, plt.Figure)
     plt.close(fig_alias)
 
@@ -265,12 +338,8 @@ def test_plot_stellar_analysis_raises_on_empty_star() -> None:
 
     Tests error handling when neither photometry nor spectroscopy is present.
     """
-    mock_star = MagicMock()
-    mock_star.photometry = None
-    mock_star.spectroscopy = None
-
     with pytest.raises(InvalidArgumentError, match="neither photometry nor spectrum"):
-        plot_stellar_analysis(mock_star)
+        plot_stellar_analysis(StellarObject(id="Bare"))
 
 
 def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side() -> None:
@@ -292,27 +361,17 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     mock_img_instance = MagicMock()
     mock_img_instance.data = [[1, 2], [3, 4]]
 
-    star = MagicMock()
-    star.id = "* gam Cas"
-    star.name = "* gam Cas"
-    star.target_ids = ["Navi"]
-    star.stellar_spectral_type = "B0.5IVpe"
-    star.magnitude = 2.5
-    star.spectroscopy = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0, 5000.0, 6000.0],
-        intensities=[10.0, 25.0, 15.0],
-        quantum_efficiency_corrected_intensities=[12.0, 28.0, 17.0],
-        response_corrected_intensities=[11.0, 27.0, 16.0],
-        rectangle=[100.0, 100.0, 20.0, 60.0],
-        dispersion_angle=0.0,
-        star_position_px=[100.0, 100.0],
+    star = _star(
+        "* gam Cas",
+        "Navi",
+        magnitude=2.5,
+        spectra=[
+            _spectrum("B0.5IVpe", angle=0.0, rectangle=[100.0, 100.0, 20.0, 60.0], position=[100.0, 100.0])
+        ],
     )
 
-    stars = MagicMock()
-    stars.query.return_value = [star]
-
     with patch("astrometricslib.visualization.helpers.AstrometricsImage", return_value=mock_img_instance):
-        fig = plot_target_spectroscopy(mock_target, stars)
+        fig = plot_target_spectroscopy(mock_target, _storage(star))
 
     # Image + raw spectrum + calibrated spectrum.
     assert len(fig.axes) == 3
@@ -324,28 +383,20 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     plt.close(fig)
 
 
-def _spectral_only_star() -> MagicMock:
+def _spectral_only_star() -> StellarObject:
     """Build a star with an extracted spectrum and an extraction box.
 
     Returns
     -------
-    star : `MagicMock`
-        A star of target "Alcor" that has no catalog-identified peers.
+    star : `StellarObject`
+        A star of target "Alcor" that has no detection on an imaging stack.
     """
-    star = MagicMock()
-    star.id = "* 80 UMa"
-    star.name = "* 80 UMa"
-    star.target_ids = ["Alcor"]
-    star.stellar_spectral_type = "A5V"
-    star.magnitude = 4.0
-    star.spectroscopy = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0, 5000.0, 6000.0],
-        intensities=[10.0, 25.0, 15.0],
-        rectangle=[16.0, 16.0, 8.0, 20.0],
-        dispersion_angle=0.0,
-        star_position_px=[16.0, 16.0],
+    return _star(
+        "* 80 UMa",
+        "Alcor",
+        magnitude=4.0,
+        spectra=[_spectrum("A5V", angle=0.0, rectangle=[16.0, 16.0, 8.0, 20.0], position=[16.0, 16.0])],
     )
-    return star
 
 
 def test_plot_target_spectroscopy_needs_only_the_spectral_stack(tmp_path: Path) -> None:
@@ -363,10 +414,8 @@ def test_plot_target_spectroscopy_needs_only_the_spectral_stack(tmp_path: Path) 
             )
         ],
     )
-    stars = MagicMock()
-    stars.query.return_value = [_spectral_only_star()]
 
-    fig = plot_target_spectroscopy(target, stars)
+    fig = plot_target_spectroscopy(target, _storage(_spectral_only_star()))
 
     assert len(fig.axes) == 3
     plt.close(fig)
@@ -424,21 +473,12 @@ def test_plot_target_dashboard_draws_asteroid_candidates_on_the_star_field(tmp_p
 
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.stacks = [StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path))]
     mock_target.asteroid_detection.candidates = [candidate]
 
-    star_catalog_bare = MagicMock()
-    star_catalog_bare.id = "Gaia DR3 88888"
-    star_catalog_bare.target_ids = ["M 13"]
-    star_catalog_bare.spectroscopy.dispersion_angle = None
-    star_catalog_bare.magnitude = 12.0
-    star_catalog_bare.star_data = {"xcentroid": 20.0, "ycentroid": 20.0}
-    star_catalog_bare.photometry = None
+    mock_target.stacks = [_stack(str(stack_path), {"Gaia DR3 88888": (20.0, 20.0)})]
+    bare = _star("Gaia DR3 88888", magnitude=12.0)
 
-    mock_astrometrics = MagicMock()
-    mock_astrometrics.stars.query.return_value = [star_catalog_bare]
-
-    fig = plot_target_dashboard(mock_target, mock_astrometrics.stars)
+    fig = plot_target_dashboard(mock_target, _storage(bare))
 
     (ax_astrometry,) = fig.axes
     assert len(ax_astrometry.lines) == 1

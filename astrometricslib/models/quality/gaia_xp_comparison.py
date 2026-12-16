@@ -7,9 +7,9 @@ library's calibrated spectra. Comparing the two tests the instrument
 response, the extinction correction and the wavelength scale together.
 
 This file holds only the records. `GaiaXpComparison` is the result for one
-spectrum, stored on `SpectroscopyResult.gaia_xp_comparison`. `GaiaXpRunSummary`
-rolls the comparisons of a whole run into one record for the run summary. The
-calculations are in
+spectrum, stored on `StellarSpectrum.quality.gaia_xp_comparison`.
+`GaiaXpRunSummary` rolls the comparisons of a whole run into one record
+for the run summary. The calculations are in
 `pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py`.
 """
 

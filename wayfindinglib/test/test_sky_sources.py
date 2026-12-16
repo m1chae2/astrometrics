@@ -11,17 +11,63 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
 
 from astrometricslib import AppConfiguration, FrameRecord, StellarCatalog, StellarObject, Target
 from astrometricslib._internal.drivers import CatalogAccess
+from astrometricslib._internal.drivers.library_tables import CatalogValues
 from astrometricslib._internal.drivers.test.library_measurement_support import (
     put_stars,
     seed_measurement_targets,
+    star_with_measurements,
 )
 from wayfindinglib._internal.planning import SkySource
-from wayfindinglib.models.planning.star_values import sky_from_degrees
 from wayfindinglib.tasks.planning_tasks import resolution_operations, sky_sources
+
+
+def _library_star(
+    star_id: str,
+    ra_deg: float,
+    dec_deg: float,
+    *,
+    magnitude: float | None = None,
+    spectral_type: str | None = None,
+    point_count: int = 0,
+) -> StellarObject:
+    """Build a star detected in our images, as the library stores it.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+    ra_deg, dec_deg : `float`
+        The position we measured, in degrees.
+    magnitude : `float`, optional
+        The SIMBAD magnitude; the star has no catalog record when omitted.
+    spectral_type : `str`, optional
+        The SIMBAD spectral type; used when ``magnitude`` is also given.
+    point_count : `int`, optional
+        Rows of a light curve; none when 0.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star.
+    """
+    star = star_with_measurements(star_id, point_count=point_count, ra_deg=ra_deg, dec_deg=dec_deg)
+    if magnitude is not None:
+        star.catalog = CatalogValues(
+            source="SIMBAD",
+            job_id="job-astrometry",
+            sky=SkyCoord(ra_deg * u.deg, dec_deg * u.deg, obstime=Time(2000.0, format="jyear")),
+            mag=magnitude,
+            band="V",
+            spectral_type=spectral_type,
+        )
+    return star
 
 
 def _sky(tmp_path: Path, stars: list[StellarObject], targets: list[Target]) -> SimpleNamespace:
@@ -62,6 +108,26 @@ def _found(monkeypatch: pytest.MonkeyPatch, items: list[Any]) -> None:
     monkeypatch.setattr(resolution_operations, "get_sources", lambda *args, **kwargs: list(items))
 
 
+def _online_star(star_id: str, ra_deg: float, dec_deg: float, magnitude: float) -> SkySource:
+    """Make a star as an online catalog driver returns it.
+
+    Returns
+    -------
+    source : `SkySource`
+        A global star record with the given position and magnitude.
+    """
+    return SkySource(
+        id=star_id,
+        ra=ra_deg,
+        dec=dec_deg,
+        name=star_id,
+        common_name=star_id,
+        magnitude=magnitude,
+        type="star",
+        is_global=True,
+    )
+
+
 def _ids(sources: list[Any]) -> list[str]:
     """List the ids of some sources.
 
@@ -73,16 +139,13 @@ def _ids(sources: list[Any]) -> list[str]:
     return [source.id for source in sources]
 
 
-def test_single_frame_detections_and_unplaced_stars_are_not_drawn(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Solved detections and stars without a position are left out."""
+def test_unplaced_stars_are_not_drawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stars without a position are left out."""
     sky = _sky(
         tmp_path,
         [
-            StellarObject(id="Polaris", ra=37.95, dec=89.26, magnitude=2.0, is_catalog_identified=True),
-            StellarObject(id="M 81:2026-01-14:0:0:Star_60", ra=37.9, dec=89.2),
-            StellarObject(id="Unplaced", dec=89.0),
+            _library_star("Polaris", 37.95, 89.26, magnitude=2.0),
+            StellarObject(id="Unplaced"),
         ],
         [],
     )
@@ -100,10 +163,9 @@ def test_magnitude_limits_thin_faint_and_uncataloged_stars(
     sky = _sky(
         tmp_path,
         [
-            StellarObject(id="Bright", ra=10.0, dec=10.0, magnitude=3.0, is_catalog_identified=True),
-            StellarObject(id="Faint", ra=10.1, dec=10.1, magnitude=14.0, is_catalog_identified=True),
-            StellarObject(id="NoMagnitude", ra=10.3, dec=10.3),
-            StellarObject(id="Instrumental", ra=10.4, dec=10.4, magnitude=-14.9, is_catalog_identified=True),
+            _library_star("Bright", 10.0, 10.0, magnitude=3.0),
+            _library_star("Faint", 10.1, 10.1, magnitude=14.0),
+            _library_star("NoMagnitude", 10.3, 10.3),
         ],
         [],
     )
@@ -121,8 +183,8 @@ def test_magnitude_limits_thin_faint_and_uncataloged_stars(
             _ids(sky_sources.collect_sky_sources(sky, 10.0, 10.0, 5.0, True, False, limit, uncataloged))
         )
 
-    assert drawn(None, True) == ["Bright", "Faint", "Instrumental", "NoMagnitude"]
-    assert drawn(6.0, True) == ["Bright", "Instrumental", "NoMagnitude"]
+    assert drawn(None, True) == ["Bright", "Faint", "NoMagnitude"]
+    assert drawn(6.0, True) == ["Bright", "NoMagnitude"]
     assert drawn(None, False) == ["Bright", "Faint"]
     assert drawn(6.0, False) == ["Bright"]
 
@@ -134,9 +196,9 @@ def test_a_brightest_magnitude_drops_brighter_stars_and_uncataloged_ones(
     sky = _sky(
         tmp_path,
         [
-            StellarObject(id="Bright", ra=10.0, dec=10.0, magnitude=1.0, is_catalog_identified=True),
-            StellarObject(id="Middle", ra=10.1, dec=10.1, magnitude=5.0, is_catalog_identified=True),
-            StellarObject(id="NoMagnitude", ra=10.3, dec=10.3),
+            _library_star("Bright", 10.0, 10.0, magnitude=1.0),
+            _library_star("Middle", 10.1, 10.1, magnitude=5.0),
+            _library_star("NoMagnitude", 10.3, 10.3),
         ],
         [],
     )
@@ -154,7 +216,7 @@ def test_targets_can_be_left_out_of_a_region_search(tmp_path: Path, monkeypatch:
     target = Target(id="M 57", ra="18 55 54", dec="32 37 45")
     sky = _sky(
         tmp_path,
-        [StellarObject(id="Vega", ra=279.2, dec=38.8, magnitude=0.03, is_catalog_identified=True)],
+        [_library_star("Vega", 279.2, 38.8, magnitude=0.03)],
         [target],
     )
     _found(monkeypatch, [target])
@@ -168,15 +230,7 @@ def test_targets_can_be_left_out_of_a_region_search(tmp_path: Path, monkeypatch:
 
 def test_a_star_source_uses_the_planetarium_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A star's source dumps to the camelCase keys the Planetarium reads."""
-    star = StellarObject(
-        id="2MASS J1",
-        ra=250.76,
-        dec=36.72,
-        spectral_type="K2",
-        magnitude=9.5,
-        is_catalog_identified=True,
-        photometry={"timestamps": ["2026-01-01T00:00:00Z"], "magnitudes": [0.5]},
-    )
+    star = _library_star("2MASS J1", 250.76, 36.72, magnitude=9.5, spectral_type="K2", point_count=3)
     sky = _sky(tmp_path, [star], [])
     _found(monkeypatch, [])
 
@@ -189,6 +243,7 @@ def test_a_star_source_uses_the_planetarium_keys(tmp_path: Path, monkeypatch: py
         "name": "2MASS J1",
         "commonName": "2MASS J1",
         "spectralType": "K2",
+        "objectType": None,
         "magnitude": 9.5,
         "hasSpectra": False,
         "hasPhotometry": True,
@@ -248,20 +303,14 @@ def test_online_objects_are_global_and_never_repeat_library_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """SIMBAD objects come last, marked global, without library duplicates."""
-    library_star = StellarObject(id="Vega", ra=279.23, dec=38.78, magnitude=0.03, is_catalog_identified=True)
+    library_star = _library_star("Vega", 279.23, 38.78, magnitude=0.03)
     sky = _sky(tmp_path, [library_star], [])
     _found(
         monkeypatch,
         [
-            StellarObject(
-                id="Vega", ra=279.23, dec=38.78, magnitude=0.03, sky=sky_from_degrees(279.23, 38.78)
-            ),
-            StellarObject(
-                id="HD 172167 B", ra=279.24, dec=38.79, magnitude=9.5, sky=sky_from_degrees(279.24, 38.79)
-            ),
-            StellarObject(
-                id="Too faint", ra=279.25, dec=38.77, magnitude=15.0, sky=sky_from_degrees(279.25, 38.77)
-            ),
+            _online_star("Vega", 279.23, 38.78, 0.03),
+            _online_star("HD 172167 B", 279.24, 38.79, 9.5),
+            _online_star("Too faint", 279.25, 38.77, 15.0),
         ],
     )
 
@@ -281,9 +330,7 @@ def test_online_catalog_sources_name_their_driver(tmp_path: Path, monkeypatch: p
             [
                 (
                     "deep_stars",
-                    StellarObject(
-                        id="Gaia 1", ra=1.0, dec=2.0, sky=sky_from_degrees(1.0, 2.0), magnitude=12.1
-                    ),
+                    _online_star("Gaia 1", 1.0, 2.0, 12.1),
                 )
             ],
             True,

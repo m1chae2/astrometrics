@@ -11,14 +11,14 @@ import { BasePlot } from '../../common/components/plotting/BasePlot';
 import '../styles/astronomyViewer.css';
 
 import { Spectrum } from '../../common/types/backendTypes';
-import { EmissionLineResult, SpectralFeatureResult } from '../../common/types/spectralFeatureTypes';
+import { StarSpectralFeatureTransfer } from '../../common/types/backendTypes';
 import {
     assignLabelRows,
     formatFalseAlarmProbability,
-    inconclusiveFeatures,
+    featureWavelength,
     shortFeatureName,
-    emissionLineMarks,
     significantFeatures,
+    unmeasuredFeaturesWithPlace,
 } from '../../common/utils/starDisplayFormat';
 import { Button } from '../../common/components/Button';
 
@@ -109,31 +109,26 @@ export const SpectrumViewer: React.FC<Props> = ({
     const showFeatures = controlledShowFeatures !== undefined ? controlledShowFeatures : internalShowFeatures;
     const handleToggleFeatures = onToggleFeatures || (() => setInternalShowFeatures((v) => !v));
 
-    // Every named absorption feature (Balmer series, Ca II H&K, etc.) the
+    // Every named line (Balmer series, Ca II H&K, emission lines, etc.) the
     // backend tested for. Those it judged detected or possible are drawn in
-    // green; those with a dip too noisy to confirm are drawn in red; the rest
-    // are listed only in the Stellar Analysis panel.
-    const testedSpectralFeatures = useMemo<SpectralFeatureResult[]>(
-        () => (astronomyData?.spectroscopy?.probableSpectralFeatures ?? []) as SpectralFeatureResult[],
+    // blue; those found at a place but not measurable are drawn in red; the
+    // rest are listed only in the Stellar Analysis panel.
+    const testedSpectralFeatures = useMemo<StarSpectralFeatureTransfer[]>(
+        () => (astronomyData?.spectroscopy?.features ?? []) as StarSpectralFeatureTransfer[],
         [astronomyData]
     );
     const probableSpectralFeatures = useMemo(
         () => significantFeatures(testedSpectralFeatures),
         [testedSpectralFeatures]
     );
-    const inconclusiveSpectralFeatures = useMemo(
-        () => inconclusiveFeatures(testedSpectralFeatures),
+    const unmeasuredSpectralFeatures = useMemo(
+        () => unmeasuredFeaturesWithPlace(testedSpectralFeatures),
         [testedSpectralFeatures]
     );
-    // Detected and unclear emission lines (glowing-gas sources) are marked the same way as absorption features.
-    const emissionLineMarkers = useMemo(
-        () => emissionLineMarks((astronomyData?.spectroscopy?.emissionLines ?? []) as EmissionLineResult[]),
-        [astronomyData]
-    );
-    // Green and red lines share one drawing path below; they differ only in color and wording.
+    // Blue and red lines share one drawing path below; they differ only in color and wording.
     const markedSpectralFeatures = useMemo(
-        () => [...probableSpectralFeatures, ...inconclusiveSpectralFeatures, ...emissionLineMarkers],
-        [probableSpectralFeatures, inconclusiveSpectralFeatures, emissionLineMarkers]
+        () => [...probableSpectralFeatures, ...unmeasuredSpectralFeatures],
+        [probableSpectralFeatures, unmeasuredSpectralFeatures]
     );
 
     const plotData: PlotlyTrace[] = useMemo(() => {
@@ -194,16 +189,15 @@ export const SpectrumViewer: React.FC<Props> = ({
         }));
 
         const detectedColor = readThemeToken('--slate-blue-light', '#4b8ec8');
-        const inconclusiveColor = readThemeToken('--plot-red', '#ff5252');
-        const featureColor = (feature: SpectralFeatureResult) =>
-            feature.verdict === 'inconclusive' || feature.verdict === 'not_measurable' ? inconclusiveColor : detectedColor;
-        // A detected feature is drawn as a solid green line, a possible one as
-        // a dotted, fainter green line, and an inconclusive one (a dip the
-        // noise is too large to confirm) as a dotted red line. The line sits
-        // where the dip was actually found, which can differ a little from the
-        // feature's rest wavelength.
-        const featureX = (feature: SpectralFeatureResult) =>
-            feature.measured_wavelength_angstrom ?? feature.wavelength_angstrom;
+        const unmeasuredColor = readThemeToken('--plot-red', '#ff5252');
+        const featureColor = (feature: StarSpectralFeatureTransfer) =>
+            feature.verdict === 'not_measurable' ? unmeasuredColor : detectedColor;
+        // A detected feature is drawn as a solid line, a possible one as a
+        // dotted, fainter line, and a not-measurable one (a dip found at a
+        // place whose depth cannot be given) as a dotted red line. The line
+        // sits where the dip was actually found, which can differ a little
+        // from the feature's rest wavelength.
+        const featureX = featureWavelength;
         const featureShapes = showFeatures ? markedSpectralFeatures.map((f) => ({
             type: 'line',
             x0: featureX(f),
@@ -225,7 +219,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         // Horizontal labels above the plot. Neighbors that would overlap go on higher rows, joined to
         // their line by a thin leader so it stays clear which line each name belongs to.
         const labelTexts = markedSpectralFeatures.map((f) => {
-            const name = shortFeatureName(String(f.feature));
+            const name = shortFeatureName(String(f.name));
             return { plain: name, shown: f.verdict === 'detected' ? `<b>${name}</b>` : name };
         });
         const wavelengths = (astronomyData?.wavelength ?? []).filter((value: number) => Number.isFinite(value));
@@ -249,14 +243,13 @@ export const SpectrumViewer: React.FC<Props> = ({
             const verdictText = {
                 detected: 'Detected',
                 possible: 'Possible',
-                inconclusive: 'Inconclusive: too noisy to tell',
                 not_measurable: 'Not measurable',
-            }[f.verdict as 'detected' | 'possible' | 'inconclusive' | 'not_measurable'];
+            }[f.verdict as 'detected' | 'possible' | 'not_measurable'];
             const details = [
                 verdictText,
-                f.depth !== undefined ? `depth ${(f.depth * 100).toFixed(0)}%` : '',
-                f.p_value !== undefined ? `chance of noise doing this: ${formatFalseAlarmProbability(f.p_value)}` : '',
-                f.blended_with ? `shared dip with ${f.blended_with}: cannot tell which line made it` : '',
+                f.depth != null && f.verdict !== 'not_measurable' ? `depth ${(f.depth * 100).toFixed(0)}%` : '',
+                f.pValue != null ? `chance of noise doing this: ${formatFalseAlarmProbability(f.pValue)}` : '',
+                f.blendedWith ? `shared dip with ${f.blendedWith}: cannot tell which line made it` : '',
             ].filter((part) => part !== '').join(', ');
             return {
                 x: featureX(f),
@@ -304,7 +297,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         }
     }
 
-    const hasFeatures = testedSpectralFeatures.length > 0 || emissionLineMarkers.length > 0;
+    const hasFeatures = testedSpectralFeatures.length > 0;
     const hasInternalFeaturesButton = hasFeatures && !onToggleFeatures;
     const showToolbar = hasInternalFeaturesButton;
 

@@ -139,7 +139,7 @@ def tune_standard_star_offset(inputs: TuningInputs) -> TuningResult:
         own_offset = None
         wrong_distances = []
         for star in entry.stars:
-            position = star.spectroscopy.star_position_px if star.has_spectra else None
+            position = star.spectrum.extraction.star_position_px if star.spectrum is not None else None
             if not position or len(position) < 2:
                 continue
             offset = offset_from_center((float(position[0]), float(position[1])), entry.image_shape)

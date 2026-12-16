@@ -1014,7 +1014,7 @@ def crowding_fields(measurement: ApertureMeasurement) -> dict[str, float | bool 
     -------
     fields : `dict`
         ``nearest_neighbor_distance_px``, ``nearest_neighbor_flux_ratio``,
-        ``masked_sky_fraction`` and ``crowded`` for `PhotometryResult`. The
+        ``masked_sky_fraction`` and ``crowded`` for `Crowding`. The
         first two are `None` when no neighbor was near. An infinite ratio
         (the star has no peak above the sky) is stored as `None` too, because
         JSON cannot hold it; ``crowded`` still tells the story.

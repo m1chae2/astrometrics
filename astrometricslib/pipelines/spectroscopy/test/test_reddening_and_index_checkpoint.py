@@ -15,11 +15,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningDriver, ReddeningEstimate
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityCheckpoint, StageQualityMetric
 from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
 from astrometricslib.models.stellar_source import DIFFERS_FROM_CATALOG_SUBTYPES, StellarObject
@@ -43,6 +46,7 @@ from astrometricslib.pipelines.spectroscopy.processing.star_reddening import (
     look_up_star_reddening,
     prefetch_star_reddening,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 CAMERA_NAME = "ZWO ASI 533MM Pro"
@@ -181,15 +185,41 @@ def metrics_of(checkpoint: StageQualityCheckpoint) -> dict[str, StageQualityMetr
     return {entry.name: entry for entry in checkpoint.metrics}
 
 
-def processing_checkpoint_of(star: StellarObject) -> StageQualityCheckpoint:
+def _catalog_with_gaia_id(gaia_source_id: int) -> CatalogValues:
+    """Make catalog values that carry a Gaia source number.
+
+    Parameters
+    ----------
+    gaia_source_id : `int`
+        The Gaia DR3 source number.
+
+    Returns
+    -------
+    values : `CatalogValues`
+        Values from SIMBAD with that number.
+    """
+    return CatalogValues(
+        source="SIMBAD",
+        job_id="job",
+        sky=SkyCoord(279.2347 * u.deg, 38.7837 * u.deg),
+        gaia_source_id=gaia_source_id,
+    )
+
+
+def processing_checkpoint_of(applied: AppliedSpectrum) -> StageQualityCheckpoint:
     """Pick the ``processing`` checkpoint out of a star's spectrum.
+
+    Parameters
+    ----------
+    applied : `AppliedSpectrum`
+        The finished spectrum.
 
     Returns
     -------
     checkpoint : `StageQualityCheckpoint`
         Checkpoint 2.
     """
-    return next(entry for entry in star.spectroscopy.stage_quality if entry.stage == "processing")
+    return next(entry for entry in applied.stage_quality if entry.stage == "processing")
 
 
 # ------------------------------------------------------- finding the id
@@ -201,7 +231,7 @@ def processing_checkpoint_of(star: StellarObject) -> StageQualityCheckpoint:
         (StellarObject(id=f"Gaia DR3 {GAIA_ID}", name=f"Gaia DR3 {GAIA_ID}"), GAIA_ID),
         (StellarObject(id="Star_4", name=f"Gaia DR3 {GAIA_ID}"), GAIA_ID),
         (StellarObject(id="HD 172167", name="Vega", target_ids=[f"Gaia DR3 {GAIA_ID}"]), GAIA_ID),
-        (StellarObject(id="HD 172167", name="Vega", gaia_dr3_source_id=GAIA_ID), GAIA_ID),
+        (StellarObject(id="HD 172167", name="Vega", catalog=_catalog_with_gaia_id(GAIA_ID)), GAIA_ID),
         (StellarObject(id="HD 172167", name="Vega"), None),
         (StellarObject(id="Gaia DR3 J279.2347+38.7837", name="Gaia DR3 J279.2347+38.7837"), None),
         (StellarObject(id="FIELD_J2792+3878", name=""), None),
@@ -281,10 +311,12 @@ def test_the_pipeline_counts_stars_whose_reddening_lookup_failed() -> None:
     pipeline = build_pipeline(FakeReddening(0.3, fail=True))
     star = StellarObject(id=f"Gaia DR3 {GAIA_ID}", name=f"Gaia DR3 {GAIA_ID}")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G0V", 0.0), _FAKE_IMAGE)
+    applied = apply_result(
+        pipeline, extraction_result("G0V", 0.0), _FAKE_IMAGE, star.id, stars={star.id: star}
+    )
 
     assert pipeline.last_run_reddening_lookup_failed_count == 1
-    assert star.spectroscopy.reddening is None
+    assert applied.reddening is None
 
 
 # --------------------------------------------- the pipeline-built result
@@ -301,9 +333,9 @@ def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_remov
     pipeline = build_pipeline(driver)
     star = StellarObject(id=f"Gaia DR3 {GAIA_ID}", name=f"Gaia DR3 {GAIA_ID}")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G0V", EBV), _FAKE_IMAGE)
-
-    result = star.spectroscopy
+    result = apply_result(
+        pipeline, extraction_result("G0V", EBV), _FAKE_IMAGE, star.id, stars={star.id: star}
+    )
     assert driver.calls == [GAIA_ID]
     assert result.self_determined_spectral_type != "G0"
     assert result.reddening is not None
@@ -315,7 +347,7 @@ def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_remov
     assert result.reddening.type_shift_steps is None
     assert "dereddened" not in result.self_determined_spectral_type_note
 
-    checkpoint = processing_checkpoint_of(star)
+    checkpoint = processing_checkpoint_of(result)
     metrics = metrics_of(checkpoint)
     assert metrics["ebv_used"].value == pytest.approx(EBV)
     assert metrics["ebv_used"].unit == "magnitude"
@@ -337,12 +369,14 @@ def test_a_star_without_a_gaia_id_is_classified_as_observed_and_the_metrics_are_
     pipeline = build_pipeline(driver)
     star = StellarObject(id="HD 172167", name="Vega")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G0V", EBV), _FAKE_IMAGE)
+    applied = apply_result(
+        pipeline, extraction_result("G0V", EBV), _FAKE_IMAGE, star.id, stars={star.id: star}
+    )
 
     assert driver.calls == []
-    assert star.spectroscopy.reddening is None
-    assert star.spectroscopy.self_determined_spectral_type not in ("G0V", "Unknown")
-    metrics = metrics_of(processing_checkpoint_of(star))
+    assert applied.reddening is None
+    assert applied.self_determined_spectral_type not in ("G0V", "Unknown")
+    metrics = metrics_of(processing_checkpoint_of(applied))
     assert metrics["ebv_used"].value is None
     assert "no catalog E(B-V)" in metrics["ebv_used"].note
     assert metrics["dereddening_type_shift_steps"].value is None
@@ -356,10 +390,12 @@ def test_a_gaia_star_the_catalog_has_no_value_for_is_classified_as_observed() ->
     pipeline = build_pipeline(driver)
     star = StellarObject(id=f"Gaia DR3 {GAIA_ID}", name=f"Gaia DR3 {GAIA_ID}")
 
-    pipeline._apply_result_to_stellar_object(star, extraction_result("G0V", EBV), _FAKE_IMAGE)
+    applied = apply_result(
+        pipeline, extraction_result("G0V", EBV), _FAKE_IMAGE, star.id, stars={star.id: star}
+    )
 
     assert driver.calls == [GAIA_ID]
-    assert star.spectroscopy.reddening is None
+    assert applied.reddening is None
 
 
 # ------------------------------------ the metrics and flag, built directly

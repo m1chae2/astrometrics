@@ -8,17 +8,22 @@ brighter, and so quieter (it must not mistake that for a difference once
 brightness is matched).
 """
 
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+import astropy.units as u
 import numpy as np
 import pytest
 
-from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
-from astrometricslib._internal.drivers.test.library_measurement_support import (
-    name_measurements,
-    seed_measurement_targets,
+from astrometricslib.api.test.star_library_support import (
+    catalog_values,
+    make_catalog,
+    measured_star,
+    save_stars,
 )
 from astrometricslib.models.known_variability import KnownVariability
+from astrometricslib.models.light_curve import PhotometrySummary, Variability
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import area_under_curve
 from astrometricslib.scripts import measure_variability_cutoff as measure
@@ -142,42 +147,43 @@ def test_small_targets_and_short_light_curves_are_left_out() -> None:
     assert results[0].share_of_all == pytest.approx(0.0)
 
 
-def test_stars_are_read_from_the_database_with_their_catalog_status(tmp_path: Path) -> None:
-    """A database row becomes a star with the status the catalogs give it."""
-    database = str(tmp_path / "catalog.db")
+def test_stars_are_read_from_the_database_with_their_catalog_status(
+    tmp_path: Path, make_light_curve: Callable[..., Any]
+) -> None:
+    """A stored star gives one entry per setup with its catalog status."""
+    catalog = make_catalog(tmp_path, ["T"])
 
-    def star(star_id: str, **fields: object) -> StellarObject:
-        """Build a star of target T with a 12-point light curve.
+    def star(star_id: str, verdict: KnownVariability | None) -> StellarObject:
+        """Build a star of target T with a 12-point light curve and one result.
 
         Returns
         -------
         star : `StellarObject`
-            The star, with the given catalog fields.
+            The star, with the given catalog verdict.
         """
-        return StellarObject.model_validate({
-            "id": star_id,
-            "targetIds": ["T"],
-            "photometry": {
-                "coefficientOfVariation": 0.1,
-                "fluxes": [500.0] * 12,
-                "fluxesNormalized": [1.0] * 12,
-                "meanFlux": 500.0,
-            },
-            **fields,
-        })
+        built = measured_star(
+            make_light_curve,
+            star_id,
+            299.9,
+            22.7,
+            target_ids=("T",),
+            points=12,
+            catalog=None if verdict is None else catalog_values(299.9, 22.7, verdict=verdict),
+        )
+        return built.model_copy(
+            update={
+                "photometry": PhotometrySummary(mean_flux=500.0 * u.adu / u.s, job_id="job-1"),
+                "variability": [
+                    Variability(
+                        configuration_id="setup-1", filter="L", point_count=12, coefficient_of_variation=0.1
+                    )
+                ],
+            }
+        )
 
-    # Layout version 3 stores each light-curve point on a frame of the library.
-    seed_measurement_targets(database, ["T"])
-    StarStore(database, str(tmp_path)).save([
-        name_measurements(star("Algol", simbadObjectTypes="*|**|EB*|SB*|V*")),
-        name_measurements(star("Quiet", simbadObjectTypes="*|IR", vsxVariabilityType="NOT_IN_VSX")),
-        name_measurements(star("Unasked")),
-    ])
+    save_stars(catalog, [star("Algol", KNOWN), star("Quiet", UNLISTED), star("Unasked", None)])
 
-    connection = open_library_database(database, read_only=True)
-    loaded = measure.load_stars(connection)
-    connection.close()
-    stars = {star.status for star in loaded}
+    loaded = measure.load_stars(catalog._catalog_access._database_path())
 
-    assert {(star.target_id, star.points, star.mean_flux) for star in loaded} == {("T", 12, 500.0)}
-    assert stars == {KNOWN, UNLISTED, KnownVariability.UNKNOWN}
+    assert {(item.field_id, item.points, item.mean_flux) for item in loaded} == {("T|setup-1|L", 12, 500.0)}
+    assert {item.status for item in loaded} == {KNOWN, UNLISTED, KnownVariability.UNKNOWN}

@@ -12,12 +12,15 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from astrometricslib._internal.drivers.library_tables import StackReference
-from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, _image_airmass
+from astrometricslib.pipelines.spectroscopy.pipeline import (
+    SpectroscopyPipeline,
+    SpectrumSource,
+    _image_airmass,
+)
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_extinction_correction import _build_pipeline
 
-STACK = StackReference(target_id="Vega", configuration_key="asi533-grating", filter="L")
+STACK = SpectrumSource(target_id="Vega", configuration_id="asi533-grating", filter="L", job_id="job-1")
 
 
 def test_image_airmass_weights_the_frames_by_their_stacking_weights() -> None:
@@ -44,9 +47,9 @@ def test_image_airmass_reads_the_stack_header_when_no_frames_are_given() -> None
 
 
 def test_the_pipeline_marks_each_spectrum_with_its_stack() -> None:
-    """A saved star carries the stack reference the run was given."""
+    """A spectrum carries the stack and job the run was given."""
     pipeline = _build_pipeline()
-    pipeline.stack_reference = STACK
+    pipeline.spectrum_source = STACK
     wavelengths = np.linspace(400.0, 800.0, 200)
     result = {
         "detected_angle": 0.0,
@@ -56,11 +59,15 @@ def test_the_pipeline_marks_each_spectrum_with_its_stack() -> None:
         "trail_centerline_px": None,
         "trail_width_px": None,
     }
-    star = StellarObject(id="TestStar")
 
-    pipeline._apply_result_to_stellar_object(star, result, SimpleNamespace(header={}))
+    spectrum = apply_result(pipeline, result, SimpleNamespace(header={})).spectrum
 
-    assert star.__dict__["_spectrum_stack"] == STACK
+    assert (spectrum.target_id, spectrum.configuration_id, spectrum.filter, spectrum.job_id) == (
+        "Vega",
+        "asi533-grating",
+        "L",
+        "job-1",
+    )
 
 
 def test_the_pipeline_uses_the_stack_frames_for_the_airmass() -> None:
@@ -108,14 +115,14 @@ def test_the_pipeline_class_offers_the_stack_attributes() -> None:
     """A new pipeline starts with no stack named and no frames listed."""
     pipeline: SpectroscopyPipeline = _build_pipeline()
 
-    assert pipeline.stack_reference is None
+    assert pipeline.spectrum_source is None
     assert len(pipeline.stack_frame_headers) == 0
 
 
 def test_a_stack_path_names_its_stack_and_a_stranger_names_none() -> None:
-    """The reference holds the target, configuration key and filter."""
+    """The source holds the target, configuration, filter and job."""
     from astrometricslib.models.target import StackConfigurationResult, Target
-    from astrometricslib.pipelines.spectroscopy.runner import stack_reference_for_path
+    from astrometricslib.pipelines.spectroscopy.runner import spectrum_source_for_path
 
     target = Target(
         id="Vega",
@@ -126,9 +133,9 @@ def test_a_stack_path_names_its_stack_and_a_stranger_names_none() -> None:
         ],
     )
 
-    assert stack_reference_for_path(target, "/library/vega_spec.fits") == STACK
-    assert stack_reference_for_path(target, "/library/other.fits") is None
-    assert stack_reference_for_path(target, None) is None
+    assert spectrum_source_for_path(target, "/library/vega_spec.fits", "job-1") == STACK
+    assert spectrum_source_for_path(target, "/library/other.fits", "job-1") is None
+    assert spectrum_source_for_path(target, None, "job-1") is None
 
 
 def test_analysis_refuses_lines_the_bands_show_and_counts_them_as_not_detected(

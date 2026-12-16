@@ -2,29 +2,35 @@
 
 Used for detecting variable stars in image sequences.
 
-Every light curve carries its measurement uncertainties next to its values:
+The analyzer keeps what it measures in arrays (see `working_light_curve`): one
+`WorkingLightCurve` and one `StarRunState` for each star. Every light curve
+carries its measurement uncertainties next to its values:
 
-* ``flux_errors`` (ADU per second) go with ``fluxes``. They come from the
-  CCD equation in `frame_photometry.aperture_flux_error_adu`.
-* ``fluxes_normalized_errors`` go with ``fluxes_normalized``. Normalizing
-  divides a star's flux ``F`` by the frame's comparison-ensemble level ``N``.
-  The level is the inverse-variance weighted mean of the fixed comparison
-  set's fluxes, each divided by its own session mean (see
-  `comparison_ensemble`). The error of the ratio adds the star's own error
-  ``sigma_F`` and the ensemble's error ``sigma_N`` in quadrature:
+* ``flux_err`` (ADU per second) goes with ``flux``. It comes from the CCD
+  equation in `frame_photometry.aperture_flux_error_adu`.
+* ``normalized_err`` goes with ``normalized``. Normalizing divides a star's
+  flux ``F`` by the frame's comparison-ensemble level ``N``. The level is the
+  inverse-variance weighted mean of the fixed comparison set's fluxes, each
+  divided by its own session mean (see `comparison_ensemble`). The error of
+  the ratio adds the star's own error ``sigma_F`` and the ensemble's error
+  ``sigma_N`` in quadrature:
   ``sigma = sqrt((sigma_F / N)**2 + (F * sigma_N / N**2)**2)``. The ensemble
   error is ``1 / sqrt(sum of weights)`` with weights ``1 / sigma_i**2``. A
   comparison star is divided by the ensemble of the other members, so its own
   noise is not in its divisor.
-* ``fluxes_detrended_errors`` go with ``fluxes_detrended``. Detrending leaves
-  the normalized values and errors as they are, unless the option for an
-  ensemble-derived airmass correction is on. The target's own flux is never
-  fitted against airmass.
+* ``detrended_err`` goes with ``detrended``. Detrending leaves the normalized
+  values and errors as they are, unless the option for an ensemble-derived
+  airmass correction is on. The target's own flux is never fitted against
+  airmass.
 
-Each frame's time is recorded twice: ``timestamps`` keeps the exposure start
-in UTC, and ``time_bjd_tdb`` holds the mid-exposure BJD_TDB in days (see
-`observation_times`). The period searches use ``time_bjd_tdb`` when a star
+Each frame's time is recorded twice: ``time_utc`` keeps the exposure start in
+UTC, and ``time_bjd`` holds the mid-exposure BJD_TDB in days (see
+`observation_times`). The period searches use ``time_bjd`` when every point
 has it.
+
+The saturated points of a star are taken out of the analysis, so no step
+reads them, but they are kept (in `StarRunState.saturated_points`) and join the
+stored light curve again, flagged.
 """
 
 import logging
@@ -51,11 +57,11 @@ from astrometricslib._internal.drivers.fits_access import (
     read_header_and_data,
 )
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve
-from astrometricslib._internal.drivers.library_tables import LightCurveFrame, attach_light_curve_frames
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.observatory_site import ObservatorySite, load_observatory_site
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import RunBasis, factor_for
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 from astrometricslib.models.quality.photometry_quality import InputQualityAssessment
 from astrometricslib.models.quality.quality_summary import (
     ExcludedFrame,
@@ -65,10 +71,6 @@ from astrometricslib.models.quality.quality_summary import (
 from astrometricslib.models.stellar_source import (
     MINIMUM_POINTS_FOR_PERIOD_SEARCH,
     MINIMUM_POINTS_FOR_TRANSIT_SEARCH,
-    PeriodogramResult,
-    PhotometryResult,
-    StellarObject,
-    TransitCandidate,
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -81,6 +83,9 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
 from astrometricslib.pipelines.photometry.post_processing.assess_output_quality import (
     assess_output_quality,
+)
+from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
+    count_listed_by_catalog,
 )
 from astrometricslib.pipelines.photometry.pre_processing.assess_input_quality import (
     assess_input_quality,
@@ -116,9 +121,11 @@ from astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement i
     measure_frame,
     measure_frames,
 )
-from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import SeedProperMotion
+from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import SeedProperMotion, SeedStars
 from astrometricslib.pipelines.photometry.processing.catalog_zero_point import (
+    RawFrameTables,
     SessionZeroPoints,
+    StarCatalogColumns,
     session_zero_points,
 )
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
@@ -159,6 +166,14 @@ from astrometricslib.pipelines.photometry.processing.variability_indices import 
     assess_variability,
 )
 from astrometricslib.pipelines.photometry.run_warnings import SESSION_NOTICE_LOG_EXTRA
+from astrometricslib.pipelines.photometry.working_light_curve import (
+    NONLINEAR_UNKNOWN,
+    FrameTable,
+    StarRunState,
+    WorkingLightCurve,
+    usable_errors,
+    utc_seconds,
+)
 from astrometricslib.pipelines.shared.neighbor_masking import NeighborField
 from astrometricslib.pipelines.shared.quality.clipped_frames import frame_is_clipped_at_zero
 from astrometricslib.utilities.exceptions import DATA_ERRORS
@@ -307,7 +322,7 @@ def clipped_against_local_trend(levels: np.ndarray, window_frames: int) -> np.nd
     )
 
 
-def flux_mean_and_coefficient_of_variation(photometry: Any) -> tuple[float, float] | None:
+def flux_mean_and_coefficient_of_variation(curve: WorkingLightCurve) -> tuple[float, float] | None:
     """Measure the mean brightness and the scatter of a star's light curve.
 
     The values are the detrended flux when there is one, else the normalized
@@ -318,7 +333,7 @@ def flux_mean_and_coefficient_of_variation(photometry: Any) -> tuple[float, floa
 
     Parameters
     ----------
-    photometry : `PhotometryResult`
+    curve : `WorkingLightCurve`
         The star's light curve.
 
     Returns
@@ -328,18 +343,19 @@ def flux_mean_and_coefficient_of_variation(photometry: Any) -> tuple[float, floa
         remain or the mean is not positive (the CV is a fraction of the
         mean).
     """
-    raw_fluxes = photometry.fluxes_detrended if photometry.fluxes_detrended else photometry.fluxes_normalized
-    fluxes = np.array(raw_fluxes, dtype=float)
-    fluxes = fluxes[np.isfinite(fluxes)]
+    values = curve.values()
+    fluxes = values[np.isfinite(values)]
     if len(fluxes) < 3:
         return None
-    mean_flux, std_flux = np.mean(fluxes), np.std(fluxes)
+    mean_flux, std_flux = np.mean(fluxes), np.std(fluxes, ddof=1)
     if mean_flux <= 0:
         return None
     return float(mean_flux), float(std_flux / mean_flux)
 
 
-def flux_means_and_coefficients_of_variation(photometries: list[Any]) -> list[tuple[float, float] | None]:
+def flux_means_and_coefficients_of_variation(
+    curves: Sequence[WorkingLightCurve],
+) -> list[tuple[float, float] | None]:
     """Measure the mean brightness and scatter of many light curves at once.
 
     The answers are the same, bit for bit, as
@@ -351,7 +367,7 @@ def flux_means_and_coefficients_of_variation(photometries: list[Any]) -> list[tu
 
     Parameters
     ----------
-    photometries : `list` [`PhotometryResult`]
+    curves : `~collections.abc.Sequence` [`WorkingLightCurve`]
         The light curves.
 
     Returns
@@ -360,40 +376,31 @@ def flux_means_and_coefficients_of_variation(photometries: list[Any]) -> list[tu
         One entry per light curve: the mean and the CV, or `None` (see
         `flux_mean_and_coefficient_of_variation`).
     """
-    statistics_of_curve: list[tuple[float, float] | None] = [None] * len(photometries)
+    statistics_of_curve: list[tuple[float, float] | None] = [None] * len(curves)
     curves_by_length: dict[int, list[int]] = {}
-    for index, photometry in enumerate(photometries):
-        raw_fluxes = (
-            photometry.fluxes_detrended if photometry.fluxes_detrended else photometry.fluxes_normalized
-        )
-        curves_by_length.setdefault(len(raw_fluxes), []).append(index)
+    for index, curve in enumerate(curves):
+        curves_by_length.setdefault(len(curve), []).append(index)
     for length, indices in curves_by_length.items():
         if length < 3:
             continue  # fewer than 3 values never give statistics
-        flux_matrix = np.array(
-            [
-                photometries[index].fluxes_detrended or photometries[index].fluxes_normalized
-                for index in indices
-            ],
-            dtype=float,
-        )
+        flux_matrix = np.stack([curves[index].values() for index in indices])
         all_finite = np.isfinite(flux_matrix).all(axis=1)
         finite_matrix = flux_matrix[all_finite]
         means = np.zeros(len(indices))
         coefficients = np.zeros(len(indices))
         means[all_finite] = finite_matrix.mean(axis=1)
-        coefficients[all_finite] = finite_matrix.std(axis=1) / np.where(
+        coefficients[all_finite] = finite_matrix.std(axis=1, ddof=1) / np.where(
             means[all_finite] > 0, means[all_finite], 1.0
         )
         for row, index in enumerate(indices):
             if not all_finite[row]:
-                statistics_of_curve[index] = flux_mean_and_coefficient_of_variation(photometries[index])
+                statistics_of_curve[index] = flux_mean_and_coefficient_of_variation(curves[index])
             elif means[row] > 0:
                 statistics_of_curve[index] = (float(means[row]), float(coefficients[row]))
     return statistics_of_curve
 
 
-def _compute_star_coefficients_of_variation(stellar_objects: list[StellarObject]) -> list[float]:
+def _compute_star_coefficients_of_variation(states: Sequence[StarRunState]) -> list[float]:
     """Calculate how much each star's brightness jumps around.
 
     We use the "Coefficient of Variation" (CV), which is the standard
@@ -405,18 +412,11 @@ def _compute_star_coefficients_of_variation(stellar_objects: list[StellarObject]
         The calculated scatter for each star.
     """
     cv_list = []
-    all_statistics = flux_means_and_coefficients_of_variation([star.photometry for star in stellar_objects])
-    for star, star_statistics in zip(stellar_objects, all_statistics, strict=True):
+    all_statistics = flux_means_and_coefficients_of_variation([state.curve for state in states])
+    for state, star_statistics in zip(states, all_statistics, strict=True):
         if star_statistics is not None:
-            star.photometry.mean_flux, star.photometry.coefficient_of_variation = star_statistics
+            state.mean_flux, state.coefficient_of_variation = star_statistics
             cv_list.append(star_statistics[1])
-
-    # `star.magnitude` is deliberately left alone. The "mag" the star finder
-    # keeps in `star_data` is an instrument magnitude (-2.5 log10 of the
-    # counts), not a catalog one. An earlier version copied it over
-    # `star.magnitude`, which turned catalog values into numbers such as -14.5
-    # (BD+33 3249, catalog V of about 9) and replaced them with `None` for
-    # stars that had no "mag" at all.
     return cv_list
 
 
@@ -447,7 +447,7 @@ DEFAULT_VARIABILITY_SIGMA_THRESHOLD = TunedParameter(
 )
 
 
-def median_light_curve_scatter_mag(stellar_objects: list[StellarObject]) -> float | None:
+def median_light_curve_scatter_mag(states: Sequence[StarRunState]) -> float | None:
     """Calculate the overall "noise level" of the entire image.
 
     This takes the scatter (how much the light jumps around) for every single
@@ -461,7 +461,7 @@ def median_light_curve_scatter_mag(stellar_objects: list[StellarObject]) -> floa
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         Stars carrying light curves, normalized where available.
 
     Returns
@@ -477,16 +477,16 @@ def median_light_curve_scatter_mag(stellar_objects: list[StellarObject]) -> floa
     # last-bit differences between the matrix and the exact sums of
     # `statistics`. A light curve with a value that is not finite is measured
     # alone, as before.
-    curves_by_length: dict[int, list[list[float]]] = {}
-    for star in stellar_objects:
-        light_curve = getattr(star, "photometry", None)
-        if light_curve is None:
-            continue
-        fluxes = light_curve.fluxes_detrended or light_curve.fluxes_normalized or light_curve.fluxes or []
+    curves_by_length: dict[int, list[np.ndarray]] = {}
+    for state in states:
+        curve = state.curve
+        fluxes = curve.values()
+        if not np.isfinite(fluxes).any():
+            fluxes = curve.flux
         if len(fluxes) >= 3:
             curves_by_length.setdefault(len(fluxes), []).append(fluxes)
     for curves in curves_by_length.values():
-        matrix = np.array(curves, dtype=float)
+        matrix = np.stack(curves)
         all_finite = np.isfinite(matrix).all(axis=1)
         finite_matrix = matrix[all_finite]
         means = finite_matrix.mean(axis=1)
@@ -513,7 +513,7 @@ def median_light_curve_scatter_mag(stellar_objects: list[StellarObject]) -> floa
 MAGNITUDES_PER_FRACTIONAL_FLUX_ERROR = 2.5 / math.log(10.0)
 
 
-def median_flux_error_mag(stellar_objects: list[StellarObject]) -> float | None:
+def median_flux_error_mag(states: Sequence[StarRunState]) -> float | None:
     """Find the typical per-point measurement error of a run, in magnitudes.
 
     For every point of every light curve that has normalized errors, the
@@ -525,7 +525,7 @@ def median_flux_error_mag(stellar_objects: list[StellarObject]) -> float | None:
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         Stars carrying light curves.
 
     Returns
@@ -534,20 +534,13 @@ def median_flux_error_mag(stellar_objects: list[StellarObject]) -> float | None:
         The median error in magnitudes, or `None` when no star has
         normalized errors.
     """
-    errors_mag: list[float] = []
-    for star in stellar_objects:
-        light_curve = getattr(star, "photometry", None)
-        if light_curve is None:
-            continue
-        fluxes, errors = light_curve.fluxes_normalized, light_curve.fluxes_normalized_errors
-        if not errors or len(errors) != len(fluxes):
-            continue
-        errors_mag.extend(
-            MAGNITUDES_PER_FRACTIONAL_FLUX_ERROR * error / flux
-            for flux, error in zip(fluxes, errors, strict=True)
-            if flux > 0  # a point at or below zero has no magnitude
-        )
-    return float(np.median(errors_mag)) if errors_mag else None
+    errors_mag: list[np.ndarray] = []
+    for state in states:
+        fluxes, errors = state.curve.normalized, state.curve.normalized_err
+        usable = np.isfinite(errors) & (fluxes > 0)  # a point at or below zero has no magnitude
+        if usable.any():
+            errors_mag.append(MAGNITUDES_PER_FRACTIONAL_FLUX_ERROR * errors[usable] / fluxes[usable])
+    return float(np.median(np.concatenate(errors_mag))) if errors_mag else None
 
 
 @dataclass(frozen=True)
@@ -565,19 +558,22 @@ class AdaptiveCVCutoff:
     mad_cv: float
 
 
-def _adaptive_cv_cutoff(cv_list: list[float], sigma_threshold: float) -> AdaptiveCVCutoff:
+def _adaptive_cv_cutoff(cv_list: list[float], mad_multiplier: float) -> AdaptiveCVCutoff:
     """Calculate the noise limit for this specific group of stars.
 
-    We find the average noise for the whole group, and add our safety
-    margin (sigma). Any star bouncing around more than this limit is
-    flagged as variable.
+    We find the average noise for the whole group, and add a safety
+    margin: a multiple of the raw median absolute deviation (MAD). The
+    margin is in MAD units, not sigma units. The raw MAD is about 0.6745
+    sigma for normal noise, so a multiplier of 7.4 is about 11 sigma. Any
+    star bouncing around more than this limit is flagged as variable.
 
     Parameters
     ----------
     cv_list : `list` of `float`
         The noise levels for all the stars.
-    sigma_threshold : `float`
-        How strict we want to be (higher = fewer false alarms).
+    mad_multiplier : `float`
+        How many raw MADs above the median to put the cutoff (higher =
+        fewer false alarms). Not a sigma: it multiplies the unscaled MAD.
 
     Returns
     -------
@@ -591,7 +587,7 @@ def _adaptive_cv_cutoff(cv_list: list[float], sigma_threshold: float) -> Adaptiv
 
     # Floor the cutoff at 2% (0.02) to prevent micro-variability
     # flagging in exceptionally clean data
-    cutoff = max(0.02, median_cv + sigma_threshold * max(1e-4, mad_cv))
+    cutoff = max(0.02, median_cv + mad_multiplier * max(1e-4, mad_cv))
     return AdaptiveCVCutoff(cutoff=cutoff, median_cv=median_cv, mad_cv=mad_cv)
 
 
@@ -602,8 +598,8 @@ adaptive_cv_cutoff = _adaptive_cv_cutoff
 
 
 def flag_variable_stars(
-    stellar_objects: list[StellarObject], sigma_threshold: float
-) -> tuple[list[StellarObject], FieldAssessment]:
+    states: Sequence[StarRunState], sigma_threshold: float
+) -> tuple[list[StarRunState], FieldAssessment]:
     """Find the stars that change brightness more than their noise explains.
 
     The steps are:
@@ -620,40 +616,41 @@ def flag_variable_stars(
 
     Parameters
     ----------
-    stellar_objects : `list` of `StellarObject`
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to check.
     sigma_threshold : `float`
-        The multiplier of the MAD in the CV cutoff. Used for the CV cutoff
+        The multiplier of the raw MAD in the CV cutoff (MAD units, not
+        sigma; the name is kept for callers). Used for the CV cutoff
         only; the thresholds of the indices are calibrated in
         `variability_indices.calibrate_thresholds`.
 
     Returns
     -------
-    result : `tuple` [`list` [`StellarObject`], `FieldAssessment`]
+    result : `tuple` [`list` [`StarRunState`], `FieldAssessment`]
         The candidate stars, and the noise model and thresholds that picked
         them (both `None` when the CV cutoff was used).
     """
     minimum_points_for_indices = resolve(MINIMUM_POINTS_FOR_INDICES).value
-    cv_list = _compute_star_coefficients_of_variation(stellar_objects)
+    cv_list = _compute_star_coefficients_of_variation(states)
 
     if not cv_list:
         return [], FieldAssessment(None, None, [])
 
-    cutoff_stats = _adaptive_cv_cutoff(cv_list, sigma_threshold)
+    cutoff_stats = _adaptive_cv_cutoff(cv_list, sigma_threshold)  # the multiplier is in MAD units
 
-    for star in stellar_objects:
-        cv = getattr(star.photometry, "coefficient_of_variation", None)
+    for state in states:
+        cv = state.coefficient_of_variation
         if cv is None:
             continue
         # The margin stays a statement about the CV against its cutoff. It is
         # not the margin of the candidate rule below.
-        star.photometry.output_quality = assess_output_quality(
+        state.output_quality = assess_output_quality(
             coefficient_of_variation=cv,
             adaptive_cutoff=cutoff_stats.cutoff,
             mad_cv=cutoff_stats.mad_cv,
         )
 
-    assessment = assess_variability(stellar_objects)
+    assessment = assess_variability(states)
     if assessment.noise_model is not None:
         return assessment.candidates, assessment
 
@@ -665,25 +662,24 @@ def flag_variable_stars(
     # about variability. On M 13 (2026-10-11) a 4-frame session flagged five
     # stars this way.
     variable_candidates = [
-        star
-        for star in stellar_objects
-        if star.photometry.coefficient_of_variation is not None
-        and star.photometry.coefficient_of_variation > cutoff_stats.cutoff
-        and len(star.photometry.fluxes_detrended or star.photometry.fluxes_normalized)
-        >= minimum_points_for_indices
-        and not star.photometry.not_judged_reason
+        state
+        for state in states
+        if state.coefficient_of_variation is not None
+        and state.coefficient_of_variation > cutoff_stats.cutoff
+        and len(state.curve) >= minimum_points_for_indices
+        and not state.not_judged_reason
     ]
     return variable_candidates, assessment
 
 
 def _flag_variable_stars_by_adaptive_cutoff(
-    stellar_objects: list[StellarObject], sigma_threshold: float
-) -> list[StellarObject]:
+    states: Sequence[StarRunState], sigma_threshold: float
+) -> list[StarRunState]:
     """Find the stars that change brightness more than their noise explains.
 
     Parameters
     ----------
-    stellar_objects : `list` of `StellarObject`
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to check.
     sigma_threshold : `float`
         The multiplier of the MAD in the CV cutoff (see
@@ -691,10 +687,10 @@ def _flag_variable_stars_by_adaptive_cutoff(
 
     Returns
     -------
-    variable_candidates : `list` [`StellarObject`]
+    variable_candidates : `list` [`StarRunState`]
         The stars that passed the test and look like real variable stars.
     """
-    return flag_variable_stars(stellar_objects, sigma_threshold)[0]
+    return flag_variable_stars(states, sigma_threshold)[0]
 
 
 # --- Long-term (between-session) change --------------------------------------
@@ -753,7 +749,7 @@ DEFAULT_LONG_TERM_SIGNIFICANCE_THRESHOLD = TunedParameter(
 # well it is measured. A bright star's median is so well determined that a
 # 0.5% difference between nights can be many times its error, yet the
 # comparison ensembles of two nights differ by about this much (see
-# `SessionPhotometrySummary`). 0.02 mag matches the 2% floor of the
+# `SessionPhotometry`). 0.02 mag matches the 2% floor of the
 # within-session CV cutoff.
 MINIMUM_LONG_TERM_AMPLITUDE_MAG = TunedParameter(
     name="photometry.minimum_long_term_amplitude_mag",
@@ -803,7 +799,7 @@ _MEDIAN_STANDARD_ERROR_FACTOR = 1.2533
 _MAXIMUM_REPORTED_SIGNIFICANCE = 1.0e6
 
 
-def _between_session_change(star: StellarObject) -> tuple[float, float] | None:
+def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     """Measure how much a star's level changed from one session to another.
 
     Uses the per-session summaries recorded when the sessions were merged.
@@ -820,7 +816,7 @@ def _between_session_change(star: StellarObject) -> tuple[float, float] | None:
 
     Parameters
     ----------
-    star : `StellarObject`
+    state : `StarRunState`
         A star with a merged light curve.
 
     Returns
@@ -836,13 +832,11 @@ def _between_session_change(star: StellarObject) -> tuple[float, float] | None:
     ).value
     minimum_sessions_for_long_term_search = resolve(MINIMUM_SESSIONS_FOR_LONG_TERM_SEARCH).value
     systematic_fraction = float(resolve(BETWEEN_SESSION_SYSTEMATIC_FRACTION).value)
-    if star.photometry is None:
-        return None
     # A session that could not be tied to the field has its own level scale,
     # so its median cannot be compared with another session's.
     usable = [
         summary
-        for summary in star.photometry.session_summaries
+        for summary in state.sessions
         if summary.tie_status != "untied"
         and summary.median_normalized_flux is not None
         and summary.median_normalized_flux > 0
@@ -869,7 +863,7 @@ def _between_session_change(star: StellarObject) -> tuple[float, float] | None:
         # The tie factor has its own uncertainty, a fraction of the level,
         # shared by every point of the session. It adds in quadrature to the
         # median's.
-        tie_error = (summary.tie_uncertainty or 0.0) * summary.median_normalized_flux
+        tie_error = (summary.tie_err or 0.0) * summary.median_normalized_flux
         # The night's own error that its scatter does not show (see
         # `BETWEEN_SESSION_SYSTEMATIC_FRACTION`).
         systematic_error = systematic_fraction * summary.median_normalized_flux
@@ -917,11 +911,11 @@ def long_term_amplitude_floor_mag(tie_spreads: Sequence[float | None]) -> float:
 
 
 def identify_long_term_variable_candidates(
-    stellar_objects: list[StellarObject],
+    states: Sequence[StarRunState],
     significance_threshold: float | None = None,
     minimum_amplitude_mag: float | None = None,
     not_compared_star_ids: Collection[str] = (),
-) -> list[StellarObject]:
+) -> list[StarRunState]:
     """Find stars whose brightness differs between observing sessions.
 
     The search needs light curves merged across sessions, with the
@@ -960,7 +954,7 @@ def identify_long_term_variable_candidates(
 
     Parameters
     ----------
-    stellar_objects : `list` of `StellarObject`
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to check, with light curves merged across sessions.
     significance_threshold : `float`, optional
         How many times its expected error the difference between the
@@ -969,17 +963,17 @@ def identify_long_term_variable_candidates(
         The smallest amplitude to flag, in magnitudes. By default the fixed
         `MINIMUM_LONG_TERM_AMPLITUDE_MAG`; a run passes
         `long_term_amplitude_floor_mag` of its sessions' tie spreads.
-    not_compared_star_ids : `Collection` [`str`], optional
+    not_compared_star_ids : `~collections.abc.Collection` [`str`], optional
         The ids of stars to leave out: the run could not re-center them, so
         their level follows each night's seeing. Their amplitude and
         significance stay empty and they are never candidates.
 
     Returns
     -------
-    variable_candidates : `list` [`StellarObject`]
+    variable_candidates : `list` [`StarRunState`]
         The stars that look like long-term variables. Each one carries
         `between_session_amplitude_mag` (magnitudes) and
-        `between_session_significance` (unitless) on its photometry.
+        `between_session_significance` (unitless) on its state.
     """
     minimum_long_term_amplitude_mag = (
         resolve(MINIMUM_LONG_TERM_AMPLITUDE_MAG).value
@@ -989,23 +983,21 @@ def identify_long_term_variable_candidates(
     if significance_threshold is None:
         significance_threshold = resolve(DEFAULT_LONG_TERM_SIGNIFICANCE_THRESHOLD).value
     variable_candidates = []
-    for star in stellar_objects:
-        if star.photometry is None:
+    for state in states:
+        if state.star_id in not_compared_star_ids:
+            state.between_session_amplitude_mag = None
+            state.between_session_significance = None
             continue
-        if star.id in not_compared_star_ids:
-            star.photometry.between_session_amplitude_mag = None
-            star.photometry.between_session_significance = None
-            continue
-        change = _between_session_change(star)
+        change = _between_session_change(state)
         if change is None:
-            star.photometry.between_session_amplitude_mag = None
-            star.photometry.between_session_significance = None
+            state.between_session_amplitude_mag = None
+            state.between_session_significance = None
             continue
         amplitude_mag, significance = change
-        star.photometry.between_session_amplitude_mag = round(amplitude_mag, 4)
-        star.photometry.between_session_significance = round(significance, 2)
+        state.between_session_amplitude_mag = round(amplitude_mag, 4)
+        state.between_session_significance = round(significance, 2)
         if significance > significance_threshold and amplitude_mag >= minimum_long_term_amplitude_mag:
-            variable_candidates.append(star)
+            variable_candidates.append(state)
     return variable_candidates
 
 
@@ -1141,81 +1133,6 @@ def _normalized_flux_error(flux: float, flux_error: float, level: float, level_e
         The 1-sigma uncertainty of the normalized flux. It has no unit.
     """
     return math.hypot(flux_error / level, flux * level_error / level**2)
-
-
-def _keep_where(values: list[Any], keep: Any) -> list[Any]:
-    """Keep the entries of a per-frame list that a mask marks as valid.
-
-    Parameters
-    ----------
-    values : `list`
-        One value per frame, or empty.
-    keep : `numpy.ndarray`
-        A boolean mask with one entry per frame.
-
-    Returns
-    -------
-    kept : `list`
-        The values where the mask is `True`. A list that is empty, or not
-        as long as the mask, is returned unchanged, because pairing its
-        entries with the mask by position would be a guess.
-    """
-    if not values or len(values) != len(keep):
-        return values
-    return [value for value, valid in zip(values, keep, strict=True) if valid]
-
-
-def _drop_points_without_time(star: StellarObject) -> int:
-    """Cut the points of a star's light curve that have no finite BJD_TDB time.
-
-    Every per-point list is cut with one mask. When the BJD_TDB list is empty
-    or not one value per point, no point has a usable time, so none stays.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The star whose light curve is cut in place.
-
-    Returns
-    -------
-    removed : `int`
-        How many points were taken out.
-    """
-    photometry = star.photometry
-    count = len(photometry.timestamps)
-    times = photometry.time_bjd_tdb
-    if len(times) == count:
-        keep = np.array([math.isfinite(value) for value in times], dtype=bool)
-    else:
-        keep = np.zeros(count, dtype=bool)
-    removed = int(count - keep.sum())
-    if removed == 0:
-        return 0
-    for name in _PER_POINT_LISTS:
-        setattr(photometry, name, _keep_where(getattr(photometry, name), keep))
-    if not photometry.timestamps:
-        photometry.time_bjd_tdb = []
-        photometry.time_basis = None
-        photometry.light_curve_withheld_reason = (
-            photometry.light_curve_withheld_reason or "no point has a BJD_TDB time"
-        )
-    return removed
-
-
-_PER_POINT_LISTS = (
-    "timestamps",
-    "fluxes",
-    "fluxes_normalized",
-    "fluxes_detrended",
-    "airmasses",
-    "magnitudes",
-    "is_saturated",
-    "flux_errors",
-    "fluxes_normalized_errors",
-    "fluxes_detrended_errors",
-    "time_bjd_tdb",
-)
-"""The lists of a light curve that hold one value per point."""
 
 
 def _too_few_usable_note(usable: int, needed: int, dropped: int) -> str:
@@ -1481,8 +1398,43 @@ class VariabilityAnalyzer:
         self.config = config
         self.maximum_comparison_stars = max(maximum_comparison_stars, minimum_comparison_stars)
         self.ensemble_airmass_correction = ensemble_airmass_correction
-        self.light_curves: dict[str, PhotometryResult] = {}
-        self.stellar_objects: list[StellarObject] = []
+        # One state (with its light curve) per tracked star, in the order of
+        # `star_ids`; made by `finish_measurement`.
+        self.states: list[StarRunState] = []
+        # The tracked stars: their ids, names, the position the reference
+        # frame measured them at (degrees, and pixels of the reference
+        # frame) and what the catalog says about them. Made by
+        # `prepare_measurement`.
+        self.star_ids: list[str] = []
+        self.star_names: list[str] = []
+        self.star_aliases: list[list[str]] = []
+        self.star_is_catalog_identified: list[bool] = []
+        self.sky_ra_deg = np.zeros(0)
+        self.sky_dec_deg = np.zeros(0)
+        self.reference_x_px = np.zeros(0)
+        self.reference_y_px = np.zeros(0)
+        self.catalog_columns = StarCatalogColumns(
+            np.zeros(0), [], np.zeros(0), np.zeros(0, dtype=bool), np.zeros(0), np.zeros(0)
+        )
+        self.catalog_values: list[Any] = []
+        self.listed_variable = np.zeros(0, dtype=bool)
+        # What each measured frame is (see `finish_measurement`), and the
+        # setup, filter and channel of each frame path, filled by the caller
+        # before the frames are measured.
+        self.frame_table = FrameTable()
+        self.frame_setups: dict[str, tuple[str, str, str]] = {}
+        # The raw measurements of the session as tables, kept for the zero
+        # point.
+        self.raw_tables: RawFrameTables | None = None
+        # How the BJD_TDB times were made, or `None` when there are none.
+        self.time_basis: str | None = None
+        # The camera's saturation level in ADU, and the table meta the stored
+        # light curves carry (see `build_time_series`).
+        self.saturation_level_adu: float | None = None
+        self.light_curve_meta: dict[str, object] = {}
+        # How many stars the false-discovery correction of the variability
+        # test ran over (set by `identify_variable_stars`).
+        self.variability_family_size = 0
         self.frame_reference_flux = {}
         self.timestamp_to_path = {}
         self.rejected_files = []
@@ -1579,11 +1531,9 @@ class VariabilityAnalyzer:
         # of each star's aperture in each frame (in the same order, NaN where
         # unknown), and the camera profile's photometric linearity limit.
         self.frame_paths_in_order: list[str] = []
-        self.star_peak_adu: dict[str, list[float]] = {}
-        # What names the frame of every light-curve point (see
-        # `name_light_curve_frames`): the session's id, the exposure start of
-        # each measured frame in the order the peaks are kept in, and the
-        # path of the frame that started then.
+        # What names the frame of every light-curve point: the session's id,
+        # the exposure start of each measured frame in the order of the
+        # tables, and the path of the frame that started then.
         self.session_id: str | None = None
         self.measured_timestamps: list[datetime] = []
         self.frame_path_by_timestamp: dict[datetime, str] = {}
@@ -1629,7 +1579,7 @@ class VariabilityAnalyzer:
         frame_solves: Mapping[str, FrameSolve],
         max_workers: int | None = None,
         id_prefix: str = "",
-        seed_stars: list[StellarObject] | None = None,
+        seed_stars: SeedStars | None = None,
         target_position_deg: tuple[float, float] | None = None,
         observer_site: ObservatorySite | None = None,
         seed_proper_motion: SeedProperMotion | None = None,
@@ -1659,11 +1609,10 @@ class VariabilityAnalyzer:
             memory (`resolve_worker_counts`).
         id_prefix : `str`, optional
             A label to add to star names, like "Night1_Star_5".
-        seed_stars : `list` [`StellarObject`], optional
-            A list of specific stars to track instead of finding them
-            ourselves. Each is placed from its ``right_ascension`` and
-            ``declination`` (degrees) through the first picture's solution. A
-            star without them is skipped.
+        seed_stars : `SeedStars`, optional
+            The specific stars to track instead of finding them ourselves.
+            Each is placed from its sky position (degrees) through the first
+            picture's solution. A star with no finite position is skipped.
         target_position_deg : `tuple` [`float`, `float`], optional
             The right ascension and declination of the field, in degrees
             (ICRS). With it, every light curve also gets mid-exposure
@@ -1707,7 +1656,7 @@ class VariabilityAnalyzer:
         *,
         session_index: int,
         id_prefix: str = "",
-        seed_stars: list[StellarObject] | None = None,
+        seed_stars: SeedStars | None = None,
         seed_proper_motion: SeedProperMotion | None = None,
         centroid_decisions: RunCentroidDecisions | None = None,
         observer_site: ObservatorySite | None = None,
@@ -1738,7 +1687,7 @@ class VariabilityAnalyzer:
             The session's place in the run, carried by every `FrameJob`.
         id_prefix : `str`, optional
             A label to add to the names of detected stars.
-        seed_stars : `list` [`StellarObject`], optional
+        seed_stars : `SeedStars`, optional
             Stars to track instead of finding them (see `process`).
         seed_proper_motion : `SeedProperMotion`, optional
             Moves the drifting seed stars to each frame's date.
@@ -1777,6 +1726,7 @@ class VariabilityAnalyzer:
             reference_header.get("INSTRUME", reference_header.get("CAMERA"))
         )
         saturation_threshold_adu = camera_profile.pixel_saturation_level_adu.value
+        self.saturation_level_adu = float(saturation_threshold_adu)
         self.photometric_linearity_limit_adu = (
             float(camera_profile.photometric_linearity_limit_adu.value)
             if camera_profile.photometric_linearity_limit_adu is not None
@@ -1825,18 +1775,10 @@ class VariabilityAnalyzer:
         # Stars the reference frame must show. The sky position of each is
         # what every frame's own sky map turns into a pixel position.
         if seed_stars is not None:
-            seeds = [
-                star
-                for star in seed_stars
-                if star.right_ascension is not None
-                and star.declination is not None
-                and math.isfinite(float(star.right_ascension))
-                and math.isfinite(float(star.declination))
-            ]
-            sky_ra = np.array([float(star.right_ascension) for star in seeds], dtype=float)
-            sky_dec = np.array([float(star.declination) for star in seeds], dtype=float)
-            seed_positions = {id(star): index for index, star in enumerate(seed_stars)}
-            original_indices = np.array([seed_positions[id(star)] for star in seeds], dtype=int)
+            finite = np.isfinite(seed_stars.ra_deg) & np.isfinite(seed_stars.dec_deg)
+            original_indices = np.flatnonzero(finite)
+            sky_ra = np.asarray(seed_stars.ra_deg, dtype=float)[original_indices]
+            sky_dec = np.asarray(seed_stars.dec_deg, dtype=float)[original_indices]
         else:
             # Retry with different parameters if detection fails
             detector = None
@@ -1869,7 +1811,6 @@ class VariabilityAnalyzer:
                 for values in reference_wcs.all_pix2world(detected_x, detected_y, 0)
             )
             original_indices = np.arange(len(detected))
-            seeds = []
 
         # The stars of the reference frame, found with a finder that also
         # lists close pairs (the run's own detections keep stars about 10 px
@@ -1951,15 +1892,14 @@ class VariabilityAnalyzer:
                     "  %s of %s seed stars had no detectable signal above background on the "
                     "reference frame; excluded from per-frame tracking.",
                     len(sky_ra) - kept.size,
-                    len(seed_stars),
+                    len(seed_stars.ids),
                 )
-            seeds = [seeds[index] for index in kept]
             sky_ra, sky_dec = sky_ra[kept], sky_dec[kept]
             original_indices = original_indices[kept]
             refine = signal_to_noise[kept] >= minimum_signal_to_noise
             # A star an earlier session decided on carries that decision.
             if centroid_decisions is None:
-                centroid_decisions = RunCentroidDecisions(len(seed_stars))
+                centroid_decisions = RunCentroidDecisions(len(seed_stars.ids))
             earlier = centroid_decisions.state[original_indices]
             recentered = earlier == 1
             sky_ra = np.where(recentered, sky_ra + centroid_decisions.offset_ra_deg[original_indices], sky_ra)
@@ -2031,24 +1971,16 @@ class VariabilityAnalyzer:
             np.asarray(values, dtype=float) for values in reference_wcs.all_world2pix(sky_ra, sky_dec, 0)
         )
 
-        if seed_stars is not None:
-            stars = seeds
-        else:
-            stars = []
-            for index, star_data in enumerate(detected):
-                new_star = StellarObject(id=f"{id_prefix}Star_{index + 1}")
-                new_star.star_data = star_data
-                new_star.right_ascension = float(sky_ra[index])
-                new_star.declination = float(sky_dec[index])
-                stars.append(new_star)
-        for index, star in enumerate(stars):
-            if seed_stars is not None:
-                star.star_data = {
-                    "xcentroid": float(reference_x[index]),
-                    "ycentroid": float(reference_y[index]),
-                }
-        self.stellar_objects = stars
-        logger.info("  Initialized %s reference stars.", len(stars))
+        self._set_tracked_stars(
+            seed_stars,
+            original_indices,
+            sky_ra,
+            sky_dec,
+            reference_x,
+            reference_y,
+            [f"{id_prefix}Star_{index + 1}" for index in range(len(sky_ra))],
+        )
+        logger.info("  Initialized %s reference stars.", len(self.star_ids))
 
         # Each later frame is placed through its own plate solution. A frame
         # whose solution is missing or does not map the frame is left out.
@@ -2091,7 +2023,7 @@ class VariabilityAnalyzer:
             jobs=jobs,
             slot_count=len(image_paths),
             frame_shape=(int(reference_data.shape[0]), int(reference_data.shape[1])),
-            star_count=len(stars),
+            star_count=len(self.star_ids),
         )
         plan.allocate()
         self.take_outcome(plan, reference_job, reference_outcome)
@@ -2099,6 +2031,69 @@ class VariabilityAnalyzer:
         plan.reference_crowding = reference_measurement
         plan.reference_timestamp = reference_timestamp
         return plan
+
+    def _set_tracked_stars(
+        self,
+        seed_stars: SeedStars | None,
+        original_indices: np.ndarray,
+        sky_ra: np.ndarray,
+        sky_dec: np.ndarray,
+        x_px: np.ndarray,
+        y_px: np.ndarray,
+        detected_ids: list[str],
+    ) -> None:
+        """Record the stars the session tracks, with their catalog columns.
+
+        Parameters
+        ----------
+        seed_stars : `SeedStars` or `None`
+            The run's star list, or `None` when the session found its own
+            stars on the reference frame.
+        original_indices : `numpy.ndarray`
+            For each tracked star, its place in ``seed_stars``.
+        sky_ra, sky_dec : `numpy.ndarray`
+            The position each star is measured at, in degrees.
+        x_px, y_px : `numpy.ndarray`
+            The same place in the reference frame's pixels.
+        detected_ids : `list` [`str`]
+            The ids to give the stars the session found itself.
+        """
+        count = len(sky_ra)
+        self.sky_ra_deg = np.asarray(sky_ra, dtype=float)
+        self.sky_dec_deg = np.asarray(sky_dec, dtype=float)
+        self.reference_x_px = np.asarray(x_px, dtype=float)
+        self.reference_y_px = np.asarray(y_px, dtype=float)
+        if seed_stars is None:
+            self.star_ids = list(detected_ids)
+            self.star_names = list(detected_ids)
+            self.star_aliases = [[] for _ in detected_ids]
+            self.star_is_catalog_identified = [False] * count
+            self.catalog_columns = StarCatalogColumns(
+                np.full(count, np.nan),
+                [None] * count,
+                np.full(count, np.nan),
+                np.zeros(count, dtype=bool),
+                self.reference_x_px,
+                self.reference_y_px,
+            )
+            self.catalog_values = [None] * count
+            self.listed_variable = np.zeros(count, dtype=bool)
+            return
+        positions = original_indices.tolist()
+        self.star_ids = [seed_stars.ids[index] for index in positions]
+        self.star_names = [seed_stars.names[index] for index in positions]
+        self.star_aliases = [list(seed_stars.aliases[index]) for index in positions]
+        self.star_is_catalog_identified = [True] * len(positions)
+        self.catalog_columns = StarCatalogColumns(
+            np.asarray(seed_stars.catalog_mag, dtype=float)[original_indices],
+            [seed_stars.catalog_band[index] for index in positions],
+            np.asarray(seed_stars.b_minus_v, dtype=float)[original_indices],
+            np.asarray(seed_stars.ambiguous, dtype=bool)[original_indices],
+            self.reference_x_px,
+            self.reference_y_px,
+        )
+        self.catalog_values = [seed_stars.catalog[index] for index in positions]
+        self.listed_variable = np.asarray(seed_stars.listed_variable, dtype=bool)[original_indices]
 
     @staticmethod
     def _reference_map_problem(
@@ -2251,10 +2246,11 @@ class VariabilityAnalyzer:
         """Build every star's light curve from the measured frames.
 
         The frames are taken in the order of their exposure start. Each star
-        gets a `PhotometryResult` with one point per measured frame, the
-        crowding of the reference frame, and (with a target position) its
-        BJD_TDB times. The catalog zero point of every frame is found here
-        too, from the raw fluxes.
+        gets a `StarRunState` with a `WorkingLightCurve` of one point per
+        measured frame and the crowding of the reference frame. The points
+        carry their BJD_TDB times (with a target position) and their frame
+        number in the session's frame table. The catalog zero point of every
+        frame is found here too, from the raw fluxes.
 
         Parameters
         ----------
@@ -2269,7 +2265,6 @@ class VariabilityAnalyzer:
         if not order or plan.reference_crowding is None:
             return
         timestamps = [plan.timestamps[slot] for slot in order]
-        airmasses = [float(plan.airmass[slot]) for slot in order]
         reference_row = order.index(0)
         self.frame_paths_in_order = [plan.paths[slot] for slot in order]
         self.measured_timestamps = list(timestamps)
@@ -2293,90 +2288,131 @@ class VariabilityAnalyzer:
                 )
         fallback_stars = np.flatnonzero(plan.fallback_counts)
         for index in fallback_stars:
-            self.centroid_fallback_counts[self.stellar_objects[int(index)].id] = int(
-                plan.fallback_counts[index]
-            )
+            self.centroid_fallback_counts[self.star_ids[int(index)]] = int(plan.fallback_counts[index])
+
+        setups = [self.frame_setups.get(plan.paths[slot] or "", ("", "", "")) for slot in order]
+        self.frame_table = FrameTable(
+            start_utc=list(timestamps),
+            path=[plan.paths[slot] or "" for slot in order],
+            session_id=[self.session_id or ""] * len(order),
+            configuration_id=[setup[0] for setup in setups],
+            filter=[setup[1] for setup in setups],
+            channel=[setup[2] for setup in setups],
+            job_id=[""] * len(order),
+            exposure_s=plan.exposure_s_by_slot[order].astype(float),
+        )
+        time_bjd = self._barycentric_times(target_position_deg, observer_site, timestamps)
+        self.light_curve_meta = {
+            "time_basis": self.time_basis or "exposure start, UTC (BJD_TDB was not recorded)",
+            "time_site": (
+                "geocenter"
+                if observer_site is None
+                else (
+                    f"{observer_site.latitude_deg:.4f} N, {observer_site.longitude_deg:.4f} E, "
+                    f"{observer_site.elevation_m:.0f} m"
+                )
+            ),
+            "saturation_level_adu": self.saturation_level_adu,
+            "nonlinear_level_adu": self.photometric_linearity_limit_adu,
+        }
+        time_utc = np.array([utc_seconds(stamp) for stamp in timestamps], dtype=float)
+        airmass = plan.airmass[order].astype(float)
+        frame_index = np.arange(len(order), dtype=np.int64)
 
         reference = plan.reference_crowding
-        flux_table = plan.flux[order].T
-        error_table = plan.flux_error[order].T
-        saturated_table = plan.saturated[order].T
-        peak_table = plan.peak[order].T
+        # One row per star, one column per frame (contiguous rows, so each
+        # star's points are one run of memory).
+        flux_table = np.ascontiguousarray(plan.flux[order].T)
+        error_table = np.ascontiguousarray(plan.flux_error[order].T)
+        saturated_table = np.ascontiguousarray(plan.saturated[order].T)
+        peak_table = np.ascontiguousarray(plan.peak[order].T)
+        limit = self.photometric_linearity_limit_adu
+        nonlinear_table = np.full(peak_table.shape, NONLINEAR_UNKNOWN, dtype=np.int8)
+        if limit is not None:
+            known_peak = np.isfinite(peak_table)
+            nonlinear_table[known_peak] = peak_table[known_peak] > limit
+        self.raw_tables = RawFrameTables(
+            flux=flux_table, flux_error=error_table, saturated=saturated_table, peak=peak_table
+        )
         gain_assumed = self.detector_noise.gain_is_assumed
         read_noise_assumed = self.detector_noise.read_noise_is_assumed
-        chunk = 2000
-        for start in range(0, len(self.stellar_objects), chunk):
-            stop = min(start + chunk, len(self.stellar_objects))
-            fluxes = flux_table[start:stop].tolist()
-            errors = error_table[start:stop].tolist()
-            saturated = saturated_table[start:stop].tolist()
-            peaks = peak_table[start:stop].tolist()
-            for offset, star in enumerate(self.stellar_objects[start:stop]):
-                index = start + offset
-                distance = float(reference.nearest_neighbor_distance_px[index])
-                ratio = float(reference.nearest_neighbor_flux_ratio[index])
-                photometry = PhotometryResult(
-                    errors_assume_unit_gain=gain_assumed,
-                    errors_assume_zero_read_noise=read_noise_assumed,
+        distances = np.asarray(reference.nearest_neighbor_distance_px, dtype=float)
+        ratios = np.asarray(reference.nearest_neighbor_flux_ratio, dtype=float)
+        masked = np.asarray(reference.masked_sky_fraction, dtype=float)
+        crowded = np.asarray(reference.crowded, dtype=bool)
+        states: list[StarRunState] = []
+        for index, star_id in enumerate(self.star_ids):
+            curve = WorkingLightCurve.from_raw(
+                time_bjd=time_bjd,
+                time_utc=time_utc,
+                flux=flux_table[index],
+                flux_err=error_table[index],
+                airmass=airmass,
+                saturated=saturated_table[index],
+                nonlinear=nonlinear_table[index],
+                frame_index=frame_index,
+            )
+            distance = float(distances[index])
+            ratio = float(ratios[index])
+            states.append(
+                StarRunState(
+                    star_id=star_id,
+                    row=index,
+                    curve=curve,
+                    name=self.star_names[index],
+                    aliases=self.star_aliases[index],
+                    is_catalog_identified=self.star_is_catalog_identified[index],
+                    catalog=self.catalog_values[index],
+                    ra_deg=float(self.sky_ra_deg[index]),
+                    dec_deg=float(self.sky_dec_deg[index]),
+                    x_px=float(self.reference_x_px[index]),
+                    y_px=float(self.reference_y_px[index]),
                     nearest_neighbor_distance_px=None if math.isnan(distance) else distance,
                     nearest_neighbor_flux_ratio=ratio if math.isfinite(ratio) else None,
-                    masked_sky_fraction=float(reference.masked_sky_fraction[index]),
-                    crowded=bool(reference.crowded[index]),
+                    masked_sky_fraction=float(masked[index]),
+                    crowded=bool(crowded[index]),
+                    reference_flux=float(flux_table[index, reference_row]),
+                    peak_adu=peak_table[index],
+                    errors_assume_unit_gain=gain_assumed,
+                    errors_assume_zero_read_noise=read_noise_assumed,
+                    time_basis=self.time_basis,
                 )
-                photometry.timestamps.extend(timestamps)
-                photometry.fluxes.extend(fluxes[offset])
-                photometry.flux_errors.extend(errors[offset])
-                photometry.is_saturated.extend(saturated[offset])
-                photometry.airmasses.extend(airmasses)
-                star.photometry = photometry
-                star.flux = fluxes[offset][reference_row]
-                self.star_peak_adu[star.id] = peaks[offset]
+            )
+        self.states = states
         self._record_light_curve_signal_to_noise(plan, order)
         self._record_catalog_zero_points(plan.frame_shape)
-        self._record_barycentric_times(target_position_deg, observer_site)
         plan.release()
-        logger.info("Measurement complete: %s frames of %s stars.", len(order), len(self.stellar_objects))
+        logger.info("Measurement complete: %s frames of %s stars.", len(order), len(self.states))
 
-    def name_light_curve_frames(self) -> None:
-        """Name each light-curve point's frame; drop points with no time.
+    def drop_points_without_time(self) -> None:
+        """Drop the points that have no BJD_TDB time.
 
         The store keeps one row per star and frame, and every stored point
         needs a BJD_TDB time. A point with no finite time (the field's
-        position was unknown, or the conversion failed) is taken out of every
-        list of its light curve, and one warning gives the totals. For the
-        points that stay, each star is told the frame, the session and
-        whether the aperture reached the camera's nonlinear range
-        (`attach_light_curve_frames`). The measurement works on a single
-        collapsed image, so no Bayer channel is recorded. Run this after the
-        light curves are final (see `analyze_session`).
+        position was unknown, or the conversion failed) is taken out of the
+        star's light curve, and one warning gives the totals. Run this after
+        the light curves are final (see `analyze_session`). The frame of each
+        point and whether it reached the camera's nonlinear range are already
+        in the light curve (see `finish_measurement`).
         """
-        peak_position = {timestamp: index for index, timestamp in enumerate(self.measured_timestamps)}
-        limit = self.photometric_linearity_limit_adu
         points_dropped = 0
         stars_emptied = 0
-        for star in self.stellar_objects:
-            photometry = star.photometry
-            if photometry is None or not photometry.timestamps:
+        for state in self.states:
+            curve = state.curve
+            if not len(curve):
                 continue
-            removed = _drop_points_without_time(star)
-            points_dropped += removed
-            if not photometry.timestamps:
-                stars_emptied += 1
-                continue
-            peaks = self.star_peak_adu.get(star.id) or []
-            frames: list[LightCurveFrame] = []
-            for timestamp in photometry.timestamps:
-                position = peak_position.get(timestamp)
-                peak = peaks[position] if position is not None and position < len(peaks) else math.nan
-                nonlinear = bool(peak > limit) if limit is not None and math.isfinite(peak) else None
-                frames.append(
-                    LightCurveFrame(
-                        frame_path=self.frame_path_by_timestamp.get(timestamp),
-                        session_id=self.session_id,
-                        nonlinear=nonlinear,
-                    )
-                )
-            attach_light_curve_frames(star, frames)
+            usable = np.isfinite(curve.time_bjd)
+            removed = int(len(curve) - usable.sum())
+            if removed:
+                state.curve = curve.keep(usable)
+                points_dropped += removed
+                if len(state.curve) == 0:
+                    stars_emptied += 1
+                    state.time_basis = None
+                    state.reason = state.reason or "no point has a BJD_TDB time"
+            if state.saturated_points is not None:
+                saturated = state.saturated_points
+                state.saturated_points = saturated.keep(np.isfinite(saturated.time_bjd))
         if points_dropped:
             logger.warning(
                 "Session %s: %s light-curve point(s) have no BJD_TDB time (the field's sky position or the "
@@ -2404,7 +2440,7 @@ class VariabilityAnalyzer:
             The measured frames' slots, in the order of their exposure start.
         """
         exposures = np.round(plan.exposure_s_by_slot[order], 3)
-        best = np.zeros(len(self.stellar_objects))
+        best = np.zeros(len(self.star_ids))
         for exposure in np.unique(exposures):
             slots = [slot for slot, value in zip(order, exposures, strict=True) if value == exposure]
             flux = plan.flux[slots]
@@ -2419,7 +2455,7 @@ class VariabilityAnalyzer:
             group_value = np.where(counts > 0, median_ratio * np.sqrt(counts), 0.0)
             best = np.maximum(best, np.nan_to_num(group_value, nan=0.0))
         self.light_curve_signal_to_noise = {
-            star.id: float(value) for star, value in zip(self.stellar_objects, best, strict=True)
+            star_id: float(value) for star_id, value in zip(self.star_ids, best, strict=True)
         }
 
     def _record_catalog_zero_points(self, frame_shape: tuple[int, int]) -> None:
@@ -2438,11 +2474,12 @@ class VariabilityAnalyzer:
         try:
             self.session_zero_points = session_zero_points(
                 "",
-                self.stellar_objects,
+                self.catalog_columns,
+                self.raw_tables,
+                self.frame_table.start_utc,
                 self.frame_paths_in_order,
                 frame_shape,
                 photometric_linearity_limit_adu=self.photometric_linearity_limit_adu,
-                peak_adu_by_star_id=self.star_peak_adu,
                 errors_assume_unit_gain=self.detector_noise.gain_is_assumed,
             )
         except (*DATA_ERRORS, np.linalg.LinAlgError) as zero_point_error:
@@ -2512,13 +2549,15 @@ class VariabilityAnalyzer:
             self._leave_out_unsolved_frame(path, str(read_error))
             return None
 
-    def _record_barycentric_times(
-        self, target_position_deg: tuple[float, float] | None, observer_site: ObservatorySite | None
-    ) -> None:
-        """Give every light curve its mid-exposure BJD_TDB times.
+    def _barycentric_times(
+        self,
+        target_position_deg: tuple[float, float] | None,
+        observer_site: ObservatorySite | None,
+        timestamps: Sequence[datetime],
+    ) -> np.ndarray:
+        """Give every frame its mid-exposure BJD_TDB time.
 
-        The conversion runs once for all frames of the session, then each
-        star takes the value for each of its timestamps. Nothing is
+        The conversion runs once for all frames of the session. Nothing is
         recorded without a target position, because the barycentric
         correction depends on the direction of the target.
 
@@ -2529,16 +2568,23 @@ class VariabilityAnalyzer:
         observer_site : `ObservatorySite` or `None`
             The observatory, or `None` to take the observer at Earth's
             center.
+        timestamps : `~collections.abc.Sequence` [`datetime.datetime`]
+            The exposure start of each measured frame, earliest first.
+
+        Returns
+        -------
+        time_bjd : `numpy.ndarray`
+            One time per frame, in days. NaN where the conversion was not
+            possible. `time_basis` is set when the times exist.
         """
-        if target_position_deg is None:
-            return
-        frame_starts = sorted(self.frame_exposure_s)
-        if not frame_starts:
-            return
+        times = np.full(len(timestamps), np.nan)
+        self.time_basis = None
+        if target_position_deg is None or not timestamps:
+            return times
         try:
             bjd_values = barycentric_julian_dates(
-                frame_starts,
-                [self.frame_exposure_s[start] for start in frame_starts],
+                list(timestamps),
+                [self.frame_exposure_s[start] for start in timestamps],
                 target_position_deg[0],
                 target_position_deg[1],
                 observer_site,
@@ -2546,15 +2592,9 @@ class VariabilityAnalyzer:
         except (ValueError, OverflowError) as time_error:
             # An out-of-range position or date. The UTC times stay usable.
             logger.warning("BJD_TDB times could not be computed: %s", time_error)
-            return
-        bjd_by_start = dict(zip(frame_starts, (float(value) for value in bjd_values), strict=True))
-        basis = time_basis_for(observer_site)
-        for star in self.stellar_objects:
-            light_curve = star.photometry
-            if light_curve is None or not all(stamp in bjd_by_start for stamp in light_curve.timestamps):
-                continue
-            light_curve.time_bjd_tdb = [bjd_by_start[stamp] for stamp in light_curve.timestamps]
-            light_curve.time_basis = basis
+            return times
+        self.time_basis = time_basis_for(observer_site)
+        return np.asarray([float(value) for value in bjd_values], dtype=float)
 
     def _listed_variable_sources(self, table: Any, selection: Any) -> str:
         """Say which catalogs listed the stars left out as variable.
@@ -2575,9 +2615,11 @@ class VariabilityAnalyzer:
         left_out = {table.star_ids[row] for row in selection.listed_variable_rows}
         if not left_out:
             return ""
-        from astrometricslib.pipelines.shared.stored_variability import count_listed_by_source
-
-        counts = count_listed_by_source(star for star in self.stellar_objects if star.id in left_out)
+        counts = count_listed_by_catalog(
+            values
+            for star_id, values in zip(self.star_ids, self.catalog_values, strict=True)
+            if star_id in left_out
+        )
         return f" (SIMBAD {counts['SIMBAD']}, VSX {counts['VSX']}, Gaia DR3 {counts['Gaia DR3']})"
 
     def normalize_light_curves(self) -> None:
@@ -2595,7 +2637,7 @@ class VariabilityAnalyzer:
         comparison set can be built, every light curve is left unnormalized
         and `comparison_set` records the stars that were found.
         """
-        if not self.stellar_objects:
+        if not self.states:
             return
 
         self._add_scintillation_term()
@@ -2606,7 +2648,7 @@ class VariabilityAnalyzer:
         self._member_references = {}
         self.frame_ensemble_composition = []
 
-        table = build_flux_table(self.stellar_objects)
+        table = build_flux_table(self.states, self.frame_table.start_utc, self.listed_variable)
         if table is None:
             self.normalization_failure_reason = "no star has a positive flux in any frame"
             logger.warning(
@@ -2717,17 +2759,20 @@ class VariabilityAnalyzer:
         """
         if self.scintillation is not None:
             return
+        frame_starts = self.frame_table.start_utc
         term = build_scintillation_term(
-            self.stellar_objects,
+            self.states,
+            frame_starts,
             self.frame_exposure_s,
             self.aperture_diameter_mm,
             self.aperture_reason,
             self.site_elevation_m,
             self.maximum_comparison_stars,
+            self.listed_variable,
         )
         self.scintillation = term.record
         self.scintillation_fraction_by_frame = term.fraction_by_timestamp
-        add_scintillation_in_quadrature(self.stellar_objects, term.fraction_by_timestamp)
+        add_scintillation_in_quadrature(self.states, frame_starts, term.fraction_by_timestamp)
         if term.record.reason is not None:
             logger.info("  Scintillation term: %s.", term.record.reason)
         if term.record.coefficient is not None:
@@ -2871,15 +2916,15 @@ class VariabilityAnalyzer:
         member_ids = set(self.comparison_set.star_ids)
         scatters: list[float] = []
         expected: list[float] = []
-        for star in self.stellar_objects:
-            if star.id not in member_ids or star.photometry is None:
+        for state in self.states:
+            if state.star_id not in member_ids:
                 continue
-            fluxes = np.array(star.photometry.fluxes_normalized, dtype=float)
+            fluxes = state.curve.normalized
             if fluxes.size < 3 or not np.all(np.isfinite(fluxes)) or np.mean(fluxes) <= 0:
                 continue
             scatters.append(fractional_to_magnitudes(float(np.std(fluxes, ddof=1) / np.mean(fluxes))))
-            errors = np.array(star.photometry.fluxes_normalized_errors, dtype=float)
-            if errors.size == fluxes.size:
+            errors = state.curve.normalized_err
+            if np.all(np.isfinite(errors)):
                 expected.append(fractional_to_magnitudes(float(np.median(errors / fluxes))))
         self.comparison_set = replace(
             self.comparison_set,
@@ -2976,7 +3021,7 @@ class VariabilityAnalyzer:
         return self.frame_reference_flux[timestamp], self.frame_reference_flux_error.get(timestamp)
 
     def _remove_saturated_points(self) -> None:
-        """Remove every star's saturated points from its light curve.
+        """Take every star's saturated points out of the analysis.
 
         A frame in which a star's aperture held saturated pixels gives a
         flux that no longer rises with the star's brightness (see
@@ -2984,44 +3029,37 @@ class VariabilityAnalyzer:
         in `pipelines.shared.quality.saturation`). Such a point would look
         like a dip or a flat top, so it is taken out before the
         normalization, the variability indices, the scatter figures and the
-        period and dip searches, and it is not stored as a normal point.
+        period and dip searches.
 
-        Every per-frame array is cut with the same mask, so they stay
-        aligned, and each star's count is kept in `saturated_points_removed`.
-        A star with no point left gets `light_curve_withheld_reason`. The
-        removal is logged as one warning that names the totals, so the run's
-        warning list shows it. A star whose saturation flags do not line up
-        with its points (an older, truncated record) is left as it is,
-        because pairing them by position would be a guess.
+        The points are not lost. They move to the star's `saturated_points`
+        and join the stored light curve again, flagged in its ``saturated``
+        column with no normalized or detrended value. Each star's count is
+        kept in `saturated_removed`. A star with no point left gets a
+        `reason`. The move is logged as one warning that names the totals, so
+        the run's warning list shows it.
         """
         stars_affected = 0
         points_removed = 0
         saturated_in_every_frame: list[str] = []
-        for star in self.stellar_objects:
-            photometry = star.photometry
-            if photometry is None:
+        for state in self.states:
+            curve = state.curve
+            if not curve.saturated.any():
                 continue
-            flags = photometry.is_saturated or []
-            if not any(flags) or len(flags) != len(photometry.timestamps):
-                continue
-            keep = np.array([not flag for flag in flags], dtype=bool)
+            keep = ~curve.saturated
             removed = int(len(keep) - keep.sum())
-            photometry.timestamps = _keep_where(photometry.timestamps, keep)
-            photometry.fluxes = _keep_where(photometry.fluxes, keep)
-            photometry.is_saturated = _keep_where(photometry.is_saturated, keep)
-            photometry.airmasses = _keep_where(photometry.airmasses, keep)
-            photometry.flux_errors = _keep_where(photometry.flux_errors, keep)
-            photometry.time_bjd_tdb = _keep_where(photometry.time_bjd_tdb, keep)
-            if not photometry.time_bjd_tdb:
-                photometry.time_basis = None
-            photometry.saturated_points_removed += removed
+            held_back = curve.keep(curve.saturated)
+            state.saturated_points = (
+                held_back
+                if state.saturated_points is None
+                else WorkingLightCurve.concatenate([state.saturated_points, held_back])
+            )
+            state.curve = curve.keep(keep)
+            state.saturated_removed += removed
             stars_affected += 1
             points_removed += removed
-            if not photometry.timestamps:
-                photometry.light_curve_withheld_reason = (
-                    f"saturated in every frame it was measured in ({removed} frames)"
-                )
-                saturated_in_every_frame.append(star.id)
+            if not len(state.curve):
+                state.reason = f"saturated in every frame it was measured in ({removed} frames)"
+                saturated_in_every_frame.append(state.star_id)
         if stars_affected:
             every_frame_ids = ", ".join(saturated_in_every_frame[:5])
             if len(saturated_in_every_frame) > 5:
@@ -3058,12 +3096,11 @@ class VariabilityAnalyzer:
 
         # Safety net: if ensemble normalization couldn't establish a
         # usable per-frame factor for *any* frame (frame_reference_flux
-        # empty), the loop below would previously wipe every star's raw
-        # timestamps/fluxes down to nothing -- silently destroying
-        # measured photometry data instead of just failing to normalize
-        # it. Skip the destructive rebuild in that case and leave each
-        # star's raw measurements intact, so a caller/UI can still show
-        # (unnormalized) photometry rather than nothing at all.
+        # empty), the steps below would wipe every star's points down to
+        # nothing -- silently destroying measured photometry instead of just
+        # failing to normalize it. Leave each star's raw measurements intact
+        # in that case, so a caller/UI can still show (unnormalized)
+        # photometry rather than nothing at all.
         if not self.frame_reference_flux:
             if self.normalization_failure_reason is None:
                 self.normalization_failure_reason = "no frame kept a comparison-ensemble level"
@@ -3072,138 +3109,136 @@ class VariabilityAnalyzer:
                 "leaving raw (unnormalized) light curves intact.",
                 extra=SESSION_NOTICE_LOG_EXTRA,
             )
-            for star in self.stellar_objects:
-                star.photometry.fluxes_normalized = list(star.photometry.fluxes)
-                star.photometry.fluxes_normalized_errors = list(star.photometry.flux_errors)
-                star.photometry.input_quality = self._build_input_quality_for_star(star)
+            for state in self.states:
+                state.curve.normalized = state.curve.flux.copy()
+                state.curve.normalized_err = state.curve.flux_err.copy()
+                state.input_quality = self._build_input_quality_for_star(state)
             return False
 
-        # The frames' levels as one table, so that a star's points are placed
-        # by list operations (the loop that worked on one point at a time
+        # The frames' levels as arrays, so that a star's points are placed
+        # by array operations (the loop that worked on one point at a time
         # took 12 s of the 2026-12-06 profile of M 27).
-        shared_references = {
-            timestamp: (level, self.frame_reference_flux_error.get(timestamp))
-            for timestamp, level in self.frame_reference_flux.items()
-        }
-        for star in self.stellar_objects:
-            timestamps = star.photometry.timestamps
-            fluxes = star.photometry.fluxes
-            # is_saturated and airmasses are per-frame too, so they have
-            # to be filtered with the same mask. Rewriting only
-            # timestamps/fluxes left them at their original length and
-            # positionally misaligned, which is how a recorded light
-            # curve ended up with 52 fluxes against 61 saturation flags
-            # -- every later zip of the two then paired a flux with some
-            # other frame's saturation verdict.
-            #
-            # That reindexing is only valid when the source array
-            # already lines up 1:1 with timestamps/fluxes -- a star
-            # whose is_saturated/airmasses predates a fix that made
-            # these three arrays grow together (or was otherwise
-            # truncated) does not have that correspondence, and
-            # reindexing it by position would just produce a different,
-            # still-wrong pairing rather than fix anything. Left empty
-            # in that case instead: every downstream reader already
-            # tolerates a missing array (strict=False zips,
-            # length-checked reindexing in merge_light_curve_segments)
-            # but nothing tolerates a silently mispaired one.
-            saturation_flags = star.photometry.is_saturated or []
-            airmasses = star.photometry.airmasses or []
-            saturation_flags_aligned = len(saturation_flags) == len(timestamps)
-            airmasses_aligned = len(airmasses) == len(timestamps)
-            # The error and BJD_TDB arrays follow the same rule, with one
-            # difference: an empty array stays empty without counting as
-            # misaligned, because light curves without them are normal.
-            flux_errors = star.photometry.flux_errors or []
-            bjd_times = star.photometry.time_bjd_tdb or []
-            flux_errors_aligned = bool(flux_errors) and len(flux_errors) == len(timestamps)
-            bjd_times_aligned = bool(bjd_times) and len(bjd_times) == len(timestamps)
-
+        frame_count = len(self.frame_table)
+        frame_position = {stamp: index for index, stamp in enumerate(self.frame_table.start_utc)}
+        shared_level, shared_error = self._reference_arrays(
+            {
+                timestamp: (level, self.frame_reference_flux_error.get(timestamp))
+                for timestamp, level in self.frame_reference_flux.items()
+            },
+            frame_position,
+            frame_count,
+        )
+        own_arrays: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        for state in self.states:
             # A comparison star gets the level built from the other members
             # (see `_reference_for`); any other star gets the full ensemble.
-            own_references = self._member_references.get(star.id)
-            references = own_references if own_references is not None else shared_references
-            count = min(len(timestamps), len(fluxes))
-            kept: list[int] = []
-            levels: list[tuple[float, float | None]] = []
-            for index in range(count):
-                reference = references.get(timestamps[index])
-                if reference is not None and reference[0] > 0:
-                    kept.append(index)
-                    levels.append(reference)
-            normalized = [fluxes[index] / level[0] for index, level in zip(kept, levels, strict=True)]
-            normalized_errors_complete = flux_errors_aligned and all(level[1] is not None for level in levels)
-            new_normalized_errors = (
-                [
-                    _normalized_flux_error(fluxes[index], flux_errors[index], level[0], level[1])
-                    for index, level in zip(kept, levels, strict=True)
-                ]
-                if normalized_errors_complete
-                else []
+            own_references = self._member_references.get(state.star_id)
+            if own_references is not None:
+                level, error = own_arrays.setdefault(
+                    state.star_id, self._reference_arrays(own_references, frame_position, frame_count)
+                )
+            else:
+                level, error = shared_level, shared_error
+            curve = state.curve
+            point_level = level[curve.frame_index]
+            point_error = error[curve.frame_index]
+            kept = np.isfinite(point_level) & (point_level > 0)
+            if not kept.all():
+                curve = curve.keep(kept)
+                point_level = point_level[kept]
+                point_error = point_error[kept]
+            curve.normalized = curve.flux / point_level
+            # The error needs the star's own error and a level error at every
+            # kept point; otherwise the star has no normalized error.
+            errors_complete = (
+                curve.flux_err.size > 0
+                and bool(np.isfinite(curve.flux_err).any())
+                and bool(np.isfinite(point_error).all())
             )
-            star.photometry.fluxes_normalized = normalized
-            new_timestamps = [timestamps[index] for index in kept]
-            new_fluxes = [fluxes[index] for index in kept]
-            new_is_saturated = [saturation_flags[index] for index in kept] if saturation_flags_aligned else []
-            new_airmasses = [airmasses[index] for index in kept] if airmasses_aligned else []
-            new_flux_errors = [flux_errors[index] for index in kept] if flux_errors_aligned else []
-            new_bjd_times = [bjd_times[index] for index in kept] if bjd_times_aligned else []
-
-            # Update the original light curve data to exclude rejected frames
-            star.photometry.timestamps = new_timestamps
-            star.photometry.fluxes = new_fluxes
-            star.photometry.is_saturated = new_is_saturated if saturation_flags_aligned else []
-            star.photometry.airmasses = new_airmasses if airmasses_aligned else []
-            star.photometry.flux_errors = new_flux_errors if flux_errors_aligned else []
-            star.photometry.fluxes_normalized_errors = (
-                new_normalized_errors if normalized_errors_complete else []
+            curve.normalized_err = (
+                np.hypot(curve.flux_err / point_level, curve.flux * point_error / point_level**2)
+                if errors_complete
+                else np.full(len(curve), np.nan)
             )
-            star.photometry.time_bjd_tdb = new_bjd_times if bjd_times_aligned else []
-            if not bjd_times_aligned:
-                star.photometry.time_basis = None
+            state.curve = curve
 
         # The per-star clip needs every star's final points, so it runs after
         # the loop, on all the stars at once.
-        self._reject_outlier_measurements(self.stellar_objects)
-        for star in self.stellar_objects:
-            star.photometry.input_quality = self._build_input_quality_for_star(star)
+        self._reject_outlier_measurements(self.states)
+        for state in self.states:
+            state.input_quality = self._build_input_quality_for_star(state)
 
         return True
 
-    def _build_input_quality_for_star(self, star: StellarObject) -> InputQualityAssessment:
+    @staticmethod
+    def _reference_arrays(
+        references: Mapping[datetime, tuple[float, float | None]],
+        frame_position: Mapping[datetime, int],
+        frame_count: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Lay a star's per-frame divisor out as two arrays by frame number.
+
+        Parameters
+        ----------
+        references : `~collections.abc.Mapping`
+            ``(level, level_error)`` by exposure start. The error is `None`
+            when the comparison stars have no errors.
+        frame_position : `~collections.abc.Mapping`
+            Maps each exposure start (`datetime.datetime`) to its row (an
+            `int`) in the frame table.
+        frame_count : `int`
+            The number of frames of the session.
+
+        Returns
+        -------
+        level, error : `tuple` [`numpy.ndarray`, `numpy.ndarray`]
+            One entry per frame, NaN where the frame has no level (or no
+            error).
+        """
+        level = np.full(frame_count, np.nan)
+        error = np.full(frame_count, np.nan)
+        for timestamp, (value, value_error) in references.items():
+            position = frame_position.get(timestamp)
+            if position is None:
+                continue
+            level[position] = value
+            if value_error is not None:
+                error[position] = value_error
+        return level, error
+
+    def _build_input_quality_for_star(self, state: StarRunState) -> InputQualityAssessment:
         """Build one star's input-quality assessment from its light curve.
 
-        Called after a star's final (post-rejection) timestamps/fluxes/
-        is_saturated have settled, so `frames_measured` and
-        `saturated_fraction` reflect what actually survived normalization
-        and outlier rejection, not the raw per-frame measurements.
+        Called after a star's final (post-rejection) points have settled, so
+        `frames_measured` and `saturated_fraction` reflect what actually
+        survived normalization and outlier rejection, not the raw per-frame
+        measurements.
 
         Returns
         -------
         assessment : `InputQualityAssessment`
             See that class for what each field means.
         """
-        timestamps = star.photometry.timestamps
-        # The saturated points were removed, so the fraction counts them
+        kept = len(state.curve)
+        # The saturated points were taken out, so the fraction counts them
         # against the points the star was measured at: those removed and
         # those that remain.
-        removed = star.photometry.saturated_points_removed
-        saturation_flags = star.photometry.is_saturated or []
-        measured_points = len(saturation_flags) + removed
-        saturated_fraction = (sum(saturation_flags) + removed) / measured_points if measured_points else 0.0
+        removed = state.saturated_removed
+        measured_points = kept + removed
+        saturated_fraction = removed / measured_points if measured_points else 0.0
         drifts = [
             math.hypot(*self.frame_registration_drift[timestamp])
-            for timestamp in timestamps
+            for timestamp in (self.frame_table.start_utc[index] for index in state.curve.frame_index.tolist())
             if timestamp in self.frame_registration_drift
         ]
         return assess_input_quality(
-            frames_measured=len(timestamps),
+            frames_measured=kept,
             frames_available=self.total_frames,
             saturated_fraction=saturated_fraction,
             max_registration_drift_px=max(drifts) if drifts else None,
         )
 
-    def _reject_outlier_measurements(self, stars: list[StellarObject]) -> None:
+    def _reject_outlier_measurements(self, states: Sequence[StarRunState]) -> None:
         """Clip the isolated outlying measurements of every star's light curve.
 
         Run right after the stars' frame-level normalization above, this
@@ -3228,61 +3263,25 @@ class VariabilityAnalyzer:
 
         Parameters
         ----------
-        stars : `list` [`StellarObject`]
+        states : `~collections.abc.Sequence` [`StarRunState`]
             The stars to clip. Their light curves are cut in place.
         """
-        stars_by_length: dict[int, list[StellarObject]] = {}
-        for star in stars:
-            count = len(star.photometry.fluxes_normalized)
+        stars_by_length: dict[int, list[StarRunState]] = {}
+        for state in states:
+            count = len(state.curve)
             if count > 10:
-                stars_by_length.setdefault(count, []).append(star)
+                stars_by_length.setdefault(count, []).append(state)
         for same_length_stars in stars_by_length.values():
-            flux_matrix = np.array(
-                [star.photometry.fluxes_normalized for star in same_length_stars], dtype=float
-            )
+            flux_matrix = np.stack([state.curve.normalized for state in same_length_stars])
             all_finite = np.isfinite(flux_matrix).all(axis=1)
             outliers = np.zeros(flux_matrix.shape, dtype=bool)
             if all_finite.any():
                 outliers[all_finite] = _isolated_outlier_points(flux_matrix[all_finite])
             for row in np.flatnonzero(~all_finite):
                 outliers[row] = _isolated_outlier_points_of_curve(flux_matrix[row])
-            for star, star_outliers in zip(same_length_stars, outliers, strict=True):
+            for state, star_outliers in zip(same_length_stars, outliers, strict=True):
                 if star_outliers.any():
-                    self._drop_points_of_light_curve(star, ~star_outliers)
-
-    @staticmethod
-    def _drop_points_of_light_curve(star: StellarObject, valid_mask: np.ndarray) -> None:
-        """Cut the rejected points out of every per-frame array of a star.
-
-        Parameters
-        ----------
-        star : `StellarObject`
-            The star whose light curve is cut in place.
-        valid_mask : `numpy.ndarray`
-            One `bool` per point of `fluxes_normalized`: `True` keeps it.
-        """
-        photometry = star.photometry
-        photometry.timestamps = [t for i, t in enumerate(photometry.timestamps) if valid_mask[i]]
-        photometry.fluxes = [f for i, f in enumerate(photometry.fluxes) if valid_mask[i]]
-        photometry.fluxes_normalized = [
-            fn for i, fn in enumerate(photometry.fluxes_normalized) if valid_mask[i]
-        ]
-        # Same reason as the rejected-frame filter above:
-        # every per-frame array shares one index space.
-        photometry.is_saturated = [
-            s for i, s in enumerate(photometry.is_saturated) if i < len(valid_mask) and valid_mask[i]
-        ]
-        photometry.airmasses = [
-            a for i, a in enumerate(photometry.airmasses) if i < len(valid_mask) and valid_mask[i]
-        ]
-        # The error and BJD_TDB arrays are cut only when they
-        # line up with the flux array. A misaligned or empty
-        # array is left as it is rather than mispaired.
-        photometry.flux_errors = _keep_where(photometry.flux_errors, valid_mask)
-        photometry.fluxes_normalized_errors = _keep_where(photometry.fluxes_normalized_errors, valid_mask)
-        photometry.time_bjd_tdb = _keep_where(photometry.time_bjd_tdb, valid_mask)
-        if not photometry.time_bjd_tdb:
-            photometry.time_basis = None
+                    state.curve = state.curve.keep(~star_outliers)
 
     def _judge_light_curves(self) -> None:
         """Mark the stars whose light curves cannot be judged for variability.
@@ -3294,7 +3293,7 @@ class VariabilityAnalyzer:
         changes with the steps of the field's registration instead of on its
         own (`step_artifact_reason`). The star keeps its light curve and its
         indices. It is only left out of the candidates, and the reason is
-        stored on the light curve. The reasons are counted in one warning,
+        stored on the star's state. The reasons are counted in one warning,
         so the run's warning list shows them.
 
         The step check needs the frame shifts, which only the analyzer
@@ -3305,36 +3304,29 @@ class VariabilityAnalyzer:
         step_threshold_px = registration_step_threshold_px(ordered_shifts)
         largest_shift_px = max((math.hypot(*shift) for shift in ordered_shifts), default=0.0)
         counts = {"saturation": 0, "edge": 0, "step": 0}
-        # The stars that share their times are put in time order together and
+        frame_starts = self.frame_table.start_utc
+        # The stars that share their frames are put in time order together and
         # measured as one matrix (see `step_artifact_reasons_of_matrix`).
-        # Most stars of a session share all their times. A star with a value
+        # Most stars of a session share all their frames. A star with a value
         # that is not finite is measured on its own.
-        stars_by_times: dict[tuple[datetime, ...], list[StellarObject]] = {}
-        for star in self.stellar_objects:
-            photometry = star.photometry
-            if photometry is None:
-                continue
-            values = photometry.fluxes_detrended or photometry.fluxes_normalized
-            if values and len(values) == len(photometry.timestamps):
-                stars_by_times.setdefault(tuple(photometry.timestamps), []).append(star)
+        stars_by_frames: dict[tuple[int, ...], list[StarRunState]] = {}
+        for state in self.states:
+            curve = state.curve
+            if len(curve):
+                stars_by_frames.setdefault(tuple(curve.frame_index.tolist()), []).append(state)
         single_curves: list[tuple[list[float], list[datetime], list[tuple[float, float]]]] = []
-        single_stars: list[StellarObject] = []
+        single_stars: list[StarRunState] = []
         matrix_groups: list[
-            tuple[np.ndarray, list[datetime], list[tuple[float, float]], list[StellarObject]]
+            tuple[np.ndarray, list[datetime], list[tuple[float, float]], list[StarRunState]]
         ] = []
-        for times, group_stars in stars_by_times.items():
+        for frames, group_stars in stars_by_frames.items():
+            times = [frame_starts[index] for index in frames]
             if not all(timestamp in shifts_by_time for timestamp in times):
                 continue
             order = sorted(range(len(times)), key=lambda index: times[index])
             ordered_times = [times[index] for index in order]
             ordered_group_shifts = [shifts_by_time[timestamp] for timestamp in ordered_times]
-            raw_matrix = np.array(
-                [
-                    star.photometry.fluxes_detrended or star.photometry.fluxes_normalized
-                    for star in group_stars
-                ],
-                dtype=float,
-            )[:, order]
+            raw_matrix = np.stack([state.curve.values() for state in group_stars])[:, order]
             finite_rows = np.isfinite(raw_matrix).all(axis=1)
             for row in np.flatnonzero(~finite_rows):
                 single_curves.append((raw_matrix[row].tolist(), ordered_times, ordered_group_shifts))
@@ -3344,7 +3336,7 @@ class VariabilityAnalyzer:
                     np.ascontiguousarray(raw_matrix[finite_rows]),
                     ordered_times,
                     ordered_group_shifts,
-                    [star for star, finite in zip(group_stars, finite_rows, strict=True) if finite],
+                    [state for state, finite in zip(group_stars, finite_rows, strict=True) if finite],
                 ))
         # The field's own jump at each step, so that a star is judged against
         # the field and not against zero (see `field_step_summary`).
@@ -3363,10 +3355,10 @@ class VariabilityAnalyzer:
             matrix_reasons = step_artifact_reasons_of_matrix(
                 matrix, group_shifts, step_threshold_px, times, field_steps
             )
-            for star, matrix_reason in zip(group_stars, matrix_reasons, strict=True):
-                step_reason_of_star[id(star)] = matrix_reason
-        for star, (curve_values, times, group_shifts) in zip(single_stars, single_curves, strict=True):
-            step_reason_of_star[id(star)] = step_artifact_reason(
+            for state, matrix_reason in zip(group_stars, matrix_reasons, strict=True):
+                step_reason_of_star[state.row] = matrix_reason
+        for state, (curve_values, times, group_shifts) in zip(single_stars, single_curves, strict=True):
+            step_reason_of_star[state.row] = step_artifact_reason(
                 curve_values, group_shifts, step_threshold_px, timestamps=times, field_steps=field_steps
             )
         if field_effects:
@@ -3377,37 +3369,30 @@ class VariabilityAnalyzer:
                 len(field_effects),
                 100.0 * max(abs(median) for _, median in field_effects),
             )
-        for star in self.stellar_objects:
-            photometry = star.photometry
-            if photometry is None:
+        for state in self.states:
+            state.not_judged_reason = None
+            if not len(state.curve):
                 continue
-            photometry.not_judged_reason = None
-            if not (photometry.fluxes_detrended or photometry.fluxes_normalized):
-                continue
-            kept_points = len(photometry.is_saturated or [])
-            measured_points = kept_points + photometry.saturated_points_removed
-            saturated_points = sum(photometry.is_saturated or [])
-            unsaturated_fraction = (
-                (kept_points - saturated_points) / measured_points if measured_points else None
-            )
-            star_data = star.star_data if isinstance(star.star_data, dict) else {}
+            kept_points = len(state.curve)
+            measured_points = kept_points + state.saturated_removed
+            unsaturated_fraction = kept_points / measured_points if measured_points else None
             reasons: list[tuple[str, str]] = []
             reason = coverage_reason(unsaturated_fraction)
             if reason:
                 reasons.append(("saturation", reason))
             reason = edge_reason(
-                star_data.get("x_centroid", star_data.get("xcentroid")),
-                star_data.get("y_centroid", star_data.get("ycentroid")),
+                state.x_px if math.isfinite(state.x_px) else None,
+                state.y_px if math.isfinite(state.y_px) else None,
                 self.reference_frame_shape,
                 largest_shift_px,
             )
             if reason:
                 reasons.append(("edge", reason))
-            reason = step_reason_of_star.get(id(star))
+            reason = step_reason_of_star.get(state.row)
             if reason:
                 reasons.append(("step", reason))
             if reasons:
-                photometry.not_judged_reason = "Not judged for variability: " + "; ".join(
+                state.not_judged_reason = "Not judged for variability: " + "; ".join(
                     text for _, text in reasons
                 )
                 for kind, _ in reasons:
@@ -3422,10 +3407,10 @@ class VariabilityAnalyzer:
                 counts["step"],
             )
 
-    def identify_variable_stars(self, sigma_threshold: float | None = None) -> list[StellarObject]:
+    def identify_variable_stars(self, sigma_threshold: float | None = None) -> list[StarRunState]:
         """Find the stars that vary more than their noise explains.
 
-        Sets the variability indices on each star's light curve and keeps the
+        Sets the variability indices on each star's state and keeps the
         field's noise model and thresholds in `noise_model` and
         `variability_thresholds` (see `flag_variable_stars`).
 
@@ -3437,15 +3422,16 @@ class VariabilityAnalyzer:
 
         Returns
         -------
-        variable_candidates : `list[StellarObject]`
+        variable_candidates : `list` [`StarRunState`]
             The stars that look like real variable stars.
         """
         if sigma_threshold is None:
             sigma_threshold = resolve(DEFAULT_VARIABILITY_SIGMA_THRESHOLD).value
         self._judge_light_curves()
-        candidates, assessment = flag_variable_stars(self.stellar_objects, sigma_threshold)
+        candidates, assessment = flag_variable_stars(self.states, sigma_threshold)
         self.noise_model = assessment.noise_model
         self.variability_thresholds = assessment.thresholds
+        self.variability_family_size = assessment.q_family
         return candidates
 
     def detrend_light_curves_airmass(self) -> None:
@@ -3466,29 +3452,20 @@ class VariabilityAnalyzer:
         the star being corrected, if it is one) is removed from every star.
         This is the part of the airmass dependence that the comparison stars
         share beyond what their weighted mean absorbs, as when most of them
-        have a colour that differs from the average. It cannot tell a
-        star's own colour term from its variability, so it is off by default.
+        have a color that differs from the average. It cannot tell a
+        star's own color term from its variability, so it is off by default.
         """
         self.ensemble_airmass_slope = None
         member_slopes = self._comparison_star_airmass_slopes() if self.ensemble_airmass_correction else {}
-        for star in self.stellar_objects:
-            if not star.photometry or not star.photometry.fluxes_normalized:
+        for state in self.states:
+            curve = state.curve
+            if not len(curve) or not np.isfinite(curve.normalized).any():
                 continue
-
-            fluxes_norm = np.array(star.photometry.fluxes_normalized, dtype=float)
-            normalized_errors = star.photometry.fluxes_normalized_errors
-            normalized_errors = (
-                np.array(normalized_errors, dtype=float)
-                if len(normalized_errors) == len(fluxes_norm)
-                else None
-            )
-            correction = self._airmass_correction_factor(star, member_slopes, fluxes_norm.size)
+            correction = self._airmass_correction_factor(state, member_slopes)
             if correction is None:
-                correction = np.ones(fluxes_norm.size)
-            star.photometry.fluxes_detrended = (fluxes_norm / correction).tolist()
-            star.photometry.fluxes_detrended_errors = (
-                (normalized_errors / correction).tolist() if normalized_errors is not None else []
-            )
+                correction = np.ones(len(curve))
+            curve.detrended = curve.normalized / correction
+            curve.detrended_err = curve.normalized_err / correction
 
     def _comparison_star_airmass_slopes(self) -> dict[str, float]:
         """Fit flux against airmass for each comparison star.
@@ -3505,13 +3482,11 @@ class VariabilityAnalyzer:
             return {}
         members = set(self.comparison_set.star_ids)
         slopes: dict[str, float] = {}
-        for star in self.stellar_objects:
-            if star.id not in members or star.photometry is None:
+        for state in self.states:
+            if state.star_id not in members:
                 continue
-            fluxes = np.array(star.photometry.fluxes_normalized, dtype=float)
-            airmasses = np.array(star.photometry.airmasses, dtype=float)
-            if airmasses.size != fluxes.size:
-                continue
+            fluxes = state.curve.normalized
+            airmasses = state.curve.airmass
             # A frame with no airmass (NaN) is left out of the fit; it is
             # never counted as airmass 1.
             known = np.isfinite(airmasses) & np.isfinite(fluxes)
@@ -3523,26 +3498,26 @@ class VariabilityAnalyzer:
             if mean_flux <= 0:
                 continue
             try:
-                slopes[star.id] = np.polyfit(airmasses - np.mean(airmasses), fluxes / mean_flux, 1)[0].item()
+                slopes[state.star_id] = np.polyfit(airmasses - np.mean(airmasses), fluxes / mean_flux, 1)[
+                    0
+                ].item()
             except DATA_ERRORS:
                 continue
         return slopes
 
     def _airmass_correction_factor(
-        self, star: StellarObject, member_slopes: dict[str, float], point_count: int
+        self, state: StarRunState, member_slopes: dict[str, float]
     ) -> np.ndarray | None:
         """Build the divisor of the ensemble-derived airmass correction.
 
         Parameters
         ----------
-        star : `StellarObject`
+        state : `StarRunState`
             The star being corrected.
         member_slopes : `dict` [`str`, `float`]
             The comparison stars' slopes, from
             `_comparison_star_airmass_slopes`. Empty when the correction is
             off.
-        point_count : `int`
-            The length of the star's normalized light curve.
 
         Returns
         -------
@@ -3551,12 +3526,13 @@ class VariabilityAnalyzer:
             ``slope`` the median of the other comparison stars' slopes. A
             point with no airmass gets 1 (no correction).
             `None` when the correction is off, there are fewer than three
-            other comparison stars with a slope, the star's airmasses do not
-            line up with its points, or the factor is not positive.
+            other comparison stars with a slope, or the factor is not
+            positive.
         """
-        others = [slope for star_id, slope in member_slopes.items() if star_id != star.id]
-        airmasses = np.array(star.photometry.airmasses, dtype=float)
-        if len(others) < 3 or airmasses.size != point_count:
+        others = [slope for star_id, slope in member_slopes.items() if star_id != state.star_id]
+        airmasses = state.curve.airmass
+        point_count = airmasses.size
+        if len(others) < 3:
             return None
         known = np.isfinite(airmasses)
         if not known.any():
@@ -3573,10 +3549,10 @@ class VariabilityAnalyzer:
 
     def run_bls_transit_search(
         self,
-        star: StellarObject,
+        state: StarRunState,
         shuffle_count: int | None = None,
         stop_above: float | None = FALSE_ALARM_FOR_POSSIBLE,
-    ) -> Any | None:
+    ) -> TransitCandidate | None:
         """Look for a repeating, box-shaped dip in brightness.
 
         A planet passing in front of its star and one star of an
@@ -3592,7 +3568,7 @@ class VariabilityAnalyzer:
 
         Parameters
         ----------
-        star : `StellarObject`
+        state : `StarRunState`
             The star whose light curve is searched.
         shuffle_count : `int`, optional
             How many noise-only versions to compare with; the search picks
@@ -3609,18 +3585,18 @@ class VariabilityAnalyzer:
             had fewer than 8 measurements to begin with.
         """
         minimum_points_for_transit_search = resolve(MINIMUM_POINTS_FOR_TRANSIT_SEARCH).value
-        if not star.can_run_transit_search:
+        if len(state.curve) < minimum_points_for_transit_search:
             return None
 
         from astrometricslib.pipelines.photometry.processing.periodicity_search import box_search
 
-        time_days, fluxes = self._light_curve_arrays(star)
-        errors = self.light_curve_errors(star)
+        time_days, fluxes = self._light_curve_arrays(state)
+        errors = self.light_curve_errors(state)
         time_days, fluxes, errors, dropped = clean_light_curve(time_days, fluxes, errors)
         if fluxes.size < minimum_points_for_transit_search:
             candidate = TransitCandidate(
                 verdict=VERDICT_INSUFFICIENT_DATA,
-                note=_too_few_usable_note(fluxes.size, minimum_points_for_transit_search, dropped),
+                notes=[_too_few_usable_note(fluxes.size, minimum_points_for_transit_search, dropped)],
             )
         elif np.mean(fluxes) <= 0:
             return None
@@ -3628,15 +3604,15 @@ class VariabilityAnalyzer:
             candidate = box_search(
                 time_days, fluxes, shuffle_count=shuffle_count, flux_errors=errors, stop_above=stop_above
             )
-        star.photometry.transit_candidate = candidate
+        state.transit_candidate = candidate
         return candidate
 
     def run_lomb_scargle_periodogram(
         self,
-        star: StellarObject,
+        state: StarRunState,
         shuffle_count: int | None = None,
         stop_above: float | None = FALSE_ALARM_FOR_POSSIBLE,
-    ) -> Any | None:
+    ) -> Periodogram | None:
         """Look for regular repeating patterns in the star's brightness.
 
         See `periodicity_search` for how the result is judged: the
@@ -3649,7 +3625,7 @@ class VariabilityAnalyzer:
 
         Parameters
         ----------
-        star : `StellarObject`
+        state : `StarRunState`
             The star whose light curve is searched.
         shuffle_count : `int`, optional
             How many noise-only versions to compare with; the search picks
@@ -3662,33 +3638,33 @@ class VariabilityAnalyzer:
 
         Returns
         -------
-        periodogram : `PeriodogramResult` or `None`
+        periodogram : `Periodogram` or `None`
             The search result (check its ``verdict``), or `None` if the star
             had fewer than 5 measurements to begin with.
         """
         minimum_points_for_period_search = resolve(MINIMUM_POINTS_FOR_PERIOD_SEARCH).value
-        if not star.can_run_period_search:
+        if len(state.curve) < minimum_points_for_period_search:
             return None
 
         from astrometricslib.pipelines.photometry.processing.periodicity_search import lomb_scargle_search
 
-        time_days, fluxes = self._light_curve_arrays(star)
-        errors = self.light_curve_errors(star)
+        time_days, fluxes = self._light_curve_arrays(state)
+        errors = self.light_curve_errors(state)
         time_days, fluxes, errors, dropped = clean_light_curve(time_days, fluxes, errors)
         if fluxes.size < minimum_points_for_period_search:
-            result = PeriodogramResult(
+            result = Periodogram(
                 verdict=VERDICT_INSUFFICIENT_DATA,
-                note=_too_few_usable_note(fluxes.size, minimum_points_for_period_search, dropped),
+                notes=[_too_few_usable_note(fluxes.size, minimum_points_for_period_search, dropped)],
             )
         else:
             result = lomb_scargle_search(
                 time_days, fluxes, shuffle_count=shuffle_count, flux_errors=errors, stop_above=stop_above
             )
-        star.photometry.periodogram = result
+        state.periodogram = result
         return result
 
     @staticmethod
-    def light_curve_arrays(star: StellarObject) -> tuple[np.ndarray, np.ndarray]:
+    def light_curve_arrays(state: StarRunState) -> tuple[np.ndarray, np.ndarray]:
         """Give a star's measurement times and brightness as arrays.
 
         The public name of `_light_curve_arrays`, for the checks that need the
@@ -3702,10 +3678,10 @@ class VariabilityAnalyzer:
             The days come from the mid-exposure BJD_TDB times when the star
             has them, and from the exposure start times otherwise.
         """
-        return VariabilityAnalyzer._light_curve_arrays(star)
+        return VariabilityAnalyzer._light_curve_arrays(state)
 
     @staticmethod
-    def _light_curve_arrays(star: StellarObject) -> tuple[np.ndarray, np.ndarray]:
+    def _light_curve_arrays(state: StarRunState) -> tuple[np.ndarray, np.ndarray]:
         """Give a star's measurement times and brightness as arrays.
 
         Returns
@@ -3713,36 +3689,19 @@ class VariabilityAnalyzer:
         time_days, fluxes : `tuple` [`np.ndarray`, `np.ndarray`]
             Days since the first measurement, and the detrended brightness
             (or the normalized brightness when no detrended one exists).
-            The days come from ``time_bjd_tdb`` when it has one finite value
-            for every timestamp, and from ``timestamps`` otherwise.
+            The days come from the BJD_TDB times when every point has one,
+            and from the UTC exposure starts otherwise.
         """
-        photometry = star.photometry
-        raw_fluxes = (
-            photometry.fluxes_detrended if photometry.fluxes_detrended else photometry.fluxes_normalized
-        )
-        fluxes = np.array(raw_fluxes, dtype=float)
-        count = min(len(photometry.timestamps), fluxes.size)
-        bjd_times = np.array(photometry.time_bjd_tdb, dtype=float)
-        if (
-            bjd_times.size == len(photometry.timestamps)
-            and bjd_times.size > 0
-            and np.all(np.isfinite(bjd_times))
-        ):
-            time_days = bjd_times[:count] - bjd_times[0]
-        else:
-            time_days = np.array([
-                (stamp - photometry.timestamps[0]).total_seconds() / 86400.0
-                for stamp in photometry.timestamps[:count]
-            ])
-        return time_days, fluxes[:count]
+        curve = state.curve
+        return curve.days_since_first(), curve.values().copy()
 
     @staticmethod
-    def light_curve_errors(star: StellarObject) -> np.ndarray | None:
+    def light_curve_errors(state: StarRunState) -> np.ndarray | None:
         """Give the uncertainties that go with `light_curve_arrays`.
 
         Parameters
         ----------
-        star : `StellarObject`
+        state : `StarRunState`
             The star whose light curve is searched.
 
         Returns
@@ -3750,21 +3709,8 @@ class VariabilityAnalyzer:
         errors : `numpy.ndarray` or `None`
             The 1-sigma uncertainty of each brightness value (no unit; the
             detrended errors when the detrended brightness is used, the
-            normalized errors otherwise), trimmed to the same length as the
-            arrays from `light_curve_arrays`. `None` when the star has no
-            errors, when they are not one per brightness value, or when
-            any is not a finite number above zero. The searches then fall
-            back to a single scatter estimated from the light curve.
+            normalized errors otherwise). `None` when any is not a finite
+            number above zero. The searches then fall back to a single
+            scatter estimated from the light curve.
         """
-        photometry = star.photometry
-        if photometry.fluxes_detrended:
-            values, errors = photometry.fluxes_detrended, photometry.fluxes_detrended_errors
-        else:
-            values, errors = photometry.fluxes_normalized, photometry.fluxes_normalized_errors
-        if not errors or len(errors) != len(values):
-            return None
-        error_array = np.array(errors, dtype=float)
-        if not np.all(np.isfinite(error_array)) or np.any(error_array <= 0):
-            return None
-        count = min(len(photometry.timestamps), error_array.size)
-        return error_array[:count]
+        return usable_errors(state.curve.value_errors().copy())

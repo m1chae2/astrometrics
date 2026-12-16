@@ -20,9 +20,7 @@ from astrometricslib.models.quality.subset_stacks import (
 from astrometricslib.models.spectroscopy_calibration import CalibrationLineFit, SpectroscopyCalibrationResult
 from astrometricslib.models.stellar_source import (
     AnalysisResult,
-    PhotometryResult,
     PlotData,
-    SpectroscopyResult,
     VariableCandidate,
 )
 from astrometricslib.utilities.parallel_batch import BatchRunSummary
@@ -37,13 +35,11 @@ __all__ = [
     "NightContributionResult",
     "NoiseGrowthResult",
     "OddEvenDifferenceNoiseResult",
-    "PhotometryResult",
     "PlotData",
     "PreviewRemakeResult",
     "ProcessTargetResult",
     "RestoreReport",
     "SpectroscopyCalibrationResult",
-    "SpectroscopyResult",
     "StackResult",
     "SubsetStackResult",
     "VariableCandidate",

@@ -159,5 +159,5 @@ def test_pooled_jitter_weights_targets_by_solve_count() -> None:
         _solve("B", 50.0, 10.0, 5.0, 5.0, 3),
     ])
 
-    assert pooled_jitter_arcsec(sessions) == pytest.approx(1.0)
+    assert pooled_jitter_arcsec(sessions) == pytest.approx(math.sqrt(2.0))
     assert pooled_jitter_arcsec(sessions[1:]) is None

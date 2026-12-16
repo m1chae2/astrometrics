@@ -8,7 +8,9 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.cached_simbad_driver import CachedSimbadDriver
@@ -20,6 +22,7 @@ from astrometricslib._internal.drivers.catalog_cache import (
     catalog_use_scope,
 )
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
     is_listed_as_variable,
@@ -259,6 +262,26 @@ def test_cached_simbad_region_outage_without_store_raises() -> None:
         CachedSimbadDriver(inner).query_region(SkyCoord(1, 2, unit="deg"), "0.1d")
 
 
+def _star_with_catalog(star_id: str) -> StellarObject:
+    """Build a star we measured at a position, with SIMBAD catalog values.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star.
+    """
+    return StellarObject(
+        id=star_id,
+        sky=SkyCoord(30.0 * u.deg, 40.0 * u.deg),
+        catalog=CatalogValues(source="SIMBAD", job_id="job", sky=_catalog_sky(30.0, 40.0, _SIMBAD_EPOCH)),
+    )
+
+
 def test_comparison_stars_listed_by_vsx_are_excluded_when_simbad_is_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -295,13 +318,13 @@ def test_comparison_stars_listed_by_vsx_are_excluded_when_simbad_is_down(
     monkeypatch.setattr(variable_catalogs, "_ask_vizier_circle", ask)
     simbad = counting_simbad()
     simbad.failure = ExternalServiceError("down")
-    stars = [StellarObject(id="V1", ra=30.0, declination=40.0)]
+    stars = [_star_with_catalog("V1")]
     fill_known_variability(stars, CachedSimbadDriver(simbad))
-    assert is_listed_as_variable(stars[0])
+    assert is_listed_as_variable(stars[0].catalog)
     live_before = len(asked)
-    again = [StellarObject(id="V1", ra=30.0, declination=40.0)]
+    again = [_star_with_catalog("V1")]
     fill_known_variability(again, CachedSimbadDriver(simbad))
-    assert is_listed_as_variable(again[0])
+    assert is_listed_as_variable(again[0].catalog)
     assert len(asked) == live_before
 
 

@@ -10,8 +10,8 @@ enough to resolve a periodogram peak when the training nights span months.
 
 import numpy as np
 
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 from astrometricslib.models.quality.gate_result import GateStatus, failed_gate, passed_gate, unchecked_gate
-from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
 from astrometricslib.pipelines.photometry.processing import period_checks as checks
 from astrometricslib.pipelines.photometry.processing import periodicity_search as search
 
@@ -173,15 +173,15 @@ def test_dips_cannot_be_checked_with_one_night_or_when_none_are_predicted_to_fal
     assert checks.holdout_transit(many, quiet, 0.2).status is GateStatus.NOT_CHECKED
 
 
-def cycle_result(verdict: str = search.VERDICT_DETECTED) -> PeriodogramResult:
+def cycle_result(verdict: str = search.VERDICT_DETECTED) -> Periodogram:
     """Build a cycle result of the given verdict.
 
     Returns
     -------
-    result : `PeriodogramResult`
+    result : `Periodogram`
         A result at the real period.
     """
-    return PeriodogramResult(bestPeriodDays=CYCLE_PERIOD, verdict=verdict, cyclesObserved=9.0)
+    return Periodogram(best_period_days=CYCLE_PERIOD, verdict=verdict, cycles_observed=9.0)
 
 
 def test_a_failed_check_lowers_the_verdict_one_level_and_keeps_the_old_one() -> None:
@@ -195,7 +195,7 @@ def test_a_failed_check_lowers_the_verdict_one_level_and_keeps_the_old_one() -> 
     assert result.verdict in (search.VERDICT_POSSIBLE, search.VERDICT_NOT_DETECTED)
     assert result.uncorrected_verdict == search.VERDICT_DETECTED
     assert any(check.status is GateStatus.FAILED for check in result.verdict_checks)
-    assert "left-out nights" in result.note
+    assert "left-out nights" in " ".join(result.notes)
 
 
 def test_a_check_that_could_not_run_marks_the_result_unconfirmed_and_lowers_nothing() -> None:

@@ -73,7 +73,7 @@ def built_pipelines(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
             super().__init__(*arguments, **keywords)
             built.append(self)
 
-        def process(self, context: Any, limit: Any = None, target_star_ids: Any = ()) -> list:
+        def process(self, image: Any, placements: Any, **keywords: Any) -> list:
             """Extract nothing.
 
             Returns
@@ -86,8 +86,7 @@ def built_pipelines(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setattr(spectroscopy_pipeline, "SpectroscopyPipeline", _RecordingPipeline)
     monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: [])
     monkeypatch.setattr(zero_order_placement, "place_zero_orders", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(runner, "_identification_reference_stars", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(runner, "_recover_extended_source_hint", lambda *_args: None)
+    monkeypatch.setattr(runner, "_reference_stars", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
         runner, "record_and_flag_spectroscopy_stars", lambda *_args, **_kwargs: ([], None, [])
     )
@@ -108,7 +107,7 @@ def _result_with_a_solution(stack_path: str) -> Result:
         A result whose payload holds a stand-in solution and no stars.
     """
     solution = SpectralStackSolution(wcs=WCS(naxis=2), stack_path=stack_path, borrowed=True)
-    return Result(payload={"solution": solution, "identification": None})
+    return Result(payload={"solution": solution, "detections": None})
 
 
 def _assert_camera_settings_loaded(pipeline: Any) -> None:

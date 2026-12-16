@@ -411,6 +411,10 @@ export interface PlotData {
 
 /**
  * The main record for an individual star found in an image.
+ *
+ * The shape the app has always read, filled from the approved star
+ * records by `star_to_transfer`. The fields after ``catalogMatchQuality``
+ * were computed fields of the old record; they are plain fields here.
  */
 export interface Spectrum {
   id?: string;
@@ -422,13 +426,12 @@ export interface Spectrum {
   magnitude?: any;
   bMinusV?: any;
   spectralType?: string;
-  photometry?: PhotometryResult | null;
+  photometry?: StarPhotometryTransfer | null;
   starData?: any;
   radiusPx?: number | null;
-  spectroscopy?: SpectroscopyResult | null;
+  spectroscopy?: StarSpectroscopyTransfer | null;
   stellarSpectralType?: string;
   targetIds?: string[];
-  sessionMatches?: StellarSessionMatch[];
   isCatalogIdentified?: boolean;
   simbadObjectTypes?: string;
   gaiaVariableFlag?: string;
@@ -440,7 +443,7 @@ export interface Spectrum {
   vsxPeriodDays?: number | null;
   vsxMagnitudeBand?: string;
   vsxRangeChecked?: boolean;
-  catalogMatchQuality?: CatalogMatchQuality | null;
+  catalogMatchQuality?: Record<string, any> | null;
   /** How much this star's brightness jumps around, on a display scale. */
   variabilityScore?: number | null;
   /** Check if this star's light spectrum has been measured. */
@@ -457,17 +460,6 @@ export interface Spectrum {
   plotData?: Record<string, number[]>;
   /** Flexible index to accommodate additional data from the backend. */
   [key: string]: any;
-}
-
-/**
- * Tracks when a star was detected during a specific observing session.
- *
- * If a star is observed on 5 different nights, it will have 5 of
- * these records combined into its final light curve.
- */
-export interface StellarSessionMatch {
-  sessionId: string;
-  angularSeparationArcsec: number;
 }
 
 /**
@@ -510,65 +502,6 @@ export interface TargetStarCount {
   starCount?: number;
   hasSpectra?: boolean;
   hasPhotometry?: boolean;
-}
-
-/**
- * A star's own extracted spectrum, and what it suggests about the star.
- *
- * Bundles spectroscopy's results the same way `PhotometryResult` bundles
- * photometry's: the processed measurement itself alongside what was
- * derived from it, in one place on `StellarObject`, instead of as
- * several same-topic fields scattered directly on the star.
- */
-export interface SpectroscopyResult {
-  wavelengthsAngstrom?: number[];
-  intensities?: number[];
-  intensityErrors?: number[] | null;
-  quantumEfficiencyCorrectedIntensities?: number[] | null;
-  responseCorrectedIntensities?: number[] | null;
-  responseCorrectedIntensityErrors?: number[] | null;
-  intensityNoiseModel?: SpectralNoiseModelRecord | null;
-  selfDeterminedSpectralType?: string;
-  selfDeterminedSpectralTypeRms?: number | null;
-  selfDeterminedSpectralTypeNote?: string;
-  selfDeterminedSpectralTypeCandidates?: Record<string, any>[];
-  probableSpectralFeatures?: Record<string, any>[];
-  emissionLines?: Record<string, any>[];
-  detectionLabelLimits?: DetectionLabelLimits | null;
-  isEmissionLineSource?: boolean;
-  starPositionPx?: number[] | null;
-  requestedWavelengthRangeAngstrom?: number[] | null;
-  validFraction?: number | null;
-  rectangle?: any | null;
-  detectedAngle?: number | null;
-  dispersionAngle?: number | null;
-  trailCenterlinePx?: number[] | null;
-  trailWidthPx?: number[] | null;
-  secondOrderBlueToRedRatio?: number[] | null;
-  resolutionElementAngstrom?: number | null;
-  measuredLineSpread?: MeasuredLineSpread | null;
-  extractionRadius?: number | null;
-  neighborWingFraction?: number[] | null;
-  neighborWingStatus?: string | null;
-  neighborShareEstimate?: number | null;
-  neighborOverlapCount?: number;
-  possibleNeighborContamination?: Record<string, number | null>[] | null;
-  countsPerSecondFactor?: number | null;
-  catalogComparison?: CatalogComparison | null;
-  inputQuality?: InputQualityAssessment | null;
-  stageQuality?: StageQualityCheckpoint[];
-  wavelengthZeroPoint?: WavelengthZeroPointRecord | null;
-  reddening?: ReddeningRecord | null;
-  lineIndexClassification?: LineIndexClassification | null;
-  extractionDiagnostics?: SpectralExtractionDiagnostics | null;
-  extinctionCorrection?: ExtinctionCorrectionRecord | null;
-  differentialRefraction?: DifferentialRefractionRecord | null;
-  gaiaXpComparison?: GaiaXpComparison | null;
-  generatedByJobId?: string | null;
-  /** Measure how much closer the best reference is than the runner-up. */
-  rmsGapToSecondBest?: number | null;
-  /** Measure how much closer the best reference is than the next class. */
-  rmsGapToNextClass?: number | null;
 }
 
 /**
@@ -636,61 +569,6 @@ export interface MeasuredLineSpread {
   fwhmPx?: number[];
   scatterPx?: number[];
   sampleCount?: number[];
-}
-
-/**
- * The camera numbers behind a spectrum's per-sample errors.
- *
- * Mirrors `PixelNoiseModel` in the spectroscopy pipeline. The error of each
- * sample comes from the photon noise of its pixels (which needs the camera's
- * gain), the read noise, and the error of the sky level. When a number is
- * not known for the camera, the pipeline assumes one and says so here.
- */
-export interface SpectralNoiseModelRecord {
-  gainEPerAdu: number;
-  readNoiseE: number;
-  gainIsAssumed: boolean;
-  readNoiseIsAssumed: boolean;
-  aduPerStoredUnit?: number;
-  framesAveraged?: number;
-  framesAreAssumed?: boolean;
-  rejectionMapUsed?: boolean;
-}
-
-/**
- * The reddening correction applied before a spectrum was classified.
- *
- * Dust between us and a star dims blue light more than red light and tilts
- * the spectrum toward the red. The colour excess E(B-V) measures how much,
- * in magnitudes. When a catalog gives E(B-V) for a star, the pipeline
- * removes the tilt (see `interstellar_extinction`) and classifies both the
- * observed and the dereddened spectrum. This record keeps both results.
- */
-export interface ReddeningRecord {
-  ebv: number;
-  ebvSource: string;
-  gaiaSourceId?: string;
-  observedBestType?: string;
-  dereddenedBestType?: string;
-  typeShiftSteps?: number | null;
-}
-
-/**
- * A spectral type estimated from line strengths alone.
- *
- * Each index is the depth of one spectral line or band below the continuum
- * next to it, as a fraction of that continuum (0.1 means 10% dimmer). The
- * same indices are measured on every bundled reference spectrum after
- * blurring it to the instrument's resolution. The best type is the
- * reference whose indices are closest to the star's. It is a cross-check on
- * the template classifier, not a replacement for it.
- */
-export interface LineIndexClassification {
-  bestType: string;
-  distance: number;
-  indices?: Record<string, number>;
-  templateFitType?: string;
-  stepsFromTemplateFit?: number | null;
 }
 
 /**
@@ -1013,135 +891,6 @@ export interface WavelengthScaleSummary {
   consistencyPValue?: number | null;
   unappliedNames?: string[];
   clippedNames?: string[];
-}
-
-/**
- * The result of searching a star's brightness for repeating cycles.
- *
- * A "periodogram" tests many possible repeat lengths (periods) against
- * a star's brightness history and reports which one fits best -- the
- * way you might try different guesses for a song's beat until one
- * lines up.
- */
-export interface PeriodogramResult {
-  bestPeriodDays?: number;
-  power?: number;
-  falseAlarmProbability?: number;
-  verdict?: string;
-  note?: string;
-  cyclesObserved?: number | null;
-  searchedMinPeriodDays?: number | null;
-  searchedMaxPeriodDays?: number | null;
-  shuffleCount?: number | null;
-  nullBlockLength?: number | null;
-  familyWiseFalseAlarmProbability?: number | null;
-  searchesInFamily?: number | null;
-  uncorrectedVerdict?: string;
-  verdictChecks?: GateResult[];
-  unconfirmed?: boolean;
-}
-
-/**
- * Data for a brief, repeating dip in a star's brightness.
- *
- * This "transit" pattern is how astronomers find planets around other
- * stars, but the same box-shaped dip also shows up when the "star" is
- * actually two stars and one passes in front of the other (an
- * eclipsing binary) -- the detection math (see
- * `VariabilityAnalyzer.run_bls_transit_search`) doesn't know which
- * caused it, so this model doesn't assume either.
- */
-export interface TransitCandidate {
-  periodDays?: number;
-  transitDepthMag?: number;
-  transitDurationHours?: number;
-  epochT0?: number;
-  transitSnr?: number;
-  transitConfidence?: number;
-  falseAlarmProbability?: number;
-  transitCount?: number;
-  pointsInTransit?: number;
-  verdict?: string;
-  note?: string;
-  searchedMinPeriodDays?: number | null;
-  searchedMaxPeriodDays?: number | null;
-  shuffleCount?: number | null;
-  nullBlockLength?: number | null;
-  familyWiseFalseAlarmProbability?: number | null;
-  searchesInFamily?: number | null;
-  uncorrectedVerdict?: string;
-  verdictChecks?: GateResult[];
-  unconfirmed?: boolean;
-}
-
-/**
- * What one observing session contributed to a merged light curve.
- *
- * A star seen on several nights has one merged light curve. Each night
- * is normalized against its own group of comparison stars, so the
- * levels of the nights are only comparable if those groups behave
- * alike. This record keeps what a reader needs to judge that: which
- * session, how many comparison stars it used, how bright their
- * typical member was, and where the star's own normalized level sat.
- */
-export interface SessionPhotometrySummary {
-  sessionId: string;
-  pointCount?: number;
-  medianNormalizedFlux?: number | null;
-  normalizedFluxScatter?: number | null;
-  comparisonStarCount?: number | null;
-  ensembleMedianFlux?: number | null;
-  comparisonStarIds?: string[];
-  comparisonScatterMag?: number | null;
-  comparisonRejectedCount?: number | null;
-  tieStatus?: string | null;
-  tieFactor?: number | null;
-  tieUncertainty?: number | null;
-}
-
-/**
- * A record of how a star's brightness changes over time: a light curve.
- */
-export interface PhotometryResult {
-  timestamps?: string[];
-  fluxes?: number[];
-  fluxesNormalized?: number[];
-  fluxesDetrended?: number[];
-  airmasses?: number[];
-  magnitudes?: number[];
-  isSaturated?: boolean[];
-  saturatedPointsRemoved?: number;
-  lightCurveWithheldReason?: string | null;
-  notJudgedReason?: string | null;
-  fluxErrors?: number[];
-  fluxesNormalizedErrors?: number[];
-  fluxesDetrendedErrors?: number[];
-  errorsAssumeUnitGain?: boolean | null;
-  errorsAssumeZeroReadNoise?: boolean | null;
-  timeBjdTdb?: number[];
-  timeBasis?: string | null;
-  nearestNeighborDistancePx?: number | null;
-  nearestNeighborFluxRatio?: number | null;
-  maskedSkyFraction?: number | null;
-  crowded?: boolean | null;
-  periodogram?: PeriodogramResult | null;
-  transitCandidate?: TransitCandidate | null;
-  meanFlux?: number | null;
-  coefficientOfVariation?: number | null;
-  inputQuality?: InputQualityAssessment | null;
-  outputQuality?: OutputQualityAssessment | null;
-  generatedByJobId?: string | null;
-  sessionSummaries?: SessionPhotometrySummary[];
-  betweenSessionAmplitudeMag?: number | null;
-  betweenSessionSignificance?: number | null;
-  instrumentalMag?: number | null;
-  rmsMag?: number | null;
-  excessScatter?: number | null;
-  reducedChiSquare?: number | null;
-  stetsonJ?: number | null;
-  variabilityScore?: number | null;
-  falseAlarmProbability?: number | null;
-  falseDiscoveryQValue?: number | null;
 }
 
 /**
@@ -2026,6 +1775,8 @@ export interface SkySource {
   commonName: string;
   /** A star's catalog spectral type. None for a target. */
   spectralType?: string | null;
+  /** The catalog's object type, such as SIMBAD's 'Star' or 'Galaxy'. None when the catalog gave none, and for the library's own stars and targets. */
+  objectType?: string | null;
   /** A star's magnitude. None when unknown. */
   magnitude?: number | null;
   /** True when the library holds a spectrum for it. */
@@ -5036,6 +4787,107 @@ export interface StackQualityReport {
 }
 
 /**
+ * The star's brightness over time, as the app reads it.
+ *
+ * The lists hold one entry per light-curve point, in time order. The
+ * single numbers and the ``periodogram`` and ``transitCandidate`` are those
+ * of the setup with the most points; ``setups`` holds the result of every
+ * setup.
+ */
+export interface StarPhotometryTransfer {
+  timestamps?: string[];
+  fluxes?: number[];
+  fluxesNormalized?: number[];
+  fluxesDetrended?: number[];
+  airmasses?: number[];
+  magnitudes?: number[];
+  isSaturated?: boolean[];
+  lightCurveWithheldReason?: string | null;
+  notJudgedReason?: string | null;
+  fluxErrors?: number[];
+  fluxesNormalizedErrors?: number[];
+  fluxesDetrendedErrors?: number[];
+  errorsAssumeUnitGain?: boolean | null;
+  errorsAssumeZeroReadNoise?: boolean | null;
+  timeBjdTdb?: number[];
+  timeBasis?: string | null;
+  nearestNeighborDistancePx?: number | null;
+  nearestNeighborFluxRatio?: number | null;
+  maskedSkyFraction?: number | null;
+  crowded?: boolean | null;
+  periodogram?: StarPeriodogramTransfer | null;
+  transitCandidate?: StarTransitTransfer | null;
+  meanFlux?: number | null;
+  coefficientOfVariation?: number | null;
+  generatedByJobId?: string | null;
+  sessionSummaries?: StarSessionTransfer[];
+  setups?: StarSetupVariabilityTransfer[];
+  betweenSessionAmplitudeMag?: number | null;
+  betweenSessionSignificance?: number | null;
+  excessScatter?: number | null;
+  reducedChiSquare?: number | null;
+  stetsonJ?: number | null;
+  variabilityScore?: number | null;
+  falseAlarmProbability?: number | null;
+  falseDiscoveryQValue?: number | null;
+}
+
+/**
+ * The star's spectrum and what it suggests, as the app reads it.
+ *
+ * Arrays are plain lists. ``features`` holds the lines the classifier
+ * tested, one entry per row of the spectrum's features table.
+ */
+export interface StarSpectroscopyTransfer {
+  wavelengthsAngstrom?: number[];
+  intensities?: number[];
+  intensityErrors?: number[] | null;
+  responseCorrectedIntensities?: number[] | null;
+  responseCorrectedIntensityErrors?: number[] | null;
+  selfDeterminedSpectralType?: string;
+  /** The two types that bound the 68% range of the type, earlier type first. */
+  spectralTypeRange?: string[] | null;
+  /** How likely it is, from 0 to 1, that the spectral class (the letter) is right. */
+  classProbability?: number | null;
+  selfDeterminedSpectralTypeNote?: string;
+  reddeningEbv?: number | null;
+  reddeningEbvLower?: number | null;
+  reddeningEbvUpper?: number | null;
+  redshift?: number | null;
+  redshiftErr?: number | null;
+  features?: StarSpectralFeatureTransfer[];
+  /** How the p-values of the absorption tests were made. */
+  pValueMethod?: string | null;
+  detectionLabelLimits?: Record<string, any> | null;
+  isEmissionLineSource?: boolean;
+  starPositionPx?: number[] | null;
+  requestedWavelengthRangeAngstrom?: number[] | null;
+  validFraction?: number | null;
+  rectangle?: any | null;
+  detectedAngle?: number | null;
+  dispersionAngle?: number | null;
+  trailCenterlinePx?: number[] | null;
+  trailWidthPx?: number[] | null;
+  secondOrderBlueToRedRatio?: number[] | null;
+  resolutionElementAngstrom?: number | null;
+  measuredLineSpread?: Record<string, any> | null;
+  extractionRadius?: number | null;
+  neighborWingFraction?: number[] | null;
+  neighborWingStatus?: string | null;
+  neighborShareEstimate?: number | null;
+  neighborOverlapCount?: number;
+  possibleNeighborContamination?: Record<string, number | null>[] | null;
+  countsPerSecondFactor?: number | null;
+  catalogComparison?: Record<string, any> | null;
+  wavelengthZeroPoint?: Record<string, any> | null;
+  extractionDiagnostics?: Record<string, any> | null;
+  extinctionCorrection?: Record<string, any> | null;
+  differentialRefraction?: Record<string, any> | null;
+  gaiaXpComparison?: Record<string, any> | null;
+  generatedByJobId?: string | null;
+}
+
+/**
  * One observation session's overall lifecycle state.
  *
  * `SUSPENDED` means an unsafe verdict halted advancement without ending
@@ -6248,6 +6100,136 @@ export interface StackComparison {
   after: StackMeasurements;
   changes?: Record<string, number | null>;
   summary?: string[];
+}
+
+/**
+ * The result of searching a star's brightness for repeating cycles.
+ */
+export interface StarPeriodogramTransfer {
+  bestPeriodDays?: number;
+  power?: number;
+  falseAlarmProbability?: number;
+  verdict?: string;
+  note?: string;
+  cyclesObserved?: number | null;
+  searchedMinPeriodDays?: number | null;
+  searchedMaxPeriodDays?: number | null;
+  shuffleCount?: number | null;
+  nullBlockLength?: number | null;
+  /** The false-discovery value of the search among the field's searches. */
+  qValue?: number | null;
+  searchesInFamily?: number | null;
+  uncorrectedVerdict?: string;
+  verdictChecks?: Record<string, any>[];
+  unconfirmed?: boolean;
+}
+
+/**
+ * A brief, repeating dip in a star's brightness.
+ */
+export interface StarTransitTransfer {
+  periodDays?: number;
+  transitDepthMag?: number;
+  transitDurationHours?: number;
+  epochT0?: number;
+  transitSnr?: number;
+  transitConfidence?: number;
+  falseAlarmProbability?: number;
+  transitCount?: number;
+  pointsInTransit?: number;
+  verdict?: string;
+  note?: string;
+  searchedMinPeriodDays?: number | null;
+  searchedMaxPeriodDays?: number | null;
+  shuffleCount?: number | null;
+  nullBlockLength?: number | null;
+  /** The false-discovery value of the search among the field's searches. */
+  qValue?: number | null;
+  searchesInFamily?: number | null;
+  uncorrectedVerdict?: string;
+  verdictChecks?: Record<string, any>[];
+  unconfirmed?: boolean;
+}
+
+/**
+ * What one observing session contributed to a merged light curve.
+ */
+export interface StarSessionTransfer {
+  sessionId: string;
+  pointCount?: number;
+  medianNormalizedFlux?: number | null;
+  normalizedFluxScatter?: number | null;
+  comparisonStarCount?: number | null;
+  ensembleMedianFlux?: number | null;
+  comparisonStarIds?: string[];
+  comparisonScatterMag?: number | null;
+  comparisonRejectedCount?: number | null;
+  tieStatus?: string | null;
+  tieFactor?: number | null;
+  tieUncertainty?: number | null;
+}
+
+/**
+ * Whether a star's brightness changes, for one setup and filter.
+ */
+export interface StarSetupVariabilityTransfer {
+  configurationId?: string | null;
+  filter?: string | null;
+  pointCount?: number;
+  timeSpanDays?: number | null;
+  score?: number | null;
+  excessScatter?: number | null;
+  reducedChiSquare?: number | null;
+  stetsonJ?: number | null;
+  coefficientOfVariation?: number | null;
+  /** Chance that a constant star scatters this much by noise alone. */
+  pValue?: number | null;
+  pValueMethod?: string | null;
+  /** The false-discovery value of the test among the field's stars. */
+  qValue?: number | null;
+  /** How many stars the false-discovery correction ran over. */
+  qFamily?: number | null;
+  betweenSessionAmplitudeMag?: number | null;
+  betweenSessionSignificance?: number | null;
+  periodogram?: StarPeriodogramTransfer | null;
+  transitCandidate?: StarTransitTransfer | null;
+  /** Why the variability was not judged, or `None`. */
+  reason?: string | null;
+  notes?: string[];
+}
+
+/**
+ * One line the classifier tested in a spectrum, as the app reads it.
+ *
+ * A value that was not measured is `None`. The verdict is ``detected``,
+ * ``possible``, ``not_seen`` or ``not_measurable``, or ``nebula_light`` for
+ * a line the sky bands show too, so it is not the star's own.
+ */
+export interface StarSpectralFeatureTransfer {
+  name: string;
+  /** Where the line sits at rest, in Angstroms. */
+  restWavelength?: number | null;
+  /** absorption (a dip), band (a molecular dip) or emission (a bump). */
+  lineType: string;
+  /** Where the dip or bump was found, in Angstroms. */
+  measuredWavelength?: number | null;
+  /** How far a dip falls below the continuum, or a bump rises above it, as a fraction of it. */
+  depth?: number | null;
+  /** Lower end of the 68% range of the depth. */
+  depthLower?: number | null;
+  /** Upper end of the 68% range of the depth. */
+  depthUpper?: number | null;
+  /** Width of continuum with the same area as the line, in Angstroms. */
+  equivalentWidth?: number | null;
+  /** The 1-sigma error bar of the equivalent width, in Angstroms. */
+  equivalentWidthErr?: number | null;
+  /** The depth divided by its error bar, in sigma. */
+  significance?: number | null;
+  /** Chance that noise alone gives a feature this strong. */
+  pValue?: number | null;
+  verdict: string;
+  /** A nearby line or band that shares the dip, or `None`. */
+  blendedWith?: string | null;
 }
 
 /**

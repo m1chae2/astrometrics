@@ -435,11 +435,24 @@ class _FakeCatalogAccess:
 def test_simbad_names_are_added_to_saved_records_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Missing aliases are added to a saved record and nothing else."""
     from astrometricslib._internal.drivers import catalog_access as catalog_module
+    from astrometricslib.models.catalog_values import CatalogValues
     from astrometricslib.models.stack_identification import NamedDetection
     from astrometricslib.models.stellar_source import StellarObject
 
-    saved = StellarObject(id="Gaia DR3 11", name="Gaia DR3 11", aliases=["HIP 5"], magnitude=7.5)
-    fake = _FakeCatalogAccess([saved])
+    saved = StellarObject(
+        id="Gaia DR3 11",
+        name="Gaia DR3 11",
+        catalog=CatalogValues(
+            source="Gaia DR3",
+            job_id="",
+            sky=SkyCoord(0.0 * u.deg, 0.0 * u.deg),
+            aliases=["HIP 5"],
+            mag=7.5,
+            band="G",
+        ),
+    )
+    no_catalog = StellarObject(id="Gaia DR3 22", name="Gaia DR3 22")
+    fake = _FakeCatalogAccess([saved, no_catalog])
     monkeypatch.setattr(catalog_module, "CatalogAccess", lambda _config: fake)
 
     def star(gaia: str, name: str, aliases: list[str]) -> NamedDetection:
@@ -464,7 +477,7 @@ def test_simbad_names_are_added_to_saved_records_only(monkeypatch: pytest.Monkey
 
     stars = [
         star("11", "HD 214181", ["HIP 5", "TYC 2743-1974-1"]),
-        star("22", "HD 9", ["TYC 1-1-1"]),  # no saved record: stays uncreated
+        star("22", "HD 9", ["TYC 1-1-1"]),  # a record with no catalog values: nowhere to keep names
         star("33", "HD 7", ["TYC 7-7-7"]),  # Gaia number SIMBAD does not list: not trusted
     ]
     listed = [SimbadStarNames(f"Gaia DR3 {gaia}", "", int(gaia), []) for gaia in ("11", "22")]
@@ -472,12 +485,13 @@ def test_simbad_names_are_added_to_saved_records_only(monkeypatch: pytest.Monkey
 
     assert updated == 1
     record = fake.records["Gaia DR3 11"]
-    assert record.aliases == ["HIP 5", "HD 214181", "TYC 2743-1974-1"]
-    assert (record.id, record.name, record.magnitude) == ("Gaia DR3 11", "Gaia DR3 11", 7.5)
-    assert set(fake.records) == {"Gaia DR3 11"}
+    assert record.catalog.aliases == ["HIP 5", "HD 214181", "TYC 2743-1974-1"]
+    assert (record.id, record.name, record.catalog.mag) == ("Gaia DR3 11", "Gaia DR3 11", 7.5)
+    assert set(fake.records) == {"Gaia DR3 11", "Gaia DR3 22"}
+    assert fake.records["Gaia DR3 22"].catalog is None
     # A second run finds nothing to add.
     assert module._record_simbad_aliases(None, stars, listed) == 0
-    assert fake.records["Gaia DR3 11"].aliases == ["HIP 5", "HD 214181", "TYC 2743-1974-1"]
+    assert fake.records["Gaia DR3 11"].catalog.aliases == ["HIP 5", "HD 214181", "TYC 2743-1974-1"]
 
 
 def test_a_file_saved_before_library_ids_gets_them_when_read(

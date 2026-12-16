@@ -76,17 +76,30 @@ def _make_star_identifier() -> StarIdentifier:
     return StarIdentifier(config=config)
 
 
-def _make_center_stellar_object(width: int, height: int) -> StellarObject:
-    obj = StellarObject()
-    obj.name = "Star 1"
-    obj.star_data = {"x_centroid": width / 2.0, "y_centroid": height / 2.0, "flux": 50000.0}
-    return obj
+def _stars_at(identifier: StarIdentifier, positions: list[tuple[float, float]]) -> list[StellarObject]:
+    """Make detected stars at pixel positions, as the identifier makes them.
+
+    Parameters
+    ----------
+    identifier : `StarIdentifier`
+        The identifier, which keeps each star's finder row.
+    positions : `list` [`tuple` [`float`, `float`]]
+        The ``(x, y)`` pixel position of each star.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        One star for each position, named ``Star_<n>``.
+    """
+    return identifier._build_stellar_objects_from_sources([
+        {"x_centroid": x, "y_centroid": y, "flux": 50000.0} for x, y in positions
+    ])
 
 
 def test_wcs_based_identification_skips_closer_galaxy_and_uses_star(monkeypatch: pytest.MonkeyPatch) -> None:
     """WCS path: nearest-neighbor matching must not consider galaxies."""
     identifier = _make_star_identifier()
-    identifier.stellar_objects = [_make_center_stellar_object(1000, 1000)]
+    identifier.stellar_objects = _stars_at(identifier, [(500.0, 500.0)])
 
     monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=_build_simbad_table()))
 
@@ -100,7 +113,9 @@ def test_wcs_based_identification_skips_closer_galaxy_and_uses_star(monkeypatch:
     assert "LEDA" not in identified.name
     assert "PGC" not in identified.name
     assert identified.name in ("Vega", "* alf Lyr")
-    assert identified.is_catalog_identified is True
+    assert identified.catalog is not None
+    assert identified.catalog.source == "SIMBAD"
+    assert identified.sky is not None
 
 
 def test_identify_stars_with_wcs_public_api_identifies_every_star(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -110,11 +125,7 @@ def test_identify_stars_with_wcs_public_api_identifies_every_star(monkeypatch: p
     list.
     """
     identifier = _make_star_identifier()
-    center_star = _make_center_stellar_object(1000, 1000)
-    off_center_star = StellarObject()
-    off_center_star.name = "Star 2"
-    off_center_star.star_data = {"x_centroid": 100.0, "y_centroid": 100.0, "flux": 20000.0}
-    stellar_objects = [center_star, off_center_star]
+    stellar_objects = _stars_at(identifier, [(500.0, 500.0), (100.0, 100.0)])
 
     monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=_build_simbad_table()))
 
@@ -162,10 +173,13 @@ def test_process_image_names_the_stars_with_the_solution_it_finds(monkeypatch: p
         lambda stellar_objects, wcs, width, height: named.append((stellar_objects, wcs)),
     )
 
-    identifier.process_image(np.zeros((100, 100)))
+    stars, _wcs, detections = identifier.process_image(np.zeros((100, 100)))
 
     assert len(named) == 1
     assert named[0][0] is identifier.stellar_objects
+    assert named[0][0] is stars
+    assert list(detections["star_id"]) == [star.id for star in stars]
+    assert len(detections) == len(sources)
 
 
 def test_process_image_reports_each_step_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,10 +222,14 @@ def test_a_frame_with_no_solution_gets_no_star_names(monkeypatch: pytest.MonkeyP
     query_region = MagicMock(return_value=_build_simbad_table())
     monkeypatch.setattr(identifier.simbad, "query_region", query_region)
 
-    stellar_objects = identifier.find_stars_in_image(MagicMock(data=MagicMock(ndim=2, shape=(1000, 1000))))
+    stellar_objects, detections = identifier.find_stars_in_image(
+        MagicMock(data=MagicMock(ndim=2, shape=(1000, 1000)))
+    )
 
     assert [star.id for star in stellar_objects] == ["Star_1"]
-    assert stellar_objects[0].is_catalog_identified is False
+    assert stellar_objects[0].catalog is None
+    assert stellar_objects[0].sky is None
+    assert list(detections["star_id"]) == ["Star_1"]
     query_region.assert_not_called()
 
 
@@ -242,7 +260,7 @@ def test_no_stellar_matches_leaves_generic_name_and_logs_warning(
     A warning is logged so the fallback is visible in script output.
     """
     identifier = _make_star_identifier()
-    identifier.stellar_objects = [_make_center_stellar_object(1000, 1000)]
+    identifier.stellar_objects = _stars_at(identifier, [(500.0, 500.0)])
 
     galaxy_only_table = Table({
         "main_id": Column(["LEDA 2131369"], dtype=object),
@@ -259,7 +277,7 @@ def test_no_stellar_matches_leaves_generic_name_and_logs_warning(
         result_table, _ = identifier._query_simbad_region(VEGA_RA_DEG, VEGA_DEC_DEG, None, 1000, 1000)
 
     assert result_table is None
-    assert identifier.stellar_objects[0].name == "Star 1"
+    assert identifier.stellar_objects[0].name == "Star_1"
     assert any("no stellar-type simbad entries" in record.message.lower() for record in caplog.records)
 
 
@@ -351,7 +369,7 @@ class TestGaiaCircuitBreaker:
         assert field.missing_tiles == []
 
 
-def _apply_simbad_match_for_v_column(v_values, v_mask) -> StellarObject:  # ruff: ignore[missing-type-function-argument]
+def _apply_simbad_match_for_v_column(v_values: list[float], v_mask: list[bool]) -> StellarObject:
     """Run `_apply_simbad_match` on a one-row table with the given V value.
 
     Returns
@@ -366,15 +384,16 @@ def _apply_simbad_match_for_v_column(v_values, v_mask) -> StellarObject:  # ruff
         "V": MaskedColumn(v_values, mask=v_mask),
     })
     stellar_object = StellarObject()
-    _make_star_identifier()._apply_simbad_match(stellar_object, table[0], VEGA_RA_DEG, VEGA_DEC_DEG)
+    _make_star_identifier()._apply_simbad_match(stellar_object, table[0], VEGA_RA_DEG, VEGA_DEC_DEG, 0.5)
     return stellar_object
 
 
 def test_simbad_match_keeps_real_magnitude() -> None:
-    """A SIMBAD V magnitude is copied onto the star unchanged."""
+    """A SIMBAD V magnitude goes into the catalog values unchanged."""
     stellar_object = _apply_simbad_match_for_v_column([0.03], [False])
 
-    assert stellar_object.magnitude == pytest.approx(0.03)
+    assert stellar_object.catalog.mag == pytest.approx(0.03)
+    assert stellar_object.catalog.band == "V"
 
 
 def test_simbad_match_without_v_magnitude_leaves_magnitude_unknown() -> None:
@@ -386,18 +405,19 @@ def test_simbad_match_without_v_magnitude_leaves_magnitude_unknown() -> None:
     """
     stellar_object = _apply_simbad_match_for_v_column([0.0], [True])
 
-    assert stellar_object.magnitude is None
-    assert stellar_object.is_catalog_identified is True
+    assert stellar_object.catalog is not None
+    assert stellar_object.catalog.mag is None
+    assert stellar_object.catalog.band is None
 
 
 def test_simbad_match_with_nan_v_magnitude_leaves_magnitude_unknown() -> None:
     """A NaN V value is treated as missing rather than stored."""
     stellar_object = _apply_simbad_match_for_v_column([float("nan")], [False])
 
-    assert stellar_object.magnitude is None
+    assert stellar_object.catalog.mag is None
 
 
-def _apply_gaia_match_for_g_column(g_values, g_mask) -> StellarObject:  # ruff: ignore[missing-type-function-argument]
+def _apply_gaia_match_for_g_column(g_values: list[float], g_mask: list[bool]) -> StellarObject:
     """Run `_apply_gaia_match` on a one-row table with the given G value.
 
     Returns
@@ -410,26 +430,29 @@ def _apply_gaia_match_for_g_column(g_values, g_mask) -> StellarObject:  # ruff: 
         "phot_g_mean_mag": MaskedColumn(g_values, mask=g_mask),
     })
     stellar_object = StellarObject()
-    _make_star_identifier()._apply_gaia_match(stellar_object, table[0], 250.76, 36.72)
+    _make_star_identifier()._apply_gaia_match(stellar_object, table[0], 250.76, 36.72, 0.5)
     return stellar_object
 
 
 def test_gaia_match_keeps_real_magnitude() -> None:
-    """A Gaia G magnitude is copied onto the star unchanged."""
+    """A Gaia G magnitude goes into the catalog values unchanged."""
     stellar_object = _apply_gaia_match_for_g_column([15.25], [False])
 
-    assert stellar_object.magnitude == pytest.approx(15.25)
+    assert stellar_object.catalog.mag == pytest.approx(15.25)
+    assert stellar_object.catalog.band == "G"
 
 
 def test_gaia_match_without_g_magnitude_leaves_magnitude_unknown() -> None:
     """A masked G value must give `None`, not a fake magnitude of 0.0."""
     stellar_object = _apply_gaia_match_for_g_column([0.0], [True])
 
-    assert stellar_object.magnitude is None
-    assert stellar_object.is_catalog_identified is True
+    assert stellar_object.catalog is not None
+    assert stellar_object.catalog.mag is None
 
 
-def _apply_simbad_match_for_colour(b_values, b_mask, v_values, v_mask) -> StellarObject:  # ruff: ignore[missing-type-function-argument]
+def _apply_simbad_match_for_colour(
+    b_values: list[float], b_mask: list[bool], v_values: list[float], v_mask: list[bool]
+) -> StellarObject:
     """Run `_apply_simbad_match` on a one-row table with the given B and V.
 
     Returns
@@ -445,23 +468,23 @@ def _apply_simbad_match_for_colour(b_values, b_mask, v_values, v_mask) -> Stella
         "B": MaskedColumn(b_values, mask=b_mask),
     })
     stellar_object = StellarObject()
-    _make_star_identifier()._apply_simbad_match(stellar_object, table[0], VEGA_RA_DEG, VEGA_DEC_DEG)
+    _make_star_identifier()._apply_simbad_match(stellar_object, table[0], VEGA_RA_DEG, VEGA_DEC_DEG, 0.5)
     return stellar_object
 
 
 def test_simbad_match_records_the_catalog_colour() -> None:
     """B minus V is stored when SIMBAD has both."""
     stellar_object = _apply_simbad_match_for_colour([0.03], [False], [0.03], [False])
-    assert stellar_object.b_minus_v == pytest.approx(0.0)
+    assert stellar_object.catalog.b_minus_v == pytest.approx(0.0)
 
     stellar_object = _apply_simbad_match_for_colour([12.05], [False], [11.58], [False])
-    assert stellar_object.b_minus_v == pytest.approx(0.47)
+    assert stellar_object.catalog.b_minus_v == pytest.approx(0.47)
 
 
 def test_simbad_match_without_b_or_v_leaves_the_colour_unknown() -> None:
     """A missing B or V gives `None`, never a made-up colour."""
-    assert _apply_simbad_match_for_colour([12.05], [True], [11.58], [False]).b_minus_v is None
-    assert _apply_simbad_match_for_colour([12.05], [False], [11.58], [True]).b_minus_v is None
+    assert _apply_simbad_match_for_colour([12.05], [True], [11.58], [False]).catalog.b_minus_v is None
+    assert _apply_simbad_match_for_colour([12.05], [False], [11.58], [True]).catalog.b_minus_v is None
 
 
 def test_block_average_matches_hand_computed_2x2_blocks() -> None:
@@ -545,12 +568,7 @@ def test_nearest_catalog_distances_include_far_stars_and_take_the_closer_catalog
 
     identifier = _make_star_identifier()
     monkeypatch.setattr(identifier.simbad, "query_region", MagicMock(return_value=simbad_table))
-    stellar_objects = []
-    for index in range(3):
-        star = StellarObject()
-        star.name = f"Star {index}"
-        star.star_data = {"x_centroid": float(index), "y_centroid": 0.0, "flux": 50000.0}
-        stellar_objects.append(star)
+    stellar_objects = _stars_at(identifier, [(float(index), 0.0) for index in range(3)])
     fake_wcs = MagicMock()
     fake_wcs.wcs.crval = [VEGA_RA_DEG, VEGA_DEC_DEG]
     fake_wcs.all_pix2world.side_effect = lambda x, _y, _origin: (
@@ -560,9 +578,59 @@ def test_nearest_catalog_distances_include_far_stars_and_take_the_closer_catalog
 
     identifier.identify_stars_with_wcs(stellar_objects, fake_wcs, width=1000, height=1000)
 
-    assert [star.is_catalog_identified for star in stellar_objects] == [True, False, False]
+    assert [star.catalog is not None for star in stellar_objects] == [True, False, False]
     assert sorted(identifier.nearest_catalog_separations_arcsec) == pytest.approx([3.0, 12.0, 18.0], abs=0.01)
     assert identifier.catalog_match_separations_arcsec == pytest.approx([3.0], abs=0.01)
 
     identifier.identify_stars_with_wcs([], fake_wcs, width=1000, height=1000)
     assert identifier.nearest_catalog_separations_arcsec == []
+
+
+def test_the_detection_table_has_one_row_per_star_with_units() -> None:
+    """The table holds the finder's pixel values, by the star's id."""
+    import astropy.units as u
+
+    identifier = _make_star_identifier()
+    stars = identifier._build_stellar_objects_from_sources([
+        {"xcentroid": 10.5, "ycentroid": 20.25, "flux": 900.0, "radius_px": 3.5, "fwhm": 3.1},
+        {"xcentroid": 30.0, "ycentroid": 40.0, "flux": 100.0},
+    ])
+    stars[0].id = "Gaia DR3 1"
+
+    table = identifier.detection_table(stars)
+
+    assert table.colnames == ["star_id", "xcentroid", "ycentroid", "flux", "fwhm", "radius_px"]
+    assert list(table["star_id"]) == ["Gaia DR3 1", "Star_2"]
+    assert table["xcentroid"].unit == u.pix
+    assert table["flux"].unit == u.adu
+    assert table["xcentroid"][0].value == pytest.approx(10.5)
+    assert table["radius_px"][0].value == pytest.approx(3.5)
+    assert np.isnan(table["radius_px"][1].value)
+    assert table["fwhm"][0].value == pytest.approx(3.1)
+    assert np.isnan(table["fwhm"][1].value)
+
+
+def test_two_detections_named_as_one_star_keep_the_brighter_row() -> None:
+    """A star id appears once in the table: the brighter detection keeps it."""
+    identifier = _make_star_identifier()
+    stars = identifier._build_stellar_objects_from_sources([
+        {"xcentroid": 1.0, "ycentroid": 1.0, "flux": 50.0},
+        {"xcentroid": 2.0, "ycentroid": 2.0, "flux": 80.0},
+    ])
+    stars[0].id = stars[1].id = "Gaia DR3 7"
+
+    table = identifier.detection_table(stars)
+
+    assert len(table) == 1
+    assert table["flux"][0].value == pytest.approx(80.0)
+    assert table["xcentroid"][0].value == pytest.approx(2.0)
+
+
+def test_a_star_the_identifier_did_not_make_has_no_row() -> None:
+    """Only the finder's own stars have pixel values."""
+    identifier = _make_star_identifier()
+
+    table = identifier.detection_table([StellarObject(id="Gaia DR3 9", name="x")])
+
+    assert len(table) == 0
+    assert table.colnames[0] == "star_id"

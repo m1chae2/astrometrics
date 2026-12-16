@@ -81,16 +81,10 @@ def test_the_agreement_gate_compares_letters() -> None:
         facts : `dict`
             The run facts for one star.
         """
-        from types import SimpleNamespace
+        from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
-        star = SimpleNamespace(
-            spectral_type=catalog_type,
-            spectroscopy=SimpleNamespace(
-                self_determined_spectral_type=own_type,
-                rms_gap_to_second_best=None,
-                probable_spectral_features=[],
-                resolution_element_angstrom=None,
-            ),
+        star = SpectrumRunRecord(
+            star_id="S", catalog_spectral_type=catalog_type, self_determined_spectral_type=own_type
         )
         return spectrum_facts([star])
 

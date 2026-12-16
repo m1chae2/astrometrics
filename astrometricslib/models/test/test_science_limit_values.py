@@ -3,24 +3,14 @@
 Description: A caller that quotes a limit (a spectral match limit, the dark
 temperature tolerance or a saturation limit) reads it from the row it holds,
 not from a copy of the number. These tests check that each value equals the
-library constant it replaces, and that the stored form of a spectroscopy
-result does not change.
+library constant it replaces.
 """
 
-from astrometricslib.models.stellar_source import SpectroscopyResult
 from astrometricslib.pipelines.shared.quality.metrics import FRAME_METRICS, FRAME_SATURATED_PIXEL_FRACTION
 from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
     SATURATED_BLOB_MINIMUM_PIXELS,
     SATURATED_FRAME_FRACTION,
 )
-
-
-def test_spectroscopy_result_saves_no_match_limits_or_verdicts() -> None:
-    """The saved form holds the match numbers, not their limits or verdicts."""
-    saved = SpectroscopyResult().model_dump(by_alias=True)
-    removed_names = ("poorMatchRmsLimit", "ambiguousRmsGapLimit", "isPoorMatch")
-    for removed in (*removed_names, "isAmbiguous", "isClassAmbiguous"):
-        assert removed not in saved
 
 
 def test_the_saturated_pixel_metric_lists_the_saturation_limits() -> None:

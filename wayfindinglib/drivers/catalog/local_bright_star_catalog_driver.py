@@ -18,9 +18,8 @@ from pathlib import Path
 
 import numpy as np
 
-from astrometricslib import StellarObject
 from wayfindinglib.drivers.catalog.base_catalog_driver import CatalogDriver
-from wayfindinglib.models.planning.star_values import sky_from_degrees
+from wayfindinglib.models.planning.sky_source import SkySource
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +125,7 @@ class LocalBrightStarCatalogDriver(CatalogDriver):
         dec_degrees: float,
         radius_degrees: float,
         magnitude_limit: float | None = None,
-    ) -> list[StellarObject]:
+    ) -> list[SkySource]:
         """Return bundled bright Hipparcos stars within a circular sky region.
 
         Filters the in-memory cached catalog by great-circle separation
@@ -143,8 +142,8 @@ class LocalBrightStarCatalogDriver(CatalogDriver):
 
         Returns
         -------
-        List[StellarObject]
-            Transient StellarObject instances, capped to the _MAX_RESULTS
+        List[SkySource]
+            Transient sky-source records, capped to the _MAX_RESULTS
             brightest matches. Never recorded to the database.
         """
         objects, _ = self.query_region_with_status(ra_degrees, dec_degrees, radius_degrees, magnitude_limit)
@@ -156,7 +155,7 @@ class LocalBrightStarCatalogDriver(CatalogDriver):
         dec_degrees: float,
         radius_degrees: float,
         magnitude_limit: float | None = None,
-    ) -> tuple[list[StellarObject], bool]:
+    ) -> tuple[list[SkySource], bool]:
         """Query a sky region and say whether the result cap cut the answer.
 
         Parameters
@@ -172,7 +171,7 @@ class LocalBrightStarCatalogDriver(CatalogDriver):
 
         Returns
         -------
-        objects : `list` [`StellarObject`]
+        objects : `list` [`SkySource`]
             The brightest matches, at most _MAX_RESULTS of them.
         truncated : `bool`
             True when more than _MAX_RESULTS stars matched, so the
@@ -202,14 +201,17 @@ class LocalBrightStarCatalogDriver(CatalogDriver):
             matched_rows = matched_rows[brightest_indices]
 
         objects = [
-            StellarObject(
+            SkySource(
                 id=f"HIP_{int(row['hip_id'])}",
                 name=f"HIP {int(row['hip_id'])}",
+                common_name=f"HIP {int(row['hip_id'])}",
                 ra=float(row["ra"]),
                 dec=float(row["dec"]),
-                sky=sky_from_degrees(float(row["ra"]), float(row["dec"])),
                 magnitude=float(row["magnitude"]),
-                spectralType="",
+                spectral_type="",
+                type="star",
+                is_global=True,
+                catalog_source=self.driver_name,
             )
             for row in matched_rows
         ]

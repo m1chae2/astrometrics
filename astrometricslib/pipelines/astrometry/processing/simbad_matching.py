@@ -23,7 +23,6 @@ from astropy.wcs.utils import proj_plane_pixel_scales
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
-from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -39,18 +38,18 @@ from astrometricslib.pipelines.astrometry.processing.extended_catalog_entry impo
 from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import (
     GaiaFieldMatching,
     read_catalog_magnitude,
-    read_proper_motion,
 )
 from astrometricslib.pipelines.astrometry.processing.gaia_match import record_plate_scale
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
     name_simbad_star,
 )
+from astrometricslib.pipelines.shared.catalog_values_from_rows import catalog_values_from_simbad
 from astrometricslib.pipelines.shared.simbad_object_types import (
     STAR_REGION_VOTABLE_FIELDS,
-    read_simbad_object_types,
     simbad_row_identifiers,
 )
+from astrometricslib.pipelines.shared.stored_variability import catalog_variability_from_answers
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -466,7 +465,7 @@ class SimbadMatching(GaiaFieldMatching):
         for stellar_object in stellar_objects:
             position = sky_positions.get(id(stellar_object))
             if position is None:
-                logger.warning("Star %s missing centroid in star_data; skipping.", stellar_object.name)
+                logger.warning("Star %s has no centroid; skipping.", stellar_object.name)
                 unmatched_after_simbad.append(stellar_object)
                 continue
             ra, dec = position
@@ -480,21 +479,18 @@ class SimbadMatching(GaiaFieldMatching):
                     result_table[index],
                     float(simbad_coords[index].ra.deg),
                     float(simbad_coords[index].dec.deg),
-                    measured_position=(ra, dec),
+                    separation_arcsec,
+                    is_ambiguous=is_ambiguous,
                 )
                 # The separation between where the solved WCS put this star
                 # and where the catalog says it is, which is the only direct
                 # measure of how good the solution is.
                 self.catalog_match_separations_arcsec.append(separation_arcsec)
-                stellar_object.catalog_match_quality = assess_match_quality(
-                    "simbad", separation_arcsec, is_ambiguous=is_ambiguous
-                )
                 logger.info("  SIMBAD match: %s at (%.4f, %.4f)", stellar_object.name, ra, dec)
                 continue
 
-            # SIMBAD had no match — record sky position and defer to Gaia.
-            stellar_object.right_ascension = ra
-            stellar_object.declination = dec
+            # SIMBAD had no match; the star keeps its measured position
+            # (`sky`) and goes to the Gaia fallback.
             unmatched_after_simbad.append(stellar_object)
 
         simbad_match_count = len(stellar_objects) - len(unmatched_after_simbad)
@@ -559,18 +555,20 @@ class SimbadMatching(GaiaFieldMatching):
         match: Any,
         ra: float,
         dec: float,
+        separation_arcsec: float,
         *,
-        measured_position: tuple[float, float] | None = None,
+        is_ambiguous: bool = False,
     ) -> None:
         """Copy the star details from SIMBAD into our star object.
 
         The id, name and aliases come from the naming step both
         identification paths share (`catalog_star_identity.name_simbad_star`).
         SIMBAD's position (and its proper motion, when the answer has one) go
-        into the star's `catalog` values. The star keeps the position we
-        measured through the plate solution, so a later check can compare the
-        two. Without a measured position (a caller that has none) the star
-        takes SIMBAD's.
+        into the star's `catalog` values, with the match quality and what
+        SIMBAD's object types say about variability. The star keeps the
+        position we measured through the plate solution (``sky``, set when
+        the stars were placed on the sky), so a later check can compare the
+        two.
 
         Parameters
         ----------
@@ -580,61 +578,29 @@ class SimbadMatching(GaiaFieldMatching):
             The SIMBAD row.
         ra, dec : `float`
             SIMBAD's position for the star, in degrees (epoch J2000.0).
-        measured_position : `tuple` [`float`, `float`], optional
-            Our measured position, ``(ra, dec)`` in degrees.
+        separation_arcsec : `float`
+            How far our measured position is from SIMBAD's, in arcseconds.
+        is_ambiguous : `bool`, optional
+            Whether another entry lay too close to tell apart and the
+            brightest was taken.
         """
         main_id, identifiers = simbad_row_identifiers(match)
         names = name_simbad_star(main_id or "Unknown", identifiers)
-
-        spectral_type = "Unknown"
-        for col in ["SP_TYPE", "sp_type"]:
-            if col in match.colnames:
-                spectral_type = match[col]
-                break
-        if isinstance(spectral_type, bytes):
-            spectral_type = spectral_type.decode("utf-8")
-        if not spectral_type or str(spectral_type).strip() == "":
-            spectral_type = "Unknown"
-
-        # Map SIMBAD flux (magnitude); stays None when SIMBAD has no V value.
-        magnitude = read_catalog_magnitude(match, ["V", "FLUX_V", "flux_v", "flux(V)"])
-        blue_magnitude = read_catalog_magnitude(match, ["B", "FLUX_B", "flux_b", "flux(B)"])
-
-        stellar_object.simbad_object_types = read_simbad_object_types(match)
-        stellar_object.gaia_dr3_source_id = names.gaia_source_id
+        # The astrometry run stamps its job on the record (see the runner).
+        catalog = catalog_values_from_simbad(match, "", ra_deg=ra, dec_deg=dec)
         stellar_object.name = names.name
         stellar_object.id = names.record_id
-        stellar_object.aliases = list(names.aliases)
-        stellar_object.spectral_type = str(spectral_type)
-        stellar_object.stellar_spectral_type = str(spectral_type)
-        stellar_object.magnitude = magnitude
-        stellar_object.b_minus_v = (
-            blue_magnitude - magnitude if blue_magnitude is not None and magnitude is not None else None
+        stellar_object.catalog = catalog.model_copy(
+            update={
+                "variability": catalog_variability_from_answers(catalog.object_types, None, None),
+                "quality": assess_match_quality("simbad", separation_arcsec, is_ambiguous=is_ambiguous),
+            }
         )
-        own_ra, own_dec = measured_position if measured_position is not None else (ra, dec)
-        stellar_object.right_ascension = float(own_ra)
-        stellar_object.declination = float(own_dec)
-        proper_motion = read_proper_motion(match)
-        stellar_object.catalog = CatalogValues(
-            source="SIMBAD",
-            # The astrometry run stamps its job on the match record; the
-            # reader fills this from there.
-            job_id="",
-            sky=_catalog_sky(float(ra), float(dec), _SIMBAD_EPOCH, *proper_motion),
-            aliases=list(names.aliases),
-            spectral_type=None if str(spectral_type) == "Unknown" else str(spectral_type),
-            object_types=[text for text in stellar_object.simbad_object_types.split("|") if text],
-            mag=magnitude,
-            band="V" if magnitude is not None else None,
-            b_minus_v=stellar_object.b_minus_v,
-            gaia_source_id=names.gaia_source_id,
-        )
-        stellar_object.is_catalog_identified = True
-        magnitude_text = f"{magnitude:.2f}" if magnitude is not None else "unknown"
+        magnitude_text = f"{catalog.mag:.2f}" if catalog.mag is not None else "unknown"
         logger.info(
             "  Identified: %s (%s, mag: %s) at %.4f, %.4f",
             stellar_object.name,
-            stellar_object.spectral_type,
+            catalog.spectral_type or "Unknown",
             magnitude_text,
             ra,
             dec,

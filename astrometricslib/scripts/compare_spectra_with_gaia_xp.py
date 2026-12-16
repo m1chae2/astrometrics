@@ -15,11 +15,11 @@ what the owner needs to measure the response error on real data:
   the response-corrected spectra by it would make them agree with Gaia;
 * the verdict of the `gaia_xp_agreement` gate.
 
-The script reads the response-corrected spectrum the pipeline stored. A star
-without one (the camera had no stored instrument response when it was
-processed) is listed as not compared. Gaia XP spectra are downloaded once and
-cached in ``~/.cache/astrometrics/catalogs/gaia_xp``, so a second run
-needs no network.
+The script reads the response-corrected spectrum the pipeline stored. A
+spectrum without a response correction (the camera had no stored instrument
+response when it was processed) is listed as not compared. Gaia XP spectra
+are downloaded once and cached in ``~/.cache/astrometrics/catalogs/gaia_xp``,
+so a second run needs no network.
 
 Run it with::
 
@@ -42,6 +42,7 @@ from astrometricslib._internal.drivers.interfaces.gaia_xp_driver import GaiaXpDr
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import StellarSpectrum
 from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_source_id_of
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
     COMPARISON_BANDS_ANGSTROM,
@@ -59,15 +60,20 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
 logger = logging.getLogger(__name__)
 
 
-def compare_star(
-    star: StellarObject, driver: GaiaXpDriver, line_spread: ResolutionProfile | None
-) -> GaiaXpComparison | None:
-    """Compare one stored star with its Gaia XP spectrum.
+def compare_spectrum(
+    star: StellarObject,
+    spectrum: StellarSpectrum,
+    driver: GaiaXpDriver,
+    line_spread: ResolutionProfile | None,
+) -> GaiaXpComparison:
+    """Compare one stored spectrum with its star's Gaia XP spectrum.
 
     Parameters
     ----------
     star : `StellarObject`
-        A star from the catalog.
+        A star from the catalog, for its Gaia source id.
+    spectrum : `StellarSpectrum`
+        One of the star's stored spectra.
     driver : `GaiaXpDriver`
         Where the XP spectrum comes from.
     line_spread : `ResolutionProfile` or `None`
@@ -75,28 +81,21 @@ def compare_star(
 
     Returns
     -------
-    comparison : `GaiaXpComparison` or `None`
-        The comparison, or `None` when the star has no stored spectrum.
+    comparison : `GaiaXpComparison`
+        The comparison, or a record that says why the spectrum was not
+        compared (no Gaia id, or no response applied).
     """
-    spectroscopy = star.spectroscopy
-    if spectroscopy is None or not spectroscopy.wavelengths_angstrom:
-        return None
-    response_corrected = (
-        np.asarray(spectroscopy.response_corrected_intensities, dtype=float)
-        if spectroscopy.response_corrected_intensities
-        else None
-    )
-    # The pipeline may store the spectrum's errors beside it; use them when it
-    # does, and only XP's errors otherwise.
-    errors = getattr(spectroscopy, "response_corrected_intensity_errors", None)
+    data = spectrum.data
+    is_corrected = bool(data.meta.get("is_response_corrected", False))
+    uncertainty = data.uncertainty
     return compare_to_gaia_xp(
         driver,
         gaia_dr3_source_id_of(star),
-        np.asarray(spectroscopy.wavelengths_angstrom, dtype=float),
-        response_corrected,
-        intensity_errors=np.asarray(errors, dtype=float) if errors else None,
+        np.asarray(data.spectral_axis.value, dtype=float),
+        np.asarray(data.flux.value, dtype=float) if is_corrected else None,
+        intensity_errors=None if uncertainty is None else np.asarray(uncertainty.array, dtype=float),
         line_spread=line_spread,
-        fallback_resolution_angstrom=spectroscopy.resolution_element_angstrom
+        fallback_resolution_angstrom=spectrum.extraction.resolution_element_angstrom
         or resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value,
     )
 
@@ -207,17 +206,18 @@ def compare_target(
     Returns
     -------
     results : `list` [`tuple` [`str`, `GaiaXpComparison`]]
-        Each star's id and comparison. A star with no stored spectrum is left
-        out.
+        Each spectrum's label (the star's id, with the setup added when the
+        star has spectra of more than one setup) and comparison. A star with
+        no stored spectrum is left out.
     """
     camera_name = camera_name or astrometrics.config.get_primary_camera_name()
     line_spread = load_line_spread_profile(camera_name)
     target = astrometrics.targets.get(target_id, required=True)
     results = []
     for star in astrometrics.stars.query(target=target, has_spectra=True):
-        comparison = compare_star(star, driver, line_spread)
-        if comparison is not None:
-            results.append((star.id, comparison))
+        for spectrum in star.spectra:
+            label = star.id if len(star.spectra) == 1 else f"{star.id} ({spectrum.configuration_id})"
+            results.append((label, compare_spectrum(star, spectrum, driver, line_spread)))
     return results
 
 

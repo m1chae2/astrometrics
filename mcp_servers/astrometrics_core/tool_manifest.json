@@ -387,13 +387,6 @@
       "interim_block": "",
       "note": ""
     },
-    "star_create": {
-      "tool_class": "change-data",
-      "category": "stars",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
     "star_get": {
       "tool_class": "observe",
       "category": "stars",
@@ -407,13 +400,6 @@
       "disposition": "drop",
       "interim_block": "",
       "note": "Gives an opaque cache token for the star catalog, which is of no use to an AI client."
-    },
-    "star_get_spectrum": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "A script convenience. The AI reads a star's spectrum through star_get and star_query."
     },
     "star_get_statistics": {
       "tool_class": "observe",

@@ -113,7 +113,7 @@ def test_solve_only_returns_the_solvers_solution_and_asks_no_catalog(
     )
     identifier = _identifier(header)
 
-    _, wcs = identifier.process_image(np.zeros((100, 100)), solve_only=True)
+    _, wcs, _ = identifier.process_image(np.zeros((100, 100)), solve_only=True)
 
     assert wcs is not None
     assert wcs.wcs.crval[0] == pytest.approx(FIELD_RA_DEG)

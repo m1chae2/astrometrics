@@ -1,37 +1,38 @@
 r"""Re-analyze every stored spectrum with the current spectral analysis.
 
-Spectra saved by older versions of the pipeline have three problems this
-script repairs without re-extracting anything from the images:
+Run it after the analysis, the reference spectra or the instrument response
+changed, to bring the spectra already in the library up to date without
+extracting anything from the images again. For each stored spectrum it:
 
-1. Where the spectrum trail ran off the image, the missing part was saved
-   as brightness zero. Runs of exact zeros at either end are removed and
-   the star's ``valid_fraction`` and requested wavelength range are
-   recorded, so the spectrum shows where measurement really stopped.
-2. Samples beyond the camera's wavelength range are removed.
-3. The wavelength zero point is measured again, with the template shift
-   fit (see `pre_processing.wavelength_zero_point`). The pipeline stored the
-   wavelengths after it removed the zero point it measured. The script adds
-   the stored offset back, measures again, and removes the new offset. A
-   spectrum with no stored zero-point record is left alone, since it is not
-   known whether its wavelengths were corrected.
-4. The spectral-type match and the absorption-feature test were made with
-   older, less careful methods. They are recomputed with
-   `analyze_spectrum`: the instrument's response is removed before
-   matching reference spectra, and each feature gets a p-value, an
-   expected depth and a verdict.
-5. The pipeline scales the response-corrected flux for the difference
-   between the target's airmass and the airmass of the standard star the
-   response was fitted to (see
+1. Drops the samples that were not measured: runs of exact zeros at either
+   end of the brightness (where the trail ran off the image), samples
+   beyond the camera's wavelength range. The
+   spectrum's ``valid_fraction`` and requested wavelength range are recorded.
+2. Measures the wavelength zero point again with the template shift fit (see
+   `pre_processing.wavelength_zero_point`). The stored wavelengths already
+   have the stored offset removed, so the script adds it back, measures
+   again and removes the new offset. A spectrum with no zero-point record is
+   left alone, since it is not known whether its wavelengths were
+   corrected.
+3. Starts from the brightness before any response (the spectrum's private
+   ``QE_FLUX`` array, the brightness after the quantum-efficiency
+   correction) and removes the instrument response again, so a changed
+   response is applied once, never twice.
+4. Scales the flux for the difference between the target's airmass and the
+   airmass of the standard star the response was fitted to (see
    `pre_processing.atmospheric_extinction`). Airmass is how much air the
-   light crossed (1.0 straight overhead). The script applies the same
-   correction with the same function, so a recomputed spectrum matches the
-   one the pipeline would give. The target's airmass is the one the
-   pipeline recorded in the spectrum's ``extinction_correction`` record
-   when it read the frame header. A spectrum saved before that record
-   existed has no airmass here, so the correction is skipped and the skip
-   is recorded.
+   light crossed (1.0 straight overhead). The target's airmass is the one
+   the pipeline recorded in the spectrum's extinction record when it read
+   the frame header. A spectrum with no recorded airmass skips the
+   correction, and the skip is recorded.
+5. Repeats the spectral-type match and the line tests with
+   `analyze_spectrum` and rebuilds the classification, the line table, the
+   comparison with the catalog and the quality entries that depend on them.
+   The entries it does not measure again (the headline signal-to-noise and
+   the checks of the raw frame) stay as extracted.
 
-Check first, then apply::
+The new record keeps its target, setup and filter, so it is saved back to the
+same stack row of the star. Check first, then apply::
 
     python -m astrometricslib.scripts.recompute_spectral_analysis
 
@@ -53,15 +54,27 @@ import numpy as np
 
 from astrometricslib import Astrometrics, configure_logging
 from astrometricslib._internal.drivers.local_database import backup_catalog_database
-from astrometricslib.models.stellar_source import (
-    ExtinctionCorrectionRecord,
-    SpectroscopyResult,
-    StellarObject,
+from astrometricslib.models.spectrum_records import ExtinctionCorrectionRecord
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import (
+    EXTRA_ARRAYS_KEY,
+    InstrumentResponseRecord,
+    StellarSpectrum,
+    build_spectrum_data,
+    build_stellar_spectrum,
+)
+from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
+from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
+    output_quality_checkpoint,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
     compare_analysis_to_catalog,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import assess_input_quality
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import (
+    build_classification,
+    build_features_table,
+    build_spectrum_quality,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     apply_extinction_correction,
 )
@@ -83,12 +96,19 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point
     measure_wavelength_zero_point,
     shift_wavelengths,
 )
+from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality import (
+    assess_processing_quality,
+)
 from astrometricslib.pipelines.spectroscopy.processing.detection_label_limits import (
     build_detection_label_limits,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 
 logger = logging.getLogger(__name__)
+
+# The job id the re-analyzed quality entries carry. The spectrum keeps the job
+# that extracted it; only the entries this script measures again name this job.
+RECOMPUTE_JOB_ID = "recompute_spectral_analysis"
 
 # Fewest exact-zero samples in a row, at the start or end of a spectrum,
 # that count as "the trail ran off the image". A real spectrum can dip to
@@ -151,29 +171,36 @@ def find_measured_samples(
     return measured
 
 
-def _recorded_target_airmass(spectroscopy: SpectroscopyResult) -> float | None:
-    """Read the airmass the pipeline recorded for a stored spectrum.
+def _trimmed(values: np.ndarray | None, measured: np.ndarray) -> np.ndarray | None:
+    """Keep only the measured samples of a per-sample array.
 
     Parameters
     ----------
-    spectroscopy : `SpectroscopyResult`
-        The star's stored spectrum.
+    values : `numpy.ndarray` or `None`
+        One value per sample, or `None`.
+    measured : `numpy.ndarray`
+        `True` for each sample to keep.
 
     Returns
     -------
-    airmass : `float` or `None`
-        The target airmass in the spectrum's extinction record, or `None`
-        when the spectrum has no such record (it was saved before the
-        pipeline recorded one) or the record has no airmass.
+    trimmed : `numpy.ndarray` or `None`
+        The kept values, or `None` when there are none to trim or the array
+        does not line up with the spectrum one-to-one.
     """
-    record = spectroscopy.extinction_correction
-    return record.target_airmass if record is not None else None
+    if values is None or len(values) != measured.size:
+        return None
+    return np.asarray(values, dtype=float)[measured]
 
 
 def _remeasure_zero_point(
-    spectroscopy: SpectroscopyResult, camera_line_spread: ResolutionProfile | None
-) -> bool:
-    """Measure a stored spectrum's wavelength zero point again, in place.
+    spectrum: StellarSpectrum,
+    wavelengths: np.ndarray,
+    raw_flux: np.ndarray,
+    errors: np.ndarray | None,
+    trail_width_px: np.ndarray | None,
+    camera_line_spread: ResolutionProfile | None,
+) -> tuple[np.ndarray, WavelengthZeroPointRecord | None]:
+    """Measure a stored spectrum's wavelength zero point again.
 
     The stored wavelengths already had the old offset removed (when the
     record says it was applied). That offset is added back, the zero point is
@@ -182,60 +209,69 @@ def _remeasure_zero_point(
 
     Parameters
     ----------
-    spectroscopy : `SpectroscopyResult`
-        The stored spectrum. Its wavelengths and zero-point record are
-        replaced. A spectrum with no zero-point record is left alone.
+    spectrum : `StellarSpectrum`
+        The stored spectrum, for its zero-point record.
+    wavelengths : `numpy.ndarray`
+        The stored wavelengths, in Angstroms.
+    raw_flux : `numpy.ndarray`
+        The extracted brightness, as read off the image.
+    errors : `numpy.ndarray` or `None`
+        The 1-sigma errors that go with ``raw_flux``, when known.
+    trail_width_px : `numpy.ndarray` or `None`
+        The trail width along the spectrum.
     camera_line_spread : `ResolutionProfile` or `None`
         The camera's stored line spread, used when the trail widths give none.
 
     Returns
     -------
-    is_remeasured : `bool`
-        `True` when the zero point was measured again.
+    wavelengths : `numpy.ndarray`
+        The wavelengths with the new offset removed; the input when the
+        spectrum has no zero-point record (it is then not known whether its
+        wavelengths were corrected, so they are left alone).
+    record : `WavelengthZeroPointRecord` or `None`
+        The new record, or the old one (`None`) when nothing was measured.
     """
-    previous = spectroscopy.wavelength_zero_point
-    if previous is None or not spectroscopy.wavelengths_angstrom:
-        return False
-    stored = np.array(spectroscopy.wavelengths_angstrom, dtype=float)
+    previous = spectrum.calibration.wavelength_zero_point
+    if previous is None:
+        return wavelengths, None
     previous_offset = (
         previous.offset_angstrom if previous.is_applied and previous.offset_angstrom is not None else 0.0
     )
-    read_wavelengths = stored + previous_offset
-    errors = spectroscopy.intensity_errors
-    blur_angstrom, _is_blur_measured = resolve_resolution_element_angstrom(
-        read_wavelengths, spectroscopy.trail_width_px
-    )
-    own_line_spread = to_resolution_profile(
-        measure_line_spread(read_wavelengths, spectroscopy.trail_width_px)
-    )
+    read_wavelengths = wavelengths + previous_offset
+    blur_angstrom, _is_blur_measured = resolve_resolution_element_angstrom(read_wavelengths, trail_width_px)
+    own_line_spread = to_resolution_profile(measure_line_spread(read_wavelengths, trail_width_px))
     record = measure_wavelength_zero_point(
         read_wavelengths,
-        np.array(spectroscopy.intensities, dtype=float),
+        raw_flux,
         blur_angstrom,
         own_line_spread or camera_line_spread,
         previous.zero_order_saturated_pixel_fraction,
-        intensity_error=(
-            np.array(errors, dtype=float) if errors is not None and len(errors) == stored.size else None
-        ),
+        intensity_error=errors if errors is not None and errors.size == wavelengths.size else None,
     )
-    spectroscopy.wavelengths_angstrom = shift_wavelengths(read_wavelengths, record).tolist()
-    spectroscopy.wavelength_zero_point = record
-    return True
+    return shift_wavelengths(read_wavelengths, record), record
 
 
-def recompute_star(
+def recompute_spectrum(
     star: StellarObject,
+    spectrum: StellarSpectrum,
     instrument_response: InstrumentResponse | None,
     minimum_wavelength_angstrom: float,
     maximum_wavelength_angstrom: float,
     resolution_profile: ResolutionProfile | None = None,
-) -> bool:
-    """Repair and re-analyze one star's stored spectrum, in place.
+) -> StellarSpectrum:
+    """Repair and re-analyze one stored spectrum.
+
+    The brightness before any response (the private ``QE_FLUX`` array, or
+    ``RAW_FLUX`` when the camera has no quantum-efficiency curve) is the
+    starting point, so a changed instrument response is applied again and
+    never twice. Nothing is read from the image.
 
     Parameters
     ----------
     star : `StellarObject`
-        The star, changed in place.
+        The star the spectrum belongs to, for its catalog values.
+    spectrum : `StellarSpectrum`
+        The stored spectrum. It is not changed.
     instrument_response : `InstrumentResponse` or `None`
         The stored correction for the camera the spectrum was taken with,
         or `None` when none has been derived.
@@ -249,147 +285,276 @@ def recompute_star(
 
     Returns
     -------
-    changed : `bool`
-        `True` when the star had a spectrum to re-analyze.
+    recomputed : `StellarSpectrum`
+        A new record for the same stack. Its classification, line table,
+        calibration, extraction facts and the quality entries that depend on
+        them are measured again; the other quality entries are kept.
     """
-    spectroscopy = star.spectroscopy
-    if spectroscopy is None or not spectroscopy.wavelengths_angstrom:
-        return False
-
-    wavelengths = np.array(spectroscopy.wavelengths_angstrom, dtype=float)
-    intensities = np.array(spectroscopy.intensities, dtype=float)
-    corrected = (
-        np.array(spectroscopy.quantum_efficiency_corrected_intensities, dtype=float)
-        if spectroscopy.quantum_efficiency_corrected_intensities
-        else None
-    )
+    data = spectrum.data
+    wavelengths = np.asarray(data.spectral_axis.value, dtype=float)
+    flux = np.asarray(data.flux.value, dtype=float)
+    errors = None if data.uncertainty is None else np.asarray(data.uncertainty.array, dtype=float)
+    was_response_corrected = bool(data.meta.get("is_response_corrected", False))
+    extras = {
+        name: np.asarray(values, dtype=float) for name, values in data.meta.get(EXTRA_ARRAYS_KEY, {}).items()
+    }
+    # The brightness the analysis starts from: as extracted, and after the
+    # quantum-efficiency correction. A spectrum with no response keeps its
+    # flux as the extracted brightness.
+    raw_flux = extras.get("RAW_FLUX", flux if not was_response_corrected else None)
+    if raw_flux is None:
+        raw_flux = flux
+    corrected = extras.get("QE_FLUX")
     measured = find_measured_samples(
-        wavelengths, intensities, minimum_wavelength_angstrom, maximum_wavelength_angstrom
+        wavelengths, raw_flux, minimum_wavelength_angstrom, maximum_wavelength_angstrom
     )
     if corrected is not None and corrected.size == measured.size:
         measured &= np.isfinite(corrected)
-
-    if spectroscopy.requested_wavelength_range_angstrom is None:
-        spectroscopy.requested_wavelength_range_angstrom = [
-            float(wavelengths.min()),
-            float(wavelengths.max()),
-        ]
-    spectroscopy.valid_fraction = float(measured.mean())
-
-    def trim(values: list | None) -> list | None:
-        """Keep only the measured samples of a per-sample list.
-
-        Returns
-        -------
-        trimmed : `list` or `None`
-            The kept values, or the input unchanged if it does not line up
-            with the spectrum one-to-one.
-        """
-        if values is None or len(values) != measured.size:
-            return values
-        return np.asarray(values, dtype=float)[measured].tolist()
-
-    spectroscopy.wavelengths_angstrom = wavelengths[measured].tolist()
-    spectroscopy.intensities = intensities[measured].tolist()
-    if corrected is not None and corrected.size == measured.size:
-        spectroscopy.quantum_efficiency_corrected_intensities = corrected[measured].tolist()
-    spectroscopy.intensity_errors = trim(spectroscopy.intensity_errors)
-    spectroscopy.trail_centerline_px = trim(spectroscopy.trail_centerline_px)
-    spectroscopy.trail_width_px = trim(spectroscopy.trail_width_px)
-    spectroscopy.second_order_blue_to_red_ratio = trim(spectroscopy.second_order_blue_to_red_ratio)
-
-    if len(spectroscopy.wavelengths_angstrom) < _MINIMUM_SAMPLES_TO_ANALYZE:
-        spectroscopy.self_determined_spectral_type = "Unknown"
-        spectroscopy.self_determined_spectral_type_rms = None
-        spectroscopy.self_determined_spectral_type_note = "too little of the spectrum was measured"
-        spectroscopy.self_determined_spectral_type_candidates = []
-        spectroscopy.probable_spectral_features = []
-        spectroscopy.emission_lines = []
-        spectroscopy.is_emission_line_source = False
-        return True
-
-    _remeasure_zero_point(spectroscopy, resolution_profile)
-
-    # The instrument response was derived from QE-corrected spectra, so it
-    # is only ever applied to one -- see pipeline.py's own
-    # _apply_result_to_stellar_object, which computes this the same way.
-    best_available_intensity = (
-        spectroscopy.quantum_efficiency_corrected_intensities
-        if spectroscopy.quantum_efficiency_corrected_intensities
-        else spectroscopy.intensities
+    requested_range = spectrum.extraction.requested_wavelength_range_angstrom or [
+        float(wavelengths.min()),
+        float(wavelengths.max()),
+    ]
+    valid_fraction = float(measured.mean())
+    extraction = spectrum.extraction.model_copy(
+        update={"requested_wavelength_range_angstrom": requested_range, "valid_fraction": valid_fraction}
     )
-    response = instrument_response if spectroscopy.quantum_efficiency_corrected_intensities else None
-    response_corrected_intensity = (
-        apply_instrument_response(
-            np.array(spectroscopy.wavelengths_angstrom), np.array(best_available_intensity), response
+
+    wavelengths = wavelengths[measured]
+    raw_flux = raw_flux[measured]
+    old_flux = flux[measured]
+    errors = _trimmed(errors, measured)
+    corrected = _trimmed(corrected, measured)
+    trimmed_extras = {name: _trimmed(values, measured) for name, values in extras.items()}
+    trimmed_extras = {name: values for name, values in trimmed_extras.items() if values is not None}
+
+    if wavelengths.size < _MINIMUM_SAMPLES_TO_ANALYZE:
+        return build_stellar_spectrum(
+            wavelengths,
+            old_flux,
+            errors,
+            target_id=spectrum.target_id,
+            configuration_id=spectrum.configuration_id,
+            filter=spectrum.filter,
+            job_id=spectrum.job_id,
+            classification=build_classification(
+                {"spectral_type": "Unknown", "reason": "too little of the spectrum was measured"},
+                is_emission_source=False,
+            ),
+            features=build_features_table([], [], None),
+            calibration=spectrum.calibration,
+            extraction=extraction,
+            quality=spectrum.quality,
+            is_response_corrected=was_response_corrected,
+            extra_arrays=trimmed_extras,
         )
+
+    trail_width = trimmed_extras.get("TRAIL_WIDTH")
+    wavelengths, zero_point = _remeasure_zero_point(
+        spectrum,
+        wavelengths,
+        raw_flux,
+        errors if not was_response_corrected else None,
+        trail_width,
+        resolution_profile,
+    )
+    calibration = spectrum.calibration
+    if zero_point is not None:
+        calibration = calibration.model_copy(update={"wavelength_zero_point": zero_point})
+
+    # The instrument response was derived from QE-corrected spectra, so it is
+    # only ever applied to one (see the pipeline's `_build_spectrum_record`).
+    best_available_intensity = corrected if corrected is not None else raw_flux
+    response = instrument_response if corrected is not None else None
+    response_corrected_intensity = (
+        apply_instrument_response(wavelengths, best_available_intensity, response)
         if response is not None
         else None
     )
-    # Scale to the response star's airmass, as pipeline.py does. The frame
+    # Scale to the response star's airmass, as the pipeline does. The frame
     # header is not available here, so the airmass is the one recorded with
     # the spectrum when it was extracted.
     extinction_record = None
+    previous_extinction = spectrum.calibration.extinction_correction
     if response_corrected_intensity is not None and response is not None:
         response_corrected_intensity, extinction_record = apply_extinction_correction(
-            np.array(spectroscopy.wavelengths_angstrom),
+            wavelengths,
             response_corrected_intensity,
-            _recorded_target_airmass(spectroscopy),
+            previous_extinction.target_airmass if previous_extinction is not None else None,
             response.reference_airmass,
         )
 
+    # The stored errors belong to the stored flux. They are scaled by how much
+    # the flux changed, so a changed response moves the error bars with it.
+    corrected_errors = None
+    if errors is not None and was_response_corrected and response_corrected_intensity is not None:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.abs(response_corrected_intensity / old_flux)
+        corrected_errors = np.where(np.isfinite(ratio), errors * ratio, errors)
+
     analysis = analyze_spectrum(
-        np.array(spectroscopy.wavelengths_angstrom),
-        np.array(best_available_intensity),
+        wavelengths,
+        best_available_intensity,
         response_corrected_intensity,
-        trail_width_px=spectroscopy.trail_width_px,
+        trail_width_px=trail_width,
         extraction_box_width_px=(
-            float(spectroscopy.rectangle[3])
-            if spectroscopy.rectangle is not None and len(spectroscopy.rectangle) > 3
+            float(spectrum.extraction.rectangle[3])
+            if spectrum.extraction.rectangle is not None and len(spectrum.extraction.rectangle) > 3
             else None
         ),
         resolution_profile=resolution_profile,
-        possible_neighbor_contamination=spectroscopy.possible_neighbor_contamination,
+        possible_neighbor_contamination=spectrum.extraction.possible_neighbor_contamination,
         extinction_correction=extinction_record,
+        intensity_errors=errors if not was_response_corrected else None,
+        response_corrected_intensity_errors=corrected_errors,
+        valid_fraction=valid_fraction,
         zero_point_uncertainty_angstrom=(
-            zero_point.uncertainty_angstrom
-            if (zero_point := spectroscopy.wavelength_zero_point) is not None and zero_point.is_applied
+            calibration.wavelength_zero_point.uncertainty_angstrom
+            if calibration.wavelength_zero_point is not None and calibration.wavelength_zero_point.is_applied
             else None
         ),
     )
-    spectroscopy.extinction_correction = (
-        ExtinctionCorrectionRecord.model_validate(analysis.extinction_correction)
-        if analysis.extinction_correction is not None
-        else None
+    is_response_corrected = analysis.response_corrected_intensity is not None
+    new_flux = np.asarray(
+        analysis.response_corrected_intensity if is_response_corrected else raw_flux, dtype=float
     )
-    spectroscopy.emission_lines = analysis.emission_lines
-    spectroscopy.detection_label_limits = build_detection_label_limits()
-    spectroscopy.is_emission_line_source = analysis.is_emission_line_source
-    spectroscopy.response_corrected_intensities = analysis.response_corrected_intensity
-    spectroscopy.resolution_element_angstrom = (
-        analysis.resolution_element_angstrom if analysis.is_resolution_measured else None
+    new_errors = (
+        corrected_errors if is_response_corrected else (errors if not was_response_corrected else None)
     )
-    classification = analysis.classification
-    spectroscopy.self_determined_spectral_type = str(classification["spectral_type"])
-    spectroscopy.self_determined_spectral_type_rms = classification["classification_rms"]
-    spectroscopy.self_determined_spectral_type_note = str(classification.get("reason") or "")
-    spectroscopy.self_determined_spectral_type_candidates = classification["ranked_types"]
-    spectroscopy.probable_spectral_features = analysis.features
+
     # The catalog is read only after the analysis, to compare and record.
-    spectroscopy.catalog_comparison = compare_analysis_to_catalog(
+    catalog = star.catalog
+    catalog_spectral_type = catalog.spectral_type if catalog is not None else None
+    catalog_comparison = compare_analysis_to_catalog(
         analysis,
-        np.array(spectroscopy.wavelengths_angstrom),
-        star.spectral_type,
-        star.b_minus_v,
+        wavelengths,
+        catalog_spectral_type,
+        catalog.b_minus_v if catalog is not None else None,
         resolution_profile=resolution_profile,
+        response_corrected_intensity_errors=corrected_errors,
     )
-    spectroscopy.input_quality = assess_input_quality(
-        resolution_element_angstrom=analysis.resolution_element_angstrom,
-        is_resolution_measured=analysis.is_resolution_measured,
-        zero_order_saturated_pixel_fraction=None,
-        valid_fraction=spectroscopy.valid_fraction,
-        signal_to_noise=analysis.signal_to_noise,
+    checkpoints = [
+        assess_processing_quality(
+            classification=analysis.classification,
+            features=analysis.features,
+            synthetic_b_minus_v=analysis.synthetic_b_minus_v,
+            emission_lines=analysis.emission_lines,
+            is_emission_line_source=analysis.is_emission_line_source,
+            second_order_blue_to_red_ratio=trimmed_extras.get("ORDER2_RATIO"),
+            line_index_classification=analysis.line_index_classification,
+        ),
+        output_quality_checkpoint(
+            analysis.classification,
+            own_spectral_type=str(analysis.classification["spectral_type"]),
+            catalog_spectral_type=catalog_spectral_type,
+            catalog_comparison=catalog_comparison,
+            gaia_xp_comparison=spectrum.quality.gaia_xp_comparison,
+        ),
+    ]
+    # Only the entries made again replace the stored ones. The headline
+    # signal-to-noise and the checks of the raw frame stay as extracted.
+    measured_again = build_spectrum_quality(
+        checkpoints,
+        job_id=RECOMPUTE_JOB_ID,
+        signal_to_noise=None,
+        catalog_comparison=catalog_comparison,
+        gaia_xp_comparison=spectrum.quality.gaia_xp_comparison,
     )
+    updates = {
+        name: getattr(measured_again, name)
+        for name in type(measured_again).model_fields
+        if getattr(measured_again, name) is not None
+    }
+    quality = spectrum.quality.model_copy(update=updates)
+    calibration = calibration.model_copy(
+        update={
+            "extinction_correction": (
+                ExtinctionCorrectionRecord.model_validate(analysis.extinction_correction)
+                if analysis.extinction_correction is not None
+                else None
+            ),
+            "instrument_response": InstrumentResponseRecord(
+                is_applied=is_response_corrected,
+                camera_name=None if response is None else response.camera_name,
+                standard_star=None if response is None else response.reference_type,
+                reference_source=None if response is None else response.source,
+                reference_airmass=None if response is None else response.reference_airmass,
+            ),
+        }
+    )
+    extraction = extraction.model_copy(
+        update={
+            "resolution_element_angstrom": (
+                analysis.resolution_element_angstrom if analysis.is_resolution_measured else None
+            )
+        }
+    )
+    features = build_features_table(
+        analysis.features,
+        analysis.emission_lines,
+        build_detection_label_limits(),
+        build_spectrum_data(wavelengths, new_flux, new_errors, {}),
+    )
+    return build_stellar_spectrum(
+        wavelengths,
+        new_flux,
+        new_errors,
+        target_id=spectrum.target_id,
+        configuration_id=spectrum.configuration_id,
+        filter=spectrum.filter,
+        job_id=spectrum.job_id,
+        classification=build_classification(
+            analysis.classification, is_emission_source=analysis.is_emission_line_source
+        ),
+        features=features,
+        calibration=calibration,
+        extraction=extraction,
+        quality=quality,
+        is_response_corrected=is_response_corrected,
+        extra_arrays=trimmed_extras,
+    )
+
+
+def recompute_star(
+    star: StellarObject,
+    instrument_response: InstrumentResponse | None,
+    minimum_wavelength_angstrom: float,
+    maximum_wavelength_angstrom: float,
+    resolution_profile: ResolutionProfile | None = None,
+) -> bool:
+    """Re-analyze every stored spectrum of a star, in place.
+
+    Each new record keeps its target, setup and filter, so saving the star
+    writes it back to the same stack row.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star, changed in place (its ``spectra`` list is replaced).
+    instrument_response : `InstrumentResponse` or `None`
+        The stored correction for the camera, or `None` when none exists.
+    minimum_wavelength_angstrom, maximum_wavelength_angstrom : `float`
+        The wavelength limits of the camera, in Angstroms.
+    resolution_profile : `ResolutionProfile`, optional
+        How the camera's blur changes with wavelength.
+
+    Returns
+    -------
+    changed : `bool`
+        `True` when the star had a spectrum to re-analyze.
+    """
+    if not star.spectra:
+        return False
+    star.spectra = [
+        recompute_spectrum(
+            star,
+            spectrum,
+            instrument_response,
+            minimum_wavelength_angstrom,
+            maximum_wavelength_angstrom,
+            resolution_profile,
+        )
+        for spectrum in star.spectra
+    ]
     return True
 
 
@@ -463,8 +628,10 @@ def run_recompute(argv: list[str] | None = None) -> int:
     )
     changed_stars = []
     for star in stars:
-        before_samples = len(star.spectroscopy.wavelengths_angstrom)
-        before_type = star.spectroscopy.self_determined_spectral_type
+        before_samples = sum(len(spectrum.data.spectral_axis) for spectrum in star.spectra)
+        before_type = (
+            star.spectrum.classification.spectral_type if star.spectrum is not None else None
+        ) or ""
         if not recompute_star(
             star,
             instrument_response,
@@ -474,17 +641,19 @@ def run_recompute(argv: list[str] | None = None) -> int:
         ):
             continue
         changed_stars.append(star)
-        spectroscopy = star.spectroscopy
+        best = star.spectrum
         detected = [
-            str(feature["feature"]).split("(")[-1].strip(")")
-            for feature in spectroscopy.probable_spectral_features
-            if feature["verdict"] in ("detected", "possible")
+            str(row["name"]).split("(")[-1].strip(")")
+            for row in best.features
+            if str(row["verdict"]) in ("detected", "possible")
         ]
+        after_type = (best.classification.spectral_type or "Unknown") if best is not None else "Unknown"
+        catalog_type = (star.catalog.spectral_type if star.catalog is not None else None) or "-"
         print(
             f"  {star.id[:36]:36s} samples {before_samples:4d} -> "
-            f"{len(spectroscopy.wavelengths_angstrom):4d}  "
-            f"type {before_type or '-':8s} -> {spectroscopy.self_determined_spectral_type:8s} "
-            f"(catalog {star.spectral_type or '-':8s})  features: {', '.join(detected) or 'none'}"
+            f"{sum(len(spectrum.data.spectral_axis) for spectrum in star.spectra):4d}  "
+            f"type {before_type or '-':8s} -> {after_type:8s} "
+            f"(catalog {catalog_type:8s})  features: {', '.join(detected) or 'none'}"
         )
 
     if not arguments.apply:
@@ -498,9 +667,9 @@ def run_recompute(argv: list[str] | None = None) -> int:
         )
         return 1
     print(f"\nBacked up the catalog database to {backup_path}.")
-    # The library keeps one spectrum for each star and stack. Each star was
-    # read with the key of the stack its spectrum belongs to, and the star
-    # object keeps that key, so it is saved back to the same stack row.
+    # The library keeps one spectrum for each star and stack. Each new record
+    # names the target, setup and filter of its stack, so it is saved back to
+    # the same stack row.
     astrometrics._catalog_access.merge_and_record(
         "stellar_catalog", changed_stars, lambda _existing, updated: updated
     )

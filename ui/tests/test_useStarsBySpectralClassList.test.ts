@@ -25,7 +25,7 @@ describe('useStarsBySpectralClassList', () => {
                     spectralType: 'G2V',
                     hasSpectra: true,
                     hasPhotometry: false,
-                    selfDeterminedSpectralTypeRms: 0.04,
+                    classProbability: 0.91,
                 },
                 {
                     id: 'HD 190406',
@@ -34,7 +34,7 @@ describe('useStarsBySpectralClassList', () => {
                     spectralType: 'G1V',
                     hasSpectra: false,
                     hasPhotometry: false,
-                    selfDeterminedSpectralTypeRms: null,
+                    classProbability: null,
                 },
             ],
             isLoading: false,
@@ -44,8 +44,8 @@ describe('useStarsBySpectralClassList', () => {
         const { result } = renderHook(() => useStarsBySpectralClassList('G'));
 
         expect(result.current.items.map((i) => i.id)).toEqual(['HD 20630', 'HD 190406']);
-        expect(result.current.items[0]).toMatchObject({ subtitle: 'G2V · 4% off', hasSpectra: true });
-        expect(result.current.items[1]).toMatchObject({ subtitle: 'G1V · not yet matched', hasSpectra: false });
+        expect(result.current.items[0]).toMatchObject({ subtitle: 'G2V · 91% likely', hasSpectra: true });
+        expect(result.current.items[1]).toMatchObject({ subtitle: 'G1V · not yet classified', hasSpectra: false });
     });
 
     it('filters stars by name, case-insensitively', () => {
@@ -58,7 +58,7 @@ describe('useStarsBySpectralClassList', () => {
                     spectralType: 'G2V',
                     hasSpectra: true,
                     hasPhotometry: false,
-                    selfDeterminedSpectralTypeRms: 0.04,
+                    classProbability: 0.91,
                 },
                 {
                     id: 'HD 190406',
@@ -67,7 +67,7 @@ describe('useStarsBySpectralClassList', () => {
                     spectralType: 'G1V',
                     hasSpectra: false,
                     hasPhotometry: false,
-                    selfDeterminedSpectralTypeRms: null,
+                    classProbability: null,
                 },
             ],
             isLoading: false,

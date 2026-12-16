@@ -27,6 +27,7 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from wayfindinglib.analytics.line_fit import fit_slope, significant_slope
+from wayfindinglib.analytics.performance_envelope import SIDEREAL_RATE_ARCSEC_PER_SECOND
 from wayfindinglib.analytics.tuning_support import percentile
 from wayfindinglib.models.session.ekos_session import (
     EkosCapture,
@@ -161,8 +162,6 @@ between three runs of one drift, so a join time of 20 s merges them while
 keeping the 21:15 and 22:17 events apart.
 """
 
-SIDEREAL_RATE_ARCSEC_PER_SECOND = 15.0411
-"""How fast the sky turns: arcseconds of right ascension per second."""
 
 # LOW_STAR_FRACTION is imported above, not declared here. It is the same
 # declaration the stacking frame check uses (``shared.low_star_fraction``), so

@@ -10,11 +10,13 @@ safely.
 
 import json
 from pathlib import Path
+from typing import Any
 
 import astropy.units as u
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import BaseModel
 
 from astrometricslib.foundation.storage.butler import Butler, DatasetSpec
 from astrometricslib.foundation.storage.local_database import safe_json_dumps
@@ -66,28 +68,45 @@ class _FakeConfig:
         return self._library_path
 
 
-def test_stellar_object_with_scientific_types_in_any_fields_round_trips(tmp_path: Path) -> None:
-    """A star carrying numpy/Quantity/pandas values in its Any-typed fields.
+class _ScientificValues(BaseModel):
+    """A record whose fields hold any value, as a pipeline can stash them."""
+
+    id: str = ""
+    flux: Any = None
+    magnitude: Any = None
+    star_data: Any = None
+
+    def serialize(self) -> dict[str, Any]:
+        """Give the record's fields, as the Butler asks.
+
+        Returns
+        -------
+        data : `dict`
+            The fields.
+        """
+        return self.model_dump()
+
+
+def test_a_record_with_scientific_types_in_any_fields_round_trips(tmp_path: Path) -> None:
+    """A record carrying numpy/Quantity/pandas values in its Any-typed fields.
 
     (flux, magnitude, star_data) must save and reload through the real
     Butler without raising -- these fields have no pydantic type
     validation, so nothing but this encoder stands between an
     un-serializable scientific value and a crash on save.
     """
-    from astrometricslib import StellarObject
-
-    star = StellarObject(id="star-1", name="Test Star")
-    star.flux = 12.5 * u.arcsec
-    star.magnitude = np.float64(8.2)
-    star.star_data = pd.Series({"xcentroid": 10.0, "ycentroid": 20.0})
+    record = _ScientificValues(id="star-1")
+    record.flux = 12.5 * u.arcsec
+    record.magnitude = np.float64(8.2)
+    record.star_data = pd.Series({"xcentroid": 10.0, "ycentroid": 20.0})
 
     butler = Butler(config=_FakeConfig(str(tmp_path)))
     butler.register_dataset_type(
-        "stellar_object", DatasetSpec(table_name="stellar_objects", model_class=StellarObject)
+        "scientific_values", DatasetSpec(table_name="scientific_values", model_class=_ScientificValues)
     )
 
-    butler.put(star, "stellar_object")
-    (reloaded,) = butler.get_all("stellar_object")
+    butler.put(record, "scientific_values")
+    (reloaded,) = butler.get_all("scientific_values")
 
     assert reloaded.id == "star-1"
     assert reloaded.flux == {"value": 12.5, "unit": "arcsec"}

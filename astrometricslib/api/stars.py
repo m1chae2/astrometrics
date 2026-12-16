@@ -5,11 +5,11 @@ catalog. `get` reads one star and `query` lists the stars that match some
 filters; `count_by_class`, `count_by_target` and `get_statistics` count
 them. `create`, `update` and `delete` change the catalog, and
 `measure_periodicity` and `record_periodicity` search a light curve for a
-period. A star's light curve comes only with ``include=["light_curves"]``;
-its spectrum comes from `get_spectrum`. `get` fills every part of the star's
-record (``light_curve``, ``spectra`` and the rest); `query` loads
-``light_curve`` and ``spectra`` the first time they are read, and `None`
-or an empty list means nothing is stored.
+period. A star's light curve comes only with ``include=["light_curves"]``.
+`get` fills every part of the star's record (``sky``, ``catalog``,
+``light_curve``, ``spectra`` and the rest); `query` loads ``light_curve`` and
+``spectra`` the first time they are read, and `None` or an empty list means
+nothing is stored. A star's best spectrum is ``star.spectrum``.
 
 Each method is a thin wrapper of one function in
 `astrometricslib.pipelines.shared.star_catalog_queries` or
@@ -24,7 +24,7 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.catalog_queries import TargetStarCount
 from astrometricslib.models.page import Page
 from astrometricslib.models.star_catalog import PeriodicitySearch, SpectralClassCount, StarCatalogStatistics
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 
 __all__ = ["StellarCatalog"]
@@ -62,10 +62,10 @@ class StellarCatalog:
             The star's id. Spaces, underscores and capital letters may
             differ from the stored id.
         include : `Iterable` [`str`] or `None`, optional
-            Heavy parts to read too: ``"light_curves"`` adds the points of
-            the star's light curve to `StellarObject.photometry`. Without
-            it the point lists are empty, though the period results and the
-            per-night summaries are there.
+            Heavy parts to read too: ``"light_curves"`` reads the star's
+            light curve (`StellarObject.light_curve`) with it. Without it
+            the light curve loads the first time it is read, and the
+            photometry summary and variability results are there.
         required : `bool`, optional
             Raise `NotFoundError` instead of returning `None` when no star
             has the id. Defaults to `False`.
@@ -88,27 +88,6 @@ class StellarCatalog:
         from astrometricslib.pipelines.shared.star_catalog_queries import get_star
 
         return get_star(self._catalog_access, star_id, include=include, required=required)
-
-    def get_spectrum(self, star: StellarObject) -> SpectroscopyResult | None:
-        """Read a star's spectrum.
-
-        Owner:
-
-            astrometricslib.pipelines.shared.star_catalog_queries.get_star_spectrum
-
-        Parameters
-        ----------
-        star : `StellarObject`
-            The star, as `get` or `query` gave it.
-
-        Returns
-        -------
-        spectrum : `SpectroscopyResult` or `None`
-            The star's spectrum, or `None` if it has none.
-        """
-        from astrometricslib.pipelines.shared.star_catalog_queries import get_star_spectrum
-
-        return get_star_spectrum(self._catalog_access, star)
 
     def query(
         self,
@@ -147,30 +126,32 @@ class StellarCatalog:
         spectral_class : `str`, optional
             Only stars whose class is this letter (O, B, A, F, G, K, M, C
             or W; a full type such as ``"G2V"`` uses its first letter).
-            The class is the letter of the type that our own highest
-            signal-to-noise spectrum gives
-            (`star.spectrum.classification.spectral_type`).
+            It uses our measurement: the class is the letter of the type
+            that our own highest signal-to-noise spectrum gives
+            (`star.spectrum.classification.spectral_type`). The catalog's
+            type is not used.
         variable : `bool`, optional
-            `True` keeps the stars that SIMBAD, Gaia DR3 or VSX list as
-            variable or suspected variable (`StellarObject.known_variability`);
-            `False` keeps the rest.
+            It uses catalog values. `True` keeps the stars that SIMBAD, Gaia
+            DR3 or VSX list as variable or suspected variable
+            (`star.catalog.variability.verdict`); `False` keeps the rest.
         text : `str`, optional
             Only stars whose id or name contains this text, ignoring case.
+            The name is the one the catalog or the user gave.
         ra_deg, dec_deg, radius_deg : `float`, optional
             Only stars inside this circle on the sky (ICRS), in degrees.
-            Give all three.
+            Give all three. It uses our measurement: the circle is
+            compared with the position we measured (`star.sky`).
         magnitude_min, magnitude_max : `float`, optional
-            Only stars with a magnitude in this range. Stars with no
-            magnitude are dropped when a bound is given. The bound applies
-            to `StellarObject.magnitude` as stored, which may be a SIMBAD V,
-            a Gaia G or an old instrumental value; add
-            ``has_catalog_magnitude=True`` to keep catalog values only.
+            Only stars with a magnitude in this range. It uses catalog
+            values: the bound applies to the catalog's magnitude
+            (`star.catalog.mag`, a SIMBAD V or a Gaia G). Stars the catalog
+            gave no magnitude are dropped when a bound is given.
         has_photometry, has_spectra : `bool`, optional
             Only stars that do (or do not) have a light curve, or a
             spectrum. These use our measurements.
         has_catalog_magnitude : `bool`, optional
-            Only stars whose magnitude is (or is not) a real catalog
-            magnitude (SIMBAD V or Gaia G). It uses catalog values, like
+            Only stars whose catalog gave (or did not give) a magnitude
+            (SIMBAD V or Gaia G). It uses catalog values, like
             ``magnitude_min``, ``magnitude_max`` and ``variable``.
         include_unresolved : `bool`, optional
             Also list single-frame detections: the point sources that
@@ -258,7 +239,7 @@ class StellarCatalog:
     def count_by_class(
         self, *, target: Target | None = None, include_unresolved: bool = False
     ) -> Page[SpectralClassCount]:
-        """Count the stars by catalog spectral class.
+        """Count the stars by the spectral class our own spectra gave.
 
         Owner:
 
@@ -275,7 +256,7 @@ class StellarCatalog:
         -------
         classes : `Page` [`SpectralClassCount`]
             One entry per class present, in class order. Stars with no
-            catalog type are not counted.
+            classified spectrum are not counted.
         """
         from astrometricslib.pipelines.shared.star_catalog_queries import (
             count_stars_by_class,
@@ -324,45 +305,6 @@ class StellarCatalog:
 
         return get_star_catalog_statistics(self._catalog_access)
 
-    def create(
-        self, name: str, ra_deg: float | None = None, dec_deg: float | None = None, **fields: Any
-    ) -> StellarObject:
-        """Record a new star in the catalog.
-
-        The catalog keeps only stars with a light curve or a spectrum, so a
-        new star given neither is returned but not saved.
-
-        Owner:
-
-            astrometricslib.pipelines.shared.star_catalog_queries.create_star
-
-        Parameters
-        ----------
-        name : `str`
-            The star's name, which is also its id.
-        ra_deg : `float`, optional
-            Right ascension (ICRS), in degrees, 0 up to 360.
-        dec_deg : `float`, optional
-            Declination (ICRS), in degrees, -90 to 90.
-        **fields
-            Other `StellarObject` fields, by field name, such as
-            ``spectral_type`` or ``photometry``.
-
-        Returns
-        -------
-        star : `StellarObject`
-            The new star.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if ``name`` is empty, a position is out
-        of range or a field is unknown, and `ConflictError` if a star with
-        that id is already stored.
-        """
-        from astrometricslib.pipelines.shared.star_catalog_queries import create_star
-
-        return create_star(self._catalog_access, name, ra_deg, dec_deg, **fields)
-
     def update(self, star: StellarObject, **changes: Any) -> StellarObject:
         """Change some of a stored star's fields and save it.
 
@@ -378,8 +320,8 @@ class StellarCatalog:
         star : `StellarObject`
             The star, as `get` or `query` gave it. It is not changed.
         **changes
-            New values, by `StellarObject` field name (``spectral_type``,
-            not ``spectralType``). The id cannot change.
+            New values, by `StellarObject` field name (``target_ids``,
+            not ``targetIds``). The id cannot change.
 
         Returns
         -------

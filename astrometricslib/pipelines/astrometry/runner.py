@@ -15,7 +15,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
-from astrometricslib._internal.drivers.library_tables import StackReference, attach_detection_stack
+from astrometricslib._internal.drivers.library_tables import StackReference
 from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.foundation.run_tally import RunTally
 from astrometricslib.models.quality.gate_result import failed_gate, passed_gate
@@ -40,15 +40,19 @@ from astrometricslib.pipelines.pipeline_base import (
     Result,
     run_pipeline,
 )
-from astrometricslib.pipelines.shared.provenance_recording import stamp_generated_by_job_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.session_identification import write_wcs_to_fits_header
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
+from astrometricslib.pipelines.shared.stack_entries import (
+    imaging_stacks_of,
+    newest_stack_path,
+    stack_entry_for_path,
+)
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
     merge_astrometry_stellar_object,
     record_pipeline_stars,
 )
+from astrometricslib.pipelines.shared.stored_variability import fill_known_variability
 from astrometricslib.pipelines.shared.target_center_hint import (
     resolve_known_target,
     resolve_target_center_hint,
@@ -326,30 +330,70 @@ _SAVE_SHARE = 0.72
 _NAMING_START, _NAMING_SPAN = 0.8, 0.18
 
 
-def _name_detection_stack(stellar_objects: list[Any], target: Any, path: str | None) -> None:
-    """Tell each star which stack its detection values were found in.
+def _stamp_job_id(stellar_objects: list[Any], job_id: str | None) -> None:
+    """Name this run's job on the records it measured.
 
-    The library keeps a star's pixel position, flux and radius for each
-    stack (see `attach_detection_stack`). The stack is the target's entry
-    for the solved file. A file that is not a stack of the target names none,
-    and the library then picks the target's only imaging stack, if it has
-    exactly one.
+    The star's position (``sky_job_id``) and its catalog values
+    (``catalog.job_id``, which also covers the match quality) are stamped
+    before the save, so the stored star says which job made them. Nothing
+    happens without a job id.
 
     Parameters
     ----------
     stellar_objects : `list` [`StellarObject`]
         The stars the run found.
-    target : `Target`
-        The target.
+    job_id : `str` or `None`
+        The run's job id.
+    """
+    if not job_id:
+        return
+    for star in stellar_objects:
+        if star.sky is not None:
+            star.sky_job_id = job_id
+        if star.catalog is not None:
+            star.catalog = star.catalog.model_copy(update={"job_id": job_id})
+
+
+def _write_stack_detections(
+    request: PipelineRequest, stellar_objects: list[Any], star_identifier: Any, path: str | None
+) -> int | None:
+    """Write the stack's detections table: where each star sits in the stack.
+
+    The stars' pixel position, flux and radius belong to the stack the star
+    finder ran on, not to the star, so they are written once for the whole
+    stack, after the stars are saved. The stack is the target's entry for the
+    solved file. A file that is not a stack of the target names none, and the
+    target's only imaging stack is then used, if it has exactly one. The
+    stack's earlier rows are replaced.
+
+    Parameters
+    ----------
+    request : `PipelineRequest`
+        The run's request (the target and the catalog access).
+    stellar_objects : `list` [`StellarObject`]
+        The saved stars of the run, with their final ids.
+    star_identifier : `StarIdentifier` or `None`
+        The identifier that did the run and holds the finder's rows.
     path : `str` or `None`
         The solved image.
+
+    Returns
+    -------
+    row_count : `int` or `None`
+        The number of rows written, or `None` when nothing could be written
+        (no stack of the target, no identifier, or no catalog access).
     """
+    target = request.target
     entry = stack_entry_for_path(target, path)
     if entry is None:
-        return
+        imaging_stacks = imaging_stacks_of(target)
+        entry = imaging_stacks[0] if len(imaging_stacks) == 1 else None
+    if entry is None or star_identifier is None or request.catalog_access is None:
+        return None
     stack = StackReference(target.id, entry.configuration_key, entry.filter)
-    for star in stellar_objects:
-        attach_detection_stack(star, stack)
+    return request.catalog_access.write_stack_detections(
+        stack, star_identifier.detection_table(stellar_objects)
+    )
 
 
 def _name_stack_stars(
@@ -512,7 +556,9 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         # precisely so a summary can record what the run actually experienced
         # against the remote services.
         simbad_matched_count = sum(
-            1 for stellar_object in context.stellar_objects if stellar_object.spectral_type
+            1
+            for stellar_object in context.stellar_objects
+            if stellar_object.catalog is not None and stellar_object.catalog.spectral_type
         )
         gaia_statistics = get_gaia_query_statistics()
         plate_solve_attempts = int(plate_solve_attempt_tally.total)
@@ -528,11 +574,16 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         _report_step(_OVERLAY_SHARE, "Finding the stars again for the overlay, keeping close pairs")
         _save_stack_detections(path, getattr(pipeline, "star_identifier", None))
 
-        # The detection values (pixel position, flux, radius) belong to the
-        # stack the star finder ran on, so each star names it before the save.
-        _name_detection_stack(context.stellar_objects, target, path)
+        # The stars the catalogs named take the VSX and Gaia variability
+        # answers from the stored sky tiles (asked live only for a tile that
+        # was never stored or is past its lifetime), so the saved stars
+        # carry them for photometry's comparison-star choice.
+        fill_known_variability(
+            [star for star in context.stellar_objects if star.catalog is not None],
+            (request.options.get("drivers") or Drivers()).simbad_or_default(),
+        )
         # Stamped before the save, so the stored star names this job.
-        stamp_generated_by_job_id("astrometry", context.stellar_objects, request.options.get("job_id"))
+        _stamp_job_id(context.stellar_objects, request.options.get("job_id"))
         _report_step(_SAVE_SHARE, "Saving the stars")
         context.stellar_objects, _ = record_pipeline_stars(
             context.stellar_objects,
@@ -540,6 +591,12 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
             target_id=target.id,
             merge_function=merge_astrometry_stellar_object,
             already_dropped=True,
+        )
+        # The detection values (pixel position, flux, radius) belong to the
+        # stack the star finder ran on: one write for the whole stack, after
+        # the stars are saved (a detection names a saved star).
+        _write_stack_detections(
+            request, context.stellar_objects, getattr(pipeline, "star_identifier", None), path
         )
 
         # The last step, and the last write to the stack, so the stamps of the

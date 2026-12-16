@@ -15,17 +15,14 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     read_simbad_field,
     resolve_simbad_radec,
 )
-from wayfindinglib.models.planning.star_values import (
-    sky_from_degrees,
-    star_catalog_magnitude,
-    star_position_degrees,
-)
+from wayfindinglib.models.planning.sky_source import SkySource
+from wayfindinglib.models.planning.star_values import star_catalog_magnitude, star_position_degrees
 
 if TYPE_CHECKING:
     from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
 
 
-def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | StellarObject:
+def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | StellarObject | SkySource:
     """Resolve coordinates for a target by name from local database or SIMBAD.
 
     Parameters
@@ -37,8 +34,9 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
 
     Returns
     -------
-    Union[Target, StellarObject]
-        Resolved Target or StellarObject containing coordinates.
+    Union[Target, StellarObject, SkySource]
+        A library `Target` or `StellarObject` containing coordinates, or,
+        for a star found only in SIMBAD, a `SkySource`.
 
     Raises
     ------
@@ -110,14 +108,18 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
             magnitude = _query_visual_magnitude(main_id) if is_star else None
 
             if is_star:
-                return StellarObject(
+                return SkySource(
                     id=main_id,
                     name=main_id,
+                    common_name=main_id,
                     ra=ra_degrees_value,
                     dec=dec_degrees_value,
-                    sky=sky_from_degrees(ra_degrees_value, dec_degrees_value),
                     magnitude=magnitude,
-                    spectralType=sp_type or "",
+                    spectral_type=sp_type or "",
+                    object_type=otype or None,
+                    type="star",
+                    is_global=True,
+                    catalog_source="simbad",
                 )
             else:
                 ra_text, dec_text = format_target_coordinates(ra_degrees_value, dec_degrees_value)
@@ -138,7 +140,7 @@ def get_sources(
     radius_deg: float,
     include_catalog: bool = False,
     include_stars: bool = True,
-) -> list[Target | StellarObject]:
+) -> list[Target | StellarObject | SkySource]:
     """Retrieve list of targets and stars in a specific sky region.
 
     Parameters
@@ -160,8 +162,9 @@ def get_sources(
 
     Returns
     -------
-    List[Union[Target, StellarObject]]
-        List of objects found in the region.
+    List[Union[Target, StellarObject, SkySource]]
+        List of objects found in the region. Online SIMBAD stars are
+        `SkySource` records.
     """
     from wayfindinglib.tasks.planning_tasks import catalog_operations
 
@@ -227,6 +230,11 @@ def get_library_star_summaries(
         magnitude_min=magnitude_min,
         magnitude_max=magnitude_max,
     )
+    from wayfindinglib.tasks.planning_tasks import catalog_operations
+
+    photometry_ids, spectra_ids = catalog_operations.library_star_data_ids(
+        sky._astrometrics, ra_deg, dec_deg, radius_deg
+    )
     return [
         {
             "id": star.id,
@@ -234,8 +242,8 @@ def get_library_star_summaries(
             "ra": position[0] if position else None,
             "dec": position[1] if position else None,
             "targetIds": star.target_ids,
-            "hasSpectra": bool(star.spectra),
-            "hasPhotometry": star.light_curve is not None,
+            "hasSpectra": star.id in spectra_ids,
+            "hasPhotometry": star.id in photometry_ids,
             "magnitude": star_catalog_magnitude(star),
             "hasCatalogMagnitude": star_catalog_magnitude(star) is not None,
             "spectralType": (star.catalog.spectral_type if star.catalog is not None else None) or "",
@@ -252,7 +260,7 @@ def get_online_catalog_sources(
     radius_deg: float,
     enabled_driver_names: list[str],
     magnitude_limit: float | None = None,
-) -> tuple[list[tuple[str, StellarObject]], bool, list[str]]:
+) -> tuple[list[tuple[str, SkySource]], bool, list[str]]:
     """Query registered online catalog drivers for objects in a sky region.
 
     Unlike get_sources(), this method performs only online catalog queries and
@@ -278,8 +286,8 @@ def get_online_catalog_sources(
 
     Returns
     -------
-    tagged : `list` [`tuple` [`str`, `StellarObject`]]
-        Tagged (driver_name, StellarObject) pairs. Never recorded.
+    tagged : `list` [`tuple` [`str`, `SkySource`]]
+        Tagged (driver_name, SkySource) pairs. Never recorded.
     truncated : `bool`
         True when a driver left stars out of its answer.
     failed_catalogs : `list` [`str`]

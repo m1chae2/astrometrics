@@ -56,14 +56,17 @@ STRENGTHS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 # spectra are left out of the false-line count.
 _EMITTING_TYPES = ("Em*", "Be*", "HII", "PN", "Ae*", "TT*", "Or*", "WR*", "No*", "CV*", "Sy*", "Mi*")
 
+# SIMBAD object types of glowing-gas and extended targets (a nebula, a
+# cluster, a galaxy). Their spectra are left out of the false-line count too:
+# the catalog label only picks which spectra serve as the ordinary-star
+# sample here, and nothing in the analysis reads it.
+_EXTENDED_TYPES = ("Cl*", "GlC", "OpC", "Cld", "Neb", "RNe", "ISM", "G", "AGN")
+
 _QUERY = """
     SELECT id FROM stellar_objects
     WHERE has_spectra = 1
     ORDER BY star_key
 """
-
-# The stellar type the pipeline gives a glowing-gas target.
-_EXTENDED_TARGET_TYPE = "Cluster"
 
 
 @dataclass(frozen=True)
@@ -107,53 +110,45 @@ def load_spectra(connection: sqlite3.Connection, stacks_path: str | None = None)
     Returns
     -------
     spectra : `list` [`StoredSpectrum`]
-        Spectra of stars that are not glowing-gas targets or types that
-        usually emit.
+        Spectra of stars whose catalog object types are not of a kind that
+        emits or is extended (see `_EMITTING_TYPES` and `_EXTENDED_TYPES`).
+        A masked sample is left as NaN.
     """
     star_ids = [star_id for (star_id,) in connection.execute(_QUERY)]
     database_path = connection.execute("PRAGMA database_list").fetchone()[2]
-    stars = {
-        star.id: star
-        for star in StarStore(database_path, stacks_path).read_with(connection, star_ids, light_curves=False)
-    }
+    stars = StarStore(database_path, stacks_path).read_with(connection, star_ids)
     spectra = []
-    for star_id in star_ids:
-        star = stars.get(star_id)
-        spectroscopy = star.spectroscopy if star is not None else None
-        if spectroscopy is None or not spectroscopy.wavelengths_angstrom:
-            continue
-        if star.stellar_spectral_type == _EXTENDED_TARGET_TYPE or star_id.endswith("_Cluster"):
-            continue
+    for star in stars:
         object_types = star.catalog.object_types if star.catalog is not None else []
-        if any(code in object_types for code in _EMITTING_TYPES):
+        if any(code in object_types for code in (*_EMITTING_TYPES, *_EXTENDED_TYPES)):
             continue
-        wavelength_values = np.array(spectroscopy.wavelengths_angstrom, dtype=float)
-        corrected = spectroscopy.response_corrected_intensities
-        intensity_values = np.array(
-            corrected if corrected is not None else spectroscopy.intensities, dtype=float
-        )
-        if intensity_values.size != wavelength_values.size:
-            continue
-        resolution = spectroscopy.resolution_element_angstrom
-        resolution_element = (
-            float(resolution) if resolution else resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value
-        )
-        rectangle = spectroscopy.rectangle
-        box_width = float(rectangle[3]) if rectangle else None
-        half_width = (
-            line_half_width_angstrom(wavelength_values, box_width)
-            if box_width is not None
-            else resolution_element
-        )
-        spectra.append(
-            StoredSpectrum(
-                star_id,
-                wavelength_values,
-                intensity_values,
-                resolution_element,
-                max(half_width, resolution_element),
+        for record in star.spectra:
+            wavelength_values = np.asarray(record.data.spectral_axis.value, dtype=float)
+            intensity_values = np.array(record.data.flux.value, dtype=float)
+            if record.data.mask is not None:
+                intensity_values[np.asarray(record.data.mask, dtype=bool)] = np.nan
+            if wavelength_values.size == 0 or intensity_values.size != wavelength_values.size:
+                continue
+            resolution = record.extraction.resolution_element_angstrom
+            resolution_element = (
+                float(resolution) if resolution else resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value
             )
-        )
+            rectangle = record.extraction.rectangle
+            box_width = float(rectangle[3]) if rectangle else None
+            half_width = (
+                line_half_width_angstrom(wavelength_values, box_width)
+                if box_width is not None
+                else resolution_element
+            )
+            spectra.append(
+                StoredSpectrum(
+                    star.id,
+                    wavelength_values,
+                    intensity_values,
+                    resolution_element,
+                    max(half_width, resolution_element),
+                )
+            )
     return spectra
 
 

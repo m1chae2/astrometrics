@@ -7,19 +7,23 @@ cross-session mechanics live in `batch.py` -- this file is the thin
 `AnalysisPipeline` adapter that drives them.
 
 The run reads the stack's astrometry result and never makes its own. The
-stack's identification gives one star list for every session, and the stack's
-registration gives every frame its sky map (see `stack_star_list` and
-`stack_frame_maps`). Every star is measured, but only the stars whose light
-curve reaches `MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE` are saved; a run replaces
-the target's saved light curves.
+stack's ``detections`` table gives one star list for every session, and
+the stack's registration gives every frame its sky map (see
+`stack_star_list` and `stack_frame_maps`). Every star is measured, but only
+the stars whose light curve reaches
+`MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE` are saved; a run replaces the
+target's saved light curves.
 """
 
 import logging
+import math
 import os
 import sqlite3
 import statistics
 from dataclasses import replace
 from typing import Any
+
+import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib.foundation.config import get_configuration
@@ -27,15 +31,20 @@ from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.quality.quality_summary import PHOTOMETRY_PIPELINE_VERSION, NoiseModelPoint
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject, VariableCandidate
+from astrometricslib.models.stellar_source import VariableCandidate
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.astrometry.processing.stack_identification import read_stack_identification
+from astrometricslib.pipelines.astrometry.processing.gaia_depth import predict_gaia_depth_from_header
 from astrometricslib.pipelines.photometry.batch import (
     _match_and_merge_across_sessions,
     analyze_session,
+    assess_each_setup,
+    build_stars_to_store,
+    join_session_frames,
     measure_run,
+    save_light_curve_rows,
     search_periods_and_save,
-    stamp_job_on_light_curve_frames,
+    stamp_job_on_frames,
+    states_with_points,
 )
 from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
     label_known_variability,
@@ -77,6 +86,7 @@ from astrometricslib.pipelines.photometry.run_warnings import (
     SessionWithoutComparisonStars,
     collect_logged_warnings,
 )
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.pipeline_base import (
     AnalysisPipeline,
     PipelineRequest,
@@ -84,9 +94,8 @@ from astrometricslib.pipelines.pipeline_base import (
     run_pipeline,
 )
 from astrometricslib.pipelines.shared.frame_orientation import read_stack_orientation
-from astrometricslib.pipelines.shared.provenance_recording import stamp_generated_by_job_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
 from astrometricslib.pipelines.shared.star_recording import (
     clear_stale_light_curves,
     drop_unresolved_stars,
@@ -99,7 +108,7 @@ from astrometricslib.utilities.garbage_collection import garbage_collection_paus
 logger = logging.getLogger(__name__)
 
 
-def _format_variable_candidates(stars: list[StellarObject]) -> list[VariableCandidate]:
+def _format_variable_candidates(states: list[StarRunState]) -> list[VariableCandidate]:
     """Build the `VariableCandidate` payload rows for a list of stars.
 
     Shared between the raw (pre-merge) per-session candidates and the
@@ -112,23 +121,23 @@ def _format_variable_candidates(stars: list[StellarObject]) -> list[VariableCand
     """
     return [
         VariableCandidate(
-            id=star.id,
-            meanFlux=star.photometry.mean_flux,
-            coefficientOfVariation=star.photometry.coefficient_of_variation,
-            excessScatter=star.photometry.excess_scatter,
-            reducedChiSquare=star.photometry.reduced_chi_square,
-            stetsonJ=star.photometry.stetson_j,
-            variabilityScore=star.photometry.variability_score,
-            falseAlarmProbability=star.photometry.false_alarm_probability,
-            falseDiscoveryQValue=star.photometry.false_discovery_q_value,
-            ra=float(star.right_ascension) if star.right_ascension else 0.0,
-            dec=float(star.declination) if star.declination else 0.0,
+            id=state.star_id,
+            meanFlux=state.mean_flux,
+            coefficientOfVariation=state.coefficient_of_variation,
+            excessScatter=state.excess_scatter,
+            reducedChiSquare=state.reduced_chi_square,
+            stetsonJ=state.stetson_j,
+            variabilityScore=state.variability_score,
+            falseAlarmProbability=state.p_value,
+            falseDiscoveryQValue=state.q_value,
+            ra=float(state.ra_deg) if math.isfinite(state.ra_deg) else 0.0,
+            dec=float(state.dec_deg) if math.isfinite(state.dec_deg) else 0.0,
         )
-        for star in stars
+        for state in states
     ]
 
 
-def _noise_model_inputs(star_photometry: list[PhotometryResult]) -> tuple[list[float], list[float]]:
+def _noise_model_inputs(states: list[StarRunState]) -> tuple[list[float], list[float]]:
     """Collect the brightness and scatter that the noise model is fitted to.
 
     Each session stores them on its stars when it flags variables, so the run's
@@ -137,8 +146,8 @@ def _noise_model_inputs(star_photometry: list[PhotometryResult]) -> tuple[list[f
 
     Parameters
     ----------
-    star_photometry : `list` [`PhotometryResult`]
-        The light curves of the run's stars.
+    states : `list` [`StarRunState`]
+        The run's stars.
 
     Returns
     -------
@@ -147,9 +156,9 @@ def _noise_model_inputs(star_photometry: list[PhotometryResult]) -> tuple[list[f
         stars that have both.
     """
     pairs = [
-        (photometry.instrumental_mag, photometry.rms_mag)
-        for photometry in star_photometry
-        if photometry.instrumental_mag is not None and photometry.rms_mag
+        (state.instrumental_mag, state.rms_mag)
+        for state in states
+        if state.instrumental_mag is not None and state.rms_mag
     ]
     return [pair[0] for pair in pairs], [pair[1] for pair in pairs]
 
@@ -175,15 +184,15 @@ def _noise_curve_points(model: NoiseModel | None) -> list[NoiseModelPoint]:
     ]
 
 
-def _typical_noise_mag(model: NoiseModel | None, star_photometry: list[PhotometryResult]) -> float | None:
+def _typical_noise_mag(model: NoiseModel | None, states: list[StarRunState]) -> float | None:
     """Give the scatter the noise model expects of a typical star.
 
     Parameters
     ----------
     model : `NoiseModel` or `None`
         The run's noise model.
-    star_photometry : `list` [`PhotometryResult`]
-        The light curves of the run's stars.
+    states : `list` [`StarRunState`]
+        The run's stars.
 
     Returns
     -------
@@ -191,13 +200,13 @@ def _typical_noise_mag(model: NoiseModel | None, star_photometry: list[Photometr
         The model's scatter at the median instrumental magnitude of the
         stars, in magnitudes. `None` without a model.
     """
-    magnitudes = _noise_model_inputs(star_photometry)[0]
+    magnitudes = _noise_model_inputs(states)[0]
     if model is None or not magnitudes:
         return None
     return model.expected_rms_mag(float(statistics.median(magnitudes)))
 
 
-def _run_time_basis(star_photometry: list[PhotometryResult]) -> str | None:
+def _run_time_basis(states: list[StarRunState]) -> str | None:
     """Name the time scale of a run's light curves, for the timestamp gate.
 
     The run's basis is the least exact one any light curve has. A star with
@@ -207,8 +216,8 @@ def _run_time_basis(star_photometry: list[PhotometryResult]) -> str | None:
 
     Parameters
     ----------
-    star_photometry : `list` [`PhotometryResult`]
-        The light curves of the run's stars.
+    states : `list` [`StarRunState`]
+        The run's stars.
 
     Returns
     -------
@@ -217,9 +226,13 @@ def _run_time_basis(star_photometry: list[PhotometryResult]) -> str | None:
         no star has any point.
     """
     bases = {
-        (photometry.time_basis if photometry.time_bjd_tdb and photometry.time_basis else TIME_BASIS_UTC_START)
-        for photometry in star_photometry
-        if photometry.timestamps
+        (
+            state.time_basis
+            if state.time_basis and bool(np.isfinite(state.curve.time_bjd).all())
+            else TIME_BASIS_UTC_START
+        )
+        for state in states
+        if len(state.curve)
     }
     for basis in (TIME_BASIS_UTC_START, TIME_BASIS_BJD_TDB_GEOCENTRIC, TIME_BASIS_BJD_TDB):
         if basis in bases:
@@ -257,6 +270,7 @@ def _empty_photometry_result(no_work_reason: str) -> Result:
                 catalog_matched=0, position_only=0, unresolved=0
             ),
             "stored_star_count": 0,
+            "states": [],
             "photometry_sessions": [],
             "all_rejected_files": [],
             "unreadable_date_obs_frames": [],
@@ -361,13 +375,14 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # its registration. Without a current one nothing is measured (the
         # stage runner skips the stage first, with the same reason).
         stack_path = request.options.get("analyzed_stack") or newest_stack_path(target, spectral=False)
-        identification = read_stack_identification(stack_path) if stack_path else None
-        if identification is None:
+        stack_entry = stack_entry_for_path(target, stack_path) if stack_path else None
+        detections = None if stack_entry is None else stack_entry.detections
+        if detections is None or len(detections) == 0:
             return _empty_photometry_result(
-                "needs astrometry on the current stack: the stack's star identification is missing or "
-                "older than the stack"
+                "needs astrometry on the current stack: the stack's detected stars are missing"
             )
-        orientation = read_stack_orientation(stack_path, read_header(stack_path))
+        stack_header = read_header(stack_path)
+        orientation = read_stack_orientation(stack_path, stack_header)
         if orientation is None:
             return _empty_photometry_result("needs astrometry on the current stack: the stack has no sky map")
 
@@ -421,7 +436,11 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 "input_logged_warnings": input_logged_warnings,
                 "photometry_sessions": photometry_sessions,
                 "stack_path": stack_path,
-                "identification": identification,
+                "detections": detections,
+                "stack_shape": (int(stack_header["NAXIS1"]), int(stack_header["NAXIS2"])),
+                "gaia_depth": float(
+                    predict_gaia_depth_from_header(stack_header, get_configuration()).query_depth
+                ),
                 "orientation": orientation,
             },
         )
@@ -465,7 +484,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         Returns
         -------
         result : `Result`
-            `stellar_objects` is every measured star; the payload's
+            `stellar_objects` is the stars that were saved (the approved
+            records). The payload's ``states`` holds every measured star, and
             ``stored_star_count`` says how many of them were saved.
             `candidates` is the raw (pre-merge) list of stars flagged as
             variable in their own session. Everything `validate_output` and
@@ -524,7 +544,9 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         id_prefix_enabled = len(photometry_sessions) > 1
 
         stack_path = result.payload["stack_path"]
-        identification = result.payload["identification"]
+        detections = result.payload["detections"]
+        stack_shape = result.payload["stack_shape"]
+        gaia_depth = result.payload["gaia_depth"]
         orientation = result.payload["orientation"]
         max_workers = options.get("max_workers")
         if max_workers is None:
@@ -545,12 +567,14 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             photometry_sessions,
             target=target,
             stack_path=stack_path,
-            identification=identification,
+            detections=detections,
+            stack_shape=stack_shape,
+            gaia_depth=gaia_depth,
             orientation=orientation,
             id_prefix_enabled=id_prefix_enabled,
             apertures=session_apertures,
             max_workers=max_workers,
-            drivers=options.get("drivers"),
+            catalog_access=catalog_access,
         )
 
         session_wcs_map: dict[str, Any] = {}
@@ -579,7 +603,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     analyzer.reference_map_problem,
                     extra=SESSION_NOTICE_LOG_EXTRA,
                 )
-            if not analyzer.stellar_objects:
+            if not analyzer.states:
                 if analyzer.frames_without_usable_date_obs:
                     session_empty_reasons.append(
                         f"session {session.id}: reference frame has no usable DATE-OBS, 0 stars processed"
@@ -594,7 +618,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                         "frame, 0 stars processed"
                     )
             failure_reason = getattr(analyzer, "normalization_failure_reason", None)
-            if analyzer.stellar_objects and failure_reason is not None:
+            if analyzer.states and failure_reason is not None:
                 # Candidates found in raw flux follow the sky, not the star.
                 logger.warning(
                     "[%s] Session %s has no comparison stars (%s); its %s variable candidate(s) are dropped.",
@@ -627,7 +651,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 all_session_noise_inputs.append(
                     SessionNoiseInputs.from_analyzer_results(
                         session.id,
-                        analyzer.stellar_objects,
+                        analyzer.states,
+                        analyzer.frame_table.start_utc,
                         analyzer.frame_exposure_s,
                         analyzer.detector_noise,
                         analyzer.scintillation_fraction_by_frame,
@@ -651,13 +676,13 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # curves, adding the between-session amplitude fields) cannot
         # retroactively change an already-built VariableCandidate.
         candidates_formatted = _format_variable_candidates(all_candidates)
-        label_known_variability(
-            candidates_formatted,
-            catalog_access,
-            run_stars=[
-                star for analyzer, _ in per_session_results for star in (analyzer.stellar_objects or ())
-            ],
-        )
+        run_catalog = {
+            state.star_id: state.catalog for analyzer, _ in per_session_results for state in analyzer.states
+        }
+        label_known_variability(candidates_formatted, catalog_access, run_catalog)
+        # The sessions' points name their frames by a row of the run's own
+        # frame table from here on.
+        run_frames = join_session_frames([analyzer for analyzer, _ in per_session_results])
 
         sessions_missing_wcs: list[str] = []
         compared_across_nights = False
@@ -665,6 +690,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         session_tie_records: list[Any] = []
         cross_session_match_count = 0
         long_term_candidates = []
+        long_term_floor_mag: float | None = None
 
         unnormalized_ids = {session_id for session_id, _, _ in unnormalized_sessions}
         # Leave the raw-flux sessions out of the merge whenever a session was
@@ -705,24 +731,20 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     ", ".join(sorted(unnormalized_ids)),
                     extra=SESSION_NOTICE_LOG_EXTRA,
                 )
-            all_stellar_objects, sessions_missing_wcs, cross_session_match_count = (
-                _match_and_merge_across_sessions(
-                    [session for session, _ in merged_pairs],
-                    [session_result for _, session_result in merged_pairs],
-                    target,
-                    session_wcs_map=session_wcs_map,
-                    session_tie_records=session_tie_records,
-                    tie_star_ids_by_session=[
-                        {
-                            star_id
-                            for star_id, signal_to_noise in session_result[
-                                0
-                            ].light_curve_signal_to_noise.items()
-                            if signal_to_noise >= float(resolve(MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE).value)
-                        }
-                        for _, session_result in merged_pairs
-                    ],
-                )
+            all_states, sessions_missing_wcs, cross_session_match_count = _match_and_merge_across_sessions(
+                [session for session, _ in merged_pairs],
+                [session_result for _, session_result in merged_pairs],
+                target,
+                session_wcs_map=session_wcs_map,
+                session_tie_records=session_tie_records,
+                tie_star_ids_by_session=[
+                    {
+                        star_id
+                        for star_id, signal_to_noise in session_result[0].light_curve_signal_to_noise.items()
+                        if signal_to_noise >= float(resolve(MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE).value)
+                    }
+                    for _, session_result in merged_pairs
+                ],
             )
             if cross_session_match_count > 0 and not (unnormalized_ids and not exclude_unnormalized):
                 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
@@ -734,18 +756,19 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     *(session_result[0].not_recentered_star_ids for _, session_result in merged_pairs)
                 )
                 compared_across_nights = True
+                long_term_floor_mag = long_term_amplitude_floor_mag([
+                    record.spread for record in session_tie_records
+                ])
                 long_term_candidates = identify_long_term_variable_candidates(
-                    all_stellar_objects,
-                    minimum_amplitude_mag=long_term_amplitude_floor_mag([
-                        record.spread for record in session_tie_records
-                    ]),
+                    all_states,
+                    minimum_amplitude_mag=long_term_floor_mag,
                     not_compared_star_ids=not_compared_ids,
                 )
         else:
-            all_stellar_objects = per_session_results[0][0].stellar_objects
+            all_states = per_session_results[0][0].states
 
         long_term_candidates_formatted = _format_variable_candidates(long_term_candidates)
-        label_known_variability(long_term_candidates_formatted, catalog_access, run_stars=all_stellar_objects)
+        label_known_variability(long_term_candidates_formatted, catalog_access, run_catalog)
 
         # The stars worth saving: those whose light curve reaches the floor in
         # at least one exposure group of one session.
@@ -756,14 +779,12 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             for star_id, signal_to_noise in analyzer.light_curve_signal_to_noise.items()
             if signal_to_noise >= floor
         }
-        stars_to_store = [star for star in all_stellar_objects if star.id in stored_ids]
+        states_to_store = [state for state in all_states if state.star_id in stored_ids]
         if compared_across_nights:
             left_out_count = sum(
                 1
-                for star in stars_to_store
-                if star.id in not_compared_ids
-                and star.photometry is not None
-                and len(star.photometry.session_summaries) >= 2
+                for state in states_to_store
+                if state.star_id in not_compared_ids and len(state.sessions) >= 2
             )
             if left_out_count:
                 # One line per run; the collector lists it in the job.
@@ -778,42 +799,86 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         logger.info(
             "[%s] Measured %s stars; %s reach a light-curve signal-to-noise of %.0f and are saved.",
             target.id,
-            len(all_stellar_objects),
-            len(stars_to_store),
+            len(all_states),
+            len(states_to_store),
             floor,
         )
 
         every_solution_wrong = bool(photometry_sessions) and all(
             session.id in sessions_with_wrong_plate_solution for session in photometry_sessions
         )
+        job_id = request.options.get("job_id")
+        stamp_job_on_frames(run_frames, job_id)
+        light_curve_meta = next(
+            (analyzer.light_curve_meta for analyzer, _ in per_session_results if analyzer.light_curve_meta),
+            {},
+        )
+        # The variability of a star is measured on each setup and filter
+        # alone. A session already is one setup, so this is redone only when
+        # the run has several setups or merged a star across sessions (the
+        # merged star's indices then describe one session).
+        setups_in_run = set(zip(run_frames.configuration_id, run_frames.filter, strict=True))
+        if len(setups_in_run) > 1 or cross_session_match_count > 0:
+            assess_each_setup(
+                all_states,
+                run_frames,
+                long_term_floor_mag=long_term_floor_mag,
+                not_compared_star_ids=not_compared_ids,
+            )
+        # The arrays become the approved records here, for the stars that are
+        # saved. The light-curve rows are written from the arrays after the
+        # stars are saved, so no table is built per star for the save.
+        stars_with_state = states_with_points(states_to_store)
+        stored_objects = build_stars_to_store(
+            states_to_store,
+            frames=run_frames,
+            meta=light_curve_meta,
+            star_list=star_list,
+            job_id=job_id or "",
+            target_id=target.id,
+            q_family=max((analyzer.variability_family_size for analyzer, _ in per_session_results), default=0)
+            or None,
+            with_light_curve=False,
+        )
+        state_of_star = {
+            id(star): state for star, state in zip(stored_objects, stars_with_state, strict=True)
+        }
+        saved_states: list[StarRunState] = []
         if every_solution_wrong:
             # No session has a sky map to trust, so no star is saved.
             _, star_id_breakdown = drop_unresolved_stars(
-                stars_to_store, target_id=target.id, pipeline_name="photometry"
+                stored_objects, target_id=target.id, pipeline_name="photometry"
             )
-            stars_to_store = []
+            stored_objects = []
         else:
-            # Stamped before the save, so the light curve names this job.
-            stamp_generated_by_job_id("photometry", stars_to_store, request.options.get("job_id"))
-            stamp_job_on_light_curve_frames(stars_to_store, request.options.get("job_id"))
-            stars_to_store, star_id_breakdown = record_pipeline_stars(
-                stars_to_store,
+            stored_objects, star_id_breakdown = record_pipeline_stars(
+                stored_objects,
                 catalog_access=catalog_access,
                 target_id=target.id,
                 merge_function=merge_photometry_stellar_object,
                 pipeline_name="photometry",
-                measured_only=True,
+            )
+            written_stars = [star for star in stored_objects if id(star) in state_of_star]
+            save_light_curve_rows(
+                written_stars,
+                [state_of_star[id(star)] for star in written_stars],
+                catalog_access=catalog_access,
+                frames=run_frames,
+                meta=light_curve_meta,
+                target_id=target.id,
             )
             # A rerun replaces the target's light curves: the earlier ones of
             # stars that were not measured again, or fell below the floor, go.
-            clear_stale_light_curves(catalog_access, target.id, {star.id for star in stars_to_store})
+            clear_stale_light_curves(catalog_access, target.id, {star.id for star in stored_objects})
+            saved_ids = {star.id for star in stored_objects}
+            saved_states = [state for state in states_to_store if state.star_id in saved_ids]
 
             # The light curves are saved now. Search the target's own star
             # and its brightest stars for repeating patterns, in a step of
             # its own so that a failure here can never cost a photometry
             # result.
             try:
-                search_periods_and_save(stars_to_store, target, catalog_access)
+                search_periods_and_save(saved_states, target, catalog_access, run_frames)
             except RunAbandonedError:
                 raise
             except (AstrometricsError, sqlite3.Error, *DATA_ERRORS) as search_error:
@@ -827,11 +892,13 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         )
 
         return Result(
-            stellar_objects=all_stellar_objects,
+            stellar_objects=stored_objects,
             candidates=all_candidates,
             payload={
+                "states": all_states,
+                "frames": run_frames,
                 "star_id_breakdown": star_id_breakdown,
-                "stored_star_count": len(stars_to_store),
+                "stored_star_count": len(stored_objects),
                 "photometry_sessions": photometry_sessions,
                 "all_rejected_files": all_rejected_files,
                 "unreadable_date_obs_frames": all_unreadable_date_obs_frames,
@@ -932,8 +999,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             for frame, reason in request.options.get("frames_left_out", [])
         ]
 
-        star_photometry = [star.photometry for star in result.stellar_objects if star.photometry is not None]
-        noise_model = fit_noise_model(*_noise_model_inputs(star_photometry))
+        states = payload["states"]
+        noise_model = fit_noise_model(*_noise_model_inputs(states))
         summary = PhotometryQualitySummary(
             target_id=target.id,
             target_session_ids=[session.id for session in photometry_sessions],
@@ -942,7 +1009,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 # Every star the run measured is found; only the ones that
                 # reach the signal-to-noise floor are processed (saved).
                 stars_processed=payload["stored_star_count"],
-                stars_found=len(result.stellar_objects),
+                stars_found=len(states),
                 frames_processed=frames_processed,
                 rejected_frames=rejected_frames,
                 frame_ensemble_composition=payload["all_frame_ensemble_composition"],
@@ -958,7 +1025,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 catalog_matched_star_count=star_id_breakdown.catalog_matched,
                 position_only_star_count=star_id_breakdown.position_only,
                 unresolved_star_count=star_id_breakdown.unresolved,
-                light_curve_scatter_rms_mag=median_light_curve_scatter_mag(result.stellar_objects),
+                light_curve_scatter_rms_mag=median_light_curve_scatter_mag(states),
                 noise_model_curve=_noise_curve_points(noise_model),
             ),
         )
@@ -969,33 +1036,24 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             contribution.frames_contributed for contribution in photometry_session_breakdown
         )
         known_variable_scores, unlisted_scores = split_scores_by_catalog_status(
-            result.stellar_objects, request.catalog_access
+            states, request.catalog_access
         )
 
-        cutoffs = [
-            photometry.output_quality.adaptive_cutoff
-            for photometry in star_photometry
-            if photometry.output_quality
-        ]
+        cutoffs = [state.output_quality.adaptive_cutoff for state in states if state.output_quality]
         frames_without_timestamp_total = len(photometry_frames_without_timestamp) + len(
             unreadable_date_obs_frames
         )
         comparison_sets = payload.get("all_comparison_sets", [])
         registration_drifts_px = [
-            photometry.input_quality.max_registration_drift_px if photometry.input_quality else None
-            for photometry in star_photometry
+            state.input_quality.max_registration_drift_px if state.input_quality else None for state in states
         ]
         centroid_shift_summaries = payload.get("all_centroid_shift_summaries", [])
-        stars_with_scatter = sum(
-            1 for photometry in star_photometry if photometry.coefficient_of_variation is not None
-        )
-        noise_model_star_count = len(_noise_model_inputs(star_photometry)[0])
-        saturated_points_removed = sum(photometry.saturated_points_removed for photometry in star_photometry)
-        stars_with_saturated_points = sum(
-            1 for photometry in star_photometry if photometry.saturated_points_removed > 0
-        )
-        flux_error_mag = median_flux_error_mag(result.stellar_objects)
-        errors_assume_unit_gain = any(photometry.errors_assume_unit_gain for photometry in star_photometry)
+        stars_with_scatter = sum(1 for state in states if state.coefficient_of_variation is not None)
+        noise_model_star_count = len(_noise_model_inputs(states)[0])
+        saturated_points_removed = sum(state.saturated_removed for state in states)
+        stars_with_saturated_points = sum(1 for state in states if state.saturated_removed > 0)
+        flux_error_mag = median_flux_error_mag(states)
+        errors_assume_unit_gain = any(state.errors_assume_unit_gain for state in states)
         gates = photometry_run_gates(
             frames_contributed=frames_contributed_total,
             rejected_frame_count=len(all_rejected_files),
@@ -1015,14 +1073,12 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             unlisted_scores=unlisted_scores,
             cutoff_cv=float(statistics.median(cutoffs)) if cutoffs else None,
             noise_model_stars=noise_model_star_count,
-            noise_floor_mag=_typical_noise_mag(noise_model, star_photometry),
-            time_basis=_run_time_basis(star_photometry),
+            noise_floor_mag=_typical_noise_mag(noise_model, states),
+            time_basis=_run_time_basis(states),
             median_flux_error_mag=flux_error_mag,
             errors_assume_unit_gain=errors_assume_unit_gain,
-            errors_assume_zero_read_noise=any(
-                photometry.errors_assume_zero_read_noise for photometry in star_photometry
-            ),
-            target_crowding=target_crowding(result.stellar_objects, target),
+            errors_assume_zero_read_noise=any(state.errors_assume_zero_read_noise for state in states),
+            target_crowding=target_crowding(states, target),
         )
         for gate in gates:
             summary.record_gate(gate)
@@ -1110,10 +1166,10 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             ),
             measurement_context,
         )
-        record_period_sensitivity_quality(result.stellar_objects, measurement_context)
+        record_period_sensitivity_quality(payload["states"], measurement_context)
         center_ra, center_dec = resolve_target_center_hint(target)
         record_target_amplitude_quality(
-            result.stellar_objects, target, center_ra, center_dec, request.catalog_access, measurement_context
+            payload["states"], target, center_ra, center_dec, request.catalog_access, measurement_context
         )
 
     def to_result_dict(self, request: PipelineRequest, result: Result, summary: Any) -> dict[str, Any]:
@@ -1132,7 +1188,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             "analysisMode": "photometry",
             "starsProcessed": payload["stored_star_count"],
             "spectraExtracted": 0,
-            "starsFound": len(result.stellar_objects),
+            "starsFound": len(payload["states"]),
             "framesProcessed": payload["frames_processed"],
             "rejectedCount": len(payload["all_rejected_files"]),
             "rejectedFiles": payload["all_rejected_files"],

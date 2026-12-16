@@ -16,8 +16,11 @@ from pathlib import Path
 import pytest
 
 from astrometricslib.foundation.errors import ProcessingError
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import InstrumentResponse
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    SEED_SOURCE,
+    SpectralPlacement,
+)
 from astrometricslib.scripts.derive_instrument_response import (
     DATA_DIR,
     build_response_payload,
@@ -29,9 +32,15 @@ from astrometricslib.scripts.derive_instrument_response import (
 IMAGE_SHAPE = (3008, 3008)
 
 
-def _star(name: str, x_position: float, y_position: float, key_style: str = "xcentroid") -> StellarObject:
-    x_key, y_key = ("x_centroid", "y_centroid") if key_style == "x_centroid" else ("xcentroid", "ycentroid")
-    return StellarObject(id=name, name=name, star_data={x_key: x_position, y_key: y_position})
+def _star(name: str, x_position: float, y_position: float) -> SpectralPlacement:
+    """Build a dot of the spectral image.
+
+    Returns
+    -------
+    placement : `SpectralPlacement`
+        A dot at the given pixel.
+    """
+    return SpectralPlacement(star_id=name, x=x_position, y=y_position, position_source=SEED_SOURCE)
 
 
 def test_the_source_nearest_the_centre_is_chosen_not_the_first_listed() -> None:
@@ -40,13 +49,6 @@ def test_the_source_nearest_the_centre_is_chosen_not_the_first_listed() -> None:
     vega = _star("vega", 1494.0, 1502.0)
 
     assert select_standard_star([edge_star, vega], IMAGE_SHAPE) is vega
-
-
-def test_both_spellings_of_the_centroid_keys_are_read() -> None:
-    """Detections use either `xcentroid` or `x_centroid`."""
-    vega = _star("vega", 1494.0, 1502.0, key_style="x_centroid")
-
-    assert select_standard_star([_star("edge", 100.0, 100.0), vega], IMAGE_SHAPE) is vega
 
 
 def test_a_source_far_from_the_centre_is_refused_with_a_hint() -> None:
@@ -65,8 +67,8 @@ def test_a_given_position_is_used_even_when_nothing_was_detected_there() -> None
     """A saturated zero order the detector rejected can still be named."""
     star = select_standard_star([_star("wrong", 1528.0, 1527.0)], IMAGE_SHAPE, star_position=(1494.0, 1502.0))
 
-    assert star.star_data["xcentroid"] == pytest.approx(1494.0)
-    assert star.star_data["ycentroid"] == pytest.approx(1502.0)
+    assert star.x == pytest.approx(1494.0)
+    assert star.y == pytest.approx(1502.0)
 
 
 def _fitted_response(reference_airmass: float | None) -> InstrumentResponse:

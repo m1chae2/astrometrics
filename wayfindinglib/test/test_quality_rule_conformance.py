@@ -104,6 +104,7 @@ UNUSED_DECISION_METRICS = {
     "spectroscopy.sky_contamination_fraction": _STAR_PRODUCT_REASON,
     "spectroscopy.zero_order_saturated_fraction": _STAR_PRODUCT_REASON,
     "spectroscopy.signal_to_noise": _STAR_PRODUCT_REASON,
+    "spectroscopy.signal_to_noise_post_hoc": _STAR_PRODUCT_REASON,
     "spectroscopy.resolution_measured": _STAR_PRODUCT_REASON,
     "spectroscopy.classification_rms": _STAR_PRODUCT_REASON,
     "spectroscopy.rms_gap_to_next_class": _STAR_PRODUCT_REASON,

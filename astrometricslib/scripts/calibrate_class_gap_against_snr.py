@@ -24,8 +24,10 @@ version, the ambiguity threshold and the signal-to-noise estimator it was
 built with, and the lookup refuses a file that does not match the code. The
 script reads the library's catalog and writes nothing there.
 
-A spectrum is used when it has a catalog type on the O-to-M ladder, a
-response-corrected spectrum with its resolution element, and a signal-to-noise
+A spectrum is used when its star has a catalog type on the O-to-M ladder
+(the catalog's type is the reference the degraded copies are compared with, not
+an input of the classifier), the spectrum is response-corrected and has a
+measured resolution element, and its signal-to-noise
 of at least 30 on that response-corrected spectrum, by the estimate from the
 spectrum's own scatter (`estimate_spectrum_signal_to_noise`). It is not the
 per-sample-variance signal-to-noise, which reads far higher. The uncertainty
@@ -87,43 +89,41 @@ def select_samples(catalog_access: Any, minimum_snr: float = MINIMUM_NATIVE_SNR)
     wanted = [
         summary
         for summary in catalog_access.list_star_summaries()
-        if summary.has_spectra and ladder_position(summary.spectral_type) is not None and summary.target_ids
+        if summary.has_spectra and summary.target_ids
     ]
     samples: list[SpectrumSample] = []
     for start in range(0, len(wanted), 200):
         chunk = wanted[start : start + 200]
         for star in catalog_access.get_by_ids("stellar_catalog", [summary.id for summary in chunk]):
-            spectrum = star.spectroscopy
-            if (
-                spectrum is None
-                or not spectrum.response_corrected_intensities
-                or spectrum.input_quality is None
-            ):
+            catalog_type = (star.catalog.spectral_type if star.catalog is not None else None) or ""
+            if ladder_position(catalog_type) is None:
                 continue
-            if len(spectrum.response_corrected_intensities) != len(spectrum.wavelengths_angstrom):
-                continue
-            # The signal-to-noise is read on the spectrum that is degraded (the
-            # response-corrected one), by the same estimator that sets the
-            # target values. The stored `inputQuality.signalToNoise` is read on
-            # the quantum-efficiency-corrected spectrum and can differ.
-            snr = estimate_spectrum_signal_to_noise(
-                np.asarray(spectrum.wavelengths_angstrom, dtype=float),
-                np.asarray(spectrum.response_corrected_intensities, dtype=float),
-                float(spectrum.input_quality.resolution_element_angstrom),
-            )
-            if snr is None or not np.isfinite(snr) or snr < minimum_snr:
-                continue
-            samples.append(
-                SpectrumSample(
-                    field_id=star.target_ids[0] if star.target_ids else "",
-                    star_id=star.id,
-                    wavelength_angstrom=np.asarray(spectrum.wavelengths_angstrom, dtype=float),
-                    intensity=np.asarray(spectrum.response_corrected_intensities, dtype=float),
-                    resolution_element_angstrom=float(spectrum.input_quality.resolution_element_angstrom),
-                    catalog_type=(star.catalog.spectral_type if star.catalog is not None else None) or "",
-                    native_snr=float(snr),
+            for spectrum in star.spectra:
+                data = spectrum.data
+                resolution = spectrum.extraction.resolution_element_angstrom
+                if not data.meta.get("is_response_corrected", False) or not resolution:
+                    continue
+                keep = ~np.asarray(data.mask, dtype=bool) if data.mask is not None else slice(None)
+                wavelength = np.asarray(data.spectral_axis.value, dtype=float)[keep]
+                intensity = np.asarray(data.flux.value, dtype=float)[keep]
+                # The signal-to-noise is read on the spectrum that is degraded
+                # (the response-corrected one), by the same estimator that sets
+                # the target values. The stored headline value comes from the
+                # propagated error bars and can differ.
+                snr = estimate_spectrum_signal_to_noise(wavelength, intensity, float(resolution))
+                if snr is None or not np.isfinite(snr) or snr < minimum_snr:
+                    continue
+                samples.append(
+                    SpectrumSample(
+                        field_id=star.target_ids[0] if star.target_ids else "",
+                        star_id=star.id,
+                        wavelength_angstrom=wavelength,
+                        intensity=intensity,
+                        resolution_element_angstrom=float(resolution),
+                        catalog_type=catalog_type,
+                        native_snr=float(snr),
+                    )
                 )
-            )
     return samples
 
 

@@ -13,7 +13,6 @@ import pytest
 
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.quality_summary import ExcludedFrame
-from astrometricslib.models.stellar_source import PhotometryResult
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.post_processing import record_quality as rg
@@ -33,6 +32,8 @@ from astrometricslib.pipelines.photometry.processing.comparison_ensemble import 
 from astrometricslib.pipelines.photometry.processing.variability_indices import (
     MINIMUM_STARS_FOR_NOISE_MODEL,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.pipeline_base import PipelineRequest
 
 
@@ -577,20 +578,17 @@ def test_the_flux_uncertainty_gate_is_not_checked_without_any_errors() -> None:
     assert "no light curve carries measurement errors" in gate.detail
 
 
-def _light_curve(time_basis: str | None, has_bjd: bool) -> PhotometryResult:
-    """Build a two-point light curve with or without BJD_TDB times.
+def _light_curve(time_basis: str | None, has_bjd: bool) -> StarRunState:
+    """Build a two-point star with or without BJD_TDB times.
 
     Returns
     -------
-    light_curve : `PhotometryResult`
-        A light curve whose time basis is `time_basis`.
+    state : `StarRunState`
+        A star whose time basis is `time_basis`.
     """
-    stamps = [datetime(2026, 5, 24, 4, 0, 0), datetime(2026, 5, 24, 4, 1, 0)]
-    return PhotometryResult(
-        timestamps=stamps,
-        time_bjd_tdb=[2461184.67, 2461184.68] if has_bjd else [],
-        time_basis=time_basis,
-    )
+    state = make_state("star", [1.0, 1.0], minutes=1.0, bjd=has_bjd)
+    state.time_basis = time_basis
+    return state
 
 
 def test_the_run_time_basis_is_the_least_exact_one_any_light_curve_has() -> None:

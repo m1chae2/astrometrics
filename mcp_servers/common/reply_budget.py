@@ -482,30 +482,6 @@ class HeavyList:
     how_to_ask: str
 
 
-# The older lists of a star's result, still sent until step 3h of issue #239
-# removes them. The approved records (the light curve and the spectra) have
-# their own rows below.
-_OLDER_LIGHT_CURVE_FIELDS = (
-    "timestamps",
-    "fluxes",
-    "fluxes_normalized",
-    "fluxes_detrended",
-    "airmasses",
-    "magnitudes",
-    "is_saturated",
-    "flux_errors",
-    "fluxes_normalized_errors",
-    "fluxes_detrended_errors",
-    "time_bjd_tdb",
-)
-_OLDER_SPECTRUM_FIELDS = (
-    "wavelengths_angstrom",
-    "intensities",
-    "intensity_errors",
-    "quantum_efficiency_corrected_intensities",
-    "response_corrected_intensities",
-    "response_corrected_intensity_errors",
-)
 _NIGHT_SAMPLES_NOTE = "Ask about one night with the review tools, which summarize the samples."
 _PAGE_NOTE = "Ask for the rest with offset= (and a smaller limit=), or narrow the query's filters."
 
@@ -518,16 +494,6 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
         "List a target's frames with target_frames_query (night=, filter_name=, since=, until=, limit=).",
     ),
     HeavyList("Page", ("items",), 50, "items", _PAGE_NOTE),
-    HeavyList(
-        "PhotometryResult",
-        _OLDER_LIGHT_CURVE_FIELDS,
-        0,
-        "light curve points",
-        "Read one star with star_get.",
-    ),
-    HeavyList(
-        "SpectroscopyResult", _OLDER_SPECTRUM_FIELDS, 0, "spectrum points", "Read one star with star_get."
-    ),
     HeavyList("StellarObject", ("light_curve",), 0, "light curve points", "Read one star with star_get."),
     HeavyList("StellarSpectrum", ("data",), 0, "spectrum points", "Read one star with star_get."),
     HeavyList("StellarSpectrum", ("features",), 50, "spectral lines", "Read one star with star_get."),

@@ -40,7 +40,6 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.shared.quality.saturation import compute_saturated_pixel_fraction
 from astrometricslib.pipelines.spectroscopy.pipeline import (
     SpectroscopyPipeline,
-    _read_xy_source_position,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import (
     BALMER_SERIES_NM,
@@ -51,7 +50,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectroscopy_instrume
     SpectroscopyInstrument,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
-    build_zero_order_context,
+    build_zero_order_placements,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
@@ -486,13 +485,12 @@ class SpectroscopyCalibrationTuner:
             return star_pos
 
         logger.info("Star position not provided. Autodetecting the brightest zero order...")
-        stars = build_zero_order_context(image, spec_config).stellar_objects
+        stars = build_zero_order_placements(image, spec_config)
         if not stars:
             raise ProcessingError("No stars detected in the calibration frame.")
         # `place_zero_orders` lists the stars brightest first; the brightest
         # zero order in a stacked calibration frame is our target
-        star_x, star_y = _read_xy_source_position(stars[0].star_data)
-        return (float(star_x), float(star_y))
+        return (float(stars[0].x), float(stars[0].y))
 
     @staticmethod
     def _extract_smoothed_spectrum(

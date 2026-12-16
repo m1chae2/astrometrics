@@ -14,16 +14,18 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import astropy.units as u
+import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
 from pytest_mock import MockerFixture
 
 from astrometricslib import StellarObject
 from astrometricslib._internal.catalog import SpectralClassCount, TargetStarCount
-from astrometricslib._internal.results import SpectroscopyResult
 from astrometricslib.arguments import Page
-from astrometricslib.models.catalog_values import _from_legacy as catalog_from_legacy
-from astrometricslib.models.stellar_spectrum import LegacySpectrumContext
-from astrometricslib.models.stellar_spectrum import _from_legacy as spectrum_from_legacy
+from astrometricslib.models.catalog_values import CatalogValues
+from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
 from backend.services.data import stellar_service as stellar_service_module
 from backend.services.data.star_transfer import StarTransfer, star_to_transfer
 from backend.services.data.stellar_service import DEEP_CATALOG_INSTALL_COMMAND, StellarService
@@ -62,27 +64,47 @@ def _service() -> StellarService:
     return StellarService(config=MagicMock(), astrometrics=MagicMock(), wayfinder=MagicMock())
 
 
-def _with_records(star: StellarObject) -> StellarObject:
-    """Give a star the new records the library fills when it reads a star.
-
-    The records are built from the star's older fields, as the library does
-    while both exist.
+def _spectrum(spectral_type: str | None = None, probability: float | None = None) -> object:
+    """Build a small spectrum of a star.
 
     Parameters
     ----------
-    star : `StellarObject`
-        A star with older fields set.
+    spectral_type : `str`, optional
+        The spectral type our own classification gives.
+    probability : `float`, optional
+        How likely that class is right.
 
     Returns
     -------
-    star : `StellarObject`
-        The same star, with ``catalog`` and (for a spectrum) ``spectra``.
+    spectrum : `StellarSpectrum`
+        A two-point spectrum, 5000 and 5100 Angstroms.
     """
-    star.catalog = catalog_from_legacy(star)
-    if star.spectroscopy is not None and star.spectroscopy.wavelengths_angstrom:
-        context = LegacySpectrumContext(target_id="T", configuration_id="C", job_id="job")
-        star.spectra = [spectrum_from_legacy(star.spectroscopy, context)]
-    return star
+    return build_stellar_spectrum(
+        np.array([5000.0, 5100.0]),
+        np.array([1.0, 1.0]),
+        None,
+        target_id="M 27",
+        configuration_id="setup",
+        filter="Star Analyzer 200",
+        job_id="job",
+        classification=SpectrumClassification(spectral_type=spectral_type, class_probability=probability),
+    )
+
+
+def _catalog(**fields: object) -> CatalogValues:
+    """Build a SIMBAD record for a star.
+
+    Returns
+    -------
+    catalog : `CatalogValues`
+        The record, with the fields given.
+    """
+    return CatalogValues(
+        source="SIMBAD",
+        job_id="job",
+        sky=SkyCoord(279.0 * u.deg, 38.0 * u.deg, obstime=Time(2000.0, format="jyear")),
+        **fields,
+    )
 
 
 def _page(*stars: StellarObject, total: int | None = None) -> Page[StellarObject]:
@@ -102,9 +124,9 @@ def _summary(star_id: str, **fields: object) -> dict[str, object]:
     Returns
     -------
     row : `dict`
-        The row `StellarService` builds.
+        The row `StellarService` builds for a star that holds no data.
     """
-    return stellar_service_module._summary_row(StellarObject(id=star_id, **fields))
+    return stellar_service_module._summary_row(StellarObject(id=star_id, **fields), frozenset(), frozenset())
 
 
 @pytest.mark.parametrize(
@@ -120,16 +142,22 @@ def _summary(star_id: str, **fields: object) -> dict[str, object]:
 def test_the_star_list_maps_the_app_arguments_to_the_library(arguments: dict, expected: dict) -> None:
     """Search and filter become library filters; rows keep the app keys."""
     service = _service()
-    service.astrometrics.stars.query.return_value = _page(StellarObject(id="HD 1", name="One"))
+    service.astrometrics.stars.query.side_effect = [
+        _page(StellarObject(id="HD 1", name="One")),
+        _page(StellarObject(id="HD 1")),
+        _page(),
+    ]
 
     listed = service.get_displayable_stellar_object_summaries(**arguments)
 
-    assert listed == [_summary("HD 1", name="One")]
+    # The two follow-up queries tell which listed stars hold data: here a
+    # spectrum for HD 1 and no light curve.
+    assert listed == [{**_summary("HD 1", name="One"), "hasSpectra": True}]
     assert set(listed[0]) == {
         "id", "name", "ra", "dec", "targetIds", "hasSpectra", "hasPhotometry", "magnitude",
         "hasCatalogMagnitude", "spectralType",
     }  # fmt: skip
-    call = service.astrometrics.stars.query.call_args.kwargs
+    call = service.astrometrics.stars.query.call_args_list[0].kwargs
     assert (call["limit"], call["offset"]) == (100, 0)
     for name, value in expected.items():
         assert call[name] == value
@@ -144,8 +172,8 @@ def test_a_target_scope_is_read_as_the_target_object() -> None:
 
     service.get_displayable_stellar_object_summaries(target_id="M 13")
 
-    service.astrometrics.targets.get.assert_called_once_with("M 13")
-    call = service.astrometrics.stars.query.call_args.kwargs
+    service.astrometrics.targets.get.assert_called_with("M 13")
+    call = service.astrometrics.stars.query.call_args_list[0].kwargs
     assert (call["target"], call["order_by"]) == (target, "useful")
 
     service.astrometrics.targets.get.return_value = None
@@ -195,25 +223,33 @@ def test_the_class_star_colors_list_every_classed_star_and_our_own_type() -> Non
         SpectralClassCount(spectral_class="A", label="White", count=1),
         SpectralClassCount(spectral_class="C", label="Carbon", count=1),
     ])
-    vega = _with_records(
-        StellarObject(
-            id="Vega",
-            ra=279.0,
-            dec=38.0,
-            is_catalog_identified=True,
-            spectral_type="A0V",
-            b_minus_v=0.004,
-            spectroscopy=SpectroscopyResult(
-                wavelengths_angstrom=[5000.0], intensities=[1.0], self_determined_spectral_type="A1V"
-            ),
-        )
+    vega = StellarObject(
+        id="Vega",
+        sky=SkyCoord(279.0 * u.deg, 38.0 * u.deg),
+        catalog=_catalog(spectral_type="A0V", b_minus_v=0.004),
+        spectra=[_spectrum("A1V")],
     )
-    carbon = _with_records(
-        StellarObject(
-            id="Case 36", ra=10.0, dec=20.0, is_catalog_identified=True, spectral_type="C5:,4", b_minus_v=2.0
-        )
+    carbon = StellarObject(
+        id="Case 36",
+        sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg),
+        catalog=_catalog(spectral_type="C5:,4", b_minus_v=2.0),
     )
-    service.astrometrics.stars.query.side_effect = [_page(vega), _page(carbon), _page(vega)]
+
+    def answer(**filters: object) -> Page[StellarObject]:
+        """Answer a query the way the library does, by its filters.
+
+        Returns
+        -------
+        page : `Page` [`StellarObject`]
+            The stars that match the filters.
+        """
+        if filters.get("spectral_class") == "A":
+            return _page(vega)
+        if filters.get("spectral_class") == "C":
+            return _page(carbon)
+        return _page(vega) if filters.get("has_spectra") else _page()
+
+    service.astrometrics.stars.query.side_effect = answer
 
     colors = service.get_class_star_colors()
 
@@ -223,7 +259,13 @@ def test_the_class_star_colors_list_every_classed_star_and_our_own_type() -> Non
     ]
     assert colors[0]["spectralType"] == "A0V"
     calls = [call.kwargs for call in service.astrometrics.stars.query.call_args_list]
-    assert calls == [{"spectral_class": "A"}, {"spectral_class": "C"}, {"has_spectra": True}]
+    assert calls == [
+        {"spectral_class": "A"},
+        {"spectral_class": "C"},
+        {"has_spectra": True},
+        {"has_photometry": True},
+    ]
+    assert [(row["hasSpectra"], row["hasPhotometry"]) for row in colors] == [(True, False), (False, False)]
 
 
 def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
@@ -232,28 +274,21 @@ def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
     service.astrometrics.stars.count_by_class.return_value = Page[SpectralClassCount].of([
         SpectralClassCount(spectral_class="G", label="Yellow dwarfs", count=2)
     ])
-    matched = _with_records(
-        StellarObject(
-            id="HD 1",
-            ra=1.0,
-            dec=2.0,
-            is_catalog_identified=True,
-            spectroscopy=SpectroscopyResult(
-                wavelengths_angstrom=[5000.0], intensities=[1.0], self_determined_spectral_type_rms=0.02
-            ),
-        )
-    )
+    matched = StellarObject(id="HD 1", sky=SkyCoord(1.0 * u.deg, 2.0 * u.deg), spectra=[_spectrum("G", 0.88)])
     service.astrometrics.stars.query.return_value = _page(matched, StellarObject(id="HD 2"))
 
     assert service.get_spectral_class_summary() == [
         {"spectralClass": "G", "label": "Yellow dwarfs", "count": 2}
     ]
     rows = service.get_stars_by_spectral_class("G2V")
-    assert [(row["id"], row["selfDeterminedSpectralTypeRms"]) for row in rows] == [
-        ("HD 1", 0.02),
+    assert [(row["id"], row["classProbability"]) for row in rows] == [
+        ("HD 1", 0.88),
         ("HD 2", None),
     ]
-    assert service.astrometrics.stars.query.call_args.kwargs == {"spectral_class": "G2V", "order_by": "match"}
+    assert service.astrometrics.stars.query.call_args.kwargs == {
+        "spectral_class": "G2V",
+        "order_by": "class_probability",
+    }
 
 
 def test_whole_catalog_answers_are_cached_until_the_version_changes(catalog_version: list[int]) -> None:
@@ -542,15 +577,11 @@ def test_star_records_serialize_their_data_flags_for_the_app() -> None:
     """The data flags of a star reach the RPC reply, from the new records."""
     from backend.services.rpc_protocol import serialize_rpc_result
 
-    star = _with_records(
-        StellarObject(
-            id="Vega",
-            ra=279.0,
-            dec=38.0,
-            is_catalog_identified=True,
-            magnitude=0.03,
-            spectroscopy=SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0]),
-        )
+    star = StellarObject(
+        id="Vega",
+        sky=SkyCoord(279.0 * u.deg, 38.0 * u.deg),
+        catalog=_catalog(mag=0.03, band="V"),
+        spectra=[_spectrum()],
     )
 
     reply = serialize_rpc_result(star_to_transfer(star))
@@ -558,14 +589,14 @@ def test_star_records_serialize_their_data_flags_for_the_app() -> None:
     assert reply["hasSpectra"] is True
     assert reply["hasPhotometry"] is False
     assert reply["hasCatalogMagnitude"] is True
-    assert reply["plotData"] == {"wavelengths": [5000.0], "intensities": [1.0]}
+    assert reply["plotData"] == {"wavelengths": [5000.0, 5100.0], "intensities": [1.0, 1.0]}
 
 
 def test_the_star_rpc_returns_the_app_shaped_star() -> None:
     """astronomy:get sends the transfer record, not the library's star."""
     service = _service()
-    service.astrometrics.stars.get.return_value = _with_records(
-        StellarObject(id="Vega", ra=279.0, dec=38.0, is_catalog_identified=True, magnitude=0.03)
+    service.astrometrics.stars.get.return_value = StellarObject(
+        id="Vega", sky=SkyCoord(279.0 * u.deg, 38.0 * u.deg), catalog=_catalog(mag=0.03, band="V")
     )
 
     result = service.get_object_fuzzy_by_id(star_id="Vega")

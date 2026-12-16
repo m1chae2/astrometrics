@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 
 from astrometricslib.models.quality.quality_summary import SessionTieRecord
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
@@ -28,16 +27,22 @@ from astrometricslib.pipelines.photometry.session_tie import (
     measure_session_tie,
     scale_session_stars,
 )
-from astrometricslib.pipelines.photometry.test.test_between_session_variability import (
-    _analyzer_stub,
-    _LinearWcs,
-    _session_light_curve,
-)
+from astrometricslib.pipelines.photometry.test.state_helpers import analyzer_stub, make_state
+from astrometricslib.pipelines.photometry.test.test_between_session_variability import _session_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.shared.target_sessions import TargetSession
 
 # The ensemble factor of the second session, the size seen on M 57.
 _FIELD_FACTOR = 1.965
 _STAR_COUNT = 40
+
+# The sky position of pixel (0, 0) and the scale of the flat map the old
+# tests used, 0.0001 degrees per pixel. A star at pixel x sits at
+# `_FIELD_RA_DEG + x * _DEGREES_PER_PIXEL`, so the same star index in two
+# sessions is at the same place on the sky.
+_FIELD_RA_DEG = 100.0
+_FIELD_DEC_DEG = 20.0
+_DEGREES_PER_PIXEL = 0.0001
 
 
 def _make_session(index: int) -> TargetSession:
@@ -63,16 +68,16 @@ def _make_session(index: int) -> TargetSession:
     )
 
 
-def _make_star(session: TargetSession, position: int, level: float, seed: int) -> StellarObject:
-    """Build a star at a known pixel with a one-session light curve.
+def _make_star(session: TargetSession, position: int, level: float, seed: int) -> StarRunState:
+    """Build a star at a known sky position with a one-session light curve.
 
     Parameters
     ----------
     session : `TargetSession`
         The session the star was measured in.
     position : `int`
-        Index of the star in the field; it sets the pixel, so the same index
-        in two sessions is the same star.
+        Index of the star in the field; it sets the place on the sky, so the
+        same index in two sessions is the same star.
     level : `float`
         The star's normalized level in this session.
     seed : `int`
@@ -80,14 +85,18 @@ def _make_star(session: TargetSession, position: int, level: float, seed: int) -
 
     Returns
     -------
-    star : `StellarObject`
-        The star with its photometry.
+    state : `StarRunState`
+        The star with its light curve.
     """
-    star = StellarObject(id=f"{session.id}:s{position}")
-    star.star_data = {"xcentroid": 30.0 * position + 10.0, "ycentroid": 100.0}
     day = 10 * int(session.id[-1])
-    star.photometry = _session_light_curve(level, day, seed)
-    return star
+    pixel_x = 30.0 * position + 10.0
+    return _session_state(
+        f"{session.id}:s{position}",
+        level,
+        day,
+        seed,
+        ra_deg=_FIELD_RA_DEG + pixel_x * _DEGREES_PER_PIXEL,
+    )
 
 
 def _merge(
@@ -95,7 +104,7 @@ def _merge(
     session_flagged_positions: list[set[int]] | None = None,
     catalog_variable_positions: set[int] | None = None,
     tie_positions: set[int] | None = None,
-) -> tuple[list[StellarObject], list[SessionTieRecord]]:
+) -> tuple[list[StarRunState], list[SessionTieRecord]]:
     """Merge synthetic sessions through the real matching code.
 
     Parameters
@@ -112,7 +121,7 @@ def _merge(
 
     Returns
     -------
-    merged : `list` [`StellarObject`]
+    merged : `list` [`StarRunState`]
         The merged stars.
     records : `list` [`SessionTieRecord`]
         The tie record of each session.
@@ -126,19 +135,20 @@ def _merge(
             _make_star(session, position, level, seed=1000 * index + position)
             for position, level in enumerate(levels)
         ]
-        for position in catalog_variables:
-            if position < len(stars):
-                stars[position].gaia_variable_flag = "VARIABLE"
-        analyzer = _analyzer_stub(20, 5000.0 * (1 + index))
-        analyzer.stellar_objects = stars
+        analyzer = analyzer_stub(
+            stars,
+            ensemble_size=20,
+            ensemble_flux=5000.0 * (1 + index),
+            day_offset=10.0 * index,
+            listed_variable=[position in catalog_variables for position in range(len(stars))],
+        )
         results.append((analyzer, [stars[position] for position in sorted(flagged_sets[index])]))
-    wcs = _LinearWcs(100.0, 20.0)
     records: list[SessionTieRecord] = []
     merged, _missing, _count = _match_and_merge_across_sessions(
         sessions,
         results,
         Target(id="T"),
-        session_wcs_map={session.id: wcs for session in sessions},
+        session_wcs_map={session.id: object() for session in sessions},
         session_tie_records=records,
         tie_star_ids_by_session=(
             None
@@ -149,22 +159,22 @@ def _merge(
     return merged, records
 
 
-def _merged_by_position(merged: list[StellarObject], position: int) -> StellarObject:
+def _merged_by_position(merged: list[StarRunState], position: int) -> StarRunState:
     """Pick the merged star at a field position.
 
     Parameters
     ----------
-    merged : `list` [`StellarObject`]
+    merged : `list` [`StarRunState`]
         The merged stars.
     position : `int`
         The star's index in the field.
 
     Returns
     -------
-    star : `StellarObject`
+    star : `StarRunState`
         The star whose canonical id is the first session's id for `position`.
     """
-    return next(star for star in merged if star.id == f"T:night0:s{position}")
+    return next(star for star in merged if star.star_id == f"T:night0:s{position}")
 
 
 def test_measure_session_tie_recovers_the_factor_and_clips_outliers() -> None:
@@ -204,17 +214,20 @@ def test_scale_session_stars_scales_levels_and_errors_but_not_raw_flux() -> None
     """The tie scales normalized and detrended values and errors, not raw."""
     session = _make_session(0)
     star = _make_star(session, 0, 1.0, seed=5)
-    star.photometry.fluxes_normalized_errors = [0.01] * len(star.photometry.fluxes_normalized)
-    star.photometry.fluxes_detrended_errors = [0.02] * len(star.photometry.fluxes_normalized)
-    raw = list(star.photometry.fluxes)
-    normalized = list(star.photometry.fluxes_normalized)
+    point_count = len(star.curve)
+    star.curve.normalized_err = np.full(point_count, 0.01)
+    star.curve.detrended_err = np.full(point_count, 0.02)
+    star.mean_flux = 1.0
+    raw = star.curve.flux.copy()
+    normalized = star.curve.normalized.copy()
 
-    scale_session_stars([star, StellarObject(id="no-light-curve")], 2.0)
+    scale_session_stars([star, make_state("no-light-curve")], 2.0)
 
-    assert star.photometry.fluxes == raw
-    assert star.photometry.fluxes_normalized == pytest.approx([2.0 * value for value in normalized])
-    assert star.photometry.fluxes_normalized_errors[0] == pytest.approx(0.02)
-    assert star.photometry.fluxes_detrended_errors[0] == pytest.approx(0.04)
+    np.testing.assert_array_equal(star.curve.flux, raw)
+    assert star.curve.normalized == pytest.approx(2.0 * normalized)
+    assert star.curve.normalized_err[0] == pytest.approx(0.02)
+    assert star.curve.detrended_err[0] == pytest.approx(0.04)
+    assert star.mean_flux == pytest.approx(2.0)
 
 
 def test_a_constant_star_joins_without_a_step_when_the_ensembles_differ() -> None:
@@ -226,10 +239,10 @@ def test_a_constant_star_joins_without_a_step_when_the_ensembles_differ() -> Non
     assert records[1].tie_star_count >= 30
     constant = _merged_by_position(merged, 5)
     # Untied, the 1.965 step alone would give a CV near 0.33.
-    assert constant.photometry.coefficient_of_variation < 0.03
-    levels = [summary.median_normalized_flux for summary in constant.photometry.session_summaries]
+    assert constant.coefficient_of_variation < 0.03
+    levels = [summary.median_normalized_flux for summary in constant.sessions]
     assert levels[1] / levels[0] == pytest.approx(1.0, abs=0.02)
-    assert [summary.tie_status for summary in constant.photometry.session_summaries] == ["reference", "tied"]
+    assert [summary.tie_status for summary in constant.sessions] == ["reference", "tied"]
     assert identify_long_term_variable_candidates(merged) == []
 
 
@@ -242,12 +255,12 @@ def test_a_real_change_between_sessions_survives_the_tie() -> None:
 
     flagged = identify_long_term_variable_candidates(merged)
 
-    assert [star.id for star in flagged] == ["T:night0:s7"]
-    summaries = flagged[0].photometry.session_summaries
+    assert [state.star_id for state in flagged] == ["T:night0:s7"]
+    summaries = flagged[0].sessions
     assert summaries[1].median_normalized_flux / summaries[0].median_normalized_flux == pytest.approx(
         0.759, abs=0.02
     )
-    assert flagged[0].photometry.between_session_amplitude_mag == pytest.approx(0.30, abs=0.03)
+    assert flagged[0].between_session_amplitude_mag == pytest.approx(0.30, abs=0.03)
 
 
 def test_three_sessions_are_all_tied_to_the_reference_session() -> None:
@@ -261,7 +274,7 @@ def test_three_sessions_are_all_tied_to_the_reference_session() -> None:
     assert [record.status for record in records] == ["reference", "tied", "tied"]
     assert records[1].factor == pytest.approx(1 / 1.5, rel=0.01)
     assert records[2].factor == pytest.approx(1 / 0.8, rel=0.01)
-    assert _merged_by_position(merged, 3).photometry.coefficient_of_variation < 0.03
+    assert _merged_by_position(merged, 3).coefficient_of_variation < 0.03
 
 
 def test_the_session_with_the_most_measured_stars_is_the_reference() -> None:
@@ -286,12 +299,12 @@ def test_a_session_with_too_few_shared_stars_stays_untied_and_warns(
     assert "tie star" in (records[1].reason or "")
     assert any("was not tied to the field" in message for message in caplog.messages)
     star = _merged_by_position(merged, 0)
-    summaries = star.photometry.session_summaries
+    summaries = star.sessions
     assert summaries[1].tie_status == "untied"
     assert summaries[1].median_normalized_flux == pytest.approx(_FIELD_FACTOR, abs=0.05)
     # An untied session is not comparable: no between-session amplitude.
     identify_long_term_variable_candidates(merged)
-    assert star.photometry.between_session_amplitude_mag is None
+    assert star.between_session_amplitude_mag is None
 
 
 def test_catalog_variables_and_flagged_stars_are_left_out_of_the_factor() -> None:
@@ -352,7 +365,7 @@ def test_the_tie_follows_the_stars_it_is_limited_to() -> None:
     assert every_star[1].factor == pytest.approx(1.0 / 1.5, rel=0.02)
     assert bright_only[1].factor == pytest.approx(1.0 / _FIELD_FACTOR, rel=0.02)
     assert bright_only[1].tie_star_count == bright
-    joined = _merged_by_position(merged, 0).photometry.fluxes_normalized
+    joined = _merged_by_position(merged, 0).curve.normalized
     assert float(np.std(joined) / np.mean(joined)) < 0.02
 
 
@@ -410,11 +423,11 @@ def test_a_night_of_four_points_is_not_used_for_long_term_judging() -> None:
             median_normalized_flux=level,
             normalized_flux_scatter=0.01,
             point_count=points,
-            tie_uncertainty=0.0,
+            tie_err=0.0,
         )
 
-    short = SimpleNamespace(photometry=SimpleNamespace(session_summaries=[night(30, 1.0), night(4, 1.2)]))
-    enough = SimpleNamespace(photometry=SimpleNamespace(session_summaries=[night(30, 1.0), night(5, 1.2)]))
+    short = SimpleNamespace(sessions=[night(30, 1.0), night(4, 1.2)])
+    enough = SimpleNamespace(sessions=[night(30, 1.0), night(5, 1.2)])
 
     assert _between_session_change(short) is None
     assert _between_session_change(enough) is not None

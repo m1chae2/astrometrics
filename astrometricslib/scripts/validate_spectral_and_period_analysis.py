@@ -174,11 +174,17 @@ def validate_standards(astrometrics: Astrometrics) -> None:
     astrometrics : `Astrometrics`
         Provides the targets and catalog. Nothing is saved.
     """
+    from dataclasses import replace
+
     from astrometricslib._internal.drivers.image import AstrometricsImage
-    from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-    from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
-        build_zero_order_context,
+    from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, SpectrumSource
+    from astrometricslib.pipelines.spectroscopy.pre_processing.standard_star_selection import (
+        select_standard_star,
     )
+    from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+        build_zero_order_placements,
+    )
+    from astrometricslib.pipelines.spectroscopy.runner import spectrum_source_for_path
 
     camera_name = astrometrics.config.get_primary_camera_name()
     print(f"Standard stars from their master spectral stacks (camera {camera_name}):")
@@ -189,17 +195,27 @@ def validate_standards(astrometrics: Astrometrics) -> None:
             print(f"  {target_id}: no master spectral stack")
             continue
         pipeline = SpectroscopyPipeline()
-        context = build_zero_order_context(AstrometricsImage(path), pipeline.config)
-        for star in pipeline.process(context, limit=2):
-            spectroscopy = star.spectroscopy
+        pipeline.spectrum_source = spectrum_source_for_path(
+            target, path, "validate_spectral_and_period_analysis"
+        ) or SpectrumSource(target_id, "", "", "validate_spectral_and_period_analysis")
+        image = AstrometricsImage(path)
+        placements = build_zero_order_placements(image, pipeline.config)
+        # The dot nearest the frame center is the target; it is named after the
+        # target so the run reads it as a known star.
+        dot = replace(select_standard_star(placements, image.data.shape), star_id=target_id.replace(" ", "_"))
+        for star in pipeline.process(image, [dot], limit=1):
+            spectrum = star.spectrum
+            if spectrum is None:
+                continue
             balmer = [
-                f"{str(f['feature']).split('(')[-1].strip(')')}:{f['verdict'][:3]}"
-                for f in spectroscopy.probable_spectral_features
-                if "Balmer" in f["feature"] and f["verdict"] != "not_covered"
+                f"{str(row['name']).split('(')[-1].strip(')')}:{str(row['verdict'])[:3]}"
+                for row in spectrum.features
+                if "Balmer" in str(row["name"])
             ]
+            rms = spectrum.quality.classification_rms
             print(
-                f"  {target_id} (expect {truth}): match {spectroscopy.self_determined_spectral_type}"
-                f" rms {spectroscopy.self_determined_spectral_type_rms}; Balmer {', '.join(balmer)}"
+                f"  {target_id} (expect {truth}): match {spectrum.classification.spectral_type}"
+                f" rms {None if rms is None else rms.value}; Balmer {', '.join(balmer)}"
             )
 
     print("Stored spectra of stars with a catalog type (match vs catalog):")
@@ -207,13 +223,15 @@ def validate_standards(astrometrics: Astrometrics) -> None:
     good = agree = total = 0
     for star in astrometrics._catalog_access.get_by_ids("stellar_catalog", [s.id for s in summaries]):
         reference = nearest_reference_type(star.catalog.spectral_type if star.catalog is not None else None)
-        spectroscopy = star.spectroscopy
-        if reference is None or spectroscopy.self_determined_spectral_type in ("", "Unknown"):
+        spectrum = star.spectrum
+        own_type = spectrum.classification.spectral_type if spectrum is not None else None
+        if reference is None or not own_type or own_type == "Unknown":
             continue
         total += 1
-        if (spectroscopy.self_determined_spectral_type_rms or 1.0) <= 0.15:
+        rms = spectrum.quality.classification_rms
+        if (rms.value if rms is not None and rms.value is not None else 1.0) <= 0.15:
             good += 1
-            agree += reference[0] == spectroscopy.self_determined_spectral_type[0]
+            agree += reference[0] == own_type[0]
     print(
         f"  {total} stars with a catalog type and a match; {good} good matches; "
         f"letter agrees for {agree} of {good}"

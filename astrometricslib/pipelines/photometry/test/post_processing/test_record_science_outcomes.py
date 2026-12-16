@@ -8,16 +8,17 @@ are tested with small stand-ins, and the whole step is run through the
 registry's checks.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig
-from astrometricslib.models.catalog_values import _from_legacy as catalog_from_legacy
+from astrometricslib.models.catalog_values import VsxEntry
+from astrometricslib.models.light_curve import Periodogram
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
-from astrometricslib.models.stellar_source import PeriodogramResult, PhotometryResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry.metrics import (
     NOISE_MODEL_MAGNITUDES,
@@ -61,6 +62,13 @@ from astrometricslib.pipelines.photometry.test.conformance_fixture import (
     _fixture_session_zero_points,
     photometry_fixture_frame_times_days,
     photometry_fixture_noise_inputs,
+)
+from astrometricslib.pipelines.photometry.test.state_helpers import START, make_catalog_values, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import (
+    NONLINEAR_UNKNOWN,
+    StarRunState,
+    WorkingLightCurve,
+    utc_seconds,
 )
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.quality.record_measurements import check_measurement_against_registry
@@ -342,14 +350,12 @@ def test_a_single_night_stores_every_alias_row_as_not_measured() -> None:
 
 def test_frame_times_are_the_distinct_exposure_starts_of_all_the_stars() -> None:
     """Two stars measured in the same frames give each frame time once."""
-    start = datetime(2026, 10, 3, 4, 0)
-    stamps = [datetime(2026, 10, 3, 4, minute) for minute in range(3)]
-    stars = [SimpleNamespace(photometry=PhotometryResult(timestamps=stamps)) for _ in range(2)]
-    stars.append(SimpleNamespace(photometry=None))
+    stars = [make_state(f"star{index}", [1.0, 1.0, 1.0], minutes=1.0) for index in range(2)]
+    stars.append(make_state("no points"))
     times = frame_times_days(stars)
     assert times.size == 3
     assert np.allclose(np.diff(times), 1.0 / 1440.0)
-    assert times[0] == pytest.approx((start - datetime(1970, 1, 1)).total_seconds() / 86400.0)
+    assert times[0] == pytest.approx((START - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds() / 86400.0)
     assert frame_times_days([]).size == 0
 
 
@@ -362,43 +368,55 @@ _TARGET = Target(id="Algol")
 
 def _light_curve_star(
     star_id: str = "Algol", offset_arcsec: float = 2.0, period: float | None = 2.87
-) -> StellarObject:
+) -> StarRunState:
     """Build a catalog-identified star near the target with a sine light curve.
 
     Returns
     -------
-    star : `StellarObject`
+    star : `StarRunState`
         A star with a 0.4 mag sine of period 2.87 d over 12 cycles and, when
         `period` is given, a detected periodogram result.
     """
     rng = np.random.default_rng(8)
     days = np.sort(rng.uniform(0.0, 12.0 * 2.87, 600))
-    epoch = datetime(2026, 9, 1)
     magnitude = 0.2 * np.sin(2 * np.pi * days / 2.87) + rng.normal(0.0, 0.002, days.size)
-    flux = list(10.0 ** (-0.4 * magnitude))
-    periodogram = (
-        PeriodogramResult(best_period_days=period, verdict=VERDICT_DETECTED) if period is not None else None
+    flux = 10.0 ** (-0.4 * magnitude)
+    seconds = utc_seconds(datetime(2026, 9, 1, tzinfo=UTC)) + days * 86400.0
+    curve = WorkingLightCurve.from_raw(
+        time_bjd=2461000.0 + days,
+        time_utc=seconds,
+        flux=flux,
+        flux_err=np.full(days.size, np.nan),
+        airmass=np.full(days.size, 1.1),
+        saturated=np.zeros(days.size, dtype=bool),
+        nonlinear=np.full(days.size, NONLINEAR_UNKNOWN, dtype=np.int8),
+        frame_index=np.arange(days.size),
     )
-    return StellarObject(
-        id=star_id,
-        name=star_id,
-        right_ascension=_CENTER_RA,
-        declination=_CENTER_DEC + offset_arcsec / 3600.0,
-        magnitude=2.1,
-        is_catalog_identified=True,
-        target_ids=["Algol"],
-        photometry=PhotometryResult(
-            timestamps=[epoch + timedelta(days=float(day)) for day in days],
-            fluxes_normalized=flux,
-            fluxes_detrended=flux,
-            time_bjd_tdb=list(2461000.0 + days),
-            periodogram=periodogram,
-        ),
-    )
+    curve.normalized = flux.copy()
+    curve.detrended = flux.copy()
+    curve.detrended_err = curve.normalized_err.copy()
+    state = make_state(star_id, curve=curve, ra_deg=_CENTER_RA, dec_deg=_CENTER_DEC + offset_arcsec / 3600.0)
+    if period is not None:
+        state.periodogram = Periodogram(best_period_days=period, verdict=VERDICT_DETECTED)
+    return state
 
 
-_IDENTIFIED = {"isCatalogIdentified": True, "ra": 10.0, "dec": 20.0}
-"""The fields that make a saved star identified, with a position."""
+def _saved_row(star_id: str, **catalog_fields: object) -> StellarObject:
+    """Build a saved star whose catalog values carry the given VSX answers.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+    **catalog_fields : `object`
+        Passed to `make_catalog_values`.
+
+    Returns
+    -------
+    row : `StellarObject`
+        The saved row, with its catalog values.
+    """
+    return StellarObject(id=star_id, name=star_id, catalog=make_catalog_values(**catalog_fields))
 
 
 class _Catalog:
@@ -416,26 +434,16 @@ class _Catalog:
             The rows whose ids were asked for.
         """
         assert table == "stellar_catalog"
-        found = [row for row in self.rows if row.id in identifiers]
-        for row in found:
-            # A star read from the library carries its catalog values.
-            row.__dict__["catalog"] = catalog_from_legacy(row)
-        return found
+        return [row for row in self.rows if row.id in identifiers]
 
 
 def test_the_target_amplitude_comes_from_the_light_curve_and_the_catalog_separately() -> None:
     """The folded amplitude and the VSX range are two rows by source."""
     star = _light_curve_star()
-    saved = StellarObject(
-        id=star.id,
-        name=star.name,
-        isCatalogIdentified=True,
-        ra=10.0,
-        dec=20.0,
-        vsxVariabilityType="EA/SD",
-        vsxAmplitudeMag=1.21,
-        vsxPeriodDays=2.867,
-        vsxMagnitudeBand="V",
+    saved = _saved_row(
+        star.star_id,
+        vsx=VsxEntry(type="EA/SD", amplitude_mag=1.21, period_days=2.867, band="V", range_checked=True),
+        vsx_variability_type="EA/SD",
     )
     inputs = target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([saved]))
     assert inputs.period_source.startswith("the target star's own periodogram")
@@ -455,15 +463,10 @@ def test_the_target_amplitude_comes_from_the_light_curve_and_the_catalog_separat
 def test_without_a_periodogram_the_vsx_period_is_used_and_named() -> None:
     """With no periodogram result, the fold uses the VSX period."""
     star = _light_curve_star(period=None)
-    saved = StellarObject(
-        id=star.id,
-        name=star.name,
-        isCatalogIdentified=True,
-        ra=10.0,
-        dec=20.0,
-        vsxVariabilityType="EA/SD",
-        vsxAmplitudeMag=1.21,
-        vsxPeriodDays=2.87,
+    saved = _saved_row(
+        star.star_id,
+        vsx=VsxEntry(type="EA/SD", amplitude_mag=1.21, period_days=2.87, range_checked=True),
+        vsx_variability_type="EA/SD",
     )
     inputs = target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([saved]))
     assert inputs.period_source == "the VSX period"
@@ -473,14 +476,10 @@ def test_without_a_periodogram_the_vsx_period_is_used_and_named() -> None:
 def test_no_period_means_no_light_curve_amplitude_but_the_catalog_one_stays() -> None:
     """With neither periodogram nor VSX period there is nothing to fold on."""
     star = _light_curve_star(period=None)
-    saved = StellarObject(
-        id=star.id,
-        name=star.name,
-        isCatalogIdentified=True,
-        ra=10.0,
-        dec=20.0,
-        vsxVariabilityType="EA/SD",
-        vsxAmplitudeMag=1.21,
+    saved = _saved_row(
+        star.star_id,
+        vsx=VsxEntry(type="EA/SD", amplitude_mag=1.21, range_checked=True),
+        vsx_variability_type="EA/SD",
     )
     rows = target_amplitude_measurements(
         target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([saved])), CONTEXT
@@ -523,7 +522,7 @@ def test_a_target_that_is_not_a_star_gets_no_amplitude_rows(name: str) -> None:
 def test_a_possible_period_is_labeled_possible_in_the_amplitude_row() -> None:
     """A fold on a possible period carries that label with the amplitude."""
     star = _light_curve_star()
-    star.photometry.periodogram = PeriodogramResult(best_period_days=2.87, verdict=VERDICT_POSSIBLE)
+    star.periodogram = Periodogram(best_period_days=2.87, verdict=VERDICT_POSSIBLE)
     inputs = target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([]))
     assert "possible, not confirmed" in inputs.period_source
     light_curve = one(
@@ -543,17 +542,11 @@ def test_an_unknown_target_position_or_no_star_is_reported() -> None:
 def test_vsx_never_asked_is_told_apart_from_vsx_with_no_range() -> None:
     """The catalog row's reason says whether VSX was asked at all."""
     star = _light_curve_star()
-    never = StellarObject(id=star.id, name=star.name)
-    no_range = StellarObject(
-        id=star.id,
-        name=star.name,
-        isCatalogIdentified=True,
-        ra=10.0,
-        dec=20.0,
-        vsxVariabilityType="LPV",
-        vsxRangeChecked=True,
+    never = _saved_row(star.star_id)
+    no_range = _saved_row(
+        star.star_id, vsx_variability_type="LPV", vsx=VsxEntry(type="LPV", range_checked=True)
     )
-    legacy = StellarObject(id=star.id, name=star.name, **_IDENTIFIED, vsxVariabilityType="LPV")
+    legacy = _saved_row(star.star_id, vsx_variability_type="LPV")
     assert (
         "never asked"
         in target_amplitude_inputs([star], _TARGET, _CENTER_RA, _CENTER_DEC, _Catalog([never])).catalog_reason

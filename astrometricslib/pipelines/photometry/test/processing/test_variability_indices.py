@@ -9,13 +9,14 @@ import math
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.processing import variability_indices as vi
+from astrometricslib.pipelines.photometry.test.state_helpers import make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 
 def make_star(
     star_id: str, values: list[float], errors: list[float] | None, flux: float = 1000.0
-) -> StellarObject:
+) -> StarRunState:
     """Build a star whose normalized light curve is given.
 
     Parameters
@@ -25,22 +26,22 @@ def make_star(
     values : `list` [`float`]
         The normalized brightness values.
     errors : `list` [`float`] or `None`
-        Their errors, or `None` for none.
+        Their errors, or `None` for none (NaN).
     flux : `float`, optional
         The star's constant raw flux, in ADU per second.
 
     Returns
     -------
-    star : `StellarObject`
-        The star.
+    state : `StarRunState`
+        The star, with no detrended flux.
     """
-    star = StellarObject(id=star_id)
-    star.photometry = PhotometryResult(
-        fluxes=[flux] * len(values),
-        fluxes_normalized=list(values),
-        fluxes_normalized_errors=list(errors) if errors is not None else [],
+    return make_state(
+        star_id,
+        values,
+        flux=[flux] * len(values),
+        normalized_err=errors,
+        detrended=False,
     )
-    return star
 
 
 def test_stetson_j_matches_a_hand_computed_value_for_a_four_point_series() -> None:
@@ -295,8 +296,11 @@ def test_the_expected_scatter_is_never_below_the_stars_own_propagated_error() ->
     assert vi.expected_rms_mag(model, noisy) == pytest.approx(0.054)
 
 
-def test_extract_series_drops_non_finite_points_and_mismatched_errors() -> None:
-    """A non-finite point leaves with its error, a negative one stays."""
+def test_extract_series_drops_non_finite_points_and_ignores_unusable_errors() -> None:
+    """A non-finite point leaves with its error, a negative one stays.
+
+    A star with an error that is not a number has no usable errors.
+    """
     star = make_star("A", [1.0, 1.1, float("nan"), 0.9, 1.0, -1.0, 1.05], [0.1] * 7, flux=100.0)
     series = vi.extract_series(star)
 
@@ -306,8 +310,8 @@ def test_extract_series_drops_non_finite_points_and_mismatched_errors() -> None:
     assert series.errors.size == 6
     assert series.instrumental_magnitude == pytest.approx(-5.0)
     assert vi.extract_series(make_star("B", [1.0, 1.1, 0.9], [0.1] * 3)) is None
-    mismatched = make_star("C", [1.0] * 6, [0.1] * 5)
-    assert vi.extract_series(mismatched).errors is None
+    unusable_error = make_star("C", [1.0] * 6, [0.1, 0.1, 0.1, 0.1, 0.1, float("nan")])
+    assert vi.extract_series(unusable_error).errors is None
 
 
 def test_the_score_is_above_one_exactly_when_all_three_thresholds_are_passed() -> None:
@@ -338,7 +342,7 @@ def test_the_thresholds_follow_the_field_and_ignore_a_few_variables() -> None:
     assert base.excess_scatter == vi.EXCESS_SCATTER_THRESHOLD.default
 
 
-def build_field(variable_amplitude: float) -> list[StellarObject]:
+def build_field(variable_amplitude: float) -> list[StarRunState]:
     """Build forty stars of constant noise, one of which has a sinusoid.
 
     Parameters
@@ -348,7 +352,7 @@ def build_field(variable_amplitude: float) -> list[StellarObject]:
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`StarRunState`]
         The first star has a 20-point-period sinusoid; the rest are constant.
     """
     rng = np.random.default_rng(6)
@@ -371,14 +375,13 @@ def test_assess_variability_flags_the_injected_star_and_writes_the_indices() -> 
 
     assert assessment.noise_model is not None
     assert assessment.thresholds is not None
-    assert [star.id for star in assessment.candidates] == ["S0"]
+    assert [star.star_id for star in assessment.candidates] == ["S0"]
     for star in stars:
-        photometry = star.photometry
         for name in ("instrumental_mag", "rms_mag", "excess_scatter", "reduced_chi_square", "stetson_j"):
-            assert getattr(photometry, name) is not None
-    assert stars[0].photometry.variability_score > 1.0
-    assert all(star.photometry.variability_score <= 1.0 for star in stars[1:])
-    assert stars[0].photometry.excess_scatter > vi.EXCESS_SCATTER_THRESHOLD.default
+            assert getattr(star, name) is not None
+    assert stars[0].variability_score > 1.0
+    assert all(star.variability_score <= 1.0 for star in stars[1:])
+    assert stars[0].excess_scatter > vi.EXCESS_SCATTER_THRESHOLD.default
 
 
 def test_assess_variability_finds_a_bright_variable_in_a_field_of_mostly_faint_stars() -> None:
@@ -403,7 +406,7 @@ def test_assess_variability_finds_a_bright_variable_in_a_field_of_mostly_faint_s
 
     assessment = vi.assess_variability(stars)
 
-    assert [star.id for star in assessment.candidates] == ["S0"]
+    assert [star.star_id for star in assessment.candidates] == ["S0"]
 
 
 def test_assess_variability_flags_nothing_in_a_field_of_constants() -> None:
@@ -420,18 +423,19 @@ def test_assess_variability_does_nothing_in_a_field_too_small_for_a_noise_model(
     assert assessment.noise_model is None
     assert assessment.thresholds is None
     assert assessment.candidates == []
-    assert all(star.photometry.variability_score is None for star in stars)
+    assert all(star.variability_score is None for star in stars)
 
 
 def test_a_star_without_errors_is_judged_against_the_noise_model() -> None:
     """Without errors the model's scatter stands in; the sinusoid is found."""
     stars = build_field(0.05)
     for star in stars:
-        star.photometry.fluxes_normalized_errors = []
+        star.curve.normalized_err = np.full(60, np.nan)
+        star.curve.detrended_err = np.full(60, np.nan)
 
     assessment = vi.assess_variability(stars)
 
-    assert [star.id for star in assessment.candidates] == ["S0"]
+    assert [star.star_id for star in assessment.candidates] == ["S0"]
 
 
 def test_the_false_alarm_probability_is_the_chi_square_tail() -> None:
@@ -509,7 +513,7 @@ def test_a_field_of_constant_stars_flags_nobody_at_the_false_discovery_level() -
     assessment = vi.assess_variability(stars)
 
     assert len(assessment.candidates) <= 3
-    assert all(star.photometry.false_discovery_q_value is not None for star in stars)
+    assert all(star.q_value is not None for star in stars)
 
 
 def test_a_tail_that_underflows_is_reported_as_the_smallest_probability_not_zero() -> None:
@@ -531,22 +535,22 @@ def test_a_four_point_light_curve_is_never_flagged_by_the_cv_fallback() -> None:
 
     generator = np.random.default_rng(5)
     stars = [make_star(f"s{i}", list(1.0 + generator.normal(0.0, 0.01, 4)), None) for i in range(30)]
-    stars[0].photometry.fluxes_normalized = [1.0, 2.0, 0.5, 1.5]
-    stars[0].photometry.fluxes_detrended = [1.0, 2.0, 0.5, 1.5]
+    stars[0].curve.normalized = np.array([1.0, 2.0, 0.5, 1.5])
+    stars[0].curve.detrended = np.array([1.0, 2.0, 0.5, 1.5])
 
     candidates, _ = flag_variable_stars(stars, 7.4)
 
     assert candidates == []
 
 
-def _mixed_field() -> list[StellarObject]:
+def _mixed_field() -> list[StarRunState]:
     """Build stars of several lengths, signs and error kinds.
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`StarRunState`]
         Stars with clean curves, a point at or below zero, a missing point, a
-        mean below zero, errors of another length, and no errors.
+        mean below zero, an error that is not a number, and no errors.
     """
     random = np.random.default_rng(7)
     stars = []
@@ -561,7 +565,7 @@ def _mixed_field() -> list[StellarObject]:
         if index % 23 == 0:
             values = values - 1.5
         if index % 29 == 0:
-            errors = errors[:-1]
+            errors[-1] = float("nan")
         if index % 31 == 0:
             errors = None
         stars.append(make_star(str(index), [float(value) for value in values], errors, flux=100.0 + index))

@@ -10,12 +10,11 @@ not.
 """
 
 import math
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
 from astrometricslib.pipelines.photometry.processing.noise_budget import (
     MAGNITUDES_PER_FRACTION,
@@ -34,6 +33,8 @@ from astrometricslib.pipelines.photometry.processing.scintillation_term import (
     fit_scintillation_coefficient,
 )
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.test.state_helpers import frame_starts, make_frame_table, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 _FRAME_COUNT = 60
 _EXPOSURE_SECONDS = 30.0
@@ -44,6 +45,9 @@ _AIRMASS = 1.3
 # The CCD-only error of every point, as a fraction of its flux: 0.1 percent,
 # well below the scintillation of about 0.4 percent, so the fit can see it.
 _CCD_FRACTION = 0.001
+
+# The time between frames, in seconds.
+_FRAME_GAP_S = 40.0
 
 
 def _young_fraction() -> float:
@@ -59,7 +63,7 @@ def _young_fraction() -> float:
 
 def _build_session(
     star_count: int, true_coefficient: float, seed: int = 7
-) -> tuple[list[StellarObject], dict[datetime, float], list[datetime]]:
+) -> tuple[list[StarRunState], dict[datetime, float], list[datetime]]:
     """Build constant stars with a known scintillation.
 
     Parameters
@@ -73,37 +77,36 @@ def _build_session(
 
     Returns
     -------
-    stars, exposures, timestamps : `tuple`
+    states, exposures, timestamps : `tuple`
         The stars, the exposure of each frame and the frame times.
     """
     generator = np.random.default_rng(seed)
-    start = datetime(2026, 10, 3, 3, 0, 0)
-    timestamps = [start + timedelta(seconds=40 * index) for index in range(_FRAME_COUNT)]
+    timestamps = frame_starts(_FRAME_COUNT, minutes=_FRAME_GAP_S / 60.0)
     exposures = dict.fromkeys(timestamps, _EXPOSURE_SECONDS)
     scintillation = true_coefficient * _young_fraction()
-    stars = []
+    states = []
     for index in range(star_count):
         base = 50000.0 - 400.0 * index
         noise = generator.normal(0.0, np.hypot(_CCD_FRACTION, scintillation), _FRAME_COUNT)
-        fluxes = (base * (1.0 + noise)).tolist()
-        star = StellarObject(id=f"Star_{index}")
-        star.flux = base
-        star.photometry = PhotometryResult(
-            timestamps=list(timestamps),
-            fluxes=fluxes,
-            flux_errors=[_CCD_FRACTION * base] * _FRAME_COUNT,
-            is_saturated=[False] * _FRAME_COUNT,
-            airmasses=[_AIRMASS] * _FRAME_COUNT,
+        state = make_state(
+            f"Star_{index}",
+            np.full(_FRAME_COUNT, np.nan),
+            minutes=_FRAME_GAP_S / 60.0,
+            flux=base * (1.0 + noise),
+            flux_err=np.full(_FRAME_COUNT, _CCD_FRACTION * base),
+            airmass=_AIRMASS,
+            detrended=False,
         )
-        stars.append(star)
-    return stars, exposures, timestamps
+        state.reference_flux = base
+        states.append(state)
+    return states, exposures, timestamps
 
 
 def test_the_fit_recovers_a_known_coefficient() -> None:
     """Scatter of 1.3 times Young's prediction gives a coefficient near 1.3."""
     stars, _exposures, _timestamps = _build_session(40, 1.3)
-    fluxes = np.array([star.photometry.fluxes for star in stars])
-    errors = np.array([star.photometry.flux_errors for star in stars])
+    fluxes = np.array([state.curve.flux for state in stars])
+    errors = np.array([state.curve.flux_err for state in stars])
     young = np.full(_FRAME_COUNT, _young_fraction())
 
     fit = fit_scintillation_coefficient(fluxes, errors, young)
@@ -117,8 +120,8 @@ def test_the_fit_recovers_a_known_coefficient() -> None:
 def test_a_session_without_scintillation_gives_no_excess() -> None:
     """Scatter as the CCD errors say gives a coefficient near zero."""
     stars, _exposures, _timestamps = _build_session(40, 0.0)
-    fluxes = np.array([star.photometry.fluxes for star in stars])
-    errors = np.array([star.photometry.flux_errors for star in stars])
+    fluxes = np.array([state.curve.flux for state in stars])
+    errors = np.array([state.curve.flux_err for state in stars])
     young = np.full(_FRAME_COUNT, _young_fraction())
 
     fit = fit_scintillation_coefficient(fluxes, errors, young)
@@ -131,7 +134,7 @@ def test_the_term_is_measured_from_the_comparison_stars() -> None:
     """With enough data the record says measured and holds k times Young."""
     stars, exposures, timestamps = _build_session(60, 1.3)
 
-    term = build_scintillation_term(stars, exposures, _APERTURE_MM, None, _ELEVATION_M)
+    term = build_scintillation_term(stars, timestamps, exposures, _APERTURE_MM, None, _ELEVATION_M)
 
     assert term.record.source == SOURCE_MEASURED
     assert term.record.reason is None
@@ -148,9 +151,9 @@ def test_the_term_is_measured_from_the_comparison_stars() -> None:
 
 def test_a_coefficient_outside_the_range_is_limited_and_says_so() -> None:
     """A fit far above the range uses the range's top and says why."""
-    stars, exposures, _timestamps = _build_session(60, 7.0)
+    stars, exposures, timestamps = _build_session(60, 7.0)
 
-    term = build_scintillation_term(stars, exposures, _APERTURE_MM, None, _ELEVATION_M)
+    term = build_scintillation_term(stars, timestamps, exposures, _APERTURE_MM, None, _ELEVATION_M)
 
     assert term.record.source == SOURCE_MEASURED_LIMITED
     assert term.record.coefficient == pytest.approx(3.0)
@@ -160,9 +163,9 @@ def test_a_coefficient_outside_the_range_is_limited_and_says_so() -> None:
 
 def test_too_few_comparison_stars_fall_back_with_the_reason() -> None:
     """Four stars cannot give five members, so the fallback factor is used."""
-    stars, exposures, _timestamps = _build_session(4, 1.3)
+    stars, exposures, timestamps = _build_session(4, 1.3)
 
-    term = build_scintillation_term(stars, exposures, _APERTURE_MM, None, _ELEVATION_M)
+    term = build_scintillation_term(stars, timestamps, exposures, _APERTURE_MM, None, _ELEVATION_M)
 
     assert term.record.source == SOURCE_FALLBACK
     assert term.record.coefficient == pytest.approx(FALLBACK_YOUNG_FACTOR.default)
@@ -174,15 +177,11 @@ def test_too_few_comparison_stars_fall_back_with_the_reason() -> None:
 def test_too_few_frames_fall_back_with_the_reason() -> None:
     """A session of ten frames is too short to fit, so the factor is used."""
     stars, exposures, timestamps = _build_session(60, 1.3)
-    for star in stars:
-        photometry = star.photometry
-        photometry.timestamps = photometry.timestamps[:10]
-        photometry.fluxes = photometry.fluxes[:10]
-        photometry.flux_errors = photometry.flux_errors[:10]
-        photometry.is_saturated = photometry.is_saturated[:10]
-        photometry.airmasses = photometry.airmasses[:10]
+    stars = [
+        state.__class__(**{**state.__dict__, "curve": state.curve.keep(np.arange(10))}) for state in stars
+    ]
 
-    term = build_scintillation_term(stars, exposures, _APERTURE_MM, None, _ELEVATION_M)
+    term = build_scintillation_term(stars, timestamps, exposures, _APERTURE_MM, None, _ELEVATION_M)
 
     assert term.record.source == SOURCE_FALLBACK
     assert "frame" in (term.record.reason or "")
@@ -191,9 +190,11 @@ def test_too_few_frames_fall_back_with_the_reason() -> None:
 
 def test_an_unknown_aperture_adds_no_term_and_says_why() -> None:
     """Without an aperture Young's prediction cannot be made."""
-    stars, exposures, _timestamps = _build_session(60, 1.3)
+    stars, exposures, timestamps = _build_session(60, 1.3)
 
-    term = build_scintillation_term(stars, exposures, None, "the optic is not listed", _ELEVATION_M)
+    term = build_scintillation_term(
+        stars, timestamps, exposures, None, "the optic is not listed", _ELEVATION_M
+    )
 
     assert term.record.source == SOURCE_NONE
     assert term.record.coefficient is None
@@ -204,14 +205,14 @@ def test_an_unknown_aperture_adds_no_term_and_says_why() -> None:
 def test_the_term_adds_in_quadrature_to_every_point() -> None:
     """Each error grows by the term, added in quadrature."""
     stars, _exposures, timestamps = _build_session(3, 1.0)
-    before = list(stars[0].photometry.flux_errors)
+    before = stars[0].curve.flux_err.copy()
     fractions = dict.fromkeys(timestamps, 0.004)
     fractions.pop(timestamps[1])
 
-    add_scintillation_in_quadrature(stars, fractions)
+    add_scintillation_in_quadrature(stars, timestamps, fractions)
 
-    after = stars[0].photometry.flux_errors
-    flux = stars[0].photometry.fluxes[0]
+    after = stars[0].curve.flux_err
+    flux = stars[0].curve.flux[0]
     assert after[0] == pytest.approx(math.hypot(before[0], 0.004 * flux))
     assert after[1] == before[1]
     assert all(value >= error for value, error in zip(after, before, strict=True))
@@ -230,7 +231,7 @@ def test_removing_the_term_gives_back_the_ccd_errors() -> None:
 
 
 def _analyzer_for(
-    stars: list[StellarObject], exposures: dict[datetime, float], timestamps: list[datetime]
+    stars: list[StarRunState], exposures: dict[datetime, float], timestamps: list[datetime]
 ) -> VariabilityAnalyzer:
     """Build an analyzer around prepared stars, as the runner does.
 
@@ -240,7 +241,11 @@ def _analyzer_for(
         An analyzer that has not normalized yet.
     """
     analyzer = VariabilityAnalyzer()
-    analyzer.stellar_objects = stars
+    for row, state in enumerate(stars):
+        state.row = row
+    analyzer.states = stars
+    analyzer.listed_variable = np.zeros(len(stars), dtype=bool)
+    analyzer.frame_table = make_frame_table(len(timestamps), minutes=_FRAME_GAP_S / 60.0)
     analyzer.frame_exposure_s = dict(exposures)
     analyzer.timestamp_to_path = {stamp: f"frame_{index:03d}.fits" for index, stamp in enumerate(timestamps)}
     analyzer.aperture_diameter_mm = _APERTURE_MM
@@ -259,13 +264,13 @@ def test_normalizing_adds_the_term_once_and_the_ensemble_weights_see_it() -> Non
 
     analyzer.normalize_light_curves()
     plain.normalize_light_curves()
-    errors_after_first = list(analyzer.stellar_objects[0].photometry.flux_errors)
+    errors_after_first = analyzer.states[0].curve.flux_err.copy()
     analyzer.normalize_light_curves()
 
     assert analyzer.scintillation is not None and analyzer.scintillation.source == SOURCE_MEASURED
     assert plain.scintillation is not None and plain.scintillation.source == SOURCE_NONE
-    assert analyzer.stellar_objects[0].photometry.flux_errors == errors_after_first
-    plain_errors = plain.stellar_objects[0].photometry.flux_errors
+    assert np.array_equal(analyzer.states[0].curve.flux_err, errors_after_first)
+    plain_errors = plain.states[0].curve.flux_err
     assert all(new > old for new, old in zip(errors_after_first, plain_errors, strict=True))
     stamp = with_term[2][0]
     assert analyzer.frame_reference_flux_error[stamp] > plain.frame_reference_flux_error[stamp]
@@ -275,12 +280,14 @@ def test_the_noise_inputs_do_not_count_the_term_as_background() -> None:
     """The background term is the same with and without the term."""
     stars, exposures, timestamps = _build_session(6, 1.0)
     detector = DetectorNoise()
-    plain = SessionNoiseInputs.from_analyzer_results("s", stars, exposures, detector)
+    plain = SessionNoiseInputs.from_analyzer_results("s", stars, timestamps, exposures, detector)
     fractions = dict.fromkeys(timestamps, 0.004)
-    add_scintillation_in_quadrature(stars, fractions)
+    add_scintillation_in_quadrature(stars, timestamps, fractions)
 
-    uncorrected = SessionNoiseInputs.from_analyzer_results("s", stars, exposures, detector)
-    corrected = SessionNoiseInputs.from_analyzer_results("s", stars, exposures, detector, fractions)
+    uncorrected = SessionNoiseInputs.from_analyzer_results("s", stars, timestamps, exposures, detector)
+    corrected = SessionNoiseInputs.from_analyzer_results(
+        "s", stars, timestamps, exposures, detector, fractions
+    )
 
     assert uncorrected.background_variance_e2 != pytest.approx(plain.background_variance_e2)
     assert corrected.background_variance_e2 == pytest.approx(plain.background_variance_e2, rel=1e-6)

@@ -164,7 +164,7 @@ describe('chart settings are all known to Plotly', () => {
   /** A spectrum with a detected, an inconclusive and a possible feature line and their labels. */
   it('SpectrumViewer with feature lines and labels', async () => {
     const features = [
-      { feature: 'H-alpha', wavelength_angstrom: 6563, measured_wavelength_angstrom: 6561, verdict: 'detected', depth: 0.3, p_value: 0.001, probability_present: 0.9 },
+      { feature: 'H-alpha', wavelength_angstrom: 6563, measured_wavelength_angstrom: 6561, verdict: 'detected', depth: 0.3, p_value: 0.001 },
       { feature: 'H-beta', wavelength_angstrom: 4861, verdict: 'inconclusive' },
       { feature: 'Na D', wavelength_angstrom: 5893, verdict: 'possible', depth: 0.1 },
     ];

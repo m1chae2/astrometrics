@@ -3,17 +3,24 @@
 Short entry points to the library database (astrometrics.db): load and save
 targets (the tables themselves are owned by
 `astrometricslib._internal.drivers.library_tables`), and copy the database
-safely before a script writes to it.
+safely before a script writes to it. Two more helpers back up the database
+and the files a change of storage layout would leave behind.
 """
 
 import logging
 import os
+import shutil
 import sqlite3
 import time
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
+
+from astrometricslib.foundation.errors import StorageError
 
 __all__ = [
     "backup_catalog_database",
+    "backup_database_into_folder",
+    "copy_files_into_backup",
     "load_targets",
     "save_target",
     "snapshot_sqlite_database",
@@ -173,3 +180,75 @@ def backup_catalog_database(app_config: AppConfiguration) -> str | None:
         logger.error("Backup of %s was not usable and was deleted", db_path)
         return None
     return backup_path
+
+
+def backup_database_into_folder(database_path: str, backup_root: str | None, label: str) -> str:
+    """Copy a database into a new time-stamped folder of the backups.
+
+    The copy is made with `snapshot_sqlite_database`, so it is consistent
+    and has passed an integrity check. It stays on this computer: nothing
+    uploads the local backup folder.
+
+    Parameters
+    ----------
+    database_path : `str`
+        The database to copy.
+    backup_root : `str` or `None`
+        The folder that holds the backups. The local backup folder
+        (``~/.cache/astrometrics/backup`` on Linux) when `None`.
+    label : `str`
+        The start of the new folder's name, such as ``"library-v3"``.
+
+    Returns
+    -------
+    folder : `str`
+        The new folder. It holds the copy under the database's own file name.
+
+    Raises
+    ------
+    StorageError
+        If the copy could not be made or failed its integrity check.
+    """
+    if backup_root is None:
+        from astrometricslib.foundation.paths import backup_directory
+
+        backup_root = backup_directory()
+    folder = os.path.join(backup_root, f"{label}_{time.strftime('%Y%m%d_%H%M%S')}")
+    os.makedirs(folder, exist_ok=True)
+    destination = os.path.join(folder, os.path.basename(database_path))
+    if not snapshot_sqlite_database(database_path, destination):
+        raise StorageError(
+            f"Could not make a usable backup of {database_path} in {folder}.",
+            details={"database": database_path, "folder": folder},
+        )
+    return folder
+
+
+def copy_files_into_backup(files: Iterable[tuple[str, str]], backup_folder: str) -> list[str]:
+    """Copy files into a backup, keeping their relative names.
+
+    The files go to the ``files`` folder of the backup. A file that is not
+    on disk is skipped (it was already missing).
+
+    Parameters
+    ----------
+    files : `Iterable` [`tuple` [`str`, `str`]]
+        (full path, relative name) of each file. The relative name is the
+        path inside the backup, such as ``lights/M 27/spectra/star.fits``.
+    backup_folder : `str`
+        A folder made by `backup_database_into_folder`.
+
+    Returns
+    -------
+    copied : `list` [`str`]
+        The relative names of the files that were copied.
+    """
+    copied: list[str] = []
+    for full_path, relative_name in files:
+        if not os.path.isfile(full_path):
+            continue
+        destination = os.path.join(backup_folder, "files", *relative_name.split("/"))
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        shutil.copy2(full_path, destination)
+        copied.append(relative_name)
+    return copied

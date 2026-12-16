@@ -27,10 +27,15 @@ import logging
 import math
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from typing import Any
 
 from astrometricslib._internal.drivers.catalog_access import POSITION_ONLY_STAR_ID_PREFIX
 from astrometricslib._internal.drivers.driver_set import Drivers
+from astrometricslib._internal.drivers.library_tables import (
+    _LIGHT_CURVE_FRAMES_ATTRIBUTE,
+    attach_light_curve_frames,
+)
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.jobs.runner import get_current_job
 from astrometricslib.foundation.parameters import resolve
@@ -300,6 +305,7 @@ def measure_sessions(
     plans: list[Any] = []
     for index, session in enumerate(sessions):
         analyzer = VariabilityAnalyzer()
+        analyzer.session_id = session.id
         analyzer.aperture_diameter_mm, analyzer.aperture_reason = apertures[index]
         analyzer.site_elevation_m = float(site.elevation_m) if site is not None else 0.0
         analyzers.append(analyzer)
@@ -386,6 +392,9 @@ def analyze_session(analyzer: Any) -> list[Any]:
     analyzer : `VariabilityAnalyzer`
         The session's analyzer, with its light curves measured.
 
+    Each star then gets the frame of every point (see
+    `VariabilityAnalyzer.name_light_curve_frames`), which the store needs.
+
     Returns
     -------
     candidates : `list` [`StellarObject`]
@@ -393,7 +402,11 @@ def analyze_session(analyzer: Any) -> list[Any]:
     """
     analyzer.normalize_light_curves()
     analyzer.detrend_light_curves_airmass()
-    return analyzer.identify_variable_stars()
+    candidates = analyzer.identify_variable_stars()
+    # The light curves are final here: name each point's frame, and drop a
+    # point that has no BJD_TDB time.
+    analyzer.name_light_curve_frames()
+    return candidates
 
 
 def fill_catalog_variability(stellar_objects: list[Any], simbad: Any) -> None:
@@ -854,6 +867,55 @@ def _record_merged_statistics(merged_curves: Sequence[Any]) -> None:
             merged.mean_flux, merged.coefficient_of_variation = statistics
 
 
+def _merge_light_curve_frames(canonical_star: Any, new_star: Any) -> None:
+    """Join the frames of two stars' merged points.
+
+    `_merge_light_curve_segments` joins the two point lists and sorts them by
+    timestamp. This does the same to the frame lists (`LightCurveFrame`) the
+    store needs, so the frame of each merged point stays its own. It must run
+    before the stars' light curves are merged. When either star has no frame
+    list that matches its points, the merged star gets none, and a save then
+    refuses it instead of guessing.
+
+    Parameters
+    ----------
+    canonical_star, new_star : `StellarObject`
+        The star that keeps the merged curve and the star that joins it.
+    """
+    canonical_frames = canonical_star.__dict__.get(_LIGHT_CURVE_FRAMES_ATTRIBUTE)
+    new_frames = new_star.__dict__.get(_LIGHT_CURVE_FRAMES_ATTRIBUTE)
+    timestamps = canonical_star.photometry.timestamps + new_star.photometry.timestamps
+    if (
+        canonical_frames is None
+        or new_frames is None
+        or len(canonical_frames) != len(canonical_star.photometry.timestamps)
+        or len(new_frames) != len(new_star.photometry.timestamps)
+    ):
+        canonical_star.__dict__.pop(_LIGHT_CURVE_FRAMES_ATTRIBUTE, None)
+        return
+    combined = [*canonical_frames, *new_frames]
+    sort_order = sorted(range(len(timestamps)), key=lambda index: timestamps[index])
+    attach_light_curve_frames(canonical_star, [combined[index] for index in sort_order])
+
+
+def stamp_job_on_light_curve_frames(stars: Sequence[Any], job_id: str | None) -> None:
+    """Name the job that measured each point, on every star's frame list.
+
+    Parameters
+    ----------
+    stars : `Sequence` [`StellarObject`]
+        The stars about to be saved.
+    job_id : `str` or `None`
+        The run's job id. Nothing changes when `None`.
+    """
+    if job_id is None:
+        return
+    for star in stars:
+        frames = star.__dict__.get(_LIGHT_CURVE_FRAMES_ATTRIBUTE)
+        if frames is not None:
+            attach_light_curve_frames(star, [replace(frame, job_id=job_id) for frame in frames])
+
+
 def _merge_light_curves(canonical: Any, new: Any) -> Any:
     """Merge a star's brightness data from two different nights.
 
@@ -1275,6 +1337,7 @@ def _match_and_merge_across_sessions(
             claimed_session_star_indices.add(session_star_index)
             canonical_star, _canonical_ra, _canonical_dec = canonical_registry[canonical_index]
             new_star = session_stars_with_sky[session_star_index]
+            _merge_light_curve_frames(canonical_star, new_star)
             canonical_star.photometry = _merge_light_curve_segments(
                 canonical_star.photometry, new_star.photometry
             )

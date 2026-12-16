@@ -152,6 +152,11 @@ The copyleft packages, and how the project uses each one:
 
 `setup_venv.sh` also installs `nifty-ls` (1.1.0 on 2026-12-05) on Linux. It is optional: without it, photometry's period search uses astropy and gives the same results more slowly. `nifty-ls` and `finufft` (2.6.0), which it needs, are both under the Apache-2.0 license, which a GPL-3.0-or-later project may use. `nifty-ls` has no wheel for Windows, so the Windows setup does not install either. The search uses the CPU only, not the GPU extra.
 
+Two Python packages that the libraries import directly, both under the BSD-3-Clause license, which a GPL-3.0-or-later project may use:
+
+- `specutils` (2.5.0): [astropy/specutils](https://github.com/astropy/specutils), the spectrum class that holds each star's spectrum with its uncertainty.
+- `dust_extinction` (1.7): [karllark/dust_extinction](https://github.com/karllark/dust_extinction), the CCM89 interstellar extinction law.
+
 The separate programs above (Siril, GraXpert, rsync and others) are under the GPL too, but the app starts them as separate programs and exchanges files with them. That use does not make the app a combined work.
 
 ## npm packages

@@ -92,6 +92,12 @@ wait "$BACKEND_PID" 2>/dev/null || true
 [ "$STARTED" -eq 1 ] || die "The bundled backend did not answer on port $CHECK_PORT within 60 s."
 log "The bundled backend answered."
 
+# 6b. Run the bundle check: the spectrum packages (specutils, asdf,
+#     dust_extinction) import and work inside the bundle. The backend loads
+#     them lazily, so starting it does not prove this.
+log "Checking that the spectrum packages work in the bundle..."
+"$(dirname "$BACKEND_EXE")/bundle_check" || die "The bundle check failed: specutils or dust_extinction does not work inside the bundle."
+
 # 7. The .deb, made by Electron Forge (see forge.config.js).
 log "[7/7] Making the .deb (Electron Forge, arch=$ARCH)..."
 npx electron-forge make --platform=linux --arch="$ARCH"

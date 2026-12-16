@@ -17,8 +17,18 @@ import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.catalog_store import GAIA_TILE_LEVEL, record_tile_fetch
-from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
+from astrometricslib._internal.drivers.library_tables import (
+    LightCurveFrame,
+    StarStore,
+    attach_light_curve_frames,
+    open_library_database,
+)
 from astrometricslib._internal.drivers.sky_tiles import healpix_pixels_of_points, pixel_source_id_range
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    frame_path,
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
@@ -29,6 +39,10 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
 from astrometricslib.scripts.reconcile_position_only_star_catalog import run_cleanup, run_reconciliation
 
 _DECLINATION = 34.7
+_DAYS = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"]
+"""The nights the test light curves are measured on, one seeded frame each."""
+_BASE_BJD = 2460000.5
+"""The BJD_TDB of the first night, an arbitrary date for the test."""
 _ARCSEC = 1.0 / 3600.0
 
 
@@ -81,7 +95,34 @@ def _curve(times: list[str], flux: float) -> PhotometryResult:
     curve : `PhotometryResult`
         The light curve.
     """
-    return PhotometryResult(timestamps=times, fluxes=[flux] * len(times), mean_flux=flux)
+    return PhotometryResult(
+        timestamps=times,
+        fluxes=[flux] * len(times),
+        mean_flux=flux,
+        time_bjd_tdb=[_BASE_BJD + _DAYS.index(time) for time in times],
+    )
+
+
+def _name_frames(star: StellarObject) -> None:
+    """Name the frame of each point of a star, by the day it was measured.
+
+    Two stars measured on one day share that day's frame, as stars of one
+    frame do in a real library.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star. Its spectrum is named too.
+    """
+    name_measurements(star, "NGC 7331")
+    if star.photometry is not None and star.photometry.timestamps:
+        attach_light_curve_frames(
+            star,
+            [
+                LightCurveFrame(frame_path=frame_path("NGC 7331", _DAYS.index(str(stamp)[:10])))
+                for stamp in star.photometry.timestamps
+            ],
+        )
 
 
 def _days(curve: PhotometryResult) -> list[str]:
@@ -171,8 +212,11 @@ def catalog(tmp_path: Path) -> tuple[AppConfiguration, Path, dict[str, int]]:
         _star("* alf Lyr", vega_ra, magnitude=0.03),
         _star(_field_id(_ra(vega_ra, 2.0)), _ra(vega_ra, 2.0), photometry=_curve(["2026-01-04"], 9.0)),
     ]
-    CatalogAccess(config).put(stars, "stellar_catalog", {})
     database_path = Path(config.get_library_path()) / "astrometrics.db"
+    seed_measurement_targets(str(database_path), ["NGC 7331"])
+    for star in stars:
+        _name_frames(star)
+    CatalogAccess(config).put(stars, "stellar_catalog", {})
     # A row named by a Gaia number with no stored Gaia number and no
     # measurements. The catalog saves only measured stars, so the star
     # store saves it directly.
@@ -335,6 +379,7 @@ def test_a_gaia_row_keeps_its_own_number_over_a_copied_one(catalog: tuple) -> No
     # Only a measured star is saved, so this one carries a light curve.
     star = _star("Gaia DR3 555", 20.0, photometry=_curve(["2026-01-05"], 7.0))
     star.gaia_dr3_source_id = gaia["B"]
+    _name_frames(star)
     access.merge_and_record("stellar_catalog", [star], lambda _existing, updated: updated)
 
     report = _run(config, database_path, apply=True)
@@ -349,6 +394,7 @@ def test_a_chain_of_position_only_rows_joins_the_gaia_star_in_one_run(catalog: t
     """Check a row chained to a Gaia star's row joins it in the first run."""
     config, database_path, gaia = catalog
     chained = _star(_field_id(_ra(339.0, 4.2)), _ra(339.0, 4.2), photometry=_curve(["2026-01-05"], 7.0))
+    _name_frames(chained)
     CatalogAccess(config).merge_and_record("stellar_catalog", [chained], lambda _existing, updated: updated)
 
     _run(config, database_path, apply=True)
@@ -365,6 +411,7 @@ def test_a_neighbor_measured_in_the_same_frames_is_not_merged(catalog: tuple) ->
     """Check a nearby row 5 times fainter in the same frames stays apart."""
     config, database_path, gaia = catalog
     neighbor = _star(_field_id(_ra(339.0, 2.8)), _ra(339.0, 2.8), photometry=_curve(["2026-01-01"], 1.0))
+    _name_frames(neighbor)
     CatalogAccess(config).merge_and_record("stellar_catalog", [neighbor], lambda _existing, updated: updated)
 
     report = _run(config, database_path, apply=True)

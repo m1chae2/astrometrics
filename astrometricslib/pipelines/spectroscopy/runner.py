@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from astrometricslib._internal.drivers.library_tables import StackReference
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
@@ -898,6 +899,10 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             drivers=request.options.get("drivers"),
             camera_name=analyzed_camera_name(request.path, target),
         )
+        # Name the stack this run reads, so each spectrum is stored for the
+        # star and this stack. A path that is no stack of the target leaves
+        # the reference unset (nothing is guessed).
+        spectroscopy.stack_reference = stack_reference_for_path(target, request.path)
         # No star finder runs on a spectral stack: a finder judges a dot by
         # its shape, and a zero order is often saturated and flat-topped.
         # The bright dots are only seeds, which measure the offset between
@@ -1156,6 +1161,28 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             Has ``"context"`` and ``"stellar_objects"``.
         """
         return {"context": result.context, "stellar_objects": result.stellar_objects}
+
+
+def stack_reference_for_path(target: Target, path: str | None) -> StackReference | None:
+    """Name the stack of a target whose stacked file is `path`.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    path : `str` or `None`
+        The stacked image the run reads.
+
+    Returns
+    -------
+    reference : `StackReference` or `None`
+        The target, configuration key and filter of the stack, or `None` when
+        the path is no stack of the target. Nothing is guessed.
+    """
+    stack = stack_entry_for_path(target, path)
+    if stack is None:
+        return None
+    return StackReference(target_id=target.id, configuration_key=stack.configuration_key, filter=stack.filter)
 
 
 def run_spectroscopy_analysis(

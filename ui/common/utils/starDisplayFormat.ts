@@ -547,12 +547,18 @@ export function significantFeatures(features: SpectralFeatureResult[] | null | u
 }
 
 /**
- * Picks the features that show a dip which the spectrum's noise is too large to confirm or rule out.
+ * Picks the features that show a dip which the spectrum's noise is too large to confirm or rule out,
+ * and the features whose dip could not be measured but was found at a place (for example a dip that
+ * belongs to a molecular band).
  * @param features Every tested feature.
- * @returns The features with an "inconclusive" verdict.
+ * @returns The features with an "inconclusive" verdict, and those "not_measurable" ones with a measured place.
  */
 export function inconclusiveFeatures(features: SpectralFeatureResult[] | null | undefined): SpectralFeatureResult[] {
-    return (features ?? []).filter((feature) => feature.verdict === 'inconclusive');
+    return (features ?? []).filter(
+        (feature) =>
+            feature.verdict === 'inconclusive' ||
+            (feature.verdict === 'not_measurable' && feature.measured_wavelength_angstrom !== undefined)
+    );
 }
 
 
@@ -585,6 +591,12 @@ export function describeFeatureVerdict(verdict: string | null | undefined): Feat
             return {
                 label: 'Unclear',
                 explanation: 'There is a dip here, but the spectrum is too noisy to tell if it is real. More data would help.',
+            };
+        case 'not_measurable':
+            return {
+                label: 'Not measurable',
+                explanation:
+                    'No depth can be measured here: the spectrum next to the line is too faint or noisy, the depth falls outside 0 to 100%, or the dip belongs to a molecular band.',
             };
         case 'not_detected':
             return {
@@ -647,21 +659,9 @@ export function isDepthMeaningful(verdict: string | null | undefined): boolean {
     return verdict === 'detected' || verdict === 'possible' || verdict === 'inconclusive';
 }
 
-/**
- * Whether any feature has a depth expected for the star's type, or a chance of being present. Both
- * come from comparing with a reference spectrum, so a star with no reference type has neither.
- * @param features Every tested feature.
- * @returns True when at least one feature has an expected depth or a probability of being present.
- */
-export function hasReferenceExpectations(features: SpectralFeatureResult[] | null | undefined): boolean {
-    return (features ?? []).some(
-        (feature) => typeof feature.expected_depth === 'number' || typeof feature.probability_present === 'number'
-    );
-}
-
 /** How the feature table divides the tested features. */
 export interface FeatureTableSplit {
-    /** Features worth a row of their own: detected, possible and inconclusive. */
+    /** Features worth a row of their own: detected, possible, inconclusive and not measurable. */
     shown: SpectralFeatureResult[];
     /** Features the test found nothing at, or the spectrum does not reach. */
     hidden: SpectralFeatureResult[];
@@ -676,8 +676,10 @@ export interface FeatureTableSplit {
  */
 export function splitFeaturesForTable(features: SpectralFeatureResult[] | null | undefined): FeatureTableSplit {
     const all = features ?? [];
-    const shown = all.filter((feature) => isDepthMeaningful(feature.verdict));
-    const hidden = all.filter((feature) => !isDepthMeaningful(feature.verdict));
+    const isListed = (feature: SpectralFeatureResult) =>
+        isDepthMeaningful(feature.verdict) || feature.verdict === 'not_measurable';
+    const shown = all.filter(isListed);
+    const hidden = all.filter((feature) => !isListed(feature));
     const nothingFoundCount = hidden.filter((feature) => feature.verdict === 'not_detected').length;
     const outsideSpectrumCount = hidden.filter((feature) => feature.verdict === 'not_covered').length;
     const parts: string[] = [];
@@ -687,9 +689,9 @@ export function splitFeaturesForTable(features: SpectralFeatureResult[] | null |
 }
 
 /**
- * Combines a feature's verdict with its supporting statistics (depth, expected depth, false-alarm
- * chance, estimated presence) into one hover sentence, so the table can show a single Result
- * column instead of a separate column per statistic.
+ * Combines a feature's verdict with its supporting statistics (depth, false-alarm chance) into one
+ * hover sentence, so the table can show a single Result column instead of a separate column per
+ * statistic.
  * @param feature The tested feature.
  * @returns The verdict label for the cell and a detail sentence for its tooltip.
  */
@@ -697,9 +699,7 @@ export function describeFeatureDetail(feature: SpectralFeatureResult): FeatureVe
     const verdictDescription = describeFeatureVerdict(feature.verdict);
     const stats = [
         isDepthMeaningful(feature.verdict) && feature.depth !== undefined ? `depth ${(feature.depth * 100).toFixed(0)}%` : '',
-        typeof feature.expected_depth === 'number' ? `expected ${(feature.expected_depth * 100).toFixed(0)}%` : '',
         feature.p_value !== undefined ? `chance of noise: ${formatFalseAlarmProbability(feature.p_value)}` : '',
-        typeof feature.probability_present === 'number' ? `est. chance present: ${Math.round(feature.probability_present * 100)}%` : '',
     ].filter((part) => part !== '').join(', ');
     return {
         label: verdictDescription.label,
@@ -800,6 +800,11 @@ const FEATURE_SHORT_NAMES: Record<string, string> = {
     'Magnesium b triplet': 'Mg b',
     'Sodium D doublet': 'Na D',
     'Iron/titanium blend (G band)': 'G band',
+    'Titanium oxide band (4955)': 'TiO 4955',
+    'Titanium oxide band (5167)': 'TiO 5167',
+    'Titanium oxide band (5448)': 'TiO 5448',
+    'Titanium oxide band (6159)': 'TiO 6159',
+    'Titanium oxide band (7054)': 'TiO 7054',
 };
 
 /**

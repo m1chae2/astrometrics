@@ -16,6 +16,10 @@ import pytest
 from pytest_mock import MockerFixture
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
@@ -76,7 +80,9 @@ def _make_catalog(tmp_path: Path) -> StellarCatalog:
         if number % 4 == 0:
             star.photometry = {"timestamps": ["2026-01-01T00:00:00Z"], "magnitudes": [0.5]}
         stars.append(star)
-    catalog._catalog_access.put(stars, "stellar_catalog", {})
+    # The light curves and spectra belong to frames and stacks of the targets.
+    seed_measurement_targets(catalog._catalog_access._database_path(), ["M 1", "M 13", "Orion Field"])
+    put_stars(catalog._catalog_access, stars)
     return catalog
 
 

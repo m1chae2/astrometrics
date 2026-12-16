@@ -58,7 +58,7 @@ _EMITTING_TYPES = ("Em*", "Be*", "HII", "PN", "Ae*", "TT*", "Or*", "WR*", "No*",
 
 _QUERY = """
     SELECT id FROM stellar_objects
-    WHERE has_spectra = 1 AND id NOT LIKE '%::spectroscopy'
+    WHERE has_spectra = 1
     ORDER BY star_key
 """
 

@@ -246,8 +246,12 @@ def test_the_checkpoint_flags_a_spectrum_with_fewer_than_two_lines() -> None:
 
 
 def test_two_lines_that_are_enough_clear_the_unconstrained_flag() -> None:
-    """Two agreeing lines constrain the spectrum and the offset applies."""
-    frame = frame_with_lines((H_BETA, H_ALPHA))
+    """Two independent, agreeing lines constrain the spectrum.
+
+    H-beta and H-alpha would be one measurement (the hydrogen lines are fitted
+    together), so H-beta and Na D are used.
+    """
+    frame = frame_with_lines((H_BETA, NA_D))
     read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
 
     record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
@@ -263,6 +267,7 @@ def test_two_lines_that_are_enough_clear_the_unconstrained_flag() -> None:
     )
 
     assert record.line_count == 2
+    assert record.independent_line_count == 2
     assert record.is_applied is True
     assert "wavelength_zero_point_unconstrained" not in checkpoint.flags
 
@@ -384,7 +389,8 @@ def test_a_small_offset_passes_the_limit_and_raises_no_flag() -> None:
 
     assert checkpoint_metrics["wavelength_zero_point_offset_angstrom"].passed is True
     assert checkpoint_metrics["wavelength_zero_point_applied"].value == pytest.approx(1.0)
-    assert checkpoint_metrics["wavelength_zero_point_line_count"].value == pytest.approx(3.0)
+    # H-beta and H-alpha are fitted together and count as one measurement.
+    assert checkpoint_metrics["wavelength_zero_point_line_count"].value == pytest.approx(2.0)
 
 
 def test_a_checkpoint_without_a_measurement_keeps_its_old_metrics() -> None:

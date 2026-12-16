@@ -38,6 +38,8 @@ import warnings
 from collections.abc import Iterable, Sequence
 
 import numpy as np
+from astropy.stats import mad_std
+from scipy.stats import norm
 
 __all__ = [
     "MAD_TO_SIGMA",
@@ -51,9 +53,11 @@ __all__ = [
 ]
 
 # The factor that turns the median absolute deviation of normally spread
-# numbers into one standard deviation, 1 / 0.6745. A constant of the normal
-# distribution, not a tuned value.
-MAD_TO_SIGMA = 1.4826
+# numbers into one standard deviation: 1 / 0.6745, where 0.6745 is the 75th
+# percentile of the standard normal distribution. It is computed (not typed)
+# so it equals the constant `astropy.stats.mad_std` uses, 1.482602...
+# A constant of the normal distribution, not a tuned value.
+MAD_TO_SIGMA = float(1.0 / norm.ppf(0.75))
 
 # The median length of a two-dimensional error whose two parts are
 # independent bell curves of standard deviation 1: sqrt(2 ln 2). The length
@@ -91,9 +95,9 @@ def _median(values: np.ndarray, axis: int | None, keepdims: bool = False) -> np.
 def robust_sigma(values: Sequence[float] | np.ndarray, axis: int | None = None) -> float | np.ndarray:
     """Measure a spread of numbers that a few stray values cannot move.
 
-    The spread is `MAD_TO_SIGMA` times the median absolute deviation from the
-    median of the same numbers (along the same axis). Not-a-number values are
-    left out.
+    The spread is `astropy.stats.mad_std`: `MAD_TO_SIGMA` (1.482602,
+    1 / 0.6745) times the median absolute deviation from the median of the
+    same numbers (along the same axis). Not-a-number values are left out.
 
     Parameters
     ----------
@@ -113,8 +117,11 @@ def robust_sigma(values: Sequence[float] | np.ndarray, axis: int | None = None) 
     array = np.asarray(values, dtype=np.float64)
     if array.size == 0:
         return float("nan") if axis is None else np.full(np.delete(array.shape, axis), np.nan)
-    centers = _median(array, axis=axis, keepdims=True)
-    spread = MAD_TO_SIGMA * _median(np.abs(array - centers), axis=axis)
+    with warnings.catch_warnings():
+        # A slice of only NaN values gives NaN; the caller reads that as "no
+        # spread could be measured".
+        warnings.simplefilter("ignore", RuntimeWarning)
+        spread = mad_std(array, axis=axis, ignore_nan=True)
     return float(spread) if axis is None else spread
 
 

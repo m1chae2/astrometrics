@@ -141,7 +141,6 @@ def algol_vega_catalog() -> FakeCatalog:
         make_star("Gaia DR3 123456789", 10.0, 20.0),
         make_star("FIELD_J000000+000000", 1.0, 1.0),
         make_star("Gaia DR3 J0001.0000+2.0000", 1.0, 2.0),
-        make_star("* alf Lyr::spectroscopy", 279.23, 38.78),
     ])
 
 
@@ -154,7 +153,6 @@ def algol_vega_catalog() -> FakeCatalog:
         ("Gaia DR3 2081900940499099136", StarKind.GAIA_SOURCE),
         ("Gaia DR3 J0001.0000+2.0000", StarKind.SKIPPED),
         ("FIELD_J000000+000000", StarKind.SKIPPED),
-        ("* alf Lyr::spectroscopy", StarKind.SKIPPED),
     ],
 )
 def test_star_ids_are_sorted_by_how_simbad_can_resolve_them(star_id: str, expected: StarKind) -> None:
@@ -256,7 +254,7 @@ def test_the_report_counts_stars_by_what_simbad_says() -> None:
 
 
 def test_ids_without_an_identity_never_reach_simbad() -> None:
-    """Position-only, made-up Gaia and spectroscopy-copy ids are skipped."""
+    """Position-only and made-up Gaia ids are skipped."""
     catalog = algol_vega_catalog()
     simbad = FakeSimbad({})
 
@@ -265,7 +263,6 @@ def test_ids_without_an_identity_never_reach_simbad() -> None:
     asked = " ".join(simbad.queries)
     assert "FIELD_J" not in asked
     assert "Gaia DR3 J" not in asked
-    assert "::spectroscopy" not in asked
     assert "Gaia DR3 123456789" in asked
 
 

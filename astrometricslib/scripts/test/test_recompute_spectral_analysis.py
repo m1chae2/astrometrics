@@ -13,12 +13,14 @@ never touch a catalog database.
 import numpy as np
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import attach_spectrum_stack
 from astrometricslib.models.stellar_source import (
     ExtinctionCorrectionRecord,
     SpectroscopyResult,
     StellarObject,
 )
-from astrometricslib.pipelines.spectroscopy.pipeline import _frame_airmass
+from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
+from astrometricslib.pipelines.shared.airmass import frame_airmass
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     EXTINCTION_CURVE_NAME,
     REASON_NO_TARGET_AIRMASS,
@@ -29,6 +31,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response i
     apply_instrument_response,
     load_instrument_response,
 )
+from astrometricslib.pipelines.spectroscopy.test.pre_processing.test_template_shift_fit import make_spectrum
 from astrometricslib.scripts.recompute_spectral_analysis import recompute_star
 
 CAMERA_NAME = "ZWO ASI 533MM Pro"
@@ -121,7 +124,10 @@ def test_recompute_applies_the_same_extinction_factor_as_the_pipeline() -> None:
 
     uncorrected = apply_instrument_response(wavelengths, stored_intensity, response)
     pipeline_flux, _ = apply_extinction_correction(
-        wavelengths, uncorrected, _frame_airmass(_FakeImage(TARGET_AIRMASS)), response.reference_airmass
+        wavelengths,
+        uncorrected,
+        frame_airmass(_FakeImage(TARGET_AIRMASS).header).airmass,
+        response.reference_airmass,
     )
     recomputed = np.array(star.spectroscopy.response_corrected_intensities, dtype=float)
     np.testing.assert_allclose(recomputed, pipeline_flux, rtol=1e-12, equal_nan=True)
@@ -190,3 +196,93 @@ def test_recompute_without_a_response_records_no_extinction_correction() -> None
     recompute_star(star, None, MINIMUM_WAVELENGTH_ANGSTROM, MAXIMUM_WAVELENGTH_ANGSTROM)
 
     assert star.spectroscopy.extinction_correction is None
+
+
+def _star_with_zero_point_record(
+    shift_angstrom: float, stored_offset_angstrom: float, has_record: bool = True
+) -> tuple[StellarObject, np.ndarray]:
+    """Build a stored A-star spectrum with a known wavelength error.
+
+    Every wavelength truly reads ``shift_angstrom`` too high. The pipeline
+    removed ``stored_offset_angstrom`` before saving, so the stored
+    wavelengths are the read wavelengths minus that.
+
+    Parameters
+    ----------
+    shift_angstrom : `float`
+        How much too high the wavelengths truly read, in Angstroms.
+    stored_offset_angstrom : `float`
+        The offset the stored zero-point record says was removed.
+    has_record : `bool`, optional
+        `False` stores no zero-point record, as a spectrum saved before it
+        existed.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star with its stored spectrum.
+    read_wavelengths : `numpy.ndarray`
+        The wavelengths with the full error still in them.
+    """
+    read_wavelengths, brightness, errors = make_spectrum("A2V", shift_angstrom, 0.003, seed=4)
+    record = (
+        WavelengthZeroPointRecord(offset_angstrom=stored_offset_angstrom, is_applied=True)
+        if has_record
+        else None
+    )
+    spectroscopy = SpectroscopyResult(
+        wavelengths_angstrom=(read_wavelengths - stored_offset_angstrom).tolist(),
+        intensities=brightness.tolist(),
+        intensity_errors=errors.tolist(),
+        wavelength_zero_point=record,
+    )
+    return StellarObject(
+        id="zero-point-star", name="Zero point star", spectroscopy=spectroscopy
+    ), read_wavelengths
+
+
+def test_recompute_measures_the_zero_point_again_from_the_whole_spectrum() -> None:
+    """The stored offset is added back and the template fit replaces it."""
+    star, read_wavelengths = _star_with_zero_point_record(14.0, 6.0)
+
+    assert recompute_star(star, None, MINIMUM_WAVELENGTH_ANGSTROM, MAXIMUM_WAVELENGTH_ANGSTROM)
+
+    record = star.spectroscopy.wavelength_zero_point
+    assert record is not None
+    assert record.method == "template_shift"
+    assert record.is_applied is True
+    assert record.offset_angstrom == pytest.approx(14.0, abs=3.0)
+    stored = np.array(star.spectroscopy.wavelengths_angstrom)
+    np.testing.assert_allclose(stored, read_wavelengths - record.offset_angstrom, atol=1e-9)
+
+
+def test_recompute_of_the_zero_point_is_repeatable() -> None:
+    """A second run gives the same wavelengths, not a doubled correction."""
+    star, _ = _star_with_zero_point_record(14.0, 6.0)
+
+    recompute_star(star, None, MINIMUM_WAVELENGTH_ANGSTROM, MAXIMUM_WAVELENGTH_ANGSTROM)
+    first = np.array(star.spectroscopy.wavelengths_angstrom)
+    recompute_star(star, None, MINIMUM_WAVELENGTH_ANGSTROM, MAXIMUM_WAVELENGTH_ANGSTROM)
+    second = np.array(star.spectroscopy.wavelengths_angstrom)
+
+    np.testing.assert_allclose(second, first, atol=1e-6)
+
+
+def test_recompute_leaves_a_spectrum_with_no_zero_point_record_alone() -> None:
+    """With no record, it is not known if the wavelengths were corrected."""
+    star, read_wavelengths = _star_with_zero_point_record(14.0, 0.0, has_record=False)
+
+    recompute_star(star, None, MINIMUM_WAVELENGTH_ANGSTROM, MAXIMUM_WAVELENGTH_ANGSTROM)
+
+    assert star.spectroscopy.wavelength_zero_point is None
+    np.testing.assert_allclose(star.spectroscopy.wavelengths_angstrom, read_wavelengths)
+
+
+def test_recompute_keeps_the_stack_the_spectrum_was_read_with() -> None:
+    """A recomputed star still names its stack, so it saves to the same row."""
+    star = _stored_star(TARGET_AIRMASS)
+    attach_spectrum_stack(star, 7)
+
+    recompute_star(star, None, MINIMUM_WAVELENGTH_ANGSTROM, MAXIMUM_WAVELENGTH_ANGSTROM)
+
+    assert star.__dict__["_spectrum_stack"] == 7

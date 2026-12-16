@@ -18,8 +18,8 @@ import pytest
 from scipy import stats
 
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _TOO_FEW_CONTROLS_REASON,
     CENTER_SEARCH_TOLERANCE_ANGSTROM,
+    FLAG_TOO_FEW_CONTROLS,
     INCONCLUSIVE_MINIMUM_DEPTH,
     INCONCLUSIVE_P_VALUE,
     MINIMUM_CONTROL_POSITIONS,
@@ -29,6 +29,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_INCONCLUSIVE,
     VERDICT_NOT_COVERED,
     VERDICT_NOT_DETECTED,
+    VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
     _control_centers,
     _control_significances,
@@ -37,7 +38,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     _shoulder_edges,
     count_shared_dips_once,
     detect_named_features,
-    expected_feature_depth,
 )
 
 
@@ -132,29 +132,25 @@ def test_a_shallow_dip_is_not_reported_however_clean_the_spectrum() -> None:
     assert _entry(detect_named_features(wavelength, intensity), "H-alpha")["verdict"] != VERDICT_DETECTED
 
 
-def test_an_a_type_reference_expects_deeper_balmer_lines_than_a_k_type() -> None:
-    """Verify the expected depth comes from the reference spectrum."""
-    a_type = expected_feature_depth("A0V", "Hydrogen Balmer series (H-beta)")
-    k_type = expected_feature_depth("K5V", "Hydrogen Balmer series (H-beta)")
-
-    assert a_type is not None
-    assert k_type is not None
-    assert a_type > 0.03
-    assert a_type > k_type
-
-
-def test_a_reference_type_adds_expected_depth_and_a_probability() -> None:
-    """Verify a reference type adds an expected depth and probability."""
+def test_a_line_carries_no_catalog_prior_and_no_per_line_reason() -> None:
+    """A measured line holds the measurement, never a prior or a reason."""
     wavelength, intensity = _spectrum_with_dip(center=4861.0, depth=0.25, half_width=25.0)
 
-    with_type = _entry(detect_named_features(wavelength, intensity, reference_spectral_type="A0V"), "H-beta")
-    without_type = _entry(detect_named_features(wavelength, intensity), "H-beta")
+    entry = _entry(detect_named_features(wavelength, intensity), "H-beta")
 
-    assert with_type["expected_depth"] is not None
-    assert 0.0 <= with_type["probability_present"] <= 1.0
-    assert with_type["probability_present"] > 0.5
-    assert without_type["expected_depth"] is None
-    assert without_type["probability_present"] is None
+    for removed in (
+        "expected_depth",
+        "probability_present",
+        "reason",
+        "p_value_one_sided",
+        "blend_owner",
+        "limited_by_noise",
+        "equivalent_width_window_half_width_angstrom",
+    ):
+        assert removed not in entry
+    assert entry["p_value_method"] == "control_windows"
+    assert entry["significance"] == pytest.approx(entry["depth"] / entry["depth_uncertainty"])
+    assert entry["flags"] == []
 
 
 def test_a_dip_the_noise_could_hide_is_inconclusive() -> None:
@@ -209,6 +205,7 @@ def test_inconclusive_features_sort_between_possible_and_not_detected() -> None:
         VERDICT_NOT_DETECTED,
         VERDICT_NOT_COVERED,
     ]
+    order.insert(order.index(VERDICT_INCONCLUSIVE), VERDICT_NOT_MEASURABLE)
 
     verdict_positions = [
         order.index(entry["verdict"]) for entry in detect_named_features(wavelength, intensity)
@@ -255,7 +252,7 @@ def test_a_shared_dip_that_fails_the_p_value_stays_not_detected() -> None:
 
     for name_part in ("H-gamma", "G band"):
         entry = _entry(features, name_part)
-        assert entry["verdict"] in (VERDICT_NOT_DETECTED, VERDICT_INCONCLUSIVE)
+        assert entry["verdict"] in (VERDICT_NOT_DETECTED, VERDICT_INCONCLUSIVE, VERDICT_NOT_MEASURABLE)
         assert entry["blended_with"] is None
 
 
@@ -437,19 +434,17 @@ def test_a_p_value_is_the_gumbel_tail_of_the_controls() -> None:
     controls = list(np.random.default_rng(4).gumbel(1.0, 0.5, size=60))
     location, width = stats.gumbel_r.fit(np.array(controls))
 
-    p_value, likelihood_absent = _one_sided_p_value(3.0, controls)
+    p_value = _one_sided_p_value(3.0, controls)
 
     assert p_value == pytest.approx(stats.gumbel_r.sf(3.0, loc=location, scale=width))
-    assert likelihood_absent == pytest.approx(stats.gumbel_r.pdf(3.0, loc=location, scale=width))
 
 
 def test_a_feature_with_too_few_controls_gets_no_verdict_and_no_gaussian_p_value() -> None:
-    """Too few controls leave a dip inconclusive, with no Gaussian p-value.
+    """Too few controls leave a dip not measurable, with no Gaussian p-value.
 
     The Gaussian p-value assumed independent noise and over-stated the
     significance 4 to 5 times on correlated noise, so it is gone: the feature
-    is inconclusive, limited by noise, with the too-few-controls reason and
-    no p-value.
+    is not measurable, flagged too few controls, and has no p-value.
     """
     wavelength = np.arange(4500.0, 5150.0, 10.9)
     intensity = 1000.0 * (1.0 - 0.3 * np.exp(-0.5 * ((wavelength - 4861.0) / 15.0) ** 2))
@@ -459,9 +454,9 @@ def test_a_feature_with_too_few_controls_gets_no_verdict_and_no_gaussian_p_value
 
     entry = _entry(detect_named_features(wavelength, intensity, resolution_element_angstrom=20.0), "H-beta")
 
-    assert entry["verdict"] == VERDICT_INCONCLUSIVE
-    assert entry["limited_by_noise"] is True
-    assert entry["reason"] == _TOO_FEW_CONTROLS_REASON
+    assert entry["verdict"] == VERDICT_NOT_MEASURABLE
+    assert entry["flags"] == [FLAG_TOO_FEW_CONTROLS]
+    assert "reason" not in entry
     assert "p_value" not in entry
 
 
@@ -482,14 +477,13 @@ def test_a_bump_at_a_named_wavelength_is_detected_as_emission() -> None:
     """A Be star's H-alpha emission is reported, with its height."""
     wavelength, intensity = _spectrum_with_hump(6563.0, 0.25, 25.0)
 
-    features = detect_named_features(wavelength, intensity, reference_spectral_type="B0V")
+    features = detect_named_features(wavelength, intensity)
 
     h_alpha = _entry(features, "H-alpha")
     assert h_alpha["kind"] == "emission"
     assert h_alpha["verdict"] == VERDICT_DETECTED
     assert h_alpha["depth"] == pytest.approx(0.25, abs=0.05)
     assert h_alpha["p_value"] < 0.01
-    assert h_alpha["probability_present"] is None
     assert features[0] is h_alpha
 
 
@@ -500,7 +494,11 @@ def test_a_dip_is_still_reported_as_absorption() -> None:
     features = detect_named_features(wavelength, intensity)
 
     assert _entry(features, "H-alpha")["kind"] == "absorption"
-    assert all(entry["kind"] == "absorption" for entry in features if entry["verdict"] != VERDICT_NOT_COVERED)
+    assert all(
+        entry["kind"] in ("absorption", "band")
+        for entry in features
+        if entry["verdict"] != VERDICT_NOT_COVERED
+    )
 
 
 def test_a_flat_spectrum_has_no_emission_either() -> None:
@@ -512,14 +510,14 @@ def test_a_flat_spectrum_has_no_emission_either() -> None:
     assert all(entry["verdict"] != VERDICT_DETECTED for entry in features)
 
 
-def test_testing_both_directions_costs_a_factor_of_two_in_the_p_value() -> None:
-    """The p-value pays for both directions: twice the one-sided value."""
+def test_a_p_value_is_a_probability_and_names_its_method() -> None:
+    """The p-value lies in (0, 1] and names its method."""
     wavelength, intensity = _spectrum_with_dip(6563.0, 0.06, 25.0, noise_fraction=0.02, seed=3)
 
     entry = _entry(detect_named_features(wavelength, intensity), "H-alpha")
 
     assert 0.0 < entry["p_value"] <= 1.0
-    assert entry["p_value"] == pytest.approx(min(1.0, 2.0 * entry["p_value_one_sided"]))
+    assert entry["p_value_method"] == "control_windows"
 
 
 def test_features_of_opposite_kinds_are_not_blended_into_one_dip() -> None:
@@ -595,7 +593,11 @@ def test_detector_matches_outputs_stored_from_real_m13_spectra(tag: str) -> None
     stored again when the depth became a share of the mean continuum (it was
     the average of per-sample ratios): depths moved by 0.02 at most on these
     two spectra (Ca H & K, where the best center also moved 11 A) and no
-    verdict changed. The comparison is to a relative 1e-12.
+    verdict changed. They were stored again for #239 step 4: no catalog type
+    goes in, the per-line `reason`, expected depth, probability and
+    one-sided p-value are gone, `flags` and the titanium oxide bands are new,
+    and the p-values moved a little because the new bands take control
+    positions away. The comparison is to a relative 1e-12.
     """
     data_directory = pathlib.Path(__file__).parent / "data"
     spectra = np.load(data_directory / "feature_detector_m13_spectra.npz")
@@ -604,31 +606,8 @@ def test_detector_matches_outputs_stored_from_real_m13_spectra(tag: str) -> None
     actual = detect_named_features(
         spectra[f"{tag}_wavelength"],
         spectra[f"{tag}_intensity"],
-        reference_spectral_type=expected["reference_spectral_type"],
         resolution_element_angstrom=float(spectra[f"{tag}_resolution"]),
         errors=spectra[f"{tag}_errors"],
     )
 
     _assert_same_entries(actual, expected["features"])
-
-
-def test_batched_continuum_fit_matches_numpy_polyfit_and_polyval() -> None:
-    """The batched continuum fit matches numpy, row by row."""
-    from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-        CONTINUUM_POLYNOMIAL_DEGREE,
-        _evaluate_continuum,
-        _fit_continuums,
-    )
-
-    generator = np.random.default_rng(3)
-    offsets = np.sort(generator.uniform(-200.0, 200.0, (6, 40)), axis=1)
-    values = 100.0 + 0.05 * offsets + generator.normal(0.0, 1.0, (6, 40))
-    degree = CONTINUUM_POLYNOMIAL_DEGREE.default
-
-    coefficients = _fit_continuums(offsets, values, degree)
-    curves = _evaluate_continuum(coefficients, offsets)
-
-    for row in range(offsets.shape[0]):
-        expected = np.polyfit(offsets[row], values[row], degree)
-        np.testing.assert_allclose(coefficients[row], expected, rtol=1e-10, atol=1e-12)
-        np.testing.assert_allclose(curves[row], np.polyval(expected, offsets[row]), rtol=1e-12)

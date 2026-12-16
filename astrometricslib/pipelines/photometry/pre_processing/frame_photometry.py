@@ -38,6 +38,7 @@ from photutils.aperture import CircularAnnulus, CircularAperture
 from photutils.centroids import centroid_com
 
 from astrometricslib.foundation.errors import ProcessingError
+from astrometricslib.foundation.observatory_site import ObservatorySite
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
@@ -50,6 +51,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
 from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import FrameMapping
+from astrometricslib.pipelines.shared.airmass import frame_airmass
 from astrometricslib.pipelines.shared.neighbor_masking import (
     NeighborField,
     clipped_median_and_sigma,
@@ -202,37 +204,30 @@ def read_observation_time(header: Any) -> datetime:
     return parse_observation_time(value)
 
 
-def compute_frame_airmass(header: fits.Header) -> float:
+def compute_frame_airmass(header: fits.Header, site: ObservatorySite | None = None) -> float | None:
     """Figure out how much atmosphere we are looking through.
 
     "Airmass" is 1.0 when looking straight up, and gets higher as you
-    look toward the horizon (because you look through more air).
+    look toward the horizon (because you look through more air). It is worked
+    out at the middle of the exposure by the one shared rule (see
+    `astrometricslib.pipelines.shared.airmass`).
+
+    Parameters
+    ----------
+    header : `astropy.io.fits.Header`
+        The frame's header.
+    site : `ObservatorySite`, optional
+        The configured observatory, used when the header names no site.
 
     Returns
     -------
-    airmass : `float`
-        The airmass value, or 1.0 if we can't figure it out.
+    airmass : `float` or `None`
+        The airmass, or `None` when it cannot be found. It is never 1.0 as a
+        stand-in, because the caller must be able to tell a missing airmass
+        from a star at the zenith.
     """
-    for key in ["AIRMASS", "CENTAIRM", "AIRM"]:
-        if key in header:
-            try:
-                val = float(header[key])
-                if 1.0 <= val <= 10.0:
-                    return val
-            except ValueError, TypeError:
-                pass
-
-    for alt_key in ["CENTALT", "ALTITUDE", "ALT"]:
-        if alt_key in header:
-            try:
-                alt_deg = float(header[alt_key])
-                if 0 < alt_deg <= 90:
-                    zenith_rad = np.radians(90.0 - alt_deg)
-                    return float(1.0 / np.cos(zenith_rad))
-            except ValueError, TypeError:
-                pass
-
-    return 1.0
+    found = frame_airmass(header, site)
+    return None if found is None else found.airmass
 
 
 # Half-width, in pixels, of the square box used to re-center one star. The

@@ -1,8 +1,8 @@
 """Purpose: Tests for the linked spectrum read.
 
 Description: Covers `StellarCatalog.get_spectrum`. A star's spectrum is read
-from the star itself, and an older ``::spectroscopy`` copy is only a
-fallback.
+from the star itself. The older ``::spectroscopy`` copies were folded into
+their stars by the storage layout change, so none is read.
 """
 
 from unittest.mock import MagicMock
@@ -56,17 +56,12 @@ class TestGetSpectrum:
         star = _star("HD 1", True)
         assert _stars_with(star).get_spectrum(star) is star.spectroscopy
 
-    def test_falls_back_to_an_older_spectroscopy_copy(self) -> None:
-        """A star with no spectrum of its own uses its older copy."""
+    def test_does_not_read_an_older_spectroscopy_copy(self) -> None:
+        """A star with no spectrum of its own gives `None`, copy or not."""
         copy = _star("HD 1::spectroscopy", True)
         star = _star("HD 1", False)
         catalog = _stars_with(star, copy)
-        assert catalog.get_spectrum(star) is copy.spectroscopy
-
-    def test_accepts_the_old_copy_itself(self) -> None:
-        """The old copy, given as the star, gives the base star's spectrum."""
-        star = _star("HD 1", True)
-        assert _stars_with(star).get_spectrum(_star("HD 1::spectroscopy", False)) is star.spectroscopy
+        assert catalog.get_spectrum(star) is None
 
     def test_returns_none_without_a_spectrum(self) -> None:
         """A star with no spectrum and no copy gives `None`."""

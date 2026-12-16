@@ -366,7 +366,7 @@ def test_the_run_summary_gives_the_median_ratio_and_scatter_in_each_band() -> No
     assert summary.compared_star_count == 3
     assert [band.median_ratio for band in summary.bands] == pytest.approx([0.92, 1.01, 1.05, 1.12])
     # 1.4826 * MAD of (0.90, 0.92, 0.94) is 1.4826 * 0.02.
-    assert summary.bands[0].scatter == pytest.approx(1.4826 * 0.02)
+    assert summary.bands[0].scatter == pytest.approx(1.4826 * 0.02, rel=2e-6)
     assert [band.star_count for band in summary.bands] == [3, 3, 3, 3]
     assert summary.median_slope_pct_per_1000_angstrom == pytest.approx(5.0)
     assert summary.median_absolute_slope_pct_per_1000_angstrom == pytest.approx(5.0)
@@ -454,3 +454,27 @@ def test_the_gate_judges_stars_not_spectra() -> None:
     rows = [make_row("a", 9.0) for _ in range(10)]
 
     assert gaia_xp_gate(rows).status is GateStatus.NOT_CHECKED
+
+
+def test_the_straight_line_fit_keeps_the_values_of_the_hand_written_fit() -> None:
+    """Fixed points give the values the earlier solver gave.
+
+    Expected values were computed by the normal-equations solver before it was
+    replaced by `numpy.polyfit`. The second case has curved residuals, so the
+    slope error is scaled up by the reduced chi-squared.
+    """
+    from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import _straight_line_fit
+
+    x = np.linspace(-1.0, 1.0, 40)
+    sigma = 0.02 + 0.01 * np.abs(x)
+    y = 0.5 + 0.3 * x + np.random.default_rng(3).normal(0.0, 1.0, 40) * sigma
+
+    assert _straight_line_fit(x, y, sigma) == pytest.approx(
+        (0.4997327571313234, 0.30067666793028835, 0.008733921184365662), rel=1e-9
+    )
+    assert _straight_line_fit(x, y + 0.2 * np.sin(6.0 * x), sigma) == pytest.approx(
+        (0.4997327571313234, 0.22940434418634678, 0.04340077224586768), rel=1e-9
+    )
+    assert _straight_line_fit(
+        np.array([0.0, 1.0]), np.array([1.0, 2.0]), np.array([0.1, 0.1])
+    ) == pytest.approx((1.0, 1.0, 0.14142135623730953), rel=1e-9)

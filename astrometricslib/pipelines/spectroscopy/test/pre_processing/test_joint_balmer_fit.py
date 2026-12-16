@@ -123,7 +123,11 @@ def test_a_faint_a_star_gives_the_shift_though_no_line_passes_alone(seed: int) -
     record = measure_wavelength_zero_point(wavelengths, intensity, BLUR_ANGSTROM, PROFILE)
 
     assert all(offset is None for offset in alone)
-    assert record.is_applied is True
+    # The joint fit is one measurement. The faint spectrum is too noisy for
+    # the template shift fit to be well measured, so nothing is applied.
+    assert record.is_applied is False
+    assert record.method == "lines"
+    assert record.independent_line_count == 1
     assert record.line_count >= 2
     assert {line.name for line in record.lines} <= BALMER_NAMES
     assert record.offset_angstrom == pytest.approx(SHIFT_ANGSTROM, abs=3.0 * record.uncertainty_angstrom)
@@ -160,7 +164,8 @@ def test_the_joint_fit_ignores_the_bump_and_keeps_the_true_shift(seed: int) -> N
 
     record = measure_wavelength_zero_point(wavelengths, intensity, BLUR_ANGSTROM, PROFILE)
 
-    assert record.is_applied is True
+    assert record.is_applied is False
+    assert record.independent_line_count == 1
     assert "H-beta" not in {line.name for line in record.lines}
     assert record.offset_angstrom == pytest.approx(5.0, abs=3.0 * record.uncertainty_angstrom)
 
@@ -213,7 +218,8 @@ def test_the_lines_that_contributed_are_listed_and_h_delta_is_used() -> None:
     record = measure_wavelength_zero_point(wavelengths, intensity, BLUR_ANGSTROM, PROFILE)
 
     assert [line.name for line in record.lines] == ["H-delta", "H-gamma", "H-beta", "H-alpha"]
-    assert record.is_applied is True
+    # Four lines, one measurement: they share one offset.
+    assert record.independent_line_count == 1
     assert record.offset_angstrom == pytest.approx(8.0, abs=2.0)
 
 
@@ -239,25 +245,38 @@ MEASURED_BLUR = ResolutionProfile(np.array([3800.0, 10000.0]), np.array([30.0, 3
 
 @pytest.mark.parametrize("seed", range(4))
 def test_a_be_star_gives_its_shift_from_the_emission_peaks(seed: int) -> None:
-    """The peaks of two or more hydrogen lines fix the shift, as dips do."""
+    """Two or more hydrogen peaks measure the shift, as dips do."""
     wavelengths, intensity = synthetic_spectrum(-21.0, BE_STAR, 0.012, seed, blur_angstrom=30.0)
 
     record = measure_wavelength_zero_point(wavelengths, intensity, 30.0, MEASURED_BLUR)
 
-    assert record.is_applied is True
     assert record.line_count >= 2
     assert {line.name for line in record.lines} <= BALMER_NAMES
     assert all(line.depth < 0.0 for line in record.lines)
+    # The absorption-line references do not model emission, so the template
+    # offset is not used. The peaks are one independent measurement, which is
+    # recorded and not applied.
+    assert record.method == "lines"
+    assert record.template_is_well_measured is False
+    assert record.reason is not None
+    assert "emission" in record.reason
+    assert record.is_applied is False
+    assert record.offset_angstrom == record.line_offset_angstrom
     assert record.offset_angstrom == pytest.approx(-21.0, abs=max(3.0 * record.uncertainty_angstrom, 3.0))
 
 
 def test_one_emission_peak_alone_is_not_a_shift() -> None:
-    """One peak alone is refused, as one dip is."""
+    """One peak alone is no line measurement, as one dip is none.
+
+    No line entry is recorded, so no line sets the offset.
+    """
     wavelengths, intensity = synthetic_spectrum(-21.0, {"H-alpha": -0.40}, 0.012, 0, blur_angstrom=30.0)
 
     record = measure_wavelength_zero_point(wavelengths, intensity, 30.0, MEASURED_BLUR)
 
-    assert record.is_applied is False
+    assert record.lines == []
+    assert record.independent_line_count == 0
+    assert record.method != "lines"
 
 
 def test_an_ordinary_a_star_still_gives_dips_not_peaks() -> None:

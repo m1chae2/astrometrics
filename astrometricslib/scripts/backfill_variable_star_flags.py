@@ -158,8 +158,6 @@ def needs_lookup(star: StellarObject, include_position_only: bool, refresh_vsx_r
         return False
     if stored_position_degrees(star) is None:
         return False
-    if star.id.endswith("::spectroscopy"):
-        return False
     return include_position_only or kind_of_star_id(star.id) is not StarKind.SKIPPED
 
 

@@ -89,10 +89,6 @@ class StellarCatalog:
     def get_spectrum(self, star: StellarObject) -> SpectroscopyResult | None:
         """Read a star's spectrum.
 
-        Older libraries also hold a separate copy of the star whose id ends
-        in ``::spectroscopy``. When the star's own record has no spectrum,
-        that copy is read instead.
-
         Owner:
 
             astrometricslib.pipelines.shared.star_catalog_queries.get_star_spectrum

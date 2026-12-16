@@ -36,7 +36,7 @@ from astrometricslib.pipelines.shared.quality.saturation import (
     SATURATION_MASK_FRACTION_OF_CEILING,
     find_saturation_plateau_ceiling,
 )
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA, robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -405,7 +405,7 @@ def estimate_background_noise(image: np.ndarray) -> float:
     if differences.size == 0:
         return float("nan")
     center = np.median(differences)
-    rough_scale = MAD_TO_SIGMA * np.median(np.abs(differences - center))
+    rough_scale = robust_sigma(differences)
     if rough_scale <= 0:
         return 0.0
     kept = differences[np.abs(differences - center) <= resolve(NOISE_CLIP_SIGMAS).value * rough_scale]
@@ -652,6 +652,8 @@ def estimate_sky_level(image: np.ndarray, mask: np.ndarray) -> float:
         return 0.0
     level = float(np.median(values))
     for _ in range(sky_clip_passes):
+        # The spread about the current level (the median of the values kept
+        # so far), not the median of all values, so not `robust_sigma`.
         spread = MAD_TO_SIGMA * float(np.median(np.abs(values - level)))
         if spread <= 0:
             break

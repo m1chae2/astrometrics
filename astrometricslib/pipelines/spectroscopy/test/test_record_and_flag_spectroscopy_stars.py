@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import seed_measurement_targets
 from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     build_spectral_classification_concerns,
@@ -40,6 +41,7 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["TestTarget"])
     return CatalogAccess(config)
 
 

@@ -11,7 +11,6 @@ this package may import a network client.
 """
 
 from astrometricslib._internal.drivers.outside_services.clients import (
-    SIMBAD_LOCK,
     AstrometryNetSolver,
     GaiaArchive,
     check_siril_gaia_catalog_server,
@@ -64,7 +63,6 @@ __all__ = [
     "HTTP_PROTOCOL_ERRORS",
     "SERVICES",
     "SIMBAD",
-    "SIMBAD_LOCK",
     "SIRIL_GAIA_CATALOG",
     "SKYBOT",
     "VIZIER",

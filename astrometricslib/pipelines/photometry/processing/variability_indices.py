@@ -51,7 +51,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import chi2
+from scipy.stats import chi2, false_discovery_control
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import StellarObject
@@ -609,7 +609,9 @@ def benjamini_hochberg(probabilities: Sequence[float]) -> np.ndarray:
     Benjamini and Hochberg (1995) step-up rule fixes this. The q-value of a
     star is the smallest false discovery rate at which it is still accepted.
     The q-values are the sorted probabilities times the number of stars
-    divided by their rank, made non-decreasing from the largest down.
+    divided by their rank, made non-decreasing from the largest down
+    (`scipy.stats.false_discovery_control`, method ``"bh"``). If any
+    probability is NaN, every q-value is NaN.
 
     Parameters
     ----------
@@ -624,13 +626,11 @@ def benjamini_hochberg(probabilities: Sequence[float]) -> np.ndarray:
     values = np.asarray(probabilities, dtype=float)
     if values.size == 0:
         return values
-    order = np.argsort(values)
-    ranks = np.arange(1, values.size + 1)
-    adjusted = values[order] * values.size / ranks
-    adjusted = np.minimum.accumulate(adjusted[::-1])[::-1]
-    q_values = np.empty_like(values)
-    q_values[order] = np.minimum(adjusted, 1.0)
-    return q_values
+    if np.isnan(values).any():
+        # One missing probability makes every q-value undefined, as the
+        # running minimum of the rule always did; scipy would raise instead.
+        return np.full_like(values, np.nan)
+    return np.asarray(false_discovery_control(values, method="bh"), dtype=float)
 
 
 @dataclass(frozen=True)

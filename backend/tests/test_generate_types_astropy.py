@@ -1,0 +1,62 @@
+"""Purpose: Check that the type generator writes astropy fields as shapes.
+
+Description: A record field typed `SkyCoordField`, `QTableField` and the
+other astropy field types must become the JSON shape those types dump to
+(`SkyCoordJson`, `TableJson`, ...), not `any`. A small model stands in for the
+real records, which do not use the types yet.
+"""
+
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
+from astrometricslib.models.astropy_fields import (
+    AstropyRecord,
+    QTableField,
+    QuantityField,
+    SkyCoordField,
+    SpectrumField,
+    TimeSeriesField,
+)
+
+GENERATOR = Path(__file__).resolve().parents[2] / "build" / "codegen" / "generate_types.py"
+
+
+class _SmallRecord(AstropyRecord):
+    """A small model with one field of several astropy types."""
+
+    sky: SkyCoordField
+    light_curve: TimeSeriesField | None = None
+    features: QTableField
+    spectrum: SpectrumField
+    separation: list[QuantityField]
+
+
+def _load_generator() -> ModuleType:
+    """Load the generator script as a module.
+
+    Returns
+    -------
+    generator : `module`
+        The loaded ``generate_types`` module.
+    """
+    spec = importlib.util.spec_from_file_location("generate_types_astropy", GENERATOR)
+    assert spec is not None and spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    return generator
+
+
+def test_astropy_fields_become_their_json_shapes() -> None:
+    """Each astropy field is typed as its shape, and the shapes are written."""
+    generator = _load_generator()
+    text = generator.generate_interface(_SmallRecord, "SmallRecord")
+    assert "sky: SkyCoordJson;" in text
+    assert "light_curve?: TableJson | null;" in text
+    assert "features: TableJson;" in text
+    assert "spectrum: SpectrumJson;" in text
+    assert "separation: QuantityJson[];" in text
+    assert "any" not in text
+    shapes = "\n".join(generator.render_astropy_shapes())
+    for name in ("SkyCoordJson", "TableJson", "SpectrumJson", "QuantityJson"):
+        assert f"export type {name} =" in shapes

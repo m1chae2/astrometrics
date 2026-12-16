@@ -11,8 +11,16 @@
 /**
  * What the test for one named absorption feature concluded. "inconclusive" means a dip was
  * measured but this spectrum's noise is too large to call it real or rule it out.
+ * "not_measurable" means no trustworthy depth can be given: the spectrum beside the line is too
+ * faint or noisy, the depth is outside 0 to 100%, or the dip belongs to a molecular band.
  */
-export type SpectralFeatureVerdict = 'detected' | 'possible' | 'inconclusive' | 'not_detected' | 'not_covered';
+export type SpectralFeatureVerdict =
+  | 'detected'
+  | 'possible'
+  | 'inconclusive'
+  | 'not_measurable'
+  | 'not_detected'
+  | 'not_covered';
 
 /** The result of testing one named absorption feature (such as H-alpha) in a spectrum. */
 export interface SpectralFeatureResult {
@@ -23,35 +31,33 @@ export interface SpectralFeatureResult {
   /** What the test concluded. */
   verdict: SpectralFeatureVerdict;
   /**
-   * Which way the feature points: a dip below the continuum ("absorption") or a bump above it
-   * ("emission"). Missing for a feature the spectrum does not reach. H-alpha and H-beta are tested
-   * both ways; every other feature only as absorption.
+   * Which way the feature points: a dip below the continuum ("absorption"), a bump above it
+   * ("emission"), or the dip of a molecular band such as titanium oxide ("band"). Missing for a
+   * feature the spectrum does not reach. H-alpha and H-beta are tested both ways; every other
+   * feature only as absorption or band.
    */
-  kind?: 'absorption' | 'emission';
+  kind?: 'absorption' | 'emission' | 'band';
   /** Where the best dip or bump was found, in Angstroms. Missing for a feature the spectrum does not reach. */
   measured_wavelength_angstrom?: number;
   /** How far below the continuum a dip is, or above it a bump is (see `kind`), as a fraction. */
   depth?: number;
   /** The one-sigma uncertainty of the depth. */
   depth_uncertainty?: number;
-  /** Depth divided by its uncertainty. */
+  /** Depth divided by its uncertainty, in sigma. */
   significance?: number;
   /** The chance that noise like this spectrum's gives a dip or bump at least this significant, in either direction. */
   p_value?: number;
-  /** The same chance for the reported direction alone, before allowing for the two directions tried. */
-  p_value_one_sided?: number;
-  /** How the p-value was found. */
+  /** How the p-value was found: "control_windows" means it was calibrated on this spectrum's own control windows. */
   p_value_method?: string;
-  /** The depth a star of the expected type should show, or null without a reference type. */
-  expected_depth?: number | null;
-  /** A model-based chance the line is present, or null without a reference type. */
-  probability_present?: number | null;
   /**
    * The name of a nearby feature reported at the same dip, or null. The two lines are closer together
    * than the instrument can separate, so the spectrum cannot say which one made the dip. Both keep
-   * their verdicts and each names the other here.
+   * their verdicts and each names the other here. A line whose dip belongs to a molecular band names
+   * the band, and its verdict is "not_measurable".
    */
   blended_with?: string | null;
+  /** Why the depth is not to be trusted, as short codes; empty or missing when nothing is wrong. */
+  flags?: string[];
 }
 
 /**

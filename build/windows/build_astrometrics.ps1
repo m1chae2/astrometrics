@@ -131,6 +131,13 @@ try {
 if (-not $started) { Stop-Build "The bundled backend did not answer on port $CheckPort within 120 s. See $CheckLog.err" }
 Write-Log "The bundled backend answered."
 
+# 6b. Run the bundle check: the spectrum packages (specutils, asdf, dust_extinction) import and
+# work inside the bundle. The backend loads them lazily, so starting it does not prove this.
+Write-Log "Checking that the spectrum packages work in the bundle..."
+$BundleCheck = Join-Path (Split-Path $BackendExe) "bundle_check.exe"
+& $BundleCheck
+if ($LASTEXITCODE -ne 0) { Stop-Build "The bundle check failed: specutils or dust_extinction does not work inside the bundle." }
+
 # 7. The installer, made by electron-builder (see build\windows\electron-builder.yml). It packages
 # the app into out\electron-builder\win-unpacked, then wraps that in an NSIS installer.
 Write-Log "[7/7] Making the installer (electron-builder)..."

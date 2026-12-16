@@ -13,6 +13,10 @@ from typing import Any
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.shared.star_catalog_queries import find_or_create_star
@@ -32,7 +36,9 @@ def _storage(tmp_path: Path, stars: list[StellarObject]) -> CatalogAccess:
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
     storage = CatalogAccess(config=config)
-    storage.put(stars, "stellar_catalog", {})
+    # The one-point light curves belong to a frame of a target.
+    seed_measurement_targets(storage._database_path())
+    put_stars(storage, stars)
     return storage
 
 

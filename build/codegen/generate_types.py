@@ -22,6 +22,7 @@ from astrometricslib import FilterType, Telescope
 from astrometricslib.exceptions import ErrorInfo
 from astrometricslib.foundation.jobs.models import ProcessingJob, ProcessStatus
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
+from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shape_name
 from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
 from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
 from astrometricslib.models.catalog_queries import OverlayStar, TargetStarCount
@@ -71,6 +72,7 @@ from astrometricslib.models.quality.metric_spec import (
     MetricPurpose,
     MetricSpec,
     MetricSummary,
+    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.models.quality.photometry_quality import OutputQualityAssessment
@@ -148,6 +150,7 @@ from astrometricslib.models.target import (
 from astrometricslib.models.wavelength_scale import (
     WavelengthScaleSummary,
     WavelengthZeroPointLine,
+    WavelengthZeroPointLineCheck,
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
@@ -241,6 +244,23 @@ def _array_of(item_type: str) -> str:
     return f"{item_type}[]"
 
 
+USED_ASTROPY_SHAPES: set[str] = set()
+"""Names of the astropy JSON shapes (``SkyCoordJson``, ...) the fields written
+so far use. `render_astropy_shapes` writes an interface for each."""
+
+
+def render_astropy_shapes() -> list[str]:
+    """Write the TypeScript interface of each astropy JSON shape in use.
+
+    Returns
+    -------
+    blocks : `list` [`str`]
+        One ``export type`` block per shape named by a field written so far,
+        in name order. Empty when no field uses an astropy type.
+    """
+    return [f"export type {name} = {ASTROPY_JSON_SHAPES[name]};" for name in sorted(USED_ASTROPY_SHAPES)]
+
+
 def get_ts_type(py_type: Any) -> str:
     """Map a Python type to its equivalent TypeScript type.
 
@@ -279,6 +299,12 @@ def get_ts_type(py_type: Any) -> str:
     args = get_args(py_type)
 
     if origin is Annotated:
+        # An astropy field type (`SkyCoordField`, `QTableField`, ...) names the
+        # JSON shape it is written as.
+        shape_name = json_shape_name(py_type)
+        if shape_name is not None:
+            USED_ASTROPY_SHAPES.add(shape_name)
+            return shape_name
         # A field type with a validator attached, such as `SettingNumber`:
         # the type it holds is what the JSON carries.
         return get_ts_type(args[0])
@@ -559,10 +585,12 @@ def render_types() -> str:
  */
 """
 
+    USED_ASTROPY_SHAPES.clear()
     interfaces = [
         generate_enum(FilterType, "FilterType"),
         generate_enum(ImageType, "ImageType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
+        generate_enum(QualityProduct, "QualityProduct"),
         generate_interface(ErrorInfo, "ErrorInfo"),
         generate_interface(FrameMeasurements, "FrameMeasurements"),
         generate_interface(FrameRecord, "FrameRecord"),
@@ -607,6 +635,7 @@ def render_types() -> str:
         generate_interface(StageQualityCheckpoint, "StageQualityCheckpoint"),
         generate_interface(StageQualityRollup, "StageQualityRollup"),
         generate_interface(WavelengthZeroPointLine, "WavelengthZeroPointLine"),
+        generate_interface(WavelengthZeroPointLineCheck, "WavelengthZeroPointLineCheck"),
         generate_interface(WavelengthZeroPointRecord, "WavelengthZeroPointRecord"),
         generate_interface(WavelengthScaleSummary, "WavelengthScaleSummary"),
         generate_interface(PeriodogramResult, "PeriodogramResult"),
@@ -768,6 +797,7 @@ def render_types() -> str:
             written,
         )
     )
+    interfaces.extend(render_astropy_shapes())
     interfaces.append(generate_public_interface())
 
     content = header + "\n" + "\n\n".join(interfaces) + "\n"

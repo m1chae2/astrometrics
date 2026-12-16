@@ -46,10 +46,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.assess_raw_frame_qual
 from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality import (
     assess_processing_quality,
 )
-from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _CONTINUUM_NOT_MEASURABLE_REASON,
-    _TOO_FEW_CONTROLS_REASON,
-)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
 )
@@ -357,9 +353,9 @@ def test_processing_checkpoint_counts_inconclusive_features_by_reason() -> None:
     """Features with no verdict are counted and split by reason."""
     checkpoint = processing_checkpoint(
         features=[
-            {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON},
-            {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON},
-            {"verdict": "inconclusive", "reason": _CONTINUUM_NOT_MEASURABLE_REASON},
+            {"verdict": "not_measurable", "flags": ["too_few_controls"]},
+            {"verdict": "not_measurable", "flags": ["too_few_controls"]},
+            {"verdict": "not_measurable", "flags": ["continuum_not_measurable"]},
             {"verdict": "detected", "p_value": 0.005, "p_value_method": "control_calibrated"},
         ]
     )

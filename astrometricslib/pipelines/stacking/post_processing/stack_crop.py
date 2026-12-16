@@ -70,7 +70,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.stacking.processing.group_position_map import GroupPositionMap
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -323,7 +323,7 @@ def _strip_noise(strip: np.ndarray, axis: int) -> float:
         usable sky.
     """
     median = float(np.median(strip))
-    sigma = MAD_TO_SIGMA * float(np.median(np.abs(strip - median)))
+    sigma = float(robust_sigma(strip))
     if median <= 0 or sigma <= 0:
         return float("nan")
     sky = strip < median + resolve(_STAR_SIGMA).value * sigma
@@ -333,8 +333,7 @@ def _strip_noise(strip: np.ndarray, axis: int) -> float:
         differences = (strip[1:, :] - strip[:-1, :])[sky[1:, :] & sky[:-1, :]]
     if differences.size < 100:
         return float("nan")
-    centre = float(np.median(differences))
-    return MAD_TO_SIGMA * float(np.median(np.abs(differences - centre))) / np.sqrt(2.0) / median
+    return float(robust_sigma(differences)) / np.sqrt(2.0) / median
 
 
 def _trim_from_ends(ratios: np.ndarray) -> tuple[int, int]:

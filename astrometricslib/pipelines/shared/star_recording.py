@@ -33,6 +33,7 @@ from collections.abc import Callable, Collection
 from typing import Any, NamedTuple
 
 from astrometricslib._internal.drivers.catalog_access import POSITION_ONLY_STAR_ID_PREFIX, holds_measurements
+from astrometricslib._internal.drivers.library_tables import copy_write_context
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.shared.catalog_star_identity import (
@@ -968,7 +969,8 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
     take their new light curve (the merge rule replaces the old one whole).
     This clears the rest: a star the run did not measure again, a star that
     fell below the signal-to-noise floor, and a star that an earlier run named
-    wrongly. Only database rows change; no image file is touched.
+    wrongly. Only database rows change; no image file is touched. A star
+    saved with no photometry loses all its light-curve rows.
 
     A star that belongs to another target as well is left as it is, because
     its one light curve may be that target's. A star that holds a spectrum
@@ -1044,8 +1046,9 @@ def merge_astrometry_stellar_object(
     """Merge rule for astrometry updates to a star.
 
     Keeps any old target names but adds new ones. It also updates
-    things we just solved (like identity or position, see
-    `_take_position`) without throwing
+    things we just solved (like identity, position, see
+    `_take_position`, and the star's pixel values in the stack, which
+    replace the saved row of that stack only) without throwing
     away data from other targets that might be attached to this star.
     Astrometry measures no light curve or spectrum, so it never adds a
     star: a star with no saved record is saved only when it took a
@@ -1071,6 +1074,13 @@ def merge_astrometry_stellar_object(
             existing_stellar_object.target_ids.append(target_id)
     _combine_names(existing_stellar_object, updated_stellar_object)
     _take_position(existing_stellar_object, updated_stellar_object)
+    # The star finder's values for this run's stack replace the saved ones;
+    # the library keeps one detection row for each star and stack, so the
+    # rerun refreshes only the row of its own stack.
+    existing_stellar_object.star_data = updated_stellar_object.star_data
+    existing_stellar_object.flux = updated_stellar_object.flux
+    existing_stellar_object.radius_px = updated_stellar_object.radius_px
+    copy_write_context(updated_stellar_object, existing_stellar_object, ["detections"])
     existing_stellar_object.magnitude = updated_stellar_object.magnitude
     existing_stellar_object.b_minus_v = updated_stellar_object.b_minus_v
     existing_stellar_object.spectral_type = updated_stellar_object.spectral_type
@@ -1095,6 +1105,10 @@ def merge_spectroscopy_stellar_object(
     and color) are replaced only by a value the update holds: a reference star
     read from a stack's identification carries a Gaia magnitude and no
     spectral type, and must not erase the type an earlier run saved.
+
+    The library keeps one spectrum for each star and stack. The stored star
+    shows its newest one; this run's spectrum replaces the one of its own
+    stack (named with `attach_spectrum_stack`) and leaves the others.
 
     The star's `star_data` position is left as it was: it is a pixel
     position in the normal (astrometry) image, while the spectroscopy
@@ -1130,6 +1144,9 @@ def merge_spectroscopy_stellar_object(
     # along for free -- it lives on SpectroscopyResult now, so a full
     # replace here covers it without copying each field separately.
     existing_stellar_object.spectroscopy = updated_stellar_object.spectroscopy
+    # The library keeps one spectrum for each star and stack, so the spectrum
+    # also carries the stack it came from (see `attach_spectrum_stack`).
+    copy_write_context(updated_stellar_object, existing_stellar_object, ["spectrum"])
     return existing_stellar_object
 
 
@@ -1178,6 +1195,11 @@ def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated
         ):
             setattr(updated_photometry, index_name, getattr(existing_photometry, index_name))
     existing_stellar_object.photometry = updated_photometry
+    # The library keeps one light-curve row for each star and frame, so the
+    # points also carry the frames they were measured on (see
+    # `attach_light_curve_frames`). Rows of frames this run did not measure
+    # stay in the library.
+    copy_write_context(updated_stellar_object, existing_stellar_object, ["light_curve"])
     # Cross-session matching (see _match_and_merge_across_sessions)
     # recomputes both fresh each run, so a full replace keeps a repeat
     # run's result authoritative rather than accumulating stale matches.

@@ -49,7 +49,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -472,8 +472,7 @@ def measure_frame_noise_fraction(frame: np.ndarray) -> float | None:
     if not median > 0.0:
         return None
     differences = frame[:, 1:] - frame[:, :-1]
-    mad = float(np.nanmedian(np.abs(differences - np.nanmedian(differences))))
-    return MAD_TO_SIGMA * mad / math.sqrt(2.0) / median
+    return float(robust_sigma(differences)) / math.sqrt(2.0) / median
 
 
 def smoothing_sigma_for_noise(noise_fraction: float) -> float | None:
@@ -640,13 +639,13 @@ def assess_flats(flat_paths: list[str], camera: str | None = None) -> FlatAssess
         # between exposures does not look like noise.
         scaled_second = second * (float(np.nanmedian(first)) / max(float(np.nanmedian(second)), 1e-12))
         difference = first - scaled_second
-        mad = float(np.nanmedian(np.abs(difference - np.nanmedian(difference))))
+        difference_sigma = float(robust_sigma(difference))
         median = float(np.nanmedian(first))
         # Two frames that are exactly equal are one file (a copy or a second
         # listing of it), not two exposures. Their difference is zero, which
         # would read as a noiseless flat.
-        if mad > 0.0 and median > 0.0:
-            single_frame_noise = MAD_TO_SIGMA * mad / math.sqrt(2.0) / median
+        if difference_sigma > 0.0 and median > 0.0:
+            single_frame_noise = difference_sigma / math.sqrt(2.0) / median
     if single_frame_noise is None:
         single_frame_noise = measure_frame_noise_fraction(first)
 

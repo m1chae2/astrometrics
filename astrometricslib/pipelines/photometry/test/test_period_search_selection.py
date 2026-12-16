@@ -15,6 +15,10 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.stellar_source import (
@@ -135,13 +139,31 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
-    return CatalogAccess(config)
+    access = CatalogAccess(config)
+    # The light curves' points are on frames of the target M 13.
+    seed_measurement_targets(access._database_path(), ["M 13"])
+    return access
+
+
+def _save_stars(catalog_access: CatalogAccess, stars: list[StellarObject]) -> None:
+    """Name the frames of the stars' points, with BJD_TDB times, and save them.
+
+    Parameters
+    ----------
+    catalog_access : `CatalogAccess`
+        The catalog to save to.
+    stars : `list` [`StellarObject`]
+        The stars.
+    """
+    for star in stars:
+        name_measurements(star)
+    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
 
 
 def test_results_are_saved_without_disturbing_the_rest_of_the_row(catalog_access: CatalogAccess) -> None:
     """Verify the search adds a periodogram and changes nothing else."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    _save_stars(catalog_access, stars)
 
     searched_count = search_periods_and_save(stars, _TARGET, catalog_access)
 
@@ -164,7 +186,7 @@ def test_one_stars_failed_search_does_not_stop_the_others(
 ) -> None:
     """Verify a search that raises is skipped and the rest are saved."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    _save_stars(catalog_access, stars)
     real_search = VariabilityAnalyzer.run_lomb_scargle_periodogram
 
     def flaky_search(self: VariabilityAnalyzer, star: StellarObject) -> object:
@@ -238,7 +260,7 @@ def test_each_star_is_reported_to_the_running_job(
 ) -> None:
     """Verify the job hears the star count, each finish, then a final count."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    _save_stars(catalog_access, stars)
     job = _RecordingJob()
     monkeypatch.setattr(batch, "get_current_job", lambda: job)
 
@@ -257,7 +279,7 @@ def test_a_cancelled_job_stops_the_period_searches(
 ) -> None:
     """Verify a cancel is not swallowed as one star's failed search."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    _save_stars(catalog_access, stars)
     checks: list[int] = []
 
     def cancel_on_second_check() -> None:

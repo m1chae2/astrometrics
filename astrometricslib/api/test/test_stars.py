@@ -13,6 +13,11 @@ from typing import Any
 import pytest
 from pytest_mock import MockerFixture
 
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
@@ -36,7 +41,11 @@ def _make_real_catalog(tmp_path: Path, stars: list[StellarObject]) -> StellarCat
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
     catalog_access = CatalogAccess(config=config)
-    catalog_access.put(stars, "stellar_catalog", {})
+    # A light-curve point belongs to a frame of a target, so the targets the
+    # stars name are saved with frames first.
+    target_ids = sorted({"M 13", *(target_id for star in stars for target_id in star.target_ids)})
+    seed_measurement_targets(catalog_access._database_path(), target_ids)
+    put_stars(catalog_access, stars)
     return StellarCatalog(config, catalog_access)
 
 
@@ -269,9 +278,30 @@ class TestCounts:
 class TestEdits:
     """`create`, `update` and `delete` change the catalog."""
 
-    def test_create_saves_a_measured_star_and_refuses_a_second_one(self, tmp_path: Path) -> None:
+    def test_create_saves_a_measured_star_and_refuses_a_second_one(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         """A measured star is saved; the same id again is a conflict."""
         catalog = _make_real_catalog(tmp_path, [])
+        save_stars = catalog._catalog_access.merge_and_record
+
+        def name_then_save(dataset_type: str, objects: list[Any], merge_function: Any) -> None:
+            """Name each star's frames, as a pipeline does, then save.
+
+            Parameters
+            ----------
+            dataset_type : `str`
+                The dataset to save to.
+            objects : `list` [`StellarObject`]
+                The stars.
+            merge_function : `Callable`
+                The merge rule.
+            """
+            for star in objects:
+                name_measurements(star)
+            save_stars(dataset_type, objects, merge_function)
+
+        mocker.patch.object(catalog._catalog_access, "merge_and_record", side_effect=name_then_save)
 
         created = catalog.create("Test Star", 279.23, 38.78, photometry=_light_curve(3))
 

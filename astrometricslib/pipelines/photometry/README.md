@@ -127,7 +127,7 @@ A light curve stored without errors has empty error lists, and the searches then
 
 `timestamps` keeps the moment the shutter opened, in UTC, as written in `DATE-OBS`. `timeBjdTdb` holds, for each timestamp, the middle of the exposure as a Julian Date (a running count of days) in BJD_TDB (Barycentric Julian Date in Barycentric Dynamical Time), in days.
 
-**Why it matters.** Light from a star reaches Earth earlier or later depending on where Earth is in its orbit. BJD_TDB takes the time light would arrive at the center of mass of the solar system (the barycenter), so the date of an event does not depend on where Earth is in its orbit. The shift is up to about 8 min, and a 300 s exposure shifts the time by another 150 s. `pre_processing/observation_times.py` does the conversion with astropy.
+**Why it matters.** Light from a star reaches Earth earlier or later depending on where Earth is in its orbit. BJD_TDB takes the time light would arrive at the center of mass of the solar system (the barycenter), so the date of an event does not depend on where Earth is in its orbit. The shift is up to about 8 min, and a 300 s exposure shifts the time by another 150 s. `pre_processing/observation_times.py` does the conversion with astropy. A point with no BJD_TDB time (no field position, or the conversion failed) is dropped with one logged warning, because the library stores only points that have one. Each stored point also names its frame, session and whether its peak pixel passed the camera's linearity limit (`name_light_curve_frames`); the pipeline measures one collapsed image, so no Bayer channel is recorded.
 
 The conversion needs two inputs:
 

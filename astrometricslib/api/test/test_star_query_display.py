@@ -17,6 +17,10 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
@@ -130,7 +134,9 @@ def catalog(tmp_path: Path) -> StellarCatalog:
     stars[2].spectral_type = "G5"
     stars[4].spectral_type = "G0"
     stars[5].spectral_type = "K1"
-    catalog._catalog_access.put(stars, "stellar_catalog", {})
+    # The light curve and spectra belong to frames and a stack of M 13.
+    seed_measurement_targets(catalog._catalog_access._database_path(), ["M 13", "NGC 1"])
+    put_stars(catalog._catalog_access, stars)
     return catalog
 
 

@@ -25,6 +25,7 @@ from astrometricslib.pipelines.spectroscopy.processing.equivalent_width import (
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     CONTINUUM_POLYNOMIAL_DEGREE,
     SHOULDER_BAND_HALF_WINDOWS,
+    _shoulder_edges,
     detect_named_features,
 )
 
@@ -375,11 +376,7 @@ def test_the_detector_reports_the_equivalent_width_without_changing_a_verdict() 
         WAVELENGTH, values, resolution_element_angstrom=LINE_SPREAD, errors=errors
     )
 
-    extra = {
-        "equivalent_width_angstrom",
-        "equivalent_width_error_angstrom",
-        "equivalent_width_window_half_width_angstrom",
-    }
+    extra = {"equivalent_width_angstrom", "equivalent_width_error_angstrom"}
     assert [entry["feature"] for entry in without] == [entry["feature"] for entry in with_errors]
     for plain, rich in zip(without, with_errors, strict=True):
         assert {key: value for key, value in rich.items() if key not in extra} == {
@@ -394,9 +391,7 @@ def test_the_detector_reports_the_equivalent_width_without_changing_a_verdict() 
     assert isinstance(width, float) and isinstance(error, float)
     assert entry["kind"] == "absorption"
     assert entry["depth"] > 0.1  # the depth fields are kept
-    assert entry["equivalent_width_window_half_width_angstrom"] == pytest.approx(
-        EQUIVALENT_WIDTH_WINDOW_LINE_SPREADS.default * LINE_SPREAD
-    )
+    assert "equivalent_width_window_half_width_angstrom" not in entry
     # The center is chosen as the best dip, which pulls a faint line's width
     # up a little, so allow 3 sigma.
     assert abs(width - _true_width()) < 3.0 * error
@@ -419,9 +414,23 @@ def test_the_detector_uses_the_line_spread_profile_at_the_feature() -> None:
 
     entry = _hbeta(features)
     local_spread = float(profile.at(np.array([LINE_CENTER]))[0])
-    assert entry["equivalent_width_window_half_width_angstrom"] == pytest.approx(
-        EQUIVALENT_WIDTH_WINDOW_LINE_SPREADS.default * local_spread, rel=0.01
+    inner, outer = _shoulder_edges(CORE_HALF_WINDOW, LINE_SPREAD)
+    expected = measure_equivalent_width(
+        WAVELENGTH,
+        _model(),
+        errors,
+        float(entry["measured_wavelength_angstrom"]),
+        local_spread,
+        inner,
+        outer - inner,
+        resolve(CONTINUUM_POLYNOMIAL_DEGREE).value,
     )
+    assert expected is not None
+    assert entry["equivalent_width_angstrom"] == pytest.approx(expected.equivalent_width_angstrom)
+    # The window follows the profile's local spread, so the error differs.
+    flat = detect_named_features(WAVELENGTH, _model(), resolution_element_angstrom=LINE_SPREAD, errors=errors)
+    assert local_spread != LINE_SPREAD
+    assert entry["equivalent_width_error_angstrom"] != _hbeta(flat)["equivalent_width_error_angstrom"]
 
 
 def test_the_continuum_degree_has_no_default() -> None:

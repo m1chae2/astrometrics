@@ -390,15 +390,14 @@ def get_star(
 def get_star_spectrum(storage: Any, star: StellarObject) -> SpectroscopyResult | None:
     """Read a star's spectrum.
 
-    The spectrum lives on the star's own record. Older libraries also hold
-    a separate copy of the star whose id ends in ``::spectroscopy``. When
-    the star's own record has no spectrum, that copy is read instead, so a
-    script does not need to know the copy exists.
+    The spectrum lives on the star's own record: the newest of the spectra
+    stored for its stacks.
 
     Parameters
     ----------
     storage : `AbstractCatalogAccess`
-        The catalog storage.
+        The catalog storage (not used now that no copy is read; kept so the
+        callers stay as they are).
     star : `StellarObject`
         The star, as `get_star` or `query_stars` gave it.
 
@@ -407,14 +406,8 @@ def get_star_spectrum(storage: Any, star: StellarObject) -> SpectroscopyResult |
     spectrum : `SpectroscopyResult` or `None`
         The star's spectrum, or `None` when it has none.
     """
-    if star.has_spectra:
-        return star.spectroscopy
-    suffix = "::spectroscopy"
-    base_id = star.id[: -len(suffix)] if star.id.endswith(suffix) else star.id
-    for candidate in read_stars(storage, [base_id, base_id + suffix], light_curves=False):
-        if candidate.has_spectra:
-            return candidate.spectroscopy
-    return None
+    del storage
+    return star.spectroscopy if star.has_spectra else None
 
 
 def _within_magnitudes(

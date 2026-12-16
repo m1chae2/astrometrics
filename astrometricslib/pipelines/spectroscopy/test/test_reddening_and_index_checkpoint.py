@@ -290,8 +290,13 @@ def test_the_pipeline_counts_stars_whose_reddening_lookup_failed() -> None:
 # --------------------------------------------- the pipeline-built result
 
 
-def test_the_pipeline_dereddens_a_gaia_star_and_checkpoint_2_reports_it() -> None:
-    """Verify a reddened G0V with a Gaia id is typed G0V and reported."""
+def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_removes_nothing() -> None:
+    """Verify a reddened G0V with a Gaia id is typed as observed.
+
+    Gaia's E(B-V) is recorded for the later comparison only: the type is the
+    observed one (the reddening makes it read cooler than G0), the record has
+    no dereddened type and the checkpoint shows no type shift.
+    """
     driver = FakeReddening(EBV)
     pipeline = build_pipeline(driver)
     star = StellarObject(id=f"Gaia DR3 {GAIA_ID}", name=f"Gaia DR3 {GAIA_ID}")
@@ -300,14 +305,15 @@ def test_the_pipeline_dereddens_a_gaia_star_and_checkpoint_2_reports_it() -> Non
 
     result = star.spectroscopy
     assert driver.calls == [GAIA_ID]
-    assert result.self_determined_spectral_type == "G0"
+    assert result.self_determined_spectral_type != "G0"
     assert result.reddening is not None
     assert result.reddening.ebv == pytest.approx(EBV)
     assert result.reddening.ebv_source == "fake catalog"
     assert result.reddening.gaia_source_id == str(GAIA_ID)
-    assert result.reddening.dereddened_best_type == "G0V"
-    assert result.reddening.observed_best_type != "G0V"
-    assert "dereddened with E(B-V) = 0.30" in result.self_determined_spectral_type_note
+    assert result.reddening.dereddened_best_type == ""
+    assert result.reddening.observed_best_type == result.self_determined_spectral_type
+    assert result.reddening.type_shift_steps is None
+    assert "dereddened" not in result.self_determined_spectral_type_note
 
     checkpoint = processing_checkpoint_of(star)
     metrics = metrics_of(checkpoint)
@@ -315,8 +321,7 @@ def test_the_pipeline_dereddens_a_gaia_star_and_checkpoint_2_reports_it() -> Non
     assert metrics["ebv_used"].unit == "magnitude"
     assert "fake catalog" in metrics["ebv_used"].note
     assert metrics["ebv_used"].limit is None
-    assert metrics["dereddening_type_shift_steps"].value is not None
-    assert metrics["dereddening_type_shift_steps"].value >= 3
+    assert metrics["dereddening_type_shift_steps"].value is None
     assert metrics["dereddening_type_shift_steps"].limit is None
     index_metric = metrics["index_vs_template_type_steps"]
     assert result.line_index_classification is not None

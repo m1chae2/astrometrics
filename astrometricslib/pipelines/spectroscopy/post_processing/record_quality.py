@@ -117,7 +117,10 @@ from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale imp
     WAVELENGTH_SCALE_GATE_NAME,
     wavelength_scale_gate,
 )
-from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import VERDICT_INCONCLUSIVE
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    VERDICT_INCONCLUSIVE,
+    VERDICT_NOT_MEASURABLE,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
 )
@@ -199,9 +202,13 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
             if differs_from_catalog:
                 facts["catalog_disagree"] += 1
         features = spectroscopy.probable_spectral_features or []
-        # A named feature with no verdict carries a reason and no p-value.
+        # A named feature with no verdict is `not_measurable` and carries no
+        # p-value. A row stored before that verdict existed marked such a
+        # feature "inconclusive" with a `reason`, and still counts.
         has_no_verdict = any(
-            feature.get("verdict") == VERDICT_INCONCLUSIVE and feature.get("reason") for feature in features
+            (feature.get("verdict") == VERDICT_NOT_MEASURABLE and feature.get("p_value") is None)
+            or (feature.get("verdict") == VERDICT_INCONCLUSIVE and feature.get("reason"))
+            for feature in features
         )
         if has_no_verdict or any(feature.get("p_value_method") for feature in features):
             facts["feature_stars_tested"] += 1

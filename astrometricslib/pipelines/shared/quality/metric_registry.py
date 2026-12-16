@@ -8,6 +8,11 @@ the MCP servers use it to interpret stored measurements.
 The tuple `PIPELINES_WITH_METRICS` lists the pipeline folders that must each
 contribute a ``metrics.py``. A static test checks that the list matches the
 folders on disk, so a new pipeline cannot be forgotten.
+
+A pipeline may also declare a ``<PIPELINE>_PRODUCT_METRICS`` tuple: the
+metrics that are fields of a product's ``quality`` group (see
+`QualityProduct`). The registry holds them too, and refuses a product with no
+headline or with more than one.
 """
 
 import importlib
@@ -15,7 +20,7 @@ from collections.abc import Mapping
 from functools import cache
 from types import MappingProxyType
 
-from astrometricslib.models.quality.metric_spec import MetricSpec
+from astrometricslib.models.quality.metric_spec import MetricSpec, QualityProduct
 from astrometricslib.pipelines.shared.quality.metrics import (
     CALIBRATION_FRAME_METRICS,
     DARK_DEFECT_METRICS,
@@ -72,7 +77,8 @@ class MetricRegistry:
     Raises
     ------
     ValueError
-        If two declarations share a name.
+        If two declarations share a name, or a product does not have exactly
+        one headline metric.
     """
 
     def __init__(self, specs: tuple[MetricSpec, ...]) -> None:
@@ -82,6 +88,15 @@ class MetricRegistry:
                 raise ValueError(f"Duplicate metric name: {spec.name}")
             by_name[spec.name] = spec
         self._by_name: Mapping[str, MetricSpec] = MappingProxyType(by_name)
+        headlines = {product: [] for product in QualityProduct}
+        for spec in specs:
+            if spec.is_headline and spec.product is not None:
+                headlines[spec.product].append(spec.name)
+        for product, names in headlines.items():
+            if len(names) > 1:
+                raise ValueError(f"Product {product.value} has more than one headline metric: {names}")
+            if not names and self.product_metrics(product):
+                raise ValueError(f"Product {product.value} has metrics but no headline metric.")
 
     def get(self, name: str) -> MetricSpec:
         """Return the declaration with the given name.
@@ -108,6 +123,21 @@ class MetricRegistry:
             The names, in declaration order.
         """
         return tuple(self._by_name)
+
+    def product_metrics(self, product: QualityProduct) -> tuple[MetricSpec, ...]:
+        """List the metrics that are fields of one product's quality group.
+
+        Parameters
+        ----------
+        product : `QualityProduct`
+            The product.
+
+        Returns
+        -------
+        specs : `tuple` of `MetricSpec`
+            The product's declarations, in declaration order.
+        """
+        return tuple(spec for spec in self._by_name.values() if spec.product == product)
 
     def all(self) -> tuple[MetricSpec, ...]:
         """List every declaration.
@@ -137,6 +167,24 @@ def load_pipeline_metrics(pipeline: str) -> tuple[MetricSpec, ...]:
     return tuple(getattr(module, f"{pipeline.upper()}_METRICS"))
 
 
+def load_pipeline_product_metrics(pipeline: str) -> tuple[MetricSpec, ...]:
+    """Load the product quality metrics from one pipeline's ``metrics.py``.
+
+    Parameters
+    ----------
+    pipeline : `str`
+        The pipeline folder name, such as ``"photometry"``.
+
+    Returns
+    -------
+    specs : `tuple` of `MetricSpec`
+        The pipeline's ``<PIPELINE>_PRODUCT_METRICS`` tuple, empty when the
+        pipeline declares none.
+    """
+    module = importlib.import_module(f"astrometricslib.pipelines.{pipeline}.metrics")
+    return tuple(getattr(module, f"{pipeline.upper()}_PRODUCT_METRICS", ()))
+
+
 @cache
 def get_metric_registry() -> MetricRegistry:
     """Build the registry once and return it.
@@ -152,6 +200,7 @@ def get_metric_registry() -> MetricRegistry:
     specs = [*FRAME_METRICS, *CALIBRATION_FRAME_METRICS, *DARK_DEFECT_METRICS, *FRAME_NOTICE_METRICS]
     for pipeline in PIPELINES_WITH_METRICS:
         specs.extend(load_pipeline_metrics(pipeline))
+        specs.extend(load_pipeline_product_metrics(pipeline))
     return MetricRegistry(tuple(specs))
 
 

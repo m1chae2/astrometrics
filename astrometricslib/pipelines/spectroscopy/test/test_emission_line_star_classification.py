@@ -97,7 +97,6 @@ def test_the_analysis_leaves_a_detected_emission_line_out_of_the_classification(
         WAVELENGTHS,
         observed,
         _response_corrected(observed),
-        catalog_spectral_type="B0V",
     )
 
     emission = [f for f in analysis.features if f.get("kind") == "emission" and f["verdict"] == "detected"]
@@ -119,7 +118,6 @@ def test_a_spectrum_without_emission_excludes_nothing() -> None:
         WAVELENGTHS,
         observed,
         _response_corrected(observed),
-        catalog_spectral_type="B0V",
     )
 
     assert analysis.classification["excluded_windows_angstrom"] == []
@@ -135,7 +133,6 @@ def test_a_weak_possible_emission_bump_is_also_left_out_but_an_inconclusive_one_
         WAVELENGTHS,
         observed,
         _response_corrected(observed),
-        catalog_spectral_type="B0V",
     )
 
     for feature in analysis.features:
@@ -185,7 +182,6 @@ def test_a_severe_flagged_neighbor_window_is_excluded_alongside_emission() -> No
         WAVELENGTHS,
         observed,
         _response_corrected(observed),
-        catalog_spectral_type="B0V",
         possible_neighbor_contamination=[
             {
                 "wavelength_low_angstrom": 5450.0,
@@ -216,7 +212,6 @@ def test_a_negligible_flagged_neighbor_window_is_not_excluded() -> None:
         WAVELENGTHS,
         observed,
         _response_corrected(observed),
-        catalog_spectral_type="B0V",
         possible_neighbor_contamination=[
             {
                 "wavelength_low_angstrom": 5450.0,

@@ -13,6 +13,10 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.scripts import validate_photometry_injection as injection
 
@@ -156,6 +160,10 @@ def test_a_field_is_read_from_the_library_tables(tmp_path: Path) -> None:
     stars[2].photometry.false_discovery_q_value = None
     stars[3].target_ids = ["M 92"]
     database = str(tmp_path / "astrometrics.db")
+    # The points belong to frames of the targets.
+    seed_measurement_targets(database, ["M 13", "M 92"])
+    for star in stars:
+        name_measurements(star)
     StarStore(database, str(tmp_path)).save(stars)
 
     connection = open_library_database(database, read_only=True)

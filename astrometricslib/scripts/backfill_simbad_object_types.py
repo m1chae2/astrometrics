@@ -12,9 +12,8 @@ Only stars that have an identity SIMBAD can resolve are looked up:
 - stars named by a Gaia DR3 source number (``Gaia DR3 2081900940499099136``).
 
 Stars known only by position (``FIELD_J...``), Gaia stars with a made-up
-position id (``Gaia DR3 J...``) and the extra ``::spectroscopy`` copies are
-skipped. A star that already has object types is left alone, so the script
-can be stopped and run again.
+position id (``Gaia DR3 J...``) are skipped. A star that already has object
+types is left alone, so the script can be stopped and run again.
 
 SIMBAD is asked about about 200 identifiers per request, not one star at a
 time. Every answer is checked against the star's stored position, and an

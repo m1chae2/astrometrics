@@ -11,14 +11,14 @@ check that.
 
 SIMBAD needs special care. astroquery ships a module-level `Simbad` object
 that callers change in place before each query (the row limit and the columns).
-That makes it shared state on a library global. This module therefore builds
-and owns its own `SimbadClass`, and holds `SIMBAD_LOCK` while it configures
-the client and queries it, so a second caller never sees a half-set client.
+That makes it shared state on a library global. This module therefore never
+uses it: each request builds its own `SimbadClass`, configures it and
+queries it. No two requests share a client, so no lock is needed, and a slow
+region question never makes a name lookup wait.
 """
 
 import re
 import socket
-import threading
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -36,6 +36,7 @@ from astrometricslib._internal.drivers.outside_services.services import (
     ESA_GAIA,
     GAIA_XP,
     SIMBAD,
+    SIMBAD_REGION_TIMEOUT_SECONDS,
     SIRIL_GAIA_CATALOG,
     SKYBOT,
     VIZIER,
@@ -43,17 +44,8 @@ from astrometricslib._internal.drivers.outside_services.services import (
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import require_online
 
-# Guards both the SIMBAD client's creation and every use of it. Held across
-# configuration and the query together, because the columns one caller asks for
-# are read back by whoever queries next.
-SIMBAD_LOCK = threading.Lock()
 
-# The one SIMBAD client, built on first use so importing this module has no
-# side effects.
-_client: Any = None
-
-
-def _install_request_timeout(client: Any) -> None:
+def _install_request_timeout(client: Any, timeout_seconds: float) -> None:
     """Give a client's HTTP session a default request timeout.
 
     astroquery builds a `requests.Session` it never passes a timeout to.
@@ -66,41 +58,41 @@ def _install_request_timeout(client: Any) -> None:
     ----------
     client : `object`
         A client with a ``_session`` attribute.
+    timeout_seconds : `float`
+        How long one HTTP request may take.
     """
     session = client._session
     original_request = session.request
 
     def request_with_timeout(*args: Any, **kwargs: Any) -> Any:
-        kwargs.setdefault("timeout", SIMBAD.timeout_seconds)
+        kwargs.setdefault("timeout", timeout_seconds)
         return original_request(*args, **kwargs)
 
     session.request = request_with_timeout
 
 
-def _get_simbad_client() -> Any:
-    """Return the one SIMBAD client, building it on first use.
+def _build_simbad_client(timeout_seconds: float) -> Any:
+    """Build a new SIMBAD client for one request.
 
-    Only call with `SIMBAD_LOCK` held.
+    Parameters
+    ----------
+    timeout_seconds : `float`
+        How long one HTTP request of this client may take.
 
     Returns
     -------
     client : `astroquery.simbad.SimbadClass`
-        This process's SIMBAD client.
+        A client no other request uses.
     """
-    global _client
-    if _client is None:
-        from astroquery.simbad import SimbadClass
+    from astroquery.simbad import SimbadClass
 
-        client = SimbadClass()
-        _install_request_timeout(client)
-        _client = client
-    return _client
+    client = SimbadClass()
+    _install_request_timeout(client, timeout_seconds)
+    return client
 
 
 def _configure_simbad(client: Any, votable_fields: tuple[str, ...], row_limit: int | None) -> None:
     """Reset a SIMBAD client and ask it for some columns.
-
-    Only call with `SIMBAD_LOCK` held.
 
     Parameters
     ----------
@@ -120,7 +112,12 @@ def _configure_simbad(client: Any, votable_fields: tuple[str, ...], row_limit: i
         client.add_votable_fields(*votable_fields)
 
 
-def _ask_simbad(query: Callable[[Any], Any], votable_fields: tuple[str, ...], row_limit: int | None) -> Any:
+def _ask_simbad(
+    query: Callable[[Any], Any],
+    votable_fields: tuple[str, ...],
+    row_limit: int | None,
+    timeout_seconds: float = SIMBAD.timeout_seconds,
+) -> Any:
     """Run one query on SIMBAD through the gateway.
 
     Parameters
@@ -131,6 +128,8 @@ def _ask_simbad(query: Callable[[Any], Any], votable_fields: tuple[str, ...], ro
         Columns beyond SIMBAD's defaults.
     row_limit : `int` or `None`
         The most rows to return.
+    timeout_seconds : `float`, optional
+        How long one HTTP request may take; SIMBAD's usual limit by default.
 
     Returns
     -------
@@ -146,11 +145,10 @@ def _ask_simbad(query: Callable[[Any], Any], votable_fields: tuple[str, ...], ro
         result : `astropy.table.Table` or `None`
             The rows.
         """
-        with SIMBAD_LOCK:
-            client = _get_simbad_client()
-            client.server = host
-            _configure_simbad(client, votable_fields, row_limit)
-            return query(client)
+        client = _build_simbad_client(timeout_seconds)
+        client.server = host
+        _configure_simbad(client, votable_fields, row_limit)
+        return query(client)
 
     return call_service(SIMBAD, ask)
 
@@ -159,6 +157,9 @@ def simbad_query_region(
     coordinates: Any, radius: str, *, votable_fields: tuple[str, ...] = (), row_limit: int | None = None
 ) -> Any:
     """Ask SIMBAD for every object within a radius of a point.
+
+    A region question may wait `SIMBAD_REGION_TIMEOUT_SECONDS` for the
+    answer, longer than the other SIMBAD questions.
 
     Parameters
     ----------
@@ -177,7 +178,10 @@ def simbad_query_region(
         The rows.
     """
     return _ask_simbad(
-        lambda client: client.query_region(coordinates, radius=radius), votable_fields, row_limit
+        lambda client: client.query_region(coordinates, radius=radius),
+        votable_fields,
+        row_limit,
+        SIMBAD_REGION_TIMEOUT_SECONDS,
     )
 
 
@@ -221,10 +225,9 @@ def simbad_query_tap(adql_query: str) -> Any:
         result : `astropy.table.Table` or `None`
             The rows.
         """
-        with SIMBAD_LOCK:
-            client = _get_simbad_client()
-            client.server = host
-            return client.query_tap(adql_query)
+        client = _build_simbad_client(SIMBAD.timeout_seconds)
+        client.server = host
+        return client.query_tap(adql_query)
 
     return call_service(SIMBAD, ask)
 

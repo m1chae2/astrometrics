@@ -9,6 +9,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess, StarSummary
+from astrometricslib._internal.drivers.library_tables import LightCurveFrame, attach_light_curve_frames
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    frame_path,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.stellar_source import (
     PhotometryResult,
@@ -147,26 +152,22 @@ def test_end_to_end_on_an_isolated_catalog(tmp_path: Path) -> None:
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
     catalog_access = CatalogAccess(config)
-    catalog_access.merge_and_record(
-        "stellar_catalog",
-        [
-            StellarObject(
-                id="HD 1",
-                right_ascension=250.0,
-                declination=36.0,
-                target_ids=["M 13"],
-                photometry=_curve([0]),
-            ),
-            StellarObject(
-                id="Gaia DR3 1",
-                right_ascension=250.0 + 0.5 / 3600.0,
-                declination=36.0,
-                target_ids=["M 13"],
-                photometry=_curve([10]),
-            ),
-        ],
-        lambda _existing, updated: updated,
+    seed_measurement_targets(catalog_access._database_path(), ["M 13"])
+    first = StellarObject(
+        id="HD 1", right_ascension=250.0, declination=36.0, target_ids=["M 13"], photometry=_curve([0])
     )
+    second = StellarObject(
+        id="Gaia DR3 1",
+        right_ascension=250.0 + 0.5 / 3600.0,
+        declination=36.0,
+        target_ids=["M 13"],
+        photometry=_curve([10]),
+    )
+    # Each star's point is on its own frame, with its own time.
+    for frame_index, star in enumerate((first, second)):
+        star.photometry.time_bjd_tdb = [2460000.5 + frame_index]
+        attach_light_curve_frames(star, [LightCurveFrame(frame_path=frame_path("M 13", frame_index))])
+    catalog_access.merge_and_record("stellar_catalog", [first, second], lambda _existing, updated: updated)
 
     (ids,) = find_duplicate_clusters(catalog_access.list_star_summaries())
     stars = {star.id: star for star in catalog_access.get_by_ids("stellar_catalog", ids)}

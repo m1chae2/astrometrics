@@ -48,7 +48,7 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
     SKY_ANNULUS_OUTER_RADIUS_PX,
 )
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA, robust_sigma
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 __all__ = [
     "MINIMUM_UNSATURATED_FRACTION",
@@ -590,7 +590,10 @@ def step_artifact_reasons_of_matrix(
     ]
     if not residuals:
         return reasons
-    scatter = np.maximum(MAD_TO_SIGMA * np.median(np.abs(np.concatenate(residuals, axis=1)), axis=1), 1.0e-6)
+    # The spread is taken about zero. Mirroring the residuals puts their median
+    # at exactly zero, so `robust_sigma` gives 1.4826 times median(|residual|).
+    stacked = np.concatenate(residuals, axis=1)
+    scatter = np.maximum(robust_sigma(np.concatenate([stacked, -stacked], axis=1), axis=1), 1.0e-6)
     level_means = levels.mean(axis=1)
     total = np.sum((levels - level_means[:, np.newaxis]) ** 2, axis=1)
     between = 0
@@ -735,7 +738,8 @@ def step_artifact_reason(
         return None
     # Each group's residuals are already about its own median, so the spread
     # is taken about zero rather than about their joint median.
-    scatter = max(MAD_TO_SIGMA * float(np.median(np.abs(np.concatenate(residuals)))), 1.0e-6)
+    joined = np.concatenate(residuals)
+    scatter = max(float(robust_sigma(np.concatenate([joined, -joined]))), 1.0e-6)
     total = float(np.sum((levels - levels.mean()) ** 2))
     if total <= 0.0:
         return None

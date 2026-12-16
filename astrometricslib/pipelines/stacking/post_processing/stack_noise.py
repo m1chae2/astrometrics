@@ -185,7 +185,7 @@ from astrometricslib.pipelines.stacking.post_processing.stack_image import (
 )
 from astrometricslib.pipelines.stacking.processing.group_alignment import detect_star_centroids
 from astrometricslib.utilities.exceptions import DATA_ERRORS, ONLINE_QUERY_ERRORS, PlateSolveFailedError
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA, robust_sigma
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -2191,12 +2191,7 @@ def _summarize_sums(
     spread = float(robust_sigma(sums))
     spread_error = MAD_SIGMA_ERROR_FACTOR * spread / math.sqrt(sums.size)
     zero_point = float(np.median(ratios))
-    zero_point_error = (
-        MEDIAN_ERROR_FACTOR
-        * MAD_TO_SIGMA
-        * float(np.median(np.abs(ratios - zero_point)))
-        / math.sqrt(ratios.size)
-    )
+    zero_point_error = MEDIAN_ERROR_FACTOR * float(robust_sigma(ratios)) / math.sqrt(ratios.size)
     baseline_flux = float(np.median(aperture_set.reference_baseline_flux))
     reference_flux = zero_point * baseline_flux
     if spread <= 0 or reference_flux <= 0:
@@ -2501,12 +2496,7 @@ def _flux_ratio_to_reference_frame(
         )
     values = np.asarray(ratios, dtype=float)
     median = float(np.median(values))
-    error = (
-        MEDIAN_ERROR_FACTOR
-        * MAD_TO_SIGMA
-        * float(np.median(np.abs(values - median)))
-        / math.sqrt(values.size)
-    )
+    error = MEDIAN_ERROR_FACTOR * float(robust_sigma(values)) / math.sqrt(values.size)
     return ReferenceFrameFluxRatio(
         median,
         uncertainty=error,

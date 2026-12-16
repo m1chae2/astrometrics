@@ -95,3 +95,45 @@ def test_a_non_positive_r_v_is_refused() -> None:
     """Verify R_V must be positive."""
     with pytest.raises(ValueError, match="R_V"):
         ccm89_extinction_ratio(np.array([5500.0]), 0.0)
+
+
+def test_the_ratio_matches_values_from_the_hand_written_law() -> None:
+    """Verify the ratio and dimming equal the earlier hand-written law.
+
+    The expected numbers were computed by the code this package call replaced,
+    so they prove the swap to dust_extinction changed nothing (to 1e-12).
+    """
+    wavelengths = np.array([3800.0, 4400.0, 5500.0, 6563.0, 7500.0, 9000.0, 9500.0])
+    expected_ratio_3_1 = [
+        1.5212945245233787,
+        1.3245212536961641,
+        0.9988500031135108,
+        0.8177466442342662,
+        0.6724506428380927,
+        0.4788075325936103,
+        0.43877953200372843,
+    ]
+    expected_ratio_5_0 = [
+        1.312971545373294,
+        1.2011076421249995,
+        0.9991640842744225,
+        0.8523535186575539,
+        0.7302838425267305,
+        0.5552956090150676,
+        0.5089408136063048,
+    ]
+    expected_dimming = [
+        1.414803907806742,
+        1.2318047659374325,
+        0.928930502895565,
+        0.7605043791378675,
+        0.6253790978394262,
+        0.44529100531205756,
+        0.40806496476346743,
+    ]
+    assert np.allclose(ccm89_extinction_ratio(wavelengths, 3.1), expected_ratio_3_1, rtol=1e-12, atol=0)
+    assert np.allclose(ccm89_extinction_ratio(wavelengths, 5.0), expected_ratio_5_0, rtol=1e-12, atol=0)
+    assert np.allclose(extinction_magnitudes(wavelengths, 0.3), expected_dimming, rtol=1e-12, atol=0)
+    assert np.allclose(
+        redden_spectrum(wavelengths, np.ones(7), 0.3), 10.0 ** (-0.4 * np.array(expected_dimming)), rtol=1e-12
+    )

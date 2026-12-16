@@ -18,6 +18,10 @@ from typing import Any
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.stellar_source import (
     ExtinctionCorrectionRecord,
@@ -56,6 +60,7 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13"])
     return CatalogAccess(config)
 
 
@@ -165,7 +170,7 @@ def _star(**fields: Any) -> StellarObject:
     star : `StellarObject`
         A catalog-identified star at a fixed position.
     """
-    return StellarObject(
+    star = StellarObject(
         id=STAR_ID,
         name=STAR_ID,
         right_ascension=250.0,
@@ -174,6 +179,7 @@ def _star(**fields: Any) -> StellarObject:
         is_catalog_identified=True,
         **fields,
     )
+    return name_measurements(star)
 
 
 def _reload(catalog_access: CatalogAccess) -> StellarObject:

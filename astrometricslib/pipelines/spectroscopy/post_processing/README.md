@@ -100,7 +100,7 @@ For a classified spectrum, checkpoint 3 also raises one flag for each failed che
 
 ## Files
 
-- `compare_to_catalog.py`: compares the measured type and color with the catalog values (step 1).
+- `compare_to_catalog.py`: compares the measured type and color with the catalog values (step 1). `compare_analysis_to_catalog` reads a finished analysis and the catalog's type and B-V, and `record_gaia_reddening` records Gaia's E(B-V) beside the measured type. Both only record: the analysis takes no catalog input and no measured value changes.
 - `assess_output_quality.py`: builds the checkpoint 3 record, and the list of classifications a reviewer should look at.
 - `compare_to_gaia_xp.py`: compares the calibrated spectrum with Gaia XP (step 4).
 - `record_quality.py`: builds the run-level gates and the `stage_quality_summary`, and turns the run's numbers and gates into quality measurements (`spectroscopy_run_measurements`) and stores them (`record_spectroscopy_quality`).

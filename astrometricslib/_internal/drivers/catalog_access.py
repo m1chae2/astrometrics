@@ -22,6 +22,7 @@ from astrometricslib._internal.drivers.library_tables import (
     STAR_RECORD_COLUMNS,
     StarStore,
     TargetStore,
+    open_library_database,
     stellar_storage_payload,
 )
 from astrometricslib._internal.drivers.library_tables import coerce_float as _coerce_float
@@ -1161,8 +1162,9 @@ class CatalogAccess(AbstractCatalogAccess):
     def read_star_radii(self, ids: list[str]) -> dict[str, float | None]:
         """Read the saved star radius (``radius_px``) of some stars.
 
-        Only that one value is read out of each stored record, so a star
-        with a long light curve or spectrum costs no more than any other.
+        The radius comes from the star's ``stack_detections`` rows, so no
+        stored record is parsed. A star found in several stacks gives the
+        radius of the newest one.
 
         Parameters
         ----------
@@ -1174,8 +1176,28 @@ class CatalogAccess(AbstractCatalogAccess):
         radii : `dict` [`str`, `float` or `None`]
             The radius in pixels of each star found, `None` when it has none.
         """
-        values = self._star_rows().read_record_field("stellar_catalog", ids, "radiusPx")
-        return {star_id: (float(value) if value is not None else None) for star_id, value in values.items()}
+        radii: dict[str, float | None] = {}
+        if not ids or not os.path.exists(self._database_path()):
+            return radii
+        self._stars().ensure_ready()
+        connection = open_library_database(self._database_path(), read_only=True)
+        try:
+            # The ids go in as one JSON list, so any number of them is one
+            # query with one parameter. A star found in several stacks gives
+            # the radius of the newest stack (the highest stack key), which
+            # comes last.
+            rows = connection.execute(
+                "SELECT s.id, d.radius_px FROM stellar_objects s "
+                "LEFT JOIN stack_detections d ON d.star_key = s.star_key "
+                "WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY d.stack_key",
+                (json.dumps(list(ids)),),
+            )
+            for row in rows:
+                if row[1] is not None or row[0] not in radii:
+                    radii[row[0]] = float(row[1]) if row[1] is not None else None
+        finally:
+            connection.close()
+        return radii
 
     def read_star_known_variability(self, ids: list[str]) -> dict[str, Any]:
         """Say what the catalogs record about some stars being variable.

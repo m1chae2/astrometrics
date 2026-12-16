@@ -13,6 +13,10 @@ from typing import Any
 
 import pytest
 
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 
 
@@ -31,6 +35,9 @@ def _make_isolated_config(tmp_path: Path) -> AppConfiguration:
 
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(
+        str(library_path / "astrometrics.db"), ["Lyra Field", "Orion Field", "M 13", "M 81", "M 1"]
+    )
     return config
 
 
@@ -69,7 +76,7 @@ def test_star_summaries_reports_the_expected_fields(tmp_path: Path) -> None:
     betelgeuse = StellarObject(id="Betelgeuse", name="Betelgeuse", target_ids=["Orion Field"])
     betelgeuse.photometry = {"timestamps": ["2026-01-01T00:00:00Z"], "magnitudes": [0.5]}
     empty_star = StellarObject(id="EmptyStar", name="EmptyStar", target_ids=[])
-    catalog._catalog_access.put([vega, betelgeuse, empty_star], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [vega, betelgeuse, empty_star])
 
     summaries = {s["id"]: s for s in _rows(catalog)}
 
@@ -100,7 +107,7 @@ def test_star_summaries_filters_by_target_id(tmp_path: Path) -> None:
 
     in_field = StellarObject(id="InField", name="InField", target_ids=["M 13"])
     out_of_field = StellarObject(id="OutOfField", name="OutOfField", target_ids=["M 81"])
-    catalog._catalog_access.put([in_field, out_of_field], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [in_field, out_of_field])
 
     summaries = _rows(catalog, target_id="M 13")
 
@@ -127,7 +134,7 @@ def test_star_summaries_target_id_substring_collision_is_still_exact(tmp_path: P
     in_m1 = StellarObject(id="InM1", name="InM1", target_ids=["M 1"])
     in_m13_only = StellarObject(id="InM13Only", name="InM13Only", target_ids=["M 13"])
     in_both = StellarObject(id="InBoth", name="InBoth", target_ids=["M 1", "M 13"])
-    catalog._catalog_access.put([in_m1, in_m13_only, in_both], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [in_m1, in_m13_only, in_both])
 
     summaries = _rows(catalog, target_id="M 1")
 
@@ -146,9 +153,7 @@ def test_a_query_without_a_limit_returns_every_star_and_a_limit_pages(tmp_path: 
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    catalog._catalog_access.put(
-        [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)], "stellar_catalog", {}
-    )
+    put_stars(catalog._catalog_access, [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)])
 
     assert len(catalog.query()) == 60
     answer = catalog.query(limit=50)
@@ -166,9 +171,7 @@ def test_star_summaries_explicit_limit_overrides_the_default(tmp_path: Path) -> 
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    catalog._catalog_access.put(
-        [StellarObject(id=f"Star{i}", name=f"Star{i}") for i in range(10)], "stellar_catalog", {}
-    )
+    put_stars(catalog._catalog_access, [StellarObject(id=f"Star{i}", name=f"Star{i}") for i in range(10)])
 
     assert len(catalog.query(limit=7)) == 7
 
@@ -186,9 +189,7 @@ def test_star_summaries_without_a_limit_return_every_row(tmp_path: Path) -> None
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    catalog._catalog_access.put(
-        [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)], "stellar_catalog", {}
-    )
+    put_stars(catalog._catalog_access, [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)])
 
     assert len(_rows(catalog)) == 60
 
@@ -212,7 +213,7 @@ def test_star_summaries_matches_the_model_computed_properties(tmp_path: Path) ->
     vega = StellarObject(id="Vega", name="Vega", target_ids=["Lyra Field"])
     vega.spectroscopy = SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0])
     vega.photometry = {"timestamps": ["2026-01-01T00:00:00Z"], "fluxes": [1.0]}
-    catalog._catalog_access.put([vega], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [vega])
 
     (summary,) = _rows(catalog)
 
@@ -234,7 +235,7 @@ def test_stars_read_without_light_curves_keep_their_lengths(tmp_path: Path) -> N
     star = StellarObject(
         id="Vega", photometry=PhotometryResult(timestamps=["2026-01-01T00:00:00Z"] * 6, fluxes=[1.0] * 6)
     )
-    storage.put([star], "stellar_catalog", {})
+    put_stars(storage, [star])
 
     (light,) = storage.get_stars_without_light_curves(["Vega"])
 
@@ -259,7 +260,7 @@ def test_a_light_read_counts_only_the_lengths_it_keeps(tmp_path: Path) -> None:
             timestamps=["2026-01-01T00:00:00Z"] * 4, magnitudes=[1.0] * 4, airmasses=[1.1] * 4
         ),
     )
-    storage.put([star], "stellar_catalog", {})
+    put_stars(storage, [star])
 
     (record,) = storage.get_stars_without_light_curves(["Vega"])
 
@@ -297,7 +298,7 @@ def test_a_light_read_keeps_nan_and_infinity_in_a_star_record(tmp_path: Path) ->
     plain = StellarObject(
         id="Vega", photometry=PhotometryResult(timestamps=["2026-01-01T00:00:00Z"] * 3, fluxes=[1.0] * 3)
     )
-    storage.put([with_nan, plain], "stellar_catalog", {})
+    put_stars(storage, [with_nan, plain])
 
     stars = {star.id: star for star in storage.get_stars_without_light_curves(["Albireo", "Vega"])}
     (queried,) = [star for star in StellarCatalog(config, storage).query().items if star.id == "Albireo"]
@@ -345,7 +346,7 @@ def test_query_lists_real_star_records_without_their_points(tmp_path: Path) -> N
             StellarSessionMatch(session_id="Lyra Field:2026-01-01", angular_separation_arcsec=0.4)
         ],
     )
-    catalog._catalog_access.put([saved], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [saved])
 
     (light,) = catalog.query().items
     (full,) = catalog.query(include=["light_curves"]).items

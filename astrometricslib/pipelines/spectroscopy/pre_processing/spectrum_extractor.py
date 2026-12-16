@@ -626,6 +626,10 @@ SKY_POOLED_NOISE_FLOOR = TunedParameter(
 # sqrt(pi / 2) = 1.2533.
 MEDIAN_STANDARD_ERROR_FACTOR = 1.2533
 
+# A step's sky band reading when nothing was measured: NaN for the level and
+# variance of each of the two bands (see `ExtractionDiagnostics`).
+_EMPTY_BAND_READING = (np.nan, np.nan, np.nan, np.nan)
+
 # The labels for how a sky level was found; see `SkyMeasurement`.
 SKY_MODE_BOTH_BANDS = "both_bands"
 SKY_MODE_LOWER_BAND_CONTAMINATED = "lower_band_contaminated"
@@ -686,11 +690,25 @@ class ExtractionDiagnostics:
         order as the profile the `extract_*` call returned. NaN for a step
         that is off the image. Empty when the extractor has no
         `PixelNoiseModel`. The summary from `as_dict` leaves it out.
+    _sky_band_readings : `list` [`tuple` [`float`, `float`, `float`, `float`]]
+        Private. One entry per step, in the same order as the profile the
+        `extract_*` call returned: the level and variance of the sky band
+        before the reading box, then the level and variance of the band
+        after it, as ``(lower_level, lower_variance, upper_level,
+        upper_variance)``. Levels are in ADU per pixel and variances are
+        in ADU squared. Each is the band's own clipped median and the
+        variance of that median (see `_sky_level_variance`), kept apart so
+        a nebula line in one band can be told from a star line. NaN for a
+        band with too few pixels, for a step off the image, and for every
+        step when sky subtraction is off. A step between two columns blends
+        the two columns' readings the way the flux is blended. Reading the
+        bands does not change the flux or its variance.
     """
 
     aperture_half_width_px: list[float] = field(default_factory=list)
     sky_mode_counts: dict[str, int] = field(default_factory=dict)
     sample_variance: list[float] = field(default_factory=list)
+    _sky_band_readings: list[tuple[float, float, float, float]] = field(default_factory=list)
 
     @property
     def dominant_sky_mode(self) -> str | None:
@@ -821,6 +839,46 @@ def _sky_level_variance(bands: list[tuple[float, float, int]], noise_model: Pixe
     return pixel_variance * sum(median_variance_factor(count) for _, _, count in bands) / len(bands) ** 2
 
 
+def _blend_band_readings(
+    lower_reading: tuple[float, float, float, float],
+    upper_reading: tuple[float, float, float, float],
+    upper_weight: float,
+) -> tuple[float, float, float, float]:
+    """Blend the sky band readings of two neighbouring columns.
+
+    This follows the way the flux of the two columns is blended (see
+    `SpectrumExtractor._measure_aperture_at_position`): the level is the
+    weighted mean and the variance is that of a blend of two independent
+    readings. A band that has a number in only one column keeps that
+    column's numbers.
+
+    Parameters
+    ----------
+    lower_reading, upper_reading : `tuple` [`float`, `float`, `float`, `float`]
+        The lower band's level and variance, then the upper band's, for the
+        column below and the column above the step.
+    upper_weight : `float`
+        The weight of the upper column, 0 to 1.
+
+    Returns
+    -------
+    reading : `tuple` [`float`, `float`, `float`, `float`]
+        The blended reading of the step, in the same layout.
+    """
+    blended: list[float] = []
+    for band_start in (0, 2):
+        level_below, variance_below = lower_reading[band_start : band_start + 2]
+        level_above, variance_above = upper_reading[band_start : band_start + 2]
+        if np.isnan(level_above):
+            blended.extend((level_below, variance_below))
+        elif np.isnan(level_below):
+            blended.extend((level_above, variance_above))
+        else:
+            blended.append((1.0 - upper_weight) * level_below + upper_weight * level_above)
+            blended.append(combine_neighbour_variances(variance_below, variance_above, upper_weight))
+    return (blended[0], blended[1], blended[2], blended[3])
+
+
 def sky_bands(
     cross_section: np.ndarray, aperture_center: float, aperture_half_width: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -862,6 +920,7 @@ def measure_sky(
     aperture_center: float,
     aperture_half_width: float,
     noise_model: PixelNoiseModel | None = None,
+    band_statistics: list[tuple[float, float, int] | None] | None = None,
 ) -> SkyMeasurement:
     """Measure how bright the night sky is beside the spectrum.
 
@@ -909,6 +968,11 @@ def measure_sky(
         The camera noise. It sets a floor under the pixel scatter that the
         variance of the sky level uses (see `_sky_level_variance`). Without
         it, the measured scatter alone is used.
+    band_statistics : `list`, optional
+        When given, the statistics of the band before and of the band after
+        the reading box (each as `_clipped_band_statistics` gives them, or
+        `None`) are appended to it, so a caller that wants them need not
+        clean the bands again. The sky level is the same either way.
 
     Returns
     -------
@@ -917,9 +981,11 @@ def measure_sky(
         of that level.
     """
     lower_band, upper_band = sky_bands(cross_section, aperture_center, aperture_half_width)
-    return _sky_from_band_statistics(
-        _clipped_band_statistics(lower_band), _clipped_band_statistics(upper_band), noise_model
-    )
+    lower = _clipped_band_statistics(lower_band)
+    upper = _clipped_band_statistics(upper_band)
+    if band_statistics is not None:
+        band_statistics.extend((lower, upper))
+    return _sky_from_band_statistics(lower, upper, noise_model)
 
 
 def _sky_from_band_statistics(
@@ -1215,7 +1281,13 @@ class SpectrumExtractor:
         # line read again with the same bands is not measured again (see
         # `_sky_beside_box`). Tied to the image, the noise model and the
         # extraction it was made for.
-        self._sky_memo: dict[tuple[bool, int, int, int], SkyMeasurement] = {}
+        self._sky_memo: dict[
+            tuple[bool, int, int, int], tuple[SkyMeasurement, tuple[float, float, float, float]]
+        ] = {}
+        # The two bands' own levels and variances of the latest sky reading,
+        # for `_measure_aperture` to record (see
+        # `ExtractionDiagnostics._sky_band_readings`).
+        self._latest_band_reading: tuple[float, float, float, float] = _EMPTY_BAND_READING
         self._sky_memo_owner: tuple[Any, Any, Any] | None = None
 
     def _sky_beside_box(
@@ -1265,11 +1337,43 @@ class SpectrumExtractor:
             self._sky_memo = {}
             self._sky_memo_owner = owner
         key = (is_horizontal, line_index, round(aperture_center), math.ceil(aperture_half_width))
-        sky = self._sky_memo.get(key)
-        if sky is None:
-            sky = measure_sky(cross_section, aperture_center, aperture_half_width, self.noise_model)
-            self._sky_memo[key] = sky
-        return sky
+        kept = self._sky_memo.get(key)
+        if kept is None:
+            band_statistics: list[tuple[float, float, int] | None] = []
+            sky = measure_sky(
+                cross_section, aperture_center, aperture_half_width, self.noise_model, band_statistics
+            )
+            kept = (sky, self._band_reading(band_statistics[0], band_statistics[1]))
+            self._sky_memo[key] = kept
+        self._latest_band_reading = kept[1]
+        return kept[0]
+
+    def _band_reading(
+        self,
+        lower: tuple[float, float, int] | None,
+        upper: tuple[float, float, int] | None,
+    ) -> tuple[float, float, float, float]:
+        """Give each sky band's own level and variance.
+
+        Parameters
+        ----------
+        lower, upper : `tuple` [`float`, `float`, `int`] or `None`
+            The statistics of the band before and of the band after the
+            reading box, as `_clipped_band_statistics` gives them.
+
+        Returns
+        -------
+        reading : `tuple` [`float`, `float`, `float`, `float`]
+            The lower band's level and variance, then the upper band's. A
+            band with too few pixels gives NaN for both its numbers.
+        """
+        numbers: list[float] = []
+        for band in (lower, upper):
+            if band is None:
+                numbers.extend((np.nan, np.nan))
+            else:
+                numbers.extend((band[0], _sky_level_variance([band], self.noise_model)))
+        return (numbers[0], numbers[1], numbers[2], numbers[3])
 
     def _measure_aperture(
         self,
@@ -1322,6 +1426,10 @@ class SpectrumExtractor:
             `NaN` when the box is not on the image or the extractor has no
             noise model.
         """
+        # One band reading is recorded for every call, empty unless the sky
+        # is measured below.
+        band_readings = self.last_diagnostics._sky_band_readings
+        band_readings.append(_EMPTY_BAND_READING)
         height, width = data.shape
         if is_horizontal:
             if not 0 <= line_index < width:
@@ -1365,6 +1473,7 @@ class SpectrumExtractor:
         sky = self._sky_beside_box(
             data, line_index, cross_section, aperture_center, aperture_half_width, is_horizontal
         )
+        band_readings[-1] = self._latest_band_reading
         counts = self.last_diagnostics.sky_mode_counts
         counts[sky.mode] = counts.get(sky.mode, 0) + 1
         total_weight = float(np.sum(box_weights))
@@ -1468,6 +1577,8 @@ class SpectrumExtractor:
         """
         lower_index = math.floor(along_position)
         upper_weight = along_position - lower_index
+        band_readings = self.last_diagnostics._sky_band_readings
+        first_reading = len(band_readings)
         lower, lower_variance = self._measure_aperture(
             data, lower_index, aperture_center, aperture_half_width, is_horizontal
         )
@@ -1476,6 +1587,10 @@ class SpectrumExtractor:
         upper, upper_variance = self._measure_aperture(
             data, lower_index + 1, aperture_center, aperture_half_width, is_horizontal
         )
+        # The two columns' band readings become the one reading of this step.
+        lower_reading, upper_reading = band_readings[first_reading:]
+        del band_readings[first_reading:]
+        band_readings.append(_blend_band_readings(lower_reading, upper_reading, upper_weight))
         if np.isnan(upper):
             return lower, lower_variance
         if np.isnan(lower):
@@ -1589,6 +1704,7 @@ class SpectrumExtractor:
             else:
                 pixels.append(np.nan)
                 variances.append(np.nan)
+                self.last_diagnostics._sky_band_readings.append(_EMPTY_BAND_READING)
 
         self._store_sample_variance(variances)
         return np.array(pixels)
@@ -1685,6 +1801,7 @@ class SpectrumExtractor:
                 else:
                     pixels.append(np.nan)
                     variances.append(np.nan)
+                    self.last_diagnostics._sky_band_readings.append(_EMPTY_BAND_READING)
                 trail_width_px.append(0.0)
                 self.last_diagnostics.aperture_half_width_px.append(float(self.radius))
                 continue

@@ -215,8 +215,6 @@ def compare_target(
     target = astrometrics.targets.get(target_id, required=True)
     results = []
     for star in astrometrics.stars.query(target=target, has_spectra=True):
-        if star.id.endswith("::spectroscopy"):
-            continue
         comparison = compare_star(star, driver, line_spread)
         if comparison is not None:
             results.append((star.id, comparison))

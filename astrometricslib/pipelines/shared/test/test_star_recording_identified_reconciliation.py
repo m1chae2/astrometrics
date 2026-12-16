@@ -18,6 +18,10 @@ from typing import Any
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.stellar_source import (
     PhotometryResult,
@@ -56,6 +60,7 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13", "M 27", "M 92"])
     return CatalogAccess(config)
 
 
@@ -75,7 +80,7 @@ def _star(
         ``photometry`` is given.
     """
     fields.setdefault("photometry", PhotometryResult(timestamps=["2026-01-01T00:00:00"], fluxes=[1.0]))
-    return StellarObject(
+    star = StellarObject(
         id=star_id,
         name=star_id,
         # Right ascension lines squeeze together away from the equator, so
@@ -87,6 +92,7 @@ def _star(
         is_catalog_identified=True,
         **fields,
     )
+    return name_measurements(star)
 
 
 def _save(catalog_access: CatalogAccess, *stars: StellarObject) -> None:

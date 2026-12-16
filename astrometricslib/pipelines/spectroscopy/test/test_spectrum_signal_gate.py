@@ -4,7 +4,8 @@ Description: A star too faint for the frames leaves only sky noise, and the
 classifier and feature detector used to answer for it anyway (an M0V match
 and a "possible" Mg b line on a magnitude-13.6 star, seen in the app). These
 tests pin the two checks that stop that: a signal-to-noise gate in front of
-the analysis, and a cap on the verdict of a feature measured too noisily.
+the analysis, and a cap on the verdict of a feature measured too noisily
+(it becomes not measurable, and is flagged noise limited).
 """
 
 import numpy as np
@@ -16,8 +17,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response i
     load_instrument_response,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    FLAG_NOISE_LIMITED,
     MAXIMUM_UNCERTAINTY_FOR_A_VERDICT,
-    VERDICT_INCONCLUSIVE,
+    VERDICT_NOT_MEASURABLE,
     detect_named_features,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
@@ -170,19 +172,18 @@ def _mg_b(intensity: np.ndarray) -> dict[str, object]:
     entry : `dict`
         The Mg b result.
     """
-    entries = detect_named_features(
-        WAVELENGTHS, intensity, reference_spectral_type=None, resolution_element_angstrom=45.0
-    )
+    entries = detect_named_features(WAVELENGTHS, intensity, resolution_element_angstrom=45.0)
     return next(entry for entry in entries if entry["feature"] == "Magnesium b triplet")
 
 
-def test_a_feature_measured_too_noisily_is_capped_at_inconclusive() -> None:
+def test_a_feature_measured_too_noisily_is_not_measurable() -> None:
     """A dip whose depth is uncertain to 20% cannot be called possible."""
     entry = _mg_b(_spectrum_with_a_dip_in_noise())
 
     assert float(entry["depth_uncertainty"]) > MAXIMUM_UNCERTAINTY_FOR_A_VERDICT.default
-    assert entry["limited_by_noise"] is True
-    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_NOISE_LIMITED in entry["flags"]
+    assert "limited_by_noise" not in entry
+    assert entry["verdict"] == VERDICT_NOT_MEASURABLE
 
 
 def test_the_cap_is_what_holds_the_verdict_down(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -204,7 +205,7 @@ def test_a_precisely_measured_feature_is_not_capped() -> None:
     entry = _mg_b(spectrum)
 
     assert float(entry["depth_uncertainty"]) < MAXIMUM_UNCERTAINTY_FOR_A_VERDICT.default
-    assert entry["limited_by_noise"] is False
+    assert FLAG_NOISE_LIMITED not in entry["flags"]
     assert entry["verdict"] == "detected"
 
 
@@ -247,8 +248,8 @@ def test_a_spectrum_below_the_feature_limit_gets_no_feature_analysis() -> None:
     assert analysis.signal_to_noise == pytest.approx(measured)
 
 
-def test_a_strong_emission_line_between_the_floors_is_reported_without_features_or_type() -> None:
-    """Between 1.5 and 7 only the emission test runs, not features or type."""
+def test_strong_emission_lines_between_the_floors_make_the_spectrum_glowing_gas() -> None:
+    """Between 1.5 and 7 two emission lines make the spectrum glowing gas."""
     intensity = _star_spectrum(3.0)
     # A narrow hump about one resolution element wide, 3 times the continuum.
     for centre in (6563.0, 4861.0):
@@ -265,9 +266,10 @@ def test_a_strong_emission_line_between_the_floors_is_reported_without_features_
 
     detected = [line for line in analysis.emission_lines if line["verdict"] == "detected"]
     assert detected
+    assert analysis.is_emission_line_source is True
     assert analysis.features == []
     assert analysis.classification["spectral_type"] == "Unknown"
-    assert "without feature analysis" in str(analysis.classification["reason"])
+    assert "glowing gas" in str(analysis.classification["reason"])
     assert analysis.response_corrected_intensity is None
 
 
@@ -287,16 +289,19 @@ def test_the_continuum_limit_keeps_its_meaning() -> None:
     assert MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default < MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
 
 
-def test_an_extended_target_below_the_feature_limit_still_gets_the_emission_test() -> None:
-    """An extended target is not held to the feature limit, as before."""
-    intensity, _measured = _faint_but_real_spectrum()
+def _glowing_gas_spectrum() -> np.ndarray:
+    """Build a faint spectrum with two strong emission lines.
 
-    analysis = analyze_spectrum(WAVELENGTHS, intensity, None, is_extended_target=True)
-
-    assert "without feature analysis" not in str(analysis.classification["reason"])
-    assert "extended object" in str(analysis.classification["reason"]) or "glowing gas" in str(
-        analysis.classification["reason"]
-    )
+    Returns
+    -------
+    intensity : `numpy.ndarray`
+        A continuum between the two signal-to-noise limits plus H-alpha and
+        H-beta humps.
+    """
+    intensity = _star_spectrum(3.0)
+    for centre in (6563.0, 4861.0):
+        intensity = intensity + 3e-3 * np.exp(-0.5 * ((WAVELENGTHS - centre) / 20.0) ** 2)
+    return intensity
 
 
 def test_a_spectrum_above_the_feature_limit_is_analyzed_as_before() -> None:
@@ -342,10 +347,9 @@ def test_a_spectrum_at_the_usable_share_limit_or_with_no_share_is_analyzed() -> 
         assert "were usable" not in str(analysis.classification.get("reason"))
 
 
-def test_an_extended_target_is_not_held_to_the_usable_share_limit() -> None:
-    """An extended target never had features; its own branch answers."""
-    intensity = _star_spectrum(20.0)
-
-    analysis = analyze_spectrum(WAVELENGTHS, intensity, None, is_extended_target=True, valid_fraction=0.05)
+def test_glowing_gas_is_not_held_to_the_usable_share_limit() -> None:
+    """A spectrum of emission lines has no features; its own branch answers."""
+    analysis = analyze_spectrum(WAVELENGTHS, _glowing_gas_spectrum(), None, valid_fraction=0.05)
 
     assert "were usable" not in str(analysis.classification["reason"])
+    assert "glowing gas" in str(analysis.classification["reason"])

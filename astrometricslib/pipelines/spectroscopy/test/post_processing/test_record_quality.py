@@ -20,9 +20,6 @@ from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATI
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality as rg
-from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _TOO_FEW_CONTROLS_REASON,
-)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
@@ -53,7 +50,8 @@ def make_star(
     processing_failed : `bool`, optional
         Whether the star's processing checkpoint has a failed metric.
     inconclusive_features : `int`, optional
-        How many named features have no verdict (too few control positions).
+        How many named features have no verdict (not measurable: too few
+        control positions, so no p-value).
 
     Returns
     -------
@@ -70,7 +68,7 @@ def make_star(
             rms_gap_to_second_best=None,
             probable_spectral_features=[{"p_value_method": method} for method in methods]
             + [
-                {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON}
+                {"verdict": "not_measurable", "flags": ["too_few_controls"]}
                 for _ in range(inconclusive_features)
             ],
             resolution_element_angstrom=resolution,
@@ -242,6 +240,29 @@ def test_feature_gate_warns_when_a_named_feature_has_no_verdict() -> None:
 
     unchecked = run_gates([make_star(methods=())])[rg.FEATURE_GATE_NAME]
     assert unchecked.status is GateStatus.NOT_CHECKED
+
+
+def test_a_not_measurable_feature_with_a_p_value_is_not_a_feature_without_a_verdict() -> None:
+    """A noise-limited detection was still tested, so it has a p-value."""
+    star = make_star(methods=())
+    star.spectroscopy.probable_spectral_features = [
+        {"verdict": "not_measurable", "p_value": 0.003, "p_value_method": "control_windows"}
+    ]
+
+    facts = rg.spectrum_facts([star])
+
+    assert facts["feature_stars_tested"] == 1
+    assert facts["feature_stars_inconclusive"] == 0
+
+
+def test_a_row_stored_before_the_not_measurable_verdict_still_counts() -> None:
+    """An old "inconclusive" feature with a reason has no verdict."""
+    star = make_star(methods=())
+    star.spectroscopy.probable_spectral_features = [
+        {"verdict": "inconclusive", "reason": "too few control positions"}
+    ]
+
+    assert rg.spectrum_facts([star])["feature_stars_inconclusive"] == 1
 
 
 def test_spectrum_facts_counts_stars_with_an_inconclusive_feature_once() -> None:

@@ -196,7 +196,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         const detectedColor = readThemeToken('--slate-blue-light', '#4b8ec8');
         const inconclusiveColor = readThemeToken('--plot-red', '#ff5252');
         const featureColor = (feature: SpectralFeatureResult) =>
-            feature.verdict === 'inconclusive' ? inconclusiveColor : detectedColor;
+            feature.verdict === 'inconclusive' || feature.verdict === 'not_measurable' ? inconclusiveColor : detectedColor;
         // A detected feature is drawn as a solid green line, a possible one as
         // a dotted, fainter green line, and an inconclusive one (a dip the
         // noise is too large to confirm) as a dotted red line. The line sits
@@ -246,14 +246,16 @@ export const SpectrumViewer: React.FC<Props> = ({
         }
 
         base.annotations = showFeatures ? markedSpectralFeatures.map((f, index) => {
-            const verdictText = { detected: 'Detected', possible: 'Possible', inconclusive: 'Inconclusive: too noisy to tell' }[
-                f.verdict as 'detected' | 'possible' | 'inconclusive'
-            ];
+            const verdictText = {
+                detected: 'Detected',
+                possible: 'Possible',
+                inconclusive: 'Inconclusive: too noisy to tell',
+                not_measurable: 'Not measurable',
+            }[f.verdict as 'detected' | 'possible' | 'inconclusive' | 'not_measurable'];
             const details = [
                 verdictText,
                 f.depth !== undefined ? `depth ${(f.depth * 100).toFixed(0)}%` : '',
                 f.p_value !== undefined ? `chance of noise doing this: ${formatFalseAlarmProbability(f.p_value)}` : '',
-                typeof f.probability_present === 'number' ? `model probability present: ${Math.round(f.probability_present * 100)}%` : '',
                 f.blended_with ? `shared dip with ${f.blended_with}: cannot tell which line made it` : '',
             ].filter((part) => part !== '').join(', ');
             return {

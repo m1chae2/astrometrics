@@ -393,6 +393,16 @@ describe('spectral type and verdict helpers', () => {
         expect(inconclusiveFeatures(null)).toEqual([]);
     });
 
+    it('also picks out a not-measurable dip that was found at a place, and no other', async () => {
+        const { inconclusiveFeatures, isSignificantVerdict } = await import('../utils/starDisplayFormat');
+        expect(isSignificantVerdict('not_measurable')).toBe(false);
+        const features = [
+            { feature: 'H-beta', wavelength_angstrom: 4861, verdict: 'not_measurable' as const, measured_wavelength_angstrom: 4880 },
+            { feature: 'Mg b', wavelength_angstrom: 5175, verdict: 'not_measurable' as const },
+        ];
+        expect(inconclusiveFeatures(features).map((feature) => feature.feature)).toEqual(['H-beta']);
+    });
+
     it('measures a span from the earliest and latest times, not the first and last entries', async () => {
         const { formatTimestampsSpan } = await import('../utils/starDisplayFormat');
         const inOrder = ['2026-05-24T05:50:00Z', '2026-05-24T06:00:00Z', '2026-05-24T06:12:00Z'];
@@ -408,9 +418,9 @@ describe('spectral type and verdict helpers', () => {
 
     it('describes each feature verdict in plain words', async () => {
         const { describeFeatureVerdict } = await import('../utils/starDisplayFormat');
-        const verdicts = ['detected', 'possible', 'inconclusive', 'not_detected', 'not_covered'];
+        const verdicts = ['detected', 'possible', 'inconclusive', 'not_measurable', 'not_detected', 'not_covered'];
         const labels = verdicts.map((verdict) => describeFeatureVerdict(verdict).label);
-        expect(labels).toEqual(['Detected', 'Possible', 'Unclear', 'No dip', 'No data']);
+        expect(labels).toEqual(['Detected', 'Possible', 'Unclear', 'Not measurable', 'No dip', 'No data']);
         expect(new Set(labels).size).toBe(verdicts.length);
         for (const verdict of verdicts) {
             expect(describeFeatureVerdict(verdict).explanation.length).toBeGreaterThan(20);
@@ -513,21 +523,21 @@ describe('spectral type and verdict helpers', () => {
         expect(badges[0].title).toContain('1.9%');
     });
 
-    it('detects whether any feature was compared with a reference spectrum', async () => {
-        const { hasReferenceExpectations } = await import('../utils/starDisplayFormat');
-        const withoutReference = [
-            { feature: 'H-beta', wavelength_angstrom: 4861, verdict: 'detected' as const },
-            { feature: 'Mg b', wavelength_angstrom: 5175, verdict: 'inconclusive' as const, expected_depth: null },
-        ];
-        expect(hasReferenceExpectations(withoutReference)).toBe(false);
-        expect(hasReferenceExpectations([])).toBe(false);
-        expect(hasReferenceExpectations(null)).toBe(false);
-        expect(
-            hasReferenceExpectations([...withoutReference, { ...withoutReference[0], expected_depth: 0.12 }])
-        ).toBe(true);
-        expect(
-            hasReferenceExpectations([{ ...withoutReference[0], probability_present: 0.7 }])
-        ).toBe(true);
+    it('does not show an expected depth or a chance of presence, whatever an old result holds', async () => {
+        const { describeFeatureDetail } = await import('../utils/starDisplayFormat');
+        const oldResult = {
+            feature: 'H-beta',
+            wavelength_angstrom: 4861,
+            verdict: 'detected' as const,
+            depth: 0.2,
+            p_value: 0.001,
+            expected_depth: 0.12,
+            probability_present: 0.7,
+        };
+        const detail = describeFeatureDetail(oldResult as never);
+        expect(detail.explanation).toContain('depth 20%');
+        expect(detail.explanation).not.toContain('expected');
+        expect(detail.explanation).not.toContain('chance present');
     });
 
     it('folds away features with nothing found, and hides their depth', async () => {
@@ -535,6 +545,7 @@ describe('spectral type and verdict helpers', () => {
         expect(isDepthMeaningful('detected')).toBe(true);
         expect(isDepthMeaningful('possible')).toBe(true);
         expect(isDepthMeaningful('inconclusive')).toBe(true);
+        expect(isDepthMeaningful('not_measurable')).toBe(false);
         expect(isDepthMeaningful('not_detected')).toBe(false);
         expect(isDepthMeaningful('not_covered')).toBe(false);
         expect(isDepthMeaningful(undefined)).toBe(false);
@@ -542,16 +553,17 @@ describe('spectral type and verdict helpers', () => {
         const features = [
             { feature: 'H-beta', wavelength_angstrom: 4861, verdict: 'detected' as const },
             { feature: 'Mg b', wavelength_angstrom: 5175, verdict: 'inconclusive' as const },
+            { feature: 'H-gamma', wavelength_angstrom: 4340, verdict: 'not_measurable' as const },
             { feature: 'H-alpha', wavelength_angstrom: 6563, verdict: 'not_detected' as const },
             { feature: 'G band', wavelength_angstrom: 4300, verdict: 'not_detected' as const },
             { feature: 'Na D', wavelength_angstrom: 5893, verdict: 'not_covered' as const },
         ];
         const split = splitFeaturesForTable(features);
-        expect(split.shown.map((feature) => feature.feature)).toEqual(['H-beta', 'Mg b']);
+        expect(split.shown.map((feature) => feature.feature)).toEqual(['H-beta', 'Mg b', 'H-gamma']);
         expect(split.hidden.map((feature) => feature.feature)).toEqual(['H-alpha', 'G band', 'Na D']);
         expect(split.hiddenSummary).toBe('2 tested, nothing found, 1 outside the spectrum');
         expect(splitFeaturesForTable(null)).toEqual({ shown: [], hidden: [], hiddenSummary: '' });
-        expect(splitFeaturesForTable(features.slice(0, 2)).hiddenSummary).toBe('');
+        expect(splitFeaturesForTable(features.slice(0, 3)).hiddenSummary).toBe('');
     });
 
     it('keeps labels on one row when they are far apart and stacks close ones', async () => {
@@ -613,6 +625,7 @@ describe('shortFeatureName', () => {
         expect(shortFeatureName('Calcium II H & K')).toBe('Ca H & K');
         expect(shortFeatureName('Magnesium b triplet')).toBe('Mg b');
         expect(shortFeatureName('Sodium D doublet')).toBe('Na D');
+        expect(shortFeatureName('Titanium oxide band (4955)')).toBe('TiO 4955');
     });
 
     it('falls back to the parenthesized text, then the full name', async () => {

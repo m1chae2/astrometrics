@@ -17,6 +17,10 @@ import pytest
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.local_database import save_target
 from astrometricslib._internal.drivers.quality_store import QualityStore
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.storage.data_versions import (
     ALL_KINDS,
@@ -139,14 +143,19 @@ def test_target_butler_writers_each_count_a_write(config: AppConfiguration) -> N
 def test_star_catalog_writers_count_in_the_stars_kind(config: AppConfiguration) -> None:
     """A star write bumps the stars counter and not the targets counter."""
     access = CatalogAccess(config=config)
+    # A light-curve point belongs to a frame, so the target is saved first,
+    # and its write is left out of the counts compared below.
+    seed_measurement_targets(access._database_path())
+    targets_before = _counters(config)[TARGETS_KIND]
+    stars_before = _counters(config)[STARS_KIND]
     access.put([StellarObject(id="Vega")], "stellar_catalog", {})
     # Only a measured star is saved, so Altair carries a light curve.
-    measured = StellarObject(id="Altair", photometry=PhotometryResult(fluxes=[1.0]))
+    measured = name_measurements(StellarObject(id="Altair", photometry=PhotometryResult(fluxes=[1.0])))
     access.merge_and_record("stellar_catalog", [measured], lambda _old, new: new)
     access.delete_by_ids("stellar_catalog", ["Vega"])
 
-    assert _counters(config)[STARS_KIND] == 3
-    assert _counters(config)[TARGETS_KIND] == 0
+    assert _counters(config)[STARS_KIND] - stars_before == 3
+    assert _counters(config)[TARGETS_KIND] == targets_before
 
 
 def test_the_fixture_target_writer_counts_a_write(config: AppConfiguration) -> None:

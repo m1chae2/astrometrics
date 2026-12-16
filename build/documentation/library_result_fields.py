@@ -79,6 +79,26 @@ _MODEL_MODULES = {
 """For each library, the packages imported so every model class is known."""
 
 
+def json_shape_of(annotation: Any) -> Any:
+    """Find the astropy JSON shape an annotation carries, if any.
+
+    The library's model package is private, so it is loaded by name here
+    instead of being imported.
+
+    Parameters
+    ----------
+    annotation : `Any`
+        A field annotation, such as ``SkyCoordField``.
+
+    Returns
+    -------
+    shape : `Any`
+        The shape marker (it has a ``python_name``), or `None`.
+    """
+    fields = importlib.import_module("astrometricslib.models.astropy_fields")
+    return fields.json_shape_of(annotation)
+
+
 def _public_names(library: str) -> set[str]:
     """Collect the names a library offers publicly.
 
@@ -170,10 +190,15 @@ def _type_text(annotation: Any) -> str:
     """
     if annotation is type(None):
         return "None"
+    shape = json_shape_of(annotation)
+    if shape is not None:
+        return shape.python_name
     if annotation is Ellipsis:
         return "..."
     arguments = typing.get_args(annotation)
     origin = typing.get_origin(annotation)
+    if origin is typing.Annotated:
+        return _type_text(arguments[0])
     if origin in (typing.Union, types.UnionType):
         return " | ".join(_type_text(argument) for argument in arguments)
     if origin is typing.Literal:
@@ -344,6 +369,91 @@ def collect_result_models(library: str) -> list[type[BaseModel]]:
     )
 
 
+def _field_hints(model: type[BaseModel]) -> dict[str, Any]:
+    """Read a model's field annotations, keeping the `Annotated` markers.
+
+    Parameters
+    ----------
+    model : `type` [`pydantic.BaseModel`]
+        The model class.
+
+    Returns
+    -------
+    hints : `dict` [`str`, `Any`]
+        Field name to annotation, with astropy field markers intact (pydantic
+        removes them from ``model_fields``). Empty when the annotations
+        cannot be resolved.
+    """
+    try:
+        return typing.get_type_hints(model, include_extras=True)
+    except NameError, TypeError, AttributeError:  # an annotation naming something absent
+        return {}
+
+
+def _holds_table(annotation: Any) -> bool:
+    """Say whether an annotation is a table type (`QTable` or `TimeSeries`).
+
+    Parameters
+    ----------
+    annotation : `Any`
+        A field annotation, possibly ``X | None``.
+
+    Returns
+    -------
+    holds_table : `bool`
+        True when the annotation, or a member of its union, is a table field.
+    """
+    shape = json_shape_of(annotation)
+    if shape is not None:
+        return shape.python_name in ("QTable", "TimeSeries")
+    return any(_holds_table(argument) for argument in typing.get_args(annotation))
+
+
+def _column_tables(model: type[BaseModel], hints: dict[str, Any]) -> list[str]:
+    """Write a column table for each table field a model declares columns of.
+
+    A model declares its columns in the class variable ``table_columns``
+    (see `AstropyRecord`): field name to rows of ``(name, unit, meaning)``.
+
+    Parameters
+    ----------
+    model : `type` [`pydantic.BaseModel`]
+        The model class.
+    hints : `dict` [`str`, `Any`]
+        The model's field annotations with the astropy markers.
+
+    Returns
+    -------
+    lines : `list` [`str`]
+        A rubric and a table of columns for each table field that has
+        declared columns, in field order. Empty when there is none.
+    """
+    declared = getattr(model, "table_columns", {})
+    lines: list[str] = []
+    for name in model.model_fields:
+        if not _holds_table(hints.get(name)) or name not in declared:
+            continue
+        lines += [
+            f".. rubric:: {model.__name__}.{name} columns",
+            "",
+            ".. list-table::",
+            "   :header-rows: 1",
+            "   :widths: 22 18 60",
+            "",
+            "   * - Column",
+            "     - Unit",
+            "     - Meaning",
+        ]
+        for column, unit, meaning in declared[name]:
+            lines += [
+                f"   * - ``{column}``",
+                f"     - {_cell(unit) or '(none)'}",
+                f"     - {_cell(meaning)}",
+            ]
+        lines.append("")
+    return lines
+
+
 def render_model(model: type[BaseModel]) -> list[str]:
     """Write the reStructuredText for one model's fields.
 
@@ -360,6 +470,7 @@ def render_model(model: type[BaseModel]) -> list[str]:
     """
     lines = [f".. rubric:: {model.__name__}", "", _summary(model) or "", ""]
     comments = _field_comments(model)
+    hints = _field_hints(model)
     if not model.model_fields:
         return [*lines, "This result has no fields of its own.", ""]
     lines += [
@@ -375,11 +486,11 @@ def render_model(model: type[BaseModel]) -> list[str]:
         meaning = field.description or comments.get(name, "")
         lines += [
             f"   * - ``{name}``",
-            f"     - ``{_cell(_type_text(field.annotation))}``",
+            f"     - ``{_cell(_type_text(hints.get(name, field.annotation)))}``",
             f"     - {_cell(meaning)}",
         ]
     lines.append("")
-    return lines
+    return lines + _column_tables(model, hints)
 
 
 _INTRODUCTION = (

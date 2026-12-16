@@ -15,6 +15,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
+from astrometricslib._internal.drivers.library_tables import StackReference, attach_detection_stack
 from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.foundation.run_tally import RunTally
 from astrometricslib.models.quality.gate_result import failed_gate, passed_gate
@@ -325,6 +326,32 @@ _SAVE_SHARE = 0.72
 _NAMING_START, _NAMING_SPAN = 0.8, 0.18
 
 
+def _name_detection_stack(stellar_objects: list[Any], target: Any, path: str | None) -> None:
+    """Tell each star which stack its detection values were found in.
+
+    The library keeps a star's pixel position, flux and radius for each
+    stack (see `attach_detection_stack`). The stack is the target's entry
+    for the solved file. A file that is not a stack of the target names none,
+    and the library then picks the target's only imaging stack, if it has
+    exactly one.
+
+    Parameters
+    ----------
+    stellar_objects : `list` [`StellarObject`]
+        The stars the run found.
+    target : `Target`
+        The target.
+    path : `str` or `None`
+        The solved image.
+    """
+    entry = stack_entry_for_path(target, path)
+    if entry is None:
+        return
+    stack = StackReference(target.id, entry.configuration_key, entry.filter)
+    for star in stellar_objects:
+        attach_detection_stack(star, stack)
+
+
 def _name_stack_stars(
     path: str | None, context: Any, request: PipelineRequest, star_identifier: Any = None
 ) -> dict[str, Any]:
@@ -501,6 +528,9 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         _report_step(_OVERLAY_SHARE, "Finding the stars again for the overlay, keeping close pairs")
         _save_stack_detections(path, getattr(pipeline, "star_identifier", None))
 
+        # The detection values (pixel position, flux, radius) belong to the
+        # stack the star finder ran on, so each star names it before the save.
+        _name_detection_stack(context.stellar_objects, target, path)
         # Stamped before the save, so the stored star names this job.
         stamp_generated_by_job_id("astrometry", context.stellar_objects, request.options.get("job_id"))
         _report_step(_SAVE_SHARE, "Saving the stars")

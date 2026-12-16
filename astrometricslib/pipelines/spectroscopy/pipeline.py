@@ -8,7 +8,7 @@ import logging
 import os
 import pickle  # ruff: ignore[suspicious-pickle-import] -- the pool's scratch files are written by this run
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +20,7 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_data
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib._internal.drivers.interfaces.gaia_xp_driver import GaiaXpDriver
+from astrometricslib._internal.drivers.library_tables import StackReference, attach_spectrum_stack
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.observatory_site import ObservatorySite
@@ -47,6 +48,7 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
+from astrometricslib.pipelines.shared.airmass import frame_airmass, stack_airmass
 from astrometricslib.pipelines.shared.analysis_context import AnalysisContext
 from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_source_id_of
 from astrometricslib.pipelines.shared.quality.saturation import (
@@ -59,6 +61,10 @@ from astrometricslib.pipelines.shared.star_kinds import position_only_star_id
 from astrometricslib.pipelines.shared.star_recording import is_unresolved_star
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     output_quality_checkpoint,
+)
+from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
+    compare_analysis_to_catalog,
+    record_gaia_reddening,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
     compare_to_gaia_xp,
@@ -1142,27 +1148,51 @@ class _CorrectedSpectrum:
 _NEIGHBORS_NOT_CHECKED_STATUS = "skipped: read as a neighbor only; neighbors' light not checked or removed"
 
 
-def _frame_airmass(image: Any) -> float | None:
-    """Read the airmass of a frame from its header.
+def _image_airmass(
+    image: Any,
+    site: ObservatorySite | None,
+    frame_headers: Sequence[Mapping[str, Any]] = (),
+    frame_weights: Sequence[float] = (),
+) -> float | None:
+    """Give the airmass of the stack a spectrum was read from.
+
+    Each frame's airmass comes from `frame_airmass` (its sky position, the
+    middle of its exposure and the site, with the header's own numbers as the
+    fallback). The stack's airmass is the mean of those, weighted by the
+    weight each frame had in the stack. When the frames are not given, the
+    stack's own header is read the same way. When no weights are given the
+    frames count equally.
 
     Parameters
     ----------
     image : `AstrometricsImage`
-        The frame the spectrum was extracted from.
+        The stack the spectrum was extracted from.
+    site : `ObservatorySite`, optional
+        The configured observatory site, used when a header gives none.
+    frame_headers : `Sequence` [`Mapping`], optional
+        The header of each frame in the stack.
+    frame_weights : `Sequence` [`float`], optional
+        The weight of each of those frames in the stack, in the same order.
+        Empty means equal weights.
 
     Returns
     -------
     airmass : `float` or `None`
-        The header's ``AIRMASS`` value, or `None` when the card is missing
-        or is not a number.
+        The airmass, or `None` when none is known, which skips the
+        extinction correction.
     """
+    if frame_headers:
+        airmasses = []
+        for header in frame_headers:
+            frame_result = frame_airmass(header, site)
+            airmasses.append(frame_result.airmass if frame_result is not None else None)
+        weights = list(frame_weights) if frame_weights else [1.0] * len(airmasses)
+        return stack_airmass(airmasses, weights)
     header = getattr(image, "header", None)
     if header is None:
         return None
-    try:
-        return float(header.get("AIRMASS"))
-    except TypeError, ValueError:
-        return None
+    stack_result = frame_airmass(header, site)
+    return stack_result.airmass if stack_result is not None else None
 
 
 # The files of a pooled extraction run, in its scratch folder (see
@@ -1458,6 +1488,21 @@ class SpectroscopyPipeline:
         # Whether a spectrum below the feature-analysis limit is dropped. A
         # caller that must keep every chosen star's spectrum turns it off.
         self.drops_faint_spectra = True
+        # The stack this run reads, named for the library. Every spectrum the
+        # run saves is marked with it (`attach_spectrum_stack`), because the
+        # library keeps one spectrum for each star and stack. `None` leaves
+        # the star unmarked, and the library then picks the star's only
+        # stack or refuses to guess.
+        self.stack_reference: StackReference | None = None
+        # The header and stacking weight of each frame in that stack, in the
+        # same order. They give the stack's airmass (`_image_airmass`). Left
+        # empty, the stack's own header gives it; empty weights count the
+        # frames equally.
+        self.stack_frame_headers: Sequence[Mapping[str, Any]] = ()
+        self.stack_frame_weights: Sequence[float] = ()
+        # The stack airmass for the latest image. Holds the image itself so a
+        # new image is never mistaken for the old one.
+        self._airmass_cache: tuple[Any, float | None] | None = None
         # How many candidate stars the latest run left out before extraction,
         # how many spectra were dropped for a signal-to-noise below the
         # feature-analysis limit, and
@@ -1472,6 +1517,28 @@ class SpectroscopyPipeline:
         # How many stars had no catalog reddening because the Gaia lookup
         # failed. Read by the runner for the run's quality metrics.
         self.last_run_reddening_lookup_failed_count = 0
+
+    def _target_airmass(self, image: Any) -> float | None:
+        """Give the airmass of the stack being read, found once per image.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The stack being read.
+
+        Returns
+        -------
+        airmass : `float` or `None`
+            The airmass from `_image_airmass`, using this run's frame headers
+            and weights when it was given them.
+        """
+        if self._airmass_cache is not None and self._airmass_cache[0] is image:
+            return self._airmass_cache[1]
+        airmass = _image_airmass(
+            image, self.observatory_site, self.stack_frame_headers, self.stack_frame_weights
+        )
+        self._airmass_cache = (image, airmass)
+        return airmass
 
     def _noise_model_for(self, image: Any) -> PixelNoiseModel:
         """Give the camera noise to use for the samples read from an image.
@@ -2448,7 +2515,7 @@ class SpectroscopyPipeline:
             response_corrected_intensity, extinction_record = apply_extinction_correction(
                 np.array(wavelengths_angstrom),
                 response_corrected_intensity,
-                _frame_airmass(image),
+                self._target_airmass(image),
                 response.reference_airmass,
             )
             logger.debug("Extinction correction: %s", extinction_record.as_dict())
@@ -2479,8 +2546,9 @@ class SpectroscopyPipeline:
         )
         response_corrected_errors = None if propagated is None else propagated.response_corrected
 
-        # The star's catalog reddening, when it has a Gaia DR3 id. The
-        # classification removes it from the spectrum before comparing.
+        # The star's catalog reddening, when it has a Gaia DR3 id. It is only
+        # recorded beside the measured type, for the later comparison; the
+        # analysis never sees it.
         reddening = look_up_star_reddening(
             star, self.reddening_driver, on_failure=self._count_reddening_failure
         )
@@ -2495,6 +2563,16 @@ class SpectroscopyPipeline:
             to_resolution_profile(measured_line_spread) if self.use_measured_line_spread else None
         )
 
+        # The sky bands beside the trail, for the nebula-light test of the
+        # emission lines. Both are on the same grid as the wavelengths.
+        sky_band_levels = result.get("sky_band_levels")
+        sky_band_lower_level = (
+            np.asarray(sky_band_levels["lower"], dtype=float) if sky_band_levels is not None else None
+        )
+        sky_band_upper_level = (
+            np.asarray(sky_band_levels["upper"], dtype=float) if sky_band_levels is not None else None
+        )
+
         # Classify and test features on the response-corrected spectrum
         # when available -- it better reflects the star's true color than
         # QE-corrected or raw sensor counts.
@@ -2502,9 +2580,6 @@ class SpectroscopyPipeline:
             np.array(wavelengths_angstrom),
             np.array(best_available_intensity),
             response_corrected_intensity,
-            catalog_spectral_type=star.spectral_type,
-            is_extended_target=star.stellar_spectral_type == EXTENDED_TARGET_SPECTRAL_TYPE,
-            catalog_b_minus_v=star.b_minus_v,
             trail_width_px=result.get("trail_width_px"),
             extraction_box_width_px=float(rectangle[3]) if rectangle is not None else None,
             resolution_profile=(
@@ -2514,11 +2589,31 @@ class SpectroscopyPipeline:
             ),
             possible_neighbor_contamination=result.get("possible_neighbor_contamination"),
             extinction_correction=extinction_record,
-            reddening=reddening,
             intensity_errors=best_available_errors,
             response_corrected_intensity_errors=response_corrected_errors,
             valid_fraction=result.get("valid_fraction"),
+            zero_point_uncertainty_angstrom=(
+                zero_point.uncertainty_angstrom if zero_point.is_applied else None
+            ),
+            lower_band_level=sky_band_lower_level,
+            upper_band_level=sky_band_upper_level,
         )
+        # The catalog is read only now, after the analysis: its type and
+        # colour are compared with the measured ones and recorded for quality.
+        # Nothing here changes a measured value.
+        catalog_comparison = compare_analysis_to_catalog(
+            analysis,
+            np.array(wavelengths_angstrom),
+            star.spectral_type,
+            star.b_minus_v,
+            resolution_profile=(
+                measured_resolution_profile
+                if measured_resolution_profile is not None
+                else self.line_spread_profile
+            ),
+            response_corrected_intensity_errors=response_corrected_errors,
+        )
+        reddening_record = record_gaia_reddening(reddening, str(analysis.classification["spectral_type"]))
         classification = analysis.classification
         probable_spectral_features = analysis.features
 
@@ -2600,18 +2695,20 @@ class SpectroscopyPipeline:
                 emission_lines=analysis.emission_lines,
                 is_emission_line_source=analysis.is_emission_line_source,
                 second_order_blue_to_red_ratio=second_order_blue_to_red_ratio,
-                reddening=analysis.reddening,
+                reddening=reddening_record,
                 line_index_classification=analysis.line_index_classification,
             ),
             output_quality_checkpoint(
                 classification,
                 own_spectral_type=str(classification["spectral_type"]),
                 catalog_spectral_type=star.spectral_type,
-                catalog_comparison=analysis.catalog_comparison,
+                catalog_comparison=catalog_comparison,
                 gaia_xp_comparison=gaia_xp_comparison,
             ),
         ]
 
+        if self.stack_reference is not None:
+            attach_spectrum_stack(star, self.stack_reference)
         star.spectroscopy = SpectroscopyResult(
             wavelengths_angstrom=wavelengths_angstrom,
             intensities=intensities,
@@ -2657,12 +2754,12 @@ class SpectroscopyPipeline:
             neighbor_overlap_count=result.get("neighbor_overlap_count", 0),
             possible_neighbor_contamination=result.get("possible_neighbor_contamination"),
             counts_per_second_factor=counts_per_second_factor(getattr(image, "header", None)),
-            catalog_comparison=analysis.catalog_comparison,
+            catalog_comparison=catalog_comparison,
             gaia_xp_comparison=gaia_xp_comparison,
             input_quality=input_quality,
             stage_quality=stage_quality,
             wavelength_zero_point=zero_point,
-            reddening=analysis.reddening,
+            reddening=reddening_record,
             line_index_classification=analysis.line_index_classification,
             extraction_diagnostics=(
                 SpectralExtractionDiagnostics.model_validate(result["extraction_diagnostics"])
@@ -2733,8 +2830,10 @@ class SpectroscopyPipeline:
         # does not remove the refraction shift a second time. The
         # quantum-efficiency, instrument-response and extinction corrections
         # below all depend on wavelength, so each must see the corrected one.
-        # A shift measured from known lines is removed only when at least two
-        # lines agree (see `pre_processing.wavelength_zero_point`).
+        # The shift is measured from the whole spectrum against reference
+        # spectra, with the known lines as a cross-check, and removed only
+        # when it is measured well (see
+        # `pre_processing.wavelength_zero_point`).
         blur_angstrom, _is_blur_measured = resolve_resolution_element_angstrom(
             refraction_corrected_angstrom, result.get("trail_width_px")
         )
@@ -2747,12 +2846,19 @@ class SpectroscopyPipeline:
                 refraction_corrected_angstrom, result.get("trail_width_px"), result.get("sample_distances_px")
             )
         )
+        # The template shift fit weights each sample by its own error.
+        extraction_errors = result.get("intensity_errors")
         zero_point = measure_wavelength_zero_point(
             refraction_corrected_angstrom,
             np.array(intensities, dtype=float),
             blur_angstrom,
             own_line_spread or self.line_spread_profile,
             result.get("zero_order_saturated_pixel_fraction"),
+            intensity_error=(
+                np.array(extraction_errors, dtype=float)
+                if extraction_errors is not None and len(extraction_errors) == len(intensities)
+                else None
+            ),
         )
         corrected_wavelengths = shift_wavelengths(refraction_corrected_angstrom, zero_point)
 
@@ -3011,6 +3117,16 @@ class SpectroscopyPipeline:
         # own sample.
         sample_variance = np.asarray(extractor.last_diagnostics.sample_variance, dtype=float)
         intensity_errors = np.sqrt(sample_variance[usable]) if sample_variance.shape == usable.shape else None
+        # The sky bands beside the trail, one reading per step like the
+        # variance above, are trimmed with the same mask. Their lower and
+        # upper levels go to the nebula-light test of the emission lines.
+        # Read now: the extractor replaces them at its next extraction.
+        band_readings = np.asarray(extractor.last_diagnostics._sky_band_readings, dtype=float)
+        sky_band_levels = (
+            {"lower": band_readings[usable, 0].tolist(), "upper": band_readings[usable, 2].tolist()}
+            if band_readings.shape == (usable.size, 4)
+            else None
+        )
         wavelengths = wavelengths[usable]
         intensities = intensities[usable]
         sample_distances_px = sample_distances_px[usable]
@@ -3026,6 +3142,10 @@ class SpectroscopyPipeline:
             # model (see `intensity_variance`), and the model's numbers.
             "intensity_errors": intensity_errors.tolist() if intensity_errors is not None else None,
             "intensity_noise_model": noise_model.as_record() if intensity_errors is not None else None,
+            # The level of the sky band before and after the reading box at
+            # each kept sample (ADU per pixel), or `None` when the extractor
+            # kept none. For the nebula-light test of the emission lines.
+            "sky_band_levels": sky_band_levels,
             "target_pos": target_pos,
             "detected_angle": detected_angle,
             "extraction_radius": radius,

@@ -30,6 +30,13 @@ a property of the image file. If the pipeline later records which stack a run
 read, the numbers that describe that stack alone (for example the trail
 width) could move to the stack level.
 
+The metrics in `SPECTROSCOPY_PRODUCT_METRICS` are judgements about one
+spectrum (subject level ``spectrum``), not about a run. They are the fields of
+a spectrum's ``quality`` group, and each one is a checkpoint metric that has a
+limit or raises a flag. Its headline is the signal-to-noise ratio. The
+numbers a spectrum only reports (resolution, feature counts, equivalent
+widths, the reddening used) are measurements and stay with the spectrum.
+
 Yes/no verdicts are not measurements and are not declared here (for example
 ``zero_order_saturation_flagged``). The
 per-star results stay in the star records.
@@ -46,6 +53,7 @@ from astrometricslib.models.quality.metric_spec import (
     Direction,
     MetricPurpose,
     MetricSpec,
+    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.pipelines.shared.quality.notices import (
@@ -1311,3 +1319,246 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
     gaia_xp_download_failed_notice_spec(),
     reddening_lookup_failed_notice_spec(),
 )
+
+
+# ---- Per-spectrum judgements ---------------------------------------------
+
+SPECTROSCOPY_SIGNAL_TO_NOISE = "spectroscopy.signal_to_noise"
+
+_SPECTRUM_ONLY = (SubjectLevel.SPECTRUM,)
+_RAW_FRAME_CHECK = "pipelines.spectroscopy.pre_processing.assess_raw_frame_quality.assess_raw_frame_quality"
+_INPUT_CHECK = "pipelines.spectroscopy.pre_processing.assess_input_quality.input_quality_checkpoint"
+_PROCESSING_CHECK = "pipelines.spectroscopy.processing.assess_processing_quality.assess_processing_quality"
+_OUTPUT_CHECK = "pipelines.spectroscopy.post_processing.assess_output_quality.output_quality_checkpoint"
+_SPECTRUM_PURPOSE_REASON = (
+    "A reader decides from it how far to trust this spectrum and what is made from it. When the "
+    "value crosses its limit the pipeline raises the matching flag."
+)
+
+# One row per judgement: (name, unit, better, meaning, estimator, computed_by).
+# The value is what the checkpoint stores. The limit it is compared with is
+# the entry's limit, and the estimator names where that limit comes from.
+_SpectrumRow = tuple[str, str, Direction, str, str, str]
+
+_SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
+    (
+        "spectroscopy.raw_frame_dar_along_dispersion_angstrom",
+        "angstrom",
+        Direction.LOWER,
+        "How far atmospheric refraction stretches the wavelengths along the trail, before correction.",
+        "Span of the refraction-induced wavelength error between the blue and red report wavelengths. "
+        "The limit is `DAR_ALONG_DISPERSION_LIMIT_ANGSTROM`; above it the flag ``dar_large`` is raised.",
+        _RAW_FRAME_CHECK,
+    ),
+    (
+        "spectroscopy.raw_frame_target_altitude_deg",
+        "deg",
+        Direction.HIGHER,
+        "How high the target stood above the horizon.",
+        "The altitude the refraction model used. The limit is `MINIMUM_ALTITUDE_DEGREES`; below it the "
+        "flag ``target_altitude_low`` is raised.",
+        _RAW_FRAME_CHECK,
+    ),
+    (
+        "spectroscopy.raw_frame_zero_order_saturated_fraction",
+        "fraction",
+        Direction.LOWER,
+        "The share of the star's zero-order image at the camera's saturation level in the raw frame.",
+        "Saturated pixels divided by pixels in the zero-order box. The limit is "
+        "`DEFAULT_SATURATION_FLAG_THRESHOLD`; at or above it the flag ``zero_order_saturated`` is raised.",
+        _RAW_FRAME_CHECK,
+    ),
+    (
+        "spectroscopy.valid_sample_fraction",
+        "fraction",
+        Direction.HIGHER,
+        "The share of the spectrum's samples that lie on the image and in the camera's wavelength range.",
+        "Usable samples divided by all samples along the trail. Below 1 the flag "
+        "``trail_partly_off_image`` is raised.",
+        _INPUT_CHECK,
+    ),
+    (
+        "spectroscopy.sky_contamination_fraction",
+        "fraction",
+        Direction.LOWER,
+        "The share of sky readings in which a sky strip beside the trail was contaminated.",
+        "Readings where the lower or upper sky band was contaminated and dropped, divided by all sky "
+        "readings. Above 0 the flag ``sky_band_contaminated`` is raised.",
+        _RAW_FRAME_CHECK,
+    ),
+    (
+        "spectroscopy.zero_order_saturated_fraction",
+        "fraction",
+        Direction.LOWER,
+        "The share of the star's zero-order pixels that were saturated, at the extraction.",
+        "Saturated pixels divided by pixels in the zero-order box. The limit is "
+        "`DEFAULT_SATURATION_FLAG_THRESHOLD`; at or above it the flag ``zero_order_saturated`` is raised.",
+        _INPUT_CHECK,
+    ),
+    (
+        SPECTROSCOPY_SIGNAL_TO_NOISE,
+        "",
+        Direction.HIGHER,
+        "How strongly the spectrum stands out from its own noise.",
+        "Worked out from the spectrum's propagated uncertainty (its `uncertainty`): the flux divided by "
+        "its error bar, over the usable samples. The limit is `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`; below it "
+        "the spectrum is not classified and the flag ``low_signal_to_noise`` is raised. When the gain or "
+        "read noise was assumed, the entry's status is ``assumed`` and its reason says which.",
+        _INPUT_CHECK,
+    ),
+    (
+        "spectroscopy.resolution_measured",
+        "",
+        Direction.HIGHER,
+        "Whether the spectrum's resolution came from its own trail (1) or from a fixed fallback (0).",
+        "1 when the resolution was measured from this spectrum's trail width, else 0. A fallback raises "
+        "the flag ``resolution_assumed``.",
+        _INPUT_CHECK,
+    ),
+    (
+        "spectroscopy.classification_rms",
+        "",
+        Direction.LOWER,
+        "How closely the best reference spectrum fits, in relative RMS.",
+        "RMS of the difference between the spectrum and the best reference. The limit is "
+        "`NO_GOOD_MATCH_RMS`; above it the spectrum has no good match.",
+        _PROCESSING_CHECK,
+    ),
+    (
+        "spectroscopy.rms_gap_to_next_class",
+        "",
+        Direction.HIGHER,
+        "How much better the best reference fits than the best reference of another spectral class.",
+        "Relative RMS of the best reference of another class minus that of the best reference. The "
+        "limit is `AMBIGUOUS_RMS_GAP`; below it the class letter is uncertain.",
+        _PROCESSING_CHECK,
+    ),
+    (
+        "spectroscopy.index_vs_template_type_steps",
+        "",
+        Direction.LOWER,
+        "How far apart the line-index type and the template-fit type are, in subtype steps.",
+        "Steps between the two types; ten steps make one class. The limit is "
+        "`DIFFERS_FROM_CATALOG_SUBTYPES`; above it the flag ``slope_and_lines_disagree`` is raised.",
+        _PROCESSING_CHECK,
+    ),
+    (
+        "spectroscopy.synthetic_colour_measured",
+        "",
+        Direction.HIGHER,
+        "Whether a B-V color could be measured from the spectrum (1) or not (0).",
+        "1 when a synthetic B-V color was measured. The limit is 1.",
+        _PROCESSING_CHECK,
+    ),
+    (
+        "spectroscopy.second_order_risky_fraction",
+        "fraction",
+        Direction.LOWER,
+        "The share of samples where second-order light could add a tenth of the signal.",
+        "Samples whose blue-to-red brightness ratio is risky, divided by all samples. Above 0 the flag "
+        "``second_order_risk`` is raised.",
+        _PROCESSING_CHECK,
+    ),
+    (
+        "spectroscopy.catalog_type_steps_apart",
+        "",
+        Direction.LOWER,
+        "How far the spectrum's type is from the catalog's, in class letters (ten subtype steps each).",
+        "Steps between the measured and the catalog class. The limit is "
+        "`DIFFERS_FROM_CATALOG_LETTER_STEPS`; above it the flag ``catalog_disagrees`` is raised and the "
+        "entry's reason says why.",
+        _OUTPUT_CHECK,
+    ),
+    (
+        "spectroscopy.rms_gap_to_second_best",
+        "",
+        Direction.HIGHER,
+        "How much better the best reference fits than the second best, in relative RMS.",
+        "Relative RMS of the second best reference minus that of the best. The limit is "
+        "`AMBIGUOUS_RMS_GAP`; below it the flag ``subtype_ambiguous`` is raised.",
+        _OUTPUT_CHECK,
+    ),
+    (
+        "spectroscopy.colour_difference_mag",
+        "mag",
+        Direction.LOWER,
+        "How far the spectrum's B-V color is from the catalog's, in magnitudes.",
+        "The size of the spectrum's B-V minus the catalog B-V. The limit is "
+        "`COLOUR_DISAGREEMENT_MAGNITUDES`; above it the flag ``colour_disagrees`` is raised.",
+        _OUTPUT_CHECK,
+    ),
+    (
+        "spectroscopy.luminosity_class_uncertain",
+        "",
+        Direction.LOWER,
+        "Whether the catalog calls the star a giant, so its luminosity class is not confirmed (1).",
+        "1 when the catalog calls the star a giant or supergiant. The classifier compares only with "
+        "dwarf references, so its type is then the dwarf that looks most alike.",
+        _OUTPUT_CHECK,
+    ),
+    (
+        "spectroscopy.gaia_xp_residual_rms_fraction",
+        "fraction",
+        Direction.LOWER,
+        "How far the spectrum is from the star's Gaia XP spectrum.",
+        "RMS of observed divided by Gaia XP, minus 1, over 4200 to 8000 A.",
+        _OUTPUT_CHECK,
+    ),
+    (
+        "spectroscopy.gaia_xp_slope_percent_per_kiloangstrom",
+        "",
+        Direction.LOWER,
+        "How much the observed over Gaia XP ratio tilts, in percent of the flux at 5500 A per 1000 A.",
+        "The absolute slope of a straight-line fit to the ratio. Above the Gaia XP limit the flag "
+        "``gaia_xp_disagrees`` is raised.",
+        _OUTPUT_CHECK,
+    ),
+    (
+        "spectroscopy.gaia_xp_wavelength_shift_angstrom",
+        "angstrom",
+        Direction.LOWER,
+        "How far the spectrum's features are shifted from Gaia XP's.",
+        "The absolute feature shift that best matches the two spectra.",
+        _OUTPUT_CHECK,
+    ),
+)
+
+
+def _spectrum_metrics() -> tuple[MetricSpec, ...]:
+    """Declare the per-spectrum judgements from the table of rows.
+
+    Returns
+    -------
+    specs : `tuple` of `MetricSpec`
+        One decision metric per row, on the spectrum level, with no
+        uncertainty. The signal-to-noise ratio is the product's headline.
+    """
+    return tuple(
+        MetricSpec(
+            name=name,
+            definition_version=1,
+            unit=unit,
+            checkpoint=Checkpoint.SPECTROSCOPY,
+            levels=_SPECTRUM_ONLY,
+            better=better,
+            meaning=meaning,
+            decisions=("trust in the spectrum",),
+            estimator=estimator,
+            sample_definition="One spectrum of one star.",
+            band=_BAND,
+            computed_by=computed_by,
+            uncertainty_kind=UncertaintyKind.NONE,
+            uncertainty_method=_NO_UNCERTAINTY,
+            purpose=MetricPurpose.DECISION,
+            purpose_reason=_SPECTRUM_PURPOSE_REASON,
+            product=QualityProduct.SPECTRUM,
+            is_headline=name == SPECTROSCOPY_SIGNAL_TO_NOISE,
+        )
+        for name, unit, better, meaning, estimator, computed_by in _SPECTRUM_ROWS
+    )
+
+
+# The judgements about one spectrum. They are fields of the spectrum's
+# ``quality`` group, and the record step does not emit them yet, so they are
+# kept apart from `SPECTROSCOPY_METRICS`.
+SPECTROSCOPY_PRODUCT_METRICS: tuple[MetricSpec, ...] = _spectrum_metrics()

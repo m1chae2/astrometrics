@@ -12,7 +12,6 @@ from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX
 # The id given to a Gaia star with no source number: made from its position.
 _SYNTHETIC_GAIA_PREFIX = f"{GAIA_DR3_PREFIX}J"
 _POSITION_ONLY_PREFIX = "FIELD_J"
-_SPECTROSCOPY_COPY_SUFFIX = "::spectroscopy"
 
 
 class StarKind(StrEnum):
@@ -35,10 +34,10 @@ def kind_of_star_id(star_id: str) -> StarKind:
     -------
     kind : `StarKind`
         ``GAIA_SOURCE`` for a Gaia DR3 source number, ``SKIPPED`` for ids that
-        carry no identity (position-only, made-up Gaia ids, spectroscopy
-        copies), and ``SIMBAD_NAME`` for everything else.
+        carry no identity (position-only and made-up Gaia ids), and
+        ``SIMBAD_NAME`` for everything else.
     """
-    if star_id.endswith(_SPECTROSCOPY_COPY_SUFFIX) or star_id.startswith(_POSITION_ONLY_PREFIX):
+    if star_id.startswith(_POSITION_ONLY_PREFIX):
         return StarKind.SKIPPED
     if star_id.startswith(_SYNTHETIC_GAIA_PREFIX):
         return StarKind.SKIPPED

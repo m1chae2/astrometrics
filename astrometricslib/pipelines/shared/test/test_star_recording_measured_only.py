@@ -12,6 +12,15 @@ from pathlib import Path
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.library_tables import (
+    StackReference,
+    attach_detection_stack,
+    open_library_database,
+)
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
 from astrometricslib.pipelines.shared.star_recording import (
@@ -36,6 +45,7 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13", "M 27", "M 92"])
     return CatalogAccess(config)
 
 
@@ -47,13 +57,14 @@ def _star(star_id: str, declination: float, **fields: object) -> StellarObject:
     star : `StellarObject`
         A catalog-identified star of M 13.
     """
-    return StellarObject(
+    star = StellarObject(
         id=star_id,
         name=star_id,
         right_ascension=250.0,
         declination=declination,
         **{"is_catalog_identified": True, "target_ids": ["M 13"], **fields},
     )
+    return name_measurements(star)
 
 
 def _light_curve() -> PhotometryResult:
@@ -279,3 +290,60 @@ def test_a_star_with_no_catalog_position_takes_the_measured_one() -> None:
     merged = merge_photometry_stellar_object(existing, updated)
 
     assert merged.right_ascension == pytest.approx(250.001)
+
+
+def _stored_detections(catalog_access: CatalogAccess) -> dict[str, tuple[float, float, float]]:
+    """Read every saved detection row as stack filter to x, flux and radius.
+
+    Returns
+    -------
+    detections : `dict` [`str`, `tuple`]
+        For each stack's filter: x centroid, flux and radius in pixels.
+    """
+    connection = open_library_database(catalog_access._database_path(), read_only=True)
+    try:
+        rows = connection.execute(
+            "SELECT k.filter, d.xcentroid, d.flux, d.radius_px FROM stack_detections d "
+            "JOIN stacks k USING (stack_key)"
+        ).fetchall()
+    finally:
+        connection.close()
+    return {row[0]: (row[1], row[2], row[3]) for row in rows}
+
+
+def test_an_astrometry_rerun_replaces_the_detection_row_of_its_own_stack_only(
+    catalog_access: CatalogAccess,
+) -> None:
+    """Verify a rerun refreshes its own stack's pixel values only."""
+
+    def detected(x_centroid: float, flux: float, filter_name: str) -> StellarObject:
+        star = _star(
+            "Gaia DR3 1",
+            36.0,
+            photometry=_light_curve(),
+            star_data={"xcentroid": x_centroid, "ycentroid": 7.0},
+            flux=flux,
+            radius_px=x_centroid / 10,
+        )
+        attach_detection_stack(star, StackReference("M 13", "cam@405mm", filter_name))
+        return star
+
+    for first_run in (detected(10.0, 100.0, "L"), detected(50.0, 500.0, "Star Analyzer 200")):
+        catalog_access.merge_and_record("stellar_catalog", [first_run], lambda _existing, updated: updated)
+    assert _stored_detections(catalog_access) == {
+        "L": (10.0, 100.0, 1.0),
+        "Star Analyzer 200": (50.0, 500.0, 5.0),
+    }
+
+    record_pipeline_stars(
+        [detected(12.0, 120.0, "L")],
+        catalog_access=catalog_access,
+        target_id="M 13",
+        merge_function=merge_astrometry_stellar_object,
+        already_dropped=True,
+    )
+
+    assert _stored_detections(catalog_access) == {
+        "L": (12.0, 120.0, pytest.approx(1.2)),
+        "Star Analyzer 200": (50.0, 500.0, 5.0),
+    }

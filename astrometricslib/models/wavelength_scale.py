@@ -7,8 +7,12 @@ wavelength of that spectrum shifts by the same amount. This is the zero-point
 error.
 
 `WavelengthZeroPointRecord` holds what the pipeline measured for one spectrum:
-the shift, how sure it is, which known lines gave it, and whether the pipeline
-removed it. `WavelengthScaleSummary` rolls the records of a whole run up into
+the shift, how sure it is, which method gave it, which known lines agree with
+it, and whether the pipeline removed it. The fields added for the template
+shift fit (#239) are private for now; they are regrouped and named for the
+public interface in a later step.
+
+`WavelengthScaleSummary` rolls the records of a whole run up into
 the scatter the run-level `wavelength_scale` gate reads.
 """
 
@@ -45,27 +49,61 @@ class WavelengthZeroPointLine(BaseModel):
     significance: float = Field(alias="significance")
 
 
-class WavelengthZeroPointRecord(BaseModel):
-    """The zero-point offset measured for one spectrum, and what was done.
+class WavelengthZeroPointLineCheck(BaseModel):
+    """Two checks of one single line against the spectrum's zero point.
 
-    The offset is the error-weighted mean of measured minus rest wavelength
-    over the independent measurements: the hydrogen lines fitted together
-    count as one, each other line as one. The pipeline shifts the spectrum's
-    wavelengths by it only when at least two lines were found and the
-    measurements agree with each other within their errors.
+    Both are measurements, recorded for the later validation. Neither one
+    changes the spectrum.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    # The weighted mean offset, in Angstroms, before any correction. `None`
-    # when no line passed the significance test.
+    # The line's name, for example "Na D".
+    name: str = Field(alias="name")
+    # The line's known wavelength in air, in Angstroms.
+    rest_wavelength_angstrom: float = Field(alias="restWavelengthAngstrom")
+    # The offset this line gave by itself (measured minus rest), in Angstroms.
+    offset_angstrom: float = Field(alias="offsetAngstrom")
+    # The error of `offset_angstrom`, in Angstroms.
+    offset_angstrom_err: float = Field(alias="offsetAngstromErr")
+    # The offset predicted for this line by a fit that left the line out,
+    # in Angstroms. `None` when no offset was applied or measured, or when
+    # nothing else was left to fit.
+    left_out_offset_angstrom: float | None = Field(default=None, alias="leftOutOffsetAngstrom")
+    # `offset_angstrom` minus `left_out_offset_angstrom`, in Angstroms.
+    left_out_residual_angstrom: float | None = Field(default=None, alias="leftOutResidualAngstrom")
+    # How far this line sits from the straight-line fit of the single lines'
+    # offsets against wavelength, in Angstroms: the stretch of the scale at
+    # this line. Reported only; the scale is never changed. `None` with fewer
+    # than three single lines.
+    scale_residual_angstrom: float | None = Field(default=None, alias="scaleResidualAngstrom")
+
+
+class WavelengthZeroPointRecord(BaseModel):
+    """The zero-point offset measured for one spectrum, and what was done.
+
+    The offset is the spectrum's own: it comes from a template shift fit
+    (the spectrum slid against blurred reference spectra) when that is
+    measured well, or else from the known lines. The lines are also a
+    cross-check on the template fit. The pipeline shifts the spectrum's
+    wavelengths by it only when `is_applied` says so.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    # The offset, in Angstroms, before any correction: from the template
+    # shift fit when `method` is "template_shift", else the weighted mean of
+    # the independent lines. `None` when neither measured one.
     offset_angstrom: float | None = Field(default=None, alias="offsetAngstrom")
-    # The error of the weighted mean, in Angstroms. `None` with no lines.
+    # The error of `offset_angstrom`, in Angstroms. `None` with no offset.
     uncertainty_angstrom: float | None = Field(default=None, alias="uncertaintyAngstrom")
-    # How many lines were found and listed in `lines`.
+    # How many line entries were found and listed in `lines`. The hydrogen
+    # lines fitted together add one entry each but are one measurement; see
+    # `independent_line_count`.
     line_count: int = Field(default=0, alias="lineCount")
     # The chi-square (a sum of squared, error-scaled differences) of the
-    # lines' offsets about their mean. `None` with fewer than two lines.
+    # independent lines' offsets about their mean. `None` with fewer than two
+    # lines.
     chi_square: float | None = Field(default=None, alias="chiSquare")
     # The chance of a chi-square this large if the lines truly agree. Small
     # means the lines disagree. `None` with fewer than two lines.
@@ -84,6 +122,78 @@ class WavelengthZeroPointRecord(BaseModel):
     # The lines behind the offset, in order of rest wavelength. Hydrogen lines
     # that were fitted together all show the same offset and error.
     lines: list[WavelengthZeroPointLine] = Field(default_factory=list, alias="lines")
+
+    # Private for now (#239 step 2); regrouped for the public interface in
+    # step 3.
+
+    # Why the template offset was not used, or why no offset was applied.
+    # `None` when there is nothing to explain.
+    reason: str | None = Field(default=None, alias="reason")
+    # Which method set `offset_angstrom`: "template_shift" or "lines". `None`
+    # when no method measured an offset.
+    method: str | None = Field(default=None, alias="method")
+    # How many independent measurements the lines gave: the hydrogen lines
+    # fitted together count as one, each other line as one.
+    independent_line_count: int = Field(default=0, alias="independentLineCount")
+    # The offset of the template shift fit, in Angstroms, whether or not it
+    # was used. `None` when the fit could not be made.
+    template_offset_angstrom: float | None = Field(default=None, alias="templateOffsetAngstrom")
+    # Its error, in Angstroms: the three terms below added in quadrature.
+    template_offset_angstrom_err: float | None = Field(default=None, alias="templateOffsetAngstromErr")
+    # The first term: the curvature of the chi-square curve, scaled by the
+    # reduced chi-square, in Angstroms.
+    template_curvature_angstrom_err: float | None = Field(default=None, alias="templateCurvatureAngstromErr")
+    # The third term: the bias measured on synthetic stars when the star's own
+    # reference is not in the library, in Angstroms.
+    template_systematic_angstrom_err: float | None = Field(
+        default=None, alias="templateSystematicAngstromErr"
+    )
+    # The second term: the standard deviation of the best offsets of the
+    # references that fit almost as well as the best, in Angstroms.
+    template_mismatch_angstrom_err: float | None = Field(default=None, alias="templateMismatchAngstromErr")
+    # The reduced chi-square of the best template at the best offset.
+    template_reduced_chi_square: float | None = Field(default=None, alias="templateReducedChiSquare")
+    # How much the chi-square falls from the middle of the offset grid to the
+    # best offset, after the reduced chi-square scaling.
+    template_chi_square_drop: float | None = Field(default=None, alias="templateChiSquareDrop")
+    # The fraction of the lines' signal that the best reference explains, 0
+    # to 1.
+    template_explained_signal_fraction: float | None = Field(
+        default=None, alias="templateExplainedSignalFraction"
+    )
+    # `True` when the fit passed the rule for a well measured offset.
+    template_is_well_measured: bool = Field(default=False, alias="templateIsWellMeasured")
+    # The reference spectrum that fitted best. A nuisance parameter of the
+    # fit, not the star's classification.
+    template_nuisance_name: str | None = Field(default=None, alias="templateNuisanceName")
+    # The weighted mean offset of the independent lines, in Angstroms,
+    # whether or not it was used (the cross-check). `None` without lines.
+    line_offset_angstrom: float | None = Field(default=None, alias="lineOffsetAngstrom")
+    # Its error, in Angstroms.
+    line_offset_angstrom_err: float | None = Field(default=None, alias="lineOffsetAngstromErr")
+    # `True` when the independent lines agree with each other and number at
+    # least the fewest needed to apply.
+    lines_are_sufficient: bool = Field(default=False, alias="linesAreSufficient")
+    # Template offset minus line offset, in Angstroms, when both exist.
+    template_minus_line_offset_angstrom: float | None = Field(
+        default=None, alias="templateMinusLineOffsetAngstrom"
+    )
+    # `False` when both measured an offset and they differ by more than the
+    # allowed number of combined errors; then no offset is applied. `None`
+    # when the cross-check could not be made.
+    methods_agree: bool | None = Field(default=None, alias="methodsAgree")
+    # The two checks of each line that was deep enough alone, in order of rest
+    # wavelength.
+    line_checks: list[WavelengthZeroPointLineCheck] = Field(default_factory=list, alias="lineChecks")
+    # The root mean square of the left-out residuals, in Angstroms. `None`
+    # with fewer than two single lines, or with no offset to predict from.
+    left_out_scatter_angstrom: float | None = Field(default=None, alias="leftOutScatterAngstrom")
+    # The slope of the single lines' offsets against wavelength (Angstroms of
+    # offset per Angstrom of wavelength): the stretch of this spectrum's
+    # scale. Reported only. `None` with fewer than three single lines.
+    scale_slope: float | None = Field(default=None, alias="scaleSlope")
+    # Its error.
+    scale_slope_err: float | None = Field(default=None, alias="scaleSlopeErr")
 
 
 class WavelengthScaleSummary(BaseModel):

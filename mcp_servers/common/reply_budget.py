@@ -18,11 +18,11 @@ library, holds what that needs, in one place:
 * the way to cut the evidence lists of statements;
 * ``fit_reply_to_budget``, which picks the shrinking steps for the three
   quality reports;
-* `HEAVY_LISTS`, the one table of heavy lists (a model's field and how many
-  items it keeps), and ``shape_reply``, the entry point the tool registry
-  calls: it fits the quality reports, then cuts the heavy lists until the
-  reply fits, and gives back a note for each list it cut that says what was
-  left out and how to ask for it.
+* `HEAVY_LISTS`, the one table of heavy lists (a model's field, a list or a
+  table, and how many items or rows it keeps), and ``shape_reply``, the
+  entry point the tool registry calls: it fits the quality reports, then
+  cuts the heavy lists until the reply fits, and gives back a note for each
+  list it cut that says what was left out and how to ask for it.
 
 When cutting evidence is not enough, the last step of a target report or a
 night review empties the plain message of every statement. The technical
@@ -45,6 +45,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from astropy.table import Table
 from pydantic import BaseModel
 
 TARGET_REPORT_FIELDS = frozenset({"statements", "context", "context_omitted_reason"})
@@ -459,6 +460,9 @@ class HeavyList:
     fields : `tuple` [`str`, ...]
         The list fields, cut together to the same length. Several fields
         are parallel lists of one series (a light curve's times and fluxes).
+        A field may also hold an astropy table (a `QTable` or `TimeSeries`):
+        its rows are cut the same way, and the columns, units and metadata
+        stay, so a cut table still says what it holds.
     keep : `int`
         How many items the first cut keeps. Each later cut halves it. 0
         drops the list at once: a part of a spectrum or light curve would
@@ -591,7 +595,7 @@ def _cut_heavy_lists(value: Any, halvings: int, cut: dict[HeavyList, list[int]])
         for field_name in type(value).model_fields:
             item = getattr(value, field_name)
             entry = heavy.get(field_name)
-            if entry is not None and isinstance(item, list | tuple):
+            if entry is not None and isinstance(item, list | tuple | Table):
                 keep = entry.keep >> halvings
                 if len(item) > keep:
                     if entry not in counted:

@@ -15,6 +15,10 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.library_tables import StarStore, TargetStore, open_library_database
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.scripts import recompute_headline_numbers as recompute
@@ -192,6 +196,9 @@ def test_light_curves_are_read_from_the_library_tables(tmp_path: Path) -> None:
         ),
     )
     database = str(tmp_path / "astrometrics.db")
+    # The points belong to frames of a target of the library.
+    seed_measurement_targets(database)
+    name_measurements(star)
     StarStore(database, str(tmp_path)).save([star])
 
     connection = open_library_database(database, read_only=True)

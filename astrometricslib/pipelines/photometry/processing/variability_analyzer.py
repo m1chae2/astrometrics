@@ -51,7 +51,9 @@ from astrometricslib._internal.drivers.fits_access import (
     read_header_and_data,
 )
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve
-from astrometricslib.foundation.observatory_site import ObservatorySite
+from astrometricslib._internal.drivers.library_tables import LightCurveFrame, attach_light_curve_frames
+from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.observatory_site import ObservatorySite, load_observatory_site
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import RunBasis, factor_for
 from astrometricslib.models.quality.photometry_quality import InputQualityAssessment
@@ -1163,6 +1165,59 @@ def _keep_where(values: list[Any], keep: Any) -> list[Any]:
     return [value for value, valid in zip(values, keep, strict=True) if valid]
 
 
+def _drop_points_without_time(star: StellarObject) -> int:
+    """Cut the points of a star's light curve that have no finite BJD_TDB time.
+
+    Every per-point list is cut with one mask. When the BJD_TDB list is empty
+    or not one value per point, no point has a usable time, so none stays.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star whose light curve is cut in place.
+
+    Returns
+    -------
+    removed : `int`
+        How many points were taken out.
+    """
+    photometry = star.photometry
+    count = len(photometry.timestamps)
+    times = photometry.time_bjd_tdb
+    if len(times) == count:
+        keep = np.array([math.isfinite(value) for value in times], dtype=bool)
+    else:
+        keep = np.zeros(count, dtype=bool)
+    removed = int(count - keep.sum())
+    if removed == 0:
+        return 0
+    for name in _PER_POINT_LISTS:
+        setattr(photometry, name, _keep_where(getattr(photometry, name), keep))
+    if not photometry.timestamps:
+        photometry.time_bjd_tdb = []
+        photometry.time_basis = None
+        photometry.light_curve_withheld_reason = (
+            photometry.light_curve_withheld_reason or "no point has a BJD_TDB time"
+        )
+    return removed
+
+
+_PER_POINT_LISTS = (
+    "timestamps",
+    "fluxes",
+    "fluxes_normalized",
+    "fluxes_detrended",
+    "airmasses",
+    "magnitudes",
+    "is_saturated",
+    "flux_errors",
+    "fluxes_normalized_errors",
+    "fluxes_detrended_errors",
+    "time_bjd_tdb",
+)
+"""The lists of a light curve that hold one value per point."""
+
+
 def _too_few_usable_note(usable: int, needed: int, dropped: int) -> str:
     """Say why a star's light curve has too few measurements to search.
 
@@ -1410,8 +1465,8 @@ class VariabilityAnalyzer:
         Parameters
         ----------
         config : `Any`, optional
-            Kept on the analyzer as ``self.config``. Nothing in this class
-            reads it.
+            Kept on the analyzer as ``self.config``. Only the observatory
+            site is read from it (see `prepare_measurement`).
         maximum_comparison_stars : `int`, optional
             The most stars the session's comparison set may have. Values
             below `MINIMUM_COMPARISON_STARS` are raised to it.
@@ -1525,6 +1580,13 @@ class VariabilityAnalyzer:
         # unknown), and the camera profile's photometric linearity limit.
         self.frame_paths_in_order: list[str] = []
         self.star_peak_adu: dict[str, list[float]] = {}
+        # What names the frame of every light-curve point (see
+        # `name_light_curve_frames`): the session's id, the exposure start of
+        # each measured frame in the order the peaks are kept in, and the
+        # path of the frame that started then.
+        self.session_id: str | None = None
+        self.measured_timestamps: list[datetime] = []
+        self.frame_path_by_timestamp: dict[datetime, str] = {}
         self.photometric_linearity_limit_adu: float | None = None
         # The noise model and the thresholds of the last
         # `identify_variable_stars()`. `None` before it runs, and when the
@@ -1622,6 +1684,7 @@ class VariabilityAnalyzer:
             id_prefix=id_prefix,
             seed_stars=seed_stars,
             seed_proper_motion=seed_proper_motion,
+            observer_site=observer_site,
         )
         if plan is None:
             return
@@ -1647,6 +1710,7 @@ class VariabilityAnalyzer:
         seed_stars: list[StellarObject] | None = None,
         seed_proper_motion: SeedProperMotion | None = None,
         centroid_decisions: RunCentroidDecisions | None = None,
+        observer_site: ObservatorySite | None = None,
     ) -> SessionMeasurementPlan | None:
         """Measure the reference frame and list the frames still to measure.
 
@@ -1682,6 +1746,9 @@ class VariabilityAnalyzer:
             The run's decisions on which stars are re-centered, filled by the
             first session that measures each star. By default this session
             decides alone.
+        observer_site : `ObservatorySite`, optional
+            The observatory, for the airmass of a frame whose header names no
+            site. By default the site of the configuration file.
 
         Returns
         -------
@@ -1845,8 +1912,14 @@ class VariabilityAnalyzer:
                 reference_neighbors=reference_neighbors,
                 saturation_threshold_adu=float(saturation_threshold_adu),
                 noise=self.detector_noise,
+                observatory_site=airmass_site,
             )
 
+        airmass_site = (
+            observer_site
+            if observer_site is not None
+            else load_observatory_site(self.config if self.config is not None else get_configuration())
+        )
         if seed_stars is not None:
             # First pass: every star at its mapped position, to find its
             # signal-to-noise. A star with no net flux can never give a
@@ -2199,6 +2272,10 @@ class VariabilityAnalyzer:
         airmasses = [float(plan.airmass[slot]) for slot in order]
         reference_row = order.index(0)
         self.frame_paths_in_order = [plan.paths[slot] for slot in order]
+        self.measured_timestamps = list(timestamps)
+        self.frame_path_by_timestamp = {
+            plan.timestamps[slot]: plan.paths[slot] for slot in order if plan.paths[slot] is not None
+        }
         for slot in order:
             self.frame_exposure_s[plan.timestamps[slot]] = float(plan.exposure_s_by_slot[slot])
         if len(order) > 1:
@@ -2259,6 +2336,55 @@ class VariabilityAnalyzer:
         self._record_barycentric_times(target_position_deg, observer_site)
         plan.release()
         logger.info("Measurement complete: %s frames of %s stars.", len(order), len(self.stellar_objects))
+
+    def name_light_curve_frames(self) -> None:
+        """Name each light-curve point's frame; drop points with no time.
+
+        The store keeps one row per star and frame, and every stored point
+        needs a BJD_TDB time. A point with no finite time (the field's
+        position was unknown, or the conversion failed) is taken out of every
+        list of its light curve, and one warning gives the totals. For the
+        points that stay, each star is told the frame, the session and
+        whether the aperture reached the camera's nonlinear range
+        (`attach_light_curve_frames`). The measurement works on a single
+        collapsed image, so no Bayer channel is recorded. Run this after the
+        light curves are final (see `analyze_session`).
+        """
+        peak_position = {timestamp: index for index, timestamp in enumerate(self.measured_timestamps)}
+        limit = self.photometric_linearity_limit_adu
+        points_dropped = 0
+        stars_emptied = 0
+        for star in self.stellar_objects:
+            photometry = star.photometry
+            if photometry is None or not photometry.timestamps:
+                continue
+            removed = _drop_points_without_time(star)
+            points_dropped += removed
+            if not photometry.timestamps:
+                stars_emptied += 1
+                continue
+            peaks = self.star_peak_adu.get(star.id) or []
+            frames: list[LightCurveFrame] = []
+            for timestamp in photometry.timestamps:
+                position = peak_position.get(timestamp)
+                peak = peaks[position] if position is not None and position < len(peaks) else math.nan
+                nonlinear = bool(peak > limit) if limit is not None and math.isfinite(peak) else None
+                frames.append(
+                    LightCurveFrame(
+                        frame_path=self.frame_path_by_timestamp.get(timestamp),
+                        session_id=self.session_id,
+                        nonlinear=nonlinear,
+                    )
+                )
+            attach_light_curve_frames(star, frames)
+        if points_dropped:
+            logger.warning(
+                "Session %s: %s light-curve point(s) have no BJD_TDB time (the field's sky position or the "
+                "time conversion was unavailable) and are not stored; %s star(s) have no point left.",
+                self.session_id or "(unnamed)",
+                points_dropped,
+                stars_emptied,
+            )
 
     def _record_light_curve_signal_to_noise(self, plan: SessionMeasurementPlan, order: list[int]) -> None:
         """Find each star's light-curve signal-to-noise, best group.
@@ -3384,7 +3510,14 @@ class VariabilityAnalyzer:
                 continue
             fluxes = np.array(star.photometry.fluxes_normalized, dtype=float)
             airmasses = np.array(star.photometry.airmasses, dtype=float)
-            if fluxes.size < 5 or airmasses.size != fluxes.size or np.std(airmasses) <= 1e-4:
+            if airmasses.size != fluxes.size:
+                continue
+            # A frame with no airmass (NaN) is left out of the fit; it is
+            # never counted as airmass 1.
+            known = np.isfinite(airmasses) & np.isfinite(fluxes)
+            airmasses = airmasses[known]
+            fluxes = fluxes[known]
+            if fluxes.size < 5 or np.std(airmasses) <= 1e-4:
                 continue
             mean_flux = float(np.mean(fluxes))
             if mean_flux <= 0:
@@ -3415,7 +3548,8 @@ class VariabilityAnalyzer:
         -------
         factor : `numpy.ndarray` or `None`
             ``1 + slope * (airmass - mean airmass)`` for each point, with
-            ``slope`` the median of the other comparison stars' slopes.
+            ``slope`` the median of the other comparison stars' slopes. A
+            point with no airmass gets 1 (no correction).
             `None` when the correction is off, there are fewer than three
             other comparison stars with a slope, the star's airmasses do not
             line up with its points, or the factor is not positive.
@@ -3424,8 +3558,14 @@ class VariabilityAnalyzer:
         airmasses = np.array(star.photometry.airmasses, dtype=float)
         if len(others) < 3 or airmasses.size != point_count:
             return None
+        known = np.isfinite(airmasses)
+        if not known.any():
+            return None
         slope = float(np.median(others))
-        factor = 1.0 + slope * (airmasses - np.mean(airmasses))
+        # A point with no airmass (NaN) is left as it is (factor 1): the
+        # correction is not applied to it, and it is not treated as airmass 1.
+        factor = np.ones(point_count)
+        factor[known] = 1.0 + slope * (airmasses[known] - np.mean(airmasses[known]))
         if np.any(factor <= 0):
             return None
         self.ensemble_airmass_slope = slope

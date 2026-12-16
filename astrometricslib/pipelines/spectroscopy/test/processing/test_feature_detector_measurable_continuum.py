@@ -1,16 +1,17 @@
 """Purpose: Unit tests for the feature detector's continuum and blend rules.
 
 Description: Checks that a dip depth is always a physical fraction (0 to 1),
-that a continuum too faint to measure gives an inconclusive verdict with a
-reason instead of a huge depth, that such positions stay out of the control
+that a continuum too faint to measure gives a not-measurable verdict with a
+flag instead of a huge depth, that such positions stay out of the control
 noise that sets the p-values, and that a dip shared by the G band and H-gamma
-is labeled as shared and attributed from the star's type.
+is labeled as shared. No star type decides which of the two owns the dip.
 """
 
 import numpy as np
 
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    VERDICT_INCONCLUSIVE,
+    FLAG_CONTINUUM_NOT_MEASURABLE,
+    VERDICT_NOT_MEASURABLE,
     _control_significances,
     _label_features_sharing_a_dip,
     _measure_dip,
@@ -85,12 +86,13 @@ def test_no_dip_depth_is_above_one_where_the_spectrum_is_as_faint_as_its_noise()
     for entry in features:
         if entry.get("kind") == "absorption":
             assert 0.0 <= float(entry["depth"]) <= 1.0  # type: ignore[arg-type]
-    unmeasurable = [entry for entry in features if entry.get("reason")]
+    unmeasurable = [entry for entry in features if FLAG_CONTINUUM_NOT_MEASURABLE in entry.get("flags", [])]
     assert unmeasurable, "a feature in the faint blue end must be reported as not measurable"
     for entry in unmeasurable:
-        assert entry["verdict"] == VERDICT_INCONCLUSIVE
-        assert entry["limited_by_noise"] is True
+        assert entry["verdict"] == VERDICT_NOT_MEASURABLE
         assert "depth" not in entry
+        assert "reason" not in entry
+        assert "limited_by_noise" not in entry
 
 
 def test_unmeasurable_positions_do_not_widen_the_noise_that_sets_the_p_values() -> None:
@@ -109,9 +111,7 @@ def test_unmeasurable_positions_do_not_widen_the_noise_that_sets_the_p_values() 
     assert max(dip_significances) < 6.0
 
 
-def _blend_entries(
-    g_verdict: str, h_verdict: str, g_expected: float | None, h_expected: float | None
-) -> list[dict[str, object]]:
+def _blend_entries(g_verdict: str, h_verdict: str) -> list[dict[str, object]]:
     """Build a G band entry and an H-gamma entry that found one dip.
 
     Returns
@@ -126,7 +126,6 @@ def _blend_entries(
             "verdict": g_verdict,
             "kind": "absorption",
             "measured_wavelength_angstrom": 4310.0,
-            "expected_depth": g_expected,
             "blended_with": None,
         },
         {
@@ -135,40 +134,30 @@ def _blend_entries(
             "verdict": h_verdict,
             "kind": "absorption",
             "measured_wavelength_angstrom": 4315.0,
-            "expected_depth": h_expected,
             "blended_with": None,
         },
     ]
 
 
-def test_a_hot_stars_shared_dip_belongs_to_h_gamma() -> None:
-    """The G band is not expected in a B star, so the dip is H-gamma's.
-
-    Both lines are labeled as sharing the dip, whichever one was reported.
-    """
-    entries = _blend_entries("possible", "not_detected", 0.0, 0.05)
-
-    _label_features_sharing_a_dip(entries, 50.0)
-
-    assert [entry["blended_with"] for entry in entries] == ["H-gamma", "G band"]
-    assert [entry["blend_owner"] for entry in entries] == ["H-gamma", "H-gamma"]
-
-
-def test_a_cool_stars_shared_dip_belongs_to_the_g_band() -> None:
-    """H-gamma is not expected in a K star, so the dip is the G band's."""
-    entries = _blend_entries("detected", "not_detected", 0.1, 0.0)
-
-    _label_features_sharing_a_dip(entries, 50.0)
-
-    assert [entry["blend_owner"] for entry in entries] == ["G band", "G band"]
-
-
-def test_a_shared_dip_is_not_attributed_when_the_type_allows_both_or_is_unknown() -> None:
-    """With both lines allowed, or no type, the dip stays unattributed."""
-    for expected in ((0.2, 0.25), (None, None), (0.0, 0.0)):
-        entries = _blend_entries("detected", "inconclusive", *expected)
+def test_a_shared_dip_is_labeled_on_both_lines_whichever_one_was_reported() -> None:
+    """Both lines name each other, and neither is given the dip."""
+    for verdicts in (
+        ("possible", "not_detected"),
+        ("not_detected", "detected"),
+        ("detected", "inconclusive"),
+    ):
+        entries = _blend_entries(*verdicts)
 
         _label_features_sharing_a_dip(entries, 50.0)
 
         assert [entry["blended_with"] for entry in entries] == ["H-gamma", "G band"]
-        assert all(entry.get("blend_owner") is None for entry in entries)
+        assert all("blend_owner" not in entry for entry in entries)
+
+
+def test_two_lines_that_are_not_reported_are_not_labeled() -> None:
+    """A dip neither line reports is not a shared dip."""
+    entries = _blend_entries("not_detected", "inconclusive")
+
+    _label_features_sharing_a_dip(entries, 50.0)
+
+    assert [entry["blended_with"] for entry in entries] == [None, None]

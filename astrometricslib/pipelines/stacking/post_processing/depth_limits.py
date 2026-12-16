@@ -66,7 +66,7 @@ from astrometricslib.pipelines.stacking.post_processing.stack_image import (
     MEDIAN_ERROR_FACTOR,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import StackNoiseResult
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -425,12 +425,7 @@ def gaia_zero_point(
         )
     values = np.asarray(offsets)
     zero_point = float(np.median(values))
-    error = (
-        MEDIAN_ERROR_FACTOR
-        * MAD_TO_SIGMA
-        * float(np.median(np.abs(values - zero_point)))
-        / math.sqrt(values.size)
-    )
+    error = MEDIAN_ERROR_FACTOR * float(robust_sigma(values)) / math.sqrt(values.size)
     note = (
         f"Zero point {zero_point:.3f} Gaia G mag from {values.size} of {len(star_fluxes)} reference stars "
         f"measured in a {reference_radius_px:.1f} px aperture of this stack (the aperture holds nearly all "

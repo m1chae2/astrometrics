@@ -171,10 +171,10 @@ def test_measured_and_assumed_require_a_value(status: MeasurementStatus) -> None
 
 
 def test_subject_round_trips_and_has_no_night_or_target_level() -> None:
-    """The subject round-trips and offers only frame, stack and run levels."""
+    """The subject round-trips and has no night or target level."""
     subject = _subject()
     assert QualitySubject.model_validate_json(subject.model_dump_json()) == subject
-    assert {level.value for level in SubjectLevel} == {"frame", "stack", "run"}
+    assert {level.value for level in SubjectLevel} == {"frame", "stack", "run", "light_curve", "spectrum"}
 
 
 def test_measurement_reference_requires_exactly_one_target() -> None:

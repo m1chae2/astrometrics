@@ -7,11 +7,13 @@ from scipy.ndimage import gaussian_filter1d
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
     MAXIMUM_FITTED_WAVELENGTH_ANGSTROM,
     VERDICT_DETECTED,
+    VERDICT_NEBULA_LIGHT,
     VERDICT_NOT_COVERED,
     _box_profile,
     detect_emission_lines,
     is_emission_line_source,
     line_half_width_angstrom,
+    refuse_nebula_light_lines,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 
@@ -122,51 +124,36 @@ def test_half_width_comes_from_box_width_and_sampling() -> None:
     assert line_half_width_angstrom(WAVELENGTHS, 37.0) == pytest.approx(0.5 * 37.0 * 11.0)
 
 
-def test_analysis_replaces_classification_for_glowing_extended_target() -> None:
-    """A "Cluster" target with emission lines gets no stellar type."""
+def test_analysis_replaces_classification_for_a_spectrum_of_emission_lines() -> None:
+    """A spectrum of emission lines is glowing gas with no stellar type.
+
+    The spectrum alone decides: the analysis takes no catalog object kind.
+    """
     analysis = analyze_spectrum(
         WAVELENGTHS,
         _nebula_spectrum(0.3, 9),
         None,
-        catalog_spectral_type="PN",
-        is_extended_target=True,
         extraction_box_width_px=2.0 * HALF_WIDTH / 11.0,
     )
     assert analysis.is_emission_line_source
     assert analysis.classification["spectral_type"] == "Unknown"
-    assert "emission" in str(analysis.classification["reason"])
+    assert "glowing gas" in str(analysis.classification["reason"])
     assert analysis.features == []
 
 
-def test_analysis_gives_no_stellar_type_to_an_extended_target_without_confirmed_lines() -> None:
-    """A featureless "Cluster" spectrum (M 27, M 13) gets no stellar type."""
+def test_analysis_does_not_call_a_featureless_spectrum_extended() -> None:
+    """Without emission lines a spectrum is not extended."""
     rng = np.random.default_rng(11)
     analysis = analyze_spectrum(
         WAVELENGTHS,
         1.0 + 0.05 * rng.normal(size=WAVELENGTHS.size),
         None,
-        catalog_spectral_type="GlC",
-        is_extended_target=True,
         extraction_box_width_px=2.0 * HALF_WIDTH / 11.0,
     )
     assert not analysis.is_emission_line_source
-    assert analysis.classification["spectral_type"] == "Unknown"
-    assert "extended object" in str(analysis.classification["reason"])
-    assert analysis.features == []
-
-
-def test_analysis_never_replaces_classification_of_an_ordinary_star() -> None:
-    """The same spectrum on a typed star is flagged but keeps its verdicts."""
-    analysis = analyze_spectrum(
-        WAVELENGTHS,
-        _nebula_spectrum(0.3, 9),
-        None,
-        catalog_spectral_type="G2V",
-        extraction_box_width_px=2.0 * HALF_WIDTH / 11.0,
-    )
-    assert analysis.is_emission_line_source
-    assert analysis.features != []
+    assert "extended object" not in str(analysis.classification["reason"])
     assert "glowing gas" not in str(analysis.classification["reason"])
+    assert analysis.features != []
 
 
 # ---------------------------------------------------------- a Be-like star
@@ -254,3 +241,65 @@ def test_a_curved_continuum_with_noise_only_has_no_detected_line() -> None:
         lines = detect_emission_lines(BE_WAVELENGTHS, spectrum, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
         detected += sum(1 for entry in lines if entry["verdict"] == VERDICT_DETECTED)
     assert detected == 0
+
+
+def _band_spectrum(oiii: float, seed: int) -> np.ndarray:
+    """Build a sky band spectrum: a flat level plus an optional [O III] box.
+
+    Returns
+    -------
+    spectrum : `numpy.ndarray`
+        The synthetic band level on `WAVELENGTHS`.
+    """
+    generator = np.random.default_rng(seed)
+    level = 10.0 + oiii * _box_profile(WAVELENGTHS, 4990.0, HALF_WIDTH, 15.0)
+    return level + generator.normal(0.0, 1.0, WAVELENGTHS.size)
+
+
+def test_a_line_in_a_sky_band_and_in_the_star_is_refused_as_nebula_light() -> None:
+    """Refuse the star's [O III] seen in one band; keep H-alpha."""
+    star = _nebula_spectrum(1.0, 11)
+    star_lines = detect_emission_lines(WAVELENGTHS, star, HALF_WIDTH)
+    assert _by_member(star_lines, "[O III] 4959+5007")["verdict"] == VERDICT_DETECTED
+
+    checked = refuse_nebula_light_lines(
+        star_lines, WAVELENGTHS, _band_spectrum(15.0, 12), _band_spectrum(0.0, 13), HALF_WIDTH
+    )
+
+    oiii = _by_member(checked, "[O III] 4959+5007")
+    assert oiii["verdict"] == VERDICT_NEBULA_LIGHT
+    assert oiii["nebula_light_bands"] == ["lower"]
+    assert float(oiii["nebula_light_significance"]) >= 3.0  # type: ignore[arg-type]
+    assert _by_member(checked, "H-alpha + [N II]")["verdict"] == VERDICT_DETECTED
+
+
+def test_either_band_is_enough_to_refuse_a_line() -> None:
+    """A bump in the upper band alone refuses the line too."""
+    star_lines = detect_emission_lines(WAVELENGTHS, _nebula_spectrum(1.0, 14), HALF_WIDTH)
+    checked = refuse_nebula_light_lines(
+        star_lines, WAVELENGTHS, _band_spectrum(0.0, 15), _band_spectrum(15.0, 16), HALF_WIDTH
+    )
+    oiii = _by_member(checked, "[O III] 4959+5007")
+    assert oiii["verdict"] == VERDICT_NEBULA_LIGHT
+    assert oiii["nebula_light_bands"] == ["upper"]
+
+
+def test_a_real_stellar_line_absent_from_both_bands_is_kept() -> None:
+    """Quiet bands leave every star line as it was."""
+    star_lines = detect_emission_lines(WAVELENGTHS, _nebula_spectrum(1.0, 17), HALF_WIDTH)
+    before = [dict(entry) for entry in star_lines]
+
+    checked = refuse_nebula_light_lines(
+        star_lines, WAVELENGTHS, _band_spectrum(0.0, 18), _band_spectrum(0.0, 19), HALF_WIDTH
+    )
+
+    assert checked == before
+    assert star_lines == before
+
+
+def test_bands_with_no_usable_pixels_refuse_nothing() -> None:
+    """A band that is all NaN (too few sky pixels) cannot refuse a line."""
+    star_lines = detect_emission_lines(WAVELENGTHS, _nebula_spectrum(1.0, 20), HALF_WIDTH)
+    empty = np.full(WAVELENGTHS.size, np.nan)
+    checked = refuse_nebula_light_lines(star_lines, WAVELENGTHS, empty, empty, HALF_WIDTH)
+    assert checked == star_lines

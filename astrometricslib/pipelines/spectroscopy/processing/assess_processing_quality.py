@@ -53,10 +53,10 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
 )
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import is_second_order_risky
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _CONTINUUM_NOT_MEASURABLE_REASON,
-    _TOO_FEW_CONTROLS_REASON,
+    FLAG_CONTINUUM_NOT_MEASURABLE,
+    FLAG_TOO_FEW_CONTROLS,
     VERDICT_DETECTED,
-    VERDICT_INCONCLUSIVE,
+    VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
     count_shared_dips_once,
 )
@@ -104,11 +104,15 @@ def _inconclusive_feature_metric(features: Sequence[Mapping[str, object]]) -> St
     """
     if not features:
         return metric("inconclusive_feature_count", None, "features")
-    reasons = [
-        feature.get("reason") for feature in features if feature.get("verdict") == VERDICT_INCONCLUSIVE
+    # A feature with no verdict is not measurable and has no p-value; one that
+    # was measured but is not trusted (noise limited) keeps its p-value.
+    flags = [
+        list(feature.get("flags") or [])  # type: ignore[call-overload]
+        for feature in features
+        if feature.get("verdict") == VERDICT_NOT_MEASURABLE and feature.get("p_value") is None
     ]
-    too_few_controls = sum(reason == _TOO_FEW_CONTROLS_REASON for reason in reasons)
-    continuum_not_measurable = sum(reason == _CONTINUUM_NOT_MEASURABLE_REASON for reason in reasons)
+    too_few_controls = sum(FLAG_TOO_FEW_CONTROLS in entry for entry in flags)
+    continuum_not_measurable = sum(FLAG_CONTINUUM_NOT_MEASURABLE in entry for entry in flags)
     return metric(
         "inconclusive_feature_count",
         float(too_few_controls + continuum_not_measurable),

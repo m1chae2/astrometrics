@@ -11,8 +11,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
+from astrometricslib._internal.drivers.library_tables import (
+    StackReference,
+    StarStore,
+    TargetStore,
+    attach_spectrum_stack,
+    open_library_database,
+)
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.scripts import validate_emission_line_detector as validation
 
 
@@ -99,6 +106,15 @@ def test_spectra_of_stars_that_may_emit_are_left_out_of_the_null(tmp_path: Path)
     database = str(tmp_path / "catalog.db")
     stacks = str(tmp_path / "stacks")
 
+    spectral_stack = StackReference("M 27", "cam@405mm", "Star Analyzer 200")
+    target = Target(id="M 27")
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"
+        )
+    )
+    TargetStore(database).save([target])
+
     def star(star_id: str, object_types: str = "", stellar_type: str = "") -> StellarObject:
         """Build a star with a quiet stored spectrum and the given types.
 
@@ -108,7 +124,7 @@ def test_spectra_of_stars_that_may_emit_are_left_out_of_the_null(tmp_path: Path)
             The star.
         """
         spectrum = quiet_spectrum()
-        return StellarObject.model_validate({
+        star = StellarObject.model_validate({
             "id": star_id,
             "spectroscopy": {
                 "wavelengthsAngstrom": spectrum.wavelength.tolist(),
@@ -118,12 +134,13 @@ def test_spectra_of_stars_that_may_emit_are_left_out_of_the_null(tmp_path: Path)
             "simbadObjectTypes": object_types,
             "stellarSpectralType": stellar_type,
         })
+        attach_spectrum_stack(star, spectral_stack)
+        return star
 
     StarStore(database, stacks).save([
         star("Ordinary", "*|IR"),
         star("BeStar", "*|Be*|V*"),
         star("M_57_Cluster", stellar_type="Cluster"),
-        star("Copy::spectroscopy"),
     ])
 
     connection = open_library_database(database, read_only=True)

@@ -18,9 +18,10 @@ star's observation. Airmass is how much air the light crossed (1.0 straight
 overhead). The response includes the air's dimming at that airmass, and the
 pipeline needs the number to correct a target seen at another airmass (see
 `astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction`).
-The script reads it from the stack's ``AIRMASS`` header card. If the stack
-has none, pass ``--reference-airmass``. With neither, the file stores
-``null`` and the pipeline skips the airmass correction.
+The script works it out from the stack's header (position, time and site,
+with the header's own airmass as the fallback). If the header gives none, pass
+``--reference-airmass``. With neither, the file stores ``null`` and the
+pipeline skips the airmass correction.
 """
 
 import argparse
@@ -36,8 +37,9 @@ from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.pipelines.shared.airmass import frame_airmass
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
-from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, _frame_airmass
+from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     MAXIMUM_VALID_AIRMASS,
     MINIMUM_VALID_AIRMASS,
@@ -178,9 +180,10 @@ def run_derivation(argv: list[str] | None = None) -> int:
         type=float,
         default=None,
         help=(
-            "The airmass the standard star was observed at. By default the stack's AIRMASS header "
-            "card is used. Give this when the stack has none; without either, the response is stored "
-            "with no reference airmass and the pipeline skips the airmass correction."
+            "The airmass the standard star was observed at. By default the stack's header gives it "
+            "(see `frame_airmass`). Give this when the header gives none; without "
+            "either, the response is stored with no reference airmass and the "
+            "pipeline skips the airmass correction."
         ),
     )
     arguments = parser.parse_args(argv)
@@ -240,10 +243,11 @@ def run_derivation(argv: list[str] | None = None) -> int:
     blur_basis = "line-spread profile" if has_line_spread_profile else "trail width"
     if has_line_spread_profile:
         print("The reference is blurred with the camera's line-spread profile; the single width is not used.")
+    stack_airmass_record = frame_airmass(context.image.header, pipeline.observatory_site)
     reference_airmass = (
         arguments.reference_airmass
         if arguments.reference_airmass is not None
-        else _frame_airmass(context.image)
+        else (stack_airmass_record.airmass if stack_airmass_record is not None else None)
     )
     if (
         reference_airmass is not None
@@ -256,7 +260,7 @@ def run_derivation(argv: list[str] | None = None) -> int:
         return 1
     if reference_airmass is None:
         print(
-            "No reference airmass: the stack has no AIRMASS header card and --reference-airmass was not "
+            "No reference airmass: the stack's header gives no airmass and --reference-airmass was not "
             "given. The response is stored without one, so the pipeline will skip the airmass correction."
         )
     else:

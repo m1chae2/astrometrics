@@ -267,7 +267,8 @@ def _record_failure(service: OutsideService, host: str, error: BaseException, fa
         # A missing endpoint will not fix itself within seconds, so waiting for
         # a second failure would only cost the next caller another slow miss.
         # A timeout also pauses on the first failure: it costs the whole
-        # request time limit (30 to 60 s), and jobs that start together would
+        # request time limit (30 s for most questions, 90 s for a
+        # SIMBAD region question), and jobs that start together would
         # each pay it before the host is paused. The pause is kept in the
         # shared state file, so the others see it at once. Refused connections
         # and 5xx errors fail fast, so one extra try costs little and they

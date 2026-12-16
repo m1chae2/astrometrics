@@ -35,6 +35,7 @@ from astrometricslib.pipelines.photometry.batch import (
     analyze_session,
     measure_run,
     search_periods_and_save,
+    stamp_job_on_light_curve_frames,
 )
 from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
     label_known_variability,
@@ -794,6 +795,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         else:
             # Stamped before the save, so the light curve names this job.
             stamp_generated_by_job_id("photometry", stars_to_store, request.options.get("job_id"))
+            stamp_job_on_light_curve_frames(stars_to_store, request.options.get("job_id"))
             stars_to_store, star_id_breakdown = record_pipeline_stars(
                 stars_to_store,
                 catalog_access=catalog_access,

@@ -1,8 +1,10 @@
 """Unit tests for airmass detrending, BLS transit search, and periodograms."""
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from astropy.io import fits
 
 from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
@@ -98,3 +100,33 @@ def test_lomb_scargle_periodogram_periodic_signal() -> None:
     assert periodogram is not None
     assert periodogram.best_period_days > 0.0
     assert periodogram.power > 0.0
+
+
+def test_compute_frame_airmass_is_none_when_the_header_gives_nothing() -> None:
+    """A frame with no airmass information gets `None`, not 1.0."""
+    assert compute_frame_airmass(fits.Header()) is None
+
+
+def test_ensemble_airmass_correction_skips_points_with_no_airmass() -> None:
+    """A point with no airmass (NaN) is left uncorrected, not set to 1."""
+    analyzer = VariabilityAnalyzer()
+    count = 12
+    airmasses = [1.0 + 0.1 * index for index in range(count)]
+    airmasses[3] = float("nan")
+    stars = []
+    for index in range(5):
+        star = StellarObject(id=f"star_{index}")
+        star.photometry = PhotometryResult()
+        star.photometry.fluxes_normalized = [1.0 - 0.02 * (a - 1.0) if a == a else 1.0 for a in airmasses]
+        star.photometry.airmasses = list(airmasses)
+        stars.append(star)
+    analyzer.stellar_objects = stars
+    analyzer.comparison_set = SimpleNamespace(star_ids=[star.id for star in stars])  # type: ignore[assignment]
+    analyzer.ensemble_airmass_correction = True
+
+    analyzer.detrend_light_curves_airmass()
+
+    detrended = stars[0].photometry.fluxes_detrended
+    assert len(detrended) == count
+    assert detrended[3] == pytest.approx(1.0)
+    assert all(value == value for value in detrended)

@@ -1,26 +1,39 @@
-"""The tables of the library database (``astrometrics.db``), version 2.
+"""The tables of the library database (``astrometrics.db``), version 3.
 
 This module owns how targets, their frames and stacks, and the star catalog
 are laid out in the library database, and how they are read and saved.
 
-Layout (``library_schema`` version 2):
+Layout (``library_schema`` version 3):
 
 - ``targets``: one row per target. Each scalar field of `Target` has its own
   column; the asteroid-detection result is a small JSON text. A library
   made before the preview's protected-object choice was removed has a
   ``preview_bright_object_json`` column too; opening it drops that column
-  (`_drop_removed_columns`), so the layout stays version 2.
+  (`_drop_removed_columns`), so the layout stays version 3.
 - ``frames``: one row per frame record of a target, keyed by
   ``(target_key, path)``, with a ``position`` that keeps the target's order.
 - ``stacks``: one row per stack of a target, keyed by
   ``(target_key, configuration_key, filter)``.
 - ``stellar_objects``: one row per star, with the same query columns as
-  before. ``data_json`` no longer holds the light-curve points or the
-  spectrum.
-- ``photometry_measurements``: one row per light-curve point.
-- ``spectra``: one row per star spectrum. The arrays are kept in a FITS file
-  beside the target's stacks (``lights/<target>/spectra/``); the row holds
-  the other results and the file's path relative to the stacks folder.
+  before. ``data_json`` holds neither the light-curve points, the spectrum
+  nor (once a stack is known for them) the per-image detection values.
+- ``photometry_measurements``: one row per star and frame
+  (``UNIQUE(star_key, frame_key)``), with the frame's exposure length,
+  filter and configuration, and the session, color channel, job and
+  nonlinear flag of the measurement. A rerun replaces only the rows of the
+  frames it measured.
+- ``spectra``: one row per star and stack (``UNIQUE(star_key, stack_key)``).
+  The arrays are kept in a FITS file beside the target's stacks
+  (``lights/<target>/spectra/``); the row holds the other results and the
+  file's path relative to the stacks folder. A rerun replaces its own row.
+- ``stack_detections``: one row per star and stack, with the star's pixel
+  position (0-based, photutils convention), flux and FWHM in that stack's
+  image, and the rest of the star finder's row.
+
+Writers that know a frame or a stack hand it to the store with
+`attach_light_curve_frames`, `attach_spectrum_stack` and
+`attach_detection_stack`. A star read from the library carries the keys it
+was read with, so saving it again writes the same rows.
 
 A target is still one object in memory. Reading it attaches a private
 *baseline* (the column values as read). Saving compares the target with its
@@ -30,7 +43,9 @@ target at the same time both keep their change. A target with no baseline
 (made in a script or a test) replaces what is stored.
 
 A database in any other layout is refused with a `LibrarySchemaError`. The
-library reads and writes only the version 2 tables.
+library reads and writes only the version 3 tables. The move from version 2
+is made by `astrometricslib._internal.drivers.library_migration_v3`, never
+on open.
 """
 
 import hashlib
@@ -58,8 +73,14 @@ __all__ = [
     "SPECTRUM_ARRAY_COLUMNS",
     "STAR_RECORD_COLUMNS",
     "LibrarySchemaError",
+    "LightCurveFrame",
+    "StackReference",
     "StarStore",
     "TargetStore",
+    "attach_detection_stack",
+    "attach_light_curve_frames",
+    "attach_spectrum_stack",
+    "copy_write_context",
     "ensure_library_schema",
     "library_schema_version",
     "list_missing_spectrum_files",
@@ -67,12 +88,13 @@ __all__ = [
     "resolve_spectrum_path",
     "stellar_storage_payload",
     "sweep_orphan_spectrum_files",
+    "table_row_counts",
     "write_spectrum_file",
 ]
 
 logger = logging.getLogger(__name__)
 
-LIBRARY_SCHEMA_VERSION = 2
+LIBRARY_SCHEMA_VERSION = 3
 """The layout version this library reads and writes."""
 
 
@@ -143,7 +165,6 @@ _SCHEMA_STATEMENTS = (
   has_spectra INTEGER NOT NULL, has_photometry INTEGER NOT NULL, spectral_type TEXT NOT NULL DEFAULT '',
   light_curve_points INTEGER NOT NULL DEFAULT 0,
   light_curve_lists INTEGER NOT NULL DEFAULT 0,
-  light_curve_hash TEXT,
   data_json TEXT NOT NULL
 )""",
     "CREATE INDEX IF NOT EXISTS idx_stellar_objects_target_id ON stellar_objects(target_id)",
@@ -152,20 +173,21 @@ _SCHEMA_STATEMENTS = (
     "ON stellar_objects(dec, ra, magnitude, has_spectra, has_photometry, spectral_type, name, target_id, id)",
     """CREATE TABLE IF NOT EXISTS photometry_measurements (
   star_key INTEGER NOT NULL REFERENCES stellar_objects(star_key) ON DELETE CASCADE,
-  seq INTEGER NOT NULL,
+  frame_key INTEGER NOT NULL REFERENCES frames(frame_key) ON DELETE CASCADE,
   time_us INTEGER,
+  time_bjd_tdb REAL NOT NULL,
   flux REAL, flux_normalized REAL, flux_detrended REAL, airmass REAL, magnitude REAL,
   is_saturated INTEGER,
-  flux_error REAL, flux_normalized_error REAL, flux_detrended_error REAL, time_bjd_tdb REAL,
-  frame_key INTEGER REFERENCES frames(frame_key) ON DELETE SET NULL,
-  PRIMARY KEY (star_key, seq)
+  flux_error REAL, flux_normalized_error REAL, flux_detrended_error REAL,
+  exposure_s REAL, session_id TEXT, configuration_id TEXT, filter TEXT, channel TEXT,
+  job_id TEXT, nonlinear INTEGER,
+  PRIMARY KEY (star_key, frame_key)
 ) WITHOUT ROWID""",
-    "CREATE INDEX IF NOT EXISTS photometry_by_frame ON photometry_measurements(frame_key) "
-    "WHERE frame_key IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS photometry_by_frame ON photometry_measurements(frame_key)",
     """CREATE TABLE IF NOT EXISTS spectra (
   spectrum_key INTEGER PRIMARY KEY,
-  star_key INTEGER NOT NULL UNIQUE REFERENCES stellar_objects(star_key) ON DELETE CASCADE,
-  target_id TEXT, configuration_key TEXT,
+  star_key INTEGER NOT NULL REFERENCES stellar_objects(star_key) ON DELETE CASCADE,
+  stack_key INTEGER NOT NULL REFERENCES stacks(stack_key) ON DELETE CASCADE,
   file_path TEXT,
   file_sha256 TEXT, point_count INTEGER NOT NULL,
   wavelength_min_angstrom REAL, wavelength_max_angstrom REAL,
@@ -173,12 +195,21 @@ _SCHEMA_STATEMENTS = (
   is_emission_line_source INTEGER NOT NULL DEFAULT 0, valid_fraction REAL,
   generated_by_job_id TEXT,
   result_json TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  UNIQUE (star_key, stack_key)
 ) STRICT""",
-    "CREATE INDEX IF NOT EXISTS spectra_target ON spectra(target_id)",
+    "CREATE INDEX IF NOT EXISTS spectra_stack ON spectra(stack_key)",
     "CREATE INDEX IF NOT EXISTS spectra_type ON spectra(self_determined_spectral_type)",
+    """CREATE TABLE IF NOT EXISTS stack_detections (
+  star_key INTEGER NOT NULL REFERENCES stellar_objects(star_key) ON DELETE CASCADE,
+  stack_key INTEGER NOT NULL REFERENCES stacks(stack_key) ON DELETE CASCADE,
+  xcentroid REAL, ycentroid REAL, flux REAL, fwhm REAL, radius_px REAL,
+  star_data_json TEXT NOT NULL,
+  PRIMARY KEY (star_key, stack_key)
+) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS stack_detections_stack ON stack_detections(stack_key)",
 )
-"""The version 2 tables and indexes. Every statement can run again safely."""
+"""The version 3 tables and indexes. Every statement can run again safely."""
 
 _ENSURED_DATABASES: dict[str, tuple[int, int]] = {}
 """Database files whose layout was checked in this process, with the
@@ -234,6 +265,28 @@ def library_schema_version(connection: sqlite3.Connection) -> int | None:
     return None
 
 
+def table_row_counts(connection: sqlite3.Connection) -> dict[str, int]:
+    """Count the rows of every table in the database.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection.
+
+    Returns
+    -------
+    counts : `dict` [`str`, `int`]
+        Row count by table name (SQLite's own tables left out).
+    """
+    names = [
+        str(row[0])
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        )
+    ]
+    return {name: int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]) for name in names}
+
+
 def _file_identity(path: str) -> tuple[int, int] | None:
     """Give the device and inode of a non-empty file.
 
@@ -264,7 +317,7 @@ def forget_checked_databases() -> None:
 
 
 def ensure_library_schema(connection: sqlite3.Connection, database_path: str) -> None:
-    """Make sure the database uses the version 2 layout, creating it if new.
+    """Make sure the database uses the version 3 layout, creating it if new.
 
     The check runs once per database file in a process.
 
@@ -299,7 +352,7 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
 
 
 def create_library_tables(connection: sqlite3.Connection) -> None:
-    """Create the version 2 tables and record the version, then commit.
+    """Create the version 3 tables and record the version, then commit.
 
     Parameters
     ----------
@@ -338,14 +391,14 @@ def _drop_removed_columns(connection: sqlite3.Connection) -> None:
 
 
 def open_library_database(database_path: str, *, read_only: bool = False) -> sqlite3.Connection:
-    """Open the library database, checked to be in the version 2 layout.
+    """Open the library database, checked to be in the version 3 layout.
 
     Parameters
     ----------
     database_path : `str`
         The database file.
     read_only : `bool`, optional
-        Open the file read-only. The layout must then already be version 2.
+        Open the file read-only. The layout must then already be version 3.
 
     Returns
     -------
@@ -908,7 +961,7 @@ class TargetStore:
         Parameters
         ----------
         connection : `sqlite3.Connection`
-            An open connection to a version 2 database.
+            An open connection to a version 3 database.
         ids : `Sequence` [`str`] or `None`, optional
             The ids to read. Every target when `None`.
 
@@ -1152,30 +1205,80 @@ class TargetStore:
             [*(values[column] for column in columns), _now_text()],
         ).fetchone()
         target_key, revision = int(row[0]), int(row[1])
-        connection.execute("DELETE FROM frames WHERE target_key = ?", (target_key,))
-        connection.execute("DELETE FROM stacks WHERE target_key = ?", (target_key,))
-        frame_columns = list(_FRAME_COLUMNS.column_names)
-        frame_sql = (
-            f"INSERT INTO frames (target_key, position, {', '.join(frame_columns)}) "
-            f"VALUES (?, ?, {', '.join('?' * len(frame_columns))})"
+        # A frame or stack that is still there keeps its row key (an upsert on
+        # its name), because light-curve points, spectra and detections are
+        # tied to those keys and a delete would remove them.
+        frames = _unique_frames(target)
+        stacks = _unique_stacks(target)
+        TargetStore._delete_absent(
+            connection, "frames", target_key, ("path",), [(frame.path,) for frame in frames]
         )
+        TargetStore._delete_absent(
+            connection,
+            "stacks",
+            target_key,
+            ("configuration_key", "filter"),
+            [_stack_key(stack) for stack in stacks],
+        )
+        frame_columns = list(_FRAME_COLUMNS.column_names)
+        frame_update = ", ".join(f"{column} = excluded.{column}" for column in (*frame_columns, "position"))
         connection.executemany(
-            frame_sql,
+            f"INSERT INTO frames (target_key, position, {', '.join(frame_columns)}) "
+            f"VALUES (?, ?, {', '.join('?' * len(frame_columns))}) "
+            f"ON CONFLICT(target_key, path) DO UPDATE SET {frame_update}",
             (
                 [target_key, position, *_row_values(frame, _FRAME_COLUMNS).values()]
-                for position, frame in enumerate(_unique_frames(target))
+                for position, frame in enumerate(frames)
             ),
         )
         stack_columns = list(_STACK_COLUMNS.column_names)
+        stack_update = ", ".join(f"{column} = excluded.{column}" for column in (*stack_columns, "position"))
         connection.executemany(
             f"INSERT INTO stacks (target_key, position, {', '.join(stack_columns)}) "
-            f"VALUES (?, ?, {', '.join('?' * len(stack_columns))})",
+            f"VALUES (?, ?, {', '.join('?' * len(stack_columns))}) "
+            f"ON CONFLICT(target_key, configuration_key, filter) DO UPDATE SET {stack_update}",
             (
                 [target_key, position, *_row_values(stack, _STACK_COLUMNS).values()]
-                for position, stack in enumerate(_unique_stacks(target))
+                for position, stack in enumerate(stacks)
             ),
         )
         return target_key, revision
+
+    @staticmethod
+    def _delete_absent(
+        connection: sqlite3.Connection,
+        table: str,
+        target_key: int,
+        key_columns: tuple[str, ...],
+        keep_keys: Sequence[Any],
+    ) -> None:
+        """Delete the frames (or stacks) of a target that are not in a list.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        table : `str`
+            ``"frames"`` or ``"stacks"``.
+        target_key : `int`
+            The target's row key.
+        key_columns : `tuple` [`str`, ...]
+            The columns that name a child within its target.
+        keep_keys : `Sequence`
+            The key of each child to keep, as a tuple of the key columns'
+            values.
+        """
+        kept = {tuple(key) for key in keep_keys}
+        where = " AND ".join(f"{column} = ?" for column in key_columns)
+        columns = ", ".join(key_columns)
+        stored = connection.execute(
+            f"SELECT {columns} FROM {table} WHERE target_key = ?", (target_key,)
+        ).fetchall()
+        for row in stored:
+            if tuple(row) not in kept:
+                connection.execute(
+                    f"DELETE FROM {table} WHERE target_key = ? AND {where}", [target_key, *row]
+                )
 
     @classmethod
     def _write_changes(
@@ -1502,27 +1605,25 @@ def _microseconds_to_time(microseconds: int, aware: bool) -> datetime:
 
 @dataclass
 class _LightCurve:
-    """A star's light-curve lists, laid out as rows.
+    """A star's light-curve lists, laid out as one row of values per point.
 
     Attributes
     ----------
     point_count : `int`
         Rows (the length of the longest list).
     lists : `int`
-        The ``light_curve_lists`` bit mask.
+        The ``light_curve_lists`` bit mask of the lists that are present.
     lengths : `dict` [`str`, `int`] or `None`
         Each list's length when they differ.
     rows : `list` [`tuple`]
-        The row values, ``seq`` first, then one per list column.
-    digest : `str` or `None`
-        A hash of the rows and the mask; `None` with no points.
+        One tuple per point: one value per entry of `LIGHT_CURVE_FIELDS`, in
+        that order. A missing number is `None` (NaN is stored as `None`).
     """
 
     point_count: int
     lists: int
     lengths: dict[str, int] | None
     rows: list[tuple[Any, ...]]
-    digest: str | None
 
 
 def _light_curve_of(photometry: Any) -> _LightCurve:
@@ -1539,11 +1640,11 @@ def _light_curve_of(photometry: Any) -> _LightCurve:
         The rows to store.
     """
     if photometry is None:
-        return _LightCurve(0, 0, None, [], None)
+        return _LightCurve(0, 0, None, [])
     present = [(spec, getattr(photometry, spec.field_name) or []) for spec in LIGHT_CURVE_FIELDS]
     present = [(spec, values) for spec, values in present if values]
     if not present:
-        return _LightCurve(0, 0, None, [], None)
+        return _LightCurve(0, 0, None, [])
     point_count = max(len(values) for _, values in present)
     lists = 0
     lengths = {spec.alias: len(values) for spec, values in present}
@@ -1561,16 +1662,14 @@ def _light_curve_of(photometry: Any) -> _LightCurve:
         elif spec.field_name == "is_saturated":
             converted = [int(bool(value)) for value in values]
         else:
-            converted = [float(value) for value in values]
+            converted = [None if math.isnan(float(value)) else float(value) for value in values]
         columns.append(converted + [None] * (point_count - len(converted)))
-    rows = [(seq, *(column[seq] for column in columns)) for seq in range(point_count)]
-    digest = hashlib.blake2b(repr((lists, rows)).encode("utf-8"), digest_size=16).hexdigest()
+    rows = [tuple(column[index] for column in columns) for index in range(point_count)]
     return _LightCurve(
         point_count,
         lists,
         lengths if len(set(lengths.values())) > 1 else None,
         rows,
-        digest,
     )
 
 
@@ -1582,7 +1681,7 @@ def _light_curve_lists_from_rows(
     Parameters
     ----------
     rows : `Sequence` [`sqlite3.Row`]
-        The star's ``photometry_measurements`` rows in ``seq`` order.
+        The star's ``photometry_measurements`` rows in time order.
     lists : `int`
         The ``light_curve_lists`` bit mask.
     lengths : `dict` [`str`, `int`] or `None`
@@ -1610,7 +1709,232 @@ def _light_curve_lists_from_rows(
     return result
 
 
-def stellar_storage_payload(stellar_object: Any) -> dict[str, Any]:
+# ---------------------------------------------------------------------------
+# Where a star's measurements belong: frames and stacks
+# ---------------------------------------------------------------------------
+
+_DETECTION_RECORD_KEYS = ("starData", "flux", "radiusPx")
+"""The stored keys of the per-image detection values that leave the record.
+The star's ``stack_detections`` row holds them, and
+`CatalogAccess.read_star_radii` reads the radius from that row."""
+
+
+@dataclass(frozen=True)
+class StackReference:
+    """Names one stack of one target.
+
+    Attributes
+    ----------
+    target_id : `str`
+        The target's id.
+    configuration_key : `str`
+        The stack's configuration key (camera and optic).
+    filter : `str`
+        The stack's filter.
+    """
+
+    target_id: str
+    configuration_key: str
+    filter: str
+
+
+@dataclass(frozen=True, slots=True)
+class LightCurveFrame:
+    """Says which frame one light-curve point was measured on.
+
+    A star read from the library carries one of these for each point, with
+    the frame's key, so saving it again (even under another id) writes the
+    same frames. A pipeline names a frame by its path.
+
+    Attributes
+    ----------
+    frame_path : `str` or `None`
+        The frame's path, as in the target's frame record.
+    frame_key : `int` or `None`
+        The frame row's key. Used before ``frame_path`` when set.
+    target_id : `str` or `None`
+        The target that holds the frame record. Needed only when the same
+        path is recorded in more than one target.
+    session_id : `str` or `None`
+        The observing session of the measurement.
+    channel : `str` or `None`
+        The Bayer channel of a color camera's measurement.
+    nonlinear : `bool` or `None`
+        Whether the measurement reached the camera's nonlinear range.
+    job_id : `str` or `None`
+        The job that made the measurement. The star's photometry job is used
+        when this is `None`.
+    time_us : `int` or `None`
+        The point's time in microseconds, set when the star is read. A save
+        refuses a point whose time no longer matches, so edited lists cannot
+        be written against the wrong frames.
+    """
+
+    frame_path: str | None = None
+    frame_key: int | None = None
+    target_id: str | None = None
+    session_id: str | None = None
+    channel: str | None = None
+    nonlinear: bool | None = None
+    job_id: str | None = None
+    time_us: int | None = None
+
+
+_LIGHT_CURVE_FRAMES_ATTRIBUTE = "_light_curve_frames"
+"""Set (in the star's ``__dict__``) to the `LightCurveFrame` of each point,
+in the order of the point lists."""
+
+_SPECTRUM_STACK_ATTRIBUTE = "_spectrum_stack"
+"""Set (in the star's ``__dict__``) to the stack its spectrum belongs to: a
+`StackReference`, or the ``stack_key`` the star was read with."""
+
+_DETECTION_STACK_ATTRIBUTE = "_detection_stack"
+"""Set (in the star's ``__dict__``) to the stack its detection values belong
+to: a `StackReference`, or the ``stack_key`` the star was read with."""
+
+_WRITE_CONTEXT_ATTRIBUTES = {
+    "light_curve": _LIGHT_CURVE_FRAMES_ATTRIBUTE,
+    "spectrum": _SPECTRUM_STACK_ATTRIBUTE,
+    "detections": _DETECTION_STACK_ATTRIBUTE,
+}
+"""The three kinds of write context and the attribute that holds each."""
+
+
+def attach_light_curve_frames(star: Any, frames: Sequence[LightCurveFrame]) -> None:
+    """Say which frame each light-curve point of a star was measured on.
+
+    The store keeps one row per star and frame, so a star saved with a light
+    curve needs this (or points that were read from the library).
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+    frames : `Sequence` [`LightCurveFrame`]
+        One entry per point, in the order of the star's point lists.
+    """
+    star.__dict__[_LIGHT_CURVE_FRAMES_ATTRIBUTE] = list(frames)
+
+
+def attach_spectrum_stack(star: Any, stack: StackReference | int) -> None:
+    """Say which stack a star's spectrum was extracted from.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+    stack : `StackReference` or `int`
+        The stack, or its ``stack_key``.
+    """
+    star.__dict__[_SPECTRUM_STACK_ATTRIBUTE] = stack
+
+
+def attach_detection_stack(star: Any, stack: StackReference | int) -> None:
+    """Say which stack a star's pixel position, flux and radius were found in.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+    stack : `StackReference` or `int`
+        The stack, or its ``stack_key``.
+    """
+    star.__dict__[_DETECTION_STACK_ATTRIBUTE] = stack
+
+
+def copy_write_context(source: Any, destination: Any, parts: Iterable[str]) -> None:
+    """Hand the write context of one star object to another.
+
+    A merge rule that moves a result from the star a run made onto the star
+    read from the library calls this, so the store still knows which frames
+    or stack the result belongs to.
+
+    Parameters
+    ----------
+    source : `StellarObject`
+        The star that carries the context.
+    destination : `StellarObject`
+        The star that takes it. Its own context for that part is dropped when
+        the source has none.
+    parts : `Iterable` [`str`]
+        Any of ``"light_curve"``, ``"spectrum"`` and ``"detections"``.
+    """
+    for part in parts:
+        attribute = _WRITE_CONTEXT_ATTRIBUTES[part]
+        if attribute in source.__dict__:
+            destination.__dict__[attribute] = source.__dict__[attribute]
+        else:
+            destination.__dict__.pop(attribute, None)
+
+
+def _stack_choice(
+    connection: sqlite3.Connection, star: Any, attribute: str, *, spectral: bool
+) -> tuple[int, str, str] | None:
+    """Work out the stack a star's spectrum or detection values belong to.
+
+    The star's own mark (`attach_spectrum_stack` or `attach_detection_stack`,
+    or the key it was read with) decides. Without one, the last target of the
+    star is used when it has exactly one stack of the right kind (a spectral
+    stack for a spectrum, any other for detections). Nothing is guessed
+    beyond that.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the write.
+    star : `StellarObject`
+        The star.
+    attribute : `str`
+        `_SPECTRUM_STACK_ATTRIBUTE` or `_DETECTION_STACK_ATTRIBUTE`.
+    spectral : `bool`
+        Whether the stack must be a spectral one (`True`) or not (`False`).
+
+    Returns
+    -------
+    choice : `tuple` [`int`, `str`, `str`] or `None`
+        (stack key, target id, configuration key), or `None` when no stack is
+        named and none can be chosen.
+
+    Raises
+    ------
+    StorageError
+        If the star's mark names a stack that the library does not hold.
+    """
+    mark = star.__dict__.get(attribute)
+    query = (
+        "SELECT s.stack_key, t.id, s.configuration_key, s.filter FROM stacks s "
+        "JOIN targets t USING (target_key) "
+    )
+    if isinstance(mark, int):
+        row = connection.execute(query + "WHERE s.stack_key = ?", (mark,)).fetchone()
+        if row is not None:
+            return int(row[0]), str(row[1]), str(row[2])
+    elif isinstance(mark, StackReference):
+        row = connection.execute(
+            query + "WHERE t.id = ? AND s.configuration_key = ? AND s.filter = ?",
+            (mark.target_id, mark.configuration_key, mark.filter),
+        ).fetchone()
+        if row is None:
+            raise StorageError(
+                f"Star {star.id!r} names the stack {mark.configuration_key!r} / {mark.filter!r} of target "
+                f"{mark.target_id!r}, but the library has no such stack.",
+                details={"star_id": star.id, "stack": str(mark)},
+            )
+        return int(row[0]), str(row[1]), str(row[2])
+    target_ids = getattr(star, "target_ids", None) or []
+    if not target_ids:
+        return None
+    from astrometricslib.utilities.frame_identity import frame_is_spectral
+
+    candidates = [
+        (int(row[0]), str(row[1]), str(row[2]))
+        for row in connection.execute(query + "WHERE t.id = ? ORDER BY s.position", (target_ids[-1],))
+        if frame_is_spectral({"filter": row[3]}) is spectral
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def stellar_storage_payload(stellar_object: Any, *, detections_stored: bool = False) -> dict[str, Any]:
     """Build the record saved in a star's ``data_json``.
 
     The record keeps only what reading the row back needs: a field at its
@@ -1620,11 +1944,17 @@ def stellar_storage_payload(stellar_object: Any) -> dict[str, Any]:
     (``photometry_measurements``) and the spectrum (``spectra`` and its FITS
     file) are kept in their own tables, so they are left out too. A
     ``spectroscopy`` that is `None` is kept, so it reads back as `None`.
+    The per-image detection values (``starData``, ``flux`` and ``radiusPx``;
+    see `_DETECTION_RECORD_KEYS`) are left out too when ``detections_stored``
+    says a ``stack_detections`` row holds them; with no stack known for them
+    they stay in the record.
 
     Parameters
     ----------
     stellar_object : `StellarObject`
         The star to save.
+    detections_stored : `bool`, optional
+        Whether the detection values go to ``stack_detections``.
 
     Returns
     -------
@@ -1660,7 +1990,262 @@ def stellar_storage_payload(stellar_object: Any) -> dict[str, Any]:
             photometry.pop(spec.alias, None)
     if payload.get("spectroscopy", 0) is not None:
         payload.pop("spectroscopy", None)
+    if detections_stored:
+        for key in _DETECTION_RECORD_KEYS:
+            payload.pop(key, None)
     return payload
+
+
+_POINT_CONTEXT_COLUMNS = (
+    "exposure_s",
+    "session_id",
+    "configuration_id",
+    "filter",
+    "channel",
+    "job_id",
+    "nonlinear",
+)
+"""The ``photometry_measurements`` columns that describe the frame and the
+measurement rather than hold a value of the light curve."""
+
+
+def _merge_list_masks(stored: int, supplied: int) -> int:
+    """Combine the stored and the supplied ``light_curve_lists`` masks.
+
+    Parameters
+    ----------
+    stored : `int`
+        The mask of the points already stored.
+    supplied : `int`
+        The mask of the lists a save brings.
+
+    Returns
+    -------
+    mask : `int`
+        A list is present when either side has it.
+    """
+    return stored | supplied
+
+
+def _upsert_points(
+    connection: sqlite3.Connection, star: Any, star_key: int, light_curve: _LightCurve
+) -> None:
+    """Write the points of a light curve, one row per frame, changed rows only.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the write.
+    star : `StellarObject`
+        The star.
+    star_key : `int`
+        Its row key.
+    light_curve : `_LightCurve`
+        The points to write (at least one).
+
+    Raises
+    ------
+    StorageError
+        If a point has no frame the library can name, a point has no
+        ``time_bjd_tdb``, or two points name one frame.
+    """
+    value_columns = [spec.column for spec in LIGHT_CURVE_FIELDS]
+    all_columns = ["frame_key", *value_columns, *_POINT_CONTEXT_COLUMNS]
+    stored_by_frame = {
+        row[0]: tuple(row)
+        for row in connection.execute(
+            f"SELECT {', '.join(all_columns)} FROM photometry_measurements WHERE star_key = ?", (star_key,)
+        )
+    }
+    frame_by_time = {
+        values[1]: frame_key for frame_key, values in stored_by_frame.items() if values[1] is not None
+    }
+    time_position = value_columns.index("time_us")
+    bjd_position = value_columns.index("time_bjd_tdb")
+    contexts = star.__dict__.get(_LIGHT_CURVE_FRAMES_ATTRIBUTE)
+    frame_cache: dict[tuple[Any, ...], tuple[int, float, str, str | None] | None] = {}
+    time_cache: dict[int, tuple[int, tuple[Any, ...]] | None] = {}
+    job_id = getattr(star.photometry, "generated_by_job_id", None)
+    rows_to_write: list[tuple[Any, ...]] = []
+    seen_frames: set[int] = set()
+    unresolved = 0
+    for index, values in enumerate(light_curve.rows):
+        if values[bjd_position] is None:
+            raise StorageError(
+                f"Cannot save the light curve of star {star.id!r}: point {index} has no time_bjd_tdb, which "
+                "every stored point needs.",
+                details={"star_id": star.id, "point": index},
+            )
+        context = contexts[index] if contexts is not None and index < len(contexts) else None
+        if (
+            context is not None
+            and context.time_us is not None
+            and values[time_position] is not None
+            and context.time_us != values[time_position]
+        ):
+            # The lists were changed after the read (points removed or joined
+            # in from another star), so this frame is not this point's. The
+            # point's own time still finds its frame below.
+            context = None
+        if context is not None:
+            frame = _frame_row(connection, star, context, frame_cache)
+            if frame is None:
+                unresolved += 1
+                continue
+            extras = (
+                frame[1],
+                context.session_id,
+                frame[3],
+                frame[2],
+                context.channel,
+                context.job_id or job_id,
+                None if context.nonlinear is None else int(context.nonlinear),
+            )
+            frame_key = frame[0]
+        else:
+            frame_key = (
+                frame_by_time.get(values[time_position]) if values[time_position] is not None else None
+            )
+            if frame_key is not None:
+                extras = stored_by_frame[frame_key][1 + len(value_columns) :]
+            else:
+                other = _row_of_other_star_at_time(connection, star, values[time_position], time_cache)
+                if other is None:
+                    unresolved += 1
+                    continue
+                frame_key, extras = other
+        if frame_key in seen_frames:
+            raise StorageError(
+                f"Cannot save the light curve of star {star.id!r}: two points are on one frame (frame key "
+                f"{frame_key}).",
+                details={"star_id": star.id, "frame_key": frame_key},
+            )
+        seen_frames.add(frame_key)
+        row = (frame_key, *values, *extras)
+        if stored_by_frame.get(frame_key) != row:
+            rows_to_write.append(row)
+    if unresolved:
+        raise StorageError(
+            f"Cannot save the light curve of star {star.id!r}: {unresolved} of "
+            f"{light_curve.point_count} points have no frame of the library. Name the frames with "
+            "attach_light_curve_frames.",
+            details={"star_id": star.id, "points_without_frame": unresolved},
+        )
+    update = ", ".join(f"{column} = excluded.{column}" for column in all_columns[1:])
+    connection.executemany(
+        f"INSERT INTO photometry_measurements (star_key, {', '.join(all_columns)}) "
+        f"VALUES (?, {', '.join('?' * len(all_columns))}) "
+        f"ON CONFLICT(star_key, frame_key) DO UPDATE SET {update}",
+        ((star_key, *row) for row in rows_to_write),
+    )
+
+
+def _row_of_other_star_at_time(
+    connection: sqlite3.Connection,
+    star: Any,
+    time_us: int | None,
+    cache: dict[int, tuple[int, tuple[Any, ...]] | None],
+) -> tuple[int, tuple[Any, ...]] | None:
+    """Find the frame of a point from a point of another star at the same time.
+
+    A star made by joining two stored stars (see `merge_cluster`) carries
+    points from both, and the join does not keep their frames. The library
+    still knows them: another star has a point at the same time, in a frame of
+    one of this star's targets. Two frames of one target never start at the
+    same instant, so one such frame names the point's frame. Nothing is
+    guessed: no match, or frames that differ, gives `None`.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the write.
+    star : `StellarObject`
+        The star (its targets say which frames are possible).
+    time_us : `int` or `None`
+        The point's time in microseconds.
+    cache : `dict`
+        Answers already found, by time. Changed in place.
+
+    Returns
+    -------
+    match : `tuple` or `None`
+        (frame key, the context values of that row as in
+        `_POINT_CONTEXT_COLUMNS`), or `None`.
+    """
+    if time_us is None:
+        return None
+    if time_us in cache:
+        return cache[time_us]
+    target_ids = list(getattr(star, "target_ids", None) or [])
+    marks = ",".join("?" * len(target_ids))
+    rows = connection.execute(
+        "SELECT DISTINCT p.frame_key, p.exposure_s, p.session_id, p.configuration_id, p.filter, p.channel, "
+        "p.job_id, p.nonlinear FROM photometry_measurements p JOIN frames f USING (frame_key) "
+        f"JOIN targets t USING (target_key) WHERE p.time_us = ? AND t.id IN ({marks})",
+        [time_us, *target_ids],
+    ).fetchall()
+    found = (int(rows[0][0]), tuple(rows[0][1:])) if len({row[0] for row in rows}) == 1 else None
+    cache[time_us] = found
+    return found
+
+
+def _frame_row(
+    connection: sqlite3.Connection,
+    star: Any,
+    context: LightCurveFrame,
+    cache: dict[tuple[Any, ...], tuple[int, float, str, str | None] | None],
+) -> tuple[int, float, str, str | None] | None:
+    """Find the frame row a light-curve point was measured on.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection.
+    star : `StellarObject`
+        The star (its targets narrow a path that more than one target holds).
+    context : `LightCurveFrame`
+        The frame the point names (by key, else by path).
+    cache : `dict`
+        Answers already found, by (target id, path). Changed in place.
+
+    Returns
+    -------
+    frame : `tuple` or `None`
+        (frame key, exposure in seconds, filter, configuration id), or `None`
+        when the library has no such frame.
+
+    Raises
+    ------
+    StorageError
+        If the path is held by several targets and the star's targets do not
+        pick one.
+    """
+    cache_key = (context.frame_key, context.target_id, context.frame_path)
+    if cache_key in cache:
+        return cache[cache_key]
+    select = (
+        "SELECT f.frame_key, f.exposure_s, f.filter, f.configuration_id, t.id FROM frames f "
+        "JOIN targets t USING (target_key) "
+    )
+    if context.frame_key is not None:
+        rows = connection.execute(select + "WHERE f.frame_key = ?", (context.frame_key,)).fetchall()
+    elif context.frame_path is not None:
+        rows = connection.execute(select + "WHERE f.path = ?", (context.frame_path,)).fetchall()
+    else:
+        rows = []
+    if context.target_id is not None:
+        rows = [row for row in rows if row[4] == context.target_id]
+    elif len(rows) > 1:
+        own = [row for row in rows if row[4] in (getattr(star, "target_ids", None) or [])]
+        rows = own if len(own) == 1 else rows
+    if len(rows) > 1:
+        raise StorageError(
+            f"The frame {context.frame_path!r} belongs to several targets; name the target.",
+            details={"frame_path": context.frame_path},
+        )
+    found = (int(rows[0][0]), float(rows[0][1]), str(rows[0][2]), rows[0][3]) if rows else None
+    cache[cache_key] = found
+    return found
 
 
 def _fill_from_columns(payload: dict[str, Any], columns: dict[str, Any]) -> dict[str, Any]:
@@ -1985,7 +2570,9 @@ class StarStore:
 
     # -- reading -----------------------------------------------------------
 
-    def get_by_ids(self, ids: Sequence[str], *, light_curves: bool = True) -> list[Any]:
+    def get_by_ids(
+        self, ids: Sequence[str], *, light_curves: bool = True, target_id: str | None = None
+    ) -> list[Any]:
         """Read stars by id.
 
         Parameters
@@ -1996,6 +2583,11 @@ class StarStore:
             Read the light-curve points. Without them each star remembers
             its stored list lengths (`StellarObject.light_curves_included`
             is `False`).
+        target_id : `str`, optional
+            The target being read. A star's detection values (``star_data``,
+            ``flux`` and ``radius_px``) come from its detection row in a
+            stack of this target; without it, from the row of the star's
+            first target that has one.
 
         Returns
         -------
@@ -2006,7 +2598,9 @@ class StarStore:
             return []
         connection = self._connect()
         try:
-            return self.read_with(connection, list(dict.fromkeys(ids)), light_curves=light_curves)
+            return self.read_with(
+                connection, list(dict.fromkeys(ids)), light_curves=light_curves, target_id=target_id
+            )
         finally:
             connection.close()
 
@@ -2028,18 +2622,28 @@ class StarStore:
             connection.close()
 
     def read_with(
-        self, connection: sqlite3.Connection, ids: Sequence[str], *, light_curves: bool = True
+        self,
+        connection: sqlite3.Connection,
+        ids: Sequence[str],
+        *,
+        light_curves: bool = True,
+        target_id: str | None = None,
     ) -> list[Any]:
         """Read stars by id on an open connection.
+
+        A star with spectra of several stacks reads as its newest spectrum,
+        which keeps the shape of a star with one spectrum.
 
         Parameters
         ----------
         connection : `sqlite3.Connection`
-            An open connection to a version 2 database.
+            An open connection to a version 3 database.
         ids : `Sequence` [`str`]
             The ids, each once.
         light_curves : `bool`, optional
             Read the light-curve points.
+        target_id : `str`, optional
+            The target whose detection row is read (see `get_by_ids`).
 
         Returns
         -------
@@ -2061,29 +2665,84 @@ class StarStore:
             if light_curves:
                 for row in connection.execute(
                     f"SELECT * FROM photometry_measurements WHERE star_key IN ({key_marks}) "
-                    "ORDER BY star_key, seq",
+                    "ORDER BY star_key, time_us, frame_key",
                     keys,
                 ):
                     points.setdefault(row["star_key"], []).append(row)
-            spectra = {
-                row["star_key"]: row
-                for row in connection.execute(f"SELECT * FROM spectra WHERE star_key IN ({key_marks})", keys)
-            }
+            spectra: dict[int, Any] = {}
+            for row in connection.execute(
+                f"SELECT * FROM spectra WHERE star_key IN ({key_marks}) ORDER BY updated_at, spectrum_key",
+                keys,
+            ):
+                spectra[row["star_key"]] = row
+            detections = self._detection_rows(connection, star_rows, keys, target_id)
             for row in star_rows:
                 stars.append(
                     self._star_from_rows(
                         row,
                         points.get(row["star_key"], []),
                         spectra.get(row["star_key"]),
+                        detections.get(row["star_key"]),
                         light_curves=light_curves,
                     )
                 )
         return stars
 
+    @staticmethod
+    def _detection_rows(
+        connection: sqlite3.Connection, star_rows: Sequence[Any], keys: Sequence[int], target_id: str | None
+    ) -> dict[int, Any]:
+        """Pick the detection row each star reads its pixel values from.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            An open connection.
+        star_rows : `Sequence` [`sqlite3.Row`]
+            The ``stellar_objects`` rows being read.
+        keys : `Sequence` [`int`]
+            Their ``star_key`` values.
+        target_id : `str` or `None`
+            The target being read, or `None`.
+
+        Returns
+        -------
+        chosen : `dict` [`int`, `sqlite3.Row`]
+            The row of each star that has one. With ``target_id`` it is the
+            row in a stack of that target. Otherwise it is the row in a stack
+            of the star's earliest-listed target, then the first stack.
+        """
+        key_marks = ",".join("?" * len(keys))
+        order_of_targets = {row["star_key"]: split_target_ids(row["target_id"]) for row in star_rows}
+        best: dict[int, tuple[tuple[int, int, int], Any]] = {}
+        for row in connection.execute(
+            "SELECT d.*, t.id AS target_text, s.position AS stack_position FROM stack_detections d "
+            "JOIN stacks s USING (stack_key) JOIN targets t USING (target_key) "
+            f"WHERE d.star_key IN ({key_marks})",
+            list(keys),
+        ):
+            listed = order_of_targets.get(row["star_key"], [])
+            if target_id is not None:
+                rank = 0 if row["target_text"] == target_id else 1
+            else:
+                rank = listed.index(row["target_text"]) if row["target_text"] in listed else len(listed)
+            score = (rank, int(row["stack_position"]), int(row["stack_key"]))
+            if row["star_key"] not in best or score < best[row["star_key"]][0]:
+                best[row["star_key"]] = (score, row)
+        if target_id is not None:
+            return {key: row for key, (score, row) in best.items() if score[0] == 0}
+        return {key: row for key, (_, row) in best.items()}
+
     def _star_from_rows(
-        self, row: Any, point_rows: list[Any], spectrum_row: Any | None, *, light_curves: bool
+        self,
+        row: Any,
+        point_rows: list[Any],
+        spectrum_row: Any | None,
+        detection_row: Any | None,
+        *,
+        light_curves: bool,
     ) -> Any:
-        """Build one star from its row, its points and its spectrum row.
+        """Build one star from its row, its points, its spectrum and detection.
 
         Parameters
         ----------
@@ -2092,7 +2751,9 @@ class StarStore:
         point_rows : `list` [`sqlite3.Row`]
             Its ``photometry_measurements`` rows (empty when not read).
         spectrum_row : `sqlite3.Row` or `None`
-            Its ``spectra`` row.
+            Its newest ``spectra`` row.
+        detection_row : `sqlite3.Row` or `None`
+            Its ``stack_detections`` row.
         light_curves : `bool`
             Whether the points were read.
 
@@ -2111,15 +2772,36 @@ class StarStore:
             photometry = dict(photometry) if isinstance(photometry, dict) else {}
             photometry.update(_light_curve_lists_from_rows(point_rows, lists, lengths))
             payload["photometry"] = photometry
+        frames_of_points = [
+            LightCurveFrame(
+                frame_key=int(point["frame_key"]),
+                session_id=point["session_id"],
+                channel=point["channel"],
+                nonlinear=None if point["nonlinear"] is None else bool(point["nonlinear"]),
+                job_id=point["job_id"],
+                time_us=point["time_us"],
+            )
+            for point in point_rows
+        ]
         missing_file = None
         if spectrum_row is not None:
             spectroscopy, missing_file = self._spectroscopy_record(row["id"], spectrum_row)
             payload["spectroscopy"] = spectroscopy
+        if detection_row is not None:
+            payload["starData"] = json.loads(detection_row["star_data_json"])
+            payload["flux"] = detection_row["flux"]
+            payload["radiusPx"] = detection_row["radius_px"]
         star = StellarObject.model_validate(
             _fill_from_columns(payload, {column: row[column] for column in STAR_RECORD_COLUMNS})
         )
         if missing_file is not None:
             star.__dict__[_MISSING_SPECTRUM_ATTRIBUTE] = missing_file
+        if frames_of_points:
+            star.__dict__[_LIGHT_CURVE_FRAMES_ATTRIBUTE] = frames_of_points
+        if spectrum_row is not None:
+            star.__dict__[_SPECTRUM_STACK_ATTRIBUTE] = int(spectrum_row["stack_key"])
+        if detection_row is not None:
+            star.__dict__[_DETECTION_STACK_ATTRIBUTE] = int(detection_row["stack_key"])
         if not light_curves:
             points = int(row["light_curve_points"] or 0)
             star._left_out_light_curve_lengths = {
@@ -2306,6 +2988,7 @@ class StarStore:
                     f"DELETE FROM photometry_measurements WHERE star_key IN ({key_marks})", keys
                 )
                 connection.execute(f"DELETE FROM spectra WHERE star_key IN ({key_marks})", keys)
+                connection.execute(f"DELETE FROM stack_detections WHERE star_key IN ({key_marks})", keys)
                 connection.execute(f"DELETE FROM stellar_objects WHERE star_key IN ({key_marks})", keys)
             bump_data_version(connection, STARS_KIND)
             connection.commit()
@@ -2325,6 +3008,12 @@ class StarStore:
     ) -> int:
         """Write one star inside an open transaction.
 
+        The light-curve points go to one row per star and frame, the spectrum
+        to one row per star and stack, and the pixel position, flux and
+        radius to one row per star and stack. A rerun replaces only the rows
+        it holds (see `_write_light_curve`, `_write_spectrum` and
+        `_write_detection`).
+
         Parameters
         ----------
         connection : `sqlite3.Connection`
@@ -2341,30 +3030,20 @@ class StarStore:
         Returns
         -------
         star_key : `int`
-            The star's row key.
+            The star's row key. A spectrum or a light-curve point that cannot
+            be tied to a stack or a frame of the library raises a
+            `StorageError` (see `attach_spectrum_stack` and
+            `attach_light_curve_frames`).
         """
-        payload = stellar_storage_payload(star)
+        detection_choice = _stack_choice(connection, star, _DETECTION_STACK_ATTRIBUTE, spectral=False)
+        payload = stellar_storage_payload(star, detections_stored=detection_choice is not None)
         light_curve = _light_curve_of(star.photometry)
         if light_curve.lengths:
             payload[_LENGTHS_KEY] = light_curve.lengths
         columns = stellar_extra_columns(star)
-        missing_file = star.__dict__.get(_MISSING_SPECTRUM_ATTRIBUTE)
-        keep_stored_spectrum = missing_file is not None and not star.has_spectra
-        if keep_stored_spectrum:
-            columns["has_spectra"] = 1
-        values = {
-            "id": star.id,
-            **columns,
-            "light_curve_points": light_curve.point_count,
-            "light_curve_lists": light_curve.lists,
-            "light_curve_hash": light_curve.digest,
-            "data_json": safe_json_dumps(payload),
-        }
+        values = {"id": star.id, **columns, "data_json": safe_json_dumps(payload)}
         names = list(values)
         update = ", ".join(f"{name} = excluded.{name}" for name in names if name != "id")
-        previous = connection.execute(
-            "SELECT star_key, light_curve_hash FROM stellar_objects WHERE id = ?", (star.id,)
-        ).fetchone()
         star_key = int(
             connection.execute(
                 f"INSERT INTO stellar_objects ({', '.join(names)}) VALUES ({', '.join('?' * len(names))}) "
@@ -2372,19 +3051,57 @@ class StarStore:
                 [values[name] for name in names],
             ).fetchone()[0]
         )
-        if previous is None or previous[1] != light_curve.digest:
-            if previous is not None:
-                connection.execute("DELETE FROM photometry_measurements WHERE star_key = ?", (star_key,))
-            if light_curve.rows:
-                point_columns = ", ".join(spec.column for spec in LIGHT_CURVE_FIELDS)
-                connection.executemany(
-                    f"INSERT INTO photometry_measurements (star_key, seq, {point_columns}) "
-                    f"VALUES (?, ?, {', '.join('?' * len(LIGHT_CURVE_FIELDS))})",
-                    ((star_key, *point) for point in light_curve.rows),
-                )
-        if not keep_stored_spectrum:
-            self._write_spectrum(connection, star, star_key, written_files, replaced_files)
+        self._write_light_curve(connection, star, star_key, light_curve)
+        self._write_spectrum(connection, star, star_key, written_files, replaced_files)
+        if detection_choice is not None:
+            self._write_detection(connection, star, star_key, detection_choice[0])
         return star_key
+
+    @staticmethod
+    def _write_light_curve(
+        connection: sqlite3.Connection, star: Any, star_key: int, light_curve: _LightCurve
+    ) -> None:
+        """Write a star's light-curve points, one row per frame.
+
+        A star with no photometry record (`None`) loses all its points. A
+        star whose light curve has points writes a row for each: a point of
+        a frame that has a row replaces it, and the rows of other frames stay.
+        A star with an empty light curve changes nothing. The frame of a
+        point comes from the star's `attach_light_curve_frames`, or from the
+        row the star was read with (same time), so a star read and saved
+        again writes the same rows.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        star : `StellarObject`
+            The star.
+        star_key : `int`
+            Its row key.
+        light_curve : `_LightCurve`
+            Its light-curve lists laid out as rows. A point with no frame or
+            no ``time_bjd_tdb`` raises a `StorageError`.
+        """
+        mask = int(
+            connection.execute(
+                "SELECT light_curve_lists FROM stellar_objects WHERE star_key = ?", (star_key,)
+            ).fetchone()[0]
+            or 0
+        )
+        if star.photometry is None:
+            connection.execute("DELETE FROM photometry_measurements WHERE star_key = ?", (star_key,))
+            mask = 0
+        elif light_curve.rows:
+            mask = _merge_list_masks(mask, light_curve.lists)
+            _upsert_points(connection, star, star_key, light_curve)
+        connection.execute(
+            "UPDATE stellar_objects SET light_curve_points = "
+            "(SELECT COUNT(*) FROM photometry_measurements WHERE star_key = ?), "
+            "light_curve_lists = ?, has_photometry = "
+            "EXISTS (SELECT 1 FROM photometry_measurements WHERE star_key = ?) WHERE star_key = ?",
+            (star_key, mask, star_key, star_key),
+        )
 
     def _write_spectrum(
         self,
@@ -2394,7 +3111,14 @@ class StarStore:
         written_files: list[str] | None,
         replaced_files: list[str] | None,
     ) -> None:
-        """Write a star's spectrum row, and its file when the arrays changed.
+        """Write a star's spectrum row for its stack.
+
+        The FITS file is written only when the arrays changed.
+
+        A star has one spectrum row for each stack. This writes (or replaces)
+        the row of the stack the star's spectrum belongs to and leaves the
+        rows of other stacks alone. A star with no spectrum removes the row
+        of the stack it was read with.
 
         Parameters
         ----------
@@ -2410,23 +3134,43 @@ class StarStore:
         Raises
         ------
         StorageError
-            If the star has spectrum arrays and no stacks folder is known.
+            If the star has a spectrum and no stack can be named for it, or it
+            has spectrum arrays and no stacks folder is known.
         """
-        stored = connection.execute(
-            "SELECT file_path FROM spectra WHERE star_key = ?", (star_key,)
-        ).fetchone()
         spectroscopy = star.spectroscopy
-        if spectroscopy is None or spectroscopy == type(spectroscopy)():
-            if stored is not None:
-                connection.execute("DELETE FROM spectra WHERE star_key = ?", (star_key,))
-                if stored[0] and replaced_files is not None:
-                    replaced_files.append(stored[0])
+        missing_file = star.__dict__.get(_MISSING_SPECTRUM_ATTRIBUTE)
+        choice = _stack_choice(connection, star, _SPECTRUM_STACK_ATTRIBUTE, spectral=True)
+        empty = spectroscopy is None or spectroscopy == type(spectroscopy)()
+        if empty or (missing_file is not None and not star.has_spectra):
+            if empty and choice is not None and star.__dict__.get(_SPECTRUM_STACK_ATTRIBUTE) is not None:
+                stored = connection.execute(
+                    "SELECT file_path FROM spectra WHERE star_key = ? AND stack_key = ?",
+                    (star_key, choice[0]),
+                ).fetchone()
+                if stored is not None:
+                    connection.execute(
+                        "DELETE FROM spectra WHERE star_key = ? AND stack_key = ?", (star_key, choice[0])
+                    )
+                    if stored[0] and replaced_files is not None:
+                        replaced_files.append(stored[0])
+            self._refresh_has_spectra(connection, star_key)
             return
+        if choice is None:
+            raise StorageError(
+                f"Cannot save the spectrum of star {star.id!r}: no stack of the library is named for it. "
+                "Name the stack the spectrum came from with attach_spectrum_stack, or give the star's "
+                "last target exactly one spectral stack.",
+                details={"star_id": star.id, "target_ids": list(star.target_ids)},
+            )
+        stack_key, target_id, configuration_key = choice
+        stored = connection.execute(
+            "SELECT file_path, file_sha256 FROM spectra WHERE star_key = ? AND stack_key = ?",
+            (star_key, stack_key),
+        ).fetchone()
         record = spectroscopy.model_dump(
             mode="python", by_alias=True, exclude_defaults=True, exclude_computed_fields=True
         )
         parts = _spectrum_parts(star.id, record)
-        target_id = star.target_ids[0] if star.target_ids else None
         relative_path = None
         file_sha256 = None
         if parts.arrays or parts.empty_columns:
@@ -2436,11 +3180,15 @@ class StarStore:
                     f"Cannot save the spectrum of star {star.id!r}: the library has no stacks folder.",
                     details={"star_id": star.id},
                 )
+            if (
+                stored is not None
+                and stored[0]
+                and os.path.basename(stored[0]) == os.path.basename(relative_path)
+            ):
+                relative_path = stored[0]
             path = resolve_spectrum_path(relative_path, self.stacks_path)
             if stored is not None and stored[0] == relative_path and os.path.exists(path):
-                file_sha256 = connection.execute(
-                    "SELECT file_sha256 FROM spectra WHERE star_key = ?", (star_key,)
-                ).fetchone()[0]
+                file_sha256 = stored[1]
             else:
                 file_sha256 = write_spectrum_file(
                     path,
@@ -2448,7 +3196,7 @@ class StarStore:
                     parts.empty_columns,
                     star_id=star.id,
                     target_id=target_id,
-                    configuration_key=None,
+                    configuration_key=configuration_key,
                     job_id=spectroscopy.generated_by_job_id,
                 )
                 if written_files is not None:
@@ -2459,8 +3207,7 @@ class StarStore:
         finite = [value for value in wavelengths if math.isfinite(value)]
         row = {
             "star_key": star_key,
-            "target_id": target_id,
-            "configuration_key": None,
+            "stack_key": stack_key,
             "file_path": relative_path,
             "file_sha256": file_sha256,
             "point_count": len(next(iter(parts.arrays.values()), [])),
@@ -2475,11 +3222,70 @@ class StarStore:
             "updated_at": _now_text(),
         }
         names = list(row)
-        update = ", ".join(f"{name} = excluded.{name}" for name in names if name != "star_key")
+        update = ", ".join(
+            f"{name} = excluded.{name}" for name in names if name not in ("star_key", "stack_key")
+        )
         connection.execute(
             f"INSERT INTO spectra ({', '.join(names)}) VALUES ({', '.join('?' * len(names))}) "
-            f"ON CONFLICT(star_key) DO UPDATE SET {update}",
+            f"ON CONFLICT(star_key, stack_key) DO UPDATE SET {update}",
             [row[name] for name in names],
+        )
+        self._refresh_has_spectra(connection, star_key)
+
+    @staticmethod
+    def _refresh_has_spectra(connection: sqlite3.Connection, star_key: int) -> None:
+        """Set a star's ``has_spectra`` flag from the spectrum rows it has.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        star_key : `int`
+            The star's row key.
+        """
+        connection.execute(
+            "UPDATE stellar_objects SET has_spectra = EXISTS (SELECT 1 FROM spectra WHERE star_key = ?) "
+            "WHERE star_key = ?",
+            (star_key, star_key),
+        )
+
+    @staticmethod
+    def _write_detection(connection: sqlite3.Connection, star: Any, star_key: int, stack_key: int) -> None:
+        """Write a star's pixel position, flux and radius for one stack.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        star : `StellarObject`
+            The star.
+        star_key : `int`
+            Its row key.
+        stack_key : `int`
+            The stack the values were found in.
+        """
+        star_data = star.star_data if isinstance(star.star_data, dict) else {}
+        if not star_data and star.flux is None and star.radius_px is None:
+            connection.execute(
+                "DELETE FROM stack_detections WHERE star_key = ? AND stack_key = ?", (star_key, stack_key)
+            )
+            return
+        connection.execute(
+            "INSERT INTO stack_detections "
+            "(star_key, stack_key, xcentroid, ycentroid, flux, fwhm, radius_px, star_data_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(star_key, stack_key) DO UPDATE SET "
+            "xcentroid = excluded.xcentroid, ycentroid = excluded.ycentroid, flux = excluded.flux, "
+            "fwhm = excluded.fwhm, radius_px = excluded.radius_px, star_data_json = excluded.star_data_json",
+            (
+                star_key,
+                stack_key,
+                coerce_float(star_data.get("xcentroid")),
+                coerce_float(star_data.get("ycentroid")),
+                coerce_float(star.flux),
+                coerce_float(star_data.get("fwhm")),
+                coerce_float(star.radius_px),
+                safe_json_dumps(star_data),
+            ),
         )
 
     def _remove_unreferenced(
@@ -2535,7 +3341,7 @@ def list_missing_spectrum_files(database_path: str, stacks_path: str | None) -> 
     -------
     missing : `list` [`tuple` [`str`, `str`]]
         (star id, relative file path) for each missing file. Empty when the
-        database does not exist or is not in the version 2 layout.
+        database does not exist or is not in the version 3 layout.
     """
     if not stacks_path or not os.path.exists(database_path):
         return []

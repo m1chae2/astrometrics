@@ -15,6 +15,10 @@ from pathlib import Path
 from astrometricslib import StellarObject
 from astrometricslib._internal.drivers import CatalogAccess
 from astrometricslib._internal.drivers.catalog_access import stellar_storage_payload
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult
 
 
@@ -33,6 +37,7 @@ def _make_catalog_access_in(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13"])
     return CatalogAccess(config=config)
 
 
@@ -73,7 +78,7 @@ def _measured_star() -> StellarObject:
         fluxesNormalized=[0.95, 1.05],
     )
     star.spectroscopy = SpectroscopyResult(wavelengthsAngstrom=[4000.0, 4010.0], intensities=[1.0, 2.0])
-    return star
+    return name_measurements(star)
 
 
 def _stored_record(catalog_access: CatalogAccess, star_id: str) -> dict:
@@ -136,6 +141,17 @@ def test_a_value_a_column_cannot_give_back_stays_in_the_record() -> None:
     assert payload["ra"] == "12.5"
     assert "dec" not in payload
     assert payload["targetIds"] == ["A, B"]
+
+
+def test_the_detection_values_leave_the_record_when_a_detection_row_holds_them() -> None:
+    """Check the pixel values are stored only in the detection row."""
+    star = StellarObject(id="X 1", name="X 1", starData={"xcentroid": 1.0}, flux=2.0, radiusPx=3.0)
+
+    kept = stellar_storage_payload(star)
+    moved = stellar_storage_payload(star, detections_stored=True)
+
+    assert {"starData", "flux", "radiusPx"} <= kept.keys()
+    assert not {"starData", "flux", "radiusPx"} & moved.keys()
 
 
 def test_the_star_radius_is_read_without_loading_the_records(tmp_path: Path) -> None:

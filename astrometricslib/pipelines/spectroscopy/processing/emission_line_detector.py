@@ -69,6 +69,8 @@ VERDICT_DETECTED = "detected"
 VERDICT_UNCLEAR = "unclear"
 VERDICT_NOT_SEEN = "not_seen"
 VERDICT_NOT_COVERED = "not_covered"
+# A star's line that a sky band shows too; see `refuse_nebula_light_lines`.
+VERDICT_NEBULA_LIGHT = "nebula_light"
 
 # Emission lines a nebula spectrum can show between the blue limit and
 # `MAXIMUM_FITTED_WAVELENGTH_ANGSTROM`. Each entry is a name and the
@@ -248,6 +250,27 @@ _MAXIMUM_INFLATION_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D40",
+)
+
+
+# A star's emission line is refused as nebula light when a sky band shows the
+# same line at least this many error bars above zero, in the same fit that
+# scored the star's line. 3 is `UNCLEAR_SIGNIFICANCE`: a bump the detector
+# would already call "unclear" in a sky band is enough, because a band that
+# holds nebula glow only needs to show it, not prove it, to cast doubt on the
+# star's line. It is its own parameter so it can be set apart from the
+# threshold for calling a line in the star itself. Not yet checked on any
+# data; set from the M 27 validation run of #239.
+NEBULA_BAND_BUMP_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.nebula_band_bump_significance",
+    default=3.0,
+    unit="sigma",
+    description="How many error bars above zero a sky band's line must be to refuse the star's same line.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D40",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 
 
@@ -725,3 +748,88 @@ def is_emission_line_source(lines: list[dict[str, object]]) -> bool:
     """
     detected_count = sum(1 for entry in lines if entry["verdict"] == VERDICT_DETECTED)
     return detected_count >= resolve(MINIMUM_DETECTED_FOR_EMISSION_SOURCE).value
+
+
+def refuse_nebula_light_lines(
+    star_lines: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    lower_band_level: np.ndarray,
+    upper_band_level: np.ndarray,
+    star_line_half_width_angstrom: float,
+    resolution_element_angstrom: float | None = None,
+) -> list[dict[str, object]]:
+    """Refuse the star's emission lines that a sky band shows too.
+
+    A star seen through a nebula picks up the nebula's glow in its reading
+    box, and the sky bands beside the trail hold that glow too. A line that
+    is in the star's spectrum and also in a sky band, at the same place
+    along the trail, is nebula light and not the star's own.
+
+    Each band's spectrum is tested with `detect_emission_lines`, with the
+    same line list, line model and significance as the star's own, and the
+    band's entry for a line (matched by the named lines it holds) is compared
+    with the star's entry for the same line.
+
+    Parameters
+    ----------
+    star_lines : `list` [`dict`]
+        The entries `detect_emission_lines` gave for the star's spectrum.
+    wavelength_angstrom : `numpy.ndarray`
+        The wavelength of each step along the trail. The star's spectrum
+        and both band spectra share this grid.
+    lower_band_level, upper_band_level : `numpy.ndarray`
+        The sky level of the band before and of the band after the reading
+        box at each step, in ADU per pixel, on the same grid. NaN where the
+        band had too few pixels.
+    star_line_half_width_angstrom : `float`
+        The half-width given to `detect_emission_lines` for the star. The
+        bands are tested with the same width, since the same line model
+        must be compared.
+    resolution_element_angstrom : `float`, optional
+        How much the instrument blurs one wavelength, in Angstroms.
+
+    Returns
+    -------
+    lines : `list` [`dict`]
+        A copy of `star_lines` in the same order. A line whose verdict was
+        detected or unclear, and that a band shows at or above
+        `NEBULA_BAND_BUMP_SIGNIFICANCE`, has verdict `VERDICT_NEBULA_LIGHT`
+        and these added keys: ``"nebula_light_bands"`` (a list of
+        ``"lower"`` and ``"upper"``) and ``"nebula_light_significance"``
+        (the larger band significance). Its star ``"significance"``
+        stays. Other entries are unchanged.
+    """
+    bump_significance = resolve(NEBULA_BAND_BUMP_SIGNIFICANCE).value
+    band_significance: dict[str, dict[str, float]] = {}
+    for band_name, band_level in (("lower", lower_band_level), ("upper", upper_band_level)):
+        band_lines = detect_emission_lines(
+            wavelength_angstrom,
+            np.asarray(band_level, dtype=float),
+            star_line_half_width_angstrom,
+            resolution_element_angstrom,
+        )
+        for entry in band_lines:
+            if "significance" not in entry:
+                continue
+            # Keyed by member line, so a band whose blends were cut
+            # differently (a different covered range) still matches.
+            for member in entry["members"]:  # type: ignore[attr-defined]
+                by_band = band_significance.setdefault(str(member), {})
+                by_band[band_name] = max(by_band.get(band_name, -math.inf), float(entry["significance"]))  # type: ignore[arg-type]
+
+    refused_verdicts = (VERDICT_DETECTED, VERDICT_UNCLEAR)
+    result: list[dict[str, object]] = []
+    for entry in star_lines:
+        copied = dict(entry)
+        if entry["verdict"] in refused_verdicts:
+            bumped: dict[str, float] = {}
+            for member in entry["members"]:  # type: ignore[attr-defined]
+                for name, value in band_significance.get(str(member), {}).items():
+                    if value >= bump_significance:
+                        bumped[name] = max(bumped.get(name, -math.inf), value)
+            if bumped:
+                copied["verdict"] = VERDICT_NEBULA_LIGHT
+                copied["nebula_light_bands"] = sorted(bumped)
+                copied["nebula_light_significance"] = max(bumped.values())
+        result.append(copied)
+    return result

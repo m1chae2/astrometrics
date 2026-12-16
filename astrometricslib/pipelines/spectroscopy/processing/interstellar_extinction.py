@@ -30,16 +30,20 @@ a(x) and b(x) are fixed polynomials and rational terms in x:
   x < 5.9 and otherwise F_a = -0.04473 (x - 5.9)^2 - 0.009779 (x - 5.9)^3
   and F_b = 0.2130 (x - 5.9)^2 + 0.1207 (x - 5.9)^3.
 
-The law holds from 1250 Angstroms (x = 8) to 3.33 micrometres (x = 0.3). The
-instrument here sees 3000 to 10000 Angstroms, so only the infrared piece, the
-optical piece and the first part of the ultraviolet piece are used.
+The law comes from the dust_extinction package (`CCM89`); the
+formula above is what it computes. The law holds from 1250 Angstroms
+(x = 8) to 3.33 micrometres (x = 0.3). The instrument here sees 3000 to
+10000 Angstroms, so only the infrared piece, the optical piece and the
+first part of the ultraviolet piece are used.
 
 This is an average law. Real dust differs from line of sight to line of
 sight, so a dereddened spectrum is a better estimate of the star's own
 colour, not an exact one.
 """
 
+import astropy.units as u
 import numpy as np
+from dust_extinction.parameter_averages import CCM89
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
@@ -81,34 +85,56 @@ CCM89_MINIMUM_WAVELENGTH_ANGSTROM = 1250.0
 CCM89_MAXIMUM_WAVELENGTH_ANGSTROM = 33333.0
 """The longest wavelength the law covers, in Angstroms (x = 0.3)."""
 
-# Edges of the three pieces, as x = 1 / (wavelength in micrometres).
-_X_INFRARED_TO_OPTICAL = 1.1
-_X_OPTICAL_TO_ULTRAVIOLET = 3.3
-_X_ULTRAVIOLET_BUMP_END = 5.9
 
-# Coefficients of the optical polynomial in y = x - 1.82, lowest power
-# first, from Cardelli, Clayton and Mathis (1989) equation 3a.
-_OPTICAL_A = (1.0, 0.17699, -0.50447, -0.02427, 0.72085, 0.01979, -0.77530, 0.32999)
-_OPTICAL_B = (0.0, 1.41338, 2.28305, 1.07233, -5.38434, -0.62251, 5.30260, -2.09002)
-_OPTICAL_Y_OFFSET = 1.82
-
-
-def _polynomial(coefficients: tuple[float, ...], y: np.ndarray) -> np.ndarray:
-    """Evaluate a polynomial whose lowest-power coefficient comes first.
+def _ccm89_law(r_v: float) -> CCM89:
+    """Build the dust_extinction form of the law for one R_V.
 
     Parameters
     ----------
-    coefficients : `tuple` [`float`]
-        The coefficients, constant term first.
-    y : `numpy.ndarray`
-        The values to evaluate at.
+    r_v : `float`
+        The ratio A(V) / E(B-V) of the dust.
 
     Returns
     -------
-    values : `numpy.ndarray`
-        The polynomial at each `y`.
+    law : `dust_extinction.parameter_averages.CCM89`
+        The Cardelli, Clayton and Mathis law for that R_V.
     """
-    return np.polynomial.polynomial.polyval(y, coefficients)
+    return CCM89(Rv=r_v)
+
+
+def _check_wavelengths(wavelength_angstrom: np.ndarray, r_v: float) -> np.ndarray:
+    """Check R_V and the wavelength range; return the wavelengths as floats.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `numpy.ndarray`
+        Wavelengths in Angstroms.
+    r_v : `float`
+        The ratio A(V) / E(B-V) of the dust.
+
+    Returns
+    -------
+    wavelengths : `numpy.ndarray`
+        The wavelengths as a float array.
+
+    Raises
+    ------
+    ValueError
+        If a wavelength lies outside the range the law covers, or `r_v` is
+        not positive.
+    """
+    if r_v <= 0:
+        raise ValueError(f"R_V must be positive, got {r_v}.")
+    wavelengths = np.asarray(wavelength_angstrom, dtype=float)
+    if wavelengths.size and (
+        np.nanmin(wavelengths) < CCM89_MINIMUM_WAVELENGTH_ANGSTROM
+        or np.nanmax(wavelengths) > CCM89_MAXIMUM_WAVELENGTH_ANGSTROM
+    ):
+        raise ValueError(
+            "The Cardelli, Clayton and Mathis law covers "
+            f"{CCM89_MINIMUM_WAVELENGTH_ANGSTROM:.0f} to {CCM89_MAXIMUM_WAVELENGTH_ANGSTROM:.0f} Angstroms."
+        )
+    return wavelengths
 
 
 def ccm89_extinction_ratio(wavelength_angstrom: np.ndarray, r_v: float | None = None) -> np.ndarray:
@@ -126,56 +152,14 @@ def ccm89_extinction_ratio(wavelength_angstrom: np.ndarray, r_v: float | None = 
     -------
     ratio : `numpy.ndarray`
         A(wavelength) / A(V) at each wavelength. It is 1.0 near 5500
-        Angstroms, larger in the blue and smaller in the red.
-
-    Raises
-    ------
-    ValueError
-        If a wavelength lies outside the range the law covers, or `r_v` is
-        not positive.
+        Angstroms, larger in the blue and smaller in the red. A wavelength
+        outside the range the law covers, or an `r_v` that is not positive,
+        raises `ValueError`.
     """
     if r_v is None:
         r_v = resolve(STANDARD_R_V).value
-    if r_v <= 0:
-        raise ValueError(f"R_V must be positive, got {r_v}.")
-    wavelengths = np.asarray(wavelength_angstrom, dtype=float)
-    if wavelengths.size and (
-        np.nanmin(wavelengths) < CCM89_MINIMUM_WAVELENGTH_ANGSTROM
-        or np.nanmax(wavelengths) > CCM89_MAXIMUM_WAVELENGTH_ANGSTROM
-    ):
-        raise ValueError(
-            "The Cardelli, Clayton and Mathis law covers "
-            f"{CCM89_MINIMUM_WAVELENGTH_ANGSTROM:.0f} to {CCM89_MAXIMUM_WAVELENGTH_ANGSTROM:.0f} Angstroms."
-        )
-    x = 1.0e4 / wavelengths
-    a = np.zeros_like(x)
-    b = np.zeros_like(x)
-
-    infrared = x < _X_INFRARED_TO_OPTICAL
-    a[infrared] = 0.574 * x[infrared] ** 1.61
-    b[infrared] = -0.527 * x[infrared] ** 1.61
-
-    optical = (x >= _X_INFRARED_TO_OPTICAL) & (x <= _X_OPTICAL_TO_ULTRAVIOLET)
-    y = x[optical] - _OPTICAL_Y_OFFSET
-    a[optical] = _polynomial(_OPTICAL_A, y)
-    b[optical] = _polynomial(_OPTICAL_B, y)
-
-    ultraviolet = x > _X_OPTICAL_TO_ULTRAVIOLET
-    xu = x[ultraviolet]
-    beyond_bump = np.clip(xu - _X_ULTRAVIOLET_BUMP_END, 0.0, None)
-    a[ultraviolet] = (
-        1.752
-        - 0.316 * xu
-        - 0.104 / ((xu - 4.67) ** 2 + 0.341)
-        + (-0.04473 * beyond_bump**2 - 0.009779 * beyond_bump**3)
-    )
-    b[ultraviolet] = (
-        -3.090
-        + 1.825 * xu
-        + 1.206 / ((xu - 4.62) ** 2 + 0.263)
-        + (0.2130 * beyond_bump**2 + 0.1207 * beyond_bump**3)
-    )
-    return a + b / r_v
+    wavelengths = _check_wavelengths(wavelength_angstrom, r_v)
+    return np.asarray(_ccm89_law(r_v)(wavelengths * u.AA), dtype=float)
 
 
 def extinction_magnitudes(
@@ -222,12 +206,14 @@ def redden_spectrum(
     Returns
     -------
     reddened_flux : `numpy.ndarray`
-        `flux` times 10 to the power of -0.4 A(wavelength).
+        `flux` times 10 to the power of -0.4 A(wavelength), from the
+        package's `extinguish`.
     """
     if r_v is None:
         r_v = resolve(STANDARD_R_V).value
-    dimming = extinction_magnitudes(wavelength_angstrom, ebv, r_v)
-    return np.asarray(flux, dtype=float) * 10.0 ** (-0.4 * dimming)
+    wavelengths = _check_wavelengths(wavelength_angstrom, r_v)
+    transmission = _ccm89_law(r_v).extinguish(wavelengths * u.AA, Ebv=ebv)
+    return np.asarray(flux, dtype=float) * np.asarray(transmission, dtype=float)
 
 
 def deredden_spectrum(
@@ -254,5 +240,6 @@ def deredden_spectrum(
     """
     if r_v is None:
         r_v = resolve(STANDARD_R_V).value
-    dimming = extinction_magnitudes(wavelength_angstrom, ebv, r_v)
-    return np.asarray(flux, dtype=float) * 10.0 ** (0.4 * dimming)
+    wavelengths = _check_wavelengths(wavelength_angstrom, r_v)
+    transmission = _ccm89_law(r_v).extinguish(wavelengths * u.AA, Ebv=ebv)
+    return np.asarray(flux, dtype=float) / np.asarray(transmission, dtype=float)

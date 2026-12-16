@@ -51,6 +51,19 @@ export enum TargetObjectType {
 }
 
 /**
+ * A product whose ``quality`` group is read through a generated class.
+ *
+ * A product's registered metrics become the fields of its typed quality
+ * class (see `pipelines/shared/quality/quality_class_generator.py`). Frames
+ * and stacks join this list when their quality groups are built from the
+ * registry.
+ */
+export enum QualityProduct {
+  LIGHT_CURVE = "light_curve",
+  SPECTRUM = "spectrum"
+}
+
+/**
  * The serializable form of an error.
  *
  * Every adapter sends this shape: the JSON-RPC ``error.data`` field, an MCP
@@ -924,13 +937,29 @@ export interface WavelengthZeroPointLine {
 }
 
 /**
+ * Two checks of one single line against the spectrum's zero point.
+ *
+ * Both are measurements, recorded for the later validation. Neither one
+ * changes the spectrum.
+ */
+export interface WavelengthZeroPointLineCheck {
+  name: string;
+  restWavelengthAngstrom: number;
+  offsetAngstrom: number;
+  offsetAngstromErr: number;
+  leftOutOffsetAngstrom?: number | null;
+  leftOutResidualAngstrom?: number | null;
+  scaleResidualAngstrom?: number | null;
+}
+
+/**
  * The zero-point offset measured for one spectrum, and what was done.
  *
- * The offset is the error-weighted mean of measured minus rest wavelength
- * over the independent measurements: the hydrogen lines fitted together
- * count as one, each other line as one. The pipeline shifts the spectrum's
- * wavelengths by it only when at least two lines were found and the
- * measurements agree with each other within their errors.
+ * The offset is the spectrum's own: it comes from a template shift fit
+ * (the spectrum slid against blurred reference spectra) when that is
+ * measured well, or else from the known lines. The lines are also a
+ * cross-check on the template fit. The pipeline shifts the spectrum's
+ * wavelengths by it only when `is_applied` says so.
  */
 export interface WavelengthZeroPointRecord {
   offsetAngstrom?: number | null;
@@ -942,6 +971,28 @@ export interface WavelengthZeroPointRecord {
   zeroOrderSaturatedPixelFraction?: number | null;
   isZeroOrderSaturated?: boolean | null;
   lines?: WavelengthZeroPointLine[];
+  reason?: string | null;
+  method?: string | null;
+  independentLineCount?: number;
+  templateOffsetAngstrom?: number | null;
+  templateOffsetAngstromErr?: number | null;
+  templateCurvatureAngstromErr?: number | null;
+  templateSystematicAngstromErr?: number | null;
+  templateMismatchAngstromErr?: number | null;
+  templateReducedChiSquare?: number | null;
+  templateChiSquareDrop?: number | null;
+  templateExplainedSignalFraction?: number | null;
+  templateIsWellMeasured?: boolean;
+  templateNuisanceName?: string | null;
+  lineOffsetAngstrom?: number | null;
+  lineOffsetAngstromErr?: number | null;
+  linesAreSufficient?: boolean;
+  templateMinusLineOffsetAngstrom?: number | null;
+  methodsAgree?: boolean | null;
+  lineChecks?: WavelengthZeroPointLineCheck[];
+  leftOutScatterAngstrom?: number | null;
+  scaleSlope?: number | null;
+  scaleSlopeErr?: number | null;
 }
 
 /**
@@ -2546,11 +2597,17 @@ export interface WeatherSample {
 
 /**
  * What a measurement describes. There is no night or target level.
+ *
+ * ``LIGHT_CURVE`` and ``SPECTRUM`` are the levels of a star's own products.
+ * They hold judgements of how far to trust one star's light curve or one
+ * star's spectrum, never the measurements the product itself carries.
  */
 export enum SubjectLevel {
   FRAME = "frame",
   STACK = "stack",
-  RUN = "run"
+  RUN = "run",
+  LIGHT_CURVE = "light_curve",
+  SPECTRUM = "spectrum"
 }
 
 /**
@@ -2928,6 +2985,13 @@ export interface QualityRowResolution {
  * The names of the tuned parameters whose values define how the metric
  * is measured. Changing one of those values means a new
  * `definition_version`. Empty when the metric uses none.
+ * product : `QualityProduct` or `None`
+ * The product whose ``quality`` group holds this metric as a field.
+ * ``None`` for a metric that is no product's field.
+ * is_headline : `bool`
+ * ``True`` for the one metric that is its product's headline. Only a
+ * metric with a `product` can be the headline, and the registry checks
+ * that each product has exactly one.
  * limits : `tuple` of `QualityLimit`
  * The limits that decisions made from this metric apply to its values
  * (or to counts worked out from them), with the source of each. Empty
@@ -2955,6 +3019,8 @@ export interface MetricSpec {
   exploratoryQuestion?: string;
   reviewDate?: string | null;
   definedBy?: string[];
+  product?: QualityProduct | null;
+  isHeadline?: boolean;
   limits?: QualityLimit[];
 }
 

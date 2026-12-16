@@ -603,3 +603,18 @@ def test_the_indices_of_many_stars_equal_the_indices_of_each_star_alone() -> Non
     together = vi.star_indices_of_series(model, series)
 
     assert together == [vi.star_indices(model, item) for item in series]
+
+
+def test_benjamini_hochberg_keeps_the_values_of_the_hand_written_rule() -> None:
+    """Fixed inputs give the q-values the earlier hand-written rule gave.
+
+    Expected values were computed by that rule before it was replaced by
+    `scipy.stats.false_discovery_control`. Ties, a probability of 0 and of 1,
+    and one NaN (which makes every q-value NaN) are covered.
+    """
+    probabilities = [0.5, 0.01, 0.01, 0.2, 1.0, 0.0, 0.03, 0.9]
+    q_values = vi.benjamini_hochberg(probabilities)
+
+    assert q_values == pytest.approx([2 / 3, 0.08 / 3, 0.08 / 3, 0.32, 1.0, 0.0, 0.06, 1.0], rel=1e-12)
+    assert vi.benjamini_hochberg([0.5]) == pytest.approx([0.5])
+    assert np.isnan(vi.benjamini_hochberg([0.01, np.nan, 0.5])).all()

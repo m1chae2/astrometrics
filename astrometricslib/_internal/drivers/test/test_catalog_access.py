@@ -14,6 +14,10 @@ from pytest_mock import MockerFixture
 from astrometricslib import StellarObject, Target
 from astrometricslib._internal.drivers import AbstractCatalogAccess, CatalogAccess
 from astrometricslib._internal.drivers.catalog_access import holds_measurements
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    name_measurements,
+    seed_measurement_targets,
+)
 from astrometricslib._internal.testing import astrometrics_with_drivers
 from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult
 
@@ -180,12 +184,14 @@ def test_dataset_version_increments_on_put_merge_and_delete(tmp_path: Path) -> N
     catalog_access = _build_catalog_access_with_stars(tmp_path, [])
     other_program = CatalogAccess(config=catalog_access.config)
     starting_version = catalog_access.get_dataset_version("stellar_catalog")
+    # The library holds the seeded target the measured star needs.
+    starting_target_version = catalog_access.get_dataset_version("target_catalog")
 
     catalog_access.put([StellarObject(id="Star1")], "stellar_catalog", {})
     assert catalog_access.get_dataset_version("stellar_catalog") == starting_version + 1
 
     # Only a measured star is saved, so Star2 carries a light curve.
-    measured = StellarObject(id="Star2", photometry=PhotometryResult(fluxes=[1.0]))
+    measured = name_measurements(StellarObject(id="Star2", photometry=PhotometryResult(fluxes=[1.0])))
     catalog_access.merge_and_record("stellar_catalog", [measured], lambda _old, new: new)
     assert other_program.get_dataset_version("stellar_catalog") == starting_version + 2
 
@@ -193,9 +199,9 @@ def test_dataset_version_increments_on_put_merge_and_delete(tmp_path: Path) -> N
     assert catalog_access.get_dataset_version("stellar_catalog") == starting_version + 3
 
     # A different dataset is counted on its own.
-    assert catalog_access.get_dataset_version("target_catalog") == 0
+    assert catalog_access.get_dataset_version("target_catalog") == starting_target_version
     catalog_access.put([], "target_catalog", {})
-    assert catalog_access.get_dataset_version("target_catalog") == 1
+    assert catalog_access.get_dataset_version("target_catalog") == starting_target_version + 1
     assert catalog_access.get_dataset_version("stellar_catalog") == starting_version + 3
 
 
@@ -214,6 +220,7 @@ def _build_catalog_access_with_stars(tmp_path: Path, stars) -> CatalogAccess:  #
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13"])
     catalog_access = CatalogAccess(config=config)
     catalog_access.put(stars, "stellar_catalog", {})
     return catalog_access
@@ -603,8 +610,8 @@ def test_only_a_star_with_a_light_curve_or_a_spectrum_is_saved(tmp_path: Path) -
     """Verify the save step drops a star that was only detected and named."""
     catalog_access = _build_catalog_access_with_stars(tmp_path, [])
     named_only = StellarObject(id="Gaia DR3 1", name="Gaia DR3 1")
-    measured = StellarObject(id="Gaia DR3 2", photometry=_light_curve())
-    with_spectrum = StellarObject(id="Gaia DR3 3", spectroscopy=_spectrum())
+    measured = name_measurements(StellarObject(id="Gaia DR3 2", photometry=_light_curve()))
+    with_spectrum = name_measurements(StellarObject(id="Gaia DR3 3", spectroscopy=_spectrum()))
     empty_curve = StellarObject(id="Gaia DR3 4", photometry=PhotometryResult(mean_flux=None))
 
     catalog_access.merge_and_record(
@@ -620,7 +627,9 @@ def test_a_merge_that_leaves_no_measurement_keeps_the_saved_row(tmp_path: Path) 
     """Verify a merge that would empty a saved star does not write it."""
     catalog_access = _build_catalog_access_with_stars(tmp_path, [])
     catalog_access.merge_and_record(
-        "stellar_catalog", [StellarObject(id="Vega", photometry=_light_curve())], lambda _old, new: new
+        "stellar_catalog",
+        [name_measurements(StellarObject(id="Vega", photometry=_light_curve()))],
+        lambda _old, new: new,
     )
 
     catalog_access.merge_and_record(

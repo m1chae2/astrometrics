@@ -20,6 +20,10 @@ from pytest_mock import MockerFixture
 
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess, StarPosition
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ConflictError
 from astrometricslib.models.moving_object import CascadeStage
@@ -412,10 +416,23 @@ def test_target_add_frame_validation(tmp_path: Path) -> None:
     assert len(target.frames) == 2
 
 
+def _spectral_stack() -> StackConfigurationResult:
+    """Make the spectral stack that a saved spectrum of the target belongs to.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult`
+        A Star Analyzer stack entry.
+    """
+    return StackConfigurationResult(
+        configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/library/spectrum.fits"
+    )
+
+
 def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture) -> None:
     """Tests analyze_frame_spectroscopy.
 
-    coordinates execution, target ID mapping, and database index saving.
+    coordinates execution and target ID mapping, and stores nothing.
     """
     from astrometricslib.foundation import config as config_loader
 
@@ -458,7 +475,9 @@ def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture
             ],
         )
 
-        target = Target(id="Vega")
+        target = Target(id="Vega", stacks=[_spectral_stack()])
+        # The saved spectrum belongs to a stack of the library's target.
+        CatalogAccess(config).put([target], "target_catalog", {})
         _context, objs = analyze_frame_spectroscopy(target, str(fit_path))
 
         assert len(objs) == 1
@@ -466,13 +485,8 @@ def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture
         assert "Vega" in objs[0].target_ids
         assert len(target.frames) == 1
 
-        # Verify recording
-        from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-
-        loaded = CatalogAccess(config).get("stellar_catalog", {})
-        assert len(loaded) == 1
-        assert loaded[0].id == "Vega_Star"
-        assert "Vega" in loaded[0].target_ids
+        # A single frame is no stack, so its spectrum is not stored.
+        assert CatalogAccess(config).get("stellar_catalog", {}) == []
     finally:
         config.update_config({"Image Library": {"path": original_path}})
         config_loader._instance = original_instance
@@ -511,7 +525,9 @@ def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns
             intensities=[1.0, 2.0],
         )
         assert other_star.has_spectra
-        catalog_access.put([other_star], "stellar_catalog", {})
+        # The spectrum belongs to a spectral stack of a library target.
+        seed_measurement_targets(catalog_access._database_path(), ["M 13"])
+        put_stars(catalog_access, [other_star])
 
         fit_path = tmp_path / "vega_spec.fits"
         arr = np.zeros((10, 10), dtype=np.float32)
@@ -542,12 +558,13 @@ def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns
             ],
         )
 
-        target = Target(id="Vega")
+        target = Target(id="Vega", stacks=[_spectral_stack()])
+        catalog_access.put([target], "target_catalog", {})
         analyze_frame_spectroscopy(target, str(fit_path))
 
         summaries = {s.id: s for s in catalog_access.list_star_summaries()}
         assert summaries["Unrelated_Star"].has_spectra is True
-        assert "Vega_Star" in summaries
+        assert "Vega_Star" not in summaries
     finally:
         config.update_config({"Image Library": {"path": original_path}})
         config_loader._instance = original_instance
@@ -841,6 +858,8 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     _use_a_synthetic_stack(monkeypatch, [frame.path for frame in frames], stars)
 
     target = Target(id="PhotometrySessionSplitTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
@@ -900,6 +919,8 @@ def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
     )
 
     target = Target(id="PhotometryAstrometrySeedTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
@@ -953,6 +974,8 @@ def test_target_analyze_target_photometry_measures_all_stars_but_saves_only_thos
         [("Bright", "Bright", (60.0, 60.0)), ("Faint", "Faint", (150.0, 150.0))],
     )
     target = Target(id="PhotometryFloorTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
@@ -989,6 +1012,8 @@ def test_a_rerun_of_photometry_replaces_the_targets_earlier_light_curves(
         frames.append(FrameRecord(path=str(frame_path), role="LIGHT", timestamp=moment.timestamp()))
     paths = [frame.path for frame in frames]
     target = Target(id="PhotometryRerunTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     _use_a_synthetic_stack(monkeypatch, paths, [("One", "One", positions[0]), ("Two", "Two", positions[1])])
     tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)

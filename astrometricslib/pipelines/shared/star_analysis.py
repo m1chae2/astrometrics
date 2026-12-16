@@ -131,8 +131,13 @@ def _spectrum_summary(star: Any) -> dict[str, Any]:
             "feature": _field(item, "feature"),
             "kind": _field(item, "kind"),
             "verdict": _field(item, "verdict"),
-            "depth_percent": _round(100.0 * (_field(item, "depth") or 0.0), 1),
+            # A feature with no verdict (`not_measurable`) may have no depth;
+            # it is shown as missing, not as 0%.
+            "depth_percent": _round(
+                None if _field(item, "depth") is None else 100.0 * _field(item, "depth"), 1
+            ),
             "p_value": _round(_field(item, "p_value"), 4),
+            "flags": list(_field(item, "flags") or []),
         }
         for item in (spectroscopy.probable_spectral_features or [])
         if _field(item, "verdict") not in ("not_detected", "not_covered", "not_seen")

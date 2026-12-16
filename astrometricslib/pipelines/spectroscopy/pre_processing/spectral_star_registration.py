@@ -32,7 +32,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.astrometry.processing.gaia_match import CLIP_SIGMAS, MAXIMUM_PASSES
 from astrometricslib.pipelines.shared.star_recording import is_unresolved_star
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -784,7 +784,7 @@ def _fit_sky_map_from_named_detections(
         mapped_x, mapped_y = sky_map.all_world2pix(pairs[:, 2], pairs[:, 3], 0)
         errors = np.hypot(mapped_x - pairs[:, 0], mapped_y - pairs[:, 1])
         median = np.median(errors[keep])
-        spread = MAD_TO_SIGMA * np.median(np.abs(errors[keep] - median))
+        spread = robust_sigma(errors[keep])
         new_keep = errors <= max(median + clip_sigmas * spread, sky_map_clip_floor_px)
         if np.array_equal(new_keep, keep):
             break

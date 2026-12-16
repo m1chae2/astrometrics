@@ -64,6 +64,11 @@ dependencies = [
     "scikit-image>=0.27.0rc1; python_version >= '3.15'",
     "pydantic>=1.10",
     "scipy",
+    # 2.0 or newer: the spectrum class is `Spectrum` (it was `Spectrum1D`). It
+    # carries each star's spectrum with its 1-sigma uncertainty (#239).
+    "specutils>=2.0",
+    # The CCM89 interstellar extinction law (#239), in place of our own copy.
+    "dust-extinction>=1.7",
     "tomlkit", # format-preserving TOML read/write for astrometrics.config.toml
     "uvicorn",
     "websockets", # uvicorn's WebSocket support (/ws/events, /ws/rpc, /ws/terminal)
@@ -328,6 +333,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "build/linux/record_performance.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"astrometricslib/models/test/test_astropy_fields.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # runs a fresh Python to check that importing astrometricslib does not import specutils
 "backend/tests/test_observatory_source.py" = ["suspicious-subprocess-import", "start-process-with-partial-path"] # starts a `sleep` to check that a restart ends child processes
 "build/tpm/preflight.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form pgrep, read only
 "build/tpm/cold_cache.py" = ["suspicious-subprocess-import"] # list-form fincore and vmtouch, read only

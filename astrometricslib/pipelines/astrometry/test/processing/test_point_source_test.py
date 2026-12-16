@@ -913,6 +913,56 @@ def test_the_numbers_do_not_depend_on_the_worker_count(
     assert parallel.status == serial.status
 
 
+def test_a_short_clean_star_list_in_small_blocks_gives_one_set_of_numbers(
+    crowd: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Small blocks spread a short list over the workers, same numbers.
+
+    The 63 clean stars of the crowd are about the size of a clean-star list
+    cut by `_CLEAN_SOURCES_PER_BLOCK`: blocks of 20 make 3 blocks, and the
+    numbers of one worker and of three are the same.
+    """
+    image = crowd["image"]
+    positions = np.array(
+        [(40 + 30 * i, 40 + 30 * j) for i in range(8) for j in range(8) if (i, j) != (3, 3)], float
+    )
+    task_counts: list[int] = []
+
+    class CountingExecutor(_InProcessExecutor):
+        """A stand-in pool that records how many tasks (blocks) it gets."""
+
+        def map(self, function: object, tasks: list) -> Iterator:
+            """Record the task count and run each task here.
+
+            Returns
+            -------
+            results : `Iterator`
+                The results in task order.
+            """
+            task_counts.append(len(tasks))
+            return super().map(function, tasks)
+
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", CountingExecutor)
+    serial = point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(1), sources_per_block=20
+    )
+    parallel = point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(3), sources_per_block=20
+    )
+    assert task_counts == [len(positions) // 20]
+    assert np.array_equal(parallel[0], serial[0], equal_nan=True)
+    assert np.array_equal(parallel[1], serial[1], equal_nan=True)
+
+    # The block count follows the block size: blocks of 10 make 6 blocks, and
+    # the default size (150) fits the whole short list as one.
+    task_counts.clear()
+    point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(3), sources_per_block=10
+    )
+    point_source_module._fit(image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(3))
+    assert task_counts == [len(positions) // 10]
+
+
 @pytest.mark.spawns_processes
 def test_real_worker_processes_give_the_numbers_of_one_worker(
     serial_run: dict, monkeypatch: pytest.MonkeyPatch

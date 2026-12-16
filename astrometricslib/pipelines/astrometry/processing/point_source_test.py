@@ -67,15 +67,16 @@ Any failure of the star-shape build or of a fit keeps every detection
 untested (probability 0.5), is logged at debug level and is returned as a
 warning text, so the job can record it. Nothing raises.
 
-The work can use several processor cores (the ``workers_per_job`` setting,
-see `_worker_count`). The nine star-shape builds run one per process. Each
-long list of fits is cut into blocks of the image, with a margin around each
-block (see `_fit`), and each process fits one block at a time. The cut
-depends only on the detections, so the numbers are the same for one worker
-and for many. With one worker, or when the caller is itself a worker process,
-everything runs in this process. A caller that tests several lists, or wants
-the processes started while it does other work, keeps one set of processes
-for all its calls with `point_source_worker_pool`.
+The work can use several processor cores (the ``workers_per_job`` setting, see
+`_worker_count`). The nine star-shape builds run one per process. Each long
+list of fits is cut into blocks of the image, with a margin around each block
+(see `_fit`), and each process fits one block at a time. The short list of
+clean stars is cut into smaller blocks, so it too is spread over the processes.
+The cut depends only on the detections, so the numbers are the same for one
+worker and for many. With one worker, or when the caller is itself a worker
+process, everything runs in this process. A caller that tests several lists, or
+wants the processes started while it does other work, keeps one set of
+processes for all its calls with `point_source_worker_pool`.
 """
 
 import hashlib
@@ -484,6 +485,16 @@ _STAR_WIDTH_MINIMUM_STARS = 5
 # blocks is fitted whole. The block count depends only on the list, never on
 # the number of workers, so the numbers do not depend on it either.
 _SOURCES_PER_BLOCK = 150
+# About how many detections one block of the clean-star fit holds. The clean
+# stars are a short list (a few hundred), so blocks of 150 would make only one
+# to three blocks and leave most workers idle. Small blocks spread the list
+# over the workers. As for `_SOURCES_PER_BLOCK`, the count depends only on the
+# list, not on the number of workers, so the numbers do not depend on it.
+# Smaller blocks change the image parts and the fit groups slightly: measured
+# on M 27 (2026-12-16), the probabilities moved by a median of 1.4e-7 and one
+# detection by 0.22, no detection changed between kept and dropped, and the
+# star search took about 22 s less.
+_CLEAN_SOURCES_PER_BLOCK = 20
 
 
 @dataclass(frozen=True)
@@ -1380,6 +1391,7 @@ def _fit(
     width: float,
     noise: float,
     pool: _WorkerPool,
+    sources_per_block: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Fit each position with the star shape and read ``qfit`` and ``cfit``.
 
@@ -1394,14 +1406,15 @@ def _fit(
     `_fit_here`).
 
     A list of two blocks' worth of detections or more is cut into blocks
-    (`_split_into_blocks`), each fitted on its own part of the image; the
-    ``pool`` runs them at once. A block also fits the detections within a
-    margin around it, so the neighbors across the cut are seen, and returns
-    only its own. The margin is the local background ring and the fit box,
-    plus two grouping distances, so a detection's ring, fit box and group are
-    all inside the part. The blocks depend only on the positions, so one
-    worker and many give the same numbers. (A fit is not exactly the same
-    when the part's corner moves, so a block is the same part in both cases.)
+    (`_split_into_blocks`) of about ``sources_per_block`` detections, each
+    fitted on its own part of the image; the ``pool`` runs them at once. A
+    block also fits the detections within a margin around it, so the neighbors
+    across the cut are seen, and returns only its own. The margin is the local
+    background ring and the fit box, plus two grouping distances, so a
+    detection's ring, fit box and group are all inside the part. The blocks
+    depend only on the positions, so one worker and many give the same numbers.
+    (A fit is not exactly the same when the part's corner moves, so a block is
+    the same part in both cases.)
 
     Parameters
     ----------
@@ -1417,6 +1430,9 @@ def _fit(
         The pixel noise, the weight of the fit.
     pool : `_WorkerPool`
         Where to run the fits; one worker fits here, all at once.
+    sources_per_block : `int`, optional
+        About how many detections one block holds; `_SOURCES_PER_BLOCK` when
+        not given. The short clean-star list uses `_CLEAN_SOURCES_PER_BLOCK`.
 
     Returns
     -------
@@ -1435,7 +1451,9 @@ def _fit(
         aperture_radius=float(resolve(POINT_SOURCE_FIT_APERTURE_FWHM).value) * width,
         noise=noise,
     )
-    block_count = len(positions) // _SOURCES_PER_BLOCK
+    if sources_per_block is None:
+        sources_per_block = _SOURCES_PER_BLOCK
+    block_count = len(positions) // sources_per_block
     if block_count < 2:
         return _fit_here(image, model, positions, settings)
     margin = max(outer, box) + box + 2.0 * settings.grouping_distance
@@ -2209,7 +2227,9 @@ def _make_fixture(
     method, model, center_epsf, warning = _build_shape(image, positions, clean, width, pool)
     if method == "none":
         return _Fixture(method=method, warning=warning)
-    clean_qfit, clean_cfit = _fit(image, model, positions[clean], width, noise, pool)
+    clean_qfit, clean_cfit = _fit(
+        image, model, positions[clean], width, noise, pool, sources_per_block=_CLEAN_SOURCES_PER_BLOCK
+    )
     likelihoods = _build_likelihoods(center_epsf, snr[clean], clean_qfit, clean_cfit, noise, width, pool)
     fixture = _Fixture(method=method, warning=warning, model=model, likelihoods=likelihoods)
     for index, q_value, c_value in zip(clean, clean_qfit, clean_cfit, strict=True):

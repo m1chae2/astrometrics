@@ -194,6 +194,7 @@ astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ROW_LI
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_VIZIER_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CACHE_SIZE,How many images' star shapes are kept in memory; speed only
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CFIT_FLOOR_WINDOW_DEX,"Structure of the point-source test (AST-26), not a tuned value"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CLEAN_SOURCES_PER_BLOCK,"Detections in one image block of the clean-star fit; speed, and a result changes only at the fit's noise level"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CONCENTRATION_INNER_FWHM,"Structure of the point-source test (AST-26), not a tuned value"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_LOG_SNR_FLOOR,Lower clamp of the signal-to-noise ratio in the likelihood tables; below the faintest detection
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_RANDOM_SEED,Fixed seed so two runs on one image give one answer

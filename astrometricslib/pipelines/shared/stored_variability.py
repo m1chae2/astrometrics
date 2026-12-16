@@ -16,7 +16,9 @@ the library's stored catalog answers (see ``drivers/catalog_cache.py``):
   that names the stars is what asks SIMBAD.
 
 A catalog that cannot be reached and has nothing stored leaves the star's
-answer blank, which stays "unverified" and never counts as "not listed". The
+answer blank, which stays "unverified" and never counts as "not listed". An
+unreachable catalog is a status, not an error: the fill logs a warning, lists
+the catalog in the report and returns, so the run goes on. The
 answers go in the star's catalog values (``catalog.variability`` and
 ``catalog.object_types``), so a star that no catalog named (``catalog`` is
 `None`) has nowhere to hold one and is skipped. The stars are changed in
@@ -61,6 +63,7 @@ from astrometricslib.pipelines.shared.variable_star_catalogs import (
     look_up_vsx,
     vsx_types_from_matches,
 )
+from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +257,7 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
                         matched.append(matches)
                 else:
                     classes.update(look_up_gaia_classes(table[group]))
-        except ExternalServiceError as unreached:
+        except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as unreached:
             logger.warning("%s", unreached)
             report.unreached.append(f"{name} listings could not be read: {unreached}")
             continue
@@ -302,7 +305,7 @@ def _fill_simbad(stars: Sequence[StellarObject], simbad: Any, report: Variabilit
     radius = float(center.separation(sky).deg.max()) + 0.05
     try:
         table = reader(center, f"{radius:.4f}d", votable_fields=STAR_REGION_VOTABLE_FIELDS, row_limit=5000)
-    except ExternalServiceError as unreached:
+    except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as unreached:
         logger.warning("%s", unreached)
         report.unreached.append(f"SIMBAD types could not be read: {unreached}")
         return

@@ -14,6 +14,7 @@ import astropy.units as u
 import pytest
 from astropy.coordinates import SkyCoord
 from astropy.table import Table
+from astroquery.exceptions import RemoteServiceError
 
 from astrometricslib.foundation.parameter_context import parameter_context, record_basis
 from astrometricslib.foundation.run_bases import REFERENCE_SETUP_BASES
@@ -228,3 +229,42 @@ def test_the_catalog_variability_is_none_until_a_catalog_is_asked() -> None:
     """With no answer from any catalog there is nothing to say."""
     assert catalog_variability_from_answers([], None, None) is None
     assert catalog_variability_from_answers(["*"], None, None).verdict is KnownVariability.NOT_LISTED
+
+
+def test_an_unreachable_vsx_leaves_the_answer_unknown_and_the_fill_returns(
+    monkeypatch: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A VSX lookup that fails with astroquery's service error is a status.
+
+    The VSX answer stays blank, the Gaia answer is still filled, the report
+    names VSX as unreached, and the log line is a warning, not an error.
+    """
+
+    def unreachable(_positions: Table) -> None:
+        """Fail as VizieR does when the Harvard mirror is down.
+
+        Raises
+        ------
+        RemoteServiceError
+            Always.
+        """
+        raise RemoteServiceError("The database is not currently reachable")
+
+    monkeypatch.setattr(stored_variability, "look_up_vsx", unreachable)
+    monkeypatch.setattr(stored_variability, "look_up_gaia_classes", lambda _positions: {777: "ECL"})
+    monkeypatch.setattr(
+        stored_variability,
+        "gaia_flags_from_classes",
+        lambda numbers, _classes: dict.fromkeys(numbers, "VARIABLE"),
+    )
+    star = _star(gaia_source_id=777)
+
+    with caplog.at_level("WARNING"):
+        report = fill_known_variability([star])
+
+    assert report.filled["VSX"] == 0
+    assert report.filled["Gaia DR3"] == 1
+    assert len(report.unreached) == 1
+    assert "VSX" in report.unreached[0]
+    assert star.catalog.variability.catalogs == ["Gaia DR3"]
+    assert [record.levelname for record in caplog.records] == ["WARNING"]

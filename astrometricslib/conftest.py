@@ -122,6 +122,9 @@ def _seed_synthetic_test_library(directories: SimpleNamespace) -> None:
 # 5. Mock astroquery to avoid external calls
 from unittest.mock import MagicMock
 
+# The exception classes the library already holds (set by the root conftest)
+# are kept, so a test that raises one is caught by the library's own handlers.
+_earlier_exceptions = sys.modules.get("astroquery.exceptions")
 mock_astroquery = MagicMock()
 sys.modules["astroquery"] = mock_astroquery
 sys.modules["astroquery.simbad"] = mock_astroquery.simbad
@@ -134,7 +137,12 @@ sys.modules["astroquery.vizier"] = mock_astroquery.vizier
 mock_astroquery.vizier.Vizier.return_value.query_region.return_value = []
 # Code catches astroquery's own TimeoutError, so the stand-in must be a
 # real exception class rather than a mock attribute.
-mock_astroquery.exceptions.TimeoutError = type("TimeoutError", (Exception,), {})
+mock_astroquery.exceptions.TimeoutError = getattr(
+    _earlier_exceptions, "TimeoutError", type("TimeoutError", (Exception,), {})
+)
+mock_astroquery.exceptions.RemoteServiceError = getattr(
+    _earlier_exceptions, "RemoteServiceError", type("RemoteServiceError", (Exception,), {})
+)
 sys.modules["astroquery.exceptions"] = mock_astroquery.exceptions
 
 

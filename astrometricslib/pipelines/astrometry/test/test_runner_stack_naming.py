@@ -16,6 +16,7 @@ import astropy.units as u
 import pytest
 from astropy.coordinates import SkyCoord
 from astropy.table import QTable
+from astroquery.exceptions import RemoteServiceError
 
 from astrometricslib._internal.drivers import fits_access
 from astrometricslib._internal.drivers.library_tables import StackReference
@@ -33,6 +34,7 @@ from astrometricslib.pipelines.astrometry import pipeline as astrometry_pipeline
 from astrometricslib.pipelines.astrometry import runner
 from astrometricslib.pipelines.astrometry.processing import gaia_tile_queries, stack_identification
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result, run_pipeline
+from astrometricslib.pipelines.shared import stored_variability
 
 SOLVED_MAP = object()
 
@@ -392,6 +394,80 @@ def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
     assert saved_job_ids == [("job-9", "job-9")]
     # Only the stars a catalog named are given to the variability fill.
     assert filled == [[star]]
+
+
+def test_the_run_completes_when_the_variability_catalog_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A VizieR variability lookup that fails does not fail the run.
+
+    The real fill runs; its VSX lookup raises astroquery's service error, and
+    the stars are still saved.
+    """
+    star = StellarObject(
+        id="Gaia DR3 11",
+        name="Gaia DR3 11",
+        sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg),
+        catalog=CatalogValues(source="SIMBAD", job_id="", sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg)),
+    )
+    context = _context()
+    context.stellar_objects = [star]
+    saved_job_ids: list[tuple[str, str]] = []
+
+    class FakePipeline:
+        """Stand-in pipeline that returns a fixed context, reading no image."""
+
+        def __init__(self, drivers: object = None) -> None:
+            """Accept the drivers the runner passes."""
+
+        def process(self, *args: Any, **kwargs: Any) -> SimpleNamespace:
+            """Return the canned context.
+
+            Returns
+            -------
+            context : `SimpleNamespace`
+                The pre-built context.
+            """
+            return context
+
+    def save(stars: list, **_keywords: Any) -> tuple[list, None]:
+        """Note the job id each star holds when it is saved.
+
+        Returns
+        -------
+        saved : `tuple`
+            The stars and no breakdown.
+        """
+        saved_job_ids.extend((item.sky_job_id, item.catalog.job_id) for item in stars)
+        return stars, None
+
+    monkeypatch.setattr(astrometry_pipeline, "AstrometryPipeline", FakePipeline)
+    monkeypatch.setattr(runner, "drop_unresolved_stars", lambda stars, **_: (stars, None))
+    monkeypatch.setattr(runner, "_fill_target_position", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_save_stack_detections", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_write_stack_detections", lambda *_args, **_keywords: None)
+
+    def unreachable(_positions: object) -> None:
+        """Fail as VizieR does when the mirror is down.
+
+        Raises
+        ------
+        RemoteServiceError
+            Always.
+        """
+        raise RemoteServiceError("The database is not currently reachable")
+
+    monkeypatch.setattr(stored_variability, "look_up_vsx", unreachable)
+    monkeypatch.setattr(stored_variability, "look_up_gaia_classes", lambda _positions: {})
+    monkeypatch.setattr(runner, "record_pipeline_stars", save)
+    monkeypatch.setattr(runner, "_name_stack_stars", lambda *_args, **_keywords: {"status": "named"})
+    monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
+    monkeypatch.setattr(gaia_tile_queries, "reset_gaia_query_statistics", lambda: None)
+
+    runner.AstrometryPipelineAdapter().run(_request(job_id="job-9"), None)
+
+    assert saved_job_ids == [("job-9", "job-9")]
 
 
 def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:

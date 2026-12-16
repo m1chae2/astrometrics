@@ -188,15 +188,29 @@ uv_pip_install pyindi-client || log "WARNING: pyindi-client install failed; INDI
 # toolkit already on the machine (for example in /usr/local/cuda), and if there
 # is none the app uses the CPU.
 # As of 2026-12, CuPy has no wheel for Python 3.15 (its newest are for 3.14), so
-# the install below fails on 3.15 with the warning, and photometry measures on
-# the CPU. astrometricslib/_internal/drivers/gpu.py imports CuPy inside
+# the wheel install fails on 3.15. When the CUDA toolkit's compiler (nvcc) is
+# on the machine, the plain cupy package is then built from source against
+# that toolkit (about 20 minutes, or less with only the card's own
+# architecture). Without nvcc, or if that build fails too, photometry measures
+# on the CPU. astrometricslib/_internal/drivers/gpu.py imports CuPy inside
 # try/except ImportError, which also keeps that import eager under lazy imports.
 if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   CUDA_MAJOR="$(nvidia-smi | sed -nE 's/.*CUDA (UMD )?Version: *([0-9]+)\..*/\2/p' | head -n 1)"
   case "$CUDA_MAJOR" in
     13|12)
       log "NVIDIA card found (CUDA $CUDA_MAJOR). Installing CuPy (GPU photometry)..."
-      uv_pip_install "cupy-cuda${CUDA_MAJOR}x" || log "WARNING: CuPy install failed; photometry will measure on the CPU."
+      if ! uv_pip_install "cupy-cuda${CUDA_MAJOR}x"; then
+        CUDA_ROOT="${CUDA_PATH:-/usr/local/cuda}"
+        if [ -x "$CUDA_ROOT/bin/nvcc" ]; then
+          log "No CuPy wheel for this Python. Building CuPy from source with $CUDA_ROOT/bin/nvcc (this takes several minutes)..."
+          CUDA_PATH="$CUDA_ROOT" PATH="$CUDA_ROOT/bin:$PATH" \
+            CUPY_NVCC_GENERATE_CODE=current CUPY_NUM_BUILD_JOBS="$(nproc)" \
+            uv_pip_install --no-binary cupy cupy \
+            || log "WARNING: CuPy build from source failed; photometry will measure on the CPU."
+        else
+          log "WARNING: CuPy install failed and no CUDA toolkit (nvcc) was found to build it; photometry will measure on the CPU."
+        fi
+      fi
       ;;
     *)
       log "NVIDIA card found, but its driver reports CUDA '${CUDA_MAJOR:-unknown}', not 12 or 13. Skipping CuPy; photometry will measure on the CPU."

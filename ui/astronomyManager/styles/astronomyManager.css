@@ -195,6 +195,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     font-size: var(--compact-font-size);
 }
 
@@ -204,6 +205,7 @@
 
 .analysis-value {
     font-weight: 500;
+    text-align: right;
     color: var(--text-primary, var(--white));
 }
 
@@ -282,25 +284,7 @@
     opacity: 0.5;
 }
 
-/* The plain sentences of the column: what kind of star, the lines found and the brightness. */
-.stellar-analysis-details__sentence {
-    margin: 0;
-    line-height: 1.4;
-    color: var(--text-primary, var(--white));
-}
-
-.stellar-analysis-details__lines {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    line-height: 1.4;
-    color: var(--text-primary, var(--white));
-}
-
-/* Measurement details: one closed section that holds every number behind the sentences. */
+/* Measurement details: one closed section that holds every number behind the summary rows. */
 .stellar-analysis-details__measurements {
     background: color-mix(in srgb, var(--white) 3%, transparent);
     border: 1px solid color-mix(in srgb, var(--white) 5%, transparent);

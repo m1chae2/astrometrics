@@ -5,10 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-    asSentence,
     describeBrightnessChange,
     describeSpectralClassInWords,
-    formatPeriodInWords,
     plainFeatureName,
     buildStarListSubtitle,
     formatCatalogMagnitude,
@@ -635,13 +633,13 @@ describe('formatStarDisplayName', () => {
   });
 });
 
-describe('plain wording for the Stellar Analysis sentences', () => {
-    /** Each class letter gets plain words, and an emission-line class says it has bright lines. */
+describe('plain wording for the Stellar Analysis rows', () => {
+    /** Each class letter gets short plain words, and an emission-line class adds bright lines. */
     it('describes class letters in words', () => {
-        expect(describeSpectralClassInWords('G')).toBe('A yellow star like the Sun (class G)');
-        expect(describeSpectralClassInWords('M')).toBe('A cool red star (class M)');
-        expect(describeSpectralClassInWords('Be')).toBe('A hot blue-white star with bright lines (class Be)');
-        expect(describeSpectralClassInWords('C')).toBe('');
+        expect(describeSpectralClassInWords('G')).toBe('G · yellow, like the Sun');
+        expect(describeSpectralClassInWords('M')).toBe('M · cool, red');
+        expect(describeSpectralClassInWords('Be')).toBe('Be · hot, blue-white, bright lines');
+        expect(describeSpectralClassInWords('C')).toBe('C');
     });
 
     /** Known lines get plain names; an unknown line falls back to its short name. */
@@ -649,21 +647,6 @@ describe('plain wording for the Stellar Analysis sentences', () => {
         expect(plainFeatureName('Sodium D doublet')).toBe('Sodium');
         expect(plainFeatureName('[O III] 4959+5007')).toBe('Oxygen ([O III])');
         expect(plainFeatureName('Unknown line (X 1234)')).toBe('X 1234');
-    });
-
-    /** Periods are written in whole words. */
-    it('writes periods in words', () => {
-        expect(formatPeriodInWords(3.1)).toBe('3.10 days');
-        expect(formatPeriodInWords(0.25)).toBe('6.0 hours');
-        expect(formatPeriodInWords(0.03)).toBe('43.2 minutes');
-        expect(formatPeriodInWords(null)).toBe('n/a');
-    });
-
-    /** A library note becomes a sentence. */
-    it('turns a note into a sentence', () => {
-        expect(asSentence('the sky shows the same lines')).toBe('The sky shows the same lines.');
-        expect(asSentence('Already a sentence.')).toBe('Already a sentence.');
-        expect(asSentence('')).toBe('');
     });
 
     /** The brightness change is read from the library's answer for each setup. */

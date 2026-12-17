@@ -1,7 +1,7 @@
 /**
- * @fileoverview The Stellar Analysis column of the Astronomy Manager. It answers in plain sentences:
- * how far the result can be trusted (the Quality card), what kind of star it is, which lines its
- * spectrum shows, and whether its brightness changes. Every number behind those sentences sits in
+ * @fileoverview The Stellar Analysis column of the Astronomy Manager. It answers in short label and
+ * value rows: how far the result can be trusted (the Quality card), what kind of star it is, which
+ * lines its spectrum shows, and whether its brightness changes. Every number behind those rows sits in
  * one closed "Measurement details" section: the type's range and likelihood, the reddening and
  * redshift, the catalog comparison, the tables of tested lines, the variability of each setup, and
  * the Lomb-Scargle and Box-fitting Least Squares (BLS) search results.
@@ -11,7 +11,6 @@ import React from 'react';
 import '../styles/astronomyManager.css';
 import {
     MISSING_VALUE_TEXT,
-    asSentence,
     catalogComparisonNotes,
     describeBrightnessChange,
     describeClassification,
@@ -25,7 +24,6 @@ import {
     formatFeaturePValue,
     formatFeatureSignificance,
     formatPeriod,
-    formatPeriodInWords,
     formatReddening,
     formatRedshift,
     formatTimestampsSpan,
@@ -113,7 +111,7 @@ const FeatureTable: React.FC<{
 );
 
 /**
- * One labeled value inside Measurement details.
+ * One labeled value: a summary row or a row inside Measurement details.
  * @param props The label, the value and the hover text.
  * @return The row.
  */
@@ -136,8 +134,15 @@ const DetailHeading: React.FC<{ text: string; info?: string }> = ({ text, info }
     </div>
 );
 
+/** One label and value row of a summary box, with an optional hover text. */
+interface SummaryRow {
+    label: string;
+    value: string;
+    title?: string;
+}
+
 /**
- * Renders the Quality card, then plain sentences on the kind of star, the lines found and the
+ * Renders the Quality card, then short rows on the kind of star, the lines found and the
  * brightness, then every measured number in a closed Measurement details section.
  */
 export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
@@ -219,66 +224,56 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
         );
     }
 
-    // What kind of star: the class in words, then what the catalog lists.
-    const kindSentences: string[] = [];
+    // What kind of star: the class with plain words, then what the catalog lists.
+    const kindRows: SummaryRow[] = [];
     if (isGlowingGas) {
-        kindSentences.push('This light comes from glowing gas, like a nebula, not from a star, so it has no star type.');
+        kindRows.push({ label: 'Object', value: 'Glowing gas (nebula)' });
     } else if (classification) {
-        const classWords = describeSpectralClassInWords(classification.spectralClass);
-        kindSentences.push(classWords ? `${classWords}.` : `Class ${classification.spectralClass}.`);
+        kindRows.push({ label: 'Type', value: describeSpectralClassInWords(classification.spectralClass) });
         if (catalogTypeText !== MISSING_VALUE_TEXT) {
-            if (classification.differsFromCatalog) {
-                kindSentences.push(`The catalog lists ${catalogTypeText}, which differs; worth a closer look.`);
-            } else if (spectroscopy?.catalogComparison) {
-                kindSentences.push(`The catalog lists ${catalogTypeText}, which agrees.`);
-            } else {
-                kindSentences.push(`The catalog lists ${catalogTypeText}.`);
-            }
+            let catalogValue = catalogTypeText;
+            if (classification.differsFromCatalog) catalogValue = `${catalogTypeText} · differs`;
+            else if (spectroscopy?.catalogComparison) catalogValue = `${catalogTypeText} · agrees`;
+            kindRows.push({ label: 'Catalog', value: catalogValue });
         }
     } else if (hasSpectrum) {
-        kindSentences.push('No star type could be found from this spectrum.');
-        kindSentences.push(asSentence(classificationNote) || 'No reason was given.');
+        kindRows.push({ label: 'Type', value: 'Not found' });
     }
-    // A caution about a type that was found, such as dust that was not removed.
-    const kindNote = !isGlowingGas && classification ? asSentence(classificationNote) : '';
+    // The library's own note, shown as it is: why there is no type, or a caution about the one found.
+    const kindNote = isGlowingGas ? '' : classificationNote.trim();
 
     // Brightness: how much was measured, whether it changes, and any repeating pattern.
-    const brightnessSentences: string[] = [];
-    let brightnessChangeTitle: string | undefined;
+    const brightnessRows: SummaryRow[] = [];
     if (pointCount > 0) {
-        const measurementWord = pointCount === 1 ? 'measurement' : 'measurements';
-        brightnessSentences.push(
-            timeSpanText ? `${pointCount} ${measurementWord} over ${timeSpanText}.` : `${pointCount} ${measurementWord}.`
-        );
+        brightnessRows.push({
+            label: 'Measurements',
+            value: timeSpanText ? `${pointCount} over ${timeSpanText}` : `${pointCount}`,
+        });
     }
     const brightnessChange = describeBrightnessChange(setups);
     if (brightnessChange === 'changes') {
-        brightnessSentences.push('Its brightness changes by more than the noise.');
+        brightnessRows.push({ label: 'Change', value: 'Beyond noise' });
     } else if (brightnessChange === 'steady') {
-        brightnessSentences.push('Its brightness stays steady within the noise.');
+        brightnessRows.push({ label: 'Change', value: 'Steady within noise' });
     } else if (brightnessChange === 'not_judged') {
-        brightnessSentences.push('Whether its brightness changes was not judged.');
-        brightnessChangeTitle = setups.map((setup) => setup.reason ?? '').filter((reason) => !!reason).join(' ');
+        const reasons = setups.map((setup) => setup.reason ?? '').filter((reason) => !!reason).join(' ');
+        brightnessRows.push({ label: 'Change', value: 'Not judged', title: reasons || undefined });
     }
-    if (periodogramIsSignificant) {
-        const period = formatPeriodInWords(periodogram.bestPeriodDays);
-        brightnessSentences.push(
-            periodogram.verdict === 'detected'
-                ? `Its brightness repeats every ${period}.`
-                : `Its brightness may repeat every ${period}.`
-        );
+    if (hasSearchResult) {
+        const tooFew = [periodogram, transitCandidate].some((result) => result?.verdict === 'insufficient_data');
+        let periodValue = tooFew ? 'Too few measurements' : 'None found';
+        if (periodogramIsSignificant) {
+            const period = formatPeriod(periodogram.bestPeriodDays);
+            periodValue = periodogram.verdict === 'detected' ? period : `${period} · possible`;
+        }
+        brightnessRows.push({ label: 'Period', value: periodValue });
     }
     if (transitIsSignificant) {
-        const period = formatPeriodInWords(transitCandidate.periodDays);
-        brightnessSentences.push(
-            transitCandidate.verdict === 'detected' ? `It dims every ${period}.` : `It may dim every ${period}.`
-        );
-    }
-    if (hasSearchResult && !periodogramIsSignificant && !transitIsSignificant) {
-        const tooFew = [periodogram, transitCandidate].some((result) => result?.verdict === 'insufficient_data');
-        brightnessSentences.push(
-            tooFew ? 'There were too few measurements to search for a repeating pattern.' : 'No repeating pattern was found.'
-        );
+        const period = formatPeriod(transitCandidate.periodDays);
+        brightnessRows.push({
+            label: 'Dips',
+            value: transitCandidate.verdict === 'detected' ? `Every ${period}` : `Every ${period} · possible`,
+        });
     }
 
     // A short line for the panel, and the fuller explanation for its tooltip.
@@ -296,7 +291,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                 (!canRunTransitSearch ? ' The repeating-dip search needs more measurements.' : '');
         }
     }
-    const showBrightness = brightnessSentences.length > 0 || !!periodSearchNote || canAnalyze || !!analysisError;
+    const showBrightness = brightnessRows.length > 0 || !!periodSearchNote || canAnalyze || !!analysisError;
 
     const missingCycle = periodogram && !periodogramIsSignificant ? describeMissingPattern(periodogram, 'peak') : null;
     const missingDip =
@@ -307,12 +302,16 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
         <div className="stellar-analysis-details">
             {qualitySection}
 
-            {kindSentences.length > 0 && (
+            {kindRows.length > 0 && (
                 <div className="stellar-analysis-details__section">
                     <div className="stellar-analysis-details__section-title">
                         {isGlowingGas ? 'What kind of object' : 'What kind of star'}
                     </div>
-                    <p className="stellar-analysis-details__sentence">{kindSentences.join(' ')}</p>
+                    <div className="stellar-analysis-details__grid">
+                        {kindRows.map((row) => (
+                            <DetailRow key={row.label} label={row.label} value={row.value} title={row.title} />
+                        ))}
+                    </div>
                     {kindNote && <p className="stellar-analysis-details__note">{kindNote}</p>}
                 </div>
             )}
@@ -320,26 +319,29 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
             {testedFeatures.length > 0 && (
                 <div className="stellar-analysis-details__section">
                     <div className="stellar-analysis-details__section-title">Lines found</div>
-                    {foundLines.length > 0 ? (
-                        <ul className="stellar-analysis-details__lines" aria-label="Lines found">
-                            {foundLines.map((feature) => {
+                    <div className="stellar-analysis-details__grid">
+                        {foundLines.length > 0 ? (
+                            foundLines.map((feature) => {
                                 const brightLine = !isGlowingGas && feature.lineType === 'emission' ? ' (bright line)' : '';
                                 return (
-                                    <li key={`${feature.name}|${feature.lineType}`} title={describeFeatureDetail(feature).explanation}>
-                                        {plainFeatureName(feature.name)}
-                                        {brightLine}: {feature.verdict === 'detected' ? 'found' : 'possible'}
-                                    </li>
+                                    <DetailRow
+                                        key={`${feature.name}|${feature.lineType}`}
+                                        label={`${plainFeatureName(feature.name)}${brightLine}`}
+                                        value={feature.verdict === 'detected' ? 'Found' : 'Possible'}
+                                        title={describeFeatureDetail(feature).explanation}
+                                    />
                                 );
-                            })}
-                        </ul>
-                    ) : (
-                        <p className="stellar-analysis-details__sentence">No clear lines found.</p>
-                    )}
+                            })
+                        ) : (
+                            <DetailRow label="Lines" value="None found" />
+                        )}
+                    </div>
                     {nebulaLines.length > 0 && (
-                        <p className="stellar-analysis-details__note">
-                            {nebulaLines.map((feature) => plainFeatureName(feature.name)).join(', ')} also{' '}
-                            {nebulaLines.length === 1 ? 'shows' : 'show'} in the glowing gas beside the star, so{' '}
-                            {nebulaLines.length === 1 ? 'it is' : 'they are'} not counted as the star&apos;s own.
+                        <p
+                            className="stellar-analysis-details__note"
+                            title="The glowing gas beside the star shows these lines too, so they are not counted as the star's own."
+                        >
+                            Nebula light: {nebulaLines.map((feature) => plainFeatureName(feature.name)).join(', ')}
                         </p>
                     )}
                 </div>
@@ -348,10 +350,12 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
             {showBrightness && (
                 <div className="stellar-analysis-details__section">
                     <div className="stellar-analysis-details__section-title">Brightness</div>
-                    {brightnessSentences.length > 0 && (
-                        <p className="stellar-analysis-details__sentence" title={brightnessChangeTitle || undefined}>
-                            {brightnessSentences.join(' ')}
-                        </p>
+                    {brightnessRows.length > 0 && (
+                        <div className="stellar-analysis-details__grid">
+                            {brightnessRows.map((row) => (
+                                <DetailRow key={row.label} label={row.label} value={row.value} title={row.title} />
+                            ))}
+                        </div>
                     )}
                     {periodSearchNote && (
                         <p className="stellar-analysis-details__note" title={periodSearchNoteDetail || undefined}>

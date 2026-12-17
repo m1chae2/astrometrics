@@ -813,51 +813,26 @@ export function plainFeatureName(featureName: string): string {
  * mostly tells the temperature of the star's surface, which sets its color.
  */
 const SPECTRAL_CLASS_WORDS: Record<string, string> = {
-    O: 'A very hot blue star',
-    B: 'A hot blue-white star',
-    A: 'A hot white star',
-    F: 'A yellow-white star',
-    G: 'A yellow star like the Sun',
-    K: 'A cool orange star',
-    M: 'A cool red star',
+    O: 'very hot, blue',
+    B: 'hot, blue-white',
+    A: 'hot, white',
+    F: 'yellow-white',
+    G: 'yellow, like the Sun',
+    K: 'cool, orange',
+    M: 'cool, red',
 };
 
 /**
- * Describes a measured star class in plain words.
+ * Gives a measured star class with short plain words, for the Type row of the Stellar Analysis.
  * @param spectralClass The measured class, a letter with "e" when bright emission lines were found, such as "K" or "Be".
- * @returns For example "A cool orange star (class K)" or "A hot blue-white star with bright lines (class Be)",
- *     or an empty string when the class is not one of O, B, A, F, G, K and M.
+ * @returns For example "K · cool, orange" or "Be · hot, blue-white, bright lines", or the class alone when it
+ *     is not one of O, B, A, F, G, K and M.
  */
 export function describeSpectralClassInWords(spectralClass: string): string {
     const words = SPECTRAL_CLASS_WORDS[spectralClass.charAt(0)];
-    if (!words) return '';
-    const brightLines = spectralClass.endsWith('e') ? ' with bright lines' : '';
-    return `${words}${brightLines} (class ${spectralClass})`;
-}
-
-/**
- * Writes a period in whole words for a sentence, such as "3.10 days".
- * @param periodDays The period in days.
- * @returns For example "45.0 minutes", "6.0 hours" or "3.10 days", or "n/a" when the period is not a positive number.
- */
-export function formatPeriodInWords(periodDays: number | null | undefined): string {
-    const text = formatPeriod(periodDays);
-    if (text.endsWith(' min')) return text.replace(/ min$/, ' minutes');
-    if (text.endsWith(' h')) return text.replace(/ h$/, ' hours');
-    if (text.endsWith(' d')) return text.replace(/ d$/, ' days');
-    return text;
-}
-
-/**
- * Turns a note from the library into a sentence: a capital first letter and a closing period.
- * @param text The note, such as "the sky beside the trail shows the same lines".
- * @returns The sentence, or an empty string for an empty note.
- */
-export function asSentence(text: string | null | undefined): string {
-    const trimmed = (text ?? '').trim();
-    if (!trimmed) return '';
-    const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-    return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+    if (!words) return spectralClass;
+    const brightLines = spectralClass.endsWith('e') ? ', bright lines' : '';
+    return `${spectralClass} · ${words}${brightLines}`;
 }
 
 /** Whether a star's brightness changes, judged over its telescope setups. */

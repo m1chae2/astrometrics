@@ -322,6 +322,10 @@ def test_a_stop_request_stops_the_work(tmp_path: Path, monkeypatch: pytest.Monke
 class _FakeSimbadIdentifier:
     """Stand in for the star identifier, answering a SIMBAD table."""
 
+    # No local catalog folder, and SIMBAD is asked (a run with no local files).
+    local_catalog_folder: str | None = None
+    simbad_skipped_for_local_answers: bool = False
+
     def __init__(self, rows: list[tuple[str, float]]) -> None:
         """Remember the rows.
 
@@ -384,6 +388,42 @@ def test_equal_names_of_one_kind_are_picked_alphabetically(monkeypatch: pytest.M
     other = _simbad_answer([("HD 1|HD 2|Gaia DR3 5", 34.0)])
 
     assert one[1][0].name == other[1][0].name == "HD 1"
+
+
+def test_the_local_catalogs_name_the_stars_when_simbad_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With SIMBAD unasked, the stack's names come from the local files."""
+    from astrometricslib._internal.drivers.local_catalogs import iau_star_names, skiff_types
+    from astrometricslib._internal.drivers.local_catalogs.test.test_local_catalog_readers import (
+        IAU_TEXT,
+        skiff_line,
+        write_skiff,
+    )
+
+    skiff_types._loaded.clear()
+    iau_star_names._loaded.clear()
+    write_skiff(
+        tmp_path, [skiff_line("1978rmsa.book.....M", "alf Lyr", "18 36 56.34", "+38 47 01.3", "A0Va")]
+    )
+    iau_path = tmp_path / iau_star_names.IAU_RELATIVE_PATH
+    iau_path.parent.mkdir(parents=True)
+    iau_path.write_text(IAU_TEXT, encoding="utf-8")
+    identifier = _FakeSimbadIdentifier([])
+    identifier.local_catalog_folder = str(tmp_path)
+    identifier.simbad_skipped_for_local_answers = True
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = [279.2347, 38.7837]
+    wcs.wcs.crpix = [50.0, 50.0]
+    wcs.wcs.cdelt = [-0.0005, 0.0005]
+
+    coords, names, note = module._simbad_names(identifier, wcs, 100, 100)
+
+    assert note == ""
+    assert len(names) == 1
+    assert (names[0].name, names[0].record_id) == ("Vega", "HD 172167")
+    assert len(coords) == 1
 
 
 class _FakeCatalogAccess:

@@ -616,6 +616,7 @@ APP_STATUS_SECTIONS = (
     "health",
     "connections",
     "system",
+    "catalogs",
     "active_jobs",
     "view",
     "telescope",
@@ -651,7 +652,7 @@ not offered either: the AI tells the person in its own reply."""
         "Report the app's live state: backend health, the telescope (position, tracking or parked, pier "
         "side, ambient and camera temperature, focuser, filter), guiding, INDI devices and their "
         "properties, system resources (with any star spectra whose file is missing from the stacks "
-        "folder), and the jobs that are running. Reads only."
+        "folder), which offline catalogs are installed, and the jobs that are running. Reads only."
     ),
     {
         "type": "object",
@@ -734,6 +735,8 @@ async def tool_app_status(
                 answer["connections"] = {"indi": health.get("indi")}
             if "system" in sections:
                 answer["system"] = health.get("resources")
+    if "catalogs" in sections:
+        answer["catalogs"] = await _read_section("catalogs", _catalog_status())
     if "active_jobs" in sections:
         answer["active_jobs"] = await _read_section("active_jobs", _active_jobs())
     if "telescope" in sections:
@@ -821,6 +824,29 @@ async def _system_health() -> dict[str, Any]:
     data = _unwrap(await execute_rpc("system:health", {}))
     if not isinstance(data, dict) or "indi" not in data:
         raise ExternalServiceError("The backend's health answer did not include the connections.")
+    return data
+
+
+async def _catalog_status() -> dict[str, Any]:
+    """Report which offline catalogs are on the computer.
+
+    A missing catalog is a status, not an error: the answer says so and
+    names the setup script to run.
+
+    Returns
+    -------
+    report : `dict` [`str`, `Any`]
+        ``catalogs`` (each with ``present``, ``file_date`` and ``row_count``)
+        and a ``hint`` when one is missing.
+
+    Raises
+    ------
+    ExternalServiceError
+        If the answer has no ``catalogs`` entry.
+    """
+    data = _unwrap(await execute_rpc("system:catalog_status", {}))
+    if not isinstance(data, dict) or "catalogs" not in data:
+        raise ExternalServiceError("The backend's catalog answer did not include the catalogs.")
     return data
 
 

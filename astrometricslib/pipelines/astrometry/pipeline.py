@@ -128,6 +128,12 @@ class AstrometryPipeline:
 
         ra_hint, dec_hint = self._resolve_coordinate_hint(image, target_ra, target_dec)
 
+        # The naming may leave SIMBAD unasked only for a target the record
+        # says is not an extended object (see `SimbadMatching`).
+        self.star_identifier.target_may_need_object_types = known_target is None or is_extended_object_type(
+            known_target.object_type
+        )
+
         stellar_objects, wcs, _detections = self.star_identifier.process_image(
             image,
             center_ra=ra_hint,

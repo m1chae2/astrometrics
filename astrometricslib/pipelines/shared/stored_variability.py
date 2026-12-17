@@ -8,9 +8,12 @@ answers, for example because SIMBAD could not be reached the day the star was
 identified. This module fills the blank answers on the in-memory stars from
 the library's stored catalog answers (see ``drivers/catalog_cache.py``):
 
-- VSX and Gaia answers come through the same stored sky tiles the backfill
-  script uses (`variable_star_catalogs`). The catalog is asked live only for a
-  tile that was never stored or is past its lifetime.
+- VSX answers come from the downloaded VSX file first (no request; type,
+  brightness range and period). Only when that file is missing are they asked
+  through the stored sky tiles the backfill script uses
+  (`variable_star_catalogs`), live only for a tile that was never stored or is
+  past its lifetime.
+- Gaia answers come through those stored sky tiles in the same way.
 - SIMBAD types come from the stored SIMBAD tiles of the field, matched by
   position. They are read from the store only, because the astrometry step
   that names the stars is what asks SIMBAD.
@@ -43,6 +46,7 @@ from astropy.coordinates import SkyCoord
 from astropy.table import vstack
 
 from astrometricslib._internal.drivers import outside_services
+from astrometricslib._internal.drivers.local_catalogs.vsx_variables import get_vsx_catalog
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.catalog_values import CatalogVariability, VsxEntry
@@ -74,7 +78,9 @@ from astrometricslib.pipelines.shared.variable_star_catalogs import (
     gaia_flags_from_classes,
     group_into_fields,
     look_up_gaia_classes,
+    look_up_local_vsx,
     look_up_vsx,
+    vsx_entries_from_matches,
     vsx_types_from_matches,
 )
 from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
@@ -278,6 +284,35 @@ def count_listed_by_source(stars: Iterable[StellarObject]) -> dict[str, int]:
     return counts
 
 
+def _vsx_entry(vsx_type: str, listed: Any | None) -> VsxEntry:
+    """Build a star's VSX record: its type and, if listed, its range.
+
+    Parameters
+    ----------
+    vsx_type : `str`
+        The type `vsx_types_from_matches` chose.
+    listed : `Any` or `None`
+        The entry `vsx_entries_from_matches` read (maximum, minimum, band,
+        period), or `None` when no typed variable matched.
+
+    Returns
+    -------
+    entry : `VsxEntry`
+        The record, with ``range_checked`` set because the range was looked up.
+    """
+    if listed is None:
+        return VsxEntry(type=vsx_type)
+    return VsxEntry(
+        type=vsx_type,
+        bright_mag=listed.bright_magnitude,
+        faint_mag=listed.faint_magnitude,
+        amplitude_mag=listed.amplitude_mag,
+        period_days=listed.period_days,
+        band=listed.band,
+        range_checked=True,
+    )
+
+
 def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillReport) -> None:
     """Fill the blank VSX and Gaia answers from the stored tiles.
 
@@ -292,6 +327,9 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
     named = [s for s in stars if s.catalog is not None and stored_position_degrees(s) is not None]
     need_vsx = [s for s in named if not _answers_of(s)[3]]
     need_gaia = [s for s in named if _answers_of(s)[1] is None and s.catalog.gaia_source_id]
+    # The downloaded VSX file answers first; VizieR is asked only when the file
+    # is not on the disk.
+    local_vsx = get_vsx_catalog() if need_vsx else None
     for name, needing in (("VSX", need_vsx), ("Gaia DR3", need_gaia)):
         if not needing:
             continue
@@ -301,7 +339,11 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
         try:
             for group in group_into_fields(table):
                 if name == "VSX":
-                    matches = look_up_vsx(table[group])
+                    matches = (
+                        look_up_local_vsx(table[group], local_vsx)
+                        if local_vsx is not None
+                        else look_up_vsx(table[group])
+                    )
                     if matches is not None:
                         matched.append(matches)
                 else:
@@ -311,12 +353,13 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
             report.unreached.append(f"{name} listings could not be read: {unreached}")
             continue
         if name == "VSX":
-            types = vsx_types_from_matches(
-                [s.id for s in needing], vstack(matched, metadata_conflicts="silent") if matched else None
-            )
+            all_matches = vstack(matched, metadata_conflicts="silent") if matched else None
+            ids = [s.id for s in needing]
+            types = vsx_types_from_matches(ids, all_matches)
+            ranges = vsx_entries_from_matches(ids, all_matches)
             for star in needing:
                 vsx_type = types[star.id]
-                entry = None if vsx_type in ("", NOT_IN_VSX) else VsxEntry(type=vsx_type)
+                entry = None if vsx_type in ("", NOT_IN_VSX) else _vsx_entry(vsx_type, ranges.get(star.id))
                 _store_answers(star, vsx=entry, vsx_asked=bool(vsx_type))
         else:
             flags = gaia_flags_from_classes({s.id: s.catalog.gaia_source_id for s in needing}, classes)

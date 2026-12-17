@@ -22,8 +22,11 @@ has (step 6). The steps are:
    matched the same way. The matching and naming are the ones an astrometry
    run uses (`catalog_matching`, `catalog_star_identity.name_simbad_star`),
    so a detection takes the same most familiar name, and the same library id
-   (``library_id``), that the library gives the star. Offline, names are
-   Gaia's only, and a note says why. A detection with no catalog star is
+   (``library_id``), that the library gives the star. The local catalogs
+   (Skiff and the IAU list) name their stars too, and SIMBAD is left out when
+   the run's own naming left it out (see `simbad_matching`). Offline, names
+   are Gaia's and the local catalogs', and a note says why SIMBAD is missing.
+   A detection with no catalog star is
    ``Unnamed star`` and has no library id. A catalog star names only its
    closest detection: when two detections pick the same Gaia star (or the
    same SIMBAD record), the closer keeps the name and the other is
@@ -65,6 +68,7 @@ import math
 import os
 import sqlite3
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -116,6 +120,7 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     set_aliases,
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
+from astrometricslib.pipelines.shared.local_star_names import local_stars_in_circle
 from astrometricslib.pipelines.shared.session_identification import (
     SOLUTION_CHECK_RADIUS_FACTOR,
     chance_concentration,
@@ -225,7 +230,7 @@ def read_stack_identification(stack_path: str) -> StackIdentification | None:
         if star.library_id is None and star.kind != "unmatched":
             # A file saved before stars carried a library id.
             star.library_id = _library_id(
-                star.gaia_source_id, star.name if star.name_source == "simbad" else None
+                star.gaia_source_id, star.name if star.name_source in ("simbad", "local") else None
             )
     return identification
 
@@ -482,7 +487,102 @@ def _counting_fetcher(
     return wrapped
 
 
+@dataclass(frozen=True)
+class _LocalStarNames(SimbadStarNames):
+    """The names of a star the local catalogs (Skiff, IAU list) give.
+
+    It is read like a SIMBAD star, but a Gaia match decides the star's library
+    id (see `_library_id`), as it does in an astrometry run.
+    """
+
+
+def _local_names(
+    identifier: StarIdentifier, center_ra: float, center_dec: float, radius_deg: float
+) -> tuple[SkyCoord | None, list[SimbadStarNames]]:
+    """Name the stars of the field from the local catalogs.
+
+    Parameters
+    ----------
+    identifier : `StarIdentifier`
+        Holds the catalogs folder.
+    center_ra, center_dec, radius_deg : `float`
+        The naming circle, in degrees.
+
+    Returns
+    -------
+    coords : `SkyCoord` or `None`
+        The catalog positions, or `None` when the catalogs know no star here
+        or are not on the disk.
+    names : `list` [`SimbadStarNames`]
+        The id, name and aliases of each (`_LocalStarNames`), in the order of
+        `coords`.
+    """
+    answers = local_stars_in_circle(center_ra, center_dec, radius_deg, identifier.local_catalog_folder)
+    if not answers:
+        return None, []
+    answers.sort(key=lambda answer: (answer.ra_deg, answer.dec_deg))
+    names = []
+    for answer in answers:
+        named = name_simbad_star(answer.hd_id, answer.identifiers)
+        names.append(_LocalStarNames(named.record_id, named.name, None, named.aliases))
+    coords = SkyCoord(
+        ra=[answer.ra_deg for answer in answers] * u.deg, dec=[answer.dec_deg for answer in answers] * u.deg
+    )
+    return coords, names
+
+
 def _simbad_names(
+    identifier: StarIdentifier, wcs: WCS, width: int, height: int
+) -> tuple[SkyCoord | None, list[SimbadStarNames], str]:
+    """Name the stars of the field from the local catalogs, then SIMBAD.
+
+    The local catalogs' stars come first. SIMBAD is asked only when the run's
+    own naming did not leave it out because the local catalogs answered
+    (`simbad_skipped_for_local_answers`), and its stars add to the local ones:
+    a SIMBAD star within `CATALOG_MATCH_RADIUS_ARCSEC` of a local star is the
+    same star, and the local names win.
+
+    Parameters
+    ----------
+    identifier : `StarIdentifier`
+        Holds the SIMBAD driver, the last SIMBAD answer and the catalogs
+        folder.
+    wcs : `astropy.wcs.WCS`
+        The stack's plate solution.
+    width, height : `int`
+        The stack's size.
+
+    Returns
+    -------
+    coords : `SkyCoord` or `None`
+        The star positions, or `None` when there are none.
+    names : `list` [`SimbadStarNames`]
+        The record id, most familiar name, Gaia number and aliases of each.
+    note : `str`
+        Why SIMBAD gave no names; empty when it answered or was not needed.
+    """
+    center_ra, center_dec, radius = naming_circle(wcs, width, height)
+    local_coords, local_names = _local_names(identifier, center_ra, center_dec, radius)
+    if identifier.simbad_skipped_for_local_answers:
+        return local_coords, local_names, ""
+    coords, names, note = _asked_simbad_names(identifier, wcs, width, height)
+    if local_coords is None:
+        return coords, names, note
+    if coords is None:
+        return local_coords, local_names, note
+    keep = [
+        index
+        for index, separation in enumerate(coords.separation(local_coords[:, None]).arcsec.min(axis=0))
+        if separation >= float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
+    ]
+    merged_coords = SkyCoord(
+        ra=[*local_coords.ra.deg, *(coords.ra.deg[keep])] * u.deg,
+        dec=[*local_coords.dec.deg, *(coords.dec.deg[keep])] * u.deg,
+    )
+    return merged_coords, [*local_names, *(names[index] for index in keep)], note
+
+
+def _asked_simbad_names(
     identifier: StarIdentifier, wcs: WCS, width: int, height: int
 ) -> tuple[SkyCoord | None, list[SimbadStarNames], str]:
     """Ask SIMBAD for the stars of the field and name each one.
@@ -956,7 +1056,7 @@ def identify_stack_stars(
         gaia_depth=float(depth),
         catalog_only_limit=limit,
         gaia_tiles_missing=len(field.missing_tiles),
-        simbad_used=simbad_coords is not None,
+        simbad_used=simbad_coords is not None and not simbad_note,
         notes=notes,
         viewer_offset_x=offset_x,
         viewer_offset_y=offset_y,
@@ -1149,7 +1249,8 @@ def _match(
             star_dec = float(simbad_coords[simbad_choice].dec.deg)
         chosen = simbad_names[simbad_choice] if simbad_choice is not None else None
         if chosen is not None:
-            name, name_source, aliases = chosen.name, "simbad", list(chosen.aliases)
+            name, aliases = chosen.name, list(chosen.aliases)
+            name_source = "local" if isinstance(chosen, _LocalStarNames) else "simbad"
         elif source_id is not None:
             name, name_source, aliases = gaia_record_id(source_id), "gaia", []
         else:
@@ -1167,7 +1268,12 @@ def _match(
                 gaia_source_id=source_id,
                 name_source=name_source,
                 aliases=aliases,
-                library_id=_library_id(source_id, chosen.record_id if chosen is not None else None),
+                library_id=_library_id(
+                    source_id,
+                    None
+                    if chosen is None or (source_id is not None and isinstance(chosen, _LocalStarNames))
+                    else chosen.record_id,
+                ),
             )
         )
     return stars

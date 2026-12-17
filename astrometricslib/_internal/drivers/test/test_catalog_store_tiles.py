@@ -162,5 +162,5 @@ def test_an_old_format_file_opens_without_conversion(tmp_path: Path) -> None:
     finally:
         connection.close()
     assert {"gaia_stars", "gaia_tiles"} <= tables
-    assert version == 2
+    assert version == 3
     assert old_rows == 1

@@ -2913,6 +2913,57 @@ class StarStore:
             connection.close()
         self.delete([star_id for star_id in stored if star_id not in kept])
 
+    def rename(self, old_id: str, new_id: str, new_name: str) -> bool:
+        """Give a saved star a new id and name, keeping its row and its data.
+
+        The row keeps its ``star_key``, so the star's light curve, spectra and
+        stack detections stay attached. Spectrum files keep their file names;
+        the rows say where they are.
+
+        Parameters
+        ----------
+        old_id : `str`
+            The id the star is saved under now.
+        new_id : `str`
+            The id to save it under.
+        new_name : `str`
+            The display name to save with it (the id when empty).
+
+        Returns
+        -------
+        renamed : `bool`
+            `True` when the row now has `new_id`. `False` (nothing changed)
+            when there is no row under `old_id` or a row already has `new_id`.
+        """
+        if old_id == new_id:
+            return False
+        if not os.path.exists(self.database_path):
+            return False
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT star_key, data_json FROM stellar_objects WHERE id = ?", (old_id,)
+            ).fetchone()
+            taken = connection.execute("SELECT 1 FROM stellar_objects WHERE id = ?", (new_id,)).fetchone()
+            if row is None or taken is not None:
+                connection.rollback()
+                return False
+            record = json.loads(row[1])
+            record["name"] = new_name or new_id
+            connection.execute(
+                "UPDATE stellar_objects SET id = ?, name = ?, data_json = ? WHERE star_key = ?",
+                (new_id, new_name or new_id, safe_json_dumps(record), row[0]),
+            )
+            bump_data_version(connection, STARS_KIND)
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return True
+
     def delete(self, ids: Sequence[str]) -> None:
         """Delete stars with their light curves and spectra.
 

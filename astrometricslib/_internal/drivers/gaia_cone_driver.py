@@ -51,6 +51,14 @@ VIZIER_SERVERS = outside_services.VIZIER.hosts
 # The columns every result has, in this order.
 GAIA_CONE_COLUMNS = ("source_id", "ra", "dec", "phot_g_mean_mag", "designation", "pmra", "pmdec")
 
+# The Gaia archive's tile answer also carries Gaia's two dust values for each
+# star (GSP-Phot E(BP-RP) and A(G), in magnitudes), which the tile cache keeps
+# so that spectroscopy need not ask the archive for them. VizieR's main Gaia
+# table has no such columns (its GSP-Phot values are in a separate table), so
+# a VizieR answer has `GAIA_CONE_COLUMNS` only and its stars are saved
+# without dust.
+GAIA_DUST_COLUMNS = ("ebpminrp_gspphot", "ag_gspphot")
+
 
 def _as_float_column(column: Any) -> np.ndarray:
     """Turn a table column into floats, with NaN where a value is missing.
@@ -300,10 +308,12 @@ def query_gaia_tile_esa(
     # tile query run synchronously returned its 8,129 stars in 2.8 s.
     query = build_pixel_query(low, high, float(want_magnitude))
     # build_pixel_query gives the four position columns; the cache also keeps
-    # the proper motion and the name, and wants the brightest rows first.
+    # the proper motion, the name and the two dust values, and wants the
+    # brightest rows first.
     query = query.replace(
         "SELECT source_id, ra, dec, phot_g_mean_mag",
-        f"SELECT TOP {int(row_limit)} source_id, ra, dec, phot_g_mean_mag, designation, pmra, pmdec",
+        f"SELECT TOP {int(row_limit)} source_id, ra, dec, phot_g_mean_mag, designation, pmra, pmdec, "
+        + ", ".join(GAIA_DUST_COLUMNS),
         1,
     )
     query += f" AND phot_g_mean_mag >= {float(have_magnitude)!r} ORDER BY phot_g_mean_mag ASC"
@@ -313,18 +323,24 @@ def query_gaia_tile_esa(
     found = outside_services.gaia_archive_query(
         query, deadline_seconds=outside_services.ESA_GAIA.timeout_seconds
     )
-    return Table(
-        [
-            [str(value) for value in found["source_id"]],
-            _as_float_column(found["ra"]),
-            _as_float_column(found["dec"]),
-            _as_float_column(found["phot_g_mean_mag"]),
-            [str(value) for value in found["designation"]],
-            _as_float_column(found["pmra"]),
-            _as_float_column(found["pmdec"]),
-        ],
-        names=GAIA_CONE_COLUMNS,
-    )
+    columns = [
+        [str(value) for value in found["source_id"]],
+        _as_float_column(found["ra"]),
+        _as_float_column(found["dec"]),
+        _as_float_column(found["phot_g_mean_mag"]),
+        [str(value) for value in found["designation"]],
+        _as_float_column(found["pmra"]),
+        _as_float_column(found["pmdec"]),
+    ]
+    names = list(GAIA_CONE_COLUMNS)
+    # An answer without the two dust columns still holds the stars: they are
+    # saved without dust (``dust_checked`` 0) and the dust is asked for later.
+    if all(name in found.colnames for name in GAIA_DUST_COLUMNS):
+        columns.extend(_as_float_column(found[name]) for name in GAIA_DUST_COLUMNS)
+        names.extend(GAIA_DUST_COLUMNS)
+    else:
+        logger.info("The Gaia archive's tile answer has no dust columns; the stars are saved without dust.")
+    return Table(columns, names=names)
 
 
 def query_gaia_tile_vizier(

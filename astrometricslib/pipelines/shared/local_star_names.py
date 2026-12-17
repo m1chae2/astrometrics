@@ -29,7 +29,15 @@ from astropy.coordinates import Angle
 
 from astrometricslib._internal.drivers.local_catalogs.iau_star_names import IauStarName, get_iau_star_names
 from astrometricslib._internal.drivers.local_catalogs.skiff_types import SkiffStar, get_skiff_catalog
+from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogMatch, CatalogValues, _catalog_sky
+from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.pipelines.shared.catalog_star_identity import name_simbad_star
 from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX
 
@@ -55,7 +63,16 @@ IAU_SOURCE_NAME = "IAU WGSN"
 # separation of Aldebaran's two entries in the real files is 0.01 arcsec.
 # Three arcseconds leaves room for a rounded position and is smaller than
 # the gap between two bright stars of one field. A judgement call.
-_SAME_STAR_ARCSEC = 3.0
+SAME_STAR_ARCSEC = TunedParameter(
+    name="catalogs.iau_skiff_same_star_arcsec",
+    default=3.0,
+    unit="arcsec",
+    description="Largest separation at which an IAU star-name entry and a Skiff entry are the same star.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
 
 _HD_NAME_PATTERN = re.compile(r"^HD\s+(\d+)$")
 
@@ -256,14 +273,14 @@ def _same_star(skiff_star: SkiffStar, iau_entry: IauStarName) -> bool:
     Returns
     -------
     is_same : `bool`
-        `True` when they share an HD number, or sit within `_SAME_STAR_ARCSEC`.
+        `True` when they share an HD number, or sit within `SAME_STAR_ARCSEC`.
     """
     skiff_hd = _hd_number(skiff_star.names)
     if skiff_hd is not None and iau_entry.hd is not None:
         return skiff_hd == iau_entry.hd
     delta_ra = (skiff_star.ra_deg - iau_entry.ra_deg) * math.cos(math.radians(skiff_star.dec_deg))
     delta_dec = skiff_star.dec_deg - iau_entry.dec_deg
-    return (delta_ra**2 + delta_dec**2) ** 0.5 * 3600.0 <= _SAME_STAR_ARCSEC
+    return (delta_ra**2 + delta_dec**2) ** 0.5 * 3600.0 <= resolve(SAME_STAR_ARCSEC).value
 
 
 def look_up_local_star(

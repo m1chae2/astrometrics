@@ -225,8 +225,8 @@
 }
 
 /* The tables of Measurement details: line tables, catalog comparison and variability by setup.
-   They fit the panel's width with no sideways scrolling. Cells wrap, and a long word breaks
-   anywhere, except a line name, which stays on one line ("Na D" never splits). */
+   They fit the panel's width with no sideways scrolling. Cells wrap between words, so a heading
+   never splits mid-word; a line name stays on one line ("Na D" never splits). */
 .stellar-analysis-details__table {
     width: 100%;
     border-collapse: collapse;
@@ -236,7 +236,7 @@
 .stellar-analysis-details__table td,
 .stellar-analysis-details__table th {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     vertical-align: top;
 }
 

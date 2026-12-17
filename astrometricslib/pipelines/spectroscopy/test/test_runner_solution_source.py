@@ -120,6 +120,12 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
             self.config = None
             self.last_run_records: list = []
 
+        def start_worker_pool(self) -> None:
+            """Start no worker processes."""
+
+        def close_worker_pool(self) -> None:
+            """Stop no worker processes."""
+
         def process(self, image: Any, placements: Any, **keywords: Any) -> list:
             """Extract nothing, and record the keywords it was given.
 

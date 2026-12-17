@@ -239,8 +239,9 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     } else if (hasSpectrum) {
         kindRows.push({ label: 'Type', value: 'Not found' });
     }
-    // The library's own note, shown as it is: why there is no type, or a caution about the one found.
-    const kindNote = isGlowingGas ? '' : classificationNote.trim();
+    // The library's own note, with only its first letter capitalized: why there is no type, or a caution about the one found.
+    const trimmedNote = isGlowingGas ? '' : classificationNote.trim();
+    const kindNote = trimmedNote ? trimmedNote.charAt(0).toUpperCase() + trimmedNote.slice(1) : '';
 
     // Brightness: how much was measured, whether it changes, and any repeating pattern.
     const brightnessRows: SummaryRow[] = [];

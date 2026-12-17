@@ -4,7 +4,9 @@
  * lines its spectrum shows, and whether its brightness changes. Every number behind those rows sits in
  * one closed "Measurement details" section: the type's range and likelihood, the reddening and
  * redshift, the catalog comparison, the tables of tested lines, the variability of each setup, and
- * the Lomb-Scargle and Box-fitting Least Squares (BLS) search results.
+ * the Lomb-Scargle and Box-fitting Least Squares (BLS) search results. The tables stay narrow enough
+ * for the panel, so nothing scrolls sideways: numbers with no column of their own are in each row's
+ * hover text.
  */
 
 import React from 'react';
@@ -15,6 +17,7 @@ import {
     describeBrightnessChange,
     describeClassification,
     describeFeatureDetail,
+    describeFeatureVerdict,
     describeMissingPattern,
     describeSpectralClassInWords,
     formatCatalogSpectralType,
@@ -35,6 +38,8 @@ import {
     splitFeaturesForTable,
 } from '../../common/utils/starDisplayFormat';
 import { StarSetupVariabilityTransfer, StarSpectralFeatureTransfer } from '../../common/types/backendTypes';
+import { callBackend, type ObservatoryConfigurationChoice } from '../../common/services/backendApi';
+import { useBackendFetch } from '../../common/hooks/useBackendFetch';
 import { useOptionalTargetContext } from '../../common/context/TargetContext';
 import { Button } from '../../common/components/Button';
 import { InfoButton } from '../../common/components/InfoButton';
@@ -67,48 +72,90 @@ const QualitySection: React.FC<{ targetId: string; objectId: string }> = ({ targ
 );
 
 /**
- * The columns of a table of tested lines: result, rest and measured wavelength, depth with its range, equivalent
- * width, significance and p-value.
+ * Builds the hover text of one row of a line table: the numbers that have no column of their own, then what the
+ * result means.
+ * @param feature The tested line.
+ * @return For example "Rest 5893 Å · found at 5879 Å · eq. width 0.4 Å · sigma 3.1 · chance of noise 0.2%", then the
+ *     meaning of the result on the next line.
+ */
+export function describeFeatureRow(feature: StarSpectralFeatureTransfer): string {
+    const restText = formatWavelength(feature.restWavelength);
+    const foundText = formatWavelength(feature.measuredWavelength);
+    const widthText = formatEquivalentWidth(feature);
+    const sigmaText = formatFeatureSignificance(feature);
+    const chanceText = formatFeaturePValue(feature);
+    const numbers = [
+        restText !== MISSING_VALUE_TEXT ? `Rest ${restText}` : '',
+        foundText !== MISSING_VALUE_TEXT ? `found at ${foundText}` : '',
+        widthText !== MISSING_VALUE_TEXT ? `eq. width ${widthText}` : '',
+        sigmaText !== MISSING_VALUE_TEXT ? `sigma ${sigmaText.replace('σ', '')}` : '',
+        chanceText !== MISSING_VALUE_TEXT ? `chance of noise ${chanceText}` : '',
+        feature.blendedWith ? `shares the dip with ${feature.blendedWith}` : '',
+    ]
+        .filter((part) => part !== '')
+        .join(' · ');
+    const meaning = describeFeatureVerdict(feature.verdict).explanation;
+    return [numbers.charAt(0).toUpperCase() + numbers.slice(1), meaning].filter((part) => part !== '').join('\n');
+}
+
+/**
+ * A table of tested lines, narrow enough for the panel: the line, its result and its depth (or height). The other
+ * numbers are in each row's hover text.
  */
 const FeatureTable: React.FC<{
     features: StarSpectralFeatureTransfer[];
     depthLabel: string;
     depthTitle: string;
 }> = ({ features, depthLabel, depthTitle }) => (
-    <div className="stellar-analysis-details__table-wrapper">
-        <table className="stellar-analysis-details__table">
-            <thead>
-                <tr>
-                    <th>Line</th>
-                    <th>Result</th>
-                    <th title="Where the line sits in a lab, at rest.">Rest</th>
-                    <th title="Where the line was found in this spectrum.">Found at</th>
-                    <th title={depthTitle}>{depthLabel}</th>
-                    <th title="The width of continuum that holds the same area as the line.">Eq. width</th>
-                    <th title="The depth divided by its error bar.">Sigma</th>
-                    <th title="Chance that noise alone gives a feature this strong.">Chance of noise</th>
+    <table className="stellar-analysis-details__table">
+        <thead>
+            <tr>
+                <th>Line</th>
+                <th title="Hover a row for its wavelengths, equivalent width, sigma and chance of noise.">Result</th>
+                <th title={depthTitle}>{depthLabel}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {features.map((feature) => (
+                <tr
+                    key={`${feature.name}|${feature.lineType}`}
+                    className={`feature-row feature-row--${feature.verdict}`}
+                    title={describeFeatureRow(feature)}
+                >
+                    <td className="feature-name-cell">{shortFeatureName(feature.name)}</td>
+                    <td>{describeFeatureDetail(feature).label}</td>
+                    <td>{feature.verdict === 'detected' || feature.verdict === 'possible' ? formatFeatureDepth(feature) : MISSING_VALUE_TEXT}</td>
                 </tr>
-            </thead>
-            <tbody>
-                {features.map((feature) => {
-                    const detail = describeFeatureDetail(feature);
-                    return (
-                        <tr key={`${feature.name}|${feature.lineType}`} className={`feature-row feature-row--${feature.verdict}`}>
-                            <td className="feature-name-cell">{shortFeatureName(feature.name)}</td>
-                            <td title={detail.explanation}>{detail.label}</td>
-                            <td>{formatWavelength(feature.restWavelength)}</td>
-                            <td>{formatWavelength(feature.measuredWavelength)}</td>
-                            <td>{feature.verdict === 'detected' || feature.verdict === 'possible' ? formatFeatureDepth(feature) : MISSING_VALUE_TEXT}</td>
-                            <td>{formatEquivalentWidth(feature)}</td>
-                            <td>{formatFeatureSignificance(feature)}</td>
-                            <td>{formatFeaturePValue(feature)}</td>
-                        </tr>
-                    );
-                })}
-            </tbody>
-        </table>
-    </div>
+            ))}
+        </tbody>
+    </table>
 );
+
+/**
+ * Names a photometry setup for the panel: the configuration's name, else its camera and focal length, else its id;
+ * then the filter.
+ * @param setup The setup's variability result.
+ * @param configurations The stored observatory configurations.
+ * @return For example "Celestron 8 · L".
+ */
+export function setupName(setup: StarSetupVariabilityTransfer, configurations: ObservatoryConfigurationChoice[]): string {
+    const configuration = configurations.find((choice) => choice.id === setup.configurationId);
+    const configurationText = configuration
+        ? configuration.name || `${configuration.camera}@${configuration.focalLengthMm}mm`
+        : setup.configurationId;
+    return [configurationText, setup.filter].filter((part) => !!part).join(' · ') || 'Unknown setup';
+}
+
+/**
+ * Builds the hover text of one setup row: the corrected chance, or why the setup was not judged, and the notes.
+ * @param setup The setup's variability result.
+ * @return The hover text.
+ */
+function describeSetupRow(setup: StarSetupVariabilityTransfer): string {
+    if (setup.reason) return setup.reason;
+    const corrected = `Corrected chance of noise ${formatFalseAlarmProbability(setup.qValue)}, after allowing for the number of stars tested.`;
+    return [corrected, ...(setup.notes ?? [])].join(' ');
+}
 
 /**
  * One labeled value: a summary row or a row inside Measurement details.
@@ -172,6 +219,14 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     const foundLines = testedFeatures.filter((feature) => isSignificantVerdict(feature.verdict));
     const nebulaLines = testedFeatures.filter((feature) => feature.verdict === 'nebula_light');
     const setups = (photometry?.setups ?? []) as StarSetupVariabilityTransfer[];
+    // The stored observatory configurations give each setup its name. A list that cannot be read only leaves the ids.
+    const hasSetups = setups.length > 0;
+    const configurationsFetch = useBackendFetch(
+        (signal) => callBackend('observatory:list_configurations', {}, { signal, silent: true }),
+        [hasSetups],
+        { enabled: hasSetups },
+    );
+    const configurations: ObservatoryConfigurationChoice[] = configurationsFetch.data?.configurations ?? [];
     const periodogramIsSignificant = isSignificantVerdict(periodogram?.verdict);
     const transitIsSignificant = isSignificantVerdict(transitCandidate?.verdict);
     const hasSearchResult = !!periodogram || !!transitCandidate;
@@ -389,34 +444,34 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                 />
                                 <div className="stellar-analysis-details__grid">
                                     <DetailRow
-                                        label="Type:"
+                                        label="Type"
                                         value={classification ? classification.spectralClass : 'None'}
                                         title="The class of the reference star whose shape is closest to this spectrum."
                                     />
                                     {classification?.rangeText && (
                                         <DetailRow
-                                            label="68% range:"
+                                            label="68% range"
                                             value={classification.rangeText}
                                             title="The range of types that holds the true type with 68% likelihood."
                                         />
                                     )}
                                     {classification?.probabilityText && (
                                         <DetailRow
-                                            label="Class likelihood:"
+                                            label="Class likelihood"
                                             value={classification.probabilityText}
                                             title="How likely it is that the class letter is right."
                                         />
                                     )}
                                     {measuredReddeningText !== MISSING_VALUE_TEXT && (
                                         <DetailRow
-                                            label="Reddening:"
+                                            label="Reddening"
                                             value={measuredReddeningText}
                                             title="How much dust between us and the star has reddened its light, E(B-V), with its 68% range. It is given only once it has been checked across all stars."
                                         />
                                     )}
                                     {redshiftText && (
                                         <DetailRow
-                                            label="Redshift:"
+                                            label="Redshift"
                                             value={redshiftText}
                                             title="How far the lines moved toward red, as a fraction of their wavelength, with its error bar."
                                         />
@@ -433,7 +488,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                 />
                                 <div className="stellar-analysis-details__grid">
                                     <DetailRow
-                                        label="Redshift:"
+                                        label="Redshift"
                                         value={redshiftText ?? MISSING_VALUE_TEXT}
                                         title="How far the lines moved toward red, as a fraction of their wavelength, with its error bar."
                                     />
@@ -447,32 +502,30 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                     text="Catalog comparison"
                                     info="Values that star catalogs list, shown next to what this spectrum gives. They are only for comparison: they are never used to find the type, the reddening or the lines. A difference is a reason to look closer, for example at light from a neighboring star."
                                 />
-                                <div className="stellar-analysis-details__table-wrapper">
-                                    <table className="stellar-analysis-details__table stellar-analysis-details__table--comparison">
-                                        <thead>
-                                            <tr>
-                                                <th>Value</th>
-                                                <th title="Measured from this star's own spectrum.">This spectrum</th>
-                                                <th title="Listed by the catalog, for comparison only.">Catalog</th>
-                                                <th>Catalog source</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            <tr>
-                                                <td className="feature-name-cell">Type</td>
-                                                <td>{classification ? classification.spectralClass : MISSING_VALUE_TEXT}</td>
-                                                <td>{catalogTypeText}</td>
-                                                <td>{catalogTypeText === MISSING_VALUE_TEXT ? MISSING_VALUE_TEXT : (astronomyData?.catalogSource || MISSING_VALUE_TEXT)}</td>
-                                            </tr>
-                                            <tr>
-                                                <td className="feature-name-cell">Reddening</td>
-                                                <td>{measuredReddeningText}</td>
-                                                <td>{catalogReddeningText}</td>
-                                                <td>{catalogReddeningText === MISSING_VALUE_TEXT ? MISSING_VALUE_TEXT : 'Gaia DR3'}</td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
+                                <table className="stellar-analysis-details__table stellar-analysis-details__table--comparison">
+                                    <thead>
+                                        <tr>
+                                            <th>Value</th>
+                                            <th title="Measured from this star's own spectrum.">This spectrum</th>
+                                            <th title="Listed by the catalog, for comparison only.">Catalog</th>
+                                            <th>Catalog source</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td className="feature-name-cell">Type</td>
+                                            <td>{classification ? classification.spectralClass : MISSING_VALUE_TEXT}</td>
+                                            <td>{catalogTypeText}</td>
+                                            <td>{catalogTypeText === MISSING_VALUE_TEXT ? MISSING_VALUE_TEXT : (astronomyData?.catalogSource || MISSING_VALUE_TEXT)}</td>
+                                        </tr>
+                                        <tr>
+                                            <td className="feature-name-cell">Reddening</td>
+                                            <td>{measuredReddeningText}</td>
+                                            <td>{catalogReddeningText}</td>
+                                            <td>{catalogReddeningText === MISSING_VALUE_TEXT ? MISSING_VALUE_TEXT : 'Gaia DR3'}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                                 {comparisonNotes.map((note) => (
                                     <div key={note} className="stellar-analysis-details__note">
                                         <span className="analysis-value--caution">{note}</span>
@@ -485,7 +538,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                             <div className="stellar-analysis-details__group">
                                 <DetailHeading
                                     text="Emission lines"
-                                    info="Bright humps in the spectrum where glowing gas gives off light. Height is how far the hump rises above the spectrum around it. Hover a result for what it means."
+                                    info="Bright humps in the spectrum where glowing gas gives off light. Height is how far the hump rises above the spectrum around it. Hover a row for its other numbers and what its result means."
                                 />
                                 {listedEmissionLines.length > 0 ? (
                                     <FeatureTable features={listedEmissionLines} depthTitle="How far the hump rises above the spectrum around it." depthLabel="Height" />
@@ -499,7 +552,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                             <div className="stellar-analysis-details__group">
                                 <DetailHeading
                                     text="Absorption features"
-                                    info="Dips in the spectrum where an element absorbs light. Blue lines on the plot are found features; red lines are dips that could not be measured. Depth is how far the dip goes below the spectrum around it, with its 68% range. Hover a result for what it means."
+                                    info="Dips in the spectrum where an element absorbs light. Blue lines on the plot are found features; red lines are dips that could not be measured. Depth is how far the dip goes below the spectrum around it, with its 68% range. Hover a row for its other numbers and what its result means."
                                 />
                                 {listedFeatures.length > 0 ? (
                                     <FeatureTable features={listedFeatures} depthTitle="How far the dip goes below the spectrum around it, with its 68% range." depthLabel="Depth" />
@@ -513,32 +566,28 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                             <div className="stellar-analysis-details__group">
                                 <DetailHeading
                                     text="Variability by setup"
-                                    info="Whether the star's brightness changes, measured separately for each telescope, camera and filter setup. 'Chance of noise' is how often a constant star would scatter this much. 'Corrected' is that chance after allowing for the many stars tested; lower is more convincing."
+                                    info="Whether the star's brightness changes, measured separately for each telescope, camera and filter setup. 'Chance of noise' is how often a constant star would scatter this much. Hover a row for the corrected chance: that chance after allowing for the many stars tested. Lower is more convincing."
                                 />
-                                <div className="stellar-analysis-details__table-wrapper">
-                                    <table className="stellar-analysis-details__table">
-                                        <thead>
-                                            <tr>
-                                                <th>Setup</th>
-                                                <th title="How many brightness measurements the setup has.">Points</th>
-                                                <th title="Chance that a constant star scatters this much by noise alone.">Chance of noise</th>
-                                                <th title="The same chance after allowing for the number of stars tested.">Corrected</th>
+                                <table className="stellar-analysis-details__table">
+                                    <thead>
+                                        <tr>
+                                            <th>Setup</th>
+                                            <th title="How many brightness measurements the setup has.">Points</th>
+                                            <th title="Chance that a constant star scatters this much by noise alone. Hover a row for the corrected chance.">
+                                                Chance of noise
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {setups.map((setup) => (
+                                            <tr key={`${setup.configurationId}|${setup.filter}`} title={describeSetupRow(setup)}>
+                                                <td>{setupName(setup, configurations)}</td>
+                                                <td>{setup.pointCount}</td>
+                                                <td>{setup.reason ? 'Not judged' : formatFalseAlarmProbability(setup.pValue)}</td>
                                             </tr>
-                                        </thead>
-                                        <tbody>
-                                            {setups.map((setup) => (
-                                                <tr key={`${setup.configurationId}|${setup.filter}`} title={setup.reason ?? (setup.notes ?? []).join(' ')}>
-                                                    <td className="feature-name-cell">
-                                                        {[setup.configurationId, setup.filter].filter((part) => !!part).join(' · ') || 'Unknown setup'}
-                                                    </td>
-                                                    <td>{setup.pointCount}</td>
-                                                    <td>{setup.reason ? 'Not judged' : formatFalseAlarmProbability(setup.pValue)}</td>
-                                                    <td>{setup.reason ? '–' : formatFalseAlarmProbability(setup.qValue)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
                         )}
 
@@ -552,16 +601,16 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                     {periodogramIsSignificant ? (
                                         <>
                                             <DetailRow
-                                                label={periodogram.verdict === 'detected' ? 'Detected period:' : 'Possible period:'}
+                                                label={periodogram.verdict === 'detected' ? 'Detected period' : 'Possible period'}
                                                 value={formatPeriod(periodogram.bestPeriodDays)}
                                             />
                                             <DetailRow
-                                                label="Chance of noise:"
+                                                label="Chance of noise"
                                                 value={formatFalseAlarmProbability(periodogram.falseAlarmProbability)}
                                                 title="How often random scatter would make a pattern this strong. Lower is more convincing."
                                             />
                                             <DetailRow
-                                                label="Cycles seen:"
+                                                label="Cycles seen"
                                                 value={
                                                     periodogram.cyclesObserved !== null && periodogram.cyclesObserved !== undefined
                                                         ? periodogram.cyclesObserved.toFixed(1)
@@ -572,7 +621,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                         </>
                                     ) : (
                                         missingCycle && (
-                                            <DetailRow label="Result:" value={missingCycle.value} title={missingCycle.explanation} />
+                                            <DetailRow label="Result" value={missingCycle.value} title={missingCycle.explanation} />
                                         )
                                     )}
                                 </div>
@@ -589,32 +638,32 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                     {transitIsSignificant ? (
                                         <>
                                             <DetailRow
-                                                label={transitCandidate.verdict === 'detected' ? 'Detected period:' : 'Possible period:'}
+                                                label={transitCandidate.verdict === 'detected' ? 'Detected period' : 'Possible period'}
                                                 value={formatPeriod(transitCandidate.periodDays)}
                                             />
                                             <DetailRow
-                                                label="Depth:"
+                                                label="Depth"
                                                 value={`${Number(transitCandidate.transitDepthMag).toFixed(4)} mag`}
                                                 title="How much the star dims during a dip, in magnitudes."
                                             />
                                             <DetailRow
-                                                label="Duration:"
+                                                label="Duration"
                                                 value={`${Number(transitCandidate.transitDurationHours).toFixed(2)} hrs`}
                                                 title="How long each dip lasts."
                                             />
                                             <DetailRow
-                                                label="Dips seen:"
+                                                label="Dips seen"
                                                 value={`${transitCandidate.transitCount} (${transitCandidate.pointsInTransit} measurements)`}
                                                 title="How many separate dips were seen, and how many measurements fall inside them."
                                             />
                                             <DetailRow
-                                                label="Chance of noise:"
+                                                label="Chance of noise"
                                                 value={formatFalseAlarmProbability(transitCandidate.falseAlarmProbability)}
                                                 title="How often random scatter would make a dip pattern this strong. Lower is more convincing."
                                             />
                                         </>
                                     ) : (
-                                        missingDip && <DetailRow label="Result:" value={missingDip.value} title={missingDip.explanation} />
+                                        missingDip && <DetailRow label="Result" value={missingDip.value} title={missingDip.explanation} />
                                     )}
                                 </div>
                             </div>

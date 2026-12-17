@@ -224,12 +224,9 @@
     padding: 2px 4px;
 }
 
-/* Absorption feature results table */
-/* The wrapper scrolls sideways rather than clipping if a narrow window makes the table too wide. */
-.stellar-analysis-details__table-wrapper {
-    overflow-x: auto;
-}
-
+/* The tables of Measurement details: line tables, catalog comparison and variability by setup.
+   They fit the panel's width with no sideways scrolling. Cells wrap, and a long word breaks
+   anywhere, except a line name, which stays on one line ("Na D" never splits). */
 .stellar-analysis-details__table {
     width: 100%;
     border-collapse: collapse;
@@ -238,20 +235,13 @@
 
 .stellar-analysis-details__table td,
 .stellar-analysis-details__table th {
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: top;
 }
 
 .stellar-analysis-details__table .feature-name-cell {
-    white-space: normal;
-}
-
-/* The catalog comparison has four columns in a narrow panel: its headings and
-   cells (a catalog source can be a long name) wrap instead of scrolling. */
-.stellar-analysis-details__table--comparison td,
-.stellar-analysis-details__table--comparison th {
-    white-space: normal;
-    overflow-wrap: break-word;
-    vertical-align: top;
+    white-space: nowrap;
 }
 
 .stellar-analysis-details__table th {

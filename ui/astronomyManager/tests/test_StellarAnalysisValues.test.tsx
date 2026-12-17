@@ -7,16 +7,23 @@
  */
 
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render as baseRender, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StellarAnalysisDetails } from '../components/StellarAnalysisDetails';
 import { TargetProvider } from '../../common/context/TargetContext';
 
+const callBackendMock = vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve([]));
+
 vi.mock('../../common/services/backendApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../common/services/backendApi')>()),
-  callBackend: () => Promise.resolve([]),
+  callBackend: (...args: unknown[]) => callBackendMock(...args),
 }));
+
+beforeEach(() => {
+  callBackendMock.mockReset();
+  callBackendMock.mockImplementation(() => Promise.resolve([]));
+});
 
 /**
  * Renders inside a fresh query client and target provider, as the app does.
@@ -93,8 +100,8 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(screen.queryByText(/% off/)).toBeNull();
   });
 
-  /** A detected line shows its depth with its range, equivalent width, significance and p-value. */
-  it('lists a detected line with its depth range, equivalent width, significance and p-value', () => {
+  /** A line table shows only Line, Result and Depth; the other numbers are in the row's hover text. */
+  it('shows a line as Line, Result and Depth with the other numbers on hover', () => {
     render(
       <StellarAnalysisDetails
         astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: '', features: [detectedLine] } }}
@@ -102,13 +109,21 @@ describe('StellarAnalysisDetails values from the new records', () => {
     );
 
     const row = within(measurementDetails()).getByText('H-alpha').closest('tr') as HTMLElement;
-    expect(within(row).getByText('Detected')).toBeInTheDocument();
-    expect(within(row).getByText('6563 Å')).toBeInTheDocument();
-    expect(within(row).getByText('6561 Å')).toBeInTheDocument();
-    expect(within(row).getByText('20% (15–26%)')).toBeInTheDocument();
-    expect(within(row).getByText('3.2 ± 0.5 Å')).toBeInTheDocument();
-    expect(within(row).getByText('4.3σ')).toBeInTheDocument();
-    expect(within(row).getByText('0.2%')).toBeInTheDocument();
+    const headings = Array.from((row.closest('table') as HTMLElement).querySelectorAll('th')).map((cell) => cell.textContent);
+    expect(headings).toEqual(['Line', 'Result', 'Depth']);
+    expect(Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent)).toEqual(['H-alpha', 'Detected', '20% (15–26%)']);
+    const title = row.getAttribute('title') ?? '';
+    expect(title).toContain('Rest 6563 Å · found at 6561 Å · eq. width 3.2 ± 0.5 Å · sigma 4.3 · chance of noise 0.2%');
+    expect(title.split('\n')).toHaveLength(2);
+  });
+
+  /** An emission line table names its depth column Height. */
+  it('names the emission depth column Height', () => {
+    const features = [{ ...detectedLine, name: 'H-beta', lineType: 'emission' }];
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', features } }} />);
+
+    const table = within(measurementDetails()).getByText('Emission lines').closest('.stellar-analysis-details__group') as HTMLElement;
+    expect(Array.from(table.querySelectorAll('th')).map((cell) => cell.textContent)).toEqual(['Line', 'Result', 'Height']);
   });
 
   /** Not-measurable and nebula-light lines get a row of their own; not-seen lines are folded away. */
@@ -136,11 +151,11 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(within(measurementDetails()).getByText('Type:')).toBeInTheDocument();
-    expect(screen.queryByText('68% range:')).toBeNull();
-    expect(screen.queryByText('Class likelihood:')).toBeNull();
-    expect(screen.queryByText('Reddening:')).toBeNull();
-    expect(screen.queryByText('Redshift:')).toBeNull();
+    expect(within(measurementDetails()).getByText('Type')).toBeInTheDocument();
+    expect(screen.queryByText('68% range')).toBeNull();
+    expect(screen.queryByText('Class likelihood')).toBeNull();
+    expect(screen.queryByText('Reddening')).toBeNull();
+    expect(screen.queryByText('Redshift')).toBeNull();
   });
 
   /** A typed star shows the library's note on its type, as written, under the kind of star. */
@@ -232,13 +247,14 @@ describe('StellarAnalysisDetails values from the new records', () => {
 
     const details = measurementDetails();
     expect(within(details).getByText('Catalog comparison')).toBeInTheDocument();
-    const typeRow = within(details).getByText('Type').closest('tr') as HTMLElement;
+    const comparison = details.querySelector('.stellar-analysis-details__table--comparison') as HTMLElement;
+    const typeRow = within(comparison).getByText('Type').closest('tr') as HTMLElement;
     expect(within(typeRow).getByText('F')).toBeInTheDocument();
     expect(within(typeRow).getByText('A0V')).toBeInTheDocument();
     expect(within(typeRow).getByText('IAU WGSN + Skiff B/mk')).toBeInTheDocument();
     // The comparison table wraps its text so it fits the narrow panel.
     expect(typeRow.closest('table')).toHaveClass('stellar-analysis-details__table--comparison');
-    const reddeningRow = screen.getByText('Reddening').closest('tr') as HTMLElement;
+    const reddeningRow = within(comparison).getByText('Reddening').closest('tr') as HTMLElement;
     expect(within(reddeningRow).getByText('0.05 mag (0.01–0.09)')).toBeInTheDocument();
     expect(within(reddeningRow).getByText('0.02 mag')).toBeInTheDocument();
     expect(within(reddeningRow).getByText('Gaia DR3')).toBeInTheDocument();
@@ -246,7 +262,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(summaryRows('What kind of star')).toEqual(['Type | F · yellow-white', 'Catalog | A0V']);
   });
 
-  /** Each setup and filter that has a variability result gets its own row. */
+  /** Each setup and filter that has a variability result gets its own row, with the corrected chance on hover. */
   it('shows the variability of each setup', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'],
@@ -259,11 +275,45 @@ describe('StellarAnalysisDetails values from the new records', () => {
 
     expect(within(measurementDetails()).getByText('Variability by setup')).toBeInTheDocument();
     const judged = screen.getByText('ZWO · L').closest('tr') as HTMLElement;
+    const headings = Array.from((judged.closest('table') as HTMLElement).querySelectorAll('th')).map((cell) => cell.textContent);
+    expect(headings).toEqual(['Setup', 'Points', 'Chance of noise']);
     expect(within(judged).getByText('120')).toBeInTheDocument();
     expect(within(judged).getByText('0.4%')).toBeInTheDocument();
-    expect(within(judged).getByText('3.0%')).toBeInTheDocument();
+    expect(judged.getAttribute('title')).toContain('Corrected chance of noise 3.0%');
     const notJudged = screen.getByText('Nikon').closest('tr') as HTMLElement;
     expect(within(notJudged).getByText('Not judged')).toBeInTheDocument();
+    expect(notJudged).toHaveAttribute('title', 'Too few points.');
+  });
+
+  /** A setup shows its configuration's name, not its id; an unknown id stays as it is. */
+  it('names each setup by its stored configuration', async () => {
+    callBackendMock.mockImplementation((method: unknown) =>
+      Promise.resolve(
+        method === 'observatory:list_configurations'
+          ? {
+              defaultId: null,
+              configurations: [
+                { id: '2283c3b056d249788e516f13a8fc2f04', name: 'Celestron 8', camera: 'ASI533MM', telescope: 'C8', focalLengthMm: 2032 },
+                { id: 'abc', name: '', camera: 'Nikon Z6', telescope: 'Lens', focalLengthMm: 200 },
+              ],
+            }
+          : []
+      )
+    );
+    const photometry = {
+      timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'],
+      setups: [
+        { configurationId: '2283c3b056d249788e516f13a8fc2f04', filter: 'Luminance', pointCount: 120, pValue: 0.004, qValue: 0.03, notes: [] },
+        { configurationId: 'abc', filter: '', pointCount: 12, pValue: 0.5, qValue: 0.9, notes: [] },
+        { configurationId: 'gone', filter: 'R', pointCount: 5, pValue: 0.5, qValue: 0.9, notes: [] },
+      ],
+    };
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', photometry }} />);
+
+    expect(await screen.findByText('Celestron 8 · Luminance')).toBeInTheDocument();
+    expect(screen.getByText('Nikon Z6@200mm')).toBeInTheDocument();
+    expect(screen.getByText('gone · R')).toBeInTheDocument();
+    expect(screen.queryByText(/2283c3b056d249788e516f13a8fc2f04/)).toBeNull();
   });
 });
 

@@ -2,7 +2,8 @@
 
 A stack counts as unchanged when its labels file is current and complete (see
 `stack_identification.labels_are_current`); a stack of the target also needs
-its own astrometry summary. The skip happens before any work, so nothing is
+its own astrometry summary, and the target needs stars saved in the star
+catalog. The skip happens before any work, so nothing is
 written.
 """
 
@@ -24,6 +25,32 @@ from astrometricslib.utilities.stack_labels import (
     labels_path_for,
     stack_stamp,
 )
+
+_REAL_HAS_STARS = tasks._target_has_saved_stars
+
+
+@pytest.fixture(autouse=True)
+def _stars_are_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the target count as having saved stars, unless a test says not."""
+    monkeypatch.setattr(tasks, "_target_has_saved_stars", lambda target, catalog_access=None: True)
+
+
+class _StarCatalog:
+    """A catalog stand-in that lists a fixed number of stars."""
+
+    def __init__(self, count: int) -> None:
+        """Keep the count of stars to list."""
+        self.count = count
+
+    def list_star_summaries(self, target_id: str | None = None, limit: int | None = None) -> list[str]:
+        """List stand-in stars.
+
+        Returns
+        -------
+        summaries : `list` [`str`]
+            One entry per star, cut to `limit`.
+        """
+        return ["star"] * (self.count if limit is None else min(self.count, limit))
 
 
 def _write_labels(stack: str, *, complete: bool = True) -> None:
@@ -85,6 +112,16 @@ def test_an_unchanged_main_stack_is_skipped(tmp_path: Path) -> None:
 
     assert tasks.astrometry_unchanged_reason(target) is not None
     assert tasks.astrometry_unchanged_reason(target, stack) is not None
+
+
+def test_a_target_with_no_saved_stars_is_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Current labels do not skip a run when the catalog has no stars."""
+    monkeypatch.setattr(tasks, "_target_has_saved_stars", _REAL_HAS_STARS)
+    target, stack = _target(tmp_path)
+    _write_labels(stack)
+
+    assert tasks.astrometry_unchanged_reason(target, stack, _StarCatalog(0)) is None
+    assert tasks.astrometry_unchanged_reason(target, stack, _StarCatalog(3)) is not None
 
 
 def test_a_stack_also_needs_its_own_summary(tmp_path: Path) -> None:

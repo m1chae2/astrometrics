@@ -25,6 +25,9 @@ export const GUIDE_ASSETS_FOLDER = path.join('documentation', 'user_interface', 
 /** A picture file name: letters, digits, `_` and `-`, at most 80, then `.png`. */
 const CAPTURE_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.png$/;
 
+/** Counts the saves, so two saves of one file never share a temporary file. */
+let captureCounter = 0;
+
 /**
  * Gives the folders a window picture may go to.
  *
@@ -85,7 +88,8 @@ export async function captureWindowToFile(win, candidate, folders) {
   const target = resolveCapturePath(candidate, folders);
   if (!target) return null;
   const image = await win.webContents.capturePage();
-  const temporary = `${target}.${process.pid}.tmp`;
+  captureCounter += 1;
+  const temporary = `${target}.${process.pid}.${captureCounter}.tmp`;
   await fs.promises.writeFile(temporary, image.toPNG());
   await fs.promises.rename(temporary, target);
   return target;

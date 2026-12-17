@@ -94,4 +94,17 @@ describe('window_capture', () => {
     expect(await captureWindowToFile(win, path.join(outside, 'shot.png'), [allowed])).toBeNull();
     expect(captured).toBe(false);
   });
+
+  /** Two saves of one file at once each use their own temporary file. */
+  it('saves the same file twice at once without a clash', async () => {
+    const target = path.join(allowed, 'shot.png');
+    const win = { webContents: { capturePage: async () => ({ toPNG: () => Buffer.from('png-bytes') }) } };
+    const results = await Promise.all([
+      captureWindowToFile(win, target, [allowed]),
+      captureWindowToFile(win, target, [allowed]),
+    ]);
+    expect(results[0]).toBe(results[1]);
+    expect(fs.readFileSync(target, 'utf8')).toBe('png-bytes');
+    expect(fs.readdirSync(allowed).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
 });

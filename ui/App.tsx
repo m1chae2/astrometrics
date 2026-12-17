@@ -327,6 +327,10 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     // Track the socket action handler so we can remove the exact same reference on cleanup.
     let removeSocketAction: (() => void) | null = null;
+    // Set on cleanup. The socket module loads asynchronously, so a cleanup (React
+    // StrictMode runs one right after mounting) can come before the handler is added;
+    // without this flag that handler would never be removed and each event ran twice.
+    let disposed = false;
     let planNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
     // 1. Initialize Remote Logging
@@ -336,6 +340,7 @@ const AppContent: React.FC = () => {
 
     // 2. Initialize Socket Control
     import('./common/utils/socketClient').then(({ socketClient, rpcSocket }) => {
+      if (disposed) return;
       socketClient.connect();
       // App requests use this socket once it is open; until then they go over HTTP.
       void rpcSocket.connect();
@@ -474,6 +479,7 @@ const AppContent: React.FC = () => {
     window.addEventListener('emergency-park-mount', onEmergencyPark);
 
     return () => {
+      disposed = true;
       if (planNoticeTimer) clearTimeout(planNoticeTimer);
       removeSocketAction?.();
       removeNavMode?.();

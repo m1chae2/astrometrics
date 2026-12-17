@@ -276,6 +276,11 @@ def _split_runs(attempts: list[AlignmentAttempt]) -> list[list[AlignmentAttempt]
 def _jitter(runs: list[list[AlignmentAttempt]]) -> tuple[float, float, float]:
     """Pool the scatter around each run's mean offset over all runs.
 
+    The scatter is a sample standard deviation about each run's own mean
+    (not about zero), pooled over the runs. Each run's mean uses up one
+    degree of freedom, so the sum of squares is divided by the number of
+    frames minus the number of runs used, not by the number of frames.
+
     Parameters
     ----------
     runs : `list` [`list` [`AlignmentAttempt`]]
@@ -284,12 +289,15 @@ def _jitter(runs: list[list[AlignmentAttempt]]) -> tuple[float, float, float]:
     Returns
     -------
     elapsed_s, rms_ra, rms_dec : `float`
-        Time spent across runs of two or more solves, and the pooled RMS
-        scatter in RA and declination, in arcseconds.
+        Time spent across runs of two or more solves, and the pooled
+        scatter in RA and declination, in arcseconds. "RMS" here is about
+        each run's own mean offset (a sample standard deviation), not about
+        zero, so a steady pointing offset does not count.
     """
     elapsed = 0.0
     sum_var_ra = sum_var_dec = 0.0
     frames = 0
+    runs_used = 0
     for run in runs:
         if len(run) < 2:
             continue
@@ -304,9 +312,12 @@ def _jitter(runs: list[list[AlignmentAttempt]]) -> tuple[float, float, float]:
         sum_var_ra += sum(((a.delta_ra_arcsec or 0.0) - mean_ra) ** 2 for a in settled)
         sum_var_dec += sum(((a.delta_dec_arcsec or 0.0) - mean_dec) ** 2 for a in settled)
         frames += count
-    if frames == 0:
+        runs_used += 1
+    # Every used run has at least two frames, so this is at least runs_used.
+    degrees_of_freedom = frames - runs_used
+    if degrees_of_freedom <= 0:
         return elapsed, 0.0, 0.0
-    return elapsed, math.sqrt(sum_var_ra / frames), math.sqrt(sum_var_dec / frames)
+    return elapsed, math.sqrt(sum_var_ra / degrees_of_freedom), math.sqrt(sum_var_dec / degrees_of_freedom)
 
 
 def _drift(points: list[AlignmentTrackPoint], elapsed_s: float) -> tuple[float, float]:

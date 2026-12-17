@@ -1,5 +1,5 @@
 # Sections of OpenStax "Astronomy 2e" (CC BY 4.0), one per line: web address slug, tab, number and title.
-# Read from the book's table of contents on openstax.org on 2026-12-13. A "Learn more" link on the documentation site must name one of these (test_documentation_site.py).
+# Read from the book's table of contents on openstax.org on 2026-12-13. A "Learn more" link on the documentation site must name a section listed in one of the book files (test_documentation_site.py).
 preface	Preface
 1-introduction	Introduction
 1-1-the-nature-of-astronomy	1.1 The Nature of Astronomy

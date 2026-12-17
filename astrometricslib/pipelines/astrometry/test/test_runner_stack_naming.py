@@ -12,21 +12,29 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
+from astropy.table import QTable
+from astroquery.exceptions import RemoteServiceError
 
 from astrometricslib._internal.drivers import fits_access
+from astrometricslib._internal.drivers.library_tables import StackReference
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
+from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
 )
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.astrometry import pipeline as astrometry_pipeline
 from astrometricslib.pipelines.astrometry import runner
 from astrometricslib.pipelines.astrometry.processing import gaia_tile_queries, stack_identification
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result, run_pipeline
+from astrometricslib.pipelines.shared import stored_variability
 
 SOLVED_MAP = object()
 
@@ -250,7 +258,7 @@ def test_naming_is_the_last_step_of_the_run(monkeypatch: pytest.MonkeyPatch) -> 
     """The header write, detections and star records come before naming."""
     calls: list[str] = []
     context = _context()
-    context.stellar_objects = [SimpleNamespace(spectral_type="A0V")]
+    context.stellar_objects = [SimpleNamespace(catalog=SimpleNamespace(spectral_type="A0V"))]
 
     class FakePipeline:
         """Stand-in pipeline that returns a fixed context, reading no image."""
@@ -302,7 +310,10 @@ def test_naming_is_the_last_step_of_the_run(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(runner, "_fill_target_position", recorder("position"))
     monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", recorder("header"))
     monkeypatch.setattr(runner, "_save_stack_detections", recorder("detections"))
-    monkeypatch.setattr(runner, "record_pipeline_stars", lambda stars, **_: (stars, None))
+    monkeypatch.setattr(runner, "fill_known_variability", recorder("variability"))
+    monkeypatch.setattr(runner, "_stamp_job_id", recorder("stamp"))
+    monkeypatch.setattr(runner, "record_pipeline_stars", recorder("save", ([], None)))
+    monkeypatch.setattr(runner, "_write_stack_detections", recorder("stack_detections"))
     monkeypatch.setattr(runner, "_name_stack_stars", recorder("naming", {"status": "named"}))
     monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
     monkeypatch.setattr(gaia_tile_queries, "reset_gaia_query_statistics", lambda: None)
@@ -311,6 +322,10 @@ def test_naming_is_the_last_step_of_the_run(monkeypatch: pytest.MonkeyPatch) -> 
 
     assert calls[-1] == "naming"
     assert calls.index("header") < calls.index("detections")
+    # A detection names a saved star, so it is written after the save.
+    assert calls.index("stamp") < calls.index("save") < calls.index("stack_detections")
+    # The catalog's variability answers are filled before the stars are saved.
+    assert calls.index("variability") < calls.index("save")
     assert result.payload["identification"] == {"status": "named"}
 
 
@@ -322,12 +337,15 @@ def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
     The star's row records the job id the star holds when it is saved, so a
     stamp placed after the save leaves the stored column empty.
     """
-    star = SimpleNamespace(
-        spectral_type="A0V", catalog_match_quality=SimpleNamespace(generated_by_job_id=None)
+    star = StellarObject(
+        id="Gaia DR3 11",
+        name="Gaia DR3 11",
+        sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg),
+        catalog=CatalogValues(source="SIMBAD", job_id="", sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg)),
     )
     context = _context()
     context.stellar_objects = [star]
-    saved_job_ids: list[str | None] = []
+    saved_job_ids: list[tuple[str, str]] = []
 
     class FakePipeline:
         """Stand-in pipeline that returns a fixed context, reading no image."""
@@ -353,7 +371,7 @@ def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
         saved : `tuple`
             The stars and no breakdown.
         """
-        saved_job_ids.extend(item.catalog_match_quality.generated_by_job_id for item in stars)
+        saved_job_ids.extend((item.sky_job_id, item.catalog.job_id) for item in stars)
         return stars, None
 
     monkeypatch.setattr(astrometry_pipeline, "AstrometryPipeline", FakePipeline)
@@ -361,6 +379,11 @@ def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
     monkeypatch.setattr(runner, "_fill_target_position", lambda *_args, **_keywords: None)
     monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", lambda *_args, **_keywords: None)
     monkeypatch.setattr(runner, "_save_stack_detections", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_write_stack_detections", lambda *_args, **_keywords: None)
+    filled: list[list] = []
+    monkeypatch.setattr(
+        runner, "fill_known_variability", lambda stars, *_args, **_keywords: filled.append(list(stars))
+    )
     monkeypatch.setattr(runner, "record_pipeline_stars", save)
     monkeypatch.setattr(runner, "_name_stack_stars", lambda *_args, **_keywords: {"status": "named"})
     monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
@@ -368,7 +391,83 @@ def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
 
     runner.AstrometryPipelineAdapter().run(_request(job_id="job-9"), None)
 
-    assert saved_job_ids == ["job-9"]
+    assert saved_job_ids == [("job-9", "job-9")]
+    # Only the stars a catalog named are given to the variability fill.
+    assert filled == [[star]]
+
+
+def test_the_run_completes_when_the_variability_catalog_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A VizieR variability lookup that fails does not fail the run.
+
+    The real fill runs; its VSX lookup raises astroquery's service error, and
+    the stars are still saved.
+    """
+    star = StellarObject(
+        id="Gaia DR3 11",
+        name="Gaia DR3 11",
+        sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg),
+        catalog=CatalogValues(source="SIMBAD", job_id="", sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg)),
+    )
+    context = _context()
+    context.stellar_objects = [star]
+    saved_job_ids: list[tuple[str, str]] = []
+
+    class FakePipeline:
+        """Stand-in pipeline that returns a fixed context, reading no image."""
+
+        def __init__(self, drivers: object = None) -> None:
+            """Accept the drivers the runner passes."""
+
+        def process(self, *args: Any, **kwargs: Any) -> SimpleNamespace:
+            """Return the canned context.
+
+            Returns
+            -------
+            context : `SimpleNamespace`
+                The pre-built context.
+            """
+            return context
+
+    def save(stars: list, **_keywords: Any) -> tuple[list, None]:
+        """Note the job id each star holds when it is saved.
+
+        Returns
+        -------
+        saved : `tuple`
+            The stars and no breakdown.
+        """
+        saved_job_ids.extend((item.sky_job_id, item.catalog.job_id) for item in stars)
+        return stars, None
+
+    monkeypatch.setattr(astrometry_pipeline, "AstrometryPipeline", FakePipeline)
+    monkeypatch.setattr(runner, "drop_unresolved_stars", lambda stars, **_: (stars, None))
+    monkeypatch.setattr(runner, "_fill_target_position", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_write_solved_wcs_to_fits_header", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_save_stack_detections", lambda *_args, **_keywords: None)
+    monkeypatch.setattr(runner, "_write_stack_detections", lambda *_args, **_keywords: None)
+
+    def unreachable(_positions: object) -> None:
+        """Fail as VizieR does when the mirror is down.
+
+        Raises
+        ------
+        RemoteServiceError
+            Always.
+        """
+        raise RemoteServiceError("The database is not currently reachable")
+
+    monkeypatch.setattr(stored_variability, "look_up_vsx", unreachable)
+    monkeypatch.setattr(stored_variability, "look_up_gaia_classes", lambda _positions: {})
+    monkeypatch.setattr(runner, "record_pipeline_stars", save)
+    monkeypatch.setattr(runner, "_name_stack_stars", lambda *_args, **_keywords: {"status": "named"})
+    monkeypatch.setattr(gaia_tile_queries, "get_gaia_query_statistics", lambda: {})
+    monkeypatch.setattr(gaia_tile_queries, "reset_gaia_query_statistics", lambda: None)
+
+    runner.AstrometryPipelineAdapter().run(_request(job_id="job-9"), None)
+
+    assert saved_job_ids == [("job-9", "job-9")]
 
 
 def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
@@ -497,3 +596,128 @@ def test_an_image_that_is_no_stack_of_the_target_keeps_no_summary() -> None:
 
     assert target.stacks == []
     assert not hasattr(target, "quality")
+
+
+class _FakeAccess:
+    """Stands in for the run's catalog access; keeps the detections."""
+
+    def __init__(self) -> None:
+        """Start with nothing written."""
+        self.written: list[tuple[StackReference, QTable]] = []
+
+    def write_stack_detections(self, stack: StackReference, table: QTable) -> int:
+        """Keep one write.
+
+        Parameters
+        ----------
+        stack : `StackReference`
+            The stack the rows belong to.
+        table : `astropy.table.QTable`
+            The rows.
+
+        Returns
+        -------
+        row_count : `int`
+            The number of rows.
+        """
+        self.written.append((stack, table))
+        return len(table)
+
+
+class _FakeIdentifier:
+    """Stands in for the run's identifier and makes a table of the stars."""
+
+    def detection_table(self, stars: list[StellarObject]) -> QTable:
+        """Make a table with one row for each star.
+
+        Parameters
+        ----------
+        stars : `list` [`StellarObject`]
+            The stars.
+
+        Returns
+        -------
+        table : `astropy.table.QTable`
+            The star ids.
+        """
+        return QTable({"star_id": [star.id for star in stars]})
+
+
+def _detection_request(target: Target, access: Any, path: str) -> PipelineRequest:
+    """Build a request on a target with the given catalog access.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    access : `Any`
+        The catalog access.
+    path : `str`
+        The image path.
+
+    Returns
+    -------
+    request : `PipelineRequest`
+        The request.
+    """
+    return PipelineRequest(target=target, catalog_access=access, path=path, options={})
+
+
+def test_the_detections_are_written_once_for_the_stack_the_run_solved(tmp_path: Path) -> None:
+    """One write, to the solved stack, with the saved star ids."""
+    target, main_stack, _other_stack = _stack_target(tmp_path)
+    target.stacks[0].filter = "Luminance"
+    access = _FakeAccess()
+    stars = [StellarObject(id="Gaia DR3 1", name="a"), StellarObject(id="Gaia DR3 2", name="b")]
+
+    count = runner._write_stack_detections(
+        _detection_request(target, access, main_stack), stars, _FakeIdentifier(), main_stack
+    )
+
+    assert count == 2
+    assert len(access.written) == 1
+    stack, table = access.written[0]
+    assert stack == StackReference("Test Target", "Main@300mm", "Luminance")
+    assert list(table["star_id"]) == ["Gaia DR3 1", "Gaia DR3 2"]
+
+
+def test_a_file_that_is_no_stack_uses_the_targets_only_imaging_stack(tmp_path: Path) -> None:
+    """A frame of a target with one imaging stack goes to that stack."""
+    target = Target(id="Test Target")
+    target.stacks = [StackConfigurationResult(configurationKey="Main@300mm", filter="Luminance")]
+    access = _FakeAccess()
+
+    count = runner._write_stack_detections(
+        _detection_request(target, access, "frame.fits"), [], _FakeIdentifier(), "frame.fits"
+    )
+
+    assert count == 0
+    assert access.written[0][0] == StackReference("Test Target", "Main@300mm", "Luminance")
+
+
+def test_nothing_is_written_when_the_file_names_no_single_stack(tmp_path: Path) -> None:
+    """With two imaging stacks and an unknown file, no stack is guessed."""
+    target, _main_stack, _other_stack = _stack_target(tmp_path)
+    access = _FakeAccess()
+
+    count = runner._write_stack_detections(
+        _detection_request(target, access, "frame.fits"), [], _FakeIdentifier(), "frame.fits"
+    )
+
+    assert count is None
+    assert access.written == []
+
+
+def test_nothing_is_written_without_a_star_store_or_an_identifier(tmp_path: Path) -> None:
+    """No star store, or no identifier, writes nothing."""
+    target, main_stack, _other_stack = _stack_target(tmp_path)
+
+    no_store = runner._write_stack_detections(
+        _detection_request(target, None, main_stack), [], _FakeIdentifier(), main_stack
+    )
+    no_identifier = runner._write_stack_detections(
+        _detection_request(target, _FakeAccess(), main_stack), [], None, main_stack
+    )
+
+    assert no_store is None
+    assert no_identifier is None

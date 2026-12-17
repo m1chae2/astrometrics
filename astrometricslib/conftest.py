@@ -9,8 +9,10 @@ databases so tests run offline, and a stop on starting Siril for previews.
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -120,6 +122,9 @@ def _seed_synthetic_test_library(directories: SimpleNamespace) -> None:
 # 5. Mock astroquery to avoid external calls
 from unittest.mock import MagicMock
 
+# The exception classes the library already holds (set by the root conftest)
+# are kept, so a test that raises one is caught by the library's own handlers.
+_earlier_exceptions = sys.modules.get("astroquery.exceptions")
 mock_astroquery = MagicMock()
 sys.modules["astroquery"] = mock_astroquery
 sys.modules["astroquery.simbad"] = mock_astroquery.simbad
@@ -132,7 +137,12 @@ sys.modules["astroquery.vizier"] = mock_astroquery.vizier
 mock_astroquery.vizier.Vizier.return_value.query_region.return_value = []
 # Code catches astroquery's own TimeoutError, so the stand-in must be a
 # real exception class rather than a mock attribute.
-mock_astroquery.exceptions.TimeoutError = type("TimeoutError", (Exception,), {})
+mock_astroquery.exceptions.TimeoutError = getattr(
+    _earlier_exceptions, "TimeoutError", type("TimeoutError", (Exception,), {})
+)
+mock_astroquery.exceptions.RemoteServiceError = getattr(
+    _earlier_exceptions, "RemoteServiceError", type("RemoteServiceError", (Exception,), {})
+)
 sys.modules["astroquery.exceptions"] = mock_astroquery.exceptions
 
 
@@ -162,7 +172,7 @@ def gaia_module(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return own_module
 
 
-def pytest_configure(config) -> None:  # ruff: ignore[missing-type-function-argument]
+def pytest_configure(config: pytest.Config) -> None:
     """Register custom markers to stop pytest from printing warnings."""
     config.addinivalue_line("markers", "slow: marks tests as slow subprocess integration tests")
 
@@ -279,3 +289,245 @@ def no_siril_stack_preview(monkeypatch: pytest.MonkeyPatch) -> None:
         "astrometricslib.pipelines.stacking.post_processing.stack_preview.denoise_with_cosmic_clarity",
         lambda executable, input_path, output_path, strength: False,
     )
+
+
+@pytest.fixture
+def make_light_curve() -> Callable[..., Any]:
+    """Give a function that builds a star's light-curve table.
+
+    Returns
+    -------
+    make : `~collections.abc.Callable`
+        ``make(frame_paths, ...)`` builds the table with
+        `build_light_curve`: one row for each frame path, in time order, with
+        a flux that rises by 1 ADU/s a frame from ``base_flux``. Keyword
+        arguments: ``target_id``, ``configuration_id``, ``filter_name``,
+        ``job_id``, ``first_jd`` (BJD_TDB of the first frame; each later
+        frame is 0.01 day after the last), ``base_flux`` and ``exposure_s``.
+    """
+    from astropy.time import Time
+
+    from astrometricslib.models.light_curve import build_light_curve
+
+    def make(
+        frame_paths: list[str],
+        *,
+        target_id: str = "M 27",
+        configuration_id: str = "setup-1",
+        filter_name: str = "L",
+        job_id: str = "job-1",
+        first_jd: float = 2460000.5,
+        base_flux: float = 1000.0,
+        exposure_s: float = 60.0,
+    ) -> Any:
+        """Build one light curve.
+
+        Parameters
+        ----------
+        frame_paths : `list` [`str`]
+            The path of the frame of each row.
+        target_id : `str`, optional
+            The target that holds the frames.
+        configuration_id : `str`, optional
+            The equipment setup of the frames.
+        filter_name : `str`, optional
+            The filter of the frames.
+        job_id : `str`, optional
+            The job that made the rows.
+        first_jd : `float`, optional
+            BJD_TDB of the first row.
+        base_flux : `float`, optional
+            The flux of the first row, in ADU per second.
+        exposure_s : `float`, optional
+            The exposure time of every frame.
+
+        Returns
+        -------
+        light_curve : `astropy.timeseries.TimeSeries`
+            The table.
+        """
+        count = len(frame_paths)
+        flux = base_flux + np.arange(count, dtype=float)
+        flux_err = np.full(count, 3.0)
+        frames = {
+            "exposure_s": [exposure_s] * count,
+            "nonlinear": [False] * count,
+            "frame_path": list(frame_paths),
+            "target_id": [target_id] * count,
+            "session_id": ["night-1"] * count,
+            "configuration_id": [configuration_id] * count,
+            "filter": [filter_name] * count,
+            "channel": [""] * count,
+            "job_id": [job_id] * count,
+        }
+        meta = {
+            "time_basis": "BJD_TDB",
+            "time_site": "test site",
+            "saturation_level_adu": 65535.0,
+            "nonlinear_level_adu": 60000.0,
+        }
+        return build_light_curve(
+            Time(first_jd + 0.01 * np.arange(count), format="jd", scale="tdb"),
+            meta,
+            frames,
+            flux=flux,
+            flux_err=flux_err,
+            normalized_flux=np.ones(count),
+            normalized_flux_err=np.full(count, 0.003),
+            detrended_flux=np.ones(count),
+            detrended_flux_err=np.full(count, 0.003),
+            airmass=np.full(count, 1.2),
+            saturated=np.zeros(count, dtype=bool),
+        )
+
+    return make
+
+
+@pytest.fixture
+def make_spectrum() -> Callable[..., Any]:
+    """Give a function that builds a star's spectrum record.
+
+    Returns
+    -------
+    make : `~collections.abc.Callable`
+        ``make(...)`` builds the record with `build_stellar_spectrum`: 50
+        samples from 4000 to 7000 Angstroms, a type ``"A0"`` and a headline
+        signal-to-noise ratio. Keyword arguments: ``target_id``,
+        ``configuration_id``, ``filter_name``, ``job_id``,
+        ``spectral_type`` and ``signal_to_noise``.
+    """
+    from astrometricslib.models.quality.measurement import MeasurementStatus
+    from astrometricslib.models.quality.quality_entry import QualityEntry
+    from astrometricslib.models.stellar_spectrum import (
+        SpectrumClassification,
+        StellarSpectrumQuality,
+        build_stellar_spectrum,
+    )
+
+    def make(
+        *,
+        target_id: str = "M 27",
+        configuration_id: str = "setup-1",
+        filter_name: str = "Star Analyzer 200",
+        job_id: str = "job-1",
+        spectral_type: str | None = "A0",
+        signal_to_noise: float | None = 40.0,
+    ) -> Any:
+        """Build one spectrum.
+
+        Parameters
+        ----------
+        target_id, configuration_id, filter_name, job_id : `str`, optional
+            Which stack and job the spectrum came from.
+        spectral_type : `str` or `None`, optional
+            The spectral type the classification holds.
+        signal_to_noise : `float` or `None`, optional
+            The headline signal-to-noise ratio, `None` for none.
+
+        Returns
+        -------
+        spectrum : `StellarSpectrum`
+            The record.
+        """
+        wavelength = np.linspace(4000.0, 7000.0, 50)
+        entry = (
+            None
+            if signal_to_noise is None
+            else QualityEntry(
+                value=signal_to_noise, status=MeasurementStatus.MEASURED, reason="", job_id=job_id
+            )
+        )
+        return build_stellar_spectrum(
+            wavelength,
+            1.0 + 0.1 * np.sin(wavelength / 300.0),
+            np.full(50, 0.02),
+            target_id=target_id,
+            configuration_id=configuration_id,
+            filter=filter_name,
+            job_id=job_id,
+            classification=SpectrumClassification(spectral_type=spectral_type),
+            quality=StellarSpectrumQuality(signal_to_noise=entry),
+            extra_arrays={"TRAIL_Y": np.linspace(100.0, 101.0, 50)},
+        )
+
+    return make
+
+
+@pytest.fixture
+def make_star(make_light_curve: Callable[..., Any], make_spectrum: Callable[..., Any]) -> Callable[..., Any]:
+    """Give a function that builds a star from the new records.
+
+    Returns
+    -------
+    make : `~collections.abc.Callable`
+        ``make(star_id, ...)`` builds a `StellarObject` with ``sky``
+        (and its error and job), and, when asked, ``catalog``,
+        ``light_curve`` and ``spectra``. Keyword arguments: ``ra_deg``,
+        ``dec_deg``, ``target_ids``, ``with_catalog``, ``frame_paths`` (a
+        light curve with a row for each path) and ``spectra`` (a list of
+        spectra, for example from ``make_spectrum``).
+    """
+    import astropy.units as u
+    from astropy.coordinates import Angle, SkyCoord
+
+    from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
+    from astrometricslib.models.stellar_source import StellarObject
+
+    def make(
+        star_id: str,
+        *,
+        ra_deg: float = 299.9,
+        dec_deg: float = 22.7,
+        target_ids: list[str] | None = None,
+        with_catalog: bool = False,
+        frame_paths: list[str] | None = None,
+        spectra: list[Any] | None = None,
+    ) -> Any:
+        """Build one star.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id (also its name).
+        ra_deg, dec_deg : `float`, optional
+            The position we measured, in degrees.
+        target_ids : `list` [`str`], optional
+            The targets; ``["M 27"]`` when omitted.
+        with_catalog : `bool`, optional
+            Give the star SIMBAD catalog values.
+        frame_paths : `list` [`str`], optional
+            Give the star a light curve with a row for each frame path.
+        spectra : `list`, optional
+            The star's spectra.
+
+        Returns
+        -------
+        star : `StellarObject`
+            The star.
+        """
+        fields: dict[str, Any] = {
+            "id": star_id,
+            "name": star_id,
+            "target_ids": target_ids or ["M 27"],
+            "sky": SkyCoord(ra_deg * u.deg, dec_deg * u.deg),
+            "sky_err": Angle(0.3, u.arcsec),
+            "sky_job_id": "job-astrometry",
+        }
+        if with_catalog:
+            fields["catalog"] = CatalogValues(
+                source="SIMBAD",
+                job_id="job-astrometry",
+                sky=_catalog_sky(ra_deg, dec_deg, _SIMBAD_EPOCH),
+                aliases=[f"{star_id} alias"],
+                spectral_type="A0V",
+                object_types=["*"],
+                mag=5.5,
+                band="V",
+            )
+        if frame_paths:
+            fields["light_curve"] = make_light_curve(frame_paths, target_id=fields["target_ids"][0])
+        if spectra is not None:
+            fields["spectra"] = spectra
+        return StellarObject(**fields)
+
+    return make

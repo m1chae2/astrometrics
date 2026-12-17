@@ -37,6 +37,9 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.target_center_hint import resolve_solved_stack_wcs
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    reference_star_from_record,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
     _DEFAULT_MAX_MATCH_DISTANCE_PX,
     _DEFAULT_MAX_TRANSLATION_OFFSET_PX,
@@ -400,16 +403,19 @@ def tune_registration_search(inputs: TuningInputs) -> TuningResult:
             continue
         spectral_positions = {
             star.id: (
-                float(star.spectroscopy.star_position_px[0]),
-                float(star.spectroscopy.star_position_px[1]),
+                float(star.spectrum.extraction.star_position_px[0]),
+                float(star.spectrum.extraction.star_position_px[1]),
             )
             for star in entry.stars
-            if star.has_spectra
-            and star.spectroscopy.star_position_px is not None
-            and len(star.spectroscopy.star_position_px) >= 2
+            if star.spectrum is not None
+            and star.spectrum.extraction.star_position_px is not None
+            and len(star.spectrum.extraction.star_position_px) >= 2
         }
+        references = [
+            reference for star in entry.stars if (reference := reference_star_from_record(star)) is not None
+        ]
         registration = measure_target_registration(
-            entry.target_id, _positions_through_wcs(entry.stars, wcs), spectral_positions, minimum_stars
+            entry.target_id, _positions_through_wcs(references, wcs), spectral_positions, minimum_stars
         )
         if registration is not None:
             registrations.append(registration)

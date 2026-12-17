@@ -1,6 +1,11 @@
 """Purpose: One object to draw on the sky map: a star or a target.
 
-Description: `ObservationPlanning.query_sources` returns a
+Description: This is also the record the online catalog drivers and the
+SIMBAD name lookup return for a catalog star. The library's own
+`StellarObject` holds only stars detected in our images, so a catalog star
+is never one of those.
+
+`ObservationPlanning.query_sources` returns a
 `SourceQueryResult`, which holds a list of `SkySource`. Each one holds the
 position in degrees, a name, the brightness when known, and what data the
 library holds for it. The field names turn into the camelCase keys the app's
@@ -25,8 +30,8 @@ that the two rules still agree.
 def has_catalog_magnitude(magnitude: object) -> bool:
     """Tell whether a star's magnitude is a real catalog magnitude.
 
-    This copies the science library's rule, so that a source that did not come
-    from a `StellarObject` follows the same rule.
+    This copies the science library's rule, so that a catalog source
+    follows the same rule.
 
     Parameters
     ----------
@@ -61,6 +66,12 @@ class SkySource(BaseModel):
     common_name: str = Field(..., alias="commonName", description="The common name, or the id.")
     spectral_type: str | None = Field(
         default=None, alias="spectralType", description="A star's catalog spectral type. None for a target."
+    )
+    object_type: str | None = Field(
+        default=None,
+        alias="objectType",
+        description="The catalog's object type, such as SIMBAD's 'Star' or 'Galaxy'. None when the catalog "
+        "gave none, and for the library's own stars and targets.",
     )
     magnitude: float | None = Field(default=None, description="A star's magnitude. None when unknown.")
     has_spectra: bool = Field(

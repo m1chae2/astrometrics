@@ -274,17 +274,17 @@ def _cone() -> Table:
     return gaia_cone_driver.query_gaia_cone_vizier(10.0, 20.0, 0.5, 18.0, 100, 40.0)
 
 
-def test_vizier_asks_harvard_first_and_remembers_the_one_that_answered(
+def test_vizier_asks_harvard_first_every_time_and_uses_strasbourg_only_as_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Harvard goes first by default; a server that is down is skipped next."""
+    """Harvard goes first on every request, even after Strasbourg answered."""
     asked = _install_fake_vizier(monkeypatch, {HARVARD_VIZIER: ConnectionError("down"), CDS_VIZIER: []})
     assert len(_cone()) == 0
     assert [server for server, _ in asked] == [HARVARD_VIZIER, CDS_VIZIER]
     assert all(timeout == pytest.approx(40.0) for _, timeout in asked)
     asked.clear()
     _cone()
-    assert [server for server, _ in asked] == [CDS_VIZIER]
+    assert [server for server, _ in asked] == [HARVARD_VIZIER, CDS_VIZIER]
 
 
 def test_vizier_does_not_leave_a_server_that_answers_or_replies_badly(

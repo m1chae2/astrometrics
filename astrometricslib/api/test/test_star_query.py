@@ -7,12 +7,21 @@ the errors, and the class counts of `StellarCatalog.count_by_class`.
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.models.quality.measurement import MeasurementStatus
+from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import (
+    SpectrumClassification,
+    StellarSpectrum,
+    StellarSpectrumQuality,
+    build_stellar_spectrum,
+)
 
 
 def _star(number: int, magnitude: float | None, spectra: bool = False) -> SimpleNamespace:
@@ -42,6 +51,26 @@ def _star(number: int, magnitude: float | None, spectra: bool = False) -> Simple
         has_photometry=False,
         magnitude=magnitude,
         spectral_type="G",
+    )
+
+
+def _own_spectrum() -> StellarSpectrum:
+    """Build a spectrum whose own classified type is G2.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        A two-point spectrum of the fake target.
+    """
+    return build_stellar_spectrum(
+        np.array([5000.0, 5100.0]),
+        np.array([1.0, 1.0]),
+        np.array([0.1, 0.1]),
+        target_id="T 1",
+        configuration_id="c",
+        filter="x",
+        job_id="j",
+        classification=SpectrumClassification(spectral_type="G2"),
     )
 
 
@@ -113,7 +142,11 @@ def catalog() -> StellarCatalog:
         """
         by_id = {star.id: star for star in stars}
         return [
-            StellarObject(id=star_id, name=by_id[star_id].name, magnitude=by_id[star_id].magnitude)
+            StellarObject(
+                id=star_id,
+                name=by_id[star_id].name,
+                spectra=[_own_spectrum()] if by_id[star_id].has_spectra else [],
+            )
             for star_id in ids
             if star_id in by_id
         ]
@@ -121,7 +154,6 @@ def catalog() -> StellarCatalog:
     access = SimpleNamespace(
         list_star_summaries=summaries,
         list_stars_in_region=region,
-        get_stars_without_light_curves=records,
         get_by_ids=lambda dataset, ids: records(ids),
     )
     # The fake has no database to group in, so it counts the way any storage
@@ -194,8 +226,8 @@ def test_bad_requests_are_errors(catalog: StellarCatalog) -> None:
 
 
 def test_spectral_class_filter_and_counts(catalog: StellarCatalog) -> None:
-    """The fake stars are all class G, so G keeps them all and K keeps none."""
-    assert catalog.query(spectral_class="G2V").total == 30
+    """Only the six stars with a class G spectrum of their own match G."""
+    assert catalog.query(spectral_class="G2V").total == 6
     assert catalog.query(spectral_class="K").total == 0
     with pytest.raises(InvalidArgumentError, match="spectral_class must"):
         catalog.query(spectral_class="Z")
@@ -205,21 +237,23 @@ def test_spectral_class_filter_and_counts(catalog: StellarCatalog) -> None:
 
 def test_analysis_detail_returns_short_records_not_raw_arrays() -> None:
     """A star's analysis record holds no wavelength list."""
-    from astrometricslib.models.stellar_source import SpectroscopyResult
     from astrometricslib.pipelines.shared.star_analysis import summarize_star
 
-    star = StellarObject(
-        id="S1",
-        spectral_type="A0V",
-        spectroscopy=SpectroscopyResult(
-            wavelengths_angstrom=[4000.0, 5000.0, 6000.0],
-            intensities=[1.0, 2.0, 3.0],
-            self_determined_spectral_type="A3V",
-            self_determined_spectral_type_rms=0.06,
-        ),
+    rms = QualityEntry(value=0.06, status=MeasurementStatus.MEASURED, reason="", job_id="j")
+    spectrum = build_stellar_spectrum(
+        np.array([4000.0, 5000.0, 6000.0]),
+        np.array([1.0, 2.0, 3.0]),
+        np.array([0.1, 0.1, 0.1]),
+        target_id="T 1",
+        configuration_id="c",
+        filter="x",
+        job_id="j",
+        classification=SpectrumClassification(spectral_type="A3V"),
+        quality=StellarSpectrumQuality(classification_rms=rms),
     )
+    star = StellarObject(id="S1", spectra=[spectrum])
     summary = summarize_star(star)
     assert summary["spectrum"]["points"] == 3
     assert summary["spectrum"]["own_type_percent_off"] == pytest.approx(6.0)
     assert "no_good_match" not in summary["spectrum"]
-    assert "wavelengths_angstrom" not in str(summary)
+    assert "wavelengths" not in str(summary)

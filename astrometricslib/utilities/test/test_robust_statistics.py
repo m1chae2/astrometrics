@@ -26,12 +26,12 @@ def test_robust_sigma_matches_the_median_absolute_deviation_formula() -> None:
     samples = np.random.default_rng(11).normal(5.0, 2.0, size=(6, 40))
     flat = samples.ravel()
 
-    assert MAD_TO_SIGMA == pytest.approx(1.4826)
-    assert robust_sigma(flat) == pytest.approx(1.4826 * np.median(np.abs(flat - np.median(flat))), rel=1e-12)
+    assert MAD_TO_SIGMA == pytest.approx(1.4826, rel=2e-6)
+    assert robust_sigma(flat) == pytest.approx(1.4826 * np.median(np.abs(flat - np.median(flat))), rel=2e-6)
     by_row = robust_sigma(samples, axis=1)
     for row in range(6):
         expected = 1.4826 * np.median(np.abs(samples[row] - np.median(samples[row])))
-        assert by_row[row] == pytest.approx(expected, rel=1e-12)
+        assert by_row[row] == pytest.approx(expected, rel=2e-6)
     assert robust_sigma(samples, axis=0).shape == (40,)
 
 
@@ -40,7 +40,7 @@ def test_robust_sigma_of_a_list_is_a_float() -> None:
     spread = robust_sigma([-1.0, 0.0, 1.0, 2.0, 3.0])
 
     assert isinstance(spread, float)
-    assert spread == pytest.approx(1.4826)
+    assert spread == pytest.approx(1.4826, rel=2e-6)
 
 
 def test_robust_sigma_ignores_a_stray_value() -> None:
@@ -58,9 +58,9 @@ def test_robust_sigma_leaves_out_missing_values() -> None:
     """Not-a-number values are skipped, along an axis too."""
     values = np.array([[-1.0, 0.0, 1.0, 2.0, 3.0, np.nan], [np.nan] * 6])
 
-    assert robust_sigma(values[0]) == pytest.approx(1.4826)
+    assert robust_sigma(values[0]) == pytest.approx(1.4826, rel=2e-6)
     by_row = robust_sigma(values, axis=1)
-    assert by_row[0] == pytest.approx(1.4826)
+    assert by_row[0] == pytest.approx(1.4826, rel=2e-6)
     assert np.isnan(by_row[1])
 
 
@@ -187,3 +187,19 @@ def test_smooth_values_equal_the_plain_ones_off_a_grid() -> None:
     assert median == pytest.approx(5.0)
     assert sigma == pytest.approx(0.0)
     assert all(np.isnan(smooth_median_and_sigma([])))
+
+
+def test_robust_sigma_keeps_the_earlier_values_to_two_parts_in_a_million() -> None:
+    """Fixed numbers give the 1.4826 formula values; only the constant moved.
+
+    The expected values were computed with 1.4826 times the median absolute
+    deviation. `astropy.stats.mad_std` uses 1.482602, so the two differ by
+    1.5e-6 in relative terms, which is the tolerance here. Spreads taken about
+    zero or about the middle by mirroring (as the artifact and sky-plane code
+    does) match the one-sided formula the same way.
+    """
+    values = np.array([1.0, 2.0, 2.5, 3.0, 7.0, 4.0, -1.0, 2.2, 3.3, 0.4])
+
+    assert robust_sigma(values) == pytest.approx(1.70499, rel=2e-6)
+    about_zero = robust_sigma(np.concatenate([values, -values]))
+    assert about_zero == pytest.approx(1.4826 * np.median(np.abs(values)), rel=2e-6)

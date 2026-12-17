@@ -31,7 +31,7 @@ from typing import Literal
 
 import numpy as np
 
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA, robust_sigma
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 __all__ = [
     "ClipSide",
@@ -184,7 +184,7 @@ def fit_clipped_plane(
         ``"both"`` drops points more than ``clip_sigmas`` spreads from the
         middle on either side; the spread is the robust spread of the kept
         residuals (`robust_sigma`). ``"above"`` drops only points that many
-        spreads above the middle; the spread is `MAD_TO_SIGMA` times the
+        spreads above the middle; the spread is 1.4826 times the
         median distance of the kept points below the middle, so the points a
         bright object lifts cannot widen it.
     clip_sigmas : `float`
@@ -213,7 +213,9 @@ def fit_clipped_plane(
             below = middle - residual[kept & (residual < middle)]
             if below.size == 0:
                 break
-            spread = MAD_TO_SIGMA * float(np.median(below))
+            # Mirroring the deviations below the middle around it makes their
+            # median the middle, so the spread is 1.4826 times median(below).
+            spread = float(robust_sigma(np.concatenate([-below, below])))
             new_kept = residual < middle + clip_sigmas * spread
         else:
             spread = robust_sigma(residual[kept])

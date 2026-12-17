@@ -19,7 +19,10 @@ import numpy as np
 import pytest
 from astropy.wcs import WCS
 
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    ReferenceStar,
+    SpectralPlacement,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
     estimate_registration_offset,
     shift_wcs_to_frame,
@@ -28,7 +31,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement 
     PLACEMENT_MINIMUM_SIGNAL_TO_NOISE,
     PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE,
     DispersionGeometry,
-    build_zero_order_context,
+    build_zero_order_placements,
     estimate_trail_signal_to_noise,
     find_zero_order_seeds,
     place_zero_orders,
@@ -152,7 +155,7 @@ def _direct_wcs() -> WCS:
     return wcs
 
 
-def _catalog(wcs: WCS, positions: list[tuple[float, float]], magnitudes: list[float]) -> list[StellarObject]:
+def _catalog(wcs: WCS, positions: list[tuple[float, float]], magnitudes: list[float]) -> list[ReferenceStar]:
     """Make catalog stars at known pixels of a sky map.
 
     Parameters
@@ -166,37 +169,39 @@ def _catalog(wcs: WCS, positions: list[tuple[float, float]], magnitudes: list[fl
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`ReferenceStar`]
         Named stars with sky positions.
     """
     stars = []
     for index, ((x, y), magnitude) in enumerate(zip(positions, magnitudes, strict=True)):
         right_ascension, declination = wcs.all_pix2world(x, y, 0)
-        star = StellarObject()
-        star.id = f"HD {1000 + index}"
-        star.name = star.id
-        star.right_ascension = float(right_ascension)
-        star.declination = float(declination)
-        star.magnitude = magnitude
-        star.is_catalog_identified = True
-        stars.append(star)
+        star_id = f"HD {1000 + index}"
+        stars.append(
+            ReferenceStar(
+                star_id=star_id,
+                name=star_id,
+                right_ascension=float(right_ascension),
+                declination=float(declination),
+                magnitude=magnitude,
+            )
+        )
     return stars
 
 
-def _xy(star: StellarObject) -> tuple[float, float]:
+def _xy(star: SpectralPlacement) -> tuple[float, float]:
     """Read a star's centered position.
 
     Parameters
     ----------
-    star : `StellarObject`
-        A placed star.
+    star : `SpectralPlacement`
+        A placed dot.
 
     Returns
     -------
     position : `tuple` [`float`, `float`]
         The ``(x, y)`` of the star.
     """
-    return star.star_data["xcentroid"], star.star_data["ycentroid"]
+    return star.x, star.y
 
 
 def test_a_known_shift_is_found_and_every_catalog_star_is_placed() -> None:
@@ -213,9 +218,9 @@ def test_a_known_shift_is_found_and_every_catalog_star_is_placed() -> None:
     assert offset == pytest.approx(shift, abs=0.3)
     stars = place_zero_orders(image, configuration, seeds, catalog, shift_wcs_to_frame(wcs, offset))
 
-    assert sorted(star.id for star in stars) == sorted(star.id for star in catalog)
-    assert {star.star_data["position_source"] for star in stars} == {"placed"}
-    for star, expected in zip(sorted(stars, key=lambda found: found.id), truth, strict=True):
+    assert sorted(star.star_id for star in stars) == sorted(star.star_id for star in catalog)
+    assert {star.position_source for star in stars} == {"placed"}
+    for star, expected in zip(sorted(stars, key=lambda found: found.star_id), truth, strict=True):
         assert _xy(star) == pytest.approx(expected, abs=0.2)
     assert [star.flux for star in stars] == sorted((star.flux for star in stars), reverse=True)
 
@@ -237,7 +242,7 @@ def test_a_small_rotation_is_found_from_the_seeds() -> None:
     stars = place_zero_orders(image, configuration, seeds, catalog, sky_map)
 
     assert len(stars) == len(catalog)
-    for star, expected in zip(sorted(stars, key=lambda found: found.id), truth, strict=True):
+    for star, expected in zip(sorted(stars, key=lambda found: found.star_id), truth, strict=True):
         assert _xy(star) == pytest.approx(expected, abs=0.5)
 
 
@@ -252,13 +257,13 @@ def test_a_catalog_star_with_no_zero_order_is_not_extracted() -> None:
     off_frame = _catalog(wcs, [(2500.0, 330.0)], [5.0])[0]
     faint = _catalog(wcs, [(700.0, 100.0)], [9.0])[0]
     for index, star in enumerate((empty, off_frame, faint)):
-        star.id = star.name = f"HD {2000 + index}"
+        star.star_id = star.name = f"HD {2000 + index}"
     configuration = _configuration()
 
     seeds = find_zero_order_seeds(image, configuration)
     stars = place_zero_orders(image, configuration, seeds, [*on_frame, empty, off_frame, faint], wcs)
 
-    assert {star.id for star in stars} == {star.id for star in on_frame}
+    assert {star.star_id for star in stars} == {star.star_id for star in on_frame}
 
 
 def test_a_placed_star_with_a_faint_trail_is_not_extracted_but_a_strong_one_is() -> None:
@@ -279,10 +284,10 @@ def test_a_placed_star_with_a_faint_trail_is_not_extracted_but_a_strong_one_is()
 
     # The faint star's zero order is a real dot (above the finding limit),
     # so it is a seed, but it has no trail to read a spectrum from.
-    assert faint_seed.star_data["signal_to_noise"] > float(PLACEMENT_MINIMUM_SIGNAL_TO_NOISE.default)
-    assert faint.id not in {star.id for star in stars}
-    assert {star.id for star in stars} == {star.id for star in catalog} - {faint.id}
-    assert all(star.star_data["trail_signal_to_noise"] >= limit for star in stars)
+    assert faint_seed.signal_to_noise > float(PLACEMENT_MINIMUM_SIGNAL_TO_NOISE.default)
+    assert faint.star_id not in {star.star_id for star in stars}
+    assert {star.star_id for star in stars} == {star.star_id for star in catalog} - {faint.star_id}
+    assert all(star.trail_signal_to_noise >= limit for star in stars)
 
 
 def test_a_faint_seed_is_not_extracted_when_there_is_no_sky_map() -> None:
@@ -294,7 +299,7 @@ def test_a_faint_seed_is_not_extracted_when_there_is_no_sky_map() -> None:
     stars = place_zero_orders(image, configuration, seeds)
 
     assert len(seeds) == 2
-    assert [star.star_data["position_source"] for star in stars] == ["seed"]
+    assert [star.position_source for star in stars] == ["seed"]
     assert _xy(stars[0]) == pytest.approx(DIRECT_POSITIONS[1], abs=0.5)
 
 
@@ -362,10 +367,12 @@ def test_the_target_star_is_kept_even_when_its_trail_estimate_is_below_the_limit
     seeds = find_zero_order_seeds(image, configuration)
 
     without_target = place_zero_orders(image, configuration, seeds, catalog, wcs)
-    with_target = place_zero_orders(image, configuration, seeds, catalog, wcs, target_star_ids=[faint.id])
+    with_target = place_zero_orders(
+        image, configuration, seeds, catalog, wcs, target_star_ids=[faint.star_id]
+    )
 
-    assert faint.id not in {star.id for star in without_target}
-    assert faint.id in {star.id for star in with_target}
+    assert faint.star_id not in {star.star_id for star in without_target}
+    assert faint.star_id in {star.star_id for star in with_target}
 
 
 def test_a_saturated_flat_topped_zero_order_is_placed_and_kept() -> None:
@@ -379,11 +386,10 @@ def test_a_saturated_flat_topped_zero_order_is_placed_and_kept() -> None:
     seeds = find_zero_order_seeds(image, configuration)
     stars = place_zero_orders(image, configuration, seeds, catalog, wcs)
 
-    assert [star.id for star in stars] == [catalog[0].id]
+    assert [star.star_id for star in stars] == [catalog[0].star_id]
     assert _xy(stars[0]) == pytest.approx(DIRECT_POSITIONS[0], abs=0.3)
-    assert stars[0].star_data["peak"] > 0.9 * (SATURATION_ADU - SKY_ADU)
-    assert stars[0].star_data["signal_to_noise"] > 100.0
-    assert "sharpness" not in stars[0].star_data
+    assert stars[0].peak > 0.9 * (SATURATION_ADU - SKY_ADU)
+    assert stars[0].signal_to_noise > 100.0
 
 
 def test_a_saturated_target_beside_a_brighter_neighbor_is_placed_under_its_own_name() -> None:
@@ -397,12 +403,13 @@ def test_a_saturated_target_beside_a_brighter_neighbor_is_placed_under_its_own_n
     seeds = find_zero_order_seeds(image, configuration)
     sky_map = solution_rotated_onto_spectral_image(seeds, [target, neighbor], wcs) or wcs
     stars = {
-        star.id: star for star in place_zero_orders(image, configuration, seeds, [target, neighbor], sky_map)
+        star.star_id: star
+        for star in place_zero_orders(image, configuration, seeds, [target, neighbor], sky_map)
     }
 
-    assert set(stars) == {target.id, neighbor.id}
-    assert _xy(stars[target.id]) == pytest.approx(target_position, abs=0.5)
-    assert _xy(stars[neighbor.id]) == pytest.approx(neighbor_position, abs=0.5)
+    assert set(stars) == {target.star_id, neighbor.star_id}
+    assert _xy(stars[target.star_id]) == pytest.approx(target_position, abs=0.5)
+    assert _xy(stars[neighbor.star_id]) == pytest.approx(neighbor_position, abs=0.5)
 
 
 def test_with_no_sky_map_the_central_star_is_found() -> None:
@@ -414,7 +421,7 @@ def test_with_no_sky_map_the_central_star_is_found() -> None:
     stars = place_zero_orders(image, configuration, [])
 
     assert len(stars) == 1
-    assert stars[0].star_data["position_source"] == "central"
+    assert stars[0].position_source == "central"
     assert _xy(stars[0]) == pytest.approx(center, abs=0.5)
     # A seed at the same place is not added twice.
     seeds = find_zero_order_seeds(image, configuration)
@@ -433,12 +440,9 @@ def test_an_unnamed_dot_on_a_trail_is_dropped_but_a_named_one_is_kept() -> None:
     assert len(seeds) == 1
     assert _xy(seeds[0]) == pytest.approx((120.0, 200.0), abs=0.3)
     # A dot that a catalog name explains is a real companion, and is kept.
-    companion = StellarObject()
-    companion.id = companion.name = "HD 99"
-    companion.flux = 1.0e5
-    companion.star_data = {"xcentroid": 300.0, "ycentroid": 201.0, "flux": 1.0e5}
+    companion = SpectralPlacement(star_id="HD 99", x=300.0, y=201.0, position_source="seed", flux=1.0e5)
     kept = place_zero_orders(image, configuration, [*seeds, companion])
-    assert [star.id for star in kept] == ["Star_1", "HD 99"]
+    assert [star.star_id for star in kept] == ["Star_1", "HD 99"]
 
 
 def test_the_dispersion_geometry_reads_the_configuration() -> None:
@@ -470,13 +474,12 @@ def test_the_calibration_tuner_takes_the_brightest_placed_zero_order() -> None:
     assert tuner._resolve_calibration_star_position(image, _configuration(), (5.0, 6.0)) == (5.0, 6.0)
 
 
-def test_a_context_for_a_single_frame_lists_its_stars_brightest_first() -> None:
-    """Verify the context the single-frame callers and the scripts use."""
+def test_the_placements_for_a_single_frame_list_its_stars_brightest_first() -> None:
+    """Verify the dots the single-frame callers and the scripts use."""
     image = _frame(DIRECT_POSITIONS, FLUXES)
 
-    context = build_zero_order_context(image, _configuration())
+    placements = build_zero_order_placements(image, _configuration())
 
-    assert context.image is image
-    assert len(context.stellar_objects) == len(DIRECT_POSITIONS)
-    fluxes = [star.flux for star in context.stellar_objects]
+    assert len(placements) == len(DIRECT_POSITIONS)
+    fluxes = [star.flux for star in placements]
     assert fluxes == sorted(fluxes, reverse=True)

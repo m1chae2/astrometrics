@@ -85,6 +85,10 @@ With fewer, a robust spread is not stable.
 def _per_axis_error(samples: Sequence[dict[str, Any]]) -> tuple[float | None, float | None, float | None]:
     """Measure the robust guiding error of some samples.
 
+    Despite the "rms" names, each value is a robust spread about the
+    samples' own median (the median absolute deviation times 1.4826), not a
+    root mean square about zero. A steady offset therefore does not count.
+
     Returns
     -------
     rms_ra : `float` or `None`

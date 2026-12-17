@@ -25,12 +25,14 @@ from astrometricslib.pipelines.photometry.processing.periodicity_search import (
     VERDICT_INSUFFICIENT_DATA,
     VERDICT_NOT_DETECTED,
     _cap_grid_size,
+    _depth_in_magnitudes,
     _robust_point_scatter,
     box_search,
     build_search_grid,
     describe_frequency_grid,
     lomb_scargle_search,
 )
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 
 def _times(count: int, cadence_days: float, seed: int = 0) -> np.ndarray:
@@ -57,7 +59,7 @@ def test_robust_point_scatter_matches_a_hand_computed_scaled_mad() -> None:
     scatter = _robust_point_scatter(flux)
 
     differences = np.diff(flux)
-    hand_rolled_spread = 1.4826 * float(np.median(np.abs(differences - np.median(differences))))
+    hand_rolled_spread = MAD_TO_SIGMA * float(np.median(np.abs(differences - np.median(differences))))
     expected = max(hand_rolled_spread / math.sqrt(2.0), 1e-6)
     assert scatter == pytest.approx(expected)
 
@@ -81,7 +83,7 @@ def test_data_too_short_for_two_cycles_is_insufficient_and_gives_no_period() -> 
 
     assert result.verdict == VERDICT_INSUFFICIENT_DATA
     assert result.best_period_days == pytest.approx(0.0)
-    assert "too short" in result.note
+    assert "too short" in " ".join(result.notes)
 
 
 def test_a_real_cycle_is_detected_and_its_period_found() -> None:
@@ -281,7 +283,7 @@ def test_a_120_day_baseline_finds_the_true_period_to_within_one_peak_width() -> 
     assert abs(result.best_period_days - LONG_BASELINE_PERIOD_DAYS) < peak_width_in_period
     assert result.power == pytest.approx(0.9263, abs=1e-3)
     assert result.verdict in (VERDICT_DETECTED, "possible")
-    assert "too large to search whole" in result.note
+    assert "too large to search whole" in " ".join(result.notes)
 
 
 def test_the_search_result_records_that_the_grid_was_thinned_and_how_finely() -> None:
@@ -318,7 +320,7 @@ def test_a_short_single_night_search_is_unchanged_and_not_thinned() -> None:
     assert result.false_alarm_probability == pytest.approx(0.0033222591362126247)
     assert result.shuffle_count == 300
     assert result.verdict == VERDICT_DETECTED
-    assert result.note == ""
+    assert result.notes == []
     assert resolution is not None
     assert resolution.thinned is False
     assert resolution.coarse_step_peak_widths == pytest.approx(resolution.fine_step_peak_widths)
@@ -435,3 +437,12 @@ def test_a_period_range_too_narrow_for_two_frequencies_is_insufficient_data() ->
 
     assert result.verdict == VERDICT_INSUFFICIENT_DATA
     assert describe_frequency_grid(times) is None
+
+
+def test_dip_depth_in_magnitudes_is_exact_not_linear() -> None:
+    """A 50% dip is 0.753 mag, not 0.543; 1% is 0.0109; 100% is capped."""
+    assert _depth_in_magnitudes(0.5) == pytest.approx(0.7526, abs=1e-4)
+    assert _depth_in_magnitudes(0.01) == pytest.approx(0.01091, abs=1e-5)
+    assert _depth_in_magnitudes(0.0) == pytest.approx(0.0)
+    assert math.isfinite(_depth_in_magnitudes(1.0))
+    assert math.isfinite(_depth_in_magnitudes(1.5))

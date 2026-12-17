@@ -52,7 +52,7 @@ for every shuffle. The search then runs in two stages. A thinned grid finds the
 20 strongest peaks, and the full-resolution grid is searched a few thinned
 steps either side of each. The shuffled light curves go through the same two
 stages, so the noise-only distribution is built the same way as the real
-result. The result's ``note`` says when the grid was thinned and gives the
+result. The result's ``notes`` say when the grid was thinned and give the
 coarse and fine steps in peak widths; `describe_frequency_grid` returns the
 same numbers.
 
@@ -95,7 +95,7 @@ except ImportError:
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
-from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -793,6 +793,29 @@ def _strongest_peaks_of_batch(
     ]
 
 
+def _depth_in_magnitudes(fractional_depth: float) -> float:
+    """Convert a fractional flux drop into a dip depth in magnitudes.
+
+    The exact relation is ``-2.5 * log10(1 - depth)``. The older shortcut
+    ``depth * 1.0857`` is right only for small dips: a 50% dip is 0.753
+    magnitudes, not 0.543. A drop of 100% or more would mean zero or
+    negative flux, so the depth is held just below 1 (about 15 magnitudes).
+
+    Parameters
+    ----------
+    fractional_depth : `float`
+        The share of the flux lost in the dip, 0 for no dip, 0.5 for half.
+
+    Returns
+    -------
+    depth_mag : `float`
+        The depth in magnitudes, never negative.
+    """
+    largest_depth = 1.0 - 1e-6
+    depth = min(max(float(fractional_depth), 0.0), largest_depth)
+    return float(-2.5 * math.log10(1.0 - depth))
+
+
 def _verdict_from(
     false_alarm: float, cycles: float, events: int | None = None, dip_points: int | None = None
 ) -> str:
@@ -1070,7 +1093,7 @@ def _unchanging_note() -> str:
     Returns
     -------
     note : `str`
-        A sentence for the result's ``note``.
+        A sentence for the result's ``notes``.
     """
     return "The brightness is the same in every measurement, so there is no pattern to search for."
 
@@ -1267,7 +1290,7 @@ def lomb_scargle_search(
     block_length: int | None = None,
     flux_errors: np.ndarray | None = None,
     stop_above: float | None = FALSE_ALARM_FOR_POSSIBLE,
-) -> PeriodogramResult:
+) -> Periodogram:
     """Search a light curve for a smooth repeating cycle.
 
     Parameters
@@ -1296,25 +1319,25 @@ def lomb_scargle_search(
 
     Returns
     -------
-    result : `PeriodogramResult`
+    result : `Periodogram`
         The strongest cycle with its false-alarm probability and verdict,
         or an ``insufficient_data`` result carrying a note and no period.
     """
     shuffle_count_value = resolve(_SHUFFLE_COUNT).value
     time_days, flux, flux_errors, _ = clean_light_curve(time_days, flux, flux_errors)
     if time_days.size == 0:
-        return PeriodogramResult(verdict=VERDICT_INSUFFICIENT_DATA, note="There are no usable measurements.")
+        return Periodogram(verdict=VERDICT_INSUFFICIENT_DATA, notes=["There are no usable measurements."])
     grid = build_search_grid(time_days)
     if grid is None:
-        return PeriodogramResult(verdict=VERDICT_INSUFFICIENT_DATA, note=_insufficient_note(time_days))
+        return Periodogram(verdict=VERDICT_INSUFFICIENT_DATA, notes=[_insufficient_note(time_days)])
     if not float(np.ptp(flux)) > 0.0:
-        return PeriodogramResult(verdict=VERDICT_INSUFFICIENT_DATA, note=_unchanging_note())
+        return Periodogram(verdict=VERDICT_INSUFFICIENT_DATA, notes=[_unchanging_note()])
 
     errors = _usable_flux_errors(flux_errors, flux.size)
     model = LombScargle(time_days, flux, errors)
     plan = _plan_frequency_grid(model, grid)
     if plan is None:
-        return PeriodogramResult(verdict=VERDICT_INSUFFICIENT_DATA, note=_insufficient_note(time_days))
+        return Periodogram(verdict=VERDICT_INSUFFICIENT_DATA, notes=[_insufficient_note(time_days)])
     if HAS_NIFTY_LS:
         # The real data and its shuffles go through the same engine, so a
         # shuffle that ties the data in one engine ties it in the other.
@@ -1324,8 +1347,8 @@ def lomb_scargle_search(
     else:
         best_frequency, best_power = _strongest_peak(model, plan)
     if not (math.isfinite(best_power) and best_frequency > 0.0):
-        return PeriodogramResult(
-            verdict=VERDICT_INSUFFICIENT_DATA, note="The periodogram has no finite power at any period."
+        return Periodogram(
+            verdict=VERDICT_INSUFFICIENT_DATA, notes=["The periodogram has no finite power at any period."]
         )
     best_period = 1.0 / best_frequency
 
@@ -1378,7 +1401,7 @@ def lomb_scargle_search(
     false_alarm = (1 + at_least_as_strong) / (1 + shuffles)
 
     cycles = grid.span_days / best_period
-    return PeriodogramResult(
+    return Periodogram(
         best_period_days=best_period,
         power=best_power,
         false_alarm_probability=float(false_alarm),
@@ -1388,11 +1411,11 @@ def lomb_scargle_search(
         cycles_observed=float(cycles),
         searched_min_period_days=grid.minimum_period_days,
         searched_max_period_days=grid.maximum_period_days,
-        note=" ".join(
+        notes=[
             part
             for part in (_grid_note(plan.resolution), _early_stop_note(shuffles, planned, stop_above))
             if part
-        ),
+        ],
     )
 
 
@@ -1465,17 +1488,19 @@ def box_search(
     events_for_possible = resolve(_EVENTS_FOR_POSSIBLE).value
     time_days, flux, flux_errors, _ = clean_light_curve(time_days, flux, flux_errors)
     if time_days.size == 0:
-        return TransitCandidate(verdict=VERDICT_INSUFFICIENT_DATA, note="There are no usable measurements.")
+        return TransitCandidate(
+            verdict=VERDICT_INSUFFICIENT_DATA, notes=["There are no usable measurements."]
+        )
     if not np.median(flux) > 0:
         # Depths are fractions of the median brightness, so a median at or
         # below zero (a faint star lost in the noise) has no depth to give.
         return TransitCandidate(
-            verdict=VERDICT_INSUFFICIENT_DATA, note="the median brightness is not above zero"
+            verdict=VERDICT_INSUFFICIENT_DATA, notes=["the median brightness is not above zero"]
         )
     normalized = flux / np.median(flux)
     grid = build_search_grid(time_days)
     if grid is None:
-        return TransitCandidate(verdict=VERDICT_INSUFFICIENT_DATA, note=_insufficient_note(time_days))
+        return TransitCandidate(verdict=VERDICT_INSUFFICIENT_DATA, notes=[_insufficient_note(time_days)])
 
     shortest_dip = 2.0 * grid.cadence_days
     longest_dip = min(longest_dip_cadences * grid.cadence_days, 0.25 * grid.maximum_period_days)
@@ -1483,7 +1508,7 @@ def box_search(
     # A dip must be shorter than the period it repeats with.
     minimum_period = max(grid.minimum_period_days, 1.5 * float(durations.max()))
     if minimum_period >= grid.maximum_period_days:
-        return TransitCandidate(verdict=VERDICT_INSUFFICIENT_DATA, note=_insufficient_note(time_days))
+        return TransitCandidate(verdict=VERDICT_INSUFFICIENT_DATA, notes=[_insufficient_note(time_days)])
 
     errors = _usable_flux_errors(flux_errors, flux.size)
     if errors is not None:
@@ -1517,7 +1542,7 @@ def box_search(
     if not math.isfinite(best_power):
         return TransitCandidate(
             verdict=VERDICT_NOT_DETECTED,
-            note="No box of any width held a measurement, so no dip was found.",
+            notes=["No box of any width held a measurement, so no dip was found."],
             searched_min_period_days=minimum_period,
             searched_max_period_days=grid.maximum_period_days,
         )
@@ -1574,10 +1599,10 @@ def box_search(
     note_parts = [_early_stop_note(shuffles, planned, stop_above)]
     if event_count < events_for_possible:
         note_parts.insert(0, "The dip was seen only once, which is a single event, not a repeating pattern.")
-    note = " ".join(part for part in note_parts if part)
+    notes = [part for part in note_parts if part]
     return TransitCandidate(
         period_days=best_period,
-        transit_depth_mag=best_depth * 1.0857,
+        transit_depth_mag=_depth_in_magnitudes(best_depth),
         transit_duration_hours=best_duration * 24.0,
         epoch_t0=best_epoch,
         transit_snr=best_power,
@@ -1588,7 +1613,7 @@ def box_search(
         verdict=verdict,
         shuffle_count=shuffles,
         null_block_length=block,
-        note=note,
+        notes=notes,
         searched_min_period_days=minimum_period,
         searched_max_period_days=grid.maximum_period_days,
     )

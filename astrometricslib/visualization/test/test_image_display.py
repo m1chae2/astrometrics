@@ -8,7 +8,7 @@ the crop, the axes that count pixels from 1 and the refusals of bad
 arguments.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -20,7 +20,7 @@ from astropy.io import fits
 
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.visualization import image_display
 
 STAR_POSITIONS = ((20.0, 30.0), (60.0, 15.0), (45.0, 70.0), (80.0, 85.0))
@@ -173,9 +173,6 @@ def test_a_figure_marks_the_star_finders_detections(tmp_path: Path) -> None:
     assert "4 detections" in figure.axes[0].get_title()
 
 
-_LIGHT_CURVE = PhotometryResult(timestamps=["2026-01-01T00:00:00Z"], fluxes=[1.0])
-
-
 def _library_stars(monkeypatch: pytest.MonkeyPatch, *records: StellarObject) -> list[str]:
     """Make the star lookup find these stars by exact id.
 
@@ -212,7 +209,7 @@ def _library_stars(monkeypatch: pytest.MonkeyPatch, *records: StellarObject) -> 
 
 
 def test_with_a_target_only_its_stars_with_photometry_are_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_light_curve: Callable[..., Any]
 ) -> None:
     """With a target, only its named stars with photometry are marked."""
     from astrometricslib.pipelines.astrometry.processing import stack_identification
@@ -223,8 +220,10 @@ def test_with_a_target_only_its_stars_with_photometry_are_named(
     )
     _library_stars(
         monkeypatch,
-        StellarObject(id="HD 222", name="* bet Cas", target_ids=["Test Field"], photometry=_LIGHT_CURVE),
-        StellarObject(id="Gaia DR3 111", target_ids=["Other Field"], photometry=_LIGHT_CURVE),
+        StellarObject(
+            id="HD 222", name="* bet Cas", target_ids=["Test Field"], light_curve=make_light_curve(["/f/1"])
+        ),
+        StellarObject(id="Gaia DR3 111", target_ids=["Other Field"], light_curve=make_light_curve(["/f/1"])),
     )
 
     marks, notes = image_display.collect_overlay_marks(str(path), ["stars"], MagicMock(), "Test Field")
@@ -236,7 +235,7 @@ def test_with_a_target_only_its_stars_with_photometry_are_named(
 
 
 def test_a_figure_names_the_stacks_stars_with_photometry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_light_curve: Callable[..., Any]
 ) -> None:
     """The figure names the stack's library stars that have photometry."""
     from astrometricslib.pipelines.astrometry.processing import stack_identification
@@ -246,7 +245,9 @@ def test_a_figure_names_the_stacks_stars_with_photometry(
         stack_identification, "read_stack_identification", lambda stack: _identification(path)
     )
     asked = _library_stars(
-        monkeypatch, StellarObject(id="Gaia DR3 111", photometry=_LIGHT_CURVE), StellarObject(id="HD 222")
+        monkeypatch,
+        StellarObject(id="Gaia DR3 111", light_curve=make_light_curve(["/f/1"])),
+        StellarObject(id="HD 222"),
     )
 
     figure = _plot(str(path), overlays=["stars"])

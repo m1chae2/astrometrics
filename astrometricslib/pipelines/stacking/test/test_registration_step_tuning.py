@@ -9,6 +9,7 @@ from astrometricslib.pipelines.stacking.post_processing.registration_step_tuning
     jump_threshold_px,
     step_limit_px,
 )
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 SETUP = SetupConfig(name="Setup", camera_name="Camera", optic_name="Optic")
 
@@ -16,7 +17,7 @@ SETUP = SetupConfig(name="Setup", camera_name="Camera", optic_name="Optic")
 def test_jump_threshold_is_the_median_plus_robust_deviations() -> None:
     """A jump is a step above the median plus the robust deviations."""
     assert jump_threshold_px(2.0, 1.0, jump_sigmas=5.0, minimum_scale_px=0.1) == pytest.approx(
-        2.0 + 5 * 1.4826
+        2.0 + 5 * MAD_TO_SIGMA
     )
 
 

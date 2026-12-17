@@ -6,7 +6,8 @@ in the tie-star level and in the merged curve's own mean and scatter. They are
 now found for all the stars of a session together
 (`_normalized_flux_statistics`,
 `_tie_levels`, `_record_merged_statistics`). These tests keep the old per-star
-code as a private reference and run both on a population shaped like a real
+code as a private reference and run both on a population of run states
+(`StarRunState`) shaped like a real
 target: stars with different numbers of points, values that are not finite,
 a star with a single point and one with none, stars at or below zero level,
 stars with a saturated point removed, stars a catalog lists as variable, and
@@ -15,17 +16,18 @@ test wraps the real merge so that every batched call is compared with the
 per-star answer on the very inputs the merge gave it.
 """
 
+from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import astropy.units as u
 import numpy as np
 import pytest
 from astropy.wcs import WCS
 
-from astrometricslib.models.known_variability import KnownVariability
+from astrometricslib.models.light_curve import SessionPhotometry
 from astrometricslib.models.quality.quality_summary import FrameEnsembleComposition
-from astrometricslib.models.stellar_source import PhotometryResult, SessionPhotometrySummary, StellarObject
 from astrometricslib.pipelines.photometry import batch
 from astrometricslib.pipelines.photometry.batch import (
     _match_and_merge_across_sessions,
@@ -38,23 +40,24 @@ from astrometricslib.pipelines.photometry.batch import (
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
     flux_mean_and_coefficient_of_variation,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState, WorkingLightCurve
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 START = datetime(2026, 9, 24, 3, 0, tzinfo=UTC)
 
 
 def _old_summary(
-    session_id: str, analyzer: Any, light_curve: Any, tie: Any | None = None
-) -> SessionPhotometrySummary:
+    session_id: str, analyzer: Any, curve: WorkingLightCurve, tie: Any | None = None
+) -> SessionPhotometry:
     """Summarize one star's session with the old per-star code.
 
     Returns
     -------
-    summary : `SessionPhotometrySummary`
+    summary : `SessionPhotometry`
         The record the one-star code made.
     """
-    normalized = np.array(light_curve.fluxes_normalized, dtype=float)
-    normalized = normalized[np.isfinite(normalized)]
+    normalized = curve.normalized[np.isfinite(curve.normalized)]
     median_level = float(np.median(normalized)) if normalized.size else None
     scatter = robust_sigma(normalized) if normalized.size >= 2 else None
     ensemble_sizes = [c.ensemble_size for c in getattr(analyzer, "frame_ensemble_composition", None) or []]
@@ -62,23 +65,23 @@ def _old_summary(
         float(flux) for flux in (getattr(analyzer, "frame_reference_flux", None) or {}).values() if flux > 0
     ]
     comparison_set = getattr(analyzer, "comparison_set", None)
-    return SessionPhotometrySummary(
+    return SessionPhotometry(
         session_id=session_id,
         point_count=int(normalized.size),
         median_normalized_flux=median_level,
         normalized_flux_scatter=scatter,
         comparison_star_count=int(np.median(ensemble_sizes)) if ensemble_sizes else None,
-        ensemble_median_flux=float(np.median(ensemble_fluxes)) if ensemble_fluxes else None,
+        ensemble_median_flux=float(np.median(ensemble_fluxes)) * u.adu / u.s if ensemble_fluxes else None,
         comparison_star_ids=list(comparison_set.star_ids) if comparison_set is not None else [],
         comparison_scatter_mag=comparison_set.scatter_mag if comparison_set is not None else None,
         comparison_rejected_count=comparison_set.rejected_count if comparison_set is not None else None,
         tie_status=None if tie is None else tie.status,
         tie_factor=None if tie is None else tie.factor,
-        tie_uncertainty=None if tie is None else tie.uncertainty,
+        tie_err=None if tie is None else tie.uncertainty,
     )
 
 
-def _old_tie_level(star: Any, minimum_points: int) -> float | None:
+def _old_tie_level(state: StarRunState, is_listed_variable: bool, minimum_points: int) -> float | None:
     """Find one star's tie level with the old per-star code.
 
     Returns
@@ -86,27 +89,37 @@ def _old_tie_level(star: Any, minimum_points: int) -> float | None:
     level : `float` or `None`
         The median of the finite normalized fluxes, or `None`.
     """
-    photometry = star.photometry
-    if photometry is None or photometry.saturated_points_removed > 0:
+    if state.saturated_removed > 0 or is_listed_variable:
         return None
-    if star.known_variability in (KnownVariability.KNOWN_VARIABLE, KnownVariability.SUSPECTED_VARIABLE):
-        return None
-    values = np.asarray(photometry.fluxes_normalized, dtype=float)
-    values = values[np.isfinite(values)]
+    values = state.curve.normalized[np.isfinite(state.curve.normalized)]
     if values.size < minimum_points:
         return None
     level = float(np.median(values))
     return level if level > 0 else None
 
 
-def _star(
-    index: int, rng: np.random.Generator, point_count: int, session_shift: float = 0.0
-) -> StellarObject:
+def _is_listed_variable(index: int) -> bool:
+    """Say whether a catalog lists the star of this index as variable.
+
+    Parameters
+    ----------
+    index : `int`
+        The star's index. The kinds 9 and 10 of `_star` are the listed ones.
+
+    Returns
+    -------
+    listed : `bool`
+        Whether the star is listed as a variable.
+    """
+    return index % 17 in (9, 10)
+
+
+def _star(index: int, rng: np.random.Generator, point_count: int, session_shift: float = 0.0) -> StarRunState:
     """Build a star with `point_count` points and one of many odd kinds.
 
     Returns
     -------
-    star : `StellarObject`
+    state : `StarRunState`
         The star, with kind `index % 17` setting its oddity.
     """
     kind = index % 17
@@ -123,24 +136,17 @@ def _star(
         values = [value - 1.0 for value in values]  # median near zero
     if kind == 7:
         values = [-abs(value) for value in values]  # below zero
-    star = StellarObject(id=f"S{index}")
-    star.star_data = {"xcentroid": float(rng.uniform(100, 3900)), "ycentroid": float(rng.uniform(100, 2700))}
-    star.photometry = PhotometryResult(
-        timestamps=[START + timedelta(minutes=2 * i) for i in range(len(values))],
-        fluxes=[1000.0 * value for value in values],
-        fluxes_normalized=values,
-        fluxes_detrended=list(values),
-        fluxes_normalized_errors=[0.01] * len(values),
-        flux_errors=[10.0] * len(values),
-        airmasses=[1.2] * len(values),
-        is_saturated=[False] * len(values),
-        saturated_points_removed=3 if kind == 8 else 0,
+    state = make_state(
+        f"S{index}",
+        values,
+        row=index,
+        minutes=2.0,
+        flux_err=[10.0] * len(values),
+        normalized_err=[0.01] * len(values),
+        airmass=1.2,
     )
-    if kind == 9:
-        star.vsx_variability_type = "RRAB"
-    if kind == 10:
-        star.gaia_variable_flag = "VARIABLE"
-    return star
+    state.saturated_removed = 3 if kind == 8 else 0
+    return state
 
 
 def _analyzer(point_count: int, star_count: int, seed: int, ensemble_size: int) -> SimpleNamespace:
@@ -153,7 +159,8 @@ def _analyzer(point_count: int, star_count: int, seed: int, ensemble_size: int) 
     """
     rng = np.random.default_rng(seed)
     return SimpleNamespace(
-        stellar_objects=[_star(i, rng, point_count, 0.0) for i in range(star_count)],
+        states=[_star(i, rng, point_count, 0.0) for i in range(star_count)],
+        listed_variable=np.array([_is_listed_variable(i) for i in range(star_count)]),
         frame_ensemble_composition=[
             FrameEnsembleComposition(frame_path=f"f{i}.fits", ensemble_size=ensemble_size + (i % 3))
             for i in range(point_count)
@@ -163,11 +170,23 @@ def _analyzer(point_count: int, star_count: int, seed: int, ensemble_size: int) 
     )
 
 
+def _assert_same_curve(first: WorkingLightCurve, second: WorkingLightCurve) -> None:
+    """Check that two light curves hold the same numbers, NaN with NaN.
+
+    Parameters
+    ----------
+    first, second : `WorkingLightCurve`
+        The light curves to compare.
+    """
+    for column in fields(WorkingLightCurve):
+        np.testing.assert_array_equal(getattr(first, column.name), getattr(second, column.name))
+
+
 @pytest.mark.parametrize("point_count", [12, 20])
 def test_the_session_summaries_equal_the_per_star_summaries(point_count: int) -> None:
     """Verify every field of every star's summary matches the one-star code."""
     analyzer = _analyzer(point_count, 340, 1, 40)
-    curves = [star.photometry for star in analyzer.stellar_objects]
+    curves = [state.curve for state in analyzer.states]
     tie = SimpleNamespace(status="tied", factor=1.02, uncertainty=0.003)
 
     batched = _summarize_session_for_stars("night_a", analyzer, curves, tie)
@@ -182,9 +201,13 @@ def test_the_session_summaries_equal_the_per_star_summaries(point_count: int) ->
 def test_the_tie_levels_equal_the_per_star_levels() -> None:
     """Verify each star's tie level, or `None`, matches the one-star code."""
     analyzer = _analyzer(20, 340, 2, 40)
+    listed = analyzer.listed_variable.tolist()
     for minimum_points in (3, 5, 18):
-        batched = _tie_levels(analyzer.stellar_objects, minimum_points)
-        expected = [_old_tie_level(star, minimum_points) for star in analyzer.stellar_objects]
+        batched = _tie_levels(analyzer.states, listed, minimum_points)
+        expected = [
+            _old_tie_level(state, listed[index], minimum_points)
+            for index, state in enumerate(analyzer.states)
+        ]
         assert batched == expected
     assert any(level is None for level in batched)
     assert any(level is not None for level in batched)
@@ -192,24 +215,25 @@ def test_the_tie_levels_equal_the_per_star_levels() -> None:
 
 def test_the_merged_curves_get_the_same_mean_and_scatter_as_the_one_at_a_time_merge() -> None:
     """Verify batching the merged statistics changes no number."""
-    first = _analyzer(20, 120, 3, 40).stellar_objects
-    second = _analyzer(17, 120, 4, 40).stellar_objects
-    merged_one_by_one = [
-        _merge_light_curves(a.photometry, b.photometry) for a, b in zip(first, second, strict=True)
-    ]
-    segments = [
-        _merge_light_curve_segments(a.photometry, b.photometry) for a, b in zip(first, second, strict=True)
-    ]
+    # A merge changes the first star it is given, so each way builds its own
+    # copies of the same stars (same seeds).
+    single_first = _analyzer(20, 120, 3, 40).states
+    single_second = _analyzer(17, 120, 4, 40).states
+    batch_first = _analyzer(20, 120, 3, 40).states
+    batch_second = _analyzer(17, 120, 4, 40).states
+    merged_one_by_one = [_merge_light_curves(a, b) for a, b in zip(single_first, single_second, strict=True)]
+    segments = [_merge_light_curve_segments(a, b) for a, b in zip(batch_first, batch_second, strict=True)]
     _record_merged_statistics(segments)
 
     for batched, single in zip(segments, merged_one_by_one, strict=True):
-        assert batched == single
+        _assert_same_curve(batched.curve, single.curve)
+        assert batched.saturated_removed == single.saturated_removed
         assert (batched.mean_flux, batched.coefficient_of_variation) == (
             single.mean_flux,
             single.coefficient_of_variation,
         )
-    assert any(curve.coefficient_of_variation is None for curve in segments)
-    assert any(curve.coefficient_of_variation is not None for curve in segments)
+    assert any(state.coefficient_of_variation is None for state in segments)
+    assert any(state.coefficient_of_variation is not None for state in segments)
 
 
 def _sky_world() -> WCS:
@@ -244,11 +268,13 @@ def test_the_merge_gives_the_per_star_answers_on_the_inputs_it_really_uses(
     star_count = 300
     positions = np.column_stack([rng.uniform(300, 3800, star_count), rng.uniform(300, 2500, star_count)])
     positions[1::20] = positions[0::20][: len(positions[1::20])] + np.array([1.0, 0.0])  # close pairs
+    sky_ra, sky_dec = _sky_world().wcs_pix2world(positions[:, 0], positions[:, 1], 0)
     sessions, results, wcs_map = [], [], {}
     for number, point_count in enumerate((19, 20, 9)):
         analyzer = _analyzer(point_count, star_count, 10 + number, 40 + number)
-        for star, (x, y) in zip(analyzer.stellar_objects, positions, strict=True):
-            star.star_data = {"xcentroid": float(x), "ycentroid": float(y)}
+        for state, ra_deg, dec_deg in zip(analyzer.states, sky_ra, sky_dec, strict=True):
+            state.ra_deg = float(ra_deg)
+            state.dec_deg = float(dec_deg)
         session = SimpleNamespace(id=f"session{number}", frame_paths=["frame.fits"])
         sessions.append(session)
         results.append((analyzer, []))
@@ -270,7 +296,7 @@ def test_the_merge_gives_the_per_star_answers_on_the_inputs_it_really_uses(
         checked["summaries"] += len(summaries)
         return summaries
 
-    def checked_levels(stars: Any, minimum_points: int) -> list[float | None]:
+    def checked_levels(states: Any, listed_variable: Any, minimum_points: int) -> list[float | None]:
         """Run the batched tie levels and compare them with the one-star code.
 
         Returns
@@ -278,8 +304,11 @@ def test_the_merge_gives_the_per_star_answers_on_the_inputs_it_really_uses(
         levels : `list`
             The batched levels.
         """
-        levels = real_levels(stars, minimum_points)
-        assert levels == [_old_tie_level(star, minimum_points) for star in stars]
+        levels = real_levels(states, listed_variable, minimum_points)
+        assert levels == [
+            _old_tie_level(state, bool(listed_variable[index]), minimum_points)
+            for index, state in enumerate(states)
+        ]
         checked["levels"] += len(levels)
         return levels
 
@@ -294,10 +323,9 @@ def test_the_merge_gives_the_per_star_answers_on_the_inputs_it_really_uses(
     assert missing == []
     assert checked["summaries"] > 600 and checked["levels"] > 600
     assert matches > 300
-    for star in merged:
-        photometry = star.photometry
-        statistics = flux_mean_and_coefficient_of_variation(photometry)
+    for state in merged:
+        statistics = flux_mean_and_coefficient_of_variation(state.curve)
         if statistics is None:
-            assert photometry.coefficient_of_variation is None
+            assert state.coefficient_of_variation is None
         else:
-            assert (photometry.mean_flux, photometry.coefficient_of_variation) == statistics
+            assert (state.mean_flux, state.coefficient_of_variation) == statistics

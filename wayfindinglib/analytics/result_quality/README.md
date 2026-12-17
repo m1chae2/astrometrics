@@ -15,7 +15,7 @@ This folder is Foundation code. Both Planning (the per-target view) and Control 
 Rules and judging:
 
 - `rules.py` holds `RESULT_QUALITY_RULES`, one row for each warning, recommendation or limit the library can state about a target's data. A row names the metrics it reads (each at one definition version), its action class, its limits, its wording and its register entry. `DEFERRED_RULES` lists the rules not built yet, with the reason.
-- `star_result_rules.py` holds the rows for one star's science result (a spectrum class or a period). The spectrum rows compare the stored match RMS and the stored gaps to the second-best match and to the next class with a copy of the spectroscopy limits (a test checks the copies). The subtype rule `spectral_subtype_ambiguous` fires whenever the gap to the second-best match is under the limit, also when the class rule fires.
+- `star_result_rules.py` holds the rows for one star's science result (a spectrum class or a period). The spectrum rows read the classifier's own result: the type, the likelihood of its class letter, the 68% range of the type and the reason when there is no type. The rule `spectral_subtype_ambiguous` fires when that range spans more than one type. No rule judges the match score or the class likelihood again, because the classifier already states them.
 - `session_rules.py` holds the rows for the per-night guiding, capture and sky analyses.
 - Every row also has a plain wording (`plain_wording`, filled into the statement's `plain_message`) and says what its action becomes in the plan (`produces`: a package row, a checklist item, or nothing). The user interface shows only the plain message.
 - `plain_text.py` holds the helpers that write plain messages: the hedged spectral-type phrase ("an orange K-type star"), the exposure phrases, and the plain note for a rule that could not be checked.
@@ -55,6 +55,6 @@ Inputs and plans:
 
 ## Settings
 
-Each tuned value is a constant at the top of its module, with a comment that says where it came from. For example, the baseline needs at least three nights (design estimate). 
+Each tuned value is a constant at the top of its module, with a comment that says where it came from. For example, the baseline needs at least three nights (design estimate).
 
 For exact behavior, read the code.

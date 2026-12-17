@@ -7,6 +7,11 @@ spectra, and test for the named absorption features and emission lines.
 Keeping them here means the two can never drift apart. Removing the
 instrument's own tilt happens before this, alongside the
 quantum-efficiency correction (see `pre_processing.instrument_response`).
+
+The analysis reads the spectrum alone. It takes no catalog value: not the
+star's catalog type, its catalog colour, its catalog reddening or its catalog
+object kind. Comparing the result with the catalog happens afterward, in
+`post_processing.compare_to_catalog`, and never changes a measured value.
 """
 
 from collections.abc import Sequence
@@ -14,18 +19,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningEstimate
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
-from astrometricslib.models.stellar_source import NO_GOOD_MATCH_RMS, ladder_steps_between
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import compare_to_catalog
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import ExtinctionCorrection
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     ResolutionProfile,
@@ -35,20 +35,22 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
     VERDICT_DETECTED as EMISSION_LINE_DETECTED,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    VERDICT_UNCLEAR as EMISSION_LINE_UNCLEAR,
+)
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
     detect_emission_lines,
+    detects_only_hydrogen_lines,
     is_emission_line_source,
     line_half_width_angstrom,
+    refuse_lines_a_star_cannot_show,
+    refuse_nebula_light_lines,
 )
-from astrometricslib.pipelines.spectroscopy.processing.interstellar_extinction import (
-    CCM89_MAXIMUM_WAVELENGTH_ANGSTROM,
-    CCM89_MINIMUM_WAVELENGTH_ANGSTROM,
-    deredden_spectrum,
+from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
+    EmissionRedshift,
+    measure_emission_redshift,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
-    GIANT_REFERENCE_SPECTRAL_TYPES,
     classify_spectral_type,
-    is_catalog_giant,
-    nearest_reference_type,
     reported_spectral_type,
     unclassified_result,
 )
@@ -58,9 +60,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_DETECTED,
     VERDICT_POSSIBLE,
     detect_named_features,
-)
-from astrometricslib.pipelines.spectroscopy.processing.spectral_line_indices import (
-    classify_by_line_indices,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
@@ -103,10 +102,6 @@ class SpectrumAnalysis:
         available or applied (`response_applied` is `False`), in which
         case a caller should fall back to QE-corrected or raw counts and
         say so, rather than label them "normalized".
-    catalog_comparison : `CatalogComparison` or `None`
-        How this classification compares with the star's catalog entry
-        (see `post_processing.compare_to_catalog`). `None` when nothing
-        was classified, so there was nothing to compare.
     extinction_correction : `dict` or `None`
         Whether the airmass extinction correction was applied to
         `response_corrected_intensity`, and the target and reference
@@ -117,15 +112,11 @@ class SpectrumAnalysis:
         `synthetic_colour`), in magnitudes. `None` when the spectrum was not
         classified, so the colour was not tried, or when it could not be
         measured.
-    reddening : `ReddeningRecord` or `None`
-        The dereddening that went into `classification`: the E(B-V) used,
-        its source, and the best type with and without dereddening. `None`
-        when no E(B-V) was supplied or the spectrum was not classified.
-    line_index_classification : `LineIndexClassification` or `None`
-        The type that the strengths of a few lines point to, and how far it
-        is from the type in `classification` (see `spectral_line_indices`).
-        `None` when the spectrum was not classified or too few line indices
-        could be measured.
+    emission_redshift : `EmissionRedshift` or `None`
+        The redshift of an emission-line source (see
+        `emission_redshift.measure_emission_redshift`), with its error, or
+        the reason no number was given. `None` when the spectrum is not an
+        emission-line source, so no redshift was tried.
     """
 
     classification: dict[str, object]
@@ -137,17 +128,9 @@ class SpectrumAnalysis:
     emission_lines: list[dict[str, object]] = field(default_factory=list)
     is_emission_line_source: bool = False
     response_corrected_intensity: list[float] | None = None
-    catalog_comparison: CatalogComparison | None = None
     extinction_correction: dict[str, object] | None = None
     synthetic_b_minus_v: float | None = None
-    reddening: ReddeningRecord | None = None
-    line_index_classification: LineIndexClassification | None = None
-
-
-# The `stellar_spectral_type` label given to extended objects (clusters
-# and nebulae; their `spectral_type` keeps the object kind, for example
-# "PN"). Callers use it to set `is_extended_target`.
-EXTENDED_TARGET_SPECTRAL_TYPE = "Cluster"
+    emission_redshift: EmissionRedshift | None = None
 
 
 # An emission line is left out of the classification over this many resolution
@@ -214,7 +197,15 @@ def _emission_windows(
 def _emission_line_detector_confirms(
     feature: dict[str, object], emission_lines: list[dict[str, object]]
 ) -> bool:
-    """Say whether the emission-line detector detected the line a bump sits on.
+    """Say whether the emission-line detector also sees a bump's line.
+
+    "Sees" means detected or unclear: at least `UNCLEAR_SIGNIFICANCE` (3)
+    error bars above zero. The feature test has already found the bump, so
+    the detector only has to agree that a line is there. Its error bar on a
+    bright star is set mostly by how badly its smooth local continuum
+    follows the star's broad Balmer absorption, not by noise, so 5 sigma
+    there is too strict: gamma Cas's H-alpha (feature test 10.9 sigma) reads
+    4.2 sigma. A line refused as nebula light does not count.
 
     Parameters
     ----------
@@ -228,11 +219,12 @@ def _emission_line_detector_confirms(
     -------
     is_confirmed : `bool`
         `True` when an entry that holds the feature's Balmer line (alone or
-        blended, as in "H-alpha + [N II]") has the verdict detected.
+        blended, as in "H-alpha + [N II]") has the verdict detected or
+        unclear.
     """
     balmer_line = str(feature["feature"]).split("(")[-1].strip(")")
     return any(
-        entry["verdict"] == EMISSION_LINE_DETECTED
+        entry["verdict"] in (EMISSION_LINE_DETECTED, EMISSION_LINE_UNCLEAR)
         and any(balmer_line in str(member) for member in entry["members"])  # type: ignore[attr-defined]
         for entry in emission_lines
     )
@@ -241,17 +233,23 @@ def _emission_line_detector_confirms(
 def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict[str, object]]) -> bool:
     """Say whether the star shows an emission line worth an "e".
 
-    The feature test must find the emission (detected, or possible with a
-    bump at least `INCONCLUSIVE_MINIMUM_DEPTH` deep), and the emission-line
-    detector must also detect that Balmer line. The feature test alone is not
+    A star that does is an emission-line star, such as a Be star: a star
+    with significant Balmer emission over its own absorption spectrum. The
+    feature test must find the emission (detected, or possible with a bump
+    at least `INCONCLUSIVE_MINIMUM_DEPTH` deep), and the emission-line
+    detector must also see that Balmer line (detected or unclear, see
+    `_emission_line_detector_confirms`). The feature test alone is not
     enough: it makes two bump tests per spectrum, so noise alone gives about
     2.5% of them a "possible" or better verdict, and the real library
     shows more such bumps than that in K and M stars, where bands of the
     star's own spectrum stand up against the local continuum. The detector
-    fits the line and its blur together and needs 5 sigma, a separate test
-    with a separate failure mode. On the stored library this keeps gamma
-    Cassiopeiae (H-alpha, depth 0.27; detector 8.6 sigma) and drops the
-    other "e" marks that the detector does not support.
+    fits the line and its blur together, a separate test with a separate
+    failure mode. On the 344 spectra of the copy of the library recomputed
+    on 2026-12-16 this marks three stars: gamma Cassiopeiae (H-alpha, depth
+    0.27; detector 4.2 sigma), one other Navi field star (depth 0.66,
+    detector 4.3 sigma) and HD 345471 in the M 27 field (detector 9.6
+    sigma). With the detector held to 5 sigma only HD 345471 was marked and
+    gamma Cas was not.
 
     Parameters
     ----------
@@ -265,19 +263,55 @@ def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict
     shows_emission : `bool`
         `True` when at least one emission feature counts.
     """
-    minimum_depth = resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
-    for feature in features:
-        if feature.get("kind") != KIND_EMISSION:
-            continue
-        depth = feature.get("depth")
-        found_by_feature_test = feature["verdict"] == VERDICT_DETECTED or (
-            feature["verdict"] == VERDICT_POSSIBLE
-            and isinstance(depth, int | float)
-            and depth >= minimum_depth
-        )
-        if found_by_feature_test and _emission_line_detector_confirms(feature, emission_lines):
-            return True
-    return False
+    return any(
+        _is_found_by_feature_test(feature) and _emission_line_detector_confirms(feature, emission_lines)
+        for feature in features
+    )
+
+
+def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
+    """Say whether the feature test found an emission bump.
+
+    Parameters
+    ----------
+    feature : `dict`
+        One result of `detect_named_features`.
+
+    Returns
+    -------
+    is_found : `bool`
+        `True` for an emission feature that is detected, or possible with a
+        bump at least `INCONCLUSIVE_MINIMUM_DEPTH` deep.
+    """
+    if feature.get("kind") != KIND_EMISSION:
+        return False
+    depth = feature.get("depth")
+    return feature["verdict"] == VERDICT_DETECTED or (
+        feature["verdict"] == VERDICT_POSSIBLE
+        and isinstance(depth, int | float)
+        and depth >= resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
+    )
+
+
+def _balmer_emission_found_by_feature_test(features: list[dict[str, object]]) -> set[str]:
+    """List the Balmer lines whose emission bump the feature test found.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`.
+
+    Returns
+    -------
+    balmer_lines : `set` [`str`]
+        The Balmer line names, such as ``"H-alpha"``, taken from feature
+        names like "Hydrogen Balmer series (H-alpha)".
+    """
+    return {
+        str(feature["feature"]).split("(")[-1].strip(")")
+        for feature in features
+        if _is_found_by_feature_test(feature)
+    }
 
 
 # A flagged neighbour is left out of the comparison only when its flux is at
@@ -310,7 +344,7 @@ def _neighbor_contamination_windows(
     Parameters
     ----------
     possible_neighbor_contamination : `list` [`dict`], optional
-        `StellarObject.spectroscopy.possible_neighbor_contamination` (see
+        `SpectrumExtraction.possible_neighbor_contamination` (see
         `find_neighbor_contamination_windows`): every window where another
         known star's position falls inside this star's own reading box,
         each with that neighbour's flux relative to this star's own.
@@ -333,93 +367,88 @@ def _neighbor_contamination_windows(
     return windows
 
 
-def _dereddened_intensity(wavelength_angstrom: np.ndarray, intensity: np.ndarray, ebv: float) -> np.ndarray:
-    """Remove interstellar reddening from a spectrum.
+def _measure_redshift(
+    zero_order_wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    intensity_errors: np.ndarray | None,
+    emission_lines: list[dict[str, object]],
+    resolution_element_angstrom: float,
+    emission_half_width_angstrom: float,
+    lower_band_level: np.ndarray | None,
+    upper_band_level: np.ndarray | None,
+) -> EmissionRedshift:
+    """Measure the redshift of an emission-line source.
 
     Parameters
     ----------
-    wavelength_angstrom : `np.ndarray`
-        The spectrum's wavelengths, in Angstroms.
-    intensity : `np.ndarray`
-        The response-corrected brightness.
-    ebv : `float`
-        The colour excess E(B-V), in magnitudes.
+    zero_order_wavelength_angstrom : `numpy.ndarray`
+        The wavelengths on the zero-order scale (no zero-point shift
+        applied), in Angstroms.
+    intensity : `numpy.ndarray`
+        The brightness the emission lines were detected on.
+    intensity_errors : `numpy.ndarray` or `None`
+        The 1-sigma error of each `intensity` value. `None` gives no
+        redshift, with a reason, because its error could not be found.
+    emission_lines : `list` [`dict`]
+        The lines `detect_emission_lines` found at rest, after the
+        nebula-light test.
+    resolution_element_angstrom : `float`
+        The instrument blur (a FWHM), in Angstroms.
+    emission_half_width_angstrom : `float`
+        The line box half-width the detector used, in Angstroms.
+    lower_band_level, upper_band_level : `numpy.ndarray` or `None`
+        The sky level beside the trail, for the nebula-light test.
 
     Returns
     -------
-    dereddened : `np.ndarray`
-        `intensity` with the Cardelli, Clayton and Mathis reddening removed
-        (see `interstellar_extinction`). A sample outside the wavelengths
-        that law covers is NaN, which the classifier skips.
+    redshift : `EmissionRedshift`
+        The measurement, or the reason there is no number.
     """
-    covered = (wavelength_angstrom >= CCM89_MINIMUM_WAVELENGTH_ANGSTROM) & (
-        wavelength_angstrom <= CCM89_MAXIMUM_WAVELENGTH_ANGSTROM
+    from astropy import units as u  # lazy: slow to import
+    from astropy.nddata import StdDevUncertainty
+    from specutils import Spectrum
+
+    errors = np.asarray(intensity_errors, dtype=float) if intensity_errors is not None else None
+    if errors is not None and errors.shape != intensity.shape:
+        errors = None
+    spectrum = Spectrum(
+        spectral_axis=zero_order_wavelength_angstrom * u.AA,
+        flux=intensity * u.dimensionless_unscaled,
+        uncertainty=StdDevUncertainty(errors) if errors is not None else None,
     )
-    dereddened = np.full(intensity.shape, np.nan)
-    dereddened[covered] = deredden_spectrum(wavelength_angstrom[covered], intensity[covered], ebv)
-    return dereddened
-
-
-def _classified_type(classification: dict[str, object]) -> str:
-    """Read the best type out of a classification result.
-
-    Parameters
-    ----------
-    classification : `dict`
-        The result of `classify_spectral_type`.
-
-    Returns
-    -------
-    spectral_type : `str`
-        The best type, or an empty string for an "Unknown" result.
-    """
-    spectral_type = str(classification["spectral_type"])
-    return "" if spectral_type == "Unknown" else spectral_type
-
-
-def _dereddening_note(record: ReddeningRecord) -> str:
-    """Write the phrase that records a dereddening in the note.
-
-    Parameters
-    ----------
-    record : `ReddeningRecord`
-        The dereddening.
-
-    Returns
-    -------
-    note : `str`
-        One phrase naming the E(B-V), its source and the two best types.
-    """
-    if not record.observed_best_type:
-        outcome = (
-            "the observed spectrum had no match, and the dereddened best type is "
-            f"{record.dereddened_best_type}"
-        )
-    elif record.dereddened_best_type == record.observed_best_type:
-        outcome = f"the best type stayed {record.observed_best_type}"
-    else:
-        outcome = f"the best type moved from {record.observed_best_type} to {record.dereddened_best_type}"
-    return f"dereddened with E(B-V) = {record.ebv:.2f} ({record.ebv_source}); {outcome}"
+    return measure_emission_redshift(
+        spectrum,
+        emission_lines,
+        resolution_element_angstrom,
+        emission_half_width_angstrom,
+        zero_point_err_angstrom=None,
+        lower_band_level=lower_band_level,
+        upper_band_level=upper_band_level,
+    )
 
 
 def analyze_spectrum(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
     response_corrected_intensity: np.ndarray | None,
-    catalog_spectral_type: str | None = None,
     trail_width_px: Sequence[float] | None = None,
     extraction_box_width_px: float | None = None,
-    is_extended_target: bool = False,
-    catalog_b_minus_v: float | None = None,
     resolution_profile: ResolutionProfile | None = None,
     possible_neighbor_contamination: list[dict[str, float | None]] | None = None,
     extinction_correction: ExtinctionCorrection | None = None,
-    reddening: ReddeningEstimate | None = None,
     intensity_errors: np.ndarray | None = None,
     response_corrected_intensity_errors: np.ndarray | None = None,
     valid_fraction: float | None = None,
+    zero_point_uncertainty_angstrom: float | None = None,
+    lower_band_level: np.ndarray | None = None,
+    upper_band_level: np.ndarray | None = None,
+    applied_zero_point_offset_angstrom: float | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
+
+    The analysis reads the spectrum only. It takes no catalog value, so a
+    star's catalog type, colour, reddening or object kind cannot change any
+    number it returns.
 
     Parameters
     ----------
@@ -439,38 +468,24 @@ def analyze_spectrum(
         quantum-efficiency correction, before calling this function; it is
         the same brightness values the classifier compares against
         reference spectra.
-    catalog_spectral_type : `str`, optional
-        The star's catalog spectral type, when known. It says what depth
-        each feature should have; without it, a good spectrum match is
-        used instead.
     trail_width_px : `Sequence` [`float`], optional
         The width (sigma, in pixels) of the spectrum's trail at each
         sample, lined up one to one with `wavelength_angstrom`. It gives
         this spectrum's own resolution (see `spectral_resolution`); when
         it is missing or unusable, a fixed fallback resolution is used.
+    extraction_box_width_px : `float`, optional
+        The width, in pixels, of the box the spectrum was extracted from.
+        It sets how wide the emission lines are expected to be (see
+        `line_half_width_angstrom`); without it the lines are taken to be
+        as narrow as the instrument blur, which suits a point source.
     resolution_profile : `ResolutionProfile`, optional
         How the instrument's blur changes along the spectrum (see
         `load_line_spread_profile`). When given, the references are blurred
         by it at each wavelength; the single width from `trail_width_px`
         still sets the feature windows and the counting of independent
         measurements.
-    extraction_box_width_px : `float`, optional
-        The width, in pixels, of the box the spectrum was extracted from.
-        It sets how wide the emission lines are expected to be (see
-        `line_half_width_angstrom`); without it the lines are taken to be
-        as narrow as the instrument blur, which suits a point source.
-    catalog_b_minus_v : `float`, optional
-        The star's catalog B-V colour. When given, and the colour the
-        spectrum implies (see `synthetic_colour`) is more than half a
-        magnitude away, the classification's note says so.
-    is_extended_target : `bool`, optional
-        Whether the catalog says this is an extended object (its
-        `stellar_spectral_type` is `EXTENDED_TARGET_SPECTRAL_TYPE`). Only
-        such targets never get a stellar classification: it is replaced by
-        an "Unknown" result saying why (see below). An ordinary star's is
-        never replaced.
     possible_neighbor_contamination : `list` [`dict`], optional
-        `StellarObject.spectroscopy.possible_neighbor_contamination` (see
+        `SpectrumExtraction.possible_neighbor_contamination` (see
         `find_neighbor_contamination_windows` in `pipeline.py`): windows
         where a different, independently detected star's own known
         position falls inside this star's reading box. Severe ones (see
@@ -484,14 +499,6 @@ def analyze_spectrum(
         `pre_processing.atmospheric_extinction`). The analysis does not
         apply it; it stores the record in the result so the airmasses and
         the applied or skipped status travel with the spectrum.
-    reddening : `ReddeningEstimate`, optional
-        The star's catalog colour excess E(B-V). When given, the
-        classification runs on the observed spectrum and on the spectrum with
-        the reddening removed (see `interstellar_extinction`). The reported
-        classification is the dereddened one, and `SpectrumAnalysis.reddening`
-        keeps both best types. The synthetic colour is still measured on the
-        observed spectrum, because the catalog colour it is checked against
-        is reddened too.
     intensity_errors : `np.ndarray`, optional
         The 1-sigma error of each `intensity` value (see
         `pre_processing.intensity_variance`). The feature test uses it to give
@@ -509,6 +516,26 @@ def analyze_spectrum(
         signal-to-noise limit, because too few control windows are left to
         calibrate the feature p-values. `None` (the default) means the share
         is not known, and no skip is made.
+    zero_point_uncertainty_angstrom : `float`, optional
+        The uncertainty of the zero-point shift already applied to
+        `wavelength_angstrom`, in Angstroms. When given, the feature test
+        searches only
+        `ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES` times that far from each
+        rest wavelength. `None` (no shift applied) keeps the wider search.
+    lower_band_level, upper_band_level : `numpy.ndarray`, optional
+        The sky level of the band before and after the reading box at each
+        step, in ADU per pixel, on the same grid as `wavelength_angstrom`.
+        When both are given, an emission line the star shares with a band is
+        refused as nebula light (see `refuse_nebula_light_lines`). A refused
+        line is not counted as detected, so it does not make the star an
+        emission-line source. `None` skips the test.
+    applied_zero_point_offset_angstrom : `float` or `None`, optional
+        The zero-point offset already removed from `wavelength_angstrom`, in
+        Angstroms (`shift_wavelengths` subtracts it). The redshift of an
+        emission-line source is measured on the scale set by the zero-order
+        position alone, so the offset is added back for that step only: the
+        zero-point fit slides the lines to rest, which would erase the
+        redshift. `None` (the default) means no offset was removed.
 
     Returns
     -------
@@ -523,12 +550,16 @@ def analyze_spectrum(
         signal-to-noise is in the result in both cases. A star whose
         `valid_fraction` is below `MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION` is
         treated the same way as one below the second limit, with a reason
-        that names the usable share. An extended target is not held to the
-        second limit or to the usable-share limit.
-        When `is_extended_target` is set, the stellar classification is
-        replaced by an "Unknown" result saying so and the absorption
-        features are left empty, since neither describes a nebula or a
-        cluster's light. The emission lines are still tested and reported.
+        that names the usable share.
+        A spectrum that is an emission-line source (see
+        `is_emission_line_source`) is glowing gas, such as a nebula, not one
+        star's light. It is not held to the second limit or to the
+        usable-share limit, its stellar classification is replaced by an
+        "Unknown" result saying so, and the absorption features are left
+        empty. Its emission lines are still tested and reported. This is the
+        only way an object counts as extended: the spectrum's own emission
+        decides, never a catalog label. Its redshift is measured (see
+        `SpectrumAnalysis.emission_redshift`).
     """
     wavelength_angstrom = np.asarray(wavelength_angstrom, dtype=float)
     intensity = np.asarray(intensity, dtype=float)
@@ -569,24 +600,60 @@ def analyze_spectrum(
         if extraction_box_width_px is not None
         else resolution_element_angstrom
     )
+    emission_half_width_angstrom = max(half_width_angstrom, resolution_element_angstrom)
     emission_lines = detect_emission_lines(
         wavelength_angstrom,
         intensity,
-        max(half_width_angstrom, resolution_element_angstrom),
+        emission_half_width_angstrom,
         resolution_element_angstrom=resolution_element_angstrom,
     )
+    # A line the sky bands show at the same place is the nebula's, not the
+    # star's. The bands are tested with the star's own width and resolution.
+    if lower_band_level is not None and upper_band_level is not None:
+        emission_lines = refuse_nebula_light_lines(
+            emission_lines,
+            wavelength_angstrom,
+            lower_band_level,
+            upper_band_level,
+            emission_half_width_angstrom,
+            resolution_element_angstrom=resolution_element_angstrom,
+            star_intensity=intensity,
+        )
     is_emission_source = is_emission_line_source(emission_lines)
+    # A star bright enough to classify whose detected lines are all hydrogen
+    # is a star with its own hydrogen emission, such as a Be star (gamma Cas
+    # shows H-alpha and H-beta), not glowing gas: a nebula also shines in
+    # lines of other atoms. It is classified like any star, and the "e" and
+    # the wider type range below say that it shows emission.
+    if (
+        is_emission_source
+        and detects_only_hydrogen_lines(emission_lines)
+        and (
+            signal_to_noise is None
+            or signal_to_noise >= resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value
+        )
+    ):
+        is_emission_source = False
+
+    # On a spectrum that is not glowing gas, only hydrogen emission that the
+    # feature test also finds can be the star's own (see
+    # `refuse_lines_a_star_cannot_show`). The feature test has not run yet,
+    # so every line is set aside here and the confirmed hydrogen lines are
+    # put back once it has.
+    detected_emission_lines = emission_lines
+    if not is_emission_source:
+        emission_lines = refuse_lines_a_star_cannot_show(detected_emission_lines, set())
 
     # A star above the cut above but below the feature limit has a continuum,
     # yet too little signal for an absorption line to be found (see
     # `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE`). Its spectrum and its
     # emission lines are kept, and the absorption-feature test, the
     # classification and the response-corrected spectrum are not run. An
-    # extended target goes on to the extended-target branches below as before.
+    # emission-line source goes on to the glowing-gas branch below as before.
     if (
         signal_to_noise is not None
         and signal_to_noise < resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value
-        and not is_extended_target
+        and not is_emission_source
     ):
         return SpectrumAnalysis(
             unclassified_result(
@@ -613,7 +680,7 @@ def analyze_spectrum(
     if (
         valid_fraction is not None
         and valid_fraction < resolve(MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION).value
-        and not is_extended_target
+        and not is_emission_source
     ):
         return SpectrumAnalysis(
             unclassified_result(
@@ -632,7 +699,27 @@ def analyze_spectrum(
             is_emission_source,
         )
 
-    if is_emission_source and is_extended_target:
+    if is_emission_source:
+        # The light is mostly emission lines: glowing gas (a nebula, or a
+        # cluster with nebulosity), not one star's. Matching it to a
+        # single-star reference gave M 27 (a planetary nebula) G8V, which is
+        # meaningless. The absorption-line tests are left empty for the same
+        # reason. Its lines are known, so their shift (the redshift) is
+        # measured, on the zero-order scale with the zero-point shift undone.
+        redshift = _measure_redshift(
+            (
+                wavelength_angstrom + applied_zero_point_offset_angstrom
+                if applied_zero_point_offset_angstrom is not None
+                else wavelength_angstrom
+            ),
+            intensity,
+            intensity_errors,
+            emission_lines,
+            resolution_element_angstrom,
+            emission_half_width_angstrom,
+            lower_band_level,
+            upper_band_level,
+        )
         return SpectrumAnalysis(
             unclassified_result(
                 "glowing gas: the spectrum is made of emission lines, so a stellar type does not apply"
@@ -644,40 +731,21 @@ def analyze_spectrum(
             signal_to_noise,
             emission_lines,
             True,
-        )
-
-    if is_extended_target:
-        # No emission lines were confirmed, but the light is still a whole
-        # nebula's or cluster's, not one star's. Matching it to a single-star
-        # reference gave M 27 (a planetary nebula) G8V and M 13 (a globular
-        # cluster) K3V at 0.89, both meaningless. The absorption-line tests
-        # are left empty for the same reason.
-        return SpectrumAnalysis(
-            unclassified_result(
-                "extended object: the light is a whole nebula's or cluster's, not one star's, so a "
-                "single stellar type does not apply"
-            ),
-            [],
-            False,
-            resolution_element_angstrom,
-            is_resolution_measured,
-            signal_to_noise,
-            emission_lines,
-            False,
+            emission_redshift=redshift,
         )
 
     # Emission is looked for first, because the classification has to leave
-    # it out. The catalog type gives the feature test its reference; when the
-    # catalog has none, the test is run again below with the spectrum's own
-    # best match.
-    expected_reference_type = nearest_reference_type(catalog_spectral_type)
+    # it out.
     features = detect_named_features(
         wavelength_angstrom,
         intensity,
-        reference_spectral_type=expected_reference_type,
         resolution_element_angstrom=resolution_element_angstrom,
         resolution_profile=resolution_profile,
         errors=intensity_errors,
+        zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
+    )
+    emission_lines = refuse_lines_a_star_cannot_show(
+        detected_emission_lines, _balmer_emission_found_by_feature_test(features)
     )
     emission_windows, emission_names = _emission_windows(features, resolution_element_angstrom)
     # Two unrelated causes can each make part of the spectrum untrustworthy
@@ -691,18 +759,15 @@ def analyze_spectrum(
         if response_corrected_intensity is None
         else np.asarray(response_corrected_intensity, dtype=float)
     )
-    # The spectrum the reported classification was made on: the observed one,
-    # or the dereddened one when a catalog E(B-V) was supplied.
-    classified_intensity = corrected_intensity
-    # The errors of `classified_intensity`, scaled with it when it is the
-    # dereddened spectrum.
-    classified_errors = response_corrected_intensity_errors
-    reddening_record: ReddeningRecord | None = None
+    synthetic_colour: float | None = None
     if corrected_intensity is None:
         classification = unclassified_result(
             "no instrument response is available for this camera, so the spectrum cannot be compared"
         )
     else:
+        # The classification reads the observed spectrum only. Reddening is
+        # not removed first: the dust's effect is judged across all stars
+        # (see the reddening check), not taken from a catalog.
         classification = classify_spectral_type(
             wavelength_angstrom,
             corrected_intensity,
@@ -711,126 +776,23 @@ def analyze_spectrum(
             resolution_profile=resolution_profile,
             intensity_errors=response_corrected_intensity_errors,
         )
-        if reddening is not None:
-            dereddened_intensity = _dereddened_intensity(
-                wavelength_angstrom, corrected_intensity, reddening.ebv
+        if classification["spectral_type"] != "Unknown" and not classification["reason"]:
+            synthetic_colour = synthetic_b_minus_v(wavelength_angstrom, corrected_intensity)
+            classification["reason"] = (
+                f"the {' and '.join(emission_names)} emission was left out of the comparison"
+                if emission_names
+                else None
             )
-            # Dereddening multiplies each sample by a fixed factor, so its
-            # error scales by the same factor.
-            dereddened_errors = None
-            if response_corrected_intensity_errors is not None:
-                with np.errstate(divide="ignore", invalid="ignore"):
-                    factor = dereddened_intensity / np.asarray(corrected_intensity, dtype=float)
-                dereddened_errors = np.asarray(response_corrected_intensity_errors, dtype=float) * factor
-            dereddened_classification = classify_spectral_type(
-                wavelength_angstrom,
-                dereddened_intensity,
-                resolution_element_angstrom=resolution_element_angstrom,
-                excluded_windows_angstrom=excluded_windows,
-                resolution_profile=resolution_profile,
-                intensity_errors=dereddened_errors,
-            )
-            observed_type = _classified_type(classification)
-            dereddened_type = _classified_type(dereddened_classification)
-            reddening_record = ReddeningRecord(
-                ebv=reddening.ebv,
-                ebv_source=reddening.source,
-                gaia_source_id="" if reddening.gaia_source_id is None else str(reddening.gaia_source_id),
-                observed_best_type=observed_type,
-                dereddened_best_type=dereddened_type,
-                type_shift_steps=ladder_steps_between(observed_type, dereddened_type),
-            )
-            # The reported type uses the dereddened spectrum whenever it
-            # could be classified. If it could not, the observed result stays.
-            if dereddened_type:
-                classification = dereddened_classification
-                classified_intensity = dereddened_intensity
-                classified_errors = dereddened_errors
 
-    comparison: CatalogComparison | None = None
-    synthetic_colour: float | None = None
-    if classification["spectral_type"] != "Unknown" and not classification["reason"]:
-        # For a star the catalog calls a giant, also find the closest giant
-        # reference, so the note can say what the spectrum looks like once
-        # the (unreliable) luminosity class is set aside.
-        closest_giant = None
-        if classified_intensity is not None and is_catalog_giant(catalog_spectral_type):
-            giant_result = classify_spectral_type(
-                wavelength_angstrom,
-                classified_intensity,
-                resolution_element_angstrom=resolution_element_angstrom,
-                reference_types=GIANT_REFERENCE_SPECTRAL_TYPES,
-                excluded_windows_angstrom=excluded_windows,
-                resolution_profile=resolution_profile,
-                intensity_errors=classified_errors,
-            )
-            giant_rms = giant_result["classification_rms"]
-            if giant_result["spectral_type"] != "Unknown" and isinstance(giant_rms, int | float):
-                closest_giant = (str(giant_result["spectral_type"]), float(giant_rms))
-        synthetic_colour = (
-            synthetic_b_minus_v(wavelength_angstrom, corrected_intensity)
-            if corrected_intensity is not None
-            else None
-        )
-        comparison = compare_to_catalog(
-            catalog_spectral_type,
-            str(classification["spectral_type"]),
-            closest_giant,
-            catalog_b_minus_v,
-            synthetic_colour,
-        )
-        emission_note = (
-            f"the {' and '.join(emission_names)} emission was left out of the comparison"
-            if emission_names
-            else ""
-        )
-        dereddening_note = (
-            _dereddening_note(reddening_record)
-            if reddening_record is not None and reddening_record.dereddened_best_type
-            else ""
-        )
-        classification["reason"] = (
-            "; ".join(note for note in (emission_note, dereddening_note, comparison.joined_note()) if note)
-            or None
-        )
-
-    # The line-strength estimate is a cross-check beside the template fit. It
-    # reads the same spectrum the reported type was fitted to, leaves out the
-    # same emission and neighbour windows, and is compared with that type.
-    line_index_classification = (
-        classify_by_line_indices(
-            wavelength_angstrom,
-            classified_intensity,
-            resolution_element_angstrom=resolution_element_angstrom,
-            resolution_profile=resolution_profile,
-            excluded_windows_angstrom=excluded_windows,
-            template_fit_type=str(classification["spectral_type"]),
-        )
-        if classified_intensity is not None and classification["spectral_type"] != "Unknown"
-        else None
-    )
-
-    # The catalog type says what kind of star this is without using the
-    # spectrum being tested. A spectrum match is only a fallback, and only
-    # when it is a good one, since a poor match would put a wrong
-    # expectation behind the feature probabilities.
-    if (
-        expected_reference_type is None
-        and classification["spectral_type"] != "Unknown"
-        and float(classification["classification_rms"]) <= resolve(NO_GOOD_MATCH_RMS).value
-    ):
-        features = detect_named_features(
-            wavelength_angstrom,
-            intensity,
-            reference_spectral_type=str(classification["spectral_type"]),
-            resolution_element_angstrom=resolution_element_angstrom,
-            resolution_profile=resolution_profile,
-            errors=intensity_errors,
-        )
     # The reference label stays in `ranked_types`. The reported type is the
     # class letter, with a subtype only when decisive and an "e" for emission
     # (see `reported_spectral_type`).
     has_emission_feature = _shows_emission(features, emission_lines)
+    # A typed star that shows its own emission is an emission-line star. Its
+    # continuum type is less sure (see `build_classification`).
+    classification["is_emission_line_star"] = (
+        has_emission_feature and classification["spectral_type"] != "Unknown"
+    )
     classification["spectral_type"] = reported_spectral_type(classification, has_emission_feature)
     return SpectrumAnalysis(
         classification,
@@ -844,9 +806,6 @@ def analyze_spectrum(
         response_corrected_intensity=(
             corrected_intensity.tolist() if corrected_intensity is not None else None
         ),
-        catalog_comparison=comparison,
         extinction_correction=extinction_correction.as_dict() if extinction_correction is not None else None,
         synthetic_b_minus_v=synthetic_colour,
-        reddening=reddening_record,
-        line_index_classification=line_index_classification,
     )

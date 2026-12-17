@@ -136,13 +136,14 @@ export interface SpectralClassStar {
     spectralType: string;
     hasSpectra: boolean;
     hasPhotometry: boolean;
-    selfDeterminedSpectralTypeRms: number | null;
+    /** How likely it is, from 0 to 1, that the star's measured spectral class is right; null when not classified. */
+    classProbability: number | null;
 }
 
 /**
- * Fetches the stars in one catalog spectral class, best self-determined match first.
+ * Fetches the stars in one catalog spectral class, most probable measured class first.
  * @param spectralClass The spectral class letter (or a full catalog string such as "G2V").
- * @return The matching stars, best match first. Throws on failure.
+ * @return The matching stars, most probable class first. Throws on failure.
  */
 export async function fetchStarsBySpectralClass(spectralClass: string): Promise<SpectralClassStar[]> {
     try {

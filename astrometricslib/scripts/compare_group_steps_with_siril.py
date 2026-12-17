@@ -63,7 +63,7 @@ from astrometricslib.pipelines.stacking.processing.group_alignment import (
     find_zero_order_position,
 )
 from astrometricslib.pipelines.stacking.processing.group_gains import estimate_saturation_mask_level
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,7 @@ def star_centroids(image: np.ndarray, limit: int = 400) -> np.ndarray:
     pixels = np.asarray(image, dtype=np.float64)
     smooth = ndimage.gaussian_filter(pixels, 1.2)
     median = np.median(smooth)
-    noise = MAD_TO_SIGMA * np.median(np.abs(smooth - median))
+    noise = robust_sigma(smooth)
     is_peak = (smooth == ndimage.maximum_filter(smooth, 11)) & (smooth > median + 12 * noise)
     ceiling = np.percentile(pixels, 99.999)
     found = []

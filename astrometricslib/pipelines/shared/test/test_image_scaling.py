@@ -32,6 +32,7 @@ from astrometricslib.pipelines.shared.image_scaling import (
     scale_with_parameters,
     white_fraction_after_autostretch,
 )
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 
 def _sky_with_stars(seed: int = 0) -> np.ndarray:
@@ -347,12 +348,13 @@ def _siril_median_and_spread(values: np.ndarray, full_scale: float) -> tuple[flo
     Returns
     -------
     median_and_spread : `tuple` [`float`, `float`]
-        Both as fractions of `full_scale`; the MAD is multiplied by 1.4826.
+        Both as fractions of `full_scale`; the MAD is multiplied by
+        `MAD_TO_SIGMA`.
     """
     nonzero = values[(values != 0) & np.isfinite(values)].astype(np.float64)
     median = np.median(nonzero)
     mad = np.median(np.abs(nonzero - median))
-    return float(median / full_scale), float(mad / full_scale * 1.4826)
+    return float(median / full_scale), float(mad / full_scale * MAD_TO_SIGMA)
 
 
 def _siril_midtones(median_above_black: float) -> float:

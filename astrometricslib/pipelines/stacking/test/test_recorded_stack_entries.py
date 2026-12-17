@@ -9,6 +9,7 @@ setup key, so the target does not lose it.
 
 import pytest
 
+from astrometricslib.models.target import _detection_table
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 from astrometricslib.pipelines.stacking.stage import _record_configuration_stack
 
@@ -136,3 +137,21 @@ def test_a_spectral_stack_is_recorded_like_the_others(spectral: bool) -> None:
     _record_configuration_stack(target, [_Frame()], "/stack.fits", spectral=spectral)
 
     assert [stack.stacked_image for stack in target.stacks] == ["/stack.fits"]
+
+
+def test_an_unchanged_restack_keeps_the_stacks_detections() -> None:
+    """A stack kept as it was still reads the stars detected on it.
+
+    Astrometry skips a stack that has not changed, and photometry and
+    spectroscopy read the stack's detections, so the new entry must read
+    them as the earlier one did.
+    """
+    target = _Target()
+    _record_configuration_stack(target, [_Frame()], "/primary.fits")
+    detections = _detection_table(["HD 1", "HD 2"], [1.0, 5.0], [2.0, 6.0], [3.0, 7.0], [4.0, 8.0])
+    target.stacks[0]._detection_reader = lambda: detections
+
+    _record_configuration_stack(target, [_Frame()], "/primary.fits")
+
+    (stack,) = target.stacks
+    assert list(stack.detections["star_id"]) == ["HD 1", "HD 2"]

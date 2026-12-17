@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 from astropy.io import fits
+from astroquery.exceptions import RemoteServiceError
 from astroquery.exceptions import TimeoutError as AstroqueryTimeoutError
 
 from astrometricslib._internal.drivers import outside_services
@@ -53,7 +54,8 @@ _TRANSIENT_NETWORK_ERROR_TYPES: tuple[type[BaseException], ...] = (
 # The errors an online solve call can raise. ``OSError`` covers the network
 # errors (requests' errors are ``OSError`` too). ``http.client.HTTPException``
 # covers a reply the server cut off. astroquery raises ``RuntimeError`` and
-# ``ValueError`` for a failed or rejected job, and its own ``TimeoutError``
+# ``ValueError`` for a failed or rejected job, its ``RemoteServiceError`` when
+# the service cannot be reached, and its own ``TimeoutError``
 # when a solve job runs too long. ``KeyError`` comes from a reply that is
 # missing a field.
 _ONLINE_SOLVE_ERRORS: tuple[type[Exception], ...] = (
@@ -62,6 +64,7 @@ _ONLINE_SOLVE_ERRORS: tuple[type[Exception], ...] = (
     RuntimeError,
     ValueError,
     KeyError,
+    RemoteServiceError,
     AstroqueryTimeoutError,
 )
 

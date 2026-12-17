@@ -16,7 +16,6 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter1d
 
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
@@ -43,10 +42,11 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
     unclassified_result,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    deepest_template_depths,
     detect_named_features,
-    expected_feature_depth,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 ANGSTROM_PER_PIXEL = 11.0
@@ -170,7 +170,7 @@ def test_every_consumer_shares_the_one_default_resolution() -> None:
     for function in (
         classify_spectral_type,
         detect_named_features,
-        expected_feature_depth,
+        deepest_template_depths,
         derive_instrument_response,
     ):
         default = inspect.signature(function).parameters["resolution_element_angstrom"].default
@@ -189,15 +189,13 @@ def test_blurred_reference_cache_is_kept_per_resolution() -> None:
     assert np.std(np.diff(blurry["A0V"][1])) < np.std(np.diff(sharp["A0V"][1]))
 
 
-def test_a_blurrier_instrument_expects_shallower_lines() -> None:
-    """The depth a line should show shrinks as the resolution gets coarser."""
+def test_a_blurrier_instrument_allows_shallower_lines() -> None:
+    """The deepest reference line shrinks as the resolution gets coarser."""
     name = "Hydrogen Balmer series (H-beta)"
 
-    sharp = expected_feature_depth("A0V", name, 30.0)
-    blurry = expected_feature_depth("A0V", name, 90.0)
+    sharp = deepest_template_depths(30.0)[name]
+    blurry = deepest_template_depths(90.0)[name]
 
-    assert sharp is not None
-    assert blurry is not None
     assert blurry < sharp
 
 
@@ -215,24 +213,35 @@ def test_analysis_measures_the_resolution_from_the_trail_width() -> None:
     assert fallback.resolution_element_angstrom == pytest.approx(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM.default)
 
 
-def test_analysis_expects_shallower_lines_for_a_blurrier_spectrum() -> None:
+def test_analysis_gives_the_feature_detector_the_measured_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     """The feature detector really receives the measured resolution."""
+    received = []
+
+    def spy(*arguments: object, **options: object) -> list[dict[str, object]]:
+        """Record the resolution the analysis passes on, then run the detector.
+
+        Returns
+        -------
+        features : `list` [`dict`]
+            The detector's own result.
+        """
+        received.append(options["resolution_element_angstrom"])
+        return detect_named_features(*arguments, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis.detect_named_features", spy
+    )
     wavelength_angstrom, flux = _get_reference_templates()["A0V"]
     keep = (wavelength_angstrom > 3800.0) & (wavelength_angstrom < 8400.0)
     wavelength_angstrom, flux = wavelength_angstrom[keep], flux[keep]
     spacing = float(np.median(np.diff(wavelength_angstrom)))
 
-    def expected_h_beta(sigma_px: float) -> float:
+    for resolution in (30.0, 90.0):
+        sigma_px = resolution / FWHM_PER_SIGMA / spacing
         widths = np.full(wavelength_angstrom.size, sigma_px)
-        analysis = analyze_spectrum(wavelength_angstrom, flux, None, "A0V", trail_width_px=widths.tolist())
-        entry = next(feature for feature in analysis.features if "H-beta" in str(feature["feature"]))
-        return float(entry["expected_depth"])
+        analyze_spectrum(wavelength_angstrom, flux, None, trail_width_px=widths.tolist())
 
-    # Trail sigmas that give roughly 30 A and roughly 90 A resolution.
-    sharp_sigma = 30.0 / FWHM_PER_SIGMA / spacing
-    blurry_sigma = 90.0 / FWHM_PER_SIGMA / spacing
-
-    assert expected_h_beta(blurry_sigma) < expected_h_beta(sharp_sigma)
+    assert received == [pytest.approx(30.0, rel=0.02), pytest.approx(90.0, rel=0.02)]
 
 
 def test_analysis_gives_the_classifier_the_measured_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -304,27 +313,21 @@ def _extraction_result(trail_width_px: list[float] | None) -> dict[str, object]:
 def test_pipeline_stores_the_measured_resolution_on_the_star() -> None:
     """The measured resolution is recorded with the spectrum it was used on."""
     pipeline = _build_pipeline()
-    star = StellarObject(id="TestStar")
 
-    pipeline._apply_result_to_stellar_object(
-        star, _extraction_result([1.7] * SAMPLE_COUNT), SimpleNamespace(timestamp=1700000000.0)
+    applied = apply_result(
+        pipeline, _extraction_result([1.7] * SAMPLE_COUNT), SimpleNamespace(timestamp=1700000000.0)
     )
 
-    assert star.spectroscopy.resolution_element_angstrom == pytest.approx(
-        FWHM_PER_SIGMA * 1.7 * ANGSTROM_PER_PIXEL
-    )
+    assert applied.resolution_element_angstrom == pytest.approx(FWHM_PER_SIGMA * 1.7 * ANGSTROM_PER_PIXEL)
 
 
 def test_pipeline_records_no_resolution_when_the_fallback_was_used() -> None:
     """`None` on the star means the fixed fallback resolution was used."""
     pipeline = _build_pipeline()
-    star = StellarObject(id="TestStar")
 
-    pipeline._apply_result_to_stellar_object(
-        star, _extraction_result(None), SimpleNamespace(timestamp=1700000000.0)
-    )
+    applied = apply_result(pipeline, _extraction_result(None), SimpleNamespace(timestamp=1700000000.0))
 
-    assert star.spectroscopy.resolution_element_angstrom is None
+    assert applied.resolution_element_angstrom is None
 
 
 def _varying_trail(sigma_at: Callable[[float], float]) -> tuple[np.ndarray, np.ndarray]:
@@ -402,13 +405,11 @@ def test_the_stored_line_spread_grows_toward_the_red_and_is_found_by_camera() ->
     assert load_line_spread_profile("No Such Camera") is None
 
 
-def test_a_wider_blur_at_the_red_lowers_the_expected_line_depth_there() -> None:
-    """The expected H-alpha is shallower with the stored profile."""
+def test_a_wider_blur_at_the_red_lowers_the_deepest_line_allowed_there() -> None:
+    """The deepest reference H-alpha is shallower with the stored profile."""
     profile = load_line_spread_profile("ZWO ASI 533MM Pro")
     assert profile is not None
     alpha = "Hydrogen Balmer series (H-alpha)"
-    flat = expected_feature_depth("A0V", alpha, 49.0)
-    profiled = expected_feature_depth("A0V", alpha, 49.0, profile)
-    assert flat is not None
-    assert profiled is not None
-    assert profiled < 0.5 * flat
+    flat = deepest_template_depths(49.0)[alpha]
+    profiled = deepest_template_depths(49.0, profile)[alpha]
+    assert profiled < flat

@@ -301,6 +301,11 @@ mock_astroquery = MagicMock()
 sys.modules.setdefault("astroquery", mock_astroquery)
 sys.modules.setdefault("astroquery.simbad", mock_astroquery.simbad)
 sys.modules.setdefault("astroquery.astrometry_net", mock_astroquery.astrometry_net)
+# Code catches astroquery's own exception classes, so the stand-ins must be
+# real exception classes rather than mock attributes.
+mock_astroquery.exceptions.TimeoutError = type("TimeoutError", (Exception,), {})
+mock_astroquery.exceptions.RemoteServiceError = type("RemoteServiceError", (Exception,), {})
+sys.modules.setdefault("astroquery.exceptions", mock_astroquery.exceptions)
 
 from astrometricslib import AppConfiguration
 from astrometricslib.foundation import config as config_loader

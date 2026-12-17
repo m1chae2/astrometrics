@@ -45,6 +45,7 @@ from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.models.control_status import MountControlStatus
+from wayfindinglib.models.planning.star_values import star_position_degrees
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 
 if TYPE_CHECKING:
@@ -375,11 +376,10 @@ def resolve_destination(
     if isinstance(destination, dict):
         return sky_position_from(destination)
     if isinstance(destination, StellarObject):
-        if destination.right_ascension is None or destination.declination is None:
+        position = star_position_degrees(destination)
+        if position is None:
             raise InvalidArgumentError(f"Star '{destination.id}' has no sky position yet.")
-        return SkyPosition(
-            ra_deg=float(destination.right_ascension) % 360.0, dec_deg=float(destination.declination)
-        )
+        return SkyPosition(ra_deg=position[0] % 360.0, dec_deg=position[1])
     target = destination
     if isinstance(destination, str):
         target = context.astrometrics.targets.get(destination)

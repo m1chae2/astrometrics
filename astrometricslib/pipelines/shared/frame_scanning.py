@@ -21,9 +21,11 @@ from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError
+from astrometricslib.foundation.observatory_site import ObservatorySite, load_observatory_site
 from astrometricslib.foundation.storage.mount import require_mounted_storage
 from astrometricslib.foundation.warn_once import warn_once
 from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.pipelines.shared.airmass import frame_airmass
 from astrometricslib.pipelines.shared.frame_optics import resolve_frame_telescope
 from astrometricslib.pipelines.shared.previous_stack_path import PREVIOUS_STACK_FOLDER_NAME
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
@@ -70,7 +72,9 @@ def _coerce_header_number(value: Any, cast: type) -> Any:
         return None
 
 
-def _populate_acquisition_conditions(record: FrameRecord, header: Any) -> None:
+def _populate_acquisition_conditions(
+    record: FrameRecord, header: Any, site: ObservatorySite | None = None
+) -> None:
     """Copy sky and equipment settings from the image file to the records.
 
     This reads information like the telescope's position, camera temperature,
@@ -83,6 +87,9 @@ def _populate_acquisition_conditions(record: FrameRecord, header: Any) -> None:
         The record being filled with information.
     header : `Any`
         The data header from the image file.
+    site : `ObservatorySite`, optional
+        The configured observatory, used for the airmass when the header
+        names no site.
     """
     pier_side = header.get("PIERSIDE")
     # Recorded because a meridian flip mid-session moves the field
@@ -91,7 +98,11 @@ def _populate_acquisition_conditions(record: FrameRecord, header: Any) -> None:
     if pier_side is not None and str(pier_side).strip():
         record.pier_side = str(pier_side).strip().upper()
 
-    record.airmass = _coerce_header_number(header.get("AIRMASS"), float)
+    # The airmass is worked out from the frame's position, mid-exposure time
+    # and site (see `airmass.frame_airmass`), and falls back to the header's
+    # own numbers. `None` when the header gives nothing to go on.
+    found_airmass = frame_airmass(header, site)
+    record.airmass = None if found_airmass is None else found_airmass.airmass
     record.altitude_deg = _coerce_header_number(header.get("OBJCTALT"), float)
     record.azimuth_deg = _coerce_header_number(header.get("OBJCTAZ"), float)
 
@@ -362,7 +373,7 @@ def create_frame_record_from_fits(path: str, camera: str | None = None, config: 
 
         # The focal length is read here, before the optic is chosen, because
         # the optic is chosen by matching it.
-        _populate_acquisition_conditions(record, header)
+        _populate_acquisition_conditions(record, header, load_observatory_site(config))
         record.telescope = resolve_frame_telescope(
             record.camera, record.focal_length_mm, path, config.get_observatory_setups(), config
         ).telescope_name
@@ -403,7 +414,9 @@ def refresh_acquisition_conditions(frame: FrameRecord) -> bool:
         logger.debug("Could not refresh header conditions for %s: %s", frame.path, header_error)
         return False
 
-    _populate_acquisition_conditions(frame, header)
+    from astrometricslib.foundation.config import get_configuration
+
+    _populate_acquisition_conditions(frame, header, load_observatory_site(get_configuration()))
     # Only a value the header itself gives replaces the stored ISO; the
     # camera's configured default and the stand-in are for new records only.
     header_gain = setting_number(iso_or_gain_text(header))

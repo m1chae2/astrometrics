@@ -6,14 +6,14 @@ two sessions' light curves did not copy them, so the crowded flag protected
 only the stars seen on one night. The merge now keeps the worst case: a star
 crowded on any night stays crowded, the nearest neighbor is the closest one
 seen (with its own flux ratio), and the masked sky share is the largest.
+The stars here are run states (`StarRunState`) with hand-set crowding fields.
 """
-
-from datetime import datetime, timedelta
 
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult
 from astrometricslib.pipelines.photometry.batch import _merge_light_curves
+from astrometricslib.pipelines.photometry.test.state_helpers import make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 
 def _segment(
@@ -23,13 +23,14 @@ def _segment(
     distance_px: float | None = None,
     ratio: float | None = None,
     masked: float | None = None,
-) -> PhotometryResult:
-    """Build one night's two-point light curve with crowding fields.
+) -> StarRunState:
+    """Build one night's two-point star with crowding fields.
 
     Parameters
     ----------
     night : `int`
-        The day of the month, so each segment has its own timestamps.
+        The number of days after the first night, so each segment has its
+        own times.
     crowded : `bool` or `None`
         The segment's crowded flag.
     distance_px, ratio, masked : `float` or `None`, optional
@@ -38,19 +39,15 @@ def _segment(
 
     Returns
     -------
-    light_curve : `PhotometryResult`
+    state : `StarRunState`
         The segment.
     """
-    start = datetime(2026, 9, night, 3, 0)
-    return PhotometryResult(
-        timestamps=[start, start + timedelta(minutes=1)],
-        fluxes=[1.0, 1.0],
-        fluxes_normalized=[1.0, 1.0],
-        crowded=crowded,
-        nearest_neighbor_distance_px=distance_px,
-        nearest_neighbor_flux_ratio=ratio,
-        masked_sky_fraction=masked,
-    )
+    state = make_state("star", [1.0, 1.0], day_offset=float(night), minutes=1.0)
+    state.crowded = crowded
+    state.nearest_neighbor_distance_px = distance_px
+    state.nearest_neighbor_flux_ratio = ratio
+    state.masked_sky_fraction = masked
+    return state
 
 
 def test_a_star_crowded_on_one_night_stays_crowded_with_the_closer_neighbor() -> None:
@@ -64,6 +61,7 @@ def test_a_star_crowded_on_one_night_stays_crowded_with_the_closer_neighbor() ->
     assert merged.nearest_neighbor_distance_px == pytest.approx(3.4)
     assert merged.nearest_neighbor_flux_ratio == pytest.approx(0.2)
     assert merged.masked_sky_fraction == pytest.approx(0.05)
+    assert len(merged.curve) == 4
 
 
 def test_two_uncrowded_nights_stay_uncrowded() -> None:
@@ -75,7 +73,7 @@ def test_two_uncrowded_nights_stay_uncrowded() -> None:
 
 
 def test_a_night_without_crowding_fields_does_not_erase_the_other() -> None:
-    """A segment saved before crowding was recorded keeps the other one."""
+    """A segment with no crowding recorded keeps the other one."""
     merged = _merge_light_curves(
         _segment(23, crowded=None), _segment(24, crowded=True, distance_px=4.0, ratio=0.5, masked=0.1)
     )
@@ -105,7 +103,7 @@ def test_three_nights_keep_the_worst_case() -> None:
 
 
 def test_no_crowding_recorded_anywhere_stays_unknown() -> None:
-    """Old records with no crowding fields merge to `None`, not `False`."""
+    """Segments with no crowding fields merge to `None`, not `False`."""
     merged = _merge_light_curves(_segment(23, crowded=None), _segment(24, crowded=None))
 
     assert merged.crowded is None

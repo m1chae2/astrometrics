@@ -70,6 +70,15 @@ BUSY_WAIT_SECONDS = 2.0
 # service. requests applies no timeout of its own, so without one a stalled
 # connection blocks the calling run forever.
 SIMBAD_TIMEOUT_SECONDS = 30.0
+# A SIMBAD region question on a star-rich field is slow because SIMBAD builds
+# the whole answer before it sends any of it. On NGC 7331 (2026-12-13) the
+# Harvard mirror timed out at 30 s on a 0.92 degree tile, and the retry that
+# succeeded took 109 s. Tiles are now a quarter of that area (0.46 degrees), so
+# that question should take about 109 / 4 = 27 s; 90 s is about three times
+# that. It is long enough for a slow mirror and short enough that a hung one
+# is called down within a minute and a half (the gateway pauses a host after
+# one timeout). Name lookups and ADQL questions stay at 30 s.
+SIMBAD_REGION_TIMEOUT_SECONDS = 90.0
 VIZIER_TIMEOUT_SECONDS = 60.0
 ESA_TIMEOUT_SECONDS = 20.0
 GAIA_XP_TIMEOUT_SECONDS = 60.0

@@ -76,8 +76,7 @@ describe('SpectrumViewer Hide Feature Lines', () => {
             wavelength: [4000, 5000, 6000, 7000],
             spectrumFlux: [1, 0.8, 0.9, 1.1],
             spectroscopy: {
-                probableSpectralFeatures: [{ feature: 'H-alpha', wavelength_angstrom: 6563, verdict: 'detected', depth: 0.3 }],
-                emissionLines: [],
+                features: [{ name: 'H-alpha', restWavelength: 6563, lineType: 'absorption', verdict: 'detected', depth: 0.3 }],
             },
         } as any;
         render(<SpectrumViewer astronomyData={astronomyData} loading={false} />);

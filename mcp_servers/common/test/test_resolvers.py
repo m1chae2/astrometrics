@@ -122,7 +122,7 @@ def test_a_target_or_star_is_a_sky_object_named_or_placed() -> None:
     assert parameter.kind is SKY_OBJECT
     assert subject_kind_of(list[Target | StellarObject] | None).many
     point = resolve_subject(None, parameter, "objects", {"id": "P", "ra_deg": 10.0, "dec_deg": 20.0})
-    assert (point.id, point.right_ascension, point.declination) == ("P", 10.0, 20.0)
+    assert point == {"id": "P", "name": "P", "ra_deg": 10.0, "dec_deg": 20.0}
     with pytest.raises(InvalidArgumentError, match="ra_deg"):
         resolve_subject(None, parameter, "objects", {"id": "P"})
     schema = subject_schema(parameter, "The objects.")

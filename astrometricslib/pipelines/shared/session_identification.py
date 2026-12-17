@@ -360,7 +360,7 @@ def plate_solution_problem(
         when its limit would exceed `MAX_DECIDABLE_CONCENTRATION_LIMIT`
         (too few stars to tell a right solution from chance).
     """
-    stars = [star for star in stellar_objects if star.right_ascension is not None]
+    stars = [star for star in stellar_objects if star.sky is not None]
     minimum_stars = resolve(MIN_STARS_TO_VERIFY_REUSED_WCS).value
     if len(stars) < minimum_stars:
         return None
@@ -695,7 +695,7 @@ def _catalog_matched_count(stellar_objects: list[StellarObject]) -> int:
     matched : `int`
         The number of stars positively identified.
     """
-    return sum(1 for star in stellar_objects if star.is_catalog_identified)
+    return sum(1 for star in stellar_objects if star.catalog is not None)
 
 
 @dataclass
@@ -826,7 +826,9 @@ def identify_session_stars(
         fit_statistics,
     )
 
-    simbad_matched_count = sum(1 for star in stellar_objects if star.spectral_type)
+    simbad_matched_count = sum(
+        1 for star in stellar_objects if star.catalog is not None and star.catalog.spectral_type
+    )
 
     return SessionIdentificationResult(
         wcs=wcs,

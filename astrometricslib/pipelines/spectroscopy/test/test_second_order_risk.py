@@ -12,13 +12,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import (
     MAXIMUM_STORED_RATIO,
     compute_second_order_blue_to_red_ratio,
     is_second_order_risky,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 # A spectrum sampled every 100 A from 3800 A to 9900 A.
@@ -104,7 +104,6 @@ def _build_pipeline() -> SpectroscopyPipeline:
 def test_pipeline_records_the_ratio_without_changing_the_spectrum() -> None:
     """The stored ratio lines up with the spectrum, which is left as it was."""
     pipeline = _build_pipeline()
-    star = StellarObject(id="TestStar")
     wavelength_nm = np.arange(380.0, 1000.0, 10.0)
     intensities = np.where(wavelength_nm <= 500.0, 40.0, 2.0)
     result = {
@@ -116,21 +115,11 @@ def test_pipeline_records_the_ratio_without_changing_the_spectrum() -> None:
         "trail_width_px": None,
     }
 
-    pipeline._apply_result_to_stellar_object(star, result, SimpleNamespace(timestamp=1700000000.0))
+    stored = apply_result(pipeline, result, SimpleNamespace(timestamp=1700000000.0))
 
-    stored = star.spectroscopy
-    assert len(stored.second_order_blue_to_red_ratio) == len(stored.wavelengths_angstrom)
-    assert stored.intensities == intensities.tolist()
+    ratio = stored.trail_arrays["ORDER2_RATIO"]
+    assert len(ratio) == len(stored.wavelengths_angstrom)
+    assert not stored.spectrum.data.meta["is_response_corrected"]
+    np.testing.assert_allclose(stored.flux, intensities)
     at_9000 = stored.wavelengths_angstrom.index(9000.0)
-    assert stored.second_order_blue_to_red_ratio[at_9000] == pytest.approx(20.0)
-
-
-def test_a_spectrum_saved_before_the_field_existed_loads_with_none() -> None:
-    """Old stored results have no ratio; that must read back as `None`."""
-    assert SpectroscopyResult().second_order_blue_to_red_ratio is None
-    assert SpectroscopyResult.model_validate({
-        "secondOrderBlueToRedRatio": [0.0, 2.5]
-    }).second_order_blue_to_red_ratio == [
-        0.0,
-        2.5,
-    ]
+    assert ratio[at_9000] == pytest.approx(20.0)

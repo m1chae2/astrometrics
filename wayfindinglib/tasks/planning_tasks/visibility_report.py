@@ -24,7 +24,7 @@ lookups.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -36,6 +36,8 @@ from astropy.time import Time
 from astrometricslib import StellarObject, Target
 from astrometricslib.arguments import to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.models.planning.sky_source import SkySource
+from wayfindinglib.models.planning.star_values import star_position_degrees
 from wayfindinglib.models.planning.visibility import (
     HorizonZone,
     MeridianCrossing,
@@ -115,7 +117,51 @@ def to_astropy_time(time: str | datetime | Time | None, name: str = "time") -> T
     return Time(to_epoch_seconds(time, name), format="unix")
 
 
-def resolve_sky_objects(sky: Any, objects: Sequence[Any] | None) -> list[Target | StellarObject]:
+def sky_source_at_point(point: Mapping[str, Any]) -> SkySource:
+    """Make a sky source for a bare point with known coordinates.
+
+    Parameters
+    ----------
+    point : `Mapping` [`str`, `Any`]
+        ``{"id", "ra_deg", "dec_deg"}``, and ``"name"`` when the point has
+        one.
+
+    Returns
+    -------
+    source : `SkySource`
+        The point as a sky source. The library's own stars are only stars
+        detected in our images, so a point is never one of those.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If a key is missing or a position is not a number.
+    """
+    missing = [key for key in ("id", "ra_deg", "dec_deg") if key not in point]
+    if missing:
+        raise InvalidArgumentError(
+            f"Coordinate dictionary {point!r} needs the key(s) {missing}: "
+            'use {"id": ..., "ra_deg": ..., "dec_deg": ...}.'
+        )
+    try:
+        right_ascension = float(point["ra_deg"])
+        declination = float(point["dec_deg"])
+    except (TypeError, ValueError) as error:
+        raise InvalidArgumentError(
+            f"Coordinate dictionary {point!r} has a position that is not a number."
+        ) from error
+    name = str(point.get("name", point["id"]))
+    return SkySource(
+        id=str(point["id"]),
+        name=name,
+        common_name=name,
+        ra=right_ascension,
+        dec=declination,
+        type="star",
+    )
+
+
+def resolve_sky_objects(sky: Any, objects: Sequence[Any] | None) -> list[Target | StellarObject | SkySource]:
     """Turn the caller's object list into targets and stars.
 
     Parameters
@@ -130,8 +176,9 @@ def resolve_sky_objects(sky: Any, objects: Sequence[Any] | None) -> list[Target 
 
     Returns
     -------
-    resolved : `list` [`Target` or `StellarObject`]
-        The objects, in the order given.
+    resolved : `list` [`Target`, `StellarObject` or `SkySource`]
+        The objects, in the order given. A bare point, and a star found only
+        in SIMBAD, are `SkySource` records.
 
     Raises
     ------
@@ -146,27 +193,14 @@ def resolve_sky_objects(sky: Any, objects: Sequence[Any] | None) -> list[Target 
         raise InvalidArgumentError(
             "objects must be a list of names, targets, stars or coordinate dictionaries."
         )
-    resolved: list[Target | StellarObject] = []
+    resolved: list[Target | StellarObject | SkySource] = []
     for item in objects:
-        if isinstance(item, Target | StellarObject):
+        if isinstance(item, Target | StellarObject | SkySource):
             resolved.append(item)
         elif isinstance(item, str):
             resolved.append(resolution_operations.resolve_target_coordinates(sky, item))
         elif isinstance(item, dict):
-            missing = [key for key in ("id", "ra_deg", "dec_deg") if key not in item]
-            if missing:
-                raise InvalidArgumentError(
-                    f"Coordinate dictionary {item!r} needs the key(s) {missing}: "
-                    'use {"id": ..., "ra_deg": ..., "dec_deg": ...}.'
-                )
-            resolved.append(
-                StellarObject(
-                    id=str(item["id"]),
-                    name=str(item.get("name", item["id"])),
-                    ra=float(item["ra_deg"]),
-                    dec=float(item["dec_deg"]),
-                )
-            )
+            resolved.append(sky_source_at_point(item))
         else:
             raise InvalidArgumentError(f"Cannot use {item!r} as a sky object.")
     return resolved
@@ -327,13 +361,14 @@ def _time_spans(spans: list[tuple[float, float]], offset_hours: float) -> list[T
     ]
 
 
-def _object_coordinates(sky_object: Target | StellarObject) -> tuple[float, float] | None:
+def _object_coordinates(sky_object: Target | StellarObject | SkySource) -> tuple[float, float] | None:
     """Read a sky object's right ascension and declination in degrees.
 
     Parameters
     ----------
-    sky_object : `Target` or `StellarObject`
-        A library target (coordinates as text) or a star (numbers).
+    sky_object : `Target`, `StellarObject` or `SkySource`
+        A library target (coordinates as text), a library star, or a sky
+        source (numbers).
 
     Returns
     -------
@@ -343,8 +378,10 @@ def _object_coordinates(sky_object: Target | StellarObject) -> tuple[float, floa
         solved, or a target whose text cannot be read).
     """
     try:
+        if isinstance(sky_object, SkySource):
+            return sky_object.ra, sky_object.dec
         if isinstance(sky_object, StellarObject):
-            return float(sky_object.right_ascension), float(sky_object.declination)
+            return star_position_degrees(sky_object)
         return (
             sky_object.ra_deg,
             sky_object.dec_deg,
@@ -354,7 +391,7 @@ def _object_coordinates(sky_object: Target | StellarObject) -> tuple[float, floa
         return None
 
 
-def _object_name(sky_object: Target | StellarObject) -> str | None:
+def _object_name(sky_object: Target | StellarObject | SkySource) -> str | None:
     """Give an object's common name, when it has one.
 
     Parameters
@@ -367,7 +404,7 @@ def _object_name(sky_object: Target | StellarObject) -> str | None:
     name : `str` or `None`
         The target's common name or the star's name.
     """
-    if isinstance(sky_object, StellarObject):
+    if isinstance(sky_object, StellarObject | SkySource):
         return getattr(sky_object, "name", None) or None
     return sky_object.common_name or None
 
@@ -430,7 +467,7 @@ def _check_span_arguments(
 
 def build_visibility_report(
     sky: Any,
-    objects: list[Target | StellarObject],
+    objects: list[Target | StellarObject | SkySource],
     start: Time,
     end: Time | None,
     step_min: float | None,
@@ -445,7 +482,7 @@ def build_visibility_report(
     ----------
     sky : `SkyEngine`
         Supplies the observing location, sidereal time and flip delay.
-    objects : `list` [`Target` or `StellarObject`]
+    objects : `list` [`Target`, `StellarObject` or `SkySource`]
         The objects. One with no usable position is left out.
     start : `astropy.time.Time`
         The moment, or the start of the span.

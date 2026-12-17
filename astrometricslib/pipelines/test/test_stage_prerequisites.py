@@ -40,7 +40,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target, _detection_table
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
@@ -143,16 +143,17 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _RecordingPipelineMatch:
 
 
 @pytest.fixture(autouse=True)
-def the_stacks_identification_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give every stack a current star identification file.
+def the_stacks_have_detections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every stack one detected star.
 
-    Photometry reads the identification of the stack it names. These tests
-    write empty stand-in stacks, so the reader is replaced; the one test of a
-    missing identification puts it back.
+    Photometry and spectroscopy read the detections of the stack they name.
+    These tests write empty stand-in stacks, so each stack holds one
+    detected star; the tests of missing detections put them back.
     """
     monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
-        lambda _path: object(),
+        StackConfigurationResult,
+        "detections",
+        property(lambda _stack: _detection_table(["HD 1"], [1.0], [2.0], [3.0], [4.0])),
     )
 
 
@@ -584,16 +585,15 @@ def test_a_requested_astrometry_that_cannot_solve_skips_photometry(
     assert "could not be plate solved" in result.stages_skipped["photometry"]
 
 
-def test_a_stack_whose_identification_is_missing_skips_photometry(
+def test_a_stack_whose_detections_are_missing_skips_photometry(
     runner: _StageRunner,
     recorder: _RecordingPipelineMatch,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify a current result with no current star list skips photometry."""
+    """Verify a current result with no detected stars skips photometry."""
     monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
-        lambda _path: None,
+        StackConfigurationResult, "detections", property(lambda _stack: _detection_table([], [], [], [], []))
     )
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW + timedelta(hours=1))
 
@@ -601,8 +601,7 @@ def test_a_stack_whose_identification_is_missing_skips_photometry(
 
     assert recorder.calls == []
     assert result.stages_skipped["photometry"] == (
-        "needs astrometry on the current stack: the stack's star identification is missing or older "
-        f"than the stack; {_RUN_ASTROMETRY}"
+        f"needs astrometry on the current stack: the stack's detected stars are missing; {_RUN_ASTROMETRY}"
     )
 
 
@@ -762,13 +761,12 @@ def test_spectroscopy_with_a_solution_runs_without_astrometry(
     assert result.stages_skipped == {}
 
 
-def test_spectroscopy_is_skipped_when_the_stacks_identification_is_missing(
+def test_spectroscopy_is_skipped_when_the_stacks_detections_are_missing(
     runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify spectroscopy needs the identification, as photometry does."""
+    """Verify spectroscopy needs the stack's detected stars."""
     monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
-        lambda _path: None,
+        StackConfigurationResult, "detections", property(lambda _stack: _detection_table([], [], [], [], []))
     )
     target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
 
@@ -776,9 +774,29 @@ def test_spectroscopy_is_skipped_when_the_stacks_identification_is_missing(
 
     assert recorder.calls == []
     assert result.stages_skipped["spectroscopy"] == (
-        "needs astrometry on the current stack: the stack's star identification is missing or older "
-        "than the stack; " + _RUN_ASTROMETRY
+        "needs astrometry on the current stack: the stack's detected stars are missing; " + _RUN_ASTROMETRY
     )
+
+
+def test_a_spectral_image_that_is_no_stack_of_the_target_is_skipped(
+    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
+) -> None:
+    """Verify spectroscopy refuses an image that is no stack of the target.
+
+    Each spectrum is saved with the stack it came from, so the stage is
+    skipped before any work and the reason says to stack the frames first.
+    """
+    target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
+    image_path = _fits_file(tmp_path / "bundled_spectral_stack.fits")
+
+    result = runner.run(target, ["spectroscopy"], spectroscopy={"path": image_path})
+
+    assert recorder.calls == []
+    reason = result.stages_skipped["spectroscopy"]
+    assert reason.startswith("needs a stack of the target: the spectrum image must be a stack of the target")
+    assert repr(image_path) in reason
+    assert "processing.stacking.run(target, frames) first" in reason
+    assert result.results["spectroscopy"] == {"status": "skipped", "reason": reason}
 
 
 def test_spectroscopy_is_skipped_when_the_solving_stack_has_no_astrometry_result(
@@ -814,31 +832,25 @@ def test_a_spectral_stack_solved_on_its_own_needs_its_own_astrometry_result(
     )
 
 
-def test_a_newer_identification_makes_the_spectroscopy_result_stale(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify a result older than the stack's identification is out of date."""
-    import os
-
+def test_newer_detections_make_the_spectroscopy_result_stale(tmp_path: Path) -> None:
+    """Verify a result older than the stack's detections is out of date."""
     target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
     spectral_entry = _first_stack(target, spectral=True)
     spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
         created_at=_NOW + timedelta(hours=2), upstream_quality_summary_reference="spectral_stack"
     )
-    imaging_path = _first_stack(target, spectral=False).stacked_image
-    identification_file = tmp_path / "imaging_stack_identification.json"
-    identification_file.write_text("{}")
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.shared.stack_sidecar.sidecar_path",
-        lambda stack_path, _suffix: str(identification_file) if stack_path == imaging_path else "",
+    imaging_entry = _first_stack(target, spectral=False)
+    imaging_entry.quality.astrometry = AstrometryQualitySummary.model_construct(
+        created_at=_NOW + timedelta(hours=1)
     )
-    os.utime(identification_file, (0, (_NOW + timedelta(hours=1)).timestamp()))
     assert tasks.stage_staleness_reason(target, "spectroscopy", spectral_entry.stacked_image) is None
 
-    os.utime(identification_file, (0, (_NOW + timedelta(hours=3)).timestamp()))
+    imaging_entry.quality.astrometry = AstrometryQualitySummary.model_construct(
+        created_at=_NOW + timedelta(hours=3)
+    )
 
     assert tasks.stage_staleness_reason(target, "spectroscopy", spectral_entry.stacked_image) == (
-        "its result is older than the star identification it was read with"
+        "its result is older than the stack's detected stars it was read with"
     )
 
 

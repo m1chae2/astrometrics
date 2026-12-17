@@ -7,7 +7,8 @@ marked as merged, and that the photometry circle is sized from the image's
 own star width. They also check the saved lists: the cache and a stack's
 sidecar are used while the file and the finder settings are unchanged, a
 changed file or setting finds the stars again, and the overlay measures no
-per-star radius.
+per-star radius. Last, the astrometry run's single search (`find_run_stars`)
+gives the very lists of the two searches it replaces.
 """
 
 import os
@@ -25,7 +26,8 @@ from astrometricslib.pipelines.astrometry.processing.detections import (
     measure_detections_in_file,
     save_run_detections,
 )
-from astrometricslib.pipelines.astrometry.processing.star_detection import find_unique_stars
+from astrometricslib.pipelines.astrometry.processing.star_detection import find_run_stars, find_unique_stars
+from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 
 STAR_POSITIONS = [(40.0, 50.0), (120.0, 60.0), (80.0, 140.0), (150.0, 150.0)]
 CLOSE_PAIR = [(60.0, 100.0), (66.0, 100.0)]
@@ -271,3 +273,77 @@ def test_saved_list_is_stale_when_the_viewing_separation_changes(
     monkeypatch.setattr(detections_module, "_finder_settings", lambda: settings)
     measure_detections_in_file(str(path))
     assert len(calls) == 2
+
+
+def _crowded_image(path: Path) -> np.ndarray:
+    """Write an image of stars on a grid, each with a fainter close companion.
+
+    Returns
+    -------
+    image : `numpy.ndarray`
+        The pixels as 64-bit floats, as the run reads them.
+    """
+    rows, columns = np.mgrid[0:240, 0:240]
+    image = np.random.default_rng(11).normal(100.0, 2.0, size=(240, 240))
+    for index, (x, y) in enumerate((x, y) for x in range(30, 220, 40) for y in range(30, 220, 40)):
+        flux = 1500.0 + 300.0 * index
+        image += flux * np.exp(-((columns - x) ** 2 + (rows - y) ** 2) / (2 * 1.7**2))
+        companion_x = x + 5.0 + (index % 3)
+        image += 0.4 * flux * np.exp(-((columns - companion_x) ** 2 + (rows - y - 1.0) ** 2) / (2 * 1.7**2))
+    fits.PrimaryHDU(image.astype(np.float32)).writeto(path)
+    return image.astype(np.float32).astype(float)
+
+
+def _layout(sources: list[dict]) -> list[tuple[float, float, float]]:
+    """Give the position and flux of each source, in list order.
+
+    Returns
+    -------
+    layout : `list` [`tuple` [`float`, `float`, `float`]]
+        ``(x, y, flux)`` of each source.
+    """
+    return [(float(s["x_centroid"]), float(s["y_centroid"]), float(s["flux"])) for s in sources]
+
+
+def test_one_search_gives_the_lists_of_the_two_searches(tmp_path: Path) -> None:
+    """The run's single search gives both lists of the two old searches.
+
+    The solving list (stars 2.5 kernel widths apart) is taken from the
+    close-pair search, not searched again: it must hold the same stars, at the
+    same positions, with the same fluxes and radii, in the same order.
+    """
+    data = _crowded_image(tmp_path / "crowded.fits")
+    solving_detector = SourceDetector()
+    _, solving = find_unique_stars(solving_detector, data)
+    viewing_detector = SourceDetector(keep_close_pairs=True)
+    _, viewing = find_unique_stars(viewing_detector, data, with_radius=False)
+    assert len(viewing) > len(solving) > 10
+
+    detector = SourceDetector()
+    found = find_run_stars(detector, data)
+
+    assert _layout(found.unique_sources) == _layout(solving)
+    assert [s["radius_px"] for s in found.unique_sources] == [s["radius_px"] for s in solving]
+    assert _layout(found.viewing.sources) == _layout(viewing)
+    assert all("radius_px" not in s for s in found.viewing.sources)
+    assert found.viewing.kernel_fwhm_px == pytest.approx(viewing_detector.fwhm)
+    assert found.viewing.noise == pytest.approx(viewing_detector.last_background_noise)
+    assert detector.fwhm == pytest.approx(solving_detector.fwhm)
+
+
+def test_the_identifier_keeps_the_viewing_list_only_when_asked(tmp_path: Path) -> None:
+    """`find_viewing_stars` makes `detect_stars` keep the close-pair list."""
+    from unittest.mock import MagicMock
+
+    data = _crowded_image(tmp_path / "crowded.fits")
+    config = MagicMock()
+    config.get_value.return_value = None
+    identifier = StarIdentifier(config=config)
+    _, solving = identifier.detect_stars(data)
+    assert identifier.viewing_stars is None
+
+    identifier.find_viewing_stars = True
+    _, solving_again = identifier.detect_stars(data)
+    assert _layout(solving_again) == _layout(solving)
+    assert identifier.viewing_stars is not None
+    assert len(identifier.viewing_stars.sources) > len(solving)

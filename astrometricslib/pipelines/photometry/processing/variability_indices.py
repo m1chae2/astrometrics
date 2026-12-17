@@ -51,16 +51,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import chi2
+from scipy.stats import chi2, false_discovery_control
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # Converts a fractional flux change to magnitudes: 2.5 / ln(10) = 1.0857.
@@ -609,7 +609,9 @@ def benjamini_hochberg(probabilities: Sequence[float]) -> np.ndarray:
     Benjamini and Hochberg (1995) step-up rule fixes this. The q-value of a
     star is the smallest false discovery rate at which it is still accepted.
     The q-values are the sorted probabilities times the number of stars
-    divided by their rank, made non-decreasing from the largest down.
+    divided by their rank, made non-decreasing from the largest down
+    (`scipy.stats.false_discovery_control`, method ``"bh"``). If any
+    probability is NaN, every q-value is NaN.
 
     Parameters
     ----------
@@ -624,13 +626,11 @@ def benjamini_hochberg(probabilities: Sequence[float]) -> np.ndarray:
     values = np.asarray(probabilities, dtype=float)
     if values.size == 0:
         return values
-    order = np.argsort(values)
-    ranks = np.arange(1, values.size + 1)
-    adjusted = values[order] * values.size / ranks
-    adjusted = np.minimum.accumulate(adjusted[::-1])[::-1]
-    q_values = np.empty_like(values)
-    q_values[order] = np.minimum(adjusted, 1.0)
-    return q_values
+    if np.isnan(values).any():
+        # One missing probability makes every q-value undefined, as the
+        # running minimum of the rule always did; scipy would raise instead.
+        return np.full_like(values, np.nan)
+    return np.asarray(false_discovery_control(values, method="bh"), dtype=float)
 
 
 @dataclass(frozen=True)
@@ -663,20 +663,20 @@ class LightCurveSeries:
     error_mag: float | None
 
 
-def extract_series(star: StellarObject) -> LightCurveSeries | None:
+def extract_series(state: StarRunState) -> LightCurveSeries | None:
     """Read the series the indices use from a star's light curve.
 
-    The values are ``fluxes_detrended`` when present and
-    ``fluxes_normalized`` otherwise, the same series the CV uses. Points
-    that are not finite are dropped, together with their errors. A point at
-    or below zero is kept: dropping it would bias a faint star's mean
-    upward. Errors are used only when there is one per value and every
-    kept one is finite and above zero. The series is `None` when its mean is
-    not above zero, because the scatter is a fraction of the mean.
+    The values are the detrended flux when it is present and the normalized
+    flux otherwise, the same series the CV uses. Points that are not finite
+    are dropped, together with their errors. A point at or below zero is
+    kept: dropping it would bias a faint star's mean upward. Errors are used
+    only when every kept one is finite and above zero. The series is `None`
+    when its mean is not above zero, because the scatter is a fraction of the
+    mean.
 
     Parameters
     ----------
-    star : `StellarObject`
+    state : `StarRunState`
         A star with a light curve.
 
     Returns
@@ -686,22 +686,15 @@ def extract_series(star: StellarObject) -> LightCurveSeries | None:
         finite points remain or their mean is not above zero.
     """
     minimum_points_for_indices = resolve(MINIMUM_POINTS_FOR_INDICES).value
-    photometry = star.photometry
-    if photometry is None:
-        return None
-    if photometry.fluxes_detrended:
-        raw_values, raw_errors = photometry.fluxes_detrended, photometry.fluxes_detrended_errors
-    else:
-        raw_values, raw_errors = photometry.fluxes_normalized, photometry.fluxes_normalized_errors
-    values = np.asarray(raw_values, dtype=float)
+    curve = state.curve
+    values = curve.values()
     keep = np.isfinite(values)
     if int(keep.sum()) < minimum_points_for_indices or float(values[keep].mean()) <= 0.0:
         return None
     errors: np.ndarray | None = None
-    if len(raw_errors) == values.size:
-        candidate = np.asarray(raw_errors, dtype=float)[keep]
-        if np.all(np.isfinite(candidate)) and np.all(candidate > 0.0):
-            errors = candidate
+    candidate = curve.value_errors()[keep]
+    if candidate.size and np.all(np.isfinite(candidate)) and np.all(candidate > 0.0):
+        errors = candidate
     values = values[keep]
     mean = float(values.mean())
     rms_mag = MAGNITUDES_PER_FRACTION * float(values.std(ddof=1)) / mean
@@ -709,14 +702,13 @@ def extract_series(star: StellarObject) -> LightCurveSeries | None:
     positive = values > 0.0
     if errors is not None and positive.any():
         error_mag = float(np.median(MAGNITUDES_PER_FRACTION * errors[positive] / values[positive]))
-    raw_fluxes = np.asarray(photometry.fluxes, dtype=float)
-    raw_fluxes = raw_fluxes[np.isfinite(raw_fluxes)]
+    raw_fluxes = curve.flux[np.isfinite(curve.flux)]
     mean_raw_flux = float(raw_fluxes.mean()) if raw_fluxes.size else 0.0
     magnitude = float(-2.5 * math.log10(mean_raw_flux)) if mean_raw_flux > 0.0 else None
     return LightCurveSeries(values, errors, magnitude, rms_mag, error_mag)
 
 
-def extract_series_of_stars(stars: Sequence[StellarObject]) -> list[LightCurveSeries | None]:
+def extract_series_of_stars(states: Sequence[StarRunState]) -> list[LightCurveSeries | None]:
     """Read the series of many stars, the stars of equal length together.
 
     The answer for each star is the one `extract_series` gives. Stars whose
@@ -728,7 +720,7 @@ def extract_series_of_stars(stars: Sequence[StellarObject]) -> list[LightCurveSe
 
     Parameters
     ----------
-    stars : `Sequence` [`StellarObject`]
+    states : `Sequence` [`StarRunState`]
         The stars to read.
 
     Returns
@@ -738,55 +730,33 @@ def extract_series_of_stars(stars: Sequence[StellarObject]) -> list[LightCurveSe
         `None`.
     """
     minimum_points_for_indices = resolve(MINIMUM_POINTS_FOR_INDICES).value
-    results: list[LightCurveSeries | None] = [None] * len(stars)
-    # A group is the stars with the same number of values, of errors, and of
-    # raw fluxes, so that each group's lists make a clean matrix.
-    groups: dict[tuple[int, int, int], list[int]] = {}
-    for index, star in enumerate(stars):
-        photometry = star.photometry
-        if photometry is None:
-            continue
-        if photometry.fluxes_detrended:
-            raw_values, raw_errors = photometry.fluxes_detrended, photometry.fluxes_detrended_errors
-        else:
-            raw_values, raw_errors = photometry.fluxes_normalized, photometry.fluxes_normalized_errors
-        count = len(raw_values)
+    results: list[LightCurveSeries | None] = [None] * len(states)
+    # A group is the stars with the same number of values, so that each
+    # group's arrays make a clean matrix.
+    groups: dict[int, list[int]] = {}
+    for index, state in enumerate(states):
+        count = len(state.curve)
         if count < minimum_points_for_indices:
             continue
-        groups.setdefault((count, len(raw_errors), len(photometry.fluxes)), []).append(index)
-    for (count, error_count, flux_count), members in groups.items():
-        value_lists = []
-        error_lists = []
-        flux_lists = []
-        for index in members:
-            photometry = stars[index].photometry
-            if photometry.fluxes_detrended:
-                value_lists.append(photometry.fluxes_detrended)
-                error_lists.append(photometry.fluxes_detrended_errors)
-            else:
-                value_lists.append(photometry.fluxes_normalized)
-                error_lists.append(photometry.fluxes_normalized_errors)
-            flux_lists.append(photometry.fluxes)
-        values = np.array(value_lists, dtype=float)
-        has_errors = error_count == count
-        errors = np.array(error_lists, dtype=float) if has_errors else None
-        fluxes = np.array(flux_lists, dtype=float).reshape(len(members), flux_count)
+        groups.setdefault(count, []).append(index)
+    stars = states
+    for count, members in groups.items():
+        values = np.stack([stars[index].curve.values() for index in members])
+        errors = np.stack([stars[index].curve.value_errors() for index in members])
+        fluxes = np.stack([stars[index].curve.flux for index in members])
         # The matrix route handles the stars whose every value and flux is
         # finite; the rest take the single-star route, whatever else they hold.
         finite_values = np.isfinite(values).all(axis=1)
-        clean = finite_values & np.isfinite(fluxes).all(axis=1) & (flux_count > 0)
+        clean = finite_values & np.isfinite(fluxes).all(axis=1)
         means = values.mean(axis=1)
         # A star whose finite values have a mean at or below zero has no
         # series: the scatter is a fraction of the mean.
         no_series = finite_values & ~(means > 0.0)
         clean &= ~no_series
-        if errors is not None:
-            error_ok = np.isfinite(errors).all(axis=1) & (errors > 0.0).all(axis=1)
-        else:
-            error_ok = np.zeros(len(members), dtype=bool)
+        error_ok = np.isfinite(errors).all(axis=1) & (errors > 0.0).all(axis=1)
         rms_mag = MAGNITUDES_PER_FRACTION * values.std(axis=1, ddof=1) / means
         error_mag = np.full(len(members), np.nan)
-        if errors is not None and (clean & error_ok).any():
+        if (clean & error_ok).any():
             rows = np.flatnonzero(clean & error_ok)
             # The median runs over the points above zero only. The others
             # are sent to the end of the sorted row, and the middle of the
@@ -803,7 +773,7 @@ def extract_series_of_stars(stars: Sequence[StellarObject]) -> list[LightCurveSe
             medians = np.where(positive_counts % 2 == 1, upper, np.mean(np.stack([lower, upper]), axis=0))
             medians = np.where(positive_counts > 0, medians, np.nan)
             error_mag[rows] = medians
-        mean_raw_flux = fluxes.mean(axis=1) if flux_count else np.zeros(len(members))
+        mean_raw_flux = fluxes.mean(axis=1)
         for row, index in enumerate(members):
             if no_series[row]:
                 continue
@@ -965,16 +935,19 @@ class FieldAssessment:
         The fitted noise model, `None` when the field is too small.
     thresholds : `VariabilityThresholds` or `None`
         The calibrated thresholds, `None` without a noise model.
-    candidates : `list` [`StellarObject`]
+    candidates : `list` [`StarRunState`]
         The stars that pass all three thresholds, in field order.
+    q_family : `int`
+        How many stars the false-discovery correction ran over.
     """
 
     noise_model: NoiseModel | None
     thresholds: VariabilityThresholds | None
-    candidates: list[StellarObject]
+    candidates: list[StarRunState]
+    q_family: int = 0
 
 
-def assess_variability(stars: Sequence[StellarObject]) -> FieldAssessment:
+def assess_variability(stars: Sequence[StarRunState]) -> FieldAssessment:
     """Fit the noise model, compute the indices, and pick the candidates.
 
     The steps are:
@@ -1000,7 +973,7 @@ def assess_variability(stars: Sequence[StellarObject]) -> FieldAssessment:
 
     Parameters
     ----------
-    stars : `Sequence` [`StellarObject`]
+    stars : `Sequence` [`StarRunState`]
         The field's stars.
 
     Returns
@@ -1016,13 +989,13 @@ def assess_variability(stars: Sequence[StellarObject]) -> FieldAssessment:
 
 
 def assess_series(
-    stars: Sequence[StellarObject], series_by_index: dict[int, LightCurveSeries]
+    stars: Sequence[StarRunState], series_by_index: dict[int, LightCurveSeries]
 ) -> FieldAssessment:
     """Run steps 2 to 6 of `assess_variability` on series already read.
 
     Parameters
     ----------
-    stars : `Sequence` [`StellarObject`]
+    stars : `Sequence` [`StarRunState`]
         The field's stars. The results are written onto their light curves.
     series_by_index : `dict` [`int`, `LightCurveSeries`]
         The series of each star that has one with a magnitude, by the star's
@@ -1054,14 +1027,14 @@ def assess_series(
         chi_squares, [series_by_index[index].values.size for index in star_indexes], error_scale
     )
     q_values = benjamini_hochberg(probabilities)
-    candidates: list[StellarObject] = []
+    candidates: list[StarRunState] = []
     for position, index in enumerate(star_indexes):
         excess, chi_square, j_index = indices[position]
-        photometry = stars[index].photometry
+        photometry = stars[index]
         series = series_by_index[index]
         score = variability_score(chi_square, j_index, excess, thresholds)
-        photometry.false_alarm_probability = float(probabilities[position])
-        photometry.false_discovery_q_value = float(q_values[position])
+        photometry.p_value = float(probabilities[position])
+        photometry.q_value = float(q_values[position])
         photometry.instrumental_mag = series.instrumental_magnitude
         photometry.rms_mag = series.rms_mag
         photometry.excess_scatter = excess
@@ -1070,4 +1043,4 @@ def assess_series(
         photometry.variability_score = score
         if score > 1.0 and q_values[position] < false_discovery_level and not photometry.not_judged_reason:
             candidates.append(stars[index])
-    return FieldAssessment(model, thresholds, candidates)
+    return FieldAssessment(model, thresholds, candidates, len(star_indexes))

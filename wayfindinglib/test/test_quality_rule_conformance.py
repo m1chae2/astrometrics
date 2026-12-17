@@ -89,7 +89,34 @@ _NOTICE_ROW_REASON = (
     "reads it yet; the rules that turn notices into suggestions come with the pipeline-quality view of "
     "issue 97."
 )
+_STAR_PRODUCT_REASON = (
+    "issue 239: a quality metric of a star's light curve or spectrum, read by the star record "
+    "(#239 step 3f). "
+    "No rule of this table requires it yet."
+)
 UNUSED_DECISION_METRICS = {
+    "photometry.frame_coverage_fraction": _STAR_PRODUCT_REASON,
+    "photometry.variability_call_margin": _STAR_PRODUCT_REASON,
+    "spectroscopy.raw_frame_dar_along_dispersion_angstrom": _STAR_PRODUCT_REASON,
+    "spectroscopy.raw_frame_target_altitude_deg": _STAR_PRODUCT_REASON,
+    "spectroscopy.raw_frame_zero_order_saturated_fraction": _STAR_PRODUCT_REASON,
+    "spectroscopy.valid_sample_fraction": _STAR_PRODUCT_REASON,
+    "spectroscopy.sky_contamination_fraction": _STAR_PRODUCT_REASON,
+    "spectroscopy.zero_order_saturated_fraction": _STAR_PRODUCT_REASON,
+    "spectroscopy.signal_to_noise": _STAR_PRODUCT_REASON,
+    "spectroscopy.signal_to_noise_post_hoc": _STAR_PRODUCT_REASON,
+    "spectroscopy.resolution_measured": _STAR_PRODUCT_REASON,
+    "spectroscopy.classification_rms": _STAR_PRODUCT_REASON,
+    "spectroscopy.rms_gap_to_next_class": _STAR_PRODUCT_REASON,
+    "spectroscopy.synthetic_colour_measured": _STAR_PRODUCT_REASON,
+    "spectroscopy.second_order_risky_fraction": _STAR_PRODUCT_REASON,
+    "spectroscopy.catalog_type_steps_apart": _STAR_PRODUCT_REASON,
+    "spectroscopy.rms_gap_to_second_best": _STAR_PRODUCT_REASON,
+    "spectroscopy.colour_difference_mag": _STAR_PRODUCT_REASON,
+    "spectroscopy.luminosity_class_uncertain": _STAR_PRODUCT_REASON,
+    "spectroscopy.gaia_xp_residual_rms_fraction": _STAR_PRODUCT_REASON,
+    "spectroscopy.gaia_xp_slope_percent_per_kiloangstrom": _STAR_PRODUCT_REASON,
+    "spectroscopy.gaia_xp_wavelength_shift_angstrom": _STAR_PRODUCT_REASON,
     "frame.dark_longest_streak_px": (
         "judged by the stacking step's dark defect check (`dark_defect_judgement`), which keeps or leaves "
         "out a dark before the stack; no rule of this table compares it with a limit"

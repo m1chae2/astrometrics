@@ -7,15 +7,18 @@ other recomputations are tried on small known cases. Two tests read a small
 library database saved through the library's stores.
 """
 
-from datetime import datetime, timedelta
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+import astropy.units as u
 import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib._internal.drivers.library_tables import StarStore, TargetStore, open_library_database
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
+from astrometricslib.api.test.star_library_support import make_catalog, measured_star, save_stars
+from astrometricslib.models.light_curve import PhotometrySummary, Variability
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.scripts import recompute_headline_numbers as recompute
 
@@ -100,14 +103,14 @@ def test_a_colour_stack_is_judged_by_its_worst_channel() -> None:
     assert recompute.pixel_fractions(data, None)[0] == pytest.approx(1.0)
 
 
-def test_cv_and_mean_are_recomputed_from_the_positive_values() -> None:
-    """Standard deviation over the mean, ignoring non-positive values."""
-    result = recompute.recompute_cv([1.0, 2.0, 3.0, 0.0, -1.0])
+def test_cv_and_mean_are_recomputed_from_the_finite_values() -> None:
+    """Sample standard deviation over the mean, ignoring non-finite values."""
+    result = recompute.recompute_cv([1.0, 2.0, 3.0, np.nan])
 
     assert result is not None
     cv, mean = result
     assert mean == pytest.approx(2.0)
-    assert cv == pytest.approx(np.std([1.0, 2.0, 3.0]) / 2.0)
+    assert cv == pytest.approx(np.std([1.0, 2.0, 3.0], ddof=1) / 2.0)
     assert recompute.recompute_cv([1.0, 2.0]) is None
 
 
@@ -179,21 +182,25 @@ def test_stack_numbers_are_read_from_the_library_tables(tmp_path: Path) -> None:
     assert zero_check.disagreements == []
 
 
-def test_light_curves_are_read_from_the_library_tables(tmp_path: Path) -> None:
+def test_light_curves_are_read_from_the_library_tables(
+    tmp_path: Path, make_light_curve: Callable[..., Any]
+) -> None:
     """A stored CV that does not match the stored light curve is listed."""
-    start = datetime(2026, 1, 1)
-    star = StellarObject(
-        id="S1",
-        photometry=PhotometryResult(
-            timestamps=[start + timedelta(minutes=index) for index in range(4)],
-            fluxes_normalized=[1.0, 1.0, 1.0, 1.0],
-            coefficient_of_variation=0.5,
-            mean_flux=1.0,
-        ),
+    catalog = make_catalog(tmp_path, ["M 27"])
+    star = measured_star(make_light_curve, "S1", 299.9, 22.7, target_ids=("M 27",), points=4)
+    star = star.model_copy(
+        update={
+            "photometry": PhotometrySummary(mean_flux=1.0 * u.dimensionless_unscaled, job_id="job-1"),
+            "variability": [
+                Variability(
+                    configuration_id="setup-1", filter="L", point_count=4, coefficient_of_variation=0.5
+                )
+            ],
+        }
     )
-    database = str(tmp_path / "astrometrics.db")
-    StarStore(database, str(tmp_path)).save([star])
+    save_stars(catalog, [star])
 
+    database = catalog._catalog_access._database_path()
     connection = open_library_database(database, read_only=True)
     try:
         cv_check, mean_check, _period_check = recompute.check_light_curves(connection, str(tmp_path))

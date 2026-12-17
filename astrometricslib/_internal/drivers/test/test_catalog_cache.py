@@ -4,20 +4,25 @@ Every test points the cache folder at its own temporary folder, so no test
 reads or writes the real library's stored answers.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.cached_simbad_driver import CachedSimbadDriver
 from astrometricslib._internal.drivers.catalog_answer_store import write_stored_answer
 from astrometricslib._internal.drivers.catalog_cache import (
+    SIMBAD_ANSWER_TILE_LEVEL,
     CatalogUnavailableError,
     answer_through_cache,
     catalog_use_scope,
 )
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
     is_listed_as_variable,
@@ -135,6 +140,118 @@ def test_cached_simbad_region_second_call_uses_no_network() -> None:
     assert inner.call_count == calls
 
 
+def _store_level_6_tile_around(ra: float, dec: float, table: Table, *, age_days: float = 0.0) -> None:
+    """Store a SIMBAD answer under the level 6 tiles of a small field."""
+    from astrometricslib._internal.drivers.sky_tiles import tiles_for_cone
+
+    # Every level 6 tile that holds a level 7 tile touching the field, so the
+    # test does not depend on where a tile edge falls.
+    for parent in {tile >> 2 for tile in tiles_for_cone(ra, dec, 0.05, 7)}:
+        write_stored_answer(
+            "SIMBAD",
+            f"region||None|L6|{parent}",
+            table,
+            "SIMBAD",
+            fetched_at=datetime.now(UTC) - timedelta(days=age_days),
+        )
+
+
+def test_simbad_tiles_are_level_7() -> None:
+    """New SIMBAD answers are stored in the smaller tiles."""
+    assert SIMBAD_ANSWER_TILE_LEVEL == 7
+
+
+def test_old_level_6_answer_serves_a_level_7_question_offline() -> None:
+    """A fresh level 6 tile serves the level 7 tiles in it, offline."""
+    from astropy.coordinates import SkyCoord
+
+    _store_level_6_tile_around(
+        51.08,
+        49.86,
+        Table({"main_id": ["* bet Per", "far away"], "ra": [51.08, 52.5], "dec": [49.86, 49.86]}),
+    )
+    inner = counting_simbad()
+    inner.failure = ExternalServiceError("must not be asked")
+    center = SkyCoord(51.08, 49.86, unit="deg")
+
+    with catalog_use_scope() as log:
+        table = CachedSimbadDriver(inner).stored_region(center, "0.05d")
+
+    assert inner.call_count == 0
+    assert table is not None
+    assert list(table["main_id"]) == ["* bet Per"]
+    assert log.count("stored") >= 1
+
+
+def test_an_old_level_6_answer_stands_in_when_simbad_is_down() -> None:
+    """A level 6 answer past its lifetime is used, as stale, on an outage."""
+    from astropy.coordinates import SkyCoord
+
+    _store_level_6_tile_around(
+        51.08,
+        49.86,
+        Table({"main_id": ["* bet Per", "far away"], "ra": [51.08, 52.5], "dec": [49.86, 49.86]}),
+        age_days=400,
+    )
+    inner = counting_simbad()
+    inner.failure = ExternalServiceError("down")
+    center = SkyCoord(51.08, 49.86, unit="deg")
+
+    with catalog_use_scope() as log:
+        table = CachedSimbadDriver(inner).query_region(center, "0.05d")
+
+    assert table is not None
+    assert set(table["main_id"]) == {"* bet Per"}
+    assert log.count("stale") >= 1
+    assert log.count("unavailable") == 0
+
+
+def test_an_old_level_6_answer_is_not_used_when_simbad_answers() -> None:
+    """With SIMBAD reachable an old level 6 answer is asked again, live."""
+    from astropy.coordinates import SkyCoord
+
+    _store_level_6_tile_around(
+        51.08, 49.86, Table({"main_id": ["old"], "ra": [51.08], "dec": [49.86]}), age_days=400
+    )
+    inner = counting_simbad()
+    table = CachedSimbadDriver(inner).query_region(SkyCoord(51.08, 49.86, unit="deg"), "0.05d")
+
+    assert inner.call_count >= 1
+    assert table is not None
+    assert "old" not in set(table["main_id"])
+
+
+def test_an_old_level_6_answer_offline_with_no_live_call_is_stale() -> None:
+    """Reading only stored answers still finds an old level 6 answer."""
+    from astropy.coordinates import SkyCoord
+
+    _store_level_6_tile_around(
+        51.08, 49.86, Table({"main_id": ["x"], "ra": [51.08], "dec": [49.86]}), age_days=400
+    )
+    inner = counting_simbad()
+    table = CachedSimbadDriver(inner).stored_region(SkyCoord(51.08, 49.86, unit="deg"), "0.05d")
+
+    assert inner.call_count == 0
+    assert table is not None
+
+
+def test_a_region_question_logs_how_many_tiles_went_live(caplog: pytest.LogCaptureFixture) -> None:
+    """One info line gives the tiles asked live and the tiles stored."""
+    from astropy.coordinates import SkyCoord
+
+    inner = counting_simbad()
+    driver = CachedSimbadDriver(inner)
+    center = SkyCoord(51.08, 49.86, unit="deg")
+    with caplog.at_level(logging.INFO, logger="astrometricslib._internal.drivers.catalog_cache"):
+        driver.query_region(center, "0.05d")
+        driver.query_region(center, "0.05d")
+
+    lines = [record.getMessage() for record in caplog.records if "sky question" in record.getMessage()]
+    assert len(lines) == 2
+    assert f"{inner.call_count} asked live" in lines[0]
+    assert "0 asked live" in lines[1]
+
+
 def test_cached_simbad_region_outage_without_store_raises() -> None:
     """A field never stored and SIMBAD down raises the plain status error."""
     inner = counting_simbad()
@@ -143,6 +260,26 @@ def test_cached_simbad_region_outage_without_store_raises() -> None:
 
     with pytest.raises(CatalogUnavailableError):
         CachedSimbadDriver(inner).query_region(SkyCoord(1, 2, unit="deg"), "0.1d")
+
+
+def _star_with_catalog(star_id: str) -> StellarObject:
+    """Build a star we measured at a position, with SIMBAD catalog values.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star.
+    """
+    return StellarObject(
+        id=star_id,
+        sky=SkyCoord(30.0 * u.deg, 40.0 * u.deg),
+        catalog=CatalogValues(source="SIMBAD", job_id="job", sky=_catalog_sky(30.0, 40.0, _SIMBAD_EPOCH)),
+    )
 
 
 def test_comparison_stars_listed_by_vsx_are_excluded_when_simbad_is_down(
@@ -181,13 +318,13 @@ def test_comparison_stars_listed_by_vsx_are_excluded_when_simbad_is_down(
     monkeypatch.setattr(variable_catalogs, "_ask_vizier_circle", ask)
     simbad = counting_simbad()
     simbad.failure = ExternalServiceError("down")
-    stars = [StellarObject(id="V1", ra=30.0, declination=40.0)]
+    stars = [_star_with_catalog("V1")]
     fill_known_variability(stars, CachedSimbadDriver(simbad))
-    assert is_listed_as_variable(stars[0])
+    assert is_listed_as_variable(stars[0].catalog)
     live_before = len(asked)
-    again = [StellarObject(id="V1", ra=30.0, declination=40.0)]
+    again = [_star_with_catalog("V1")]
     fill_known_variability(again, CachedSimbadDriver(simbad))
-    assert is_listed_as_variable(again[0])
+    assert is_listed_as_variable(again[0].catalog)
     assert len(asked) == live_before
 
 

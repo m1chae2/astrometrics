@@ -1,18 +1,47 @@
 """Tests for how the photometry runner records the variability indices.
 
 The runner copies each candidate's indices onto its `VariableCandidate`, fits
-the run's noise model from the values the sessions stored on the stars, and
-records the fitted curve on the quality summary so a plot can show it.
+the run's noise model from the values the sessions stored on the stars (their
+`StarRunState`), and records the fitted curve on the quality summary so a
+plot can show it.
 """
 
 import numpy as np
 import pytest
 
 from astrometricslib.models.quality.quality_summary import NoiseModelPoint, PhotometryPipelineQualityMetrics
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.processing.variability_indices import NoiseModel
-from astrometricslib.pipelines.photometry.test.test_variability_injection import run_field
+from astrometricslib.pipelines.photometry.test.state_helpers import make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
+
+_STAR_COUNT = 400
+"""The stars of the synthetic field, more than the 300 the model needs."""
+
+
+def _field_states() -> list[StarRunState]:
+    """Build stars that carry the indices a session stores.
+
+    Each star has an instrumental magnitude spread evenly from -12 to -6 and
+    a scatter that grows by 0.2 dex per magnitude from 0.004 mag at the
+    bright end, plus a 10% random spread, as the scatter of a field of
+    constant stars does.
+
+    Returns
+    -------
+    states : `list` [`StarRunState`]
+        `_STAR_COUNT` stars with `instrumental_mag` and `rms_mag` set.
+    """
+    rng = np.random.default_rng(5)
+    magnitudes = np.linspace(-12.0, -6.0, _STAR_COUNT)
+    scatters = 0.004 * 10.0 ** (0.2 * (magnitudes + 12.0)) * (1.0 + rng.normal(0.0, 0.1, _STAR_COUNT))
+    states = []
+    for index, (magnitude, scatter) in enumerate(zip(magnitudes, scatters, strict=True)):
+        state = make_state(f"S{index}", [1.0, 1.0])
+        state.instrumental_mag = float(magnitude)
+        state.rms_mag = float(scatter)
+        states.append(state)
+    return states
 
 
 def test_the_noise_curve_is_recorded_as_one_point_per_bin() -> None:
@@ -45,8 +74,7 @@ def test_the_curve_points_are_serialized_under_their_camel_case_names() -> None:
 
 def test_the_runs_curve_is_fitted_from_the_values_the_sessions_stored() -> None:
     """The fit reads each star's stored `instrumental_mag` and `rms_mag`."""
-    run = run_field(5)
-    stars = [star.photometry for star in run.field.stars]
+    stars = _field_states()
 
     magnitudes, scatters = runner._noise_model_inputs(stars)
 
@@ -61,7 +89,7 @@ def test_the_runs_curve_is_fitted_from_the_values_the_sessions_stored() -> None:
 
 def test_a_run_without_stored_indices_has_no_curve_and_no_noise_floor() -> None:
     """Light curves with no indices give no inputs, no typical scatter."""
-    stars = [PhotometryResult(fluxes_normalized=[1.0, 1.0])]
+    stars = [make_state("A", [1.0, 1.0])]
 
     assert runner._noise_model_inputs(stars) == ([], [])
     assert runner._typical_noise_mag(None, stars) is None
@@ -69,17 +97,19 @@ def test_a_run_without_stored_indices_has_no_curve_and_no_noise_floor() -> None:
 
 def test_a_candidate_carries_the_indices_that_flagged_it() -> None:
     """A candidate row shows the indices and the score that flagged it."""
-    star = StellarObject(id="A", rightAscension=10.0, declination=20.0)
-    star.photometry = PhotometryResult(
-        mean_flux=1.0,
-        coefficient_of_variation=0.1,
-        excess_scatter=3.0,
-        reduced_chi_square=9.0,
-        stetson_j=1.2,
-        variability_score=2.0,
-    )
+    star = make_state("A", [1.0, 1.0], ra_deg=10.0, dec_deg=20.0)
+    star.mean_flux = 1.0
+    star.coefficient_of_variation = 0.1
+    star.excess_scatter = 3.0
+    star.reduced_chi_square = 9.0
+    star.stetson_j = 1.2
+    star.variability_score = 2.0
+    star.p_value = 0.01
+    star.q_value = 0.02
 
     candidate = runner._format_variable_candidates([star])[0]
 
     assert (candidate.excess_scatter, candidate.reduced_chi_square) == (3.0, 9.0)
     assert (candidate.stetson_j, candidate.variability_score) == (1.2, 2.0)
+    assert (candidate.false_alarm_probability, candidate.false_discovery_q_value) == (0.01, 0.02)
+    assert (candidate.ra, candidate.dec) == (10.0, 20.0)

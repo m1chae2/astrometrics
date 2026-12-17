@@ -5,7 +5,9 @@ raw-frame checkpoint carries, first from hand-made refraction records, then
 on a result that the real pipeline builds from a synthetic spectral frame
 with a WCS, a time and an observatory site. The pipeline tests check that the
 wavelengths move the right way, that the result stores the record, that a
-missing site or a low target leaves the wavelengths alone, and that the
+missing site or a low target leaves the wavelengths alone, that a sky map
+given to the run stands in for a frame with none (the frame's own comes
+first), and that the
 record survives a round trip through its camelCase form.
 """
 
@@ -14,11 +16,8 @@ import pytest
 
 from astrometricslib.foundation.observatory_site import ObservatorySite
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric
-from astrometricslib.models.stellar_source import (
-    DifferentialRefractionRecord,
-    SpectroscopyResult,
-    StellarObject,
-)
+from astrometricslib.models.spectrum_records import DifferentialRefractionRecord
+from astrometricslib.models.stellar_spectrum import SpectrumCalibration
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_raw_frame_quality import (
     DAR_ALONG_DISPERSION_LIMIT_ANGSTROM,
     assess_raw_frame_quality,
@@ -43,6 +42,7 @@ from astrometricslib.pipelines.spectroscopy.test.pre_processing.test_differentia
     _target,
     _wcs_with_x_axis_at,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
     FRAME_SHAPE,
     TARGET_AIRMASS,
@@ -220,7 +220,8 @@ def _build_pipeline_result(
     site: ObservatorySite | None = SITE,
     conditions: AtmosphericConditions | None = CONDITIONS,
     with_wcs: bool = True,
-) -> tuple[SpectroscopyResult, np.ndarray]:
+    given_sky_map_angle_degrees: float | None = None,
+) -> tuple[AppliedSpectrum, np.ndarray]:
     """Extract a synthetic star with a WCS and time, and build its result.
 
     Parameters
@@ -235,11 +236,15 @@ def _build_pipeline_result(
         The air's conditions given to the pipeline.
     with_wcs : `bool`, optional
         Whether the image carries a WCS.
+    given_sky_map_angle_degrees : `float`, optional
+        When set, the pipeline is also given a sky map of its own (as the
+        runner gives the plate solution), with the dispersion this many
+        degrees from the parallactic angle.
 
     Returns
     -------
-    result : `SpectroscopyResult`
-        What the pipeline saved on the star.
+    result : `AppliedSpectrum`
+        The spectrum record the pipeline built, and the run record.
     raw_wavelengths_angstrom : `numpy.ndarray`
         The wavelength scale before the refraction correction.
     """
@@ -257,19 +262,19 @@ def _build_pipeline_result(
     pipeline = _build_pipeline("traced")
     pipeline.observatory_site = site
     pipeline.atmospheric_conditions = conditions
+    if given_sky_map_angle_degrees is not None:
+        _, zenith_angle = parallactic_angle_deg(target, MID_EXPOSURE, SITE)
+        pipeline._sky_map = _wcs_with_x_axis_at(target, zenith_angle + given_sky_map_angle_degrees)
     extraction = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
-    star = StellarObject(id="TestStar")
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
-    assert star.spectroscopy is not None
-    return star.spectroscopy, np.array(extraction["wavelengths"]) * 10.0
+    return apply_result(pipeline, extraction, image), np.array(extraction["wavelengths"]) * 10.0
 
 
-def _raw_frame_metrics(result: SpectroscopyResult) -> dict[str, StageQualityMetric]:
+def _raw_frame_metrics(result: AppliedSpectrum) -> dict[str, StageQualityMetric]:
     """Index the raw-frame checkpoint of a result by metric name.
 
     Parameters
     ----------
-    result : `SpectroscopyResult`
+    result : `AppliedSpectrum`
         A pipeline-built result.
 
     Returns
@@ -277,7 +282,7 @@ def _raw_frame_metrics(result: SpectroscopyResult) -> dict[str, StageQualityMetr
     metrics : `dict` [`str`, `StageQualityMetric`]
         The metrics by name.
     """
-    checkpoint = result.stage_quality[0]
+    checkpoint = result.record.stage_quality[0]
     assert checkpoint.stage == "raw_frame"
     return {entry.name: entry for entry in checkpoint.metrics}
 
@@ -286,7 +291,7 @@ def test_a_pipeline_built_result_carries_the_refraction_metrics_at_checkpoint_ze
     """Checkpoint 0 holds the four metrics, built from the stored record."""
     result, _ = _build_pipeline_result()
     metrics = _raw_frame_metrics(result)
-    record = result.differential_refraction
+    record = result.calibration.differential_refraction
 
     assert record is not None
     assert set(DAR_METRIC_NAMES) <= set(metrics)
@@ -301,13 +306,15 @@ def test_a_pipeline_built_result_carries_the_refraction_metrics_at_checkpoint_ze
     assert metrics["target_altitude_degrees"].value == pytest.approx(40.3, abs=0.1)
     assert metrics["target_altitude_degrees"].passed is True
     assert metrics["parallactic_to_dispersion_angle_deg"].value == pytest.approx(0.0, abs=0.01)
-    assert not {"dar_large", "dar_not_computed", "target_altitude_low"} & set(result.stage_quality[0].flags)
+    assert not {"dar_large", "dar_not_computed", "target_altitude_low"} & set(
+        result.record.stage_quality[0].flags
+    )
 
 
 def test_the_stored_record_holds_the_geometry_the_conditions_and_the_displacements() -> None:
     """The record names the angles, the air and the shifts at both ends."""
     result, _ = _build_pipeline_result()
-    record = result.differential_refraction
+    record = result.calibration.differential_refraction
 
     assert record is not None
     assert record.is_computed is True
@@ -375,12 +382,12 @@ def test_a_low_cold_target_exceeds_the_limit_and_the_flag_is_raised() -> None:
         metrics["dar_along_dispersion_angstrom"].value > DAR_ALONG_DISPERSION_LIMIT_ANGSTROM.reference_value
     )
     assert metrics["dar_along_dispersion_angstrom"].passed is False
-    assert "dar_large" in result.stage_quality[0].flags
-    assert result.stage_quality[0].has_failed_metric is True
+    assert "dar_large" in result.record.stage_quality[0].flags
+    assert result.record.stage_quality[0].has_failed_metric is True
     # The flag reports the size before the correction, and the correction
     # was applied.
-    assert result.differential_refraction is not None
-    assert result.differential_refraction.is_applied is True
+    assert result.calibration.differential_refraction is not None
+    assert result.calibration.differential_refraction.is_applied is True
     assert np.abs(np.array(result.wavelengths_angstrom) - raw).max() > 5.0
 
 
@@ -389,14 +396,14 @@ def test_a_target_below_twenty_degrees_is_refused_and_flagged() -> None:
     result, raw = _build_pipeline_result(hour_angle_hours=5.5)
 
     metrics = _raw_frame_metrics(result)
-    flags = result.stage_quality[0].flags
+    flags = result.record.stage_quality[0].flags
 
     np.testing.assert_array_equal(np.array(result.wavelengths_angstrom), raw)
     assert metrics["target_altitude_degrees"].value < MINIMUM_ALTITUDE_DEGREES.default
     assert metrics["target_altitude_degrees"].passed is False
     assert {"dar_not_computed", "target_altitude_low"} <= set(flags)
-    assert result.differential_refraction is not None
-    assert result.differential_refraction.is_applied is False
+    assert result.calibration.differential_refraction is not None
+    assert result.calibration.differential_refraction.is_applied is False
 
 
 def test_without_a_site_the_pipeline_skips_the_correction_and_flags_it() -> None:
@@ -406,11 +413,11 @@ def test_without_a_site_the_pipeline_skips_the_correction_and_flags_it() -> None
     metrics = _raw_frame_metrics(result)
 
     np.testing.assert_array_equal(np.array(result.wavelengths_angstrom), raw)
-    assert "dar_not_computed" in result.stage_quality[0].flags
+    assert "dar_not_computed" in result.record.stage_quality[0].flags
     assert all(metrics[name].value is None for name in DAR_METRIC_NAMES)
-    assert result.differential_refraction is not None
-    assert result.differential_refraction.reason == REASON_NO_SITE
-    assert result.differential_refraction.is_applied is False
+    assert result.calibration.differential_refraction is not None
+    assert result.calibration.differential_refraction.reason == REASON_NO_SITE
+    assert result.calibration.differential_refraction.is_applied is False
 
 
 def test_without_a_wcs_the_pipeline_skips_the_correction_and_flags_it() -> None:
@@ -418,18 +425,46 @@ def test_without_a_wcs_the_pipeline_skips_the_correction_and_flags_it() -> None:
     result, raw = _build_pipeline_result(with_wcs=False)
 
     np.testing.assert_array_equal(np.array(result.wavelengths_angstrom), raw)
-    assert "dar_not_computed" in result.stage_quality[0].flags
-    assert result.differential_refraction is not None
-    assert result.differential_refraction.is_computed is False
+    assert "dar_not_computed" in result.record.stage_quality[0].flags
+    assert result.calibration.differential_refraction is not None
+    assert result.calibration.differential_refraction.is_computed is False
+
+
+def test_a_given_sky_map_stands_in_when_the_frame_has_none() -> None:
+    """The plate solution given to the run stands in for a missing WCS."""
+    with_header_wcs, raw = _build_pipeline_result()
+    with_given_map, _ = _build_pipeline_result(with_wcs=False, given_sky_map_angle_degrees=0.0)
+
+    record = with_given_map.calibration.differential_refraction
+    assert record is not None
+    assert record.is_computed is True
+    assert record.is_applied is True
+    assert "dar_not_computed" not in with_given_map.record.stage_quality[0].flags
+    np.testing.assert_allclose(
+        np.array(with_given_map.wavelengths_angstrom), np.array(with_header_wcs.wavelengths_angstrom)
+    )
+    assert not np.allclose(np.array(with_given_map.wavelengths_angstrom), raw)
+
+
+def test_the_frames_own_sky_map_comes_before_a_given_one() -> None:
+    """A frame with its own WCS ignores the sky map given to the run."""
+    header_only, _ = _build_pipeline_result()
+    both, _ = _build_pipeline_result(given_sky_map_angle_degrees=90.0)
+
+    assert both.calibration.differential_refraction is not None
+    assert both.calibration.differential_refraction.parallactic_to_dispersion_angle_deg == pytest.approx(
+        header_only.calibration.differential_refraction.parallactic_to_dispersion_angle_deg
+    )
 
 
 def test_without_given_conditions_the_pipeline_uses_the_standard_atmosphere() -> None:
     """The record says the conditions came from the standard atmosphere."""
     result, _ = _build_pipeline_result(conditions=None)
 
-    assert result.differential_refraction is not None
+    assert result.calibration.differential_refraction is not None
     assert (
-        result.differential_refraction.atmosphere_source == "standard atmosphere scaled to the site elevation"
+        result.calibration.differential_refraction.atmosphere_source
+        == "standard atmosphere scaled to the site elevation"
     )
 
 
@@ -441,19 +476,13 @@ def test_the_pipeline_defaults_to_no_site_when_given_a_config() -> None:
     assert pipeline.atmospheric_conditions is None
 
 
-def test_the_refraction_record_round_trips_through_its_camel_case_form() -> None:
-    """The saved JSON uses camelCase and loads back to the same record."""
+def test_the_calibration_record_round_trips_through_its_dumped_form() -> None:
+    """The calibration group dumps to plain values and loads back unchanged."""
     result, _ = _build_pipeline_result()
 
-    dumped = result.model_dump(by_alias=True)
-    loaded = SpectroscopyResult.model_validate(dumped)
+    dumped = result.calibration.model_dump(mode="json")
+    loaded = SpectrumCalibration.model_validate(dumped)
 
-    assert "differentialRefraction" in dumped
-    assert "alongDispersionArcsecAt4200" in dumped["differentialRefraction"]
-    assert loaded.differential_refraction == result.differential_refraction
+    assert "along_dispersion_arcsec_at_4200" in dumped["differential_refraction"]
+    assert loaded.differential_refraction == result.calibration.differential_refraction
     assert isinstance(loaded.differential_refraction, DifferentialRefractionRecord)
-
-
-def test_a_result_saved_before_the_refraction_record_loads_without_one() -> None:
-    """A stored spectrum with no refraction field has `None` for it."""
-    assert SpectroscopyResult().differential_refraction is None

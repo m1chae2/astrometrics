@@ -24,11 +24,22 @@ from astrometricslib.models.quality.limit import QualityLimit
 
 
 class SubjectLevel(StrEnum):
-    """What a measurement describes. There is no night or target level."""
+    """What a measurement describes. There is no night or target level.
+
+    ``LIGHT_CURVE`` and ``SPECTRUM`` are the levels of a star's own products.
+    They hold judgements of how far to trust one star's light curve or one
+    star's spectrum, never the measurements the product itself carries.
+    """
 
     FRAME = "frame"
     STACK = "stack"
     RUN = "run"
+    # One star's photometry product: its light curve and the variability call
+    # made from it. Stored per star and target.
+    LIGHT_CURVE = "light_curve"
+    # One spectrum of one star. A star has one per target, configuration and
+    # stack, so the subject is a spectrum, not the star.
+    SPECTRUM = "spectrum"
 
 
 class QualitySubject(BaseModel):

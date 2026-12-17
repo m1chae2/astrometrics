@@ -7,15 +7,26 @@ rest another. The check must keep such a frame at the sky map's positions and
 leave an ordinary frame alone.
 """
 
-import numpy as np
+from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
+from astropy.io import fits
+from astropy.wcs import WCS
+
+from astrometricslib.foundation.observatory_site import ObservatorySite
 from astrometricslib.pipelines.photometry.pre_processing.batch_aperture_photometry import (
     FrameBatchMeasurement,
     measure_frame_batch,
 )
+from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
 from astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement import (
+    FrameJob,
+    SessionMeasurementSetup,
     frame_centroids_are_biased,
+    measure_frame,
 )
+from astrometricslib.pipelines.shared.airmass import computed_airmass
 
 SATURATION_ADU = 60000.0
 SKY_ADU = 800.0
@@ -97,3 +108,61 @@ def test_frame_with_no_recentered_star_is_not_biased() -> None:
         data, x, y, np.zeros(len(x), dtype=bool), saturation_threshold_adu=SATURATION_ADU
     )
     assert not frame_centroids_are_biased(batch, x, y)
+
+
+def test_frame_without_site_cards_gets_airmass_computed_from_the_configured_site(tmp_path: Path) -> None:
+    """A frame with no site cards and no airmass card gets a computed airmass.
+
+    The same frame measured with no configured site has no airmass (NaN), so
+    the value can only have come from the setup's site.
+    """
+    data, x, y = build_frame(0.0)
+    header = fits.Header()
+    header["DATE-OBS"] = "2026-03-15T04:00:00"
+    header["EXPTIME"] = 10.0
+    header["RA"] = 150.0
+    header["DEC"] = 45.0
+    path = tmp_path / "frame.fits"
+    fits.PrimaryHDU(data.astype(np.float32), header=header).writeto(path)
+
+    # A sky map with one pixel per arcsecond, so every star has a sky position.
+    sky_map = WCS(naxis=2)
+    sky_map.wcs.crpix = [150.0, 150.0]
+    sky_map.wcs.crval = [150.0, 45.0]
+    sky_map.wcs.cdelt = [-1.0 / 3600.0, 1.0 / 3600.0]
+    sky_map.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    sky = sky_map.all_pix2world(np.column_stack([x, y]), 0)
+    mapping = SimpleNamespace(frame_wcs=sky_map)
+
+    site = ObservatorySite(latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1500.0)
+    expected = computed_airmass(header, site)
+    assert expected is not None
+
+    def airmass_with(configured_site: ObservatorySite | None) -> float:
+        """Measure the frame with the given site and return its airmass.
+
+        Parameters
+        ----------
+        configured_site : `ObservatorySite` or `None`
+            The site the setup carries.
+
+        Returns
+        -------
+        airmass : `float`
+            The measurement's airmass, NaN when none was found.
+        """
+        setup = SessionMeasurementSetup(
+            right_ascension_deg=sky[:, 0],
+            declination_deg=sky[:, 1],
+            refine_centroid=np.zeros(len(x), dtype=bool),
+            reference_neighbors=None,
+            saturation_threshold_adu=SATURATION_ADU,
+            noise=DetectorNoise(),
+            observatory_site=configured_site,
+        )
+        outcome = measure_frame(FrameJob(str(path), 0, 1, mapping), setup)  # type: ignore[arg-type]
+        assert outcome["status"] == "success", outcome
+        return float(outcome["measurement"].airmass)
+
+    assert abs(airmass_with(site) - expected) < 1e-6
+    assert np.isnan(airmass_with(None))

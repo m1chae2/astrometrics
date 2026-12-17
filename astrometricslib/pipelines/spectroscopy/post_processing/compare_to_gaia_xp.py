@@ -118,7 +118,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     blur_to_resolution_profile,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -626,14 +626,10 @@ def _straight_line_fit(x: np.ndarray, y: np.ndarray, sigma: np.ndarray) -> tuple
         root of the reduced chi-squared when that is above 1, because the
         residuals of a spectrum are lines and tilts, not noise.
     """
-    weight = 1.0 / sigma**2
-    normal = np.array([[weight.sum(), (weight * x).sum()], [(weight * x).sum(), (weight * x * x).sum()]])
-    right_hand_side = np.array([(weight * y).sum(), (weight * x * y).sum()])
-    covariance = np.linalg.inv(normal)
-    intercept, slope = covariance @ right_hand_side
-    chi_squared = float(np.sum(weight * (y - intercept - slope * x) ** 2))
+    (slope, intercept), covariance = np.polyfit(x, y, 1, w=1.0 / sigma, cov="unscaled")
+    chi_squared = float(np.sum(((y - intercept - slope * x) / sigma) ** 2))
     scale = max(1.0, chi_squared / max(x.size - 2, 1))
-    return float(intercept), float(slope), float(np.sqrt(covariance[1, 1] * scale))
+    return float(intercept), float(slope), float(np.sqrt(covariance[0, 0] * scale))
 
 
 def compare_spectrum_to_xp(
@@ -963,13 +959,13 @@ def gaia_xp_metrics(comparison: GaiaXpComparison | None) -> list[StageQualityMet
     ]
 
 
-def gaia_xp_rows(stellar_objects: Iterable[Any]) -> list[dict[str, Any]]:
+def gaia_xp_rows(records: Iterable[Any]) -> list[dict[str, Any]]:
     """Collect the compared spectra's Gaia XP records as plain dictionaries.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        Stars carrying a ``spectroscopy`` result (or `None`).
+    records : `Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra (see `post_processing.spectrum_record`).
 
     Returns
     -------
@@ -978,11 +974,10 @@ def gaia_xp_rows(stellar_objects: Iterable[Any]) -> list[dict[str, Any]]:
         dictionary plus ``"star_id"``.
     """
     rows = []
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        comparison = getattr(spectroscopy, "gaia_xp_comparison", None) if spectroscopy is not None else None
+    for record in records:
+        comparison = record.gaia_xp_comparison
         if comparison is not None and comparison.status == "compared":
-            rows.append({"star_id": str(getattr(star, "id", "")), **comparison.model_dump()})
+            rows.append({"star_id": str(record.star_id), **comparison.model_dump()})
     return rows
 
 
@@ -1059,11 +1054,7 @@ def summarize_gaia_xp(rows: Iterable[Mapping[str, Any]]) -> GaiaXpRunSummary | N
 
         ratios = _per_star_values(records, band_ratio)
         median_ratio = float(statistics.median(ratios)) if ratios else None
-        scatter = (
-            float(MAD_TO_SIGMA * statistics.median(abs(value - median_ratio) for value in ratios))
-            if median_ratio is not None and len(ratios) >= 2
-            else None
-        )
+        scatter = float(robust_sigma(ratios)) if median_ratio is not None and len(ratios) >= 2 else None
         band_summaries.append(
             GaiaXpBandSummary(
                 start_angstrom=band_start,

@@ -19,6 +19,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_co
     interpolate_quantum_efficiency,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import _get_reference_templates
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 # A stand-in for AstrometricsImage: _apply_result_to_stellar_object only
@@ -86,13 +87,13 @@ def test_apply_result_to_stellar_object_sets_a_self_determined_spectral_type() -
         "trail_width_px": None,
     }
 
-    pipeline._apply_result_to_stellar_object(star, result, _FAKE_IMAGE)
+    applied = apply_result(pipeline, result, _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    assert star.spectroscopy.self_determined_spectral_type == "G"
-    assert star.spectroscopy.self_determined_spectral_type_rms < 0.05
-    assert star.spectroscopy.self_determined_spectral_type_candidates
-    assert star.spectroscopy.self_determined_spectral_type_candidates[0]["spectral_type"] == "G0V"
-    assert isinstance(star.spectroscopy.probable_spectral_features, list)
+    assert applied.self_determined_spectral_type == "G"
+    assert applied.self_determined_spectral_type_rms < 0.05
+    assert applied.self_determined_spectral_type_candidates
+    assert applied.self_determined_spectral_type_candidates[0]["spectral_type"] == "G0V"
+    assert isinstance(applied.probable_spectral_features, list)
 
 
 def test_a_camera_with_no_instrument_response_gets_no_spectral_type() -> None:
@@ -109,11 +110,11 @@ def test_a_camera_with_no_instrument_response_gets_no_spectral_type() -> None:
         "trail_width_px": None,
     }
 
-    pipeline._apply_result_to_stellar_object(star, result, _FAKE_IMAGE)
+    applied = apply_result(pipeline, result, _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    assert star.spectroscopy.self_determined_spectral_type == "Unknown"
-    assert star.spectroscopy.self_determined_spectral_type_rms is None
-    assert "instrument response" in star.spectroscopy.self_determined_spectral_type_note
+    assert applied.self_determined_spectral_type == "Unknown"
+    assert applied.self_determined_spectral_type_rms is None
+    assert "instrument response" in applied.self_determined_spectral_type_note
 
 
 def test_apply_result_to_stellar_object_handles_unclassifiable_data() -> None:
@@ -129,12 +130,12 @@ def test_apply_result_to_stellar_object_handles_unclassifiable_data() -> None:
         "trail_width_px": None,
     }
 
-    pipeline._apply_result_to_stellar_object(star, result, _FAKE_IMAGE)
+    applied = apply_result(pipeline, result, _FAKE_IMAGE, star.id, stars={star.id: star})
 
-    assert star.spectroscopy.self_determined_spectral_type == "Unknown"
-    assert star.spectroscopy.self_determined_spectral_type_rms is None
-    assert star.spectroscopy.self_determined_spectral_type_candidates == []
-    assert star.spectroscopy.probable_spectral_features == []
+    assert applied.self_determined_spectral_type == "Unknown"
+    assert applied.self_determined_spectral_type_rms is None
+    assert applied.self_determined_spectral_type_candidates == []
+    assert applied.probable_spectral_features == []
 
 
 def test_the_pipeline_finds_its_camera_data_once_when_it_is_built() -> None:

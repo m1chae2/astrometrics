@@ -17,6 +17,13 @@ has been scaled to the same overall brightness (the best-fit scale). It is
 a match score (a relative RMS, lower is closer), not a probability that the
 star has that type.
 
+`type_range_and_class_probability` turns the scores into a likely range of
+types and a chance that the class letter is right. Each reference gets a
+weight that falls off as its score rises above the best one; the weights are
+scaled so they add up to 1 and are read as probabilities. The fall-off was
+fitted so that the range holds the catalog type about 68% of the time on real
+spectra (see `TYPE_PROBABILITY_TEMPERATURE`).
+
 The scale is a best fit, not a divide-by-the-median. An earlier version
 divided both spectra by their own median and compared them. The median of
 a spectrum that falls toward the red sits at one particular wavelength, and
@@ -109,6 +116,8 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
+    HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
@@ -315,6 +324,16 @@ _reference_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 # would be wasted work. A 0.5 A difference in blur is far below anything
 # the comparison can see.
 _blurred_cache: dict[int, dict[str, tuple[np.ndarray, np.ndarray]]] = {}
+# Blurred references for the latest few resolution profiles, by the exact
+# numbers of the profile. One star blurs them to the same profile several
+# times (the zero point, the classification, the deepest-dip check and the
+# catalog comparison), and the stored profile is the same for every star.
+# A profile that differs in any digit gets its own entry, so a kept copy is
+# always exactly what blurring again would give.
+_profile_blurred_cache: dict[bytes, dict[str, tuple[np.ndarray, np.ndarray]]] = {}
+# How many profiles `_profile_blurred_cache` keeps. It only bounds memory
+# (each entry is about 1 MB); it never changes a result.
+_PROFILE_BLUR_CACHE_SIZE = 8
 
 
 _SPECTRAL_LETTER_ORDER = "OBAFGKM"
@@ -487,8 +506,8 @@ def _get_blurred_templates(
         The resolution element to blur to, in Angstroms.
     resolution_profile : `ResolutionProfile`, optional
         How the resolution element changes with wavelength. When given, it
-        is used instead of the single width. These blurred copies are not
-        kept for reuse, since each spectrum has its own profile.
+        is used instead of the single width. The copies blurred to the
+        latest few profiles are kept (see `_profile_blurred_cache`).
 
     Returns
     -------
@@ -497,10 +516,7 @@ def _get_blurred_templates(
         flux blurred with a gaussian as wide as one resolution element.
     """
     if resolution_profile is not None:
-        return {
-            spectral_type: (wavelength, blur_to_resolution_profile(wavelength, flux, resolution_profile))
-            for spectral_type, (wavelength, flux) in _get_reference_templates().items()
-        }
+        return _get_profile_blurred_templates(resolution_profile)
     cache_key = round(resolution_element_angstrom)
     if cache_key not in _blurred_cache:
         _blurred_cache[cache_key] = {
@@ -513,6 +529,53 @@ def _get_blurred_templates(
             for spectral_type, (wavelength, flux) in _get_reference_templates().items()
         }
     return _blurred_cache[cache_key]
+
+
+def _get_profile_blurred_templates(
+    resolution_profile: ResolutionProfile,
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Give every reference spectrum blurred to a resolution profile.
+
+    The references share one wavelength grid, so they are blurred together,
+    one row each (`blur_to_resolution_profile`); each comes out exactly as
+    it would alone. The answer is kept for the latest few profiles.
+
+    Parameters
+    ----------
+    resolution_profile : `ResolutionProfile`
+        How the resolution element changes with wavelength.
+
+    Returns
+    -------
+    templates : `dict`
+        Spectral type label mapped to `(wavelength_angstrom, flux)`. The
+        arrays are shared and read-only.
+    """
+    centres = np.asarray(resolution_profile.wavelength_angstrom, dtype=float)
+    values = np.asarray(resolution_profile.resolution_element_angstrom, dtype=float)
+    cache_key = centres.size.to_bytes(8, "little") + centres.tobytes() + values.tobytes()
+    cached = _profile_blurred_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    references = _get_reference_templates()
+    blurred: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    by_grid: dict[bytes, list[str]] = {}
+    for spectral_type, (wavelength, _flux) in references.items():
+        by_grid.setdefault(wavelength.tobytes(), []).append(spectral_type)
+    for spectral_types in by_grid.values():
+        wavelength = references[spectral_types[0]][0]
+        rows = blur_to_resolution_profile(
+            wavelength, np.array([references[label][1] for label in spectral_types]), resolution_profile
+        )
+        rows.setflags(write=False)
+        for row, spectral_type in zip(rows, spectral_types, strict=True):
+            blurred[spectral_type] = (wavelength, row)
+    # Keep the order of the references, which the callers loop over.
+    ordered = {spectral_type: blurred[spectral_type] for spectral_type in references}
+    if len(_profile_blurred_cache) >= _PROFILE_BLUR_CACHE_SIZE:
+        del _profile_blurred_cache[next(iter(_profile_blurred_cache))]
+    _profile_blurred_cache[cache_key] = ordered
+    return ordered
 
 
 def blurred_reference_spectrum(
@@ -543,9 +606,8 @@ def blurred_reference_spectrum(
     """
     if resolution_element_angstrom is None:
         resolution_element_angstrom = resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value
-    wavelength, flux = _get_reference_templates()[spectral_type]
     if resolution_profile is not None:
-        return wavelength, blur_to_resolution_profile(wavelength, flux, resolution_profile)
+        return _get_profile_blurred_templates(resolution_profile)[spectral_type]
     return _get_blurred_templates(resolution_element_angstrom)[spectral_type]
 
 
@@ -650,6 +712,248 @@ def reported_spectral_type(classification: dict[str, object], has_emission: bool
     gap = classification.get("rms_gap_to_second_best")
     is_decisive = is_rms_gap_ambiguous(float(gap) if isinstance(gap, int | float) else None) is False
     return f"{match.group(1)}{match.group(2) if is_decisive else ''}{'e' if has_emission else ''}"
+
+
+# The share of the probability the type range must hold: 68%, the share
+# inside one standard deviation of a normal distribution, the usual meaning of
+# a 1-sigma range.
+TYPE_RANGE_PROBABILITY = TunedParameter(
+    name="spectroscopy.type_range_probability",
+    default=0.68,
+    unit="fraction",
+    description="The share of the type probability the reported type range holds.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-44",
+)
+
+# How fast a reference's probability falls as its RMS rises above the best
+# reference's. Each main-sequence reference i gets the weight
+# exp(-(rms_i / rms_best - 1) / T), with T this value, and the weights are
+# scaled to add up to 1. A smaller T gives a narrower range.
+#
+# First measured on 2026-12-16 (issue #239, step 6): 127 classified spectra
+# of 13 targets whose SIMBAD type has a subtype. T was fitted so that the 68%
+# range holds the SIMBAD type's nearest reference in 68% of the spectra, each
+# target held out of its own fit; the held-out fits gave 0.45 to 0.64, median
+# 0.54.
+#
+# Checked again on 2026-12-16 (issue #239, step 8) on new spectra from the
+# stacks: 172 typed spectra with a well-graded SIMBAD type on 10 targets. T
+# refitted with each target held out came out at 0.539 for 8 targets and
+# 0.453 when M 27 or Navi was held out (0.539 on all the data), so 0.54
+# holds. With each target held out, the 68% ranges held the SIMBAD type's
+# nearest reference in 67% of the spectra (Wilson 95% interval 60-74%); at
+# T = 0.54 they held it in 70% (63-77%). The class probability is
+# calibrated: predicted 0.35, 0.51, 0.67 and 0.81 in four bins against 0.40,
+# 0.45, 0.67 and 0.81 observed, with a Brier score (the mean squared
+# difference between the probability and the outcome) of 0.217 against 0.243
+# for a constant rate. The types read about 2 to 3 subtypes late on average;
+# that offset is not corrected here. Not checked on data it was not tuned on
+# beyond the target hold-out.
+TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
+    name="spectroscopy.type_probability_temperature",
+    default=0.54,
+    unit="fraction of the best RMS",
+    description="How fast a reference's probability falls as its RMS rises above the best reference's.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-44",
+    status=EvidenceStatus.MEASURED,
+    measured_on=(
+        "172 typed spectra with a well-graded SIMBAD type, step 8 of #239, measured 2026-12-16: "
+        "held-out T 0.453-0.539, held-out range coverage 67% (60-74), class probability calibrated "
+        "(0.35/0.51/0.67/0.81 predicted, 0.40/0.45/0.67/0.81 observed, Brier 0.217 against 0.243)",
+        "Albireo",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Vega",
+    ),
+    allowed_range=(0.001, 30.0),
+    # A sample is a classified spectrum with a catalog subtype. Below about
+    # 30 the coverage of a 68% range is known only to about +-17 points.
+    minimum_sample=30,
+)
+
+
+def _reference_probabilities(rms_by_type: dict[str, float]) -> np.ndarray | None:
+    """Turn the references' RMS scores into probabilities along the ladder.
+
+    Parameters
+    ----------
+    rms_by_type : `dict` [`str`, `float`]
+        The relative RMS of each compared reference.
+
+    Returns
+    -------
+    probabilities : `numpy.ndarray` or `None`
+        One probability per rung of `REFERENCE_SPECTRAL_TYPES`, in ladder
+        order, adding up to 1. A rung that was not compared gets 0. `None`
+        when no rung has a finite, positive RMS.
+    """
+    costs = np.array([rms_by_type.get(label, np.inf) for label in REFERENCE_SPECTRAL_TYPES], dtype=float)
+    finite = np.isfinite(costs)
+    if not finite.any() or costs[finite].min() <= 0:
+        return None
+    # The cost is how much worse each reference fits than the best one, as a
+    # fraction of the best RMS, so the fall-off does not depend on how bright
+    # or how noisy the spectrum is.
+    relative = costs / costs[finite].min() - 1.0
+    weights = np.zeros_like(relative)
+    weights[finite] = np.exp(
+        -(relative[finite] - relative[finite].min()) / resolve(TYPE_PROBABILITY_TEMPERATURE).value
+    )
+    return weights / weights.sum()
+
+
+def _smallest_run(probabilities: np.ndarray, level: float) -> tuple[int, int]:
+    """Find the shortest run of neighboring rungs holding a share of the total.
+
+    Parameters
+    ----------
+    probabilities : `numpy.ndarray`
+        One probability per rung, in ladder order.
+    level : `float`
+        The share the run must hold, from 0 to 1.
+
+    Returns
+    -------
+    first, last : `tuple` [`int`, `int`]
+        The first and last rung of the run. Of several shortest runs, the
+        one holding the most probability is taken, and of runs that hold the
+        same, the earliest.
+    """
+    count = len(probabilities)
+    cumulative = np.concatenate([[0.0], np.cumsum(probabilities)])
+    # A rounding allowance, so a run that holds the level exactly is not
+    # rejected by the last bit of a floating-point sum.
+    tolerance = 1e-12
+    for width in range(1, count + 1):
+        best: tuple[int, int, float] | None = None
+        for start in range(count - width + 1):
+            mass = float(cumulative[start + width] - cumulative[start])
+            if mass >= level - tolerance and (best is None or mass > best[2]):
+                best = (start, start + width - 1, mass)
+        if best is not None:
+            return best[0], best[1]
+    return 0, count - 1
+
+
+def _class_and_subtype(label: str) -> str:
+    """Give a reference label without its luminosity class.
+
+    Parameters
+    ----------
+    label : `str`
+        A reference label such as ``"A0V"``.
+
+    Returns
+    -------
+    spectral_type : `str`
+        The class letter and subtype number, such as ``"A0"``.
+    """
+    match = _CLASS_AND_SUBTYPE.match(label)
+    return label if match is None else f"{match.group(1)}{match.group(2)}"
+
+
+def type_range_and_class_probability(
+    ranked_types: Iterable[dict[str, object]],
+) -> tuple[tuple[str, str] | None, float | None]:
+    """Give the likely range of types and the chance the class letter is right.
+
+    Each main-sequence reference gets a probability from how much worse it
+    fits than the best one (see `TYPE_PROBABILITY_TEMPERATURE`). The range is
+    the shortest run of neighboring references on the O-to-M ladder that
+    holds at least `TYPE_RANGE_PROBABILITY` (68%) of the probability. The
+    class probability is the sum of the probability over the references
+    that share the best reference's class letter.
+
+    Both read the observed spectrum's scores only; no catalog value enters.
+
+    Parameters
+    ----------
+    ranked_types : `~collections.abc.Iterable` [`dict`]
+        The ``"ranked_types"`` of a `classify_spectral_type` result. Entries
+        that are not on the main-sequence ladder are ignored.
+
+    Returns
+    -------
+    type_range : `tuple` [`str`, `str`] or `None`
+        The earliest and latest type of the range, as class letter and
+        subtype (such as ``("A0", "A5")``), earlier type first. `None` when
+        no reference was compared.
+    class_probability : `float` or `None`
+        The chance, from 0 to 1, that the class letter of the best reference
+        is right. `None` when no reference was compared.
+    """
+    rms_by_type: dict[str, float] = {}
+    for entry in ranked_types:
+        rms = entry.get("rms")
+        if isinstance(rms, int | float):
+            rms_by_type[str(entry.get("spectral_type", ""))] = float(rms)
+    probabilities = _reference_probabilities(rms_by_type)
+    if probabilities is None:
+        return None, None
+    first, last = _smallest_run(probabilities, resolve(TYPE_RANGE_PROBABILITY).value)
+    best_letter = REFERENCE_SPECTRAL_TYPES[int(np.argmax(probabilities))][0]
+    class_probability = float(
+        sum(
+            probability
+            for probability, label in zip(probabilities, REFERENCE_SPECTRAL_TYPES, strict=True)
+            if label[0] == best_letter
+        )
+    )
+    type_range = (
+        _class_and_subtype(REFERENCE_SPECTRAL_TYPES[first]),
+        _class_and_subtype(REFERENCE_SPECTRAL_TYPES[last]),
+    )
+    return type_range, class_probability
+
+
+# The spectral classes from hottest to coolest.
+_CLASS_LETTERS = "OBAFGKM"
+
+
+def emission_line_star_type_range(type_range: tuple[str, str]) -> tuple[str, str]:
+    """Widen the type range of a star that shows its own emission lines.
+
+    A star with hydrogen emission, such as a Be star, has a disc of gas
+    around it. The disc adds red light, so the continuum looks cooler than
+    the star is: gamma Cas (catalog B0.5IVe) reads B8 here. The range
+    therefore reaches back to the first reference of the next hotter class
+    (for a range that starts in B, the first O reference), so it holds a
+    star up to about one class hotter than it looks. The cool end stays,
+    because the disc does not make a star look hotter. This is a rule of
+    thumb checked on gamma Cas only, not a fitted range.
+
+    Parameters
+    ----------
+    type_range : `tuple` [`str`, `str`]
+        The 68% range from `type_range_and_class_probability`, as class
+        letter and subtype, earlier type first.
+
+    Returns
+    -------
+    type_range : `tuple` [`str`, `str`]
+        The widened range, earlier type first. A range that starts in class O
+        starts at the first O reference.
+    """
+    early_letter = type_range[0][0]
+    letter_index = _CLASS_LETTERS.find(early_letter)
+    hotter_letter = _CLASS_LETTERS[max(letter_index - 1, 0)] if letter_index >= 0 else early_letter
+    first_of_class = next(
+        (label for label in REFERENCE_SPECTRAL_TYPES if label.startswith(hotter_letter)),
+        REFERENCE_SPECTRAL_TYPES[0],
+    )
+    return _class_and_subtype(first_of_class), type_range[1]
 
 
 def _reduced_chi_square(

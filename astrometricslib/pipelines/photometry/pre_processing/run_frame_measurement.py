@@ -29,6 +29,7 @@ zero error, like a star outside the frame.
 """
 
 import logging
+import math
 import os
 import pickle  # ruff: ignore[suspicious-pickle-import] -- only the run's own files, see `measure_frames`
 import tempfile
@@ -42,6 +43,7 @@ import numpy as np
 from astrometricslib._internal.drivers import gpu as gpu_driver
 from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_header_and_data
 from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.observatory_site import ObservatorySite
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.foundation.run_bases import factor_for
@@ -164,6 +166,10 @@ class SessionMeasurementSetup:
         A pixel at or above this counts as saturated.
     noise : `DetectorNoise`
         The gain and read noise behind the flux errors.
+    observatory_site : `ObservatorySite` or `None`
+        The configured observatory. A frame whose header names no site gets
+        its airmass worked out from this one. `None` when none is configured,
+        in which case such a frame falls back to its header's airmass cards.
     """
 
     right_ascension_deg: np.ndarray
@@ -172,6 +178,7 @@ class SessionMeasurementSetup:
     reference_neighbors: NeighborField | None
     saturation_threshold_adu: float
     noise: DetectorNoise
+    observatory_site: ObservatorySite | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -212,7 +219,7 @@ class FrameMeasurement:
     exposure_s : `float`
         The exposure time that turned ADU into ADU per second.
     airmass : `float`
-        The airmass of the frame.
+        The airmass of the frame, NaN when it could not be found.
     flux_per_s, flux_error_per_s : `numpy.ndarray`
         The sky-subtracted flux and its 1-sigma error, in ADU per second.
     is_saturated : `numpy.ndarray`
@@ -364,7 +371,7 @@ def measure_frame(job: FrameJob, setup: SessionMeasurementSetup, *, use_gpu: boo
         except ObservationTimeError as time_error:
             logger.warning("Rejecting %s: %s", job.path, time_error)
             return {"status": _STATUS_REJECTED, "error": str(time_error)}
-        airmass = compute_frame_airmass(header)
+        airmass = compute_frame_airmass(header, setup.observatory_site)
         exposure_s = _read_exposure_seconds(header)
         data = collapse_to_2d(np.asarray(raw, dtype=np.float32 if use_gpu else np.float64))
 
@@ -417,7 +424,7 @@ def measure_frame(job: FrameJob, setup: SessionMeasurementSetup, *, use_gpu: boo
         "measurement": FrameMeasurement(
             timestamp=timestamp,
             exposure_s=exposure_s,
-            airmass=float(airmass),
+            airmass=math.nan if airmass is None else float(airmass),
             flux_per_s=np.where(measured, batch.flux_adu / exposure_s, 0.0),
             flux_error_per_s=np.where(measured, batch.flux_error_adu / exposure_s, 0.0),
             is_saturated=batch.is_saturated & measured,

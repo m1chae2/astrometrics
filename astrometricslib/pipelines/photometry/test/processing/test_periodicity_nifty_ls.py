@@ -92,7 +92,7 @@ def test_batched_search_matches_astropy(
     assert batched.false_alarm_probability == reference.false_alarm_probability
     assert batched.shuffle_count == reference.shuffle_count
     assert batched.cycles_observed == reference.cycles_observed
-    assert batched.note == reference.note
+    assert batched.notes == reference.notes
     assert batched.power == pytest.approx(reference.power, abs=1e-6)
 
 

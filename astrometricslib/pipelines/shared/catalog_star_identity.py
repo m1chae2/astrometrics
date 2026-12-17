@@ -4,16 +4,16 @@ The same star has a different name in every catalog: ``HD 151086`` in the
 Henry Draper catalog, ``Gaia DR3 1328045433153485824`` in Gaia,
 ``2MASS J16...`` in 2MASS. A run that looks a star up in one catalog and a
 later run that looks it up in another would save it twice, so both the
-save step (`star_recording`) and the one-time cleanup script
-(`scripts/merge_duplicate_catalog_stars.py`) need the same three answers:
+save step (`star_recording`) and any later merge of duplicate rows need
+the same three answers:
 
 * how close two positions must be to count as one star,
 * whether two names come from the same catalog (then they are different
   stars, however close), and
 * which name to keep.
 
-They live here so the two can never disagree. The module also holds the
-rule for merging one row's data into another, which the cleanup scripts
+They live here so the callers can never disagree. The module also holds the
+rule for merging one row's data into another, which the merges
 share, and `CATALOG_MATCH_RADIUS_ARCSEC`, the wider radius within which a
 detected star is matched to a catalog entry. The astrometry pipeline's star
 identifier and the save step both use that radius.
@@ -24,10 +24,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-import numpy as np
+from astropy.table import Table, vstack
+from astropy.timeseries import TimeSeries
 
 from astrometricslib.foundation.run_bases import factor_for
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -104,11 +105,21 @@ CATALOG_MATCH_RADIUS_ARCSEC = TunedParameter(
 # A star seen only by position, with no catalog identity, counts as the same
 # star as a catalog star (or as another such star) this close to it. Each
 # solve of a field puts a star a fraction of an arcsecond to a few arcseconds
-# from where the last one did, and the star stays within this radius of its
-# Gaia DR3 position for most stars.
+# from where the last one did.
+#
+# Measured on 2026-12-16 (issue #239, step 8): 3,278 placed zero-order dots
+# on 15 Star Analyzer targets, each turned into a sky position through the
+# run's own sky map and compared with the star's Gaia DR3 position moved to
+# the stack's date. The offsets were 1.49 arcsec at the median, 2.05 at the
+# 68th percentile, 3.41 at the 90th and 4.19 at the 95th. The tail is cut
+# short, because the 3 pixel centering limit drops stars that moved further,
+# so the true 99th percentile is larger. The old 3 arcsec radius held only
+# about 86% of the dots; 4 arcsec holds about 94%. The cost is the chance of
+# joining two different stars: about 1.1% of the Gaia stars with G of 15 or
+# brighter have another such star within 4 arcsec (1.5% within 5).
 POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     name="shared.position_only_same_star_radius_arcsec",
-    default=3.0,
+    default=4.0,
     unit="arcsec",
     description="Largest distance at which a star known only by position is the same as another star.",
     role=ParameterRole.MEASUREMENT,
@@ -116,7 +127,26 @@ POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-22",
     status=EvidenceStatus.MEASURED,
-    measured_on=("library star catalog and Gaia cache copy",),
+    measured_on=(
+        "3,278 placed dots on 15 targets against Gaia DR3, measured 2026-12-16: offsets p50 1.49, "
+        "p68 2.05, p90 3.41, p95 4.19 arcsec (tail cut by the 3 px centering limit); about 1.1% of "
+        "G<=15 Gaia stars have a distinct neighbor within 4 arcsec",
+        "Albireo",
+        "Alcor",
+        "Aldebaran",
+        "Alhena",
+        "Alnath",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mars",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Vega",
+    ),
 )
 
 # Names that beat every other catalog, best first. A name matching the
@@ -472,7 +502,7 @@ def gaia_dr3_source_id_of(star: StellarObject) -> int | None:
     Parameters
     ----------
     star : `StellarObject`
-        The star. Its stored ``gaia_dr3_source_id`` (set from SIMBAD's list of
+        The star. Its ``catalog.gaia_source_id`` (set from SIMBAD's list of
         names, or from a Gaia match) is used first. Otherwise its ``id``,
         ``name`` and ``target_ids`` are searched, in that order, for a name of
         the form ``Gaia DR3 <digits>``.
@@ -483,9 +513,42 @@ def gaia_dr3_source_id_of(star: StellarObject) -> int | None:
         The source number, or `None` when none is known. The brightest stars
         have none because Gaia DR3 does not list them.
     """
-    if star.gaia_dr3_source_id:
-        return int(star.gaia_dr3_source_id)
+    if star.catalog is not None and star.catalog.gaia_source_id:
+        return int(star.catalog.gaia_source_id)
     return gaia_dr3_source_id_from_names(str(text or "") for text in (star.id, star.name, *star.target_ids))
+
+
+def aliases_of(star: StellarObject) -> list[str]:
+    """Give the other names of a star, from its catalog values.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    aliases : `list` [`str`]
+        ``catalog.aliases``, empty when the star has no catalog values.
+    """
+    return list(star.catalog.aliases) if star.catalog is not None else []
+
+
+def set_aliases(star: StellarObject, aliases: list[str]) -> None:
+    """Replace the other names of a star, which its catalog values hold.
+
+    A star with no catalog values has nowhere to keep an alias, so the names
+    are dropped.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star. Changed in place.
+    aliases : `list` [`str`]
+        The new aliases.
+    """
+    if star.catalog is not None:
+        star.catalog = star.catalog.model_copy(update={"aliases": list(aliases)})
 
 
 def settle_names(survivor: StellarObject, others: Iterable[StellarObject]) -> None:
@@ -505,25 +568,24 @@ def settle_names(survivor: StellarObject, others: Iterable[StellarObject]) -> No
     others : `Iterable` [`StellarObject`]
         The rows merged into it.
     """
-    names = [survivor.name, *survivor.aliases]
+    names = [survivor.name, *aliases_of(survivor)]
     for other in others:
-        names.extend([other.name, other.id, *other.aliases])
+        names.extend([other.name, other.id, *aliases_of(other)])
     ordered = [name for name in order_names_by_familiarity(names) if not name.startswith("FIELD_J")]
     best = ordered[0] if ordered else survivor.id
     if display_name_rank(best) >= display_name_rank(survivor.id):
         # No name is more familiar than the id itself (a Gaia number).
         best = survivor.id
     survivor.name = best
-    survivor.aliases = [name for name in ordered if name not in (survivor.id, survivor.name)]
+    set_aliases(survivor, [name for name in ordered if name not in (survivor.id, survivor.name)])
 
 
 # Fields that identify the row itself or are recomputed fresh by every
 # pipeline run regardless of what is already on disk -- never gap-filled
 # from a duplicate, either because overwriting them from an arbitrary
-# cluster member would be wrong (id/name) or because a value here says
-# nothing about which duplicate is "more complete" (is_catalog_identified
-# is always False for a FIELD_J row by construction).
-MERGE_EXCLUDED_FIELDS = frozenset({"id", "name", "aliases", "target_ids", "is_catalog_identified"})
+# cluster member would be wrong (id/name/target_ids). The aliases live in the
+# catalog values and are merged by `set_aliases`.
+MERGE_EXCLUDED_FIELDS = frozenset({"id", "name", "target_ids"})
 
 
 def is_empty_value(value: Any) -> bool:
@@ -546,8 +608,8 @@ def is_empty_value(value: Any) -> bool:
         return value.strip() == ""
     if isinstance(value, list | dict):
         return len(value) == 0
-    if hasattr(value, "fluxes"):  # PhotometryResult
-        return len(value.fluxes) == 0
+    if isinstance(value, Table):  # a light curve or a line table
+        return len(value) == 0
     return False
 
 
@@ -575,8 +637,13 @@ def merge_duplicate_into_survivor(survivor: StellarObject, duplicate: StellarObj
     # The duplicate's names stay known as the survivor's aliases. A
     # position-only id is no name, and the survivor's own id and name are
     # not repeated.
-    names = order_names_by_familiarity([*survivor.aliases, duplicate.name, duplicate.id, *duplicate.aliases])
-    survivor.aliases = [
+    names = order_names_by_familiarity([
+        *aliases_of(survivor),
+        duplicate.name,
+        duplicate.id,
+        *aliases_of(duplicate),
+    ])
+    aliases = [
         name for name in names if name not in (survivor.id, survivor.name) and not name.startswith("FIELD_J")
     ]
 
@@ -587,69 +654,54 @@ def merge_duplicate_into_survivor(survivor: StellarObject, duplicate: StellarObj
             duplicate_value = getattr(duplicate, field_name)
             if not is_empty_value(duplicate_value):
                 setattr(survivor, field_name, duplicate_value)
+    set_aliases(survivor, aliases)
 
 
-# Per-measurement lists of a light curve. Each is either empty or has one
-# entry per timestamp.
-_PER_MEASUREMENT_FIELDS = (
-    "fluxes",
-    "fluxes_normalized",
-    "fluxes_detrended",
-    "airmasses",
-    "magnitudes",
-    "is_saturated",
-    "flux_errors",
-    "fluxes_normalized_errors",
-    "fluxes_detrended_errors",
-    "time_bjd_tdb",
-)
-
-
-def merge_light_curves(first: PhotometryResult, second: PhotometryResult) -> PhotometryResult | None:
-    """Join two light curves of the same star by measurement time.
-
-    Where both have a measurement at the same time, the first is kept.
-    A per-measurement list is kept only when both light curves have it.
+def _frame_keys(light_curve: TimeSeries) -> list[tuple[str, str]]:
+    """Name the frame of each row of a light curve.
 
     Parameters
     ----------
-    first : `PhotometryResult`
-        The survivor's light curve.
-    second : `PhotometryResult`
-        The other row's light curve.
+    light_curve : `astropy.timeseries.TimeSeries`
+        A light curve.
 
     Returns
     -------
-    merged : `PhotometryResult` or `None`
-        The joined light curve, or `None` when a list is out of step with
-        its timestamps in either curve (pairing values with times would
-        then be a guess).
+    keys : `list` [`tuple` [`str`, `str`]]
+        ``(target_id, frame_path)`` of each row.
     """
-    if not second.timestamps:
-        return first
-    if not first.timestamps:
-        return second
-    for light_curve in (first, second):
-        for name in _PER_MEASUREMENT_FIELDS:
-            values = getattr(light_curve, name)
-            if values and len(values) != len(light_curve.timestamps):
-                return None
+    return list(zip(map(str, light_curve["target_id"]), map(str, light_curve["frame_path"]), strict=True))
 
-    rows: dict = {}
-    for light_curve in (second, first):  # the first is added last, so it wins ties
-        for index, timestamp in enumerate(light_curve.timestamps):
-            rows[timestamp] = {
-                name: (getattr(light_curve, name)[index] if getattr(light_curve, name) else None)
-                for name in _PER_MEASUREMENT_FIELDS
-            }
-    merged = PhotometryResult(timestamps=sorted(rows))
-    for name in _PER_MEASUREMENT_FIELDS:
-        if getattr(first, name) and getattr(second, name):
-            setattr(merged, name, [rows[timestamp][name] for timestamp in merged.timestamps])
-    series = merged.fluxes_detrended or merged.fluxes_normalized
-    if len(series) >= 2 and float(np.mean(series)) > 0:
-        merged.mean_flux = float(np.mean(series))
-        merged.coefficient_of_variation = float(np.std(series) / np.mean(series))
+
+def merge_light_curves(first: TimeSeries | None, second: TimeSeries | None) -> TimeSeries | None:
+    """Join two light curves of the same star, one row per frame.
+
+    A frame is named by its target and path. Where both light curves have a
+    row for a frame, the first is kept. The rows come out in time order, and
+    the table metadata is the first's.
+
+    Parameters
+    ----------
+    first : `astropy.timeseries.TimeSeries` or `None`
+        The light curve that wins a tie (the survivor's, or the newer run's).
+    second : `astropy.timeseries.TimeSeries` or `None`
+        The other light curve.
+
+    Returns
+    -------
+    merged : `astropy.timeseries.TimeSeries` or `None`
+        The joined light curve; `None` when neither has a row.
+    """
+    if second is None or len(second) == 0:
+        return first if first is not None and len(first) else None
+    if first is None or len(first) == 0:
+        return second
+    taken = set(_frame_keys(first))
+    extra = [index for index, key in enumerate(_frame_keys(second)) if key not in taken]
+    if not extra:
+        return first
+    merged = vstack([first, second[extra]], metadata_conflicts="silent")
+    merged.sort("time")
     return merged
 
 
@@ -680,29 +732,26 @@ def merge_cluster(stars: dict[str, StellarObject], survivor_id: str) -> tuple[St
     if len(set(families)) < len(families):
         return "two rows come from the same catalog, so they are different objects"
 
-    # Keep the spectrum with the most measured samples, wherever it is held
-    # (the survivor may have none at all, and the fill rule below cannot
-    # move it: an empty spectrum result still counts as "set"). The
-    # survivor is listed first, so it wins a tie.
-    spectra_holders = [star for star in [survivor, *others] if star.has_spectra]
-    if spectra_holders:
-        best_holder = max(spectra_holders, key=lambda star: len(star.spectroscopy.wavelengths_angstrom))
-        if best_holder is not survivor and len(best_holder.spectroscopy.wavelengths_angstrom) > len(
-            survivor.spectroscopy.wavelengths_angstrom
-        ):
-            survivor.spectroscopy = best_holder.spectroscopy
+    # Spectra are kept for every stack. Where two rows both have a spectrum
+    # of the same stack, the one with more measured samples wins, and the
+    # survivor's wins a tie (it is listed first).
+    spectra_by_stack = {}
+    for star in [survivor, *others]:
+        for spectrum in star.spectra:
+            stack = (spectrum.target_id, spectrum.configuration_id, spectrum.filter)
+            held = spectra_by_stack.get(stack)
+            if held is None or len(spectrum.data.flux) > len(held.data.flux):
+                spectra_by_stack[stack] = spectrum
+    if spectra_by_stack:
+        survivor.spectra = list(spectra_by_stack.values())
 
-    merged_curve = survivor.photometry
+    merged_curve = survivor.light_curve
     for other in others:
-        if merged_curve is None or other.photometry is None:
-            continue
-        merged_curve = merge_light_curves(merged_curve, other.photometry)
-        if merged_curve is None:
-            return "the light curves cannot be joined safely"
+        merged_curve = merge_light_curves(merged_curve, other.light_curve)
 
     for other in others:
         merge_duplicate_into_survivor(survivor, other)
     if merged_curve is not None:
-        survivor.photometry = merged_curve
+        survivor.light_curve = merged_curve
     settle_names(survivor, others)
     return survivor, [star.id for star in others]

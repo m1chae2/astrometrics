@@ -6,12 +6,21 @@ the classification itself -- it is a check done after processing, to
 catch a spectrum that probably is not this star's at all (a bright
 neighbour's light, glare from a nearby bright star, or a name given to
 the wrong object).
+
+`analyze_spectrum` takes no catalog value. The pipeline and the recompute
+script call `compare_analysis_to_catalog` with the catalog's type and colour
+once the analysis is done, and record the answer for quality. The comparison
+only reads the analysis; it never changes a measured value.
 """
+
+from collections.abc import Sequence
 
 import numpy as np
 
+from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningEstimate
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
+from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import types_differ_on_ladder
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -21,10 +30,14 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import ResolutionProfile
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    GIANT_REFERENCE_SPECTRAL_TYPES,
+    classify_spectral_type,
     is_catalog_giant,
     luminosity_class,
 )
+from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import SpectrumAnalysis
 
 # The limit for "the measured type differs from the catalog type" is
 # `DIFFERS_FROM_CATALOG_LETTER_STEPS` in
@@ -227,4 +240,116 @@ def compare_to_catalog(
         closest_giant_rms=closest_giant[1] if closest_giant is not None else None,
         b_minus_v_difference_mag=b_minus_v_difference_mag,
         colour_note=colour_disagreement_note(catalog_b_minus_v, synthetic_colour),
+    )
+
+
+def compare_analysis_to_catalog(
+    analysis: SpectrumAnalysis,
+    wavelength_angstrom: np.ndarray,
+    catalog_spectral_type: str | None,
+    catalog_b_minus_v: float | None,
+    resolution_profile: ResolutionProfile | None = None,
+    response_corrected_intensity_errors: Sequence[float] | np.ndarray | None = None,
+) -> CatalogComparison | None:
+    """Compare one finished analysis with the star's catalog entry.
+
+    This reads the analysis and the catalog values and returns a comparison to
+    record for quality. It never changes the analysis.
+
+    Parameters
+    ----------
+    analysis : `SpectrumAnalysis`
+        The result of `analyze_spectrum` for this spectrum.
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms, as given to
+        `analyze_spectrum`.
+    catalog_spectral_type : `str`, optional
+        The star's catalog spectral type, when known.
+    catalog_b_minus_v : `float`, optional
+        The star's catalog B-V colour, when known.
+    resolution_profile : `ResolutionProfile`, optional
+        The profile given to `analyze_spectrum`. It is used to blur the giant
+        references the same way as the classification did.
+    response_corrected_intensity_errors : `Sequence` [`float`], optional
+        The errors given to `analyze_spectrum`, for the giant references'
+        reduced chi-square.
+
+    Returns
+    -------
+    comparison : `CatalogComparison` or `None`
+        The comparison, or `None` when nothing was classified (there is
+        nothing to compare).
+    """
+    classification = analysis.classification
+    classified_type = str(classification["spectral_type"])
+    if classified_type == "Unknown":
+        return None
+    corrected_intensity = (
+        None
+        if analysis.response_corrected_intensity is None
+        else np.asarray(analysis.response_corrected_intensity, dtype=float)
+    )
+    # For a star the catalog calls a giant, also find the closest giant
+    # reference, so the note can say what the spectrum looks like once the
+    # (unreliable) luminosity class is set aside.
+    closest_giant = None
+    if corrected_intensity is not None and is_catalog_giant(catalog_spectral_type):
+        giant_result = classify_spectral_type(
+            np.asarray(wavelength_angstrom, dtype=float),
+            corrected_intensity,
+            resolution_element_angstrom=analysis.resolution_element_angstrom,
+            reference_types=GIANT_REFERENCE_SPECTRAL_TYPES,
+            excluded_windows_angstrom=classification["excluded_windows_angstrom"],  # type: ignore[arg-type]
+            resolution_profile=resolution_profile,
+            intensity_errors=(
+                None
+                if response_corrected_intensity_errors is None
+                else np.asarray(response_corrected_intensity_errors, dtype=float)
+            ),
+        )
+        giant_rms = giant_result["classification_rms"]
+        if giant_result["spectral_type"] != "Unknown" and isinstance(giant_rms, int | float):
+            closest_giant = (str(giant_result["spectral_type"]), float(giant_rms))
+    return compare_to_catalog(
+        catalog_spectral_type,
+        classified_type,
+        closest_giant,
+        catalog_b_minus_v,
+        analysis.synthetic_b_minus_v,
+    )
+
+
+def record_gaia_reddening(
+    reddening: ReddeningEstimate | None, classified_type: str | None
+) -> ReddeningRecord | None:
+    """Record Gaia's reddening for a star, beside the type measured here.
+
+    The reddening is Gaia's, not this spectrum's. It is only recorded, for the
+    later check of whether a reddening fitted from the spectra agrees with it.
+    It was not removed from the spectrum: the classification used the observed
+    spectrum, so the record's dereddened type is empty and its type shift is
+    `None`.
+
+    Parameters
+    ----------
+    reddening : `ReddeningEstimate`, optional
+        The star's catalog colour excess, when Gaia has one.
+    classified_type : `str`, optional
+        The type measured from the spectrum, or "Unknown".
+
+    Returns
+    -------
+    record : `ReddeningRecord` or `None`
+        Gaia's E(B-V), its source and the type measured here, or `None` when
+        there is no catalog reddening.
+    """
+    if reddening is None:
+        return None
+    return ReddeningRecord(
+        ebv=reddening.ebv,
+        ebv_source=reddening.source,
+        gaia_source_id="" if reddening.gaia_source_id is None else str(reddening.gaia_source_id),
+        observed_best_type="" if not classified_type or classified_type == "Unknown" else classified_type,
+        dereddened_best_type="",
+        type_shift_steps=None,
     )

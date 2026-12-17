@@ -25,6 +25,7 @@ from wayfindinglib.data_access.equipment_catalog_reader import (
     get_meridian_flip_delay_min,
 )
 from wayfindinglib.data_access.site_profile_reader import FALLBACK_SITE, resolve_site_location
+from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.tasks.planning_tasks.catalog_operations import build_catalog_driver_registry
 from wayfindinglib.tasks.planning_tasks.constellation_operations import ConstellationLineLibrary
 
@@ -97,13 +98,13 @@ class SkyEngine:
 
         return coordinate_operations.get_local_sidereal_time(self, time_input)
 
-    def resolve_target_coordinates(self, target_name: str) -> Target | StellarObject:
+    def resolve_target_coordinates(self, target_name: str) -> Target | StellarObject | SkySource:
         """Delegate resolve_target_coordinates to resolution_operations.
 
         Returns
         -------
-        target : `Target` or `StellarObject`
-            The resolved target or stellar object.
+        target : `Target`, `StellarObject` or `SkySource`
+            The resolved target, library star, or SIMBAD star.
         """
         from wayfindinglib.tasks.planning_tasks import resolution_operations
 
@@ -116,13 +117,13 @@ class SkyEngine:
         radius_deg: float,
         include_catalog: bool = False,
         include_stars: bool = True,
-    ) -> list[Target | StellarObject]:
+    ) -> list[Target | StellarObject | SkySource]:
         """Delegate get_sources to resolution_operations.
 
         Returns
         -------
-        sources : `list` [`Target` or `StellarObject`]
-            The matching targets and/or stellar objects.
+        sources : `list` [`Target`, `StellarObject` or `SkySource`]
+            The matching targets and stars. SIMBAD stars are `SkySource`.
         """
         from wayfindinglib.tasks.planning_tasks import resolution_operations
 

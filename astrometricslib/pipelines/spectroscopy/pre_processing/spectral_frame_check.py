@@ -44,7 +44,7 @@ from astrometricslib.pipelines.shared.quality.saturation import (
     SATURATION_ADU,
     resolve_saturation_threshold,
 )
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # It stands for about two star widths (6 on the reference setup, 2 × the star
 # width), so it follows the star width the run measures.
@@ -236,7 +236,7 @@ def analyze_spectral_frame(
     direction = 1.0 if positive else -1.0
 
     sky = float(np.median(image))
-    sigma = MAD_TO_SIGMA * float(np.median(np.abs(image - sky)))
+    sigma = float(robust_sigma(image))
 
     saturated = image >= saturation_threshold_adu
     labels, count = ndimage.label(saturated)

@@ -9,20 +9,68 @@ old Python path, a count or a page reads only what it needs, and a query the
 database cannot answer falls back to the Python path.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 from pytest_mock import MockerFixture
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.library_tables import TargetStore
 from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
-from astrometricslib.models.target import Target
+from astrometricslib.models.catalog_values import CatalogValues
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 
 
-def _make_catalog(tmp_path: Path) -> StellarCatalog:
+def _seed_targets(database_path: str, target_ids: list[str]) -> None:
+    """Save targets with one frame and one spectral stack of setup-1.
+
+    Parameters
+    ----------
+    database_path : `str`
+        The library database file.
+    target_ids : `list` [`str`]
+        The targets to save.
+    """
+    TargetStore(database_path).save([
+        Target(
+            id=target_id,
+            common_name=target_id,
+            ra="16h 41m 41s",
+            dec="+36d 27m 36s",
+            major_axis_arcmin=1.0,
+            frames=[
+                FrameRecord(
+                    path=f"/frames/{target_id}/light_0.fits",
+                    exposure_s=60.0,
+                    timestamp=1_700_000_000.0,
+                    camera="cam",
+                    configurationId="setup-1",
+                    filter="Luminance",
+                )
+            ],
+            stacks=[
+                StackConfigurationResult(
+                    configuration_key="cam@405mm",
+                    configuration_id="setup-1",
+                    camera="cam",
+                    filter="Star Analyzer 200",
+                    stacked_image="/s/spec.fits",
+                )
+            ],
+        )
+        for target_id in target_ids
+    ])
+
+
+def _make_catalog(
+    tmp_path: Path, make_light_curve: Callable[..., Any], make_spectrum: Callable[..., Any]
+) -> StellarCatalog:
     """Build a catalog of a few hundred varied stars in a temporary library.
 
     The stars cover every case the filters and the orders look at: stars
@@ -63,25 +111,39 @@ def _make_catalog(tmp_path: Path) -> StellarCatalog:
             name = f"ALPHA Orionis {number}"
         elif number % 5 == 0:
             name = ""
+        targets = target_lists[number % len(target_lists)]
+        owner = targets[0] if targets else "M 13"
+        sky = SkyCoord(float(number) * u.deg, float(number % 90) * u.deg)
+        magnitude = magnitudes[number % len(magnitudes)]
         star = StellarObject(
             id=id_text,
             name=name,
-            target_ids=target_lists[number % len(target_lists)],
-            ra=float(number),
-            dec=float(number % 90),
+            target_ids=targets,
+            sky=sky,
+            catalog=(
+                None
+                if magnitude is None
+                else CatalogValues(source="SIMBAD", job_id="", sky=sky, mag=magnitude, band="V")
+            ),
         )
-        star.magnitude = magnitudes[number % len(magnitudes)]
         if number % 3 == 0:
-            star.spectroscopy = SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0])
+            star.spectra = [make_spectrum(target_id=owner)]
         if number % 4 == 0:
-            star.photometry = {"timestamps": ["2026-01-01T00:00:00Z"], "magnitudes": [0.5]}
+            star.light_curve = make_light_curve([f"/frames/{owner}/light_0.fits"], target_id=owner)
         stars.append(star)
-    catalog._catalog_access.put(stars, "stellar_catalog", {})
+    # The light curves and spectra belong to frames and stacks of the targets.
+    _seed_targets(catalog._catalog_access._database_path(), ["M 1", "M 13", "Orion Field"])
+    # Straight to the star store: the catalog access still drops a star with no
+    # light curve or spectrum (`holds_measurements`), and astrometry now saves
+    # detected stars that have neither.
+    catalog._catalog_access._stars().save(stars, lambda _existing, updated: updated)
     return catalog
 
 
 @pytest.fixture
-def catalog(tmp_path: Path) -> StellarCatalog:
+def catalog(
+    tmp_path: Path, make_light_curve: Callable[..., Any], make_spectrum: Callable[..., Any]
+) -> StellarCatalog:
     """Provide the varied catalog.
 
     Returns
@@ -89,7 +151,7 @@ def catalog(tmp_path: Path) -> StellarCatalog:
     catalog : `StellarCatalog`
         The catalog over a temporary database.
     """
-    return _make_catalog(tmp_path)
+    return _make_catalog(tmp_path, make_light_curve, make_spectrum)
 
 
 def _python_answer(catalog: StellarCatalog, mocker: MockerFixture, **arguments: Any) -> Any:

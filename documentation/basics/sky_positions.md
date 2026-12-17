@@ -1,6 +1,6 @@
 # Sky positions
 
-To identify a star in an image, the software must know where on the sky the image points. This page explains sky coordinates, star catalogs, plate solving and the uses of a solved image.
+To identify a star in an image, the software must know where on the sky the image points. This page explains sky coordinates, star catalogs, measured and catalog positions, plate solving and the uses of a solved image.
 
 ## Coordinates
 
@@ -16,6 +16,12 @@ Learn more: [*Astronomy 2e*, 2.1 The Sky Above](https://openstax.org/books/astro
 ## Star catalogs
 
 A star catalog is a list of stars with their positions, brightness and names. Examples are Gaia, a European Space Agency survey that measured the positions of more than a billion stars very precisely, and SIMBAD, a database that holds the common names and types of objects. A catalog allows a star in an image to be identified. The software checks the position of each star against Gaia and takes its name from SIMBAD.
+
+## Measured and catalog positions
+
+The software keeps two positions for a star. The measured position is where the software found the star in the image, through the plate solution. The catalog position is what Gaia or SIMBAD lists. They differ a little, because of measurement error and because stars move. Proper motion is the slow drift of a star across the sky, in arcseconds per year. A catalog gives a position for one date, so the software moves it to the date of the image before it compares the two. The distance between them is a quality check on the match, and the catalog position is never used as a measurement.
+
+Learn more: [*Astronomy 2e*, 17.4 Using Spectra to Measure Stellar Radius, Composition, and Motion](https://openstax.org/books/astronomy-2e/pages/17-4-using-spectra-to-measure-stellar-radius-composition-and-motion).
 
 ## Plate solving
 
@@ -35,6 +41,7 @@ Once an image is solved, each star in it can be matched to a catalog entry. This
 
 - Sky positions are given as right ascension and declination.
 - A star catalog lists the positions, brightness and names of stars.
+- The measured position and the catalog position of a star are kept apart and compared at one date.
 - Plate solving matches the star pattern of an image to a catalog and gives a mapping from pixels to sky positions.
 - A solved image lets each star be matched to a catalog entry.
 

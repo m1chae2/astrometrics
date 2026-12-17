@@ -10,18 +10,18 @@ result has no row id. A statement points at it by star, run and statistic
 The rules here use only what the star record already holds. They add no
 measurement and no new limit of their own beyond one design estimate:
 
-* A spectrum. The record holds the relative RMS of the best match and the
-  gaps to the second-best match and to the next class. These rules compare the
-  stored numbers with the limits themselves; they do not read the spectrum
-  result's yes-or-no properties. The match is poor when the best RMS is above
-  the poor-match limit. The subtype is ambiguous when the gap to the
-  second-best match is below the ambiguity limit, and the class is ambiguous
-  when the gap to the next class is below it. A copy of each limit is
-  kept here for the static rule table, and a test compares the copy with the
-  spectroscopy pipeline. The answer "more time will not
-  separate these classes at this resolution" needs a calibration of the class
-  gap against the signal-to-noise ratio that does not exist yet, so it is an
-  explicit `insufficient_data` statement and never a guess.
+* A spectrum. The classification holds the type found from the star's own
+  spectrum, the likelihood that the class letter is right, the range of types
+  within one standard deviation and, when no type was found, the reason. The
+  rules read these as stored. A missing type is `insufficient_data` with the
+  classifier's reason. A range that spans more than one type makes the subtype
+  uncertain. The class likelihood is shown beside the type; it is not judged
+  again here, because the classifier already states it. How well the best
+  reference matched is not kept on the star, so no rule judges a "poor match".
+  The answer "more time will not separate these classes at this resolution"
+  needs a calibration of the class gap against the signal-to-noise ratio that
+  does not exist yet, so it is an explicit `insufficient_data` statement and
+  never a guess.
 * A period or a repeating dip. The record holds the search's verdict, its
   false-alarm probability (the chance that noise alone looks this strong), the
   number of cycles seen, and the checks made on data the period was not found
@@ -40,8 +40,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from astrometricslib.parameters import (
-    AMBIGUOUS_RMS_GAP,
-    NO_GOOD_MATCH_RMS,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -84,8 +82,6 @@ for a period claim. Design estimate."""
 NO_RUN_ID = "not recorded"
 """The run id given to a result saved before its job was recorded."""
 
-SPECTRAL_TYPE_POOR_MATCH = "spectral_type_poor_match"
-SPECTRAL_CLASS_AMBIGUOUS = "spectral_class_ambiguous"
 SPECTRAL_SUBTYPE_AMBIGUOUS = "spectral_subtype_ambiguous"
 SPECTRAL_TYPE_NOT_FOUND = "spectral_type_not_found"
 SPECTRUM_USE_RESULT = "spectrum_use_result"
@@ -99,37 +95,6 @@ PERIOD_NOT_TESTABLE = "period_not_testable"
 NO_STAR_RESULT = "no_star_result"
 
 
-# The spectrum rules judge the pipeline's own results, so they use the
-# pipeline's limits themselves (one declaration each, with one tuned value),
-# not copies.
-POOR_MATCH_RMS_LIMIT = NO_GOOD_MATCH_RMS
-"""The pipeline's poor-match limit (relative RMS), `NO_GOOD_MATCH_RMS`."""
-
-AMBIGUOUS_RMS_GAP_LIMIT = AMBIGUOUS_RMS_GAP
-"""The pipeline's ambiguity limit (relative RMS), `AMBIGUOUS_RMS_GAP`."""
-
-_POOR_MATCH_LIMIT = build_limit(
-    resolve_parameter(POOR_MATCH_RMS_LIMIT).value,
-    "relative RMS",
-    LimitTier.VALIDATED_DATASET,
-    (
-        "Matches within three spectral-type steps scored 0.046 to 0.105 and matches to the wrong type "
-        "scored 0.181 to 0.283 on 14 stars. Partly measured: the score was calibrated with the response "
-        "fitted on one of them."
-    ),
-    "SPE-16",
-    14,
-)
-_AMBIGUOUS_GAP_LIMIT = build_limit(
-    resolve_parameter(AMBIGUOUS_RMS_GAP_LIMIT).value,
-    "relative RMS",
-    LimitTier.VALIDATED_DATASET,
-    (
-        "The smallest distance between two neighbouring rungs of the reference ladder. A gap below it means "
-        "the spectrum cannot prefer one rung over its neighbour."
-    ),
-    "SPE-18",
-)
 _CYCLES_LIMIT = build_limit(
     resolve_parameter(MINIMUM_CYCLES_FOR_PERIOD).value,
     "cycles",
@@ -140,57 +105,20 @@ _CYCLES_LIMIT = build_limit(
 
 STAR_RESULT_RULES: tuple[QualityRule, ...] = (
     QualityRule(
-        name=SPECTRAL_TYPE_POOR_MATCH,
-        statement_kind=StatementKind.WARNING,
-        action_class=ActionClass.DATA_SELECTION,
-        severity=Severity.WARNING,
-        limits=[_POOR_MATCH_LIMIT],
-        register_entry="SPE-16",
-        confidence=Confidence.PARTLY_MEASURED,
-        wording=(
-            "The best reference differs from this spectrum by {rms:.2f} (relative RMS), above {limit:.2f}."
-        ),
-        plain_wording=(
-            "The best match looks like {type_phrase}, but it fits poorly ({rms:.2f}; a good match is under "
-            "{limit:.2f}). "
-            "Do not claim that type."
-        ),
-        purpose="A poor match means the named spectral type should not be claimed.",
-    ),
-    QualityRule(
-        name=SPECTRAL_CLASS_AMBIGUOUS,
-        statement_kind=StatementKind.WARNING,
-        action_class=ActionClass.DATA_SELECTION,
-        severity=Severity.ADVICE,
-        limits=[_AMBIGUOUS_GAP_LIMIT],
-        register_entry="SPE-18",
-        confidence=Confidence.MEASURED,
-        wording="Another class fits within {gap:.3f} (relative RMS) of the best one.",
-        plain_wording=(
-            "The spectrum looks like {type_phrase}, but a neighboring class fits almost as well (the "
-            "gap is only "
-            "{gap:.3f}). "
-            "Report the class as uncertain."
-        ),
-        purpose="When the next class fits almost as well, the class letter itself is uncertain.",
-    ),
-    QualityRule(
         name=SPECTRAL_SUBTYPE_AMBIGUOUS,
         statement_kind=StatementKind.WARNING,
         action_class=ActionClass.DATA_SELECTION,
         severity=Severity.ADVICE,
-        limits=[_AMBIGUOUS_GAP_LIMIT],
-        register_entry="SPE-18",
-        confidence=Confidence.MEASURED,
-        wording="The second-best reference fits within {gap:.3f} (relative RMS) of the best one.",
+        register_entry=STAR_RESULT_ROW,
+        confidence=Confidence.DESIGN_ESTIMATE,
+        wording="The 68% range of the spectral type runs from {earlier} to {later}.",
         plain_wording=(
-            "The spectrum looks like {type_phrase}, but the next reference on the ladder fits almost as "
-            "well (the gap is only {gap:.3f}). "
-            "Report the subtype as uncertain."
+            "The spectrum looks like {type_phrase}, but the type could be anywhere from {earlier} to "
+            "{later}. Report the subtype as uncertain."
         ),
         purpose=(
-            "When the second-best reference fits almost as well, the subtype (the digit after the class "
-            "letter) is uncertain, even when the class letter is not."
+            "When the classifier's 68% range spans more than one type, the type is not pinned to one "
+            "subtype (the digit after the class letter)."
         ),
     ),
     QualityRule(
@@ -205,14 +133,14 @@ STAR_RESULT_RULES: tuple[QualityRule, ...] = (
     QualityRule(
         name=SPECTRUM_USE_RESULT,
         statement_kind=StatementKind.RESULT,
-        limits=[_POOR_MATCH_LIMIT, _AMBIGUOUS_GAP_LIMIT],
         register_entry=STAR_RESULT_ROW,
         confidence=Confidence.DESIGN_ESTIMATE,
-        wording="The best match is {spectral_type}, with a relative RMS of {rms:.2f}.",
-        plain_wording=(
-            "The spectrum looks like {type_phrase}; its fit score is {rms:.2f}, which is a good match."
+        wording="The spectral type found from this spectrum is {spectral_type}{probability_text}.",
+        plain_wording="The spectrum looks like {type_phrase}{probability_text}.",
+        purpose=(
+            "Gives the type, and the classifier's own likelihood for its class letter, when no warning "
+            "applies."
         ),
-        purpose="Gives the number behind a spectral type that passed both checks.",
     ),
     QualityRule(
         name=SPECTRAL_REACHABILITY,
@@ -412,101 +340,75 @@ def _statement(
     )
 
 
-def judge_spectrum(star_id: str, spectroscopy: Any) -> list[TargetStatement]:
+def judge_spectrum(star_id: str, spectrum: Any) -> list[TargetStatement]:
     """Judge one star's spectral classification.
 
     Parameters
     ----------
     star_id : `str`
         The star.
-    spectroscopy : `SpectroscopyResult`
-        The star's spectrum result. It must hold a spectrum.
+    spectrum : `StellarSpectrum`
+        The star's spectrum (``star.spectrum``). The rules read its
+        ``classification`` and ``job_id``.
 
     Returns
     -------
     statements : `list` [`TargetStatement`]
-        The warnings found, then, if there are none, the number behind the
-        type; always the note that reachability cannot be judged yet.
+        The warnings found, then, if there are none, the type with the
+        classifier's likelihood for its class letter; always the note that
+        reachability cannot be judged yet.
     """
-    run = spectroscopy.generated_by_job_id
-    rms = spectroscopy.self_determined_spectral_type_rms
-    statements: list[TargetStatement] = []
-    if not spectroscopy.self_determined_spectral_type or rms is None:
-        note = spectroscopy.self_determined_spectral_type_note or "The classifier gave no reason."
-        statements.append(
+    run = spectrum.job_id
+    classification = spectrum.classification
+    spectral_type = classification.spectral_type
+    type_reference = _reference(star_id, run, "spectrum.classification.spectral_type")
+    if not spectral_type:
+        note = classification.reason or "The classifier gave no reason."
+        return [
             _statement(
                 SPECTRAL_TYPE_NOT_FOUND,
                 "No spectral type was found for this spectrum.",
                 note,
-                [_reference(star_id, run, "spectroscopy.self_determined_spectral_type_rms")],
+                [type_reference],
             )
-        )
-        return statements
-    spectral_type = spectroscopy.self_determined_spectral_type
-    rms_reference = _reference(star_id, run, "spectroscopy.self_determined_spectral_type_rms")
-    if rms > resolve_parameter(POOR_MATCH_RMS_LIMIT).value:
-        statements.append(
-            _statement(
-                SPECTRAL_TYPE_POOR_MATCH,
-                (
-                    f"The best reference ({spectral_type}) differs from this spectrum by {rms:.2f} "
-                    f"(relative RMS), above the {resolve_parameter(POOR_MATCH_RMS_LIMIT).value:.2f} limit "
-                    "for a good match."
-                ),
-                "Do not claim the type: even the closest reference fits badly.",
-                [rms_reference],
-                plain_values={
-                    "type_phrase": spectral_type_phrase(spectral_type),
-                    "rms": rms,
-                    "limit": resolve_parameter(POOR_MATCH_RMS_LIMIT).value,
-                },
-                proposed_note=f"Do not report {spectral_type} as the star's type.",
-            )
-        )
-    gap = spectroscopy.rms_gap_to_next_class
-    if gap is not None and gap < resolve_parameter(AMBIGUOUS_RMS_GAP_LIMIT).value:
-        statements.append(
-            _statement(
-                SPECTRAL_CLASS_AMBIGUOUS,
-                (
-                    f"Another spectral class fits within {gap:.3f} (relative RMS) of the best one "
-                    f"({spectral_type}), below the "
-                    f"{resolve_parameter(AMBIGUOUS_RMS_GAP_LIMIT).value:.2f} gap "
-                    "needed to tell them apart."
-                ),
-                "The class letter is uncertain, not only the subtype.",
-                [rms_reference, _reference(star_id, run, "spectroscopy.rms_gap_to_next_class")],
-                plain_values={"type_phrase": spectral_type_phrase(spectral_type), "gap": gap},
-                proposed_note="Report the class as uncertain, with the neighbouring class.",
-            )
-        )
-    subtype_gap = spectroscopy.rms_gap_to_second_best
-    if subtype_gap is not None and subtype_gap < resolve_parameter(AMBIGUOUS_RMS_GAP_LIMIT).value:
+        ]
+    statements: list[TargetStatement] = []
+    type_range = classification.spectral_type_range
+    if type_range is not None and type_range[0] != type_range[1]:
         statements.append(
             _statement(
                 SPECTRAL_SUBTYPE_AMBIGUOUS,
                 (
-                    f"The second-best reference fits within {subtype_gap:.3f} (relative RMS) of the best "
-                    f"one ({spectral_type}), below the "
-                    f"{resolve_parameter(AMBIGUOUS_RMS_GAP_LIMIT).value:.2f} gap needed to "
-                    "tell them apart."
+                    f"The 68% range of the spectral type ({spectral_type}) runs from {type_range[0]} "
+                    f"to {type_range[1]}."
                 ),
                 "The subtype is uncertain; the class letter may still be clear.",
-                [rms_reference, _reference(star_id, run, "spectroscopy.rms_gap_to_second_best")],
-                plain_values={"type_phrase": spectral_type_phrase(spectral_type), "gap": subtype_gap},
+                [type_reference, _reference(star_id, run, "spectrum.classification.spectral_type_range")],
+                plain_values={
+                    "type_phrase": spectral_type_phrase(spectral_type),
+                    "earlier": type_range[0],
+                    "later": type_range[1],
+                },
                 proposed_note="Report the subtype as uncertain, with the neighbouring subtype.",
             )
         )
+    probability = classification.class_probability
+    evidence = [type_reference]
+    probability_text = ""
+    if probability is not None:
+        probability_text = f", with a {probability:.0%} chance that its class letter is right"
+        evidence.append(_reference(star_id, run, "spectrum.classification.class_probability"))
     if not statements:
-        gap_text = f", and the next class is {gap:.3f} further away" if gap is not None else ""
         statements.append(
             _statement(
                 SPECTRUM_USE_RESULT,
-                f"The best match is {spectral_type}, with a relative RMS of {rms:.2f}{gap_text}.",
-                "The match is within the limit and the class is not ambiguous.",
-                [rms_reference]
-                + ([_reference(star_id, run, "spectroscopy.rms_gap_to_next_class")] if gap else []),
-                plain_values={"type_phrase": spectral_type_phrase(spectral_type), "rms": rms},
+                f"The spectral type found from this spectrum is {spectral_type}{probability_text}.",
+                "The classifier gave one type, and its range does not span another.",
+                evidence,
+                plain_values={
+                    "type_phrase": spectral_type_phrase(spectral_type),
+                    "probability_text": probability_text,
+                },
                 proposed_note=f"The type {spectral_type} may be used.",
             )
         )
@@ -518,7 +420,7 @@ def judge_spectrum(star_id: str, spectroscopy: Any) -> list[TargetStatement]:
                 "Judging 'not reachable at this resolution' needs the class gap measured against the "
                 "signal-to-noise ratio for this grating, and that calibration does not exist yet."
             ),
-            [rms_reference],
+            [type_reference],
         )
     )
     return statements
@@ -533,13 +435,13 @@ def judge_period_search(
     ----------
     star_id : `str`
         The star.
-    search : `PeriodogramResult` or `TransitCandidate`
+    search : `Periodogram` or `TransitCandidate`
         The search result. It must have a verdict.
     search_label : `str`
         How the statements name it: ``"period"`` or ``"repeating dip"``.
     metric_prefix : `str`
         The prefix of the statistics' names, such as
-        ``"photometry.periodogram"``.
+        ``"variability.periodogram"``.
     run_id : `str`, optional
         The job that wrote the light curve, if it was recorded.
 
@@ -555,7 +457,7 @@ def judge_period_search(
             _statement(
                 PERIOD_NOT_TESTABLE,
                 f"The data cannot test for a {search_label}.",
-                search.note or "The search reported too few or too short measurements.",
+                "; ".join(search.notes) or "The search reported too few or too short measurements.",
                 [verdict_reference],
                 plain_values={"label": search_label},
             )
@@ -565,7 +467,7 @@ def judge_period_search(
             _statement(
                 PERIOD_NOT_DETECTED,
                 f"The search found no {search_label} stronger than noise would give.",
-                search.note or "More nights, or longer exposures, may reveal a weaker signal.",
+                "; ".join(search.notes) or "More nights, or longer exposures, may reveal a weaker signal.",
                 [verdict_reference],
                 plain_values={"label": search_label},
                 proposed_note=f"Do not report a {search_label} for this star.",
@@ -641,7 +543,10 @@ def judge_period_search(
 
 
 def judge_star_record(
-    star_id: str, spectroscopy: Any | None, photometry: Any | None
+    star_id: str,
+    spectrum: Any | None,
+    variability: Any | None,
+    variability_run_id: str | None = None,
 ) -> list[TargetStatement]:
     """Judge every per-star result a star record holds.
 
@@ -649,10 +554,12 @@ def judge_star_record(
     ----------
     star_id : `str`
         The star.
-    spectroscopy : `SpectroscopyResult` or `None`
-        The star's spectrum result.
-    photometry : `PhotometryResult` or `None`
-        The star's light curve and period searches.
+    spectrum : `StellarSpectrum` or `None`
+        The star's spectrum (``star.spectrum``).
+    variability : `Variability` or `None`
+        The star's variability result, with its period searches.
+    variability_run_id : `str`, optional
+        The job that measured the light curve, if it was recorded.
 
     Returns
     -------
@@ -662,20 +569,21 @@ def judge_star_record(
     """
     statements: list[TargetStatement] = []
     missing: list[str] = []
-    run = getattr(photometry, "generated_by_job_id", None)
-    if spectroscopy is not None and spectroscopy.intensities:
-        statements += judge_spectrum(star_id, spectroscopy)
+    if spectrum is not None:
+        statements += judge_spectrum(star_id, spectrum)
     else:
         missing.append("no extracted spectrum (run spectroscopy on a frame that holds the star)")
-    periodogram = getattr(photometry, "periodogram", None)
+    periodogram = getattr(variability, "periodogram", None)
     if periodogram is not None and periodogram.verdict:
-        statements += judge_period_search(star_id, periodogram, "period", "photometry.periodogram", run)
+        statements += judge_period_search(
+            star_id, periodogram, "period", "variability.periodogram", variability_run_id
+        )
     else:
         missing.append("no period search (run photometry with a period search on the star)")
-    transit = getattr(photometry, "transit_candidate", None)
+    transit = getattr(variability, "transit_candidate", None)
     if transit is not None and transit.verdict:
         statements += judge_period_search(
-            star_id, transit, "repeating dip", "photometry.transit_candidate", run
+            star_id, transit, "repeating dip", "variability.transit_candidate", variability_run_id
         )
     if not statements:
         statements.append(
@@ -690,9 +598,7 @@ def judge_star_record(
 
 
 __all__ = [
-    "AMBIGUOUS_RMS_GAP_LIMIT",
     "MINIMUM_CYCLES_FOR_PERIOD",
-    "POOR_MATCH_RMS_LIMIT",
     "STAR_RESULT_ENTRY",
     "STAR_RESULT_ROW",
     "STAR_RESULT_RULES",

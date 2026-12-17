@@ -82,6 +82,8 @@ def jump_threshold_px(median_px: float, mad_px: float, jump_sigmas: float, minim
         The median plus ``jump_sigmas`` robust deviations (never less than the
         floor), as `step_summary` computes it.
     """
+    # The input is a raw MAD already measured, so only the shared scale
+    # factor is applied here.
     return median_px + jump_sigmas * max(MAD_TO_SIGMA * mad_px, minimum_scale_px)
 
 

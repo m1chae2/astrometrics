@@ -105,7 +105,7 @@ from astrometricslib.pipelines.shared.registration_record import (
     read_registration_record,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -462,7 +462,7 @@ def peak_sigma_above_sky(
         return None
     ring = values[in_ring]
     sky = float(np.median(ring))
-    noise = MAD_TO_SIGMA * float(np.median(np.abs(ring - sky)))
+    noise = float(robust_sigma(ring))
     if not noise > 0.0:
         return None
     return (float(values[in_disc].max()) - sky) / noise

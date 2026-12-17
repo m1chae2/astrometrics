@@ -10,12 +10,18 @@ spectral-class grouping the Astronomy Manager's class browser uses.
 
 The wording of each verdict follows the app's own tests: a feature or cycle
 is "detected" or "possible" by the false-alarm probability the pipeline
-recorded, and nothing is re-measured here.
+recorded, and nothing is re-measured here. The summary reads the star's new
+records only: its spectrum and classification, its light curve and its
+variability results, and the catalog values for the catalog's type.
 """
 
 from typing import Any
 
+import astropy.units as u
+import numpy as np
+
 from astrometricslib.models.stellar_source import class_letter_steps_between
+from astrometricslib.models.stellar_spectrum import EXTRA_ARRAYS_KEY
 
 SPECTRAL_CLASS_LABELS: dict[str, str] = {
     "O": "Blue supergiants",
@@ -64,30 +70,6 @@ def spectral_class_letter(spectral_type: str) -> str:
     return letter if letter in SPECTRAL_CLASS_LABELS else ""
 
 
-def _field(item: Any, name: str) -> Any:
-    """Read a field from a record that may be a dict or a model.
-
-    Returns
-    -------
-    value : `Any`
-        The field's value, or `None` if it is missing.
-    """
-    if isinstance(item, dict):
-        return item.get(name)
-    return getattr(item, name, None)
-
-
-def _plain(value: Any) -> Any:
-    """Turn a model into a plain dict, or give back what was passed.
-
-    Returns
-    -------
-    plain : `Any`
-        A dict for a model, otherwise the value unchanged.
-    """
-    return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
-
-
 def _round(value: Any, digits: int = 3) -> Any:
     """Round a number, leaving `None` and non-numbers alone.
 
@@ -103,88 +85,193 @@ def _round(value: Any, digits: int = 3) -> Any:
     )
 
 
-def _spectrum_summary(star: Any) -> dict[str, Any]:
-    """Summarize a star's extracted spectrum and what was found in it.
+def _plain(value: Any) -> Any:
+    """Turn a model into a plain dict, or give back what was passed.
+
+    Returns
+    -------
+    plain : `Any`
+        A dict for a model, otherwise the value unchanged.
+    """
+    return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+
+
+def _entry_value(entry: Any) -> float | None:
+    """Read the number of a quality entry.
+
+    Parameters
+    ----------
+    entry : `QualityEntry` or `None`
+        One quality metric of a spectrum.
+
+    Returns
+    -------
+    value : `float` or `None`
+        The entry's value, or `None` when the metric was not recorded.
+    """
+    return None if entry is None else entry.value
+
+
+def _number(value: Any) -> float | None:
+    """Turn a table value into a plain float, giving `None` for NaN or masked.
+
+    Parameters
+    ----------
+    value : `Any`
+        A table cell, possibly a quantity.
+
+    Returns
+    -------
+    number : `float` or `None`
+        The number, or `None` when it is missing.
+    """
+    if value is None or np.ma.is_masked(value):
+        return None
+    number = float(getattr(value, "value", value))
+    return number if np.isfinite(number) else None
+
+
+def _feature_rows(spectrum: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split a spectrum's tested lines into dips and emission lines.
+
+    Parameters
+    ----------
+    spectrum : `StellarSpectrum`
+        The spectrum.
+
+    Returns
+    -------
+    features : `list` [`dict`]
+        The absorption dips and bands with a verdict other than not seen.
+    lines : `list` [`dict`]
+        The emission lines that are detected or unclear.
+    """
+    features: list[dict[str, Any]] = []
+    lines: list[dict[str, Any]] = []
+    for row in spectrum.features:
+        verdict = str(row["verdict"])
+        kind = str(row["line_type"])
+        if kind == "emission":
+            if verdict in ("detected", "unclear", "possible"):
+                lines.append({
+                    "line": str(row["name"]),
+                    "verdict": verdict,
+                    "significance": _round(_number(row["significance"]), 1),
+                })
+        elif verdict not in ("not_detected", "not_covered", "not_seen"):
+            depth = _number(row["depth"])
+            features.append({
+                "feature": str(row["name"]),
+                "kind": kind,
+                "verdict": verdict,
+                # A feature with no verdict (`not_measurable`) may have no
+                # depth; it is shown as missing, not as 0%.
+                "depth_percent": _round(None if depth is None else 100.0 * depth, 1),
+                "p_value": _round(_number(row["p_value"]), 4),
+                "flags": [flag for flag in str(row["_flags"]).split(",") if flag],
+            })
+    return features, lines
+
+
+def _spectrum_summary(star: Any) -> dict[str, Any] | None:
+    """Summarize a star's best spectrum and what was found in it.
 
     Parameters
     ----------
     star : `StellarObject`
-        The star, with its stored spectrum record and catalog type.
+        The star, with its stored spectra and catalog values.
 
     Returns
     -------
-    summary : `dict` [`str`, `Any`]
+    summary : `dict` [`str`, `Any`] or `None`
         The star's own type with its match numbers (the RMS and the two
         gaps), the steps between that type and the catalog type, features,
         lines and quality notes. It states no verdict: whether a match is
-        poor or a gap too small is the quality advisory's statement.
+        poor or a gap too small is the quality advisory's statement. `None`
+        when the star has no spectrum.
     """
-    spectroscopy = star.spectroscopy
-    wavelengths = list(spectroscopy.wavelengths_angstrom or [])
-    own_type = spectroscopy.self_determined_spectral_type
-    rms = spectroscopy.self_determined_spectral_type_rms
-    candidates = [_plain(item) for item in (spectroscopy.self_determined_spectral_type_candidates or [])]
-    ranked = sorted(candidates, key=lambda item: item.get("rms", 9.0))
-    steps_between = class_letter_steps_between(own_type, star.spectral_type)
-    features = [
-        {
-            "feature": _field(item, "feature"),
-            "kind": _field(item, "kind"),
-            "verdict": _field(item, "verdict"),
-            "depth_percent": _round(100.0 * (_field(item, "depth") or 0.0), 1),
-            "p_value": _round(_field(item, "p_value"), 4),
-        }
-        for item in (spectroscopy.probable_spectral_features or [])
-        if _field(item, "verdict") not in ("not_detected", "not_covered", "not_seen")
-    ]
-    lines = [
-        {
-            "line": _field(item, "line"),
-            "verdict": _field(item, "verdict"),
-            "significance": _round(_field(item, "significance"), 1),
-        }
-        for item in (spectroscopy.emission_lines or [])
-        if _field(item, "verdict") in ("detected", "unclear")
-    ]
-    widths = [width for width in (spectroscopy.trail_width_px or []) if width]
+    spectrum = star.spectrum
+    if spectrum is None:
+        return None
+    wavelengths = np.asarray(spectrum.data.spectral_axis.to_value(u.AA), dtype=float)
+    classification = spectrum.classification
+    extraction = spectrum.extraction
+    quality = spectrum.quality
+    own_type = classification.spectral_type or ""
+    rms = _entry_value(quality.classification_rms)
+    catalog_type = star.catalog.spectral_type if star.catalog is not None else None
+    steps_between = class_letter_steps_between(own_type, catalog_type or "")
+    features, lines = _feature_rows(spectrum)
+    widths = [width for width in _trail_widths(spectrum) if width]
     return {
-        "points": len(wavelengths),
-        "wavelength_range_angstrom": [round(min(wavelengths)), round(max(wavelengths))]
-        if wavelengths
+        "points": int(wavelengths.size),
+        "wavelength_range_angstrom": [round(float(wavelengths.min())), round(float(wavelengths.max()))]
+        if wavelengths.size
         else None,
-        "requested_range_angstrom": spectroscopy.requested_wavelength_range_angstrom,
-        "valid_fraction": _round(spectroscopy.valid_fraction),
+        "requested_range_angstrom": extraction.requested_wavelength_range_angstrom,
+        "valid_fraction": _round(extraction.valid_fraction),
         "own_spectral_type": own_type,
         "own_type_percent_off": _round(None if rms is None else rms * 100.0, 1),
-        "note": spectroscopy.self_determined_spectral_type_note or None,
-        "closest_reference_types": [
-            {"type": item.get("spectral_type"), "percent_off": _round(item.get("rms", 0.0) * 100.0, 1)}
-            for item in ranked[:TOP_CANDIDATES]
-        ],
-        "rms_gap_to_second_best": _round(spectroscopy.rms_gap_to_second_best, 3),
-        "rms_gap_to_next_class": _round(spectroscopy.rms_gap_to_next_class, 3),
+        "note": classification.reason,
+        "rms_gap_to_second_best": _round(_entry_value(quality.rms_gap_to_second_best), 3),
+        "rms_gap_to_next_class": _round(_entry_value(quality.rms_gap_to_next_class), 3),
         "catalog_type_steps_apart": None if steps_between is None else abs(steps_between),
-        "emission_line_source": spectroscopy.is_emission_line_source,
+        "emission_line_source": classification.is_emission_source,
         "emission_lines": lines[:MAXIMUM_ROWS_PER_LIST],
         "absorption_features": features[:MAXIMUM_ROWS_PER_LIST],
-        "dispersion_angle_degrees": _round(spectroscopy.dispersion_angle, 2),
+        "dispersion_angle_degrees": _round(extraction.dispersion_angle_deg, 2),
         "median_trail_width_px": _round(sorted(widths)[len(widths) // 2], 2) if widths else None,
-        "neighbor_wing_status": spectroscopy.neighbor_wing_status,
-        "neighbor_share_estimate": _round(spectroscopy.neighbor_share_estimate, 3),
-        "neighbor_overlap_count": spectroscopy.neighbor_overlap_count,
-        "possible_neighbor_contamination": spectroscopy.possible_neighbor_contamination,
-        "catalog_comparison": _plain(spectroscopy.catalog_comparison),
-        "input_quality": _plain(spectroscopy.input_quality),
+        "neighbor_wing_status": extraction.neighbor_wing_status,
+        "neighbor_share_estimate": _round(extraction.neighbor_share_estimate, 3),
+        "neighbor_overlap_count": extraction.neighbor_overlap_count,
+        "possible_neighbor_contamination": extraction.possible_neighbor_contamination,
+        "catalog_comparison": _plain(quality.catalog_comparison),
     }
 
 
-def _photometry_summary(photometry: Any) -> dict[str, Any]:
+def _trail_widths(spectrum: Any) -> list[float]:
+    """Read the width of the trail along a spectrum, if it was kept.
+
+    Parameters
+    ----------
+    spectrum : `StellarSpectrum`
+        The spectrum.
+
+    Returns
+    -------
+    widths : `list` [`float`]
+        The widths in pixels, or an empty list when none were kept.
+    """
+    arrays = spectrum.data.meta.get(EXTRA_ARRAYS_KEY) or {}
+    widths = arrays.get("TRAIL_WIDTH")
+    if widths is None:
+        return []
+    return [float(width) for width in np.asarray(widths, dtype=float) if np.isfinite(width)]
+
+
+def _search_note(record: Any) -> str | None:
+    """Join the notes of a period or transit search into one sentence.
+
+    Parameters
+    ----------
+    record : `Periodogram` or `TransitCandidate`
+        The search result.
+
+    Returns
+    -------
+    note : `str` or `None`
+        The notes, or `None` when there are none.
+    """
+    return " ".join(record.notes) or None
+
+
+def _photometry_summary(star: Any) -> dict[str, Any]:
     """Summarize a star's light curve and the repeating patterns found in it.
 
     Parameters
     ----------
-    photometry : `PhotometryResult`
-        The stored light-curve record.
+    star : `StellarObject`
+        The star, with its light curve and variability records.
 
     Returns
     -------
@@ -192,45 +279,48 @@ def _photometry_summary(photometry: Any) -> dict[str, Any]:
         How many measurements, the time span, the scatter, and the cycle
         and repeating-dip verdicts with their false-alarm probabilities.
     """
-    stamps = list(photometry.timestamps or [])
-    cycle = _plain(photometry.periodogram) or {}
-    dips = _plain(photometry.transit_candidate) or {}
+    light_curve = star.light_curve
+    count = 0 if light_curve is None else len(light_curve)
+    summary = star.photometry
+    judged = max(star.variability, key=lambda record: record.point_count, default=None)
+    cycle = None if judged is None else judged.periodogram
+    dips = None if judged is None else judged.transit_candidate
+    coefficient = None if judged is None else judged.coefficient_of_variation
+    first = last = None
+    saturated = 0
+    if count:
+        stamps = light_curve.time.to_datetime()
+        first, last = stamps[0].isoformat(), stamps[-1].isoformat()
+        saturated = int(np.count_nonzero(np.asarray(light_curve["saturated"], dtype=bool)))
     return {
-        "points": len(stamps),
-        "first": stamps[0].isoformat() if stamps else None,
-        "last": stamps[-1].isoformat() if stamps else None,
-        "saturated_points": sum(1 for flag in (photometry.is_saturated or []) if flag),
-        "saturated_points_removed": photometry.saturated_points_removed,
-        "light_curve_withheld_reason": photometry.light_curve_withheld_reason,
-        "mean_flux": _round(photometry.mean_flux, 1),
-        "scatter_percent": _round(
-            None
-            if photometry.coefficient_of_variation is None
-            else photometry.coefficient_of_variation * 100.0,
-            1,
-        ),
+        "points": count,
+        "first": first,
+        "last": last,
+        "saturated_points": saturated,
+        "light_curve_withheld_reason": None if summary is None else summary.reason,
+        "mean_flux": _round(None if summary is None else _number(summary.mean_flux), 1),
+        "scatter_percent": _round(None if coefficient is None else coefficient * 100.0, 1),
         "smooth_cycle": {
-            "verdict": cycle.get("verdict"),
-            "period_days": _round(cycle.get("best_period_days"), 5),
-            "false_alarm_probability": _round(cycle.get("false_alarm_probability"), 4),
-            "cycles_observed": _round(cycle.get("cycles_observed"), 1),
-            "note": cycle.get("note") or None,
+            "verdict": cycle.verdict,
+            "period_days": _round(cycle.best_period_days, 5),
+            "false_alarm_probability": _round(cycle.false_alarm_probability, 4),
+            "cycles_observed": _round(cycle.cycles_observed, 1),
+            "note": _search_note(cycle),
         }
-        if cycle
+        if cycle is not None
         else None,
         "repeating_dips": {
-            "verdict": dips.get("verdict"),
-            "period_days": _round(dips.get("period_days"), 5),
-            "depth_mag": _round(dips.get("transit_depth_mag"), 3),
-            "duration_hours": _round(dips.get("transit_duration_hours"), 2),
-            "dips_seen": dips.get("transit_count"),
-            "false_alarm_probability": _round(dips.get("false_alarm_probability"), 4),
-            "note": dips.get("note") or None,
+            "verdict": dips.verdict,
+            "period_days": _round(dips.period_days, 5),
+            "depth_mag": _round(dips.transit_depth_mag, 3),
+            "duration_hours": _round(dips.transit_duration_hours, 2),
+            "dips_seen": dips.transit_count,
+            "false_alarm_probability": _round(dips.false_alarm_probability, 4),
+            "note": _search_note(dips),
         }
-        if dips
+        if dips is not None
         else None,
-        "input_quality": _plain(photometry.input_quality),
-        "output_quality": _plain(photometry.output_quality),
+        "quality": None if summary is None else _plain(summary.quality),
     }
 
 
@@ -240,26 +330,29 @@ def summarize_star(star: Any) -> dict[str, Any]:
     Parameters
     ----------
     star : `StellarObject`
-        The star, with whatever photometry and spectroscopy it holds.
+        The star, with whatever light curve and spectra it holds.
 
     Returns
     -------
     summary : `dict` [`str`, `Any`]
-        Identity, position, magnitude and catalog type; then ``spectrum``
-        and ``photometry`` summaries (each `None` if the star has none).
-        No arrays are included, so the record is about a kilobyte.
+        Identity, our measured position, the catalog's magnitude and type;
+        then ``spectrum`` and ``photometry`` summaries (each `None` if the
+        star has none). No arrays are included, so the record is about a
+        kilobyte.
     """
+    catalog = star.catalog
+    icrs = None if star.sky is None else star.sky.icrs
     return {
         "id": star.id,
         "name": star.name,
-        "ra": _round(star.right_ascension, 5),
-        "dec": _round(star.declination, 5),
-        "magnitude": _round(star.magnitude, 2),
-        "b_minus_v": _round(star.b_minus_v, 2),
-        "catalog_spectral_type": star.spectral_type,
-        "catalog_identified": star.is_catalog_identified,
-        "catalog_match_quality": _plain(star.catalog_match_quality),
+        "ra": _round(None if icrs is None else float(icrs.ra.deg), 5),
+        "dec": _round(None if icrs is None else float(icrs.dec.deg), 5),
+        "magnitude": _round(None if catalog is None else catalog.mag, 2),
+        "b_minus_v": _round(None if catalog is None else catalog.b_minus_v, 2),
+        "catalog_spectral_type": "" if catalog is None else catalog.spectral_type or "",
+        "catalog_identified": catalog is not None,
+        "catalog_match_quality": None if catalog is None else _plain(catalog.quality),
         "target_ids": list(star.target_ids or []),
-        "spectrum": _spectrum_summary(star) if star.has_spectra else None,
-        "photometry": _photometry_summary(star.photometry) if star.has_photometry else None,
+        "spectrum": _spectrum_summary(star),
+        "photometry": _photometry_summary(star) if star._holds_part("light_curve") else None,
     }

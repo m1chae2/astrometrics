@@ -1519,6 +1519,10 @@ def _record_configuration_stack(
                 # The same file kept as it was: keep the summaries of the
                 # runs made on it.
                 new_stack.quality = earlier.quality
+            # The library keeps the setup and filter's stack row, and with it
+            # the stars astrometry detected on the stack, so the new entry
+            # reads them as the earlier one did (as a fresh read would).
+            new_stack._detection_reader = earlier._detection_reader
             stacks[index] = new_stack
             break
     else:

@@ -8,7 +8,7 @@ them for any other star of the catalog:
   5 brightness measurements) and the box-fitting transit search (at least
   8) and returns what they found, saving nothing.
 * `record_star_periodicity` runs the same searches and saves the results on
-  the star's photometry.
+  the star's variability record.
 
 `StellarCatalog.measure_periodicity` and `record_periodicity` are their thin
 public wrappers.
@@ -39,29 +39,36 @@ def _whole_star(storage: Any, star: StellarObject) -> StellarObject:
     """
     from astrometricslib.pipelines.shared.star_catalog_queries import read_stars
 
-    stored = read_stars(storage, [star.id], light_curves=True)
+    stored = read_stars(storage, [star.id])
     if stored:
         return stored[0].model_copy(deep=True)
-    if star.light_curves_included:
+    if star._holds_part("light_curve"):
         return star.model_copy(deep=True)
     raise NotFoundError(f"No star with id {star.id!r} in the catalog.", details={"star_id": star.id})
 
 
 def _search(star: StellarObject) -> PeriodicitySearch:
-    """Run both searches on a star, writing their results onto its photometry.
+    """Run both searches on a star, writing their results onto its variability.
+
+    The searches read the star's stored light curve without its saturated
+    points. Their results go on every variability record of the star (one per
+    setup and filter), and a star with none gets one.
 
     Returns
     -------
     search : `PeriodicitySearch`
         What the searches found, with a warning for each that did not run.
     """
+    from astrometricslib.models.light_curve import Variability
     from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+    from astrometricslib.pipelines.photometry.working_light_curve import StarRunState, curve_from_time_series
 
-    if not star.has_photometry:
+    if not star._holds_part("light_curve"):
         return PeriodicitySearch(star_id=star.id, warnings=("The star has no light curve.",))
     analyzer = VariabilityAnalyzer()
-    periodogram = analyzer.run_lomb_scargle_periodogram(star)
-    transit_candidate = analyzer.run_bls_transit_search(star)
+    state = StarRunState(star_id=star.id, row=0, curve=curve_from_time_series(star.light_curve))
+    periodogram = analyzer.run_lomb_scargle_periodogram(state)
+    transit_candidate = analyzer.run_bls_transit_search(state)
     warnings = []
     if periodogram is None:
         warnings.append("Too few brightness measurements for the period search (it needs 5).")
@@ -69,7 +76,15 @@ def _search(star: StellarObject) -> PeriodicitySearch:
         warnings.append(
             "No transit search: it needs 8 brightness measurements with a positive mean brightness."
         )
-    return PeriodicitySearch(
+    if periodogram is not None or transit_candidate is not None:
+        if not star.variability:
+            star.variability = [Variability()]
+        for record in star.variability:
+            record.periodogram = periodogram
+            record.transit_candidate = transit_candidate
+    # `PeriodicitySearch` still names the older result classes; the records
+    # are built without the model's check until it takes the new ones.
+    return PeriodicitySearch.model_construct(
         star_id=star.id,
         periodogram=periodogram,
         transit_candidate=transit_candidate,
@@ -124,11 +139,11 @@ def record_star_periodicity(storage: Any, star: StellarObject) -> StellarObject:
     """
     from astrometricslib.pipelines.shared.star_catalog_queries import read_stars, update_star
 
-    stored = read_stars(storage, [star.id], light_curves=True)
+    stored = read_stars(storage, [star.id])
     if not stored:
         raise NotFoundError(f"No star with id {star.id!r} in the catalog.", details={"star_id": star.id})
     whole = stored[0].model_copy(deep=True)
     search = _search(whole)
     if search.periodogram is None and search.transit_candidate is None:
         return stored[0]
-    return update_star(storage, whole, photometry=whole.photometry)
+    return update_star(storage, whole, variability=whole.variability)

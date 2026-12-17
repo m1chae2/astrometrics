@@ -31,7 +31,7 @@ import contextlib
 import contextvars
 import logging
 from collections.abc import Callable, Generator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -72,10 +72,21 @@ VSX_ANSWER_LIFETIME_DAYS = 90
 GAIA_VARIABILITY_ANSWER_LIFETIME_DAYS = 3650
 
 # The HEALPix level of a stored SIMBAD sky answer.
-# Level 6 tiles are about 0.9 degrees across. A typical imaged field then
-# needs one to four tiles, and a tile's answer stays below SIMBAD's row limit
-# outside the densest parts of the Milky Way.
-SIMBAD_ANSWER_TILE_LEVEL = 6
+# Level 7 tiles are about 0.46 degrees across (a quarter of the area of a
+# level 6 tile, which is about 0.92 degrees). SIMBAD builds a whole answer
+# before it sends any of it, so the time of a question grows with the stars in
+# the tile. On the star-rich NGC 7331 field (2026-12-13) a 0.92 degree tile
+# timed out at 30 s and the retry took 109 s. A quarter of the area should
+# take about a quarter of the time. A typical imaged field then needs four to
+# nine tiles, and a tile's answer stays below SIMBAD's row limit even in
+# dense Milky Way fields.
+SIMBAD_ANSWER_TILE_LEVEL = 7
+
+# The level SIMBAD answers were stored at before the level changed to 7. A
+# fresh stored answer at this level still serves a level 7 tile that has none
+# of its own (see `answer_for_cone`), so old answers are not wasted and an
+# offline run can still read them.
+SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL = 6
 
 # The HEALPix level of a stored VSX or Gaia variability sky answer (design
 # estimate). Level 5 tiles are about 1.8 degrees across, close to the
@@ -371,6 +382,7 @@ def answer_through_cache(
     *,
     service: str | None = None,
     allow_live: bool = True,
+    fallback_answer: Callable[[], StoredAnswer | None] | None = None,
 ) -> Table | None:
     """Answer one catalog question from the store, or live when needed.
 
@@ -391,6 +403,10 @@ def answer_through_cache(
     allow_live : `bool`, optional
         When `False` only a stored answer is used and no network call is
         made; a missing answer then raises `CatalogUnavailableError`.
+    fallback_answer : `Callable`, optional
+        Gives an older answer of another key (of any age) to stand in when
+        the question has no stored answer of its own and nothing fresh was
+        got. It is used and recorded as a stale answer.
 
     Returns
     -------
@@ -421,6 +437,8 @@ def answer_through_cache(
             write_stored_answer(catalog, key, table, service or catalog)
             _note(CatalogUse(catalog, key, "live", now))
             return table
+    if stored is None and fallback_answer is not None:
+        stored = fallback_answer()
     if stored is not None:
         logger.warning(
             "%s could not be reached; used stored results from %s (%.0f days old).",
@@ -451,6 +469,8 @@ def answer_for_cone(
     fetch_circle: Callable[[float, float, float], Table | None],
     key_columns: tuple[str, ...],
     allow_live: bool = True,
+    coarser_level: int | None = None,
+    rows_inside_circle: Callable[[Table, float, float, float], Table | None] | None = None,
 ) -> Table | None:
     """Answer a circle on the sky by asking for, and storing, whole tiles.
 
@@ -480,6 +500,14 @@ def answer_for_cone(
         The columns that identify a row, used to drop rows seen twice.
     allow_live : `bool`, optional
         When `False` only stored tiles are used.
+    coarser_level : `int`, optional
+        An earlier, coarser tile level. A tile with no fresh stored answer of
+        its own is answered from the fresh stored answer of the coarser tile
+        that holds it, cut down to the tile's circle, before the catalog is
+        asked. Needs `rows_inside_circle`.
+    rows_inside_circle : `Callable`, optional
+        Keeps the rows of a table inside a circle: ``(table, ra, dec,
+        radius)`` in degrees, giving the rows or `None` when there are none.
 
     Returns
     -------
@@ -488,8 +516,32 @@ def answer_for_cone(
 
     """
     pieces: list[Table] = []
+    tiles_asked_live = 0
+    tiles_served_stored = 0
     for tile in tiles_for_cone(ra_degrees, dec_degrees, radius_degrees, healpix_level):
         tile_ra, tile_dec, tile_radius = tile_circle(healpix_level, tile)
+        tile_key = f"{variant}|L{healpix_level}|{tile}"
+        coarser_key = None
+        if coarser_level is not None and rows_inside_circle is not None:
+            # The coarser tile that holds this one has the HEALPix nested
+            # number of this tile with its last two bits dropped, once per
+            # level of difference.
+            coarser_key = f"{variant}|L{coarser_level}|{tile >> (2 * (healpix_level - coarser_level))}"
+        if (
+            coarser_key is not None
+            and rows_inside_circle is not None
+            and not _refresh_requested.get()
+            and read_fresh_answer(catalog, tile_key, lifetime_days) is None
+        ):
+            coarser = read_fresh_answer(catalog, coarser_key, lifetime_days)
+            if coarser is not None:
+                _note(CatalogUse(catalog, coarser_key, "stored", coarser.fetched_at))
+                tiles_served_stored += 1
+                inside = rows_inside_circle(coarser.table, tile_ra, tile_dec, tile_radius)
+                if inside is not None and len(inside):
+                    pieces.append(inside)
+                continue
+        asked_live = False
 
         def fetch(ra: float = tile_ra, dec: float = tile_dec, radius: float = tile_radius) -> Table | None:
             """Ask the catalog live for this tile's circle.
@@ -499,21 +551,59 @@ def answer_for_cone(
             table : `astropy.table.Table` or `None`
                 The rows.
             """
+            nonlocal asked_live
+            asked_live = True
             return fetch_circle(ra, dec, radius)
+
+        def older_coarser_answer(
+            key: str | None = coarser_key,
+            ra: float = tile_ra,
+            dec: float = tile_dec,
+            radius: float = tile_radius,
+        ) -> StoredAnswer | None:
+            """Give the coarser tile's answer, of any age, cut to this tile.
+
+            Returns
+            -------
+            answer : `StoredAnswer` or `None`
+                The answer, or `None` when nothing is stored or no rows are
+                in the tile.
+            """
+            if key is None or rows_inside_circle is None:
+                return None
+            coarser_stored = read_stored_answer(catalog, key)
+            if coarser_stored is None or coarser_stored.table is None:
+                return None
+            return replace(coarser_stored, table=rows_inside_circle(coarser_stored.table, ra, dec, radius))
 
         piece = answer_through_cache(
             catalog,
-            f"{variant}|L{healpix_level}|{tile}",
+            tile_key,
             lifetime_days,
             fetch,
             allow_live=allow_live,
+            fallback_answer=older_coarser_answer,
         )
+        if asked_live:
+            tiles_asked_live += 1
+        else:
+            tiles_served_stored += 1
         if piece is not None and len(piece):
             pieces.append(piece)
+    logger.info(
+        "%s sky question of %d tiles: %d asked live (one request each), %d served from stored answers.",
+        catalog,
+        tiles_asked_live + tiles_served_stored,
+        tiles_asked_live,
+        tiles_served_stored,
+    )
     if not pieces:
         return None
     joined = vstack(pieces, metadata_conflicts="silent") if len(pieces) > 1 else pieces[0]
-    if len(pieces) > 1 and all(column in joined.colnames for column in key_columns):
+    # The name column differs by astroquery version, so only the key columns
+    # this table has are used.
+    key_columns = tuple(column for column in key_columns if column in joined.colnames)
+    if len(pieces) > 1 and key_columns:
         # A row's identity is the text of its key cells. The cells of a column
         # are read at once (`tolist`), because reading them one at a time from
         # a table took 8 s for 170,000 rows on M 27.

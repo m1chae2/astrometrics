@@ -104,6 +104,11 @@ def test_astrometry_pulls_solved_coordinates_when_unpopulated(tmp_path: Path) ->
         target.ra = "0h 0m 0s"
         target.dec = "0° 0′ 0′′"
         target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image="dummy.fits"))
+        # The stack's detections are written against a stack of the library.
+        from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+
+        catalog_access = CatalogAccess(config)
+        catalog_access.put([target], "target_catalog", {})
 
         # Mock AstrometryPipeline
         mock_pipeline_class = MagicMock()
@@ -127,7 +132,7 @@ def test_astrometry_pulls_solved_coordinates_when_unpopulated(tmp_path: Path) ->
             # forwarded all the way down into AstrometryPipeline.process().
             # It only looked fine because that class is mocked here, so the
             # bogus argument landed on a MagicMock that accepts anything.
-            analyze_target(target, pipeline_type="astrometry")
+            analyze_target(target, pipeline_type="astrometry", catalog_access=catalog_access)
 
         # Verify that coordinates were pulled from WCS
         # 180 deg RA -> 12h, -45 deg Dec -> -45d

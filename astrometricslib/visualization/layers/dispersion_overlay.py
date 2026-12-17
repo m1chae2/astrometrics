@@ -6,7 +6,7 @@ For slitless grating frames.
 from matplotlib.patches import Rectangle
 
 from astrometricslib.visualization.geometry import get_rotated_rectangle_bottom_left
-from astrometricslib.visualization.spectroscopy_field_access import get_spectroscopy_field
+from astrometricslib.visualization.star_values import dispersion_values
 
 
 class DispersionOverlay:
@@ -32,7 +32,7 @@ class DispersionOverlay:
         Parameters
         ----------
         stellar_objects : `list`
-            List of stellar objects or dicts.
+            The stars; the box comes from each star's spectrum.
         active_index : `int`, optional
             Index of active star.
         limit : `int` or `None`, optional
@@ -47,8 +47,7 @@ class DispersionOverlay:
         target_list = stellar_objects[:limit] if limit is not None else stellar_objects
 
         for i, obj in enumerate(target_list):
-            angle = get_spectroscopy_field(obj, "dispersion_angle", 0.0)
-            rect_info = get_spectroscopy_field(obj, "rectangle")
+            angle, rect_info = dispersion_values(obj)
 
             if rect_info is not None:
                 is_active = i == active_index

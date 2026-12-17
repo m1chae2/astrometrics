@@ -52,6 +52,14 @@ class ServicePausedError(ExternalServiceError):
     log_level = "WARNING"
 
 
+class ServiceBudgetSpentError(ServicePausedError):
+    """The run used up the time it allows for the service, so nothing was sent.
+
+    Like a pause, it is a status, not a fault: callers use a stored answer or
+    carry on without one. No host is paused for it.
+    """
+
+
 class FailureKind(enum.Enum):
     """The kinds of trouble the gateway tells apart."""
 

@@ -3,8 +3,9 @@
 Description: The gateway (``outside_services``) applies one rate limit per
 host across processes, pauses a host after 429, 503, a timeout or
 repeated refusals, honors ``Retry-After``, chooses between a service's
-servers, serves stored answers while a service is paused, and counts what
-happened for a run. No test here uses the network: a fake function stands in
+servers, serves stored answers while a service is paused, counts what
+happened for a run, and keeps a run's total time on a service within its
+budget. No test here uses the network: a fake function stands in
 for each request.
 """
 
@@ -15,7 +16,7 @@ import threading
 import time
 import types
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 import requests
@@ -27,6 +28,7 @@ from astrometricslib._internal.drivers.outside_services import (
     SIMBAD,
     VIZIER,
     FailureKind,
+    ServiceBudgetSpentError,
     ServicePausedError,
     call_service,
     classify_failure,
@@ -97,20 +99,6 @@ def _http_error(status: int, retry_after: str | None = None) -> requests.excepti
     if retry_after is not None:
         response.headers["Retry-After"] = retry_after
     return requests.exceptions.HTTPError(f"HTTP {status}", response=response)
-
-
-def _advance(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
-    """Move the gateway's clock forward.
-
-    Parameters
-    ----------
-    monkeypatch : `pytest.MonkeyPatch`
-        Replaces the clock.
-    seconds : `float`
-        How far to move it.
-    """
-    real_clock = host_state._clock
-    monkeypatch.setattr(host_state, "_clock", lambda: real_clock() + seconds)
 
 
 # --- Rate limit -------------------------------------------------------------
@@ -230,15 +218,19 @@ def test_a_429_with_retry_after_is_honored_and_not_repeated(monkeypatch: pytest.
         calls.append(host)
         raise _http_error(429, "120")
 
+    # Hold the clock still: the gateway waits between the two hosts, so on a
+    # slow runner more than a second could pass before the pause is read.
+    start = host_state._clock()
+    monkeypatch.setattr(host_state, "_clock", lambda: start)
     with pytest.raises(requests.exceptions.HTTPError):
         call_service(SIMBAD, ask)
 
     assert len(calls) == len(SIMBAD.hosts)  # no repeat on the same host
     assert host_state.pause_remaining(HARVARD) == pytest.approx(120.0, abs=1.0)
-    _advance(monkeypatch, 119.0)
+    monkeypatch.setattr(host_state, "_clock", lambda: start + 119.0)
     with pytest.raises(ServicePausedError):
         call_service(SIMBAD, lambda host: "ok")
-    _advance(monkeypatch, 122.0)
+    monkeypatch.setattr(host_state, "_clock", lambda: start + 122.0)
     assert call_service(SIMBAD, lambda host: "ok") == "ok"
 
 
@@ -355,7 +347,7 @@ def test_a_good_answer_clears_the_failures() -> None:
 
 
 def test_the_other_server_is_asked_when_the_first_is_down() -> None:
-    """A refused connection hands the question to the other host."""
+    """A refused connection hands that one question to the other host."""
     asked: list[str] = []
 
     def ask(host: str) -> str:
@@ -366,7 +358,7 @@ def test_the_other_server_is_asked_when_the_first_is_down() -> None:
 
     assert call_service(SIMBAD, ask) == "rows"
     assert call_service(SIMBAD, ask) == "rows"
-    assert asked == [HARVARD, CDS, CDS]
+    assert asked == [HARVARD, CDS, HARVARD, CDS]
 
 
 def test_a_paused_host_is_skipped_and_the_other_is_used() -> None:
@@ -752,3 +744,201 @@ def test_a_hung_xp_download_does_not_pause_the_archive_query_service(monkeypatch
     assert xp_requests == [[1]]
     assert queries == ["SELECT 1"]
     assert host_state.pause_remaining(ESA_GAIA.hosts[0]) == 0
+
+
+# --- Time budget -------------------------------------------------------------
+
+
+def test_a_spent_budget_sends_nothing_and_pauses_no_host(caplog: pytest.LogCaptureFixture) -> None:
+    """With the run's SIMBAD time spent, a question is refused before any host.
+
+    The refusal is the run's own limit, not trouble with a server, so no host
+    is paused for it, and one warning says so.
+    """
+    asked: list[str] = []
+
+    def ask(host: str) -> str:
+        """Record the host and answer.
+
+        Returns
+        -------
+        answer : `str`
+            Always ``"ok"``.
+        """
+        asked.append(host)
+        return "ok"
+
+    with gateway.service_time_budget(SIMBAD, 0.0), pytest.raises(ServiceBudgetSpentError):
+        call_service(SIMBAD, ask)
+
+    assert asked == []
+    assert host_state.pause_remaining(HARVARD) == 0
+    assert host_state.pause_remaining(CDS) == 0
+    assert any("used up the 0 s" in record.getMessage() for record in caplog.records)
+
+
+def test_each_try_is_taken_off_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A try that takes 40 s of a 60 s budget leaves 20 s; a second spends it.
+
+    The third question is then refused without being sent.
+    """
+    now = [0.0]
+    monkeypatch.setattr(gateway, "_clock", lambda: now[0])
+    asked: list[str] = []
+
+    def slow_ask(host: str) -> str:
+        """Take 40 s of the fake clock and answer.
+
+        Returns
+        -------
+        answer : `str`
+            Always ``"ok"``.
+        """
+        asked.append(host)
+        now[0] += 40.0
+        return "ok"
+
+    with gateway.service_time_budget(SIMBAD, 60.0):
+        assert call_service(SIMBAD, slow_ask) == "ok"
+        assert gateway.budget_seconds_left(SIMBAD) == pytest.approx(20.0)
+        assert call_service(SIMBAD, slow_ask) == "ok"
+        with pytest.raises(ServiceBudgetSpentError):
+            call_service(SIMBAD, slow_ask)
+
+    assert len(asked) == 2
+    assert gateway.budget_seconds_left(SIMBAD) is None
+
+
+def test_a_budget_inside_another_shares_its_time() -> None:
+    """A step that opens its own budget inside a run uses the run's time."""
+    with gateway.service_time_budget(SIMBAD, 5.0):
+        with gateway.service_time_budget(SIMBAD, 500.0):
+            assert gateway.budget_seconds_left(SIMBAD) == pytest.approx(5.0)
+        assert gateway.budget_seconds_left(SIMBAD) == pytest.approx(5.0)
+
+
+def test_a_request_may_wait_no_longer_than_the_budget_left() -> None:
+    """A request's time limit is cut to the budget left, and only then."""
+    limits: list[float] = []
+    with gateway.service_time_budget(SIMBAD, 12.0):
+        gateway.run_within_budget(SIMBAD, 90.0, limits.append)
+    gateway.run_within_budget(SIMBAD, 90.0, limits.append)
+
+    assert limits[0] == pytest.approx(12.0, abs=0.5)
+    assert limits[1] == pytest.approx(90.0)
+
+
+def test_a_hung_request_is_stopped_when_the_budget_runs_out() -> None:
+    """A request that hangs past the budget left is given up, with no pause.
+
+    The budget, not the server, ended it, so neither host is paused and the
+    other host is not asked.
+    """
+    release = threading.Event()
+    asked: list[str] = []
+
+    def hang(host: str) -> str:
+        """Wait for the test to finish, within the budget.
+
+        Returns
+        -------
+        answer : `str`
+            Never returned in time.
+        """
+        asked.append(host)
+        return gateway.run_within_budget(SIMBAD, 30.0, lambda _limit: release.wait(5.0) and "late")
+
+    try:
+        with gateway.service_time_budget(SIMBAD, 0.2), pytest.raises(ServiceBudgetSpentError):
+            call_service(SIMBAD, hang)
+    finally:
+        release.set()
+
+    assert asked == [HARVARD]
+    assert host_state.pause_remaining(HARVARD) == 0
+
+
+class _RecordingVizier:
+    """A stand-in for astroquery's ``Vizier`` that records each request.
+
+    Attributes
+    ----------
+    timeouts : `list` [`float`]
+        The time limit each client was built with, one per request.
+    """
+
+    timeouts: ClassVar[list[float]] = []
+
+    def __init__(self, **options: Any) -> None:
+        """Record the time limit the client was given.
+
+        Parameters
+        ----------
+        **options : `Any`
+            The client options; only ``timeout`` is kept.
+        """
+        _RecordingVizier.timeouts.append(float(options["timeout"]))
+
+    def query_region(self, *_args: Any, **_kwargs: Any) -> list:
+        """Answer with no tables, as for an empty part of the sky.
+
+        Returns
+        -------
+        tables : `list`
+            Empty.
+        """
+        return []
+
+
+def _ask_vizier_once() -> Any:
+    """Ask the VizieR client for one VSX circle with a 120 s limit.
+
+    Returns
+    -------
+    results : `list`
+        The stand-in's empty answer.
+    """
+    from astropy.coordinates import SkyCoord
+
+    from astrometricslib._internal.drivers.outside_services import clients
+
+    return clients.vizier_query_region(
+        SkyCoord(10.0, 20.0, unit="deg"),
+        0.5,
+        catalog="B/vsx/vsx",
+        columns=["Name"],
+        column_filters=None,
+        row_limit=100,
+        timeout_seconds=120.0,
+    )
+
+
+def test_a_vizier_request_is_cut_to_the_vizier_budget_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a run's VizieR budget, a request's limit is cut to what is left.
+
+    Outside any budget the request keeps its usual limit.
+    """
+    _RecordingVizier.timeouts = []
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=_RecordingVizier))
+
+    with gateway.service_time_budget(VIZIER, 60.0):
+        _ask_vizier_once()
+    _ask_vizier_once()
+
+    assert _RecordingVizier.timeouts[0] == pytest.approx(60.0, abs=0.5)
+    assert _RecordingVizier.timeouts[1] == pytest.approx(120.0)
+
+
+def test_a_spent_vizier_budget_sends_no_vizier_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the run's VizieR time spent, no VizieR client is built or asked.
+
+    The refusal is the run's own limit: no VizieR host is paused for it.
+    """
+    _RecordingVizier.timeouts = []
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=_RecordingVizier))
+
+    with gateway.service_time_budget(VIZIER, 0.0), pytest.raises(ServiceBudgetSpentError):
+        _ask_vizier_once()
+
+    assert _RecordingVizier.timeouts == []
+    assert all(host_state.pause_remaining(host) == 0 for host in VIZIER.hosts)

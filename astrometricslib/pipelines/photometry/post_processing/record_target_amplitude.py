@@ -14,11 +14,12 @@ id or name equals the target's id or common name. How far that star lies from
 the target's position is a cross-check only: farther than
 `MAXIMUM_TARGET_DISTANCE_ARCSEC` means the match is not trusted and nothing is
 stored. The light-curve fold uses the same candidates as the automatic period
-search (stars with enough points, `can_run_period_search`), so the period it
-folds on is the period search's own result for that star. The period to fold
-on is the star's own periodogram result when the search called it detected
-or possible, else the period VSX lists. The period's source, with the verdict
-label when it is a "possible" period, is stored with the amplitude.
+search (stars with at least `MINIMUM_POINTS_FOR_PERIOD_SEARCH`
+points), so the period it folds on is the period search's own result for
+that star. The period to fold on is the star's own periodogram result
+when the search called it detected or possible, else the period VSX
+lists. The period's source, with the verdict label when it is a
+"possible" period, is stored with the amplitude.
 
 Nothing here says whether the light curve is good enough. That call belongs to
 the observing side (``wayfindinglib``).
@@ -34,7 +35,7 @@ import numpy as np
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import QualityMeasurement
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_source import MINIMUM_POINTS_FOR_PERIOD_SEARCH, StellarObject
 from astrometricslib.models.target import TargetObjectType
 from astrometricslib.pipelines.photometry.batch import find_star_named, separation_arcsec
 from astrometricslib.pipelines.photometry.metrics import (
@@ -54,6 +55,7 @@ from astrometricslib.pipelines.photometry.processing.target_amplitude import (
     folded_amplitude,
 )
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
     build_and_record_measurements,
@@ -131,12 +133,12 @@ def _saved_catalog_row(catalog_access: Any, star_id: str) -> StellarObject | Non
     return rows[0] if rows else None
 
 
-def target_crowding(stellar_objects: Sequence[StellarObject], target: Any) -> TargetCrowding | None:
+def target_crowding(states: Sequence[StarRunState], target: Any) -> TargetCrowding | None:
     """Find how crowded the target star is, from the reference frame.
 
     Parameters
     ----------
-    stellar_objects : `Sequence` [`StellarObject`]
+    states : `Sequence` [`StarRunState`]
         The run's stars, with their light curves.
     target : `Target`
         The run's target: its id, common name and kind.
@@ -149,20 +151,19 @@ def target_crowding(stellar_objects: Sequence[StellarObject], target: Any) -> Ta
     """
     if target.object_type is not TargetObjectType.STAR:
         return None
-    star = find_star_named(list(stellar_objects), (target.id, target.common_name))
-    if star is None or star.photometry is None:
+    star = find_star_named(list(states), (target.id, target.common_name))
+    if star is None:
         return None
-    light_curve = star.photometry
     return TargetCrowding(
-        star_id=star.id,
-        crowded=light_curve.crowded,
-        nearest_neighbor_distance_px=light_curve.nearest_neighbor_distance_px,
-        nearest_neighbor_flux_ratio=light_curve.nearest_neighbor_flux_ratio,
+        star_id=star.star_id,
+        crowded=star.crowded,
+        nearest_neighbor_distance_px=star.nearest_neighbor_distance_px,
+        nearest_neighbor_flux_ratio=star.nearest_neighbor_flux_ratio,
     )
 
 
 def target_amplitude_inputs(
-    stellar_objects: Sequence[StellarObject],
+    states: Sequence[StarRunState],
     target: Any,
     center_ra: float | None,
     center_dec: float | None,
@@ -172,7 +173,7 @@ def target_amplitude_inputs(
 
     Parameters
     ----------
-    stellar_objects : `Sequence` [`StellarObject`]
+    states : `Sequence` [`StarRunState`]
         The run's stars, with their light curves and period searches.
     target : `Target`
         The run's target: its id, common name and kind.
@@ -193,7 +194,7 @@ def target_amplitude_inputs(
             f"{target.object_type.value} object), so it has no single amplitude"
         )
         return TargetAmplitudeInputs(light_curve_reason=reason, catalog_reason=reason)
-    star = find_star_named(list(stellar_objects), (target.id, target.common_name))
+    star = find_star_named(list(states), (target.id, target.common_name))
     if star is None:
         reason = f"no catalog-identified star in the run carries the target's name {target.id!r}"
         return TargetAmplitudeInputs(light_curve_reason=reason, catalog_reason=reason)
@@ -202,46 +203,49 @@ def target_amplitude_inputs(
         distance = separation_arcsec(star, center_ra, center_dec)
         if distance > maximum_target_distance_arcsec:
             reason = (
-                f"the star named {star.id!r} lies {distance:.0f} arcsec from the target's position, "
+                f"the star named {star.star_id!r} lies {distance:.0f} arcsec from the target's position, "
                 f"farther than {maximum_target_distance_arcsec:.0f}, so the match is not trusted"
             )
             return TargetAmplitudeInputs(light_curve_reason=reason, catalog_reason=reason)
 
-    saved = _saved_catalog_row(catalog_access, star.id)
-    catalog_amplitude = None if saved is None else saved.vsx_amplitude_mag
+    saved = _saved_catalog_row(catalog_access, star.star_id)
+    variability = saved.catalog.variability if saved is not None and saved.catalog is not None else None
+    vsx_entry = variability.vsx if variability is not None else None
+    vsx_was_asked = variability is not None and "VSX" in variability.catalogs
+    catalog_amplitude = None if vsx_entry is None else vsx_entry.amplitude_mag
     if catalog_amplitude is not None:
         catalog_reason = ""
     elif saved is None:
         catalog_reason = "the target star's saved row could not be loaded"
-    elif not saved.vsx_variability_type:
+    elif not vsx_was_asked:
         catalog_reason = "VSX was never asked about the target star"
-    elif not saved.vsx_range_checked:
+    elif vsx_entry is not None and not vsx_entry.range_checked:
         catalog_reason = "saved before VSX ranges were kept; run backfill with --refresh-vsx-ranges"
     else:
         catalog_reason = "VSX lists no brightness range for the target star"
-    catalog_band = "" if saved is None else saved.vsx_magnitude_band
+    catalog_band = "" if vsx_entry is None else vsx_entry.band
 
-    if not star.can_run_period_search:
+    if len(star.curve) < int(resolve(MINIMUM_POINTS_FOR_PERIOD_SEARCH).value):
         return TargetAmplitudeInputs(
-            star_id=star.id,
+            star_id=star.star_id,
             separation_arcsec=distance,
             light_curve_reason="the target star has too few measurements for a period search or a fold",
             catalog_amplitude_mag=catalog_amplitude,
             catalog_reason=catalog_reason,
             catalog_band=catalog_band,
         )
-    periodogram = star.photometry.periodogram if star.photometry is not None else None
+    periodogram = star.periodogram
     if periodogram is not None and periodogram.verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
         period_days: float | None = periodogram.best_period_days
         label = "possible, not confirmed" if periodogram.verdict == VERDICT_POSSIBLE else periodogram.verdict
         period_source = f"the target star's own periodogram ({label})"
-    elif saved is not None and saved.vsx_period_days is not None:
-        period_days = saved.vsx_period_days
+    elif vsx_entry is not None and vsx_entry.period_days is not None:
+        period_days = vsx_entry.period_days
         period_source = "the VSX period"
     else:
         period_days, period_source = None, ""
     common = {
-        "star_id": star.id,
+        "star_id": star.star_id,
         "separation_arcsec": distance,
         "catalog_amplitude_mag": catalog_amplitude,
         "catalog_reason": catalog_reason,
@@ -336,7 +340,7 @@ def target_amplitude_measurements(
 
 
 def record_target_amplitude_quality(
-    stellar_objects: Sequence[StellarObject],
+    states: Sequence[StarRunState],
     target: Any,
     center_ra: float | None,
     center_dec: float | None,
@@ -349,7 +353,7 @@ def record_target_amplitude_quality(
 
     Parameters
     ----------
-    stellar_objects : `Sequence` [`StellarObject`]
+    states : `Sequence` [`StarRunState`]
         The run's stars.
     target : `Target`
         The run's target.
@@ -369,7 +373,7 @@ def record_target_amplitude_quality(
     """
     return build_and_record_measurements(
         lambda: target_amplitude_measurements(
-            target_amplitude_inputs(stellar_objects, target, center_ra, center_dec, catalog_access), context
+            target_amplitude_inputs(states, target, center_ra, center_dec, catalog_access), context
         ),
         f"photometry target amplitude on {context.target_id}",
         config=config,

@@ -180,7 +180,7 @@ def measure_session_tie(
     )
 
 
-def scale_session_stars(stellar_objects: Sequence[Any], factor: float) -> None:
+def scale_session_stars(states: Sequence[Any], factor: float) -> None:
     """Scale one session's normalized levels by the tie factor, in place.
 
     The normalized and detrended fluxes and their errors are multiplied by
@@ -191,24 +191,20 @@ def scale_session_stars(stellar_objects: Sequence[Any], factor: float) -> None:
 
     Parameters
     ----------
-    stellar_objects : `Sequence` [`StellarObject`]
+    states : `Sequence` [`StarRunState`]
         Every star of the session, matched or not, so all levels end on the
         same scale. Stars with no light curve are skipped.
     factor : `float`
         The tie factor. Positive, no units.
     """
-    for star in stellar_objects:
-        photometry = star.photometry
-        if photometry is None:
-            continue
-        photometry.fluxes_normalized = [value * factor for value in photometry.fluxes_normalized]
-        photometry.fluxes_detrended = [value * factor for value in photometry.fluxes_detrended]
-        photometry.fluxes_normalized_errors = [
-            value * factor for value in photometry.fluxes_normalized_errors
-        ]
-        photometry.fluxes_detrended_errors = [value * factor for value in photometry.fluxes_detrended_errors]
-        if photometry.mean_flux is not None:
-            photometry.mean_flux = photometry.mean_flux * factor
+    for state in states:
+        curve = state.curve
+        curve.normalized = curve.normalized * factor
+        curve.detrended = curve.detrended * factor
+        curve.normalized_err = curve.normalized_err * factor
+        curve.detrended_err = curve.detrended_err * factor
+        if state.mean_flux is not None:
+            state.mean_flux = state.mean_flux * factor
 
 
 def log_tied_session(record: SessionTieRecord, target_id: str) -> None:

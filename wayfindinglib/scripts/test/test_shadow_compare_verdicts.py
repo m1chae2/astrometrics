@@ -153,25 +153,13 @@ def test_agreement_gives_no_difference_and_insufficient_data_is_noted() -> None:
     assert script.RULE_UNSURE_GATE_DECIDED in {item.kind for item in found}
 
 
-def test_star_flags() -> None:
-    """Flags worked out from stored numbers match rules by name."""
-    spectrum = SimpleNamespace(
-        self_determined_spectral_type_rms=0.2, rms_gap_to_next_class=0.5, rms_gap_to_second_best=0.01
-    )
-    found = script.compare_star("T", "S", spectrum, [_statement("spectral_class_ambiguous")])
-    kinds = {(item.kind, item.item) for item in found}
-    assert (script.STAR_FLAG_RULE_QUIET, "is_poor_match") in kinds
-    assert (script.STAR_RULE_FIRED_FLAG_CLEAR, "spectral_class_ambiguous") in kinds
-    assert (script.STAR_FLAG_RULE_QUIET, "is_ambiguous") in kinds
-
-
 def test_gates_without_rule_and_report(tmp_path: Path) -> None:
     """The unruled gates are listed and the report counts differences."""
     assert script.gates_without_rule(["stacking.gate_dark_light_leak", "stacking.gate_x"], INDEX) == [
         "stacking.gate_x"
     ]
     difference = script.Difference("T", "stacking", script.GATE_FAILED_NO_RULE, "x", "d")
-    text = script.build_report([difference], 1, 0, ["stacking.gate_x"], {"stacking.gate_x": {"failed": 2}})
+    text = script.build_report([difference], 1, ["stacking.gate_x"], {"stacking.gate_x": {"failed": 2}})
     assert "Differences: 1" in text
     assert "| stacking.gate_x | 0 | 2 | 0 |" in text
     target = tmp_path / "report.md"
@@ -238,7 +226,7 @@ def test_a_matched_reason_counts_failed_rows_without_a_job() -> None:
 def test_the_report_has_a_warnings_section() -> None:
     """The report states old data apart from gaps."""
     counts = script.WarningCheckCounts(matched=3, old_data=2, gaps=1)
-    text = script.build_report([], 1, 0, [], {}, counts)
+    text = script.build_report([], 1, [], {}, counts)
     assert "Flag reasons against job warnings" in text
     assert "old data" in text
 

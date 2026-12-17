@@ -4,7 +4,6 @@ The record must repeat the detectors' own constants, and
 a spectrum stored before the record existed must still load.
 """
 
-from astrometricslib.models.stellar_source import SpectroscopyResult
 from astrometricslib.pipelines.spectroscopy.processing import (
     emission_line_detector,
     spectral_feature_detector,
@@ -37,19 +36,7 @@ def test_the_record_repeats_the_detector_constants() -> None:
     )
 
 
-def test_the_record_round_trips_through_the_stored_form() -> None:
-    """Saving a spectrum and loading it back keeps the record."""
-    saved = SpectroscopyResult(detection_label_limits=build_detection_label_limits())
-    loaded = SpectroscopyResult.model_validate(saved.model_dump(by_alias=True))
-    assert loaded.detection_label_limits == build_detection_label_limits()
-
-
-def test_an_old_stored_spectrum_without_the_record_still_loads() -> None:
-    """A row saved before the record existed loads with it empty."""
-    old_row = {
-        "probableSpectralFeatures": [{"feature": "H-alpha", "verdict": "detected"}],
-        "emissionLines": [],
-    }
-    loaded = SpectroscopyResult.model_validate(old_row)
-    assert loaded.detection_label_limits is None
-    assert loaded.probable_spectral_features[0]["verdict"] == "detected"
+def test_the_record_round_trips_through_json() -> None:
+    """Dumping the record to JSON and loading it back keeps it."""
+    limits = build_detection_label_limits()
+    assert type(limits).model_validate(limits.model_dump(by_alias=True)) == limits

@@ -31,7 +31,7 @@ def _match(main_id: str, ids: str) -> StellarObject:
         "V": MaskedColumn([3.1], mask=[False]),
     })
     stellar_object = StellarObject()
-    _make_star_identifier()._apply_simbad_match(stellar_object, table[0], VEGA_RA_DEG, VEGA_DEC_DEG)
+    _make_star_identifier()._apply_simbad_match(stellar_object, table[0], VEGA_RA_DEG, VEGA_DEC_DEG, 0.5)
     return stellar_object
 
 
@@ -43,10 +43,10 @@ def test_a_star_with_a_gaia_number_is_saved_under_it() -> None:
     )
 
     assert star.id == "Gaia DR3 2026116260337482112"
-    assert star.gaia_dr3_source_id == 2026116260337482112
+    assert star.catalog.gaia_source_id == 2026116260337482112
     assert star.name == "Albireo"
-    assert star.aliases == ["* bet01 Cyg", "HD 183912", "HIP 95947"]
-    assert star.is_catalog_identified
+    assert star.catalog.aliases == ["* bet01 Cyg", "HD 183912", "HIP 95947"]
+    assert star.catalog is not None
 
 
 def test_a_star_without_a_gaia_number_keeps_its_simbad_id() -> None:
@@ -55,4 +55,4 @@ def test_a_star_without_a_gaia_number_keeps_its_simbad_id() -> None:
 
     assert star.id == "* alf Lyr"
     assert star.name == "Vega"
-    assert star.aliases == ["HD 172167"]
+    assert star.catalog.aliases == ["HD 172167"]

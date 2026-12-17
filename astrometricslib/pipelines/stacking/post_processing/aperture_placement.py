@@ -626,6 +626,9 @@ def analyze_faint_sources(plane: np.ndarray) -> FaintSourceAnalysis:
         center = np.median(values)
         values -= center
         np.abs(values, out=values)
+        # `values` already holds the absolute deviations, changed in place to
+        # save memory on a large image, so `robust_sigma` (which would copy
+        # and re-center) is not used.
         sigma = MAD_TO_SIGMA * float(np.median(values))
         del values
         scales.append(sigma)

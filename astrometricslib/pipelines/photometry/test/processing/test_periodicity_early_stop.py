@@ -68,8 +68,8 @@ def test_noise_stops_early_with_the_same_verdict_and_period(
 
     assert exhaustive.shuffle_count == PLANNED_VERSIONS
     assert early.shuffle_count < PLANNED_VERSIONS
-    assert f"stopped after {early.shuffle_count} of {PLANNED_VERSIONS}" in early.note
-    assert exhaustive.note == "" or "stopped" not in exhaustive.note
+    assert f"stopped after {early.shuffle_count} of {PLANNED_VERSIONS}" in " ".join(early.notes)
+    assert "stopped" not in " ".join(exhaustive.notes)
     assert early.verdict == exhaustive.verdict == VERDICT_NOT_DETECTED
     period = "best_period_days" if search_function is lomb_scargle_search else "period_days"
     assert getattr(early, period) == getattr(exhaustive, period)

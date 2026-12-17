@@ -507,10 +507,16 @@ def star_trace_from_result(result: dict[str, Any]) -> StarTrace | None:
         y_px=y_px,
         distance_px=distances,
         box_flux=intensities,
-        box_half_width_px=box_half_widths_px(
-            result.get("trail_width_px"),
-            int(result.get("extraction_radius") or 0),
-            distances.size,
+        # The reading keeps the half-widths it computed; an older result is
+        # given them here, the same way.
+        box_half_width_px=(
+            np.asarray(result["box_half_widths_px"], dtype=float)
+            if result.get("box_half_widths_px") is not None
+            else box_half_widths_px(
+                result.get("trail_width_px"),
+                int(result.get("extraction_radius") or 0),
+                distances.size,
+            )
         ),
         zero_order_x_px=base_x,
         zero_order_y_px=base_y,

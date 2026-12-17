@@ -1,1 +1,5 @@
 file,name,draft_role,draft_source,draft_equipment,related_entry,note
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_STEP_ALONG_TRAIL_PX,,,,,Tuning value (spacing of the width profiles along a trail); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_PROFILE_HALF_WIDTH_RADII,,,,,Tuning value (how far each profile reaches to each side of the trail); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_MINIMUM_PROFILES,,,,,Tuning value (fewest profiles for a trail width); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_BACKGROUND_FRACTION,,,,,Tuning value (outer fraction of a profile that gives the background); to become a TunedParameter once measured

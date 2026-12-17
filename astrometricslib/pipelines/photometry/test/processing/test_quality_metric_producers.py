@@ -8,32 +8,50 @@ astrometry solve and the photometry light curves.
 
 import math
 
+import numpy as np
 import pytest
 
+from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
     median_light_curve_scatter_mag,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import make_curve, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 
-class _LightCurve:
-    """A light-curve stand-in exposing the flux series used."""
+def _star(
+    fluxes: list[float], normalized: list[float] | None = None, detrended: list[float] | None = None
+) -> StarRunState:
+    """Build a star whose light curve carries the given series.
 
-    def __init__(self, fluxes, normalized=None, detrended=None) -> None:  # ruff: ignore[missing-type-function-argument]
-        self.fluxes = fluxes
-        self.fluxes_normalized = normalized or []
-        self.fluxes_detrended = detrended or []
+    Parameters
+    ----------
+    fluxes : `list` [`float`]
+        The raw flux of each point.
+    normalized : `list` [`float`], optional
+        The normalized flux of each point. By default there is none (NaN).
+    detrended : `list` [`float`], optional
+        The detrended flux of each point. By default there is none (NaN).
 
-
-class _Star:
-    """A stellar-object stand-in carrying only a light curve."""
-
-    def __init__(self, light_curve) -> None:  # ruff: ignore[missing-type-function-argument]
-        self.photometry = light_curve
+    Returns
+    -------
+    state : `StarRunState`
+        The star.
+    """
+    count = len(fluxes)
+    curve = make_curve(
+        normalized if normalized is not None else [np.nan] * count,
+        flux=fluxes,
+        detrended=False,
+    )
+    if detrended is not None:
+        curve.detrended = np.asarray(detrended, dtype=float)
+    return make_state("star", curve=curve)
 
 
 def test_a_perfectly_flat_star_scatters_at_zero() -> None:
     """No variation means no scatter."""
-    stars = [_Star(_LightCurve([100.0] * 8))]
+    stars = [_star([100.0] * 8)]
 
     assert median_light_curve_scatter_mag(stars) == pytest.approx(0.0)
 
@@ -45,7 +63,7 @@ def test_scatter_is_reported_in_magnitudes() -> None:
     deviation whose magnitude equivalent is 2.5*log10(1 + sigma/mean).
     """
     fluxes = [110.0, 90.0] * 6
-    stars = [_Star(_LightCurve(fluxes))]
+    stars = [_star(fluxes)]
 
     expected_fraction = pytest.approx(0.1, rel=0.05)
     result = median_light_curve_scatter_mag(stars)
@@ -57,20 +75,18 @@ def test_scatter_is_reported_in_magnitudes() -> None:
 
 def test_the_median_resists_a_few_real_variables() -> None:
     """One genuine variable must not stand in for the field's precision."""
-    steady = [_Star(_LightCurve([100.0, 101.0] * 5)) for _ in range(9)]
-    variable = _Star(_LightCurve([50.0, 150.0] * 5))
+    steady = [_star([100.0, 101.0] * 5) for _ in range(9)]
+    variable = _star([50.0, 150.0] * 5)
 
     assert median_light_curve_scatter_mag([*steady, variable]) < 0.1
 
 
 def test_detrended_fluxes_are_preferred() -> None:
     """Detrending is the last correction, so it is the truest series."""
-    star = _Star(
-        _LightCurve(
-            fluxes=[50.0, 150.0] * 5,
-            normalized=[80.0, 120.0] * 5,
-            detrended=[100.0, 100.0] * 5,
-        )
+    star = _star(
+        [50.0, 150.0] * 5,
+        normalized=[80.0, 120.0] * 5,
+        detrended=[100.0, 100.0] * 5,
     )
 
     assert median_light_curve_scatter_mag([star]) == pytest.approx(0.0)
@@ -78,12 +94,12 @@ def test_detrended_fluxes_are_preferred() -> None:
 
 def test_a_star_with_too_few_points_is_skipped() -> None:
     """Two points cannot describe a scatter."""
-    assert median_light_curve_scatter_mag([_Star(_LightCurve([100.0, 101.0]))]) is None
+    assert median_light_curve_scatter_mag([_star([100.0, 101.0])]) is None
 
 
 def test_non_positive_fluxes_are_kept() -> None:
     """A faint star's measured value at or below zero stays in its scatter."""
-    stars = [_Star(_LightCurve([100.0, 0.0, -5.0, 100.0, 100.0, 100.0]))]
+    stars = [_star([100.0, 0.0, -5.0, 100.0, 100.0, 100.0])]
 
     scatter = median_light_curve_scatter_mag(stars)
 
@@ -96,7 +112,7 @@ def test_no_stars_yields_no_scatter() -> None:
     assert median_light_curve_scatter_mag([]) is None
 
 
-def _identifier_with_separations(separations):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+def _identifier_with_separations(separations: list[float]) -> StarIdentifier:
     """Build a StarIdentifier carrying known match separations.
 
     Returns
@@ -105,8 +121,6 @@ def _identifier_with_separations(separations):  # ruff: ignore[missing-return-ty
         Instance with `catalog_match_separations_arcsec` populated and
         nothing else initialised.
     """
-    from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
-
     identifier = object.__new__(StarIdentifier)
     identifier.catalog_match_separations_arcsec = list(separations)
     return identifier

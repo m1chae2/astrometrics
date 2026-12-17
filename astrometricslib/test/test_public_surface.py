@@ -40,6 +40,7 @@ import importlib
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 import astrometricslib
 from astrometricslib._internal.public_api_rules import (
@@ -185,12 +186,10 @@ EXPECTED_MODULE_NAMES = {
         "TunedParameter",
         "TunedValues",
         "WhenMissing",
-        "AMBIGUOUS_RMS_GAP",
         "ChangeNotice",
         "ConfigTunedValues",
         "LOW_STAR_FRACTION",
         "MOUNT_PERIODIC_ERROR_PERIOD_SECONDS",
-        "NO_GOOD_MATCH_RMS",
         "STRETCHED_STAR_WARNING_ELONGATION",
         "ParameterContext",
         "TYPICAL_GUIDE_CYCLE_SECONDS",
@@ -335,11 +334,9 @@ SUB_API_MEMBERS = {
     "stars": {
         "count_by_class",
         "count_by_target",
-        "create",
         "delete",
         "get",
         "get_data_version",
-        "get_spectrum",
         "get_statistics",
         "measure_periodicity",
         "query",
@@ -474,7 +471,7 @@ def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
     from astrometricslib.models.target import StackConfigurationResult
 
     result = StackConfigurationResult(configuration_key="Cam@300mm")
-    for name in ("wcs", "field_stars", "field_objects", "pictures"):
+    for name in ("wcs", "field_stars", "field_objects", "pictures", "detections"):
         assert name not in StackConfigurationResult.model_fields
         assert isinstance(StackConfigurationResult.__dict__[name], property)
         assert name not in result.model_dump()
@@ -483,7 +480,39 @@ def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
     assert result.wcs is None
     assert result.field_stars == []
     assert result.field_objects == []
+    assert len(result.detections) == 0
+    assert result.detections.colnames == ["star_id", "xcentroid", "ycentroid", "flux", "fwhm"]
     assert result.pictures == []
+
+
+# The public fields of `StellarObject` (#239, "Public names for the star,
+# revision 2", section B): the old star format (position, magnitude, spectral
+# type, aliases, the `gaia_*` and `vsx_*` values, the old photometry and
+# spectroscopy results and the like) is gone.
+BaseModelMembers = tuple(name for name in dir(BaseModel) if not name.startswith("_"))
+
+STAR_FIELDS = {
+    "id",
+    "name",
+    "target_ids",
+    "sky",
+    "sky_err",
+    "sky_job_id",
+    "catalog",
+    "light_curve",
+    "photometry",
+    "variability",
+    "spectra",
+}
+
+
+def test_the_star_pins_its_public_fields_and_members() -> None:
+    """`StellarObject` has the approved fields and `spectrum`, no more."""
+    from astrometricslib.models.stellar_source import StellarObject
+
+    assert set(StellarObject.model_fields) == STAR_FIELDS
+    members = {name for name in dir(StellarObject) if not name.startswith("_")}
+    assert members - set(StellarObject.model_fields) - set(BaseModelMembers) == {"spectrum", "serialize"}
 
 
 def test_the_root_object_only_holds_its_sub_apis() -> None:

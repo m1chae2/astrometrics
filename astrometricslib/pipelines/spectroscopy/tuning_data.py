@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from astropy import units as u
 
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
@@ -63,7 +64,8 @@ class StoredSpectrum:
     wavelength_angstrom : `numpy.ndarray`
         The wavelength grid, in increasing order, finite values only.
     intensity : `numpy.ndarray`
-        The brightness at each wavelength.
+        The brightness at each wavelength (the spectrum's flux, corrected for
+        the instrument response when it was).
     resolution_element_angstrom : `float` or `None`
         How much the instrument blurred the spectrum, when it was recorded.
     extraction_half_width_px : `float` or `None`
@@ -153,23 +155,22 @@ def stored_spectra(targets: Sequence[SpectralTargetStars]) -> list[StoredSpectru
     seen: set[str] = set()
     for entry in targets:
         for star in entry.stars:
-            if not star.has_spectra or star.id in seen:
+            if star.id in seen or (spectrum := star.spectrum) is None:
                 continue
-            record = star.spectroscopy
-            wavelength = np.asarray(record.wavelengths_angstrom, dtype=float)
-            intensity = np.asarray(record.intensities, dtype=float)
+            wavelength = np.asarray(spectrum.data.spectral_axis.to_value(u.AA), dtype=float)
+            intensity = np.asarray(spectrum.data.flux.value, dtype=float)
             if wavelength.size != intensity.size:
                 continue
             valid = np.isfinite(wavelength) & np.isfinite(intensity)
             if valid.sum() < 2:
                 continue
             order = np.argsort(wavelength[valid])
-            diagnostics = record.extraction_diagnostics
+            diagnostics = spectrum.extraction.extraction_diagnostics
             half_width = None
             if diagnostics is not None and diagnostics.aperture_half_width_median_px is not None:
                 half_width = float(diagnostics.aperture_half_width_median_px)
-            elif record.extraction_radius is not None:
-                half_width = float(record.extraction_radius)
+            elif spectrum.extraction.extraction_radius_px is not None:
+                half_width = float(spectrum.extraction.extraction_radius_px)
             seen.add(star.id)
             spectra.append(
                 StoredSpectrum(
@@ -177,9 +178,9 @@ def stored_spectra(targets: Sequence[SpectralTargetStars]) -> list[StoredSpectru
                     target_id=entry.target_id,
                     wavelength_angstrom=wavelength[valid][order],
                     intensity=intensity[valid][order],
-                    resolution_element_angstrom=record.resolution_element_angstrom,
+                    resolution_element_angstrom=spectrum.extraction.resolution_element_angstrom,
                     extraction_half_width_px=half_width,
-                    is_emission_line_source=bool(record.is_emission_line_source),
+                    is_emission_line_source=spectrum.classification.is_emission_source,
                 )
             )
     return spectra

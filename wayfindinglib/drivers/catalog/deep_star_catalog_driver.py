@@ -12,8 +12,8 @@ Until that download has been run, this driver simply returns no stars.
 import logging
 from typing import Any, Protocol
 
-from astrometricslib import StellarObject
 from wayfindinglib.drivers.catalog.base_catalog_driver import CatalogDriver
+from wayfindinglib.models.planning.sky_source import SkySource
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +120,7 @@ class DeepStarCatalogDriver(CatalogDriver):
         dec_degrees: float,
         radius_degrees: float,
         magnitude_limit: float | None = None,
-    ) -> list[StellarObject]:
+    ) -> list[SkySource]:
         """Look up the downloaded stars in a circular sky region.
 
         Parameters
@@ -136,8 +136,8 @@ class DeepStarCatalogDriver(CatalogDriver):
 
         Returns
         -------
-        List[StellarObject]
-            Transient StellarObject instances, brightest first, at most
+        List[SkySource]
+            Transient sky-source records, brightest first, at most
             _MAXIMUM_STARS_PER_QUERY of them. Empty if the catalog has not
             been downloaded. Their IDs are ``Gaia DR3 <source_id>``, the same
             names the star library gives the same stars, so a star that is
@@ -152,7 +152,7 @@ class DeepStarCatalogDriver(CatalogDriver):
         dec_degrees: float,
         radius_degrees: float,
         magnitude_limit: float | None = None,
-    ) -> tuple[list[StellarObject], bool]:
+    ) -> tuple[list[SkySource], bool]:
         """Look up the downloaded stars and say whether the cap cut the list.
 
         Asks the store for one star more than the cap. Getting that extra star
@@ -171,7 +171,7 @@ class DeepStarCatalogDriver(CatalogDriver):
 
         Returns
         -------
-        objects : `list` [`StellarObject`]
+        objects : `list` [`SkySource`]
             The stars, brightest first, at most _MAXIMUM_STARS_PER_QUERY.
         truncated : `bool`
             True when fainter stars in the region were dropped by the cap.
@@ -186,13 +186,17 @@ class DeepStarCatalogDriver(CatalogDriver):
             return [], False
         truncated = len(stars) > _MAXIMUM_STARS_PER_QUERY
         return [
-            StellarObject(
+            SkySource(
                 id=f"Gaia DR3 {source_id}",
                 name=f"Gaia DR3 {source_id}",
+                common_name=f"Gaia DR3 {source_id}",
                 ra=star_ra,
                 dec=star_dec,
                 magnitude=magnitude,
-                spectralType="",
+                spectral_type="",
+                type="star",
+                is_global=True,
+                catalog_source=self.driver_name,
             )
             for source_id, star_ra, star_dec, magnitude in stars[:_MAXIMUM_STARS_PER_QUERY]
         ], truncated

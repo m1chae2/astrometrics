@@ -13,8 +13,10 @@ under its group heading. These tests check, from the source files alone:
   page's own title;
 - every link and anchor in ``llms.txt``, the topic map for AI agents at the
   repository root, resolves, and the map covers the site's key pages;
-- every link to the OpenStax textbook *Astronomy 2e* names a real section by
-  its exact number and title.
+- every link to an OpenStax textbook (*Astronomy 2e*, *Introductory
+  Statistics 2e*, *Principles of Data Science*, *University Physics Volume
+  3*, *Introduction to Python Programming*) names a real section of that
+  book by its exact number and title.
 """
 
 import re
@@ -232,33 +234,85 @@ def test_llms_txt_covers_the_key_pages() -> None:
     assert not missing, f"llms.txt should link {missing}"
 
 
-ASTRONOMY_2E_SECTIONS = REPO_ROOT / "build" / "documentation" / "astronomy2e_sections.tsv"
-ASTRONOMY_2E_LINK = re.compile(
-    r"\[\*Astronomy 2e\*, ([^\]]+)\]\(https://openstax\.org/books/astronomy-2e/pages/([a-z0-9-]+)\)"
+BOOK_SECTION_FOLDER = REPO_ROOT / "build" / "documentation"
+# Each book: the italic name written in the link text, the slug in the web
+# address, and the file that lists its sections.
+TEXTBOOKS = (
+    ("Astronomy 2e", "astronomy-2e", "astronomy2e_sections.tsv"),
+    ("Introductory Statistics 2e", "introductory-statistics-2e", "introductory_statistics_2e_sections.tsv"),
+    ("Principles of Data Science", "principles-data-science", "principles_of_data_science_sections.tsv"),
+    (
+        "University Physics Volume 3",
+        "university-physics-volume-3",
+        "university_physics_volume_3_sections.tsv",
+    ),
+    (
+        "Introduction to Python Programming",
+        "introduction-python-programming",
+        "introduction_to_python_programming_sections.tsv",
+    ),
 )
-ANY_ASTRONOMY_2E_URL = re.compile(r"openstax\.org/books/astronomy-2e/pages/([a-z0-9-]+)")
 
 
-def test_astronomy_2e_links_name_real_sections() -> None:
-    """Each *Astronomy 2e* link names a section of the book by its exact title.
+def _read_sections(section_file: str) -> dict[str, str]:
+    """Read a book's section file into a slug-to-title map.
 
-    The link text gives the section number and title, so a reader can also
-    find the section in a printed or downloaded copy of the book
-    (documentation conventions §6.5).
+    Parameters
+    ----------
+    section_file : `str`
+        File name under ``build/documentation/``. Comment lines start with
+        ``#``; each other line is the slug, a tab, then the number and title.
+
+    Returns
+    -------
+    sections : `dict` [`str`, `str`]
+        Section slug to its number and title.
     """
     sections = {}
-    for line in ASTRONOMY_2E_SECTIONS.read_text(encoding="utf-8").splitlines():
+    for line in (BOOK_SECTION_FOLDER / section_file).read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
             slug, title = line.split("\t")
             sections[slug] = title
+    return sections
+
+
+def test_textbook_section_files_parse() -> None:
+    """Each section file holds comment lines and slug-tab-title lines only."""
+    for name, _, section_file in TEXTBOOKS:
+        lines = (BOOK_SECTION_FOLDER / section_file).read_text(encoding="utf-8").splitlines()
+        rows = [line for line in lines if line and not line.startswith("#")]
+        assert lines[0].startswith("#"), f"{section_file} starts with a comment line"
+        assert rows, f"{section_file} lists no sections of {name}"
+        for row in rows:
+            fields = row.split("\t")
+            assert len(fields) == 2, f"{section_file}: {row!r} is not 'slug<TAB>title'"
+            assert re.fullmatch(r"[a-z0-9-]+", fields[0]), f"{section_file}: bad slug {fields[0]!r}"
+            assert fields[1].strip() == fields[1] and fields[1], f"{section_file}: bad title {fields[1]!r}"
+        assert len(_read_sections(section_file)) == len(rows), f"{section_file} repeats a slug"
+
+
+def test_textbook_links_name_real_sections() -> None:
+    """Each OpenStax textbook link names a real section by its exact title.
+
+    The link text gives the book, then the section number and title, so a
+    reader can also find the section in a printed or downloaded copy of the
+    book (documentation conventions §6.5). Any link to a book's pages without
+    that text fails.
+    """
     problems = []
-    for page in _pages():
-        text = page.read_text(encoding="utf-8")
-        where = page.relative_to(REPO_ROOT)
-        named = {slug for _, slug in ASTRONOMY_2E_LINK.findall(text)}
-        for title, slug in ASTRONOMY_2E_LINK.findall(text):
-            if sections.get(slug) != title:
-                problems.append(f"{where}: {slug!r} is {sections.get(slug)!r}, not {title!r}")
-        for slug in set(ANY_ASTRONOMY_2E_URL.findall(text)) - named:
-            problems.append(f"{where}: link to {slug!r} lacks the '*Astronomy 2e*, <number and title>' text")
-    assert not problems, f"Fix these Astronomy 2e links: {problems}"
+    for name, book_slug, section_file in TEXTBOOKS:
+        sections = _read_sections(section_file)
+        link = re.compile(
+            rf"\[\*{re.escape(name)}\*, ([^\]]+)\]\(https://openstax\.org/books/{book_slug}/pages/([a-z0-9-]+)\)"
+        )
+        any_url = re.compile(rf"openstax\.org/books/{book_slug}/pages/([a-z0-9-]+)")
+        for page in _pages():
+            text = page.read_text(encoding="utf-8")
+            where = page.relative_to(REPO_ROOT)
+            named = {slug for _, slug in link.findall(text)}
+            for title, slug in link.findall(text):
+                if sections.get(slug) != title:
+                    problems.append(f"{where}: {slug!r} is {sections.get(slug)!r}, not {title!r}")
+            for slug in set(any_url.findall(text)) - named:
+                problems.append(f"{where}: link to {slug!r} lacks the '*{name}*, <number and title>' text")
+    assert not problems, f"Fix these textbook links: {problems}"

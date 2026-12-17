@@ -14,10 +14,11 @@ with the pipeline's own path, and lists every disagreement.
   this library), so the two are compared as a scale factor and the targets
   that depart from it are listed. The pipeline's own method is also re-run on
   each stored stack to catch numbers saved by an older version of the code.
-- For each star with a light curve: the coefficient of variation (CV) and the
-  mean brightness, from the stored measurements.
-- For each star with a "detected" or "possible" period: the strongest period
-  of a fresh Lomb-Scargle periodogram of its stored light curve.
+- For each variability result of each star (one for each setup and filter):
+  the coefficient of variation (CV), from the rows of the light curve for
+  that setup and filter; and, for a star with one result, the mean brightness.
+- For each result with a "detected" or "possible" period: the strongest
+  period of a fresh Lomb-Scargle periodogram of its stored light curve.
 
 It reads the catalog database and the stack files and writes nothing.
 
@@ -34,6 +35,7 @@ import sqlite3
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -43,7 +45,7 @@ from scipy.ndimage import maximum_filter
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_image_fwhm
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # How closely two star widths must agree to count as the same measurement.
 # The two methods weigh a star's wings differently, so they are not expected
@@ -177,7 +179,7 @@ def independent_fwhm(data: np.ndarray) -> float | None:
     if finite.size == 0:
         return None
     sky = float(np.median(finite))
-    sigma = MAD_TO_SIGMA * float(np.median(np.abs(finite - sky))) or 1e-12
+    sigma = float(robust_sigma(finite)) or 1e-12
     local_maximum = maximum_filter(image, size=_ISOLATION_PX) == image
     ceiling = float(np.nanmax(image))
     peaks = np.argwhere(local_maximum & (image > sky + _PEAK_SIGMA * sigma) & (image < 0.98 * ceiling))
@@ -224,18 +226,21 @@ def recompute_cv(fluxes: Sequence[float]) -> tuple[float, float] | None:
     Parameters
     ----------
     fluxes : `Sequence` [`float`]
-        The stored brightness measurements.
+        The stored brightness measurements (the detrended flux, or the
+        normalized flux when there is none).
 
     Returns
     -------
     cv, mean : `tuple` [`float`, `float`] or `None`
-        Population standard deviation over mean, and the mean, of the positive
-        values; `None` if fewer than three are positive.
+        Sample standard deviation over mean, and the mean, of the finite
+        values (as the pipeline does); `None` if fewer than three are finite
+        or the mean is not positive.
     """
-    values = np.array([flux for flux in fluxes if flux and flux > 0], dtype=float)
+    values = np.asarray(fluxes, dtype=float)
+    values = values[np.isfinite(values)]
     if values.size < 3 or float(np.mean(values)) <= 0:
         return None
-    return float(np.std(values) / np.mean(values)), float(np.mean(values))
+    return float(np.std(values, ddof=1) / np.mean(values)), float(np.mean(values))
 
 
 def recompute_period(time_days: np.ndarray, flux: np.ndarray, minimum: float, maximum: float) -> float:
@@ -351,8 +356,56 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
     return [zero_check, saturation_check, reproduction_check, fwhm_check]
 
 
+def _setup_rows(light_curve: Any, configuration_id: str | None, filter_name: str | None) -> Any:
+    """Pick the measured rows of one setup and filter from a light curve.
+
+    Parameters
+    ----------
+    light_curve : `astropy.timeseries.TimeSeries`
+        The star's light curve.
+    configuration_id, filter_name : `str` or `None`
+        The setup and filter of the variability result.
+
+    Returns
+    -------
+    rows : `astropy.timeseries.TimeSeries`
+        The rows of that setup and filter that the star did not saturate in
+        (the pipeline leaves saturated points out of its tests).
+    """
+    keep = ~np.asarray(light_curve["saturated"], dtype=bool)
+    if configuration_id is not None:
+        keep &= np.asarray(light_curve["configuration_id"]) == configuration_id
+    if filter_name is not None:
+        keep &= np.asarray(light_curve["filter"]) == filter_name
+    return light_curve[keep]
+
+
+def _series_of(rows: Any) -> np.ndarray:
+    """Give the values the variability tests read: detrended, else normalized.
+
+    Parameters
+    ----------
+    rows : `astropy.timeseries.TimeSeries`
+        The rows of one setup.
+
+    Returns
+    -------
+    values : `numpy.ndarray`
+        The detrended flux when any row has one, otherwise the normalized flux.
+    """
+    detrended = np.asarray(rows["detrended_flux"].value, dtype=float)
+    if np.isfinite(detrended).any():
+        return detrended
+    return np.asarray(rows["normalized_flux"].value, dtype=float)
+
+
 def check_light_curves(connection: sqlite3.Connection, stacks_path: str | None = None) -> list[Comparison]:
     """Recompute each star's CV, mean brightness and best period.
+
+    Each variability result of a star (one for each setup and filter) is
+    checked against the rows of the star's light curve for that setup and
+    filter. The mean brightness is stored once for the star, so it is
+    compared only for a star with a single result.
 
     Parameters
     ----------
@@ -380,49 +433,53 @@ def check_light_curves(connection: sqlite3.Connection, stacks_path: str | None =
     ]
     database_path = connection.execute("PRAGMA database_list").fetchone()[2]
     for star in StarStore(database_path, stacks_path).read_with(connection, star_ids):
-        star_id = star.id
-        photometry = star.photometry.model_dump(by_alias=True, mode="json") if star.photometry else {}
-        fluxes = photometry.get("fluxesDetrended") or photometry.get("fluxesNormalized") or []
-        recomputed = recompute_cv(fluxes)
-        stored_cv = photometry.get("coefficientOfVariation")
-        if recomputed is not None and stored_cv is not None:
-            cv_check.record(
-                star_id,
-                float(stored_cv),
-                recomputed[0],
-                abs(float(stored_cv) - recomputed[0]) <= CV_RELATIVE_TOLERANCE * max(float(stored_cv), 1e-9),
-            )
-            stored_mean = photometry.get("meanFlux")
-            if stored_mean:
-                mean_check.record(
-                    star_id,
-                    float(stored_mean),
-                    recomputed[1],
-                    abs(float(stored_mean) - recomputed[1])
-                    <= CV_RELATIVE_TOLERANCE * abs(float(stored_mean)),
+        light_curve = star.light_curve
+        if light_curve is None:
+            continue
+        for result in star.variability:
+            item = f"{star.id} ({result.configuration_id}, {result.filter})"
+            rows = _setup_rows(light_curve, result.configuration_id, result.filter)
+            fluxes = _series_of(rows)
+            recomputed = recompute_cv(fluxes)
+            stored_cv = result.coefficient_of_variation
+            if recomputed is not None and stored_cv is not None:
+                cv_check.record(
+                    item,
+                    float(stored_cv),
+                    recomputed[0],
+                    abs(float(stored_cv) - recomputed[0])
+                    <= CV_RELATIVE_TOLERANCE * max(float(stored_cv), 1e-9),
                 )
-        periodogram = photometry.get("periodogram") or {}
-        if periodogram.get("verdict") in ("detected", "possible") and periodogram.get("bestPeriodDays"):
-            stamps = photometry.get("timestamps") or []
-            count = min(len(stamps), len(fluxes))
-            if count >= 8:
-                from datetime import datetime
-
-                times = np.array([
-                    datetime.fromisoformat(stamp).timestamp() / 86400.0 for stamp in stamps[:count]
-                ])
-                times -= times.min()
-                span = float(times.max())
-                stored_period = float(periodogram["bestPeriodDays"])
-                minimum = float(periodogram.get("searchedMinPeriodDays") or stored_period / 2)
-                maximum = float(periodogram.get("searchedMaxPeriodDays") or stored_period * 2)
-                fresh = recompute_period(times, np.array(fluxes[:count], dtype=float), minimum, maximum)
-                period_check.record(
-                    star_id,
-                    stored_period,
-                    fresh,
-                    abs(1.0 / stored_period - 1.0 / fresh) <= 2.0 / max(span, 1e-9),
-                )
+                stored_mean = star.photometry.mean_flux if star.photometry is not None else None
+                if stored_mean is not None and len(star.variability) == 1 and stored_mean.value:
+                    mean_check.record(
+                        item,
+                        float(stored_mean.value),
+                        recomputed[1],
+                        abs(float(stored_mean.value) - recomputed[1])
+                        <= CV_RELATIVE_TOLERANCE * abs(float(stored_mean.value)),
+                    )
+            periodogram = result.periodogram
+            if (
+                periodogram is not None
+                and periodogram.verdict in ("detected", "possible")
+                and periodogram.best_period_days
+            ):
+                finite = np.isfinite(fluxes)
+                if int(finite.sum()) >= 8:
+                    times = np.asarray(rows["time"].jd, dtype=float)[finite]
+                    times -= times.min()
+                    span = float(times.max())
+                    stored_period = float(periodogram.best_period_days)
+                    minimum = float(periodogram.searched_min_period_days or stored_period / 2)
+                    maximum = float(periodogram.searched_max_period_days or stored_period * 2)
+                    fresh = recompute_period(times, fluxes[finite], minimum, maximum)
+                    period_check.record(
+                        item,
+                        stored_period,
+                        fresh,
+                        abs(1.0 / stored_period - 1.0 / fresh) <= 2.0 / max(span, 1e-9),
+                    )
     return [cv_check, mean_check, period_check]
 
 

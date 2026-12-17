@@ -1,6 +1,6 @@
 # Glossary
 
-This glossary defines the terms used on more than one page of the site. Each entry links to the page that explains the term. A kind of sky object links to the section of the free textbook *Astronomy 2e* that explains it.
+This glossary defines the terms used on more than one page of the site. Each entry links to the page that explains the term. A kind of sky object, and a term that a free OpenStax textbook teaches, links to the section of the textbook that explains it.
 
 ## Frames and calibration
 
@@ -48,6 +48,8 @@ This glossary defines the terms used on more than one page of the site. Each ent
 
 | Term | Definition |
 | --- | --- |
+| Airmass | How much air the light of a star crosses: 1 straight overhead, larger toward the horizon. See [Air and time](basics/brightness.md#air-and-time). Learn more: [*Astronomy 2e*, 8.3 Earth’s Atmosphere](https://openstax.org/books/astronomy-2e/pages/8-3-earths-atmosphere). |
+| Barycentric time (BJD_TDB) | A time given as a continuous count of days (the Julian date) and corrected to the center of the solar system, so that the motion of Earth does not shift the timing. See [Air and time](basics/brightness.md#air-and-time). Learn more: [*Astronomy 2e*, 1.5 Consequences of Light Travel Time](https://openstax.org/books/astronomy-2e/pages/1-5-consequences-of-light-travel-time). |
 | B−V color | The B magnitude minus the V magnitude of a star, a measure of its color and temperature. See [Magnitudes](basics/brightness.md#magnitudes). |
 | Comparison star | A steady star in the same field that a measurement is compared against. See [Comparison stars](basics/brightness.md#comparison-stars). |
 | Light curve | A star's brightness plotted against time. See [Light curves](basics/brightness.md#light-curves). |
@@ -59,10 +61,20 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Term | Definition |
 | --- | --- |
 | Absorption and emission lines | Narrow dark dips and bright peaks in a spectrum, at wavelengths set by kinds of atoms. See [Absorption lines](basics/spectra.md#absorption-lines). |
+| Class probability | How likely it is, from 0% to 100%, that the class letter of a measured spectral type is right. It was checked against catalog types, so a higher value means the letter is right more often. See [Star classes](basics/spectra.md#star-classes). |
+| Continuum | The smooth part of a spectrum that the star would show without its lines. A line depth is measured against it. See [Absorption lines](basics/spectra.md#absorption-lines). Learn more: [*Astronomy 2e*, 5.3 Spectroscopy in Astronomy](https://openstax.org/books/astronomy-2e/pages/5-3-spectroscopy-in-astronomy). |
+| Equivalent width | The width, in Å, of a fully dark band that would remove the same light as a line. It does not depend on the blur of the instrument. See [Absorption lines](basics/spectra.md#absorption-lines). |
 | Grating | A clear plate of fine parallel lines that spreads each star's light into a spectrum. See [Grating](basics/spectra.md#grating). |
+| Instrument response | The smooth tilt that the grating, optics, air and sensor put on every spectrum. It is measured once on a star of known spectrum and divided out. See [Spectroscopy](pipelines/spectroscopy.md). |
+| Reddening | The extra B−V color that dust between a star and the telescope gives the star, because dust absorbs blue light more than red. See [Dust reddening](basics/spectra.md#dust-reddening). Learn more: [*Astronomy 2e*, 20.3 Cosmic Dust](https://openstax.org/books/astronomy-2e/pages/20-3-cosmic-dust). |
+| Redshift | The change in wavelength of a line divided by its wavelength at rest. A source moving away from us shows a positive redshift. See [Redshift and velocity](basics/spectra.md#redshift-and-velocity). Learn more: [*Astronomy 2e*, 5.6 The Doppler Effect](https://openstax.org/books/astronomy-2e/pages/5-6-the-doppler-effect). |
+| Spectral type range | The earliest and latest spectral types of the span that probably holds the true type of a star. A narrow range means one type fits well. See [Star classes](basics/spectra.md#star-classes). |
 | Spectrum | The amount of light of a star at each wavelength. See [Spectrum](basics/spectra.md#spectrum). |
 | Spectrum trail | The spread-out spectrum of a star in a frame taken through the grating. See [Spectroscopy](pipelines/spectroscopy.md). |
 | Star Analyzer 200 | A grating with 200 lines per millimeter. See [Grating](basics/spectra.md#grating). |
+| Template | A reference spectrum of a star of known type, to which a measured spectrum is compared. See [Spectroscopy](pipelines/spectroscopy.md). |
+| Wavelength zero point | A constant shift of every wavelength of one spectrum, caused by an error in the position of the zero order. The pipeline measures it from the lines of the spectrum. See [Spectroscopy](pipelines/spectroscopy.md). |
+| Zero order | The point image of a star that the grating does not bend, beside its spectrum trail. Wavelengths are counted from it. See [Grating](basics/spectra.md#grating). Learn more: [*University Physics Volume 3*, 4.4 Diffraction Gratings](https://openstax.org/books/university-physics-volume-3/pages/4-4-diffraction-gratings). |
 
 ## Asteroids
 
@@ -71,6 +83,23 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Asteroid detection | The pipeline that finds moving objects in a sequence of frames. See [Asteroid detection](pipelines/asteroid_detection.md). |
 | Moving object | A solar-system body that shifts against the stars from frame to frame. See [Moving objects](basics/moving_objects.md). |
 | Streak | A line drawn in a frame by a satellite, meteor or other fast mover. See [Similar features](basics/moving_objects.md#similar-features). |
+
+## Measurements and statistics
+
+| Term | Definition |
+| --- | --- |
+| Catalog value | A value that a star catalog lists, such as a catalog magnitude, position or spectral type. The app stores it apart from measured values. See [Star](introduction/stored_data.md#star). |
+| Chance of noise (false-alarm probability) | How often noise alone would give a result at least as strong as the one found. It is a p-value. A small chance is evidence of a real signal. See [Error bars and chance of noise](basics/brightness.md#error-bars-and-chance-of-noise). Learn more: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses). |
+| Error bar | The size of the scatter that noise adds to a measurement, written as one standard deviation (1σ). About 68% of repeated measurements fall within one error bar of the true value. See [Error bars and chance of noise](basics/brightness.md#error-bars-and-chance-of-noise). Learn more: [*Introductory Statistics 2e*, 6.2 Using the Normal Distribution](https://openstax.org/books/introductory-statistics-2e/pages/6-2-using-the-normal-distribution). |
+| False-discovery value (q-value) | The p-value corrected for the number of stars or searches tested together. It is the share of false detections among all the results accepted at that level. Learn more: [*Introductory Statistics 2e*, 9.2 Outcomes and the Type I and Type II Errors](https://openstax.org/books/introductory-statistics-2e/pages/9-2-outcomes-and-the-type-i-and-type-ii-errors). |
+| Measured value | A value that the app measured from the user's frames, such as a measured position, a light curve or a spectral type. See [Star](introduction/stored_data.md#star). |
+| Median absolute deviation (MAD) | A measure of spread that outliers hardly change: the median of the distances of the values from their median. Multiplied by 1.4826, it equals the standard deviation of a normal distribution. |
+| p-value | The chance that noise alone gives a result at least as strong as the one found. Learn more: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses). |
+| Proper motion | The slow drift of a star across the sky, in arcseconds per year. See [Measured and catalog positions](basics/sky_positions.md#measured-and-catalog-positions). Learn more: [*Astronomy 2e*, 17.4 Using Spectra to Measure Stellar Radius, Composition, and Motion](https://openstax.org/books/astronomy-2e/pages/17-4-using-spectra-to-measure-stellar-radius-composition-and-motion). |
+| Sigma clipping | Discarding values that lie more than a set number of standard deviations from the middle, then repeating on what is left. Learn more: [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers). |
+| Signal-to-noise ratio | The strength of a signal divided by the size of its noise. A high ratio means a clean measurement. |
+| Significance | A value divided by its error bar, written in σ. A line depth of 5σ is five error bars deep. Learn more: [*Introductory Statistics 2e*, 6.1 The Standard Normal Distribution](https://openstax.org/books/introductory-statistics-2e/pages/6-1-the-standard-normal-distribution). |
+| Stetson J | An index of variability that compares each pair of measurements close in time. It is near 0 for a constant star and above 0 for a star that changes smoothly. See [Photometry](pipelines/photometry.md). |
 
 ## Sky objects
 

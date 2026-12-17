@@ -15,9 +15,10 @@ and an emission line a negative one. The EW of a Gaussian dip with depth `d`
 (a fraction of the continuum) and standard deviation `s` is
 ``d * s * sqrt(2 * pi)``.
 
-How `C` is found: the same way the feature detector finds it. A polynomial
-of degree `CONTINUUM_POLYNOMIAL_DEGREE` (a quadratic) is fitted, without
-weights, to two bands on either side of the feature. The detector starts its
+How `C` is found: the same way the feature detector finds it, with the same
+code (`side_band_continuum`). A polynomial of degree
+`CONTINUUM_POLYNOMIAL_DEGREE` (a quadratic) is fitted, without weights, to
+two bands on either side of the feature. The detector starts its
 bands 1.5 resolution elements from the line's center. The EW integrates over
 1.5 line-spread widths (full widths at half maximum) either side, which in the
 red is wider than 1.5 resolution elements because the blur grows with
@@ -75,6 +76,12 @@ from astrometricslib.models.tuned_parameter import (
     ParameterRole,
     ParameterSource,
     TunedParameter,
+)
+from astrometricslib.pipelines.spectroscopy.processing.side_band_continuum import (
+    evaluate_continuum,
+    fit_continuums,
+    has_both_sides,
+    side_band_mask,
 )
 
 # How many line-spread widths (full widths at half maximum) either side of
@@ -227,16 +234,16 @@ def measure_equivalent_width(
     window_half_width = resolve(EQUIVALENT_WIDTH_WINDOW_LINE_SPREADS).value * line_spread_angstrom
     inner = max(inner_band_edge_angstrom, window_half_width)
     outer = inner + band_width_angstrom
-    distance = np.abs(wavelength - center_angstrom)
-    in_window = distance <= window_half_width
-    in_band = (distance > inner) & (distance <= outer)
+    offsets = wavelength - center_angstrom
+    in_window = np.abs(offsets) <= window_half_width
+    in_band = side_band_mask(offsets, inner, outer)
     if (
         in_window.sum() < resolve(_MINIMUM_WINDOW_POINTS).value
         or in_band.sum() < resolve(_MINIMUM_BAND_POINTS).value
     ):
         return None
     band_wavelength = wavelength[in_band]
-    if not ((band_wavelength < center_angstrom).any() and (band_wavelength > center_angstrom).any()):
+    if not has_both_sides(offsets, in_band):
         return None
 
     window_wavelength = wavelength[in_window]
@@ -253,8 +260,9 @@ def measure_equivalent_width(
     band_design = np.vander(band_x, polynomial_degree + 1)
     window_design = np.vander(window_x, polynomial_degree + 1)
 
-    coefficients, *_ = np.linalg.lstsq(band_design, values[in_band], rcond=None)
-    continuum = window_design @ coefficients
+    coefficients = fit_continuums(band_x[None, :], values[in_band][None, :], polynomial_degree)
+    continuum = evaluate_continuum(coefficients, window_x[None, :])[0]
+    coefficients = coefficients[0]
     if np.any(continuum <= 0):
         return None
 

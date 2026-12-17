@@ -9,7 +9,9 @@ be rebuilt.
 
 from pathlib import Path
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 from pytest_mock import MockerFixture
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
@@ -35,8 +37,8 @@ def storage(tmp_path: Path) -> CatalogAccess:
     access = CatalogAccess(config)
     access.put(
         [
-            StellarObject(id="HD 0004", name="A", ra=1.0, dec=2.0),
-            StellarObject(id="HIP 35136", name="B", ra=3.0, dec=4.0),
+            StellarObject(id="HD 0004", name="A", sky=SkyCoord(1.0 * u.deg, 2.0 * u.deg)),
+            StellarObject(id="HIP 35136", name="B", sky=SkyCoord(3.0 * u.deg, 4.0 * u.deg)),
         ],
         "stellar_catalog",
         {},
@@ -66,7 +68,8 @@ def test_find_star_reads_the_ids_once_while_the_catalog_is_unchanged(
 def test_find_star_rebuilds_the_map_after_a_write(storage: CatalogAccess, mocker: MockerFixture) -> None:
     """A star added later is found by another spelling; ids are read again."""
     assert find_star(storage, "HIP_40000") is None
-    storage.put([StellarObject(id="HIP 40000", name="C", ra=5.0, dec=6.0)], "stellar_catalog", {})
+    star = StellarObject(id="HIP 40000", name="C", sky=SkyCoord(5.0 * u.deg, 6.0 * u.deg))
+    storage.put([star], "stellar_catalog", {})
     spy = mocker.spy(storage, "list_star_ids")
     assert find_star(storage, "HIP_40000").id == "HIP 40000"
     assert spy.call_count == 1

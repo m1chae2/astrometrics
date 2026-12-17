@@ -55,6 +55,7 @@ from astrometricslib.pipelines.astrometry.processing.point_source_test import (
 )
 from astrometricslib.pipelines.astrometry.processing.star_detection import (
     COLOR_DETECTION_BIN_FACTOR,
+    ViewingStars,
     find_unique_stars,
 )
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import STAR_FINDER_THRESHOLD_SIGMA
@@ -178,21 +179,26 @@ def measure_detections_in_file(path: str) -> FoundStars:
     return measurement
 
 
-def save_run_detections(path: str) -> bool:
+def save_run_detections(path: str, viewing: ViewingStars | None = None) -> bool:
     """Save the viewing list of a stack, next to the stack.
 
-    The run itself finds the separated list that plate solving needs, which
+    The run's own list is the separated list that plate solving needs, which
     drops the fainter star of a close pair. The viewer and the star naming
-    need the pairs, so this finds the viewing list (`_find_detections`) and
-    saves that. Call it after the run has finished changing the file (it
-    writes the solved coordinates into the header), so the saved size and
-    modification time are the ones the viewer will see. Only a stack gets a
-    file: a single frame belongs to the raw folders, where nothing is written.
+    need the pairs, so this saves the viewing list: the one the run found
+    with its own list (``viewing``), or else one found now
+    (`_find_detections`). Call it after the run has finished changing the
+    file (it writes the solved coordinates into the header), so the saved
+    size and modification time are the ones the viewer will see. Only a stack
+    gets a file: a single frame belongs to the raw folders, where nothing is
+    written.
 
     Parameters
     ----------
     path : `str`
         The stack's FITS file.
+    viewing : `ViewingStars`, optional
+        The viewing list the run found in this file's pixels (see
+        `find_run_stars`). `None` finds it now.
 
     Returns
     -------
@@ -203,7 +209,14 @@ def save_run_detections(path: str) -> bool:
         image = AstrometricsImage(path)
         if int(image.header.get("STACKCNT", 0) or 0) <= 1:
             return False
-        measurement, dropped = _find_detections(path)
+        if viewing is None:
+            measurement, dropped = _find_detections(path)
+        else:
+            data, _is_color_frame = _plane_of(image)
+            measurement = _build_measurement(data, image.header, viewing)
+            dropped = (
+                _dropped_records(viewing.report) if isinstance(viewing.report, PointSourceReport) else []
+            )
     except (OSError, ValueError, TypeError, InvalidArgumentError) as error:
         logger.debug("Could not save the detection list of %s: %s", path, error)
         return False
@@ -227,12 +240,53 @@ def _find_detections(path: str) -> tuple[FoundStars, list[dict[str, Any]]]:
         1-based pixels, ``flux``, ``point_source`` (its scores, status
         ``"dropped"``) and ``reason``.
 
+    Notes
+    -----
+    An image with no pixel data raises `InvalidArgumentError` (see
+    `_plane_of`).
+    """
+    image = AstrometricsImage(path)
+    data, is_color_frame = _plane_of(image)
+    # The finder is built exactly as the run builds it, so the markers are
+    # the stars a run finds. The run reads each star's radius; the viewer
+    # does not, so it is skipped here.
+    detector = SourceDetector(keep_close_pairs=True)
+    _, unique_sources = find_unique_stars(detector, data, is_color_frame=is_color_frame, with_radius=False)
+    report = detector.last_point_source_report
+    viewing = ViewingStars(
+        sources=unique_sources,
+        report=report if isinstance(report, PointSourceReport) else None,
+        kernel_fwhm_px=float(detector.fwhm),
+        noise=float(detector.last_background_noise or 0.0),
+        threshold_sigma=float(detector.threshold_sigma),
+        binned_on_color=is_color_frame,
+    )
+    measurement = _build_measurement(data, image.header, viewing)
+    dropped = _dropped_records(viewing.report) if viewing.report is not None else []
+    return measurement, dropped
+
+
+def _plane_of(image: AstrometricsImage) -> tuple[np.ndarray, bool]:
+    """Give the one plane of pixels the finder searches, as the run reads it.
+
+    Parameters
+    ----------
+    image : `AstrometricsImage`
+        The opened image.
+
+    Returns
+    -------
+    data : `numpy.ndarray`
+        The two-dimensional pixels. The channels of a color frame are
+        averaged into one plane.
+    is_color_frame : `bool`
+        Whether the image was a color frame.
+
     Raises
     ------
     InvalidArgumentError
         If the image has no pixel data.
     """
-    image = AstrometricsImage(path)
     raw = image.data
     if raw is None or np.asarray(raw).size == 0:
         raise InvalidArgumentError("The image has no pixel data.")
@@ -243,15 +297,7 @@ def _find_detections(path: str) -> tuple[FoundStars, list[dict[str, Any]]]:
     data = np.asarray(data, dtype=float)
     if data.ndim != 2:
         raise InvalidArgumentError("The image has no pixel data.")
-    # The finder is built exactly as the run builds it, so the markers are
-    # the stars a run finds. The run reads each star's radius; the viewer
-    # does not, so it is skipped here.
-    detector = SourceDetector(keep_close_pairs=True)
-    _, unique_sources = find_unique_stars(detector, data, is_color_frame=is_color_frame, with_radius=False)
-    measurement = _build_measurement(data, image.header, unique_sources, detector, is_color_frame)
-    report = detector.last_point_source_report
-    dropped = _dropped_records(report) if isinstance(report, PointSourceReport) else []
-    return measurement, dropped
+    return data, is_color_frame
 
 
 def _dropped_records(report: PointSourceReport) -> list[dict[str, Any]]:
@@ -279,13 +325,7 @@ def _dropped_records(report: PointSourceReport) -> list[dict[str, Any]]:
     ]
 
 
-def _build_measurement(
-    data: np.ndarray,
-    header: Any,
-    unique_sources: list[dict[str, Any]],
-    detector: SourceDetector,
-    binned_on_color: bool,
-) -> FoundStars:
+def _build_measurement(data: np.ndarray, header: Any, viewing: ViewingStars) -> FoundStars:
     """Turn the finder's stars into the result, with the circle size.
 
     The image's own star width is recorded in a context of its own, so it
@@ -297,12 +337,9 @@ def _build_measurement(
         Its two-dimensional pixels.
     header : `astropy.io.fits.Header`
         Its header.
-    unique_sources : `list` [`dict`]
-        The kept stars from `find_unique_stars`.
-    detector : `SourceDetector`
-        The finder that found them (its kernel width, noise and threshold).
-    binned_on_color : `bool`
-        Whether the finder searched a binned copy.
+    viewing : `ViewingStars`
+        The kept stars, with the finder's kernel width, noise and threshold,
+        and whether it searched a binned copy.
 
     Returns
     -------
@@ -327,7 +364,7 @@ def _build_measurement(
     )
 
     detections = []
-    for source in unique_sources:
+    for source in viewing.sources:
         x_zero_based = source.get("x_centroid", source.get("xcentroid"))
         y_zero_based = source.get("y_centroid", source.get("ycentroid"))
         score = source.get("point_source")
@@ -343,10 +380,10 @@ def _build_measurement(
     return FoundStars(
         finder="astrometry",
         sky_level=None,
-        noise=float(detector.last_background_noise or 0.0),
-        kernel_fwhm_px=float(detector.fwhm),
-        threshold_sigma=float(detector.threshold_sigma),
-        binned_on_color=binned_on_color,
+        noise=viewing.noise,
+        kernel_fwhm_px=viewing.kernel_fwhm_px,
+        threshold_sigma=viewing.threshold_sigma,
+        binned_on_color=viewing.binned_on_color,
         stars=detections,
         star_count=len(detections),
         star_width_px=star_width_px,

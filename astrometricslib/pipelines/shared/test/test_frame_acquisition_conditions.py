@@ -168,3 +168,33 @@ def test_refresh_keeps_the_stored_iso_when_the_header_has_none(tmp_path: Path) -
 
     assert refresh_acquisition_conditions(record) is True
     assert record.gain == 400
+
+
+def test_airmass_is_none_when_the_header_gives_nothing(tmp_path: Path) -> None:
+    """A frame with nothing to go on records no airmass, not 1.0."""
+    record = create_frame_record_from_fits(_write_frame(tmp_path / "a.fits"))
+
+    assert record.airmass is None
+
+
+def test_airmass_is_computed_from_position_time_and_site(tmp_path: Path) -> None:
+    """A star at the zenith is recorded at airmass 1, not the card's 2.5."""
+    from astropy import units
+    from astropy.time import Time
+
+    middle = Time("2026-10-01T05:00:30", scale="utc")
+    sidereal_deg = middle.sidereal_time("apparent", longitude=-105.0 * units.deg).deg
+    record = create_frame_record_from_fits(
+        _write_frame(
+            tmp_path / "a.fits",
+            DATE_OBS="2026-10-01T05:00:00",
+            EXPTIME=60.0,
+            CRVAL1=sidereal_deg,
+            CRVAL2=40.0,
+            SITELAT=40.0,
+            SITELONG=-105.0,
+            AIRMASS=2.5,
+        )
+    )
+
+    assert record.airmass == pytest.approx(1.0, abs=0.01)

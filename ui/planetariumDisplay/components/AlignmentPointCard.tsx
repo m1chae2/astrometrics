@@ -261,7 +261,7 @@ export const AlignmentPointCard: React.FC<Props> = ({
           </svg>
 
           <div className="planetarium-alignment-chart__legend">
-            <span className="planetarium-alignment-chart__legend-item planetarium-alignment-chart__legend-item--ellipse">&bull; 1&sigma; Error Ellipse</span>
+            <span className="planetarium-alignment-chart__legend-item planetarium-alignment-chart__legend-item--ellipse">&bull; 1&sigma; Error Ellipse (holds about 39% of the points)</span>
             <span className="planetarium-alignment-chart__legend-item planetarium-alignment-chart__legend-item--point">&bull; Solved Frame Centroid</span>
           </div>
         </div>

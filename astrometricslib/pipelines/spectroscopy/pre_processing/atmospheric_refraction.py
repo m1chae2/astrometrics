@@ -324,8 +324,12 @@ def air_refractive_index(wavelength_angstrom: Numeric, conditions: AtmosphericCo
     Parameters
     ----------
     wavelength_angstrom : `float` or `numpy.ndarray`
-        The wavelength, in Angstroms. It must lie within
-        `MINIMUM_WAVELENGTH_ANGSTROM` and `MAXIMUM_WAVELENGTH_ANGSTROM`.
+        The wavelength, in Angstroms. Ciddor's formulas expect the vacuum
+        wavelength, but callers pass the wavelength measured in air. The
+        two differ by about 1.3 Angstroms at 4500 Angstroms, which changes
+        the index by far less than the refraction needs, so no conversion
+        is made. It must lie within `MINIMUM_WAVELENGTH_ANGSTROM` and
+        `MAXIMUM_WAVELENGTH_ANGSTROM`.
     conditions : `AtmosphericConditions`
         The pressure, temperature and humidity of the air.
 

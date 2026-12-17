@@ -30,12 +30,12 @@ The steps are:
    be saved. Without any sky map, the star at the center of the frame is
    found with the zero-order search of group alignment.
 
-Each result is a `StellarObject` whose ``star_data`` has the same
-position, flux and peak keys the finder's rows had, plus the source of the
-position (``"placed"``, ``"seed"`` or ``"central"``). No placed star has a
-``sharpness`` value: the trail test of the spectroscopy pipeline only drops a
-detection that has one, and a placed star is a catalog star, not a bright
-spot on a trail.
+Each result is a `SpectralPlacement` (see `spectral_placement`): the dot's
+position, its light and the source of the position (``"placed"``,
+``"seed"`` or ``"central"``). Nothing is written onto a star record. The
+catalog stars the dots are matched to are `ReferenceStar` values: their sky
+positions and their pixel positions in the direct image's stack, read from
+the stack's detection table.
 """
 
 import logging
@@ -52,7 +52,6 @@ from scipy.spatial import cKDTree
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -61,14 +60,20 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.pipelines.shared.analysis_context import AnalysisContext
-from astrometricslib.pipelines.shared.star_recording import is_unresolved_star
 from astrometricslib.pipelines.spectroscopy.pipeline import _is_inside_dispersion_trail
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    CENTRAL_SOURCE,
+    PLACED_SOURCE,
+    SEED_SOURCE,
+    TARGET_SOURCE,
+    ReferenceStar,
+    SpectralPlacement,
+    is_unnamed_placement,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
     _DEFAULT_MAX_MATCH_DISTANCE_PX,
     _MINIMUM_OFFSET_PAIR_COUNT,
     _RESOLVED_PAIR_MINIMUM_SEPARATION_PX,
-    _copy_identity,
     _pixel_position,
     _positions_through_wcs,
 )
@@ -429,46 +434,43 @@ def _measure_zero_order(
     return _ZeroOrderMeasurement(float(x), float(y), flux, peak, float(signal_to_noise), shift)
 
 
-def _star_from_measurement(
-    index: int, measurement: _ZeroOrderMeasurement, position_source: str
-) -> StellarObject:
-    """Build an unnamed star from a measured zero order.
-
-    The ``star_data`` keys match those the star finder gave a detection, so
-    the spectroscopy pipeline reads it the same way.
+def _placement_from_measurement(
+    index: int, measurement: _ZeroOrderMeasurement, position_source: str, star_id: str | None = None
+) -> SpectralPlacement:
+    """Build a placement from a measured zero order.
 
     Parameters
     ----------
     index : `int`
-        The number in the placeholder id ``Star_<index>``.
+        The number in the placeholder id ``Star_<index>``, used when no
+        `star_id` is given.
     measurement : `_ZeroOrderMeasurement`
         What was measured.
     position_source : `str`
         ``"placed"``, ``"seed"`` or ``"central"``.
+    star_id : `str`, optional
+        The id of the catalog star the dot belongs to.
 
     Returns
     -------
-    star : `StellarObject`
-        The star, with a placeholder id.
+    placement : `SpectralPlacement`
+        The dot, with a placeholder id when no `star_id` is given.
     """
-    star = StellarObject()
-    star.star_data = {
-        "xcentroid": measurement.x,
-        "ycentroid": measurement.y,
-        "flux": measurement.flux,
-        "peak": measurement.peak,
-        "signal_to_noise": measurement.signal_to_noise,
-        "placement_shift_px": measurement.shift_px,
-        "position_source": position_source,
-    }
-    star.flux = measurement.flux
-    star.radius_px = float(resolve(PLACEMENT_APERTURE_RADIUS_PX).value)
-    star.id = f"Star_{index}"
-    star.name = star.id
-    return star
+    return SpectralPlacement(
+        star_id=f"Star_{index}" if star_id is None else star_id,
+        x=measurement.x,
+        y=measurement.y,
+        position_source=position_source,
+        radius_px=float(resolve(PLACEMENT_APERTURE_RADIUS_PX).value),
+        flux=measurement.flux,
+        peak=measurement.peak,
+        signal_to_noise=measurement.signal_to_noise,
+    )
 
 
-def find_zero_order_seeds(image: AstrometricsImage, configuration: SpectroscopyConfig) -> list[StellarObject]:
+def find_zero_order_seeds(
+    image: AstrometricsImage, configuration: SpectroscopyConfig
+) -> list[SpectralPlacement]:
     """Find the bright dots of a spectral image, with no shape test.
 
     Each dot is a brightness peak of the image (the centroid search of group
@@ -486,7 +488,7 @@ def find_zero_order_seeds(image: AstrometricsImage, configuration: SpectroscopyC
 
     Returns
     -------
-    seeds : `list` [`StellarObject`]
+    seeds : `list` [`SpectralPlacement`]
         The unnamed dots, brightest first, with ``position_source``
         ``"seed"``.
     """
@@ -495,7 +497,7 @@ def find_zero_order_seeds(image: AstrometricsImage, configuration: SpectroscopyC
 
 def find_zero_order_seeds_in_plane(
     plane: np.ndarray, configuration: SpectroscopyConfig
-) -> list[StellarObject]:
+) -> list[SpectralPlacement]:
     """Find the bright dots of a 2-D spectral image, with no shape test.
 
     See `find_zero_order_seeds`.
@@ -509,7 +511,7 @@ def find_zero_order_seeds_in_plane(
 
     Returns
     -------
-    seeds : `list` [`StellarObject`]
+    seeds : `list` [`SpectralPlacement`]
         The unnamed dots, brightest first, with ``position_source``
         ``"seed"``.
     """
@@ -520,14 +522,16 @@ def find_zero_order_seeds_in_plane(
         if measurement is not None:
             measurements.append(measurement)
     measurements.sort(key=lambda found: found.flux, reverse=True)
-    seeds = [_star_from_measurement(index, found, "seed") for index, found in enumerate(measurements, 1)]
+    seeds = [
+        _placement_from_measurement(index, found, SEED_SOURCE) for index, found in enumerate(measurements, 1)
+    ]
     # A bright streak has many bright points along it. They are not stars,
     # and they would add false votes to the offset search.
     return _drop_seeds_on_streaks(seeds, geometry)
 
 
 def solution_rotated_onto_spectral_image(
-    seeds: list[StellarObject], reference_stellar_objects: list[StellarObject], reference_wcs: Any
+    seeds: list[SpectralPlacement], reference_stars: list[ReferenceStar], reference_wcs: Any
 ) -> Any | None:
     """Move a solved stack's sky map onto a spectral image that is turned.
 
@@ -539,10 +543,10 @@ def solution_rotated_onto_spectral_image(
 
     Parameters
     ----------
-    seeds : `list` [`StellarObject`]
+    seeds : `list` [`SpectralPlacement`]
         The bright dots of the spectral image.
-    reference_stellar_objects : `list` [`StellarObject`]
-        The catalog stars of the direct image.
+    reference_stars : `list` [`ReferenceStar`]
+        The stars of the direct image.
     reference_wcs : `astropy.wcs.WCS`
         The direct image's sky map.
 
@@ -554,11 +558,7 @@ def solution_rotated_onto_spectral_image(
     """
     import astroalign
 
-    reference_by_id = {
-        star.id: star
-        for star in reference_stellar_objects
-        if star.id and star.right_ascension is not None and star.declination is not None
-    }
+    reference_by_id = {star.star_id: star for star in reference_stars if star.star_id}
     placed = _positions_through_wcs(list(reference_by_id.values()), reference_wcs)
     seed_points = np.array([position for seed in seeds if (position := _pixel_position(seed)) is not None])
     minimum_pairs = int(resolve(_MINIMUM_OFFSET_PAIR_COUNT).value)
@@ -595,10 +595,10 @@ def solution_rotated_onto_spectral_image(
 
 def _place_catalog_stars(
     plane: np.ndarray,
-    reference_stellar_objects: list[StellarObject],
+    reference_stars: list[ReferenceStar],
     sky_map: Any,
     geometry: DispersionGeometry,
-) -> list[StellarObject]:
+) -> list[SpectralPlacement]:
     """Put each catalog star through the sky map and keep real zero orders.
 
     Brighter catalog stars (by magnitude) are placed first, so when two
@@ -609,8 +609,8 @@ def _place_catalog_stars(
     ----------
     plane : `numpy.ndarray`
         The 2-D spectral image.
-    reference_stellar_objects : `list` [`StellarObject`]
-        The catalog stars of the direct image.
+    reference_stars : `list` [`ReferenceStar`]
+        The stars of the direct image.
     sky_map : `astropy.wcs.WCS`
         A sky map for the spectral image.
     geometry : `DispersionGeometry`
@@ -618,22 +618,18 @@ def _place_catalog_stars(
 
     Returns
     -------
-    placed : `list` [`StellarObject`]
-        The stars whose zero order was found, with the catalog identity and
-        ``position_source`` ``"placed"``.
+    placed : `list` [`SpectralPlacement`]
+        The dots whose zero order was found, named by their reference star
+        and with ``position_source`` ``"placed"``.
     """
     minimum_separation = float(resolve(_RESOLVED_PAIR_MINIMUM_SEPARATION_PX).value)
-    by_id = {
-        star.id: star
-        for star in reference_stellar_objects
-        if star.id and star.right_ascension is not None and star.declination is not None
-    }
+    by_id = {star.star_id: star for star in reference_stars if star.star_id}
     positions = _positions_through_wcs(list(by_id.values()), sky_map)
     ordered_ids = sorted(
         positions,
         key=lambda star_id: 99.0 if by_id[star_id].magnitude is None else float(by_id[star_id].magnitude),
     )
-    placed: list[StellarObject] = []
+    placed: list[SpectralPlacement] = []
     kept_points: list[tuple[float, float]] = []
     dropped = 0
     for star_id in ordered_ids:
@@ -643,9 +639,7 @@ def _place_catalog_stars(
         ):
             dropped += 1
             continue
-        star = _star_from_measurement(0, measurement, "placed")
-        _copy_identity(star, by_id[star_id])
-        placed.append(star)
+        placed.append(_placement_from_measurement(0, measurement, PLACED_SOURCE, star_id=star_id))
         kept_points.append((measurement.x, measurement.y))
     logger.info(
         "Placed %s of %s catalog stars by their sky positions; %s had no zero order there.",
@@ -659,11 +653,11 @@ def _place_catalog_stars(
 def place_zero_orders(
     image: AstrometricsImage,
     configuration: SpectroscopyConfig,
-    seeds: list[StellarObject],
-    reference_stellar_objects: list[StellarObject] | None = None,
+    seeds: list[SpectralPlacement],
+    reference_stars: list[ReferenceStar] | None = None,
     sky_map: Any | None = None,
     target_star_ids: Collection[str] = (),
-) -> list[StellarObject]:
+) -> list[SpectralPlacement]:
     """List the stars whose spectra can be extracted from a spectral image.
 
     With a sky map, every catalog star is placed through it (see
@@ -689,11 +683,11 @@ def place_zero_orders(
         The spectral image.
     configuration : `SpectroscopyConfig`
         The camera and grating settings.
-    seeds : `list` [`StellarObject`]
+    seeds : `list` [`SpectralPlacement`]
         The bright dots from `find_zero_order_seeds`, possibly named by the
         registration step.
-    reference_stellar_objects : `list` [`StellarObject`], optional
-        The catalog stars of the direct image.
+    reference_stars : `list` [`ReferenceStar`], optional
+        The stars of the direct image.
     sky_map : `astropy.wcs.WCS`, optional
         A sky map for this spectral image, or `None` when there is none.
     target_star_ids : `collections.abc.Collection` [`str`], optional
@@ -702,23 +696,23 @@ def place_zero_orders(
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
-        The stars, brightest first, each with ``position_source``
-        ``"placed"``, ``"seed"`` or ``"central"`` in its ``star_data``.
+    stars : `list` [`SpectralPlacement`]
+        The dots, brightest first, each with ``position_source``
+        ``"placed"``, ``"seed"`` or ``"central"``.
     """
     plane = _clean_plane(image)
     geometry = DispersionGeometry.from_configuration(configuration)
     minimum_separation = float(resolve(_RESOLVED_PAIR_MINIMUM_SEPARATION_PX).value)
     placed = (
-        _place_catalog_stars(plane, list(reference_stellar_objects or []), sky_map, geometry)
+        _place_catalog_stars(plane, list(reference_stars or []), sky_map, geometry)
         if sky_map is not None
         else []
     )
-    placed_ids = {star.id for star in placed}
+    placed_ids = {star.star_id for star in placed}
     stars = list(placed)
     for seed in seeds:
         position = _pixel_position(seed)
-        if position is None or seed.id in placed_ids:
+        if position is None or seed.star_id in placed_ids:
             continue
         if any(
             np.hypot(position[0] - kept[0], position[1] - kept[1]) < minimum_separation
@@ -803,14 +797,14 @@ def estimate_trail_signal_to_noise(
 
 def _keep_stars_with_a_usable_trail(
     plane: np.ndarray,
-    stars: list[StellarObject],
+    stars: list[SpectralPlacement],
     geometry: DispersionGeometry,
     target_star_ids: Collection[str] = (),
-) -> list[StellarObject]:
+) -> list[SpectralPlacement]:
     """Keep the stars whose trail is strong enough for a usable spectrum.
 
     Each star's trail is estimated (`estimate_trail_signal_to_noise`), the
-    estimate is kept in the star's ``star_data`` as ``trail_signal_to_noise``,
+    estimate is kept in the placement's ``trail_signal_to_noise``,
     and a star below `PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE` is not passed
     on for extraction. The central target and the stack's own target star are
     always kept: they are the stars the observation was made for.
@@ -819,8 +813,8 @@ def _keep_stars_with_a_usable_trail(
     ----------
     plane : `numpy.ndarray`
         The 2-D spectral image.
-    stars : `list` [`StellarObject`]
-        The placed, seed and central stars.
+    stars : `list` [`SpectralPlacement`]
+        The placed, seed and central dots.
     geometry : `DispersionGeometry`
         The streak direction, start and length.
     target_star_ids : `collections.abc.Collection` [`str`], optional
@@ -828,20 +822,20 @@ def _keep_stars_with_a_usable_trail(
 
     Returns
     -------
-    kept : `list` [`StellarObject`]
-        The stars at or above the limit, every central star and the target
+    kept : `list` [`SpectralPlacement`]
+        The dots at or above the limit, every central dot and the target
         star.
     """
     limit = float(resolve(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE).value)
-    kept: list[StellarObject] = []
+    kept: list[SpectralPlacement] = []
     for star in stars:
         position = _pixel_position(star)
         estimate = None if position is None else estimate_trail_signal_to_noise(plane, position, geometry)
-        if star.star_data is not None and estimate is not None:
-            star.star_data["trail_signal_to_noise"] = estimate
+        if estimate is not None:
+            star.trail_signal_to_noise = estimate
         if (
-            (star.star_data or {}).get("position_source") == "central"
-            or star.id in target_star_ids
+            star.position_source in (CENTRAL_SOURCE, TARGET_SOURCE)
+            or star.star_id in target_star_ids
             or (estimate is not None and estimate >= limit)
         ):
             kept.append(star)
@@ -857,8 +851,8 @@ def _keep_stars_with_a_usable_trail(
 
 
 def _add_central_target(
-    plane: np.ndarray, stars: list[StellarObject], geometry: DispersionGeometry, minimum_separation: float
-) -> list[StellarObject]:
+    plane: np.ndarray, stars: list[SpectralPlacement], geometry: DispersionGeometry, minimum_separation: float
+) -> list[SpectralPlacement]:
     """Add the star at the center of the frame when no star is there yet.
 
     This is the placement of a stack with no sky map and no direct image
@@ -869,8 +863,8 @@ def _add_central_target(
     ----------
     plane : `numpy.ndarray`
         The 2-D spectral image.
-    stars : `list` [`StellarObject`]
-        The stars found so far.
+    stars : `list` [`SpectralPlacement`]
+        The dots found so far.
     geometry : `DispersionGeometry`
         The streak direction.
     minimum_separation : `float`
@@ -878,7 +872,7 @@ def _add_central_target(
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`SpectralPlacement`]
         `stars`, with the central target added when it was missing.
     """
     found = find_zero_order_position(plane)
@@ -895,12 +889,14 @@ def _add_central_target(
     if measurement is None:
         return stars
     next_index = 1 + max(
-        (int(star.id.split("_")[-1]) for star in stars if star.id.startswith("Star_")), default=0
+        (int(star.star_id.split("_")[-1]) for star in stars if is_unnamed_placement(star)), default=0
     )
-    return [*stars, _star_from_measurement(next_index, measurement, "central")]
+    return [*stars, _placement_from_measurement(next_index, measurement, CENTRAL_SOURCE)]
 
 
-def _drop_seeds_on_streaks(stars: list[StellarObject], geometry: DispersionGeometry) -> list[StellarObject]:
+def _drop_seeds_on_streaks(
+    stars: list[SpectralPlacement], geometry: DispersionGeometry
+) -> list[SpectralPlacement]:
     """Drop unnamed seeds that sit on a brighter star's streak.
 
     The spectroscopy pipeline drops a detection that is not sharp and lies on
@@ -911,22 +907,23 @@ def _drop_seeds_on_streaks(stars: list[StellarObject], geometry: DispersionGeome
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
-        The stars, brightest first.
+    stars : `list` [`SpectralPlacement`]
+        The dots, brightest first.
     geometry : `DispersionGeometry`
         The streak's direction, start and length.
 
     Returns
     -------
-    kept : `list` [`StellarObject`]
+    kept : `list` [`SpectralPlacement`]
         `stars` without the unnamed seeds on a streak.
     """
-    kept: list[StellarObject] = []
+    kept: list[SpectralPlacement] = []
+    dropped_positions: list[tuple[float, float]] = []
     for star in stars:
         position = _pixel_position(star)
         if (
             position is not None
-            and is_unresolved_star(star)
+            and is_unnamed_placement(star)
             and any(
                 _is_inside_dispersion_trail(
                     position,
@@ -940,14 +937,23 @@ def _drop_seeds_on_streaks(stars: list[StellarObject], geometry: DispersionGeome
                 if (owner_position := _pixel_position(owner)) is not None
             )
         ):
-            logger.info("Dropping the dot at (%.1f, %.1f): it is on a brighter star's streak.", *position)
+            dropped_positions.append(position)
             continue
         kept.append(star)
+    # One line for all of them: a crowded field drops dozens of dots.
+    if dropped_positions:
+        logger.info(
+            "Dropped %d unnamed dot(s) on a brighter star's streak, at: %s.",
+            len(dropped_positions),
+            ", ".join(f"({x:.1f}, {y:.1f})" for x, y in dropped_positions),
+        )
     return kept
 
 
-def build_zero_order_context(image: AstrometricsImage, configuration: SpectroscopyConfig) -> AnalysisContext:
-    """Make an analysis context for a spectral image with no direct image.
+def build_zero_order_placements(
+    image: AstrometricsImage, configuration: SpectroscopyConfig
+) -> list[SpectralPlacement]:
+    """Find the stars of a spectral image that has no direct image.
 
     This is what the single-frame callers and the scripts use: the stars are
     the bright dots of the image (the seeds), and the star at the center of
@@ -962,10 +968,8 @@ def build_zero_order_context(image: AstrometricsImage, configuration: Spectrosco
 
     Returns
     -------
-    context : `AnalysisContext`
-        The image and its stars, brightest first. It holds no plate
-        solution.
+    placements : `list` [`SpectralPlacement`]
+        The dots, brightest first.
     """
     seeds = find_zero_order_seeds(image, configuration)
-    stars = place_zero_orders(image, configuration, seeds)
-    return AnalysisContext(image=image, stellar_objects=stars)
+    return place_zero_orders(image, configuration, seeds)

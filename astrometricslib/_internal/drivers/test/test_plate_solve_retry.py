@@ -12,6 +12,7 @@ from typing import Never
 
 import pytest
 from astropy.io import fits
+from astroquery.exceptions import RemoteServiceError
 
 from astrometricslib._internal.drivers import astrometry_net_client
 from astrometricslib._internal.drivers.astrometry_net_client import (
@@ -139,3 +140,19 @@ def test_each_upload_is_counted_in_the_runs_own_tally() -> None:
 
     assert first.total == pytest.approx(2)
     assert second.total == pytest.approx(2)
+
+
+def test_an_unreachable_solver_service_gives_no_solution_instead_of_raising() -> None:
+    """An unreachable solver service gives `None`, not a crash."""
+
+    def unreachable() -> Never:
+        """Fail as astroquery does when the service cannot be reached.
+
+        Raises
+        ------
+        RemoteServiceError
+            Always.
+        """
+        raise RemoteServiceError("The service is not currently reachable")
+
+    assert _call_with_transient_retry(unreachable, description="unreachable") is None

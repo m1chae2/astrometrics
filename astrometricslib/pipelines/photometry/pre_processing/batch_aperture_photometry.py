@@ -389,6 +389,8 @@ def _clipped_statistics(
         deviation = np.abs(sub - median[:, None])
         sorted_deviation = np.where(inside, deviation, np.inf)
         sorted_deviation.sort(axis=1)
+        # Row-batched on sorted deviations for speed; a per-row `robust_sigma`
+        # call would be slower.
         spread = MAD_TO_SIGMA * _row_median(sorted_deviation, size)
         keep = inside & (deviation <= _SKY_CLIP_SIGMA * spread[:, None])
         new_size = keep.sum(axis=1)

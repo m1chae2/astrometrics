@@ -5,12 +5,14 @@ spectral stack's stars with the solution of the target's solved imaging
 stack of the same camera and optic, turned back when stacking turned that
 stack north-up and then shifted onto the spectral stack, else
 with the spectral stack's own solution when astrometry solved that stack, and
-with the identification of the same stack.
+with the detections of the same stack.
 These tests run `SpectroscopyPipelineAdapter` with the zero-order
 search, the placement, the reference stars and the extraction replaced by
 stand-ins, and check which solution names the stars, which stack's
-identification is read and which position hint the extended-source search
-gets. With no solution at all the adapter refuses; the stage runner skips the
+detections are read, which sky map the extraction gets for the refraction
+correction, and which frame center the reference stars are
+chosen around. With no solution at all the adapter refuses; the stage
+runner skips the
 stage first.
 """
 
@@ -69,15 +71,34 @@ def _write_stack(path: Path, center: tuple[float, float] | None, *, plate_solved
     return str(path)
 
 
+class _Detections:
+    """A detection table that says which stack it came from."""
+
+    def __init__(self, stack_path: str | None) -> None:
+        """Keep the stack's path."""
+        self.stack_path = stack_path
+
+    def __len__(self) -> int:
+        """Give the number of detections.
+
+        Returns
+        -------
+        count : `int`
+            One.
+        """
+        return 1
+
+
 class _Calls:
     """What the stand-ins were asked to do."""
 
     def __init__(self) -> None:
         """Start with nothing recorded."""
-        self.process_hint: tuple[Any, Any] | None = None
+        self.field_center: tuple[Any, Any] | None = None
         self.solution_calls: list[dict] = []
         self.sky_map_calls = 0
-        self.identification_stack_path: str | None = None
+        self.detections_stack_path: str | None = None
+        self.process_keywords: dict[str, Any] = {}
 
 
 @pytest.fixture
@@ -91,31 +112,29 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     """
     recorded = _Calls()
 
-    class _StandInAstrometry:
-        """Stands in for the star-detection pass."""
-
-        def __init__(self, drivers: Any = None) -> None:
-            """Take no drivers."""
-
-        def build_extended_source_hint(self, image: Any, wcs: Any, ra: Any, dec: Any, *args: Any) -> None:
-            """Record the position hint the extended-source search gets."""
-            recorded.process_hint = (ra, dec)
-
     class _StandInSpectroscopy:
         """Stands in for the extraction."""
 
         def __init__(self, drivers: Any = None, camera_name: str | None = None) -> None:
             """Take no drivers, and have no camera settings."""
             self.config = None
+            self.last_run_records: list = []
 
-        def process(self, context: Any, limit: Any = None, target_star_ids: Any = ()) -> list:
-            """Extract nothing.
+        def start_worker_pool(self) -> None:
+            """Start no worker processes."""
+
+        def close_worker_pool(self) -> None:
+            """Stop no worker processes."""
+
+        def process(self, image: Any, placements: Any, **keywords: Any) -> list:
+            """Extract nothing, and record the keywords it was given.
 
             Returns
             -------
             stars : `list`
                 Empty.
             """
+            recorded.process_keywords = dict(keywords)
             return []
 
     def identify_via_solution(spectral: list, reference: list, wcs: Any, **kwargs: Any) -> int:
@@ -141,21 +160,31 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         return 0, None
 
     def reference_stars(
-        target: Target, catalog_access: Any, identification: Any, stack_path: str, field_center: Any
+        target: Target, catalog_access: Any, detections: Any, field_center: Any, target_center: Any
     ) -> list:
-        """Give one reference star and record the stack read.
+        """Give one reference star and record the stack read and the center.
 
         Returns
         -------
         stars : `list`
             One stand-in star.
         """
-        recorded.identification_stack_path = stack_path
-        return [SimpleNamespace(id="* alf Lyr")]
+        recorded.detections_stack_path = detections.stack_path
+        recorded.field_center = field_center
+        return [SimpleNamespace(star_id="* alf Lyr", right_ascension=0.0, declination=0.0)]
 
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline", _StandInAstrometry
-    )
+    def stack_entry(target: Target, path: str | None) -> SimpleNamespace:
+        """Give a stack entry whose detections name the stack they came from.
+
+        Returns
+        -------
+        entry : `types.SimpleNamespace`
+            An entry with one detection.
+        """
+        return SimpleNamespace(
+            detections=_Detections(path), configuration_id="main", configuration_key="main", filter=""
+        )
+
     monkeypatch.setattr(
         "astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline", _StandInSpectroscopy
     )
@@ -168,14 +197,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(
         spectral_star_registration, "solution_shifted_onto_spectral_image", lambda *_args: None
     )
-    monkeypatch.setattr(runner, "_identification_reference_stars", reference_stars)
-    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: SimpleNamespace(stars=[]))
-
-    def recover_extended_source_hint(*args: Any) -> None:
-        """Record the position hint the extended-source search gets."""
-        recorded.process_hint = (args[-2], args[-1])
-
-    monkeypatch.setattr(runner, "_recover_extended_source_hint", recover_extended_source_hint)
+    monkeypatch.setattr(runner, "_reference_stars", reference_stars)
+    monkeypatch.setattr(runner, "stack_entry_for_path", stack_entry)
     monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: [])
     monkeypatch.setattr(zero_order_placement, "place_zero_orders", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(zero_order_placement, "solution_rotated_onto_spectral_image", lambda *_args: None)
@@ -216,11 +239,11 @@ def test_the_solved_imaging_stack_names_the_stars_first(tmp_path: Path, calls: _
 
     _run(target, spectral)
 
-    assert calls.process_hint == pytest.approx(IMAGING_CENTER, abs=0.01)
+    assert calls.field_center == pytest.approx(IMAGING_CENTER, abs=0.01)
     assert len(calls.solution_calls) == 1
     assert not calls.solution_calls[0].get("solution_fits_this_image", False)
     assert calls.solution_calls[0]["wcs"].wcs.crval[0] == pytest.approx(IMAGING_CENTER[0])
-    assert calls.identification_stack_path == imaging
+    assert calls.detections_stack_path == imaging
 
 
 def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, calls: _Calls) -> None:
@@ -239,12 +262,12 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
 
     _run(target, spectral)
 
-    assert calls.process_hint == pytest.approx(SPECTRAL_CENTER, abs=0.01)
+    assert calls.field_center == pytest.approx(SPECTRAL_CENTER, abs=0.01)
     assert len(calls.solution_calls) == 1
     assert calls.solution_calls[0]["solution_fits_this_image"] is True
     assert calls.solution_calls[0]["wcs"].wcs.crval[0] == pytest.approx(SPECTRAL_CENTER[0])
     assert calls.sky_map_calls == 0
-    assert calls.identification_stack_path == spectral
+    assert calls.detections_stack_path == spectral
 
 
 def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Calls) -> None:
@@ -263,7 +286,7 @@ def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Cal
         _run(target, spectral)
 
     assert calls.solution_calls == []
-    assert calls.identification_stack_path is None
+    assert calls.detections_stack_path is None
 
 
 def test_with_no_solution_a_direct_call_is_refused(tmp_path: Path, calls: _Calls) -> None:
@@ -345,15 +368,14 @@ def test_a_borrowed_solution_has_the_north_up_turn_taken_back(tmp_path: Path) ->
         np.testing.assert_allclose(placed, seeds, atol=1.0)
 
 
-def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
+def test_the_run_names_its_job_on_the_spectra_it_makes(
     tmp_path: Path, calls: _Calls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify each star reaches the save already naming the job that made it.
+    """Verify the pipeline is told the job, the setup and the filter.
 
-    The spectrum row records the job id its star holds when it is saved, so a
-    stamp placed after the save leaves the stored column empty.
+    Each spectrum is built with the job that made it, so the stored spectrum
+    names it without a stamp placed after the save.
     """
-    from astrometricslib.models.stellar_source import StellarObject
     from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
@@ -365,35 +387,70 @@ def test_the_run_stamps_its_job_id_on_the_stars_before_they_are_saved(
             )
         ],
     )
-    star = StellarObject(id="HD 1")
-    saved_job_ids: list[str | None] = []
+    seen: list[Any] = []
 
-    def extract(self: Any, context: Any, limit: Any = None, target_star_ids: Any = ()) -> list:
-        """Hand back one extracted star.
+    def extract(self: Any, image: Any, placements: Any, **keywords: Any) -> list:
+        """Note the source the pipeline was given.
 
         Returns
         -------
         stars : `list`
-            The one star.
+            No stars.
         """
-        return [star]
+        seen.append(self.spectrum_source)
+        return []
 
-    def save(stars: list, **_kwargs: Any) -> tuple[list, None, list]:
-        """Record the job id each star holds when it is saved.
-
-        Returns
-        -------
-        result : `tuple`
-            The stars, no breakdown and no concerns.
-        """
-        saved_job_ids.extend(item.spectroscopy.generated_by_job_id for item in stars)
-        return stars, None, []
-
-    monkeypatch.setattr(SpectroscopyPipeline, "process", extract, raising=False)
-    monkeypatch.setattr(runner, "record_and_flag_spectroscopy_stars", save)
+    monkeypatch.setattr(SpectroscopyPipeline, "process", extract)
     request = PipelineRequest(target=target, catalog_access=None, path=spectral, options={"job_id": "job-42"})
     adapter = runner.SpectroscopyPipelineAdapter()
 
     adapter.run(request, adapter.process_input(request))
 
-    assert saved_job_ids == ["job-42"]
+    assert seen[0].job_id == "job-42"
+    assert seen[0].target_id == "Vega"
+
+
+def test_the_spectral_stacks_own_solution_is_given_to_the_extraction(tmp_path: Path, calls: _Calls) -> None:
+    """Verify the extraction gets the solved spectral stack's sky map."""
+    imaging = _write_stack(tmp_path / "imaging.fits", None)
+    spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
+
+    _run(target, spectral)
+
+    sky_map = calls.process_keywords["sky_map"]
+    assert sky_map is not None
+    assert sky_map.wcs.crval[0] == pytest.approx(SPECTRAL_CENTER[0])
+
+
+def test_the_direct_stacks_solution_moved_onto_the_spectral_stack_is_given_to_the_extraction(
+    tmp_path: Path, calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the extraction gets the direct stack's solution, moved."""
+    moved = object()
+    monkeypatch.setattr(
+        spectral_star_registration, "solution_shifted_onto_spectral_image", lambda *_args: moved
+    )
+    imaging = _write_stack(tmp_path / "imaging.fits", IMAGING_CENTER)
+    spectral = _write_stack(tmp_path / "spectral.fits", None)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
+
+    _run(target, spectral)
+
+    assert calls.process_keywords["sky_map"] is moved

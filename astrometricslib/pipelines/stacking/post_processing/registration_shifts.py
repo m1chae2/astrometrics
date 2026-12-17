@@ -813,6 +813,8 @@ def step_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) -
         return StepSummary(None, None, None, None, **counts, unusable_reason=reason)
     values = np.array(steps)
     median = float(np.median(values))
+    # The raw MAD is kept: `StepSummary.mad_px` reports it, so `robust_sigma`
+    # (already scaled) does not fit.
     mad = float(np.median(np.abs(values - median)))
     threshold = median + step_jump_sigmas * max(MAD_TO_SIGMA * mad, resolve(MINIMUM_STEP_SCALE_PX).value)
     residual_steps: list[float] = []

@@ -29,6 +29,7 @@ import numpy as np
 from astropy.timeseries import LombScargle
 
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 from astrometricslib.models.quality.gate_result import (
     GateResult,
     GateStatus,
@@ -36,7 +37,6 @@ from astrometricslib.models.quality.gate_result import (
     passed_gate,
     unchecked_gate,
 )
-from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -624,7 +624,7 @@ def alias_check(time_days: np.ndarray, flux: np.ndarray, period_days: float) -> 
 
 
 def apply_verdict_checks(
-    result: PeriodogramResult | TransitCandidate | None, time_days: np.ndarray, flux: np.ndarray
+    result: Periodogram | TransitCandidate | None, time_days: np.ndarray, flux: np.ndarray
 ) -> None:
     """Run the checks on a result and combine them into its verdict, in place.
 
@@ -635,7 +635,7 @@ def apply_verdict_checks(
 
     Parameters
     ----------
-    result : `PeriodogramResult`, `TransitCandidate` or `None`
+    result : `Periodogram`, `TransitCandidate` or `None`
         The search result to check.
     time_days : `numpy.ndarray`
         The light curve's times, in days.
@@ -660,10 +660,10 @@ def apply_verdict_checks(
     level = max(0, _VERDICT_ORDER.index(result.verdict) - len(failed))
     result.verdict = _VERDICT_ORDER[level]
     reasons = " ".join(check.detail for check in failed)
-    result.note = f"{result.note} {reasons}".strip()
+    result.notes = [*result.notes, reasons]
 
 
-def count_failed_checks(results: Sequence[PeriodogramResult | TransitCandidate | None]) -> int:
+def count_failed_checks(results: Sequence[Periodogram | TransitCandidate | None]) -> int:
     """Count the failed checks across several results.
 
     Returns

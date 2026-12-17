@@ -28,6 +28,7 @@ attempts on it.
 """
 
 import contextlib
+import importlib
 import io
 import logging
 import multiprocessing
@@ -70,6 +71,7 @@ def _initialize_worker_process(
     niceness: int = 10,
     max_memory_mb: int = 20480,
     equipment_key: tuple[str | None, str | None, float | None, str | None] | None = None,
+    preload_modules: tuple[str, ...] = (),
 ) -> None:
     """Initialize a worker process with priority and memory limits.
 
@@ -113,6 +115,9 @@ def _initialize_worker_process(
         values, which can be another camera's. Binding the key here makes
         every item read the parent run's equipment values. `None` changes
         nothing.
+    preload_modules : `tuple` [`str`], optional
+        Modules to import now, while the worker starts, so its first item
+        does not wait for them (see `WorkerPool`).
     """
     lower_process_priority(niceness)
 
@@ -133,6 +138,107 @@ def _initialize_worker_process(
     # `_run_worker_with_captured_output`).
     configure_logging("batch-worker", level=logging.INFO, log_dir="", console=False)
     bind_equipment_key(equipment_key)
+    for module_name in preload_modules:
+        importlib.import_module(module_name)
+
+
+def _start_worker() -> None:
+    """Do nothing; submitting it makes the pool start a worker process."""
+
+
+class WorkerPool:
+    """A pool of worker processes that several batches of one run share.
+
+    `run_parallel_batch` starts a pool for each batch, and a spawned worker
+    takes seconds to start (it imports the libraries again). A run with two
+    batches, or with single-process work before its first batch, can start
+    the pool early instead: every worker process is started at once and
+    imports `preload_modules` while the run goes on, and each batch given
+    the pool (``pool=``) uses those processes.
+
+    A worker process is never recycled in a shared pool. When the pool's
+    workers crash, a batch marks the pool broken and goes on with pools of
+    its own, as it would without one.
+
+    Parameters
+    ----------
+    max_workers : `int`
+        How many worker processes to start.
+    niceness : `int`, optional
+        OS niceness of each worker (see `_initialize_worker_process`).
+    max_worker_memory_mb : `int`, optional
+        Maximum virtual memory of each worker, in MB.
+    preload_modules : `tuple` [`str`], optional
+        Modules each worker imports as it starts.
+
+    Attributes
+    ----------
+    max_workers : `int`
+        How many worker processes the pool has.
+    equipment_key : `tuple` or `None`
+        The equipment the workers were bound to (`current_equipment_key`
+        when the pool started). A batch uses the pool only for the same
+        equipment.
+    is_broken : `bool`
+        Whether a worker crashed, so the pool can take no more work.
+    """
+
+    def __init__(
+        self,
+        max_workers: int,
+        niceness: int = 10,
+        max_worker_memory_mb: int = 20480,
+        preload_modules: tuple[str, ...] = (),
+    ) -> None:
+        """Start every worker process of the pool."""
+        self.max_workers = max_workers
+        self.equipment_key = current_equipment_key()
+        self.is_broken = False
+        self.executor = ProcessPoolExecutor(
+            max_workers=max_workers,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_initialize_worker_process,
+            initargs=(niceness, max_worker_memory_mb, self.equipment_key, tuple(preload_modules)),
+        )
+        # A process pool starts a worker only when work is submitted and no
+        # worker is idle, so one empty task per worker starts them all now.
+        for _ in range(max_workers):
+            self.executor.submit(_start_worker)
+
+    def can_serve_current_run(self) -> bool:
+        """Say whether a batch started now may use this pool.
+
+        Returns
+        -------
+        can_serve : `bool`
+            `True` when no worker crashed and the run reads the same
+            equipment the workers were bound to.
+        """
+        return not self.is_broken and self.equipment_key == current_equipment_key()
+
+    def close(self) -> None:
+        """Stop the worker processes without waiting for them."""
+        self.executor.shutdown(wait=False, cancel_futures=True)
+
+    def __enter__(self) -> WorkerPool:
+        """Give the pool, for use in a ``with`` block.
+
+        Returns
+        -------
+        pool : `WorkerPool`
+            This pool.
+        """
+        return self
+
+    def __exit__(self, *exception_info: object) -> None:
+        """Stop the worker processes at the end of the ``with`` block.
+
+        Parameters
+        ----------
+        *exception_info : `object`
+            The exception raised in the block, if any (not used).
+        """
+        self.close()
 
 
 def _run_worker_with_captured_output(
@@ -242,6 +348,7 @@ def run_parallel_batch(
     max_worker_memory_mb: int = 20480,
     max_tasks_per_child: int = 5,
     max_memory_percent_throttle: float = 85.0,
+    pool: WorkerPool | None = None,
 ) -> BatchRunSummary:
     """Run worker_function once per item, in parallel, across a pool.
 
@@ -312,6 +419,12 @@ def run_parallel_batch(
     max_memory_percent_throttle : `float`, optional
         System memory percentage threshold (default 85.0%) above which new
         task submissions pause until active tasks finish.
+    pool : `WorkerPool`, optional
+        Worker processes already started for this run. The first pass uses
+        them (when `WorkerPool.can_serve_current_run` allows it) and leaves
+        them running; `niceness`, `max_worker_memory_mb` and
+        `max_tasks_per_child` are then the pool's own. A retry after a crash
+        always starts a pool of its own.
 
     Returns
     -------
@@ -349,12 +462,17 @@ def run_parallel_batch(
         pending_item_ids = []
         processed_item_ids = set()
 
-        executor = ProcessPoolExecutor(
-            max_workers=current_max_workers,
-            mp_context=spawn_context,
-            initializer=_initialize_worker_process,
-            initargs=(niceness, max_worker_memory_mb, equipment_key),
-            max_tasks_per_child=max_tasks_per_child,
+        uses_shared_pool = pool is not None and pool_restart_count == 0 and pool.can_serve_current_run()
+        executor = (
+            pool.executor
+            if uses_shared_pool and pool is not None
+            else ProcessPoolExecutor(
+                max_workers=current_max_workers,
+                mp_context=spawn_context,
+                initializer=_initialize_worker_process,
+                initargs=(niceness, max_worker_memory_mb, equipment_key),
+                max_tasks_per_child=max_tasks_per_child,
+            )
         )
 
         unsubmitted_items = list(item_ids_for_this_pass)
@@ -456,6 +574,8 @@ def run_parallel_batch(
                     active_futures[fut] = next_item
 
         except BrokenProcessPool as broken_pool_error:
+            if uses_shared_pool and pool is not None:
+                pool.is_broken = True
             still_pending_item_ids = [
                 item_id for item_id in item_ids_for_this_pass if item_id not in processed_item_ids
             ]
@@ -482,6 +602,7 @@ def run_parallel_batch(
                     current_max_workers = 1
                 pending_item_ids = still_pending_item_ids
         finally:
-            executor.shutdown(wait=False, cancel_futures=True)
+            if not uses_shared_pool:
+                executor.shutdown(wait=False, cancel_futures=True)
 
     return summary

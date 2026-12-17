@@ -7,10 +7,17 @@ entry it cannot be told apart from takes that entry
 (`brightest_unresolved_entry_index`). `identify_stars_with_wcs` runs the
 whole naming: SIMBAD first, then Gaia, then a name from the position. It
 needs a plate solution: a frame with none gets no names here.
+
+SIMBAD is asked once per image. A run limits its total SIMBAD time
+(`simbad_time_budget`, `SIMBAD_TIME_BUDGET_SECONDS`). When the question
+fails or the time runs out, the stars are named from Gaia only and the
+image's later steps do not ask SIMBAD again (`simbad_region_failed`).
 """
 
+import contextlib
 import logging
 import math
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,12 +27,15 @@ from astropy.coordinates import SkyCoord
 from astropy.wcs import WCS
 from astropy.wcs.utils import proj_plane_pixel_scales
 
+from astrometricslib._internal.drivers import outside_services
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
+    HardcodedKind,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -44,11 +54,12 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
     name_simbad_star,
 )
+from astrometricslib.pipelines.shared.catalog_values_from_rows import catalog_values_from_simbad
 from astrometricslib.pipelines.shared.simbad_object_types import (
     STAR_REGION_VOTABLE_FIELDS,
-    read_simbad_object_types,
     simbad_row_identifiers,
 )
+from astrometricslib.pipelines.shared.stored_variability import catalog_variability_from_answers
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -77,6 +88,39 @@ UNRESOLVED_COMPANION_RADIUS_ARCSEC = TunedParameter(
     equipment=frozenset({EquipmentKind.TELESCOPE}),
     register_entry="AST-10",
 )
+
+
+# The longest one astrometry run may wait on SIMBAD in all: every request,
+# its retries, its other server and its tiles count. On M 27 (2026-12-16) a
+# run took 881 s, 766 s of them waiting on SIMBAD, against 171 s when SIMBAD
+# answered quickly. A chosen limit, not a measured one: about one slow
+# region question. Past it, the stars are named from Gaia only, with a note.
+SIMBAD_TIME_BUDGET_SECONDS = TunedParameter(
+    name="astrometry.simbad_time_budget_seconds",
+    default=60.0,
+    unit="s",
+    description="The total time one astrometry run may spend waiting on SIMBAD.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+
+@contextlib.contextmanager
+def simbad_time_budget() -> Generator[None]:
+    """Limit the total SIMBAD time of the work inside a ``with`` block.
+
+    Every SIMBAD request inside the block shares `SIMBAD_TIME_BUDGET_SECONDS`.
+    A block inside another one shares the outer block's time.
+
+    Yields
+    ------
+    None
+    """
+    seconds = float(resolve(SIMBAD_TIME_BUDGET_SECONDS).value)
+    with outside_services.service_time_budget(outside_services.SIMBAD, seconds):
+        yield
 
 
 def brightest_unresolved_entry_index(
@@ -193,6 +237,9 @@ class SimbadMatching(GaiaFieldMatching):
     # Whether the image is a stack, which is named after the run (set by
     # `use_image_header`).
     image_is_stack: bool = False
+    # Whether SIMBAD failed (or the run's SIMBAD time ran out) for this
+    # image, so later steps name from Gaia only and do not ask again.
+    simbad_region_failed: bool = False
 
     def _simbad_region_for(
         self, ra_center: float, dec_center: float, radius_deg: float, wcs: WCS | None, width: int, height: int
@@ -201,8 +248,9 @@ class SimbadMatching(GaiaFieldMatching):
 
         The kept answer is used when its circle holds the wanted circle. Its
         rows are then cut to the wanted circle, so the answer is the one a
-        new query would give. Otherwise SIMBAD is asked once for the wanted
-        circle, and that answer is kept.
+        new query would give. When SIMBAD already failed for this image
+        (`simbad_region_failed`), it is not asked again. Otherwise SIMBAD is
+        asked once for the wanted circle, and that answer is kept.
 
         Parameters
         ----------
@@ -232,6 +280,9 @@ class SimbadMatching(GaiaFieldMatching):
                 if inside.all():
                     return kept.table, kept.coords
                 return kept.table[inside], kept.coords[inside]
+        if self.simbad_region_failed:
+            logger.info("SIMBAD failed earlier for this image, so it is not asked again.")
+            return None, None
         return self._query_simbad_region(
             ra_center, dec_center, wcs, width, height, radius_deg_override=radius_deg
         )
@@ -289,6 +340,7 @@ class SimbadMatching(GaiaFieldMatching):
             )
         except (ExternalServiceError, ValueError) as simbad_error:
             logger.warning("%s", simbad_error)
+            self.simbad_region_failed = True
             return None, None
 
         if result_table is None or len(result_table) == 0:
@@ -464,7 +516,7 @@ class SimbadMatching(GaiaFieldMatching):
         for stellar_object in stellar_objects:
             position = sky_positions.get(id(stellar_object))
             if position is None:
-                logger.warning("Star %s missing centroid in star_data; skipping.", stellar_object.name)
+                logger.warning("Star %s has no centroid; skipping.", stellar_object.name)
                 unmatched_after_simbad.append(stellar_object)
                 continue
             ra, dec = position
@@ -478,20 +530,18 @@ class SimbadMatching(GaiaFieldMatching):
                     result_table[index],
                     float(simbad_coords[index].ra.deg),
                     float(simbad_coords[index].dec.deg),
+                    separation_arcsec,
+                    is_ambiguous=is_ambiguous,
                 )
                 # The separation between where the solved WCS put this star
                 # and where the catalog says it is, which is the only direct
                 # measure of how good the solution is.
                 self.catalog_match_separations_arcsec.append(separation_arcsec)
-                stellar_object.catalog_match_quality = assess_match_quality(
-                    "simbad", separation_arcsec, is_ambiguous=is_ambiguous
-                )
                 logger.info("  SIMBAD match: %s at (%.4f, %.4f)", stellar_object.name, ra, dec)
                 continue
 
-            # SIMBAD had no match — record sky position and defer to Gaia.
-            stellar_object.right_ascension = ra
-            stellar_object.declination = dec
+            # SIMBAD had no match; the star keeps its measured position
+            # (`sky`) and goes to the Gaia fallback.
             unmatched_after_simbad.append(stellar_object)
 
         simbad_match_count = len(stellar_objects) - len(unmatched_after_simbad)
@@ -550,50 +600,58 @@ class SimbadMatching(GaiaFieldMatching):
         stellar_mask = np.array(stellar_mask, dtype=bool)
         return result_table[stellar_mask]
 
-    def _apply_simbad_match(self, stellar_object: StellarObject, match: Any, ra: float, dec: float) -> None:
+    def _apply_simbad_match(
+        self,
+        stellar_object: StellarObject,
+        match: Any,
+        ra: float,
+        dec: float,
+        separation_arcsec: float,
+        *,
+        is_ambiguous: bool = False,
+    ) -> None:
         """Copy the star details from SIMBAD into our star object.
 
         The id, name and aliases come from the naming step both
         identification paths share (`catalog_star_identity.name_simbad_star`).
-        The star takes SIMBAD's position, not the position measured on the
-        image: a centroid is off by several arcseconds for a saturated star.
+        SIMBAD's position (and its proper motion, when the answer has one) go
+        into the star's `catalog` values, with the match quality and what
+        SIMBAD's object types say about variability. The star keeps the
+        position we measured through the plate solution (``sky``, set when
+        the stars were placed on the sky), so a later check can compare the
+        two.
+
+        Parameters
+        ----------
+        stellar_object : `StellarObject`
+            The star. Changed in place.
+        match : `astropy.table.Row`
+            The SIMBAD row.
+        ra, dec : `float`
+            SIMBAD's position for the star, in degrees (epoch J2000.0).
+        separation_arcsec : `float`
+            How far our measured position is from SIMBAD's, in arcseconds.
+        is_ambiguous : `bool`, optional
+            Whether another entry lay too close to tell apart and the
+            brightest was taken.
         """
         main_id, identifiers = simbad_row_identifiers(match)
         names = name_simbad_star(main_id or "Unknown", identifiers)
-
-        spectral_type = "Unknown"
-        for col in ["SP_TYPE", "sp_type"]:
-            if col in match.colnames:
-                spectral_type = match[col]
-                break
-        if isinstance(spectral_type, bytes):
-            spectral_type = spectral_type.decode("utf-8")
-        if not spectral_type or str(spectral_type).strip() == "":
-            spectral_type = "Unknown"
-
-        # Map SIMBAD flux (magnitude); stays None when SIMBAD has no V value.
-        magnitude = read_catalog_magnitude(match, ["V", "FLUX_V", "flux_v", "flux(V)"])
-        blue_magnitude = read_catalog_magnitude(match, ["B", "FLUX_B", "flux_b", "flux(B)"])
-
-        stellar_object.simbad_object_types = read_simbad_object_types(match)
-        stellar_object.gaia_dr3_source_id = names.gaia_source_id
+        # The astrometry run stamps its job on the record (see the runner).
+        catalog = catalog_values_from_simbad(match, "", ra_deg=ra, dec_deg=dec)
         stellar_object.name = names.name
         stellar_object.id = names.record_id
-        stellar_object.aliases = list(names.aliases)
-        stellar_object.spectral_type = str(spectral_type)
-        stellar_object.stellar_spectral_type = str(spectral_type)
-        stellar_object.magnitude = magnitude
-        stellar_object.b_minus_v = (
-            blue_magnitude - magnitude if blue_magnitude is not None and magnitude is not None else None
+        stellar_object.catalog = catalog.model_copy(
+            update={
+                "variability": catalog_variability_from_answers(catalog.object_types, None, None),
+                "quality": assess_match_quality("simbad", separation_arcsec, is_ambiguous=is_ambiguous),
+            }
         )
-        stellar_object.right_ascension = float(ra)
-        stellar_object.declination = float(dec)
-        stellar_object.is_catalog_identified = True
-        magnitude_text = f"{magnitude:.2f}" if magnitude is not None else "unknown"
+        magnitude_text = f"{catalog.mag:.2f}" if catalog.mag is not None else "unknown"
         logger.info(
             "  Identified: %s (%s, mag: %s) at %.4f, %.4f",
             stellar_object.name,
-            stellar_object.spectral_type,
+            catalog.spectral_type or "Unknown",
             magnitude_text,
             ra,
             dec,

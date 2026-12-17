@@ -12,8 +12,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib.api.test.star_library_support import catalog_values
 from astrometricslib.models.page import Page
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import (
+    InstrumentResponseRecord,
+    SpectrumCalibration,
+    build_stellar_spectrum,
+)
 from astrometricslib.models.target import Target
 from astrometricslib.scripts import compare_spectra_with_gaia_xp as script
 from astrometricslib.test.synthetic.gaia_xp_spectra import (
@@ -44,15 +50,18 @@ def make_star(star_id: str, tilt: float, source_id: int | None) -> StellarObject
         A star whose spectrum is a G2V template with that tilt.
     """
     wavelength, intensity = make_calibrated_spectrum("G2V", tilt_percent_per_1000_angstrom=tilt)
-    return StellarObject(
-        id=star_id,
-        gaia_dr3_source_id=source_id,
-        spectroscopy=SpectroscopyResult(
-            wavelengths_angstrom=wavelength.tolist(),
-            intensities=wavelength.tolist(),
-            response_corrected_intensities=intensity.tolist(),
-        ),
+    spectrum = build_stellar_spectrum(
+        wavelength,
+        intensity,
+        None,
+        target_id="Test Target",
+        configuration_id="setup-1",
+        filter="Star Analyzer 200",
+        job_id="job-1",
+        calibration=SpectrumCalibration(instrument_response=InstrumentResponseRecord(is_applied=True)),
     )
+    catalog = catalog_values(299.9, 22.7).model_copy(update={"gaia_source_id": source_id})
+    return StellarObject(id=star_id, catalog=catalog, spectra=[spectrum])
 
 
 class FakeCatalog:
@@ -148,7 +157,20 @@ def test_a_target_with_no_comparable_star_reports_that() -> None:
 
 
 def test_a_star_with_no_stored_spectrum_is_left_out() -> None:
-    """A star without wavelengths gives no result at all."""
-    star = StellarObject(id="HD 3", gaia_dr3_source_id=1003)
+    """A star without a spectrum gives no result at all."""
+    star = StellarObject(id="HD 3")
 
-    assert script.compare_star(star, FakeGaiaXpDriver(), None) is None
+    results = script.compare_target(make_astrometrics([star]), "Test Target", FakeGaiaXpDriver())
+
+    assert results == []
+
+
+def test_a_spectrum_without_a_response_correction_is_not_compared() -> None:
+    """A spectrum with no response correction is not compared."""
+    star = make_star("HD 4", 0.0, 1004)
+    data = star.spectra[0].data
+    data.meta["is_response_corrected"] = False
+
+    comparison = script.compare_spectrum(star, star.spectra[0], FakeGaiaXpDriver(), None)
+
+    assert comparison.status != "compared"

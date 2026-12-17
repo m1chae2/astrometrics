@@ -25,6 +25,7 @@ from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATI
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality as rg
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale import (
     MINIMUM_SPECTRA_FOR_WAVELENGTH_SCALE,
     WAVELENGTH_SCALE_GATE_NAME,
@@ -363,13 +364,13 @@ def test_the_labels_name_the_stars_that_have_a_row() -> None:
     """Each star with checkpoints gets its name, in the order of its row."""
     named = make_star()
     named.name = "Mizar B"
-    named.id = "Gaia DR3 1"
+    named.star_id = "Gaia DR3 1"
     unnamed = make_star()
     unnamed.name = ""
-    unnamed.id = "Gaia DR3 2"
-    without_checkpoints = SimpleNamespace(name="Vega", id="v", spectroscopy=None)
+    unnamed.star_id = "Gaia DR3 2"
+    without_checkpoints = SpectrumRunRecord(star_id="v", name="Vega")
     for star in (named, unnamed):
-        star.spectroscopy.stage_quality.append(checkpoint_for(5.0))
+        star.stage_quality.append(checkpoint_for(5.0))
 
     labels = rg.stage_quality_labels([named, without_checkpoints, unnamed])
 
@@ -396,9 +397,10 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
     stars = []
     for offset in (30.0, -25.0, 40.0):
         star = make_star()
-        star.spectroscopy.stage_quality.append(checkpoint_for(offset, uncertainty=15.0))
+        star.stage_quality.append(checkpoint_for(offset, uncertainty=15.0))
         stars.append(star)
     spectroscopy = SimpleNamespace(
+        last_run_records=stars,
         last_run_zero_order_saturation_fractions=[0.0],
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
@@ -408,7 +410,7 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
-        stellar_objects=stars,
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=3, position_only=0, unresolved=0

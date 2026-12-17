@@ -1,0 +1,133 @@
+# Sections of OpenStax "Introduction to Python Programming" (CC BY 4.0), one per line: web address slug, tab, number and title.
+# Read from the book's table of contents on openstax.org on 2026-12-16. A "Learn more" link on the documentation site must name a section listed in one of the book files (test_documentation_site.py).
+preface	Preface
+1-introduction	Introduction
+1-1-background	1.1 Background
+1-2-input-output	1.2 Input/output
+1-3-variables	1.3 Variables
+1-4-string-basics	1.4 String basics
+1-5-number-basics	1.5 Number basics
+1-6-error-messages	1.6 Error messages
+1-7-comments	1.7 Comments
+1-8-why-python	1.8 Why Python?
+1-9-chapter-summary	1.9 Chapter summary
+2-introduction	Introduction
+2-1-the-python-shell	2.1 The Python shell
+2-2-type-conversion	2.2 Type conversion
+2-3-mixed-data-types	2.3 Mixed data types
+2-4-floating-point-errors	2.4 Floating-point errors
+2-5-dividing-integers	2.5 Dividing integers
+2-6-the-math-module	2.6 The math module
+2-7-formatting-code	2.7 Formatting code
+2-8-python-careers	2.8 Python careers
+2-9-chapter-summary	2.9 Chapter summary
+3-introduction	Introduction
+3-1-strings-revisited	3.1 Strings revisited
+3-2-formatted-strings	3.2 Formatted strings
+3-3-variables-revisited	3.3 Variables revisited
+3-4-list-basics	3.4 List basics
+3-5-tuple-basics	3.5 Tuple basics
+3-6-chapter-summary	3.6 Chapter summary
+4-introduction	Introduction
+4-1-boolean-values	4.1 Boolean values
+4-2-if-else-statements	4.2 If-else statements
+4-3-boolean-operations	4.3 Boolean operations
+4-4-operator-precedence	4.4 Operator precedence
+4-5-chained-decisions	4.5 Chained decisions
+4-6-nested-decisions	4.6 Nested decisions
+4-7-conditional-expressions	4.7 Conditional expressions
+4-8-chapter-summary	4.8 Chapter summary
+5-introduction	Introduction
+5-1-while-loop	5.1 While loop
+5-2-for-loop	5.2 For loop
+5-3-nested-loops	5.3 Nested loops
+5-4-break-and-continue	5.4 Break and continue
+5-5-loop-else	5.5 Loop else
+5-6-chapter-summary	5.6 Chapter summary
+6-introduction	Introduction
+6-1-defining-functions	6.1 Defining functions
+6-2-control-flow	6.2 Control flow
+6-3-variable-scope	6.3 Variable scope
+6-4-parameters	6.4 Parameters
+6-5-return-values	6.5 Return values
+6-6-keyword-arguments	6.6 Keyword arguments
+6-7-chapter-summary	6.7 Chapter summary
+7-introduction	Introduction
+7-1-module-basics	7.1 Module basics
+7-2-importing-names	7.2 Importing names
+7-3-top-level-code	7.3 Top-level code
+7-4-the-help-function	7.4 The help function
+7-5-finding-modules	7.5 Finding modules
+7-6-chapter-summary	7.6 Chapter summary
+8-introduction	Introduction
+8-1-string-operations	8.1 String operations
+8-2-string-slicing	8.2 String slicing
+8-3-searching-testing-strings	8.3 Searching/testing strings
+8-4-string-formatting	8.4 String formatting
+8-5-splitting-joining-strings	8.5 Splitting/joining strings
+8-6-chapter-summary	8.6 Chapter summary
+9-introduction	Introduction
+9-1-modifying-and-iterating-lists	9.1 Modifying and iterating lists
+9-2-sorting-and-reversing-lists	9.2 Sorting and reversing lists
+9-3-common-list-operations	9.3 Common list operations
+9-4-nested-lists	9.4 Nested lists
+9-5-list-comprehensions	9.5 List comprehensions
+9-6-chapter-summary	9.6 Chapter summary
+10-introduction	Introduction
+10-1-dictionary-basics	10.1 Dictionary basics
+10-2-dictionary-creation	10.2 Dictionary creation
+10-3-dictionary-operations	10.3 Dictionary operations
+10-4-conditionals-and-looping-in-dictionaries	10.4 Conditionals and looping in dictionaries
+10-5-nested-dictionaries-and-dictionary-comprehension	10.5 Nested dictionaries and dictionary comprehension
+10-6-chapter-summary	10.6 Chapter summary
+11-introduction	Introduction
+11-1-object-oriented-programming-basics	11.1 Object-oriented programming basics
+11-2-classes-and-instances	11.2 Classes and instances
+11-3-instance-methods	11.3 Instance methods
+11-4-overloading-operators	11.4 Overloading operators
+11-5-using-modules-with-classes	11.5 Using modules with classes
+11-6-chapter-summary	11.6 Chapter summary
+12-introduction	Introduction
+12-1-recursion-basics	12.1 Recursion basics
+12-2-simple-math-recursion	12.2 Simple math recursion
+12-3-recursion-with-strings-and-lists	12.3 Recursion with strings and lists
+12-4-more-math-recursion	12.4 More math recursion
+12-5-using-recursion-to-solve-problems	12.5 Using recursion to solve problems
+12-6-chapter-summary	12.6 Chapter summary
+13-introduction	Introduction
+13-1-inheritance-basics	13.1 Inheritance basics
+13-2-attribute-access	13.2 Attribute access
+13-3-methods	13.3 Methods
+13-4-hierarchical-inheritance	13.4 Hierarchical inheritance
+13-5-multiple-inheritance-and-mixin-classes	13.5 Multiple inheritance and mixin classes
+13-6-chapter-summary	13.6 Chapter summary
+14-introduction	Introduction
+14-1-reading-from-files	14.1 Reading from files
+14-2-writing-to-files	14.2 Writing to files
+14-3-files-in-different-locations-and-working-with-csv-files	14.3 Files in different locations and working with CSV files
+14-4-handling-exceptions	14.4 Handling exceptions
+14-5-raising-exceptions	14.5 Raising exceptions
+14-6-chapter-summary	14.6 Chapter summary
+15-introduction	Introduction
+15-1-introduction-to-data-science	15.1 Introduction to data science
+15-2-numpy	15.2 NumPy
+15-3-pandas	15.3 Pandas
+15-4-exploratory-data-analysis	15.4 Exploratory data analysis
+15-5-data-visualization	15.5 Data visualization
+15-6-summary	15.6 Summary
+chapter-1	Chapter 1
+chapter-2	Chapter 2
+chapter-3	Chapter 3
+chapter-4	Chapter 4
+chapter-5	Chapter 5
+chapter-6	Chapter 6
+chapter-7	Chapter 7
+chapter-8	Chapter 8
+chapter-9	Chapter 9
+chapter-10	Chapter 10
+chapter-11	Chapter 11
+chapter-12	Chapter 12
+chapter-13	Chapter 13
+chapter-14	Chapter 14
+chapter-15	Chapter 15
+index	Index

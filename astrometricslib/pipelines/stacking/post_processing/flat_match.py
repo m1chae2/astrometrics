@@ -1173,6 +1173,8 @@ def _smooth_trend(cells: np.ndarray, usable: np.ndarray) -> np.ndarray:
             break
         coefficients, *_unused = np.linalg.lstsq(design[keep], values[keep], rcond=None)
         residual = values - design @ coefficients
+        # The fit residuals scatter about zero, not about their median, so not
+        # `robust_sigma`.
         spread = MAD_TO_SIGMA * float(np.median(np.abs(residual[keep])))
         keep = usable[::stride, ::stride].ravel() & (np.abs(residual) < 3.0 * max(spread, 1e-6))
     full = np.polynomial.legendre.legvander2d(

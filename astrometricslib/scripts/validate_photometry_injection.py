@@ -11,8 +11,9 @@ flags the star, across depths and star brightnesses.
 
 For each realization the script:
 
-1. reads every star of one target that has a light curve (read-only, from the
-   catalog database);
+1. reads every star of one target and one setup and filter that has a stored
+   variability result (read-only, from the library); a star's light curve
+   becomes the photometry run's own working arrays (`StarRunState`);
 2. leaves out the stars the rule already flags, and the stars the catalogs
    list as variable, as hosts for injection;
 3. picks about 8 percent of the field as hosts, each with one signal (a
@@ -41,10 +42,12 @@ drop in magnitude for the transit.
 """
 
 import argparse
+import copy
 import json
 import math
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -53,11 +56,12 @@ import numpy as np
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.pipelines.photometry.processing.variability_indices import (
     FALSE_DISCOVERY_LEVEL,
     assess_variability,
 )
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState, curve_from_time_series
 
 DEPTHS_MAG = (0.005, 0.01, 0.02, 0.04, 0.08, 0.16)
 SIGNAL_SHAPES = ("sinusoid", "transit")
@@ -76,12 +80,9 @@ TRANSIT_DURATION_FRACTION = 0.2
 DEFAULT_REALIZATIONS = 80
 DEFAULT_MINIMUM_POINTS = 25
 
-_QUERY = """
-    SELECT id FROM stellar_objects
-    WHERE target_id = ?
-      AND json_extract(data_json, '$.photometry.falseDiscoveryQValue') IS NOT NULL
-    ORDER BY star_key
-"""
+# The light-curve rows of a star are loaded only for the stars of the chosen
+# target, in chunks of this many stars.
+_READ_CHUNK = 200
 
 
 @dataclass
@@ -174,7 +175,7 @@ def signal_factor(shape: str, depth_mag: float, times_seconds: np.ndarray) -> np
     return 10.0 ** (-0.4 * magnitude_change)
 
 
-def inject_signal(star: StellarObject, shape: str, depth_mag: float) -> None:
+def inject_signal(state: StarRunState, shape: str, depth_mag: float) -> None:
     """Multiply a star's light curve by a signal, in place.
 
     The normalized flux, the detrended flux, the raw flux and their errors are
@@ -182,35 +183,25 @@ def inject_signal(star: StellarObject, shape: str, depth_mag: float) -> None:
 
     Parameters
     ----------
-    star : `StellarObject`
-        The star. Its light curve must have one time for each value.
+    state : `StarRunState`
+        The star. Its light curve must have a time for each point.
     shape : `str`
         ``"sinusoid"`` or ``"transit"``.
     depth_mag : `float`
         The depth of the signal in magnitudes.
     """
-    photometry = star.photometry
-    times = np.array([stamp.timestamp() for stamp in photometry.timestamps])
-    factor = signal_factor(shape, depth_mag, times)
-    for name in (
-        "fluxes",
-        "fluxes_normalized",
-        "fluxes_detrended",
-        "flux_errors",
-        "fluxes_normalized_errors",
-        "fluxes_detrended_errors",
-    ):
-        values = getattr(photometry, name)
-        if values and len(values) == factor.size:
-            setattr(photometry, name, (np.asarray(values, dtype=float) * factor).tolist())
+    curve = state.curve
+    factor = signal_factor(shape, depth_mag, curve.time_utc)
+    for name in ("flux", "flux_err", "normalized", "normalized_err", "detrended", "detrended_err"):
+        setattr(curve, name, getattr(curve, name) * factor)
 
 
-def is_flagged(star: StellarObject) -> bool:
+def is_flagged(state: StarRunState) -> bool:
     """Say whether the candidate rule flagged a star in `assess_variability`.
 
     Parameters
     ----------
-    star : `StellarObject`
+    state : `StarRunState`
         A star after `assess_variability` has written its numbers.
 
     Returns
@@ -219,17 +210,16 @@ def is_flagged(star: StellarObject) -> bool:
         `True` when its score is above 1 and its q-value is below
         `FALSE_DISCOVERY_LEVEL`.
     """
-    photometry = star.photometry
     return bool(
-        photometry.variability_score is not None
-        and photometry.variability_score > 1.0
-        and photometry.false_discovery_q_value is not None
-        and photometry.false_discovery_q_value < resolve(FALSE_DISCOVERY_LEVEL).value
+        state.variability_score is not None
+        and state.variability_score > 1.0
+        and state.q_value is not None
+        and state.q_value < resolve(FALSE_DISCOVERY_LEVEL).value
     )
 
 
 def run_injection(
-    stars: Sequence[StellarObject],
+    stars: Sequence[StarRunState],
     known_variable_ids: set[str],
     realizations: int,
     seed: int,
@@ -239,7 +229,7 @@ def run_injection(
 
     Parameters
     ----------
-    stars : `Sequence` [`StellarObject`]
+    stars : `Sequence` [`StarRunState`]
         The field's stars with light curves (not changed; each realization
         works on copies).
     known_variable_ids : `set` [`str`]
@@ -249,8 +239,7 @@ def run_injection(
     seed : `int`
         Seed of the random generator, so a run can be repeated.
     minimum_points : `int`, optional
-        A star needs at least this many points, all with a time, to host a
-        signal.
+        A star needs at least this many points to host a signal.
 
     Returns
     -------
@@ -258,32 +247,27 @@ def run_injection(
         The counts for each cell, and for the stars left untouched.
     """
     generator = np.random.default_rng(seed)
-    baseline = [star.model_copy(deep=True) for star in stars]
+    baseline = [copy.deepcopy(star) for star in stars]
     assess_variability(baseline)
-    flagged_at_baseline = {star.id for star in baseline if is_flagged(star)}
+    flagged_at_baseline = {star.star_id for star in baseline if is_flagged(star)}
     hosts = [
         index
         for index, star in enumerate(baseline)
-        if star.id not in known_variable_ids
-        and star.id not in flagged_at_baseline
-        and star.photometry.instrumental_mag is not None
-        and len(star.photometry.timestamps) >= minimum_points
-        and len(star.photometry.timestamps) == len(star.photometry.fluxes_normalized)
+        if star.star_id not in known_variable_ids
+        and star.star_id not in flagged_at_baseline
+        and star.instrumental_mag is not None
+        and len(star.curve) >= minimum_points
     ]
-    magnitudes = np.array([baseline[index].photometry.instrumental_mag for index in hosts])
+    magnitudes = np.array([baseline[index].instrumental_mag for index in hosts])
     edges = [float(value) for value in np.quantile(magnitudes, np.linspace(0.0, 1.0, BRIGHTNESS_BINS + 1))]
     bin_of = {
-        index: int(
-            min(
-                np.searchsorted(edges[1:-1], baseline[index].photometry.instrumental_mag), BRIGHTNESS_BINS - 1
-            )
-        )
+        index: int(min(np.searchsorted(edges[1:-1], baseline[index].instrumental_mag), BRIGHTNESS_BINS - 1))
         for index in hosts
     }
     result = InjectionResult(brightness_edges=edges, hosts=len(hosts), field_size=len(stars))
     per_realization = max(1, int(INJECTED_FRACTION * len(stars)))
     for _ in range(realizations):
-        field_copy = [star.model_copy(deep=True) for star in stars]
+        field_copy = [copy.deepcopy(star) for star in stars]
         chosen = generator.choice(hosts, size=min(per_realization, len(hosts)), replace=False)
         injected: dict[int, tuple[str, float, int]] = {}
         for index in chosen:
@@ -297,7 +281,7 @@ def run_injection(
                 cell = result.cells.setdefault(injected[index], CellResult())
                 cell.injected += 1
                 cell.flagged += int(is_flagged(star))
-            elif star.id not in known_variable_ids and star.id not in flagged_at_baseline:
+            elif star.star_id not in known_variable_ids and star.star_id not in flagged_at_baseline:
                 result.untouched.injected += 1
                 result.untouched.flagged += int(is_flagged(star))
     return result
@@ -377,25 +361,32 @@ def format_report(result: InjectionResult, target: str) -> str:
     return "\n".join(lines)
 
 
-def load_field(target: str, minimum_points: int) -> tuple[list[StellarObject], set[str]]:
-    """Read a target's stars with light curves from the catalog database.
+def load_field(
+    target: str, minimum_points: int, configuration_id: str | None = None, filter_name: str | None = None
+) -> tuple[list[StarRunState], set[str], str]:
+    """Read a target's stars with light curves from the library.
 
-    Only stars that the latest photometry run recorded variability numbers
-    for are used. The database is opened read-only.
+    Only stars that the latest photometry run gave a false-discovery value
+    for, in the chosen setup and filter, are used. The database is opened
+    read-only.
 
     Parameters
     ----------
     target : `str`
         The target's id.
     minimum_points : `int`
-        Stars with fewer normalized points are left out.
+        Stars with fewer points are left out.
+    configuration_id, filter_name : `str`, optional
+        The setup and filter. Left out, the pair with the most stars is used.
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    stars : `list` [`StarRunState`]
         The stars.
     known_variable_ids : `set` [`str`]
         The ids of stars the catalogs list as variable.
+    setup : `str`
+        The setup and filter used, for the report.
     """
     import os
 
@@ -403,14 +394,26 @@ def load_field(target: str, minimum_points: int) -> tuple[list[StellarObject], s
     database = os.path.join(str(configuration.get_library_path()), "astrometrics.db")
     connection = open_library_database(database, read_only=True)
     try:
-        return read_field(connection, str(configuration.get_stacks_path()), target, minimum_points)
+        return read_field(
+            connection,
+            str(configuration.get_stacks_path()),
+            target,
+            minimum_points,
+            configuration_id,
+            filter_name,
+        )
     finally:
         connection.close()
 
 
 def read_field(
-    connection: sqlite3.Connection, stacks_path: str | None, target: str, minimum_points: int
-) -> tuple[list[StellarObject], set[str]]:
+    connection: sqlite3.Connection,
+    stacks_path: str | None,
+    target: str,
+    minimum_points: int,
+    configuration_id: str | None = None,
+    filter_name: str | None = None,
+) -> tuple[list[StarRunState], set[str], str]:
     """Read a target's stars with light curves on an open connection.
 
     Parameters
@@ -423,30 +426,65 @@ def read_field(
     target : `str`
         The target's id.
     minimum_points : `int`
-        Stars with fewer normalized points are left out.
+        Stars with fewer points in the chosen setup are left out.
+    configuration_id, filter_name : `str`, optional
+        The setup and filter. Left out, the pair with the most stars is used.
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
-        The stars, in the order they were first saved.
+    states : `list` [`StarRunState`]
+        The stars' working light curves (saturated points left out), in the
+        order the stars were first saved.
     known_variable_ids : `set` [`str`]
         The ids of stars the catalogs list as variable.
+    setup : `str`
+        ``"<setup>, <filter>"`` of the field, empty when there is no star.
     """
-    from astrometricslib.models.known_variability import KnownVariability
-
-    star_ids = [star_id for (star_id,) in connection.execute(_QUERY, (target,))]
+    star_ids = [
+        star_id
+        for (star_id,) in connection.execute(
+            "SELECT id FROM stellar_objects WHERE has_photometry = 1 AND ','||target_id||',' LIKE ? "
+            "ORDER BY star_key",
+            (f"%,{target},%",),
+        )
+    ]
     database_path = connection.execute("PRAGMA database_list").fetchone()[2]
-    by_id = {star.id: star for star in StarStore(database_path, stacks_path).read_with(connection, star_ids)}
+    store = StarStore(database_path, stacks_path)
     stars = []
-    known = set()
-    for star_id in star_ids:
-        star = by_id.get(star_id)
-        if star is None or star.photometry is None or len(star.photometry.fluxes_normalized) < minimum_points:
+    for start in range(0, len(star_ids), _READ_CHUNK):
+        by_id = {star.id: star for star in store.read_with(connection, star_ids[start : start + _READ_CHUNK])}
+        stars.extend(by_id[star_id] for star_id in star_ids[start : start + _READ_CHUNK] if star_id in by_id)
+    judged = [
+        (star, result)
+        for star in stars
+        for result in star.variability
+        if result.q_value is not None
+        and (configuration_id is None or result.configuration_id == configuration_id)
+        and (filter_name is None or result.filter == filter_name)
+    ]
+    if not judged:
+        return [], set(), ""
+    chosen = Counter((result.configuration_id, result.filter) for _star, result in judged).most_common(1)[0][
+        0
+    ]
+    states: list[StarRunState] = []
+    known: set[str] = set()
+    for star, result in judged:
+        if (result.configuration_id, result.filter) != chosen:
             continue
-        stars.append(star)
-        if star.known_variability == KnownVariability.KNOWN_VARIABLE:
+        light_curve = star.light_curve
+        if light_curve is None:
+            continue
+        rows = np.asarray(light_curve["configuration_id"]) == chosen[0]
+        rows &= np.asarray(light_curve["filter"]) == chosen[1]
+        curve = curve_from_time_series(light_curve[rows])
+        if len(curve) < minimum_points:
+            continue
+        states.append(StarRunState(star_id=star.id, row=len(states), curve=curve, name=star.name))
+        variability = star.catalog.variability if star.catalog is not None else None
+        if variability is not None and variability.verdict == KnownVariability.KNOWN_VARIABLE:
             known.add(star.id)
-    return stars, known
+    return states, known, f"{chosen[0]}, {chosen[1]}"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -464,21 +502,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--target", required=True, help="The target's id, such as 'M 13'.")
+    parser.add_argument("--setup", help="The equipment setup id. Default: the one with the most stars.")
+    parser.add_argument("--filter", help="The filter. Default: the one with the most stars.")
     parser.add_argument("--realizations", type=int, default=DEFAULT_REALIZATIONS)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--minimum-points", type=int, default=DEFAULT_MINIMUM_POINTS)
     parser.add_argument("--json", help="Also write the counts to this file.")
     arguments = parser.parse_args(argv)
 
-    stars, known = load_field(arguments.target, arguments.minimum_points)
+    stars, known, setup = load_field(
+        arguments.target, arguments.minimum_points, arguments.setup, arguments.filter
+    )
     if len(stars) < 60:
         print(f"{arguments.target}: only {len(stars)} stars with usable light curves; nothing to measure.")
         return 1
     result = run_injection(stars, known, arguments.realizations, arguments.seed, arguments.minimum_points)
-    print(format_report(result, arguments.target))
+    print(format_report(result, f"{arguments.target} ({setup})"))
     if arguments.json:
         payload = {
             "target": arguments.target,
+            "setup": setup,
             "realizations": arguments.realizations,
             "seed": arguments.seed,
             "brightness_edges": result.brightness_edges,

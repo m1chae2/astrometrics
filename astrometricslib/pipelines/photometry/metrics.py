@@ -72,7 +72,7 @@ PHOTOMETRY_FRAMES_PROCESSED = "photometry.frames_processed_count"
 PHOTOMETRY_VARIABLE_CANDIDATE_COUNT = "photometry.variable_candidate_count"
 PHOTOMETRY_CROSS_SESSION_MATCH_COUNT = "photometry.cross_session_match_count"
 PHOTOMETRY_LONG_TERM_VARIABLE_CANDIDATE_COUNT = "photometry.long_term_variable_candidate_count"
-PHOTOMETRY_ASTROMETRY_IDENTIFIED_STAR_COUNT = "photometry.astrometry_identified_star_count"
+PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT = "photometry.simbad_named_star_count"
 PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT = "photometry.catalog_matched_star_count"
 PHOTOMETRY_POSITION_ONLY_STAR_COUNT = "photometry.position_only_star_count"
 PHOTOMETRY_UNRESOLVED_STAR_COUNT = "photometry.unresolved_star_count"
@@ -903,11 +903,11 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "These are the variables a single night cannot show, kept next to the single-night count.",
     ),
     _count_metric(
-        PHOTOMETRY_ASTROMETRY_IDENTIFIED_STAR_COUNT,
-        "How many stars were named by solving the field's coordinates.",
-        "Sum, over the sessions the run plate-solved, of the stars the solve matched to SIMBAD.",
-        "The stars of the sessions that were plate-solved by the run.",
-        "It shows how much of the naming rests on the run's own plate solution.",
+        PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT,
+        "How many of the stack's stars SIMBAD gives a name to.",
+        "Count of the stars in the stack star list whose catalog values come from SIMBAD.",
+        "The stars of the stack star list.",
+        "It shows how much of the star naming comes from SIMBAD rather than from Gaia alone.",
     ),
     _count_metric(
         PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT,

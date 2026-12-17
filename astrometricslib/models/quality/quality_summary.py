@@ -646,7 +646,7 @@ class PhotometryPipelineQualityMetrics(StarIdentificationMetrics):
         default_factory=list, alias="sessionScintillation"
     )
     long_term_variable_candidate_count: int = Field(default=0, alias="longTermVariableCandidateCount")
-    astrometry_identified_star_count: int = Field(default=0, alias="astrometryIdentifiedStarCount")
+    simbad_named_star_count: int = Field(default=0, alias="simbadNamedStarCount")
     sessions_with_reused_header_wcs: list[str] = Field(
         default_factory=list, alias="sessionsWithReusedHeaderWcs"
     )

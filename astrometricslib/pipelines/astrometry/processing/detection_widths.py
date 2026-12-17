@@ -19,6 +19,13 @@ from typing import Any
 import numpy as np
 from photutils.segmentation import SegmentationImage, SourceCatalog
 
+from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.tuned_parameter import (
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 __all__ = ["measure_detection_widths"]
@@ -30,7 +37,15 @@ logger = logging.getLogger(__name__)
 # `measure_blob_width_from_data`), so 1.5 kernel widths (3 sigma of a Gaussian
 # star is 1.27 FWHM) holds about 99.7% of a star's light while keeping a
 # neighbor's light mostly out. A design estimate, not tuned on real frames.
-_WINDOW_RADIUS_IN_KERNEL_WIDTHS = 1.5
+WINDOW_RADIUS_IN_KERNEL_WIDTHS = TunedParameter(
+    name="astrometry.width_window_radius_in_kernel_widths",
+    default=1.5,
+    unit="× finder kernel width",
+    description="Radius of the round window in which each detected star's width is measured.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+)
 
 # The smallest window radius, in pixels, so a very narrow kernel still gives
 # the moments enough pixels (a disk of radius 2 holds 13 pixels).
@@ -63,7 +78,8 @@ def measure_detection_widths(
     widths = np.full(count, np.nan)
     if count == 0 or not isinstance(image, np.ndarray) or image.ndim != 2:
         return widths
-    radius = max(_MINIMUM_WINDOW_RADIUS_PX, _WINDOW_RADIUS_IN_KERNEL_WIDTHS * float(kernel_width_px))
+    radius_in_kernel_widths = float(resolve(WINDOW_RADIUS_IN_KERNEL_WIDTHS).value)
+    radius = max(_MINIMUM_WINDOW_RADIUS_PX, radius_in_kernel_widths * float(kernel_width_px))
     height, width = image.shape
     labels = np.zeros(image.shape, dtype=np.int32)
     reach = math.ceil(radius)

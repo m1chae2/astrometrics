@@ -193,17 +193,17 @@ def seed(sandbox: Path) -> dict[str, int]:
     from astropy.coordinates import SkyCoord
     from astropy.time import Time
 
-    from astrometricslib import Astrometrics, FrameRecord, Target
+    from astrometricslib import Astrometrics, FrameRecord, StellarObject, Target
     from astrometricslib.foundation.config import AppConfiguration
-    from astrometricslib.models.catalog_values import CatalogValues
     from astrometricslib.models.light_curve import build_light_curve
-    from astrometricslib.models.stellar_source import StellarObject
     from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
     from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.utilities.stack_preview_path import preview_path_for, processed_fits_path_for
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
 
-    # SIMBAD gives positions for epoch J2000.0.
+    # SIMBAD gives positions for epoch J2000.0. Each star's catalog values are
+    # passed as a plain dict, which StellarObject checks and turns into its
+    # catalog record, so the seed needs no private model class.
     simbad_epoch = Time(2000.0, format="jyear")
     config = AppConfiguration()
     require_inside(config.get_library_path(), sandbox, "image library")
@@ -368,15 +368,15 @@ def seed(sandbox: Path) -> dict[str, int]:
             sky=SkyCoord(279.2333 * u.deg, 38.7836 * u.deg),
             light_curve=light_curve,
             spectra=[seed_spectrum("A0", 1.0)],
-            catalog=CatalogValues(
-                source="SIMBAD",
-                job_id="seed",
-                sky=SkyCoord(279.2333 * u.deg, 38.7836 * u.deg, obstime=simbad_epoch),
-                spectral_type="A0V",
-                mag=0.03,
-                band="V",
-                b_minus_v=0.0,
-            ),
+            catalog={
+                "source": "SIMBAD",
+                "job_id": "seed",
+                "sky": SkyCoord(279.2333 * u.deg, 38.7836 * u.deg, obstime=simbad_epoch),
+                "spectral_type": "A0V",
+                "mag": 0.03,
+                "band": "V",
+                "b_minus_v": 0.0,
+            },
             target_ids=["M 13"],
         )
     )
@@ -388,15 +388,15 @@ def seed(sandbox: Path) -> dict[str, int]:
             name="Altair",
             sky=SkyCoord(297.6958 * u.deg, 8.8683 * u.deg),
             spectra=[seed_spectrum("A7", 0.8)],
-            catalog=CatalogValues(
-                source="SIMBAD",
-                job_id="seed",
-                sky=SkyCoord(297.6958 * u.deg, 8.8683 * u.deg, obstime=simbad_epoch),
-                spectral_type="A7V",
-                mag=0.76,
-                band="V",
-                b_minus_v=0.22,
-            ),
+            catalog={
+                "source": "SIMBAD",
+                "job_id": "seed",
+                "sky": SkyCoord(297.6958 * u.deg, 8.8683 * u.deg, obstime=simbad_epoch),
+                "spectral_type": "A7V",
+                "mag": 0.76,
+                "band": "V",
+                "b_minus_v": 0.22,
+            },
             target_ids=["M 13"],
         )
     )

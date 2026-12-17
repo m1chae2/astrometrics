@@ -91,6 +91,10 @@ def _print_plan(plan: MigrationPlan, apply: bool) -> None:
     print("Kept" if apply else "Would keep")
     for table, count in sorted(plan.kept_counts.items()):
         print(f"  {table}: {count} rows")
+    if plan.renamed_metric_rows:
+        print("Renamed quality metrics" if apply else "Would rename quality metrics")
+        for metric, count in sorted(plan.renamed_metric_rows.items()):
+            print(f"  {metric}: {count} rows")
 
 
 def run_migration(argv: list[str] | None = None) -> int:

@@ -1,7 +1,7 @@
 /**
  * @file test_StellarAnalysisValues.test.tsx
  * @description Unit tests for the values the Stellar Analysis panel shows from the star's new records: the measured
- * type with its 68% range and class likelihood, the reason when there is no type, the redshift, the table of tested
+ * type with its 68% range and class likelihood, the notes on a type, the reason when there is no type, the redshift, the table of tested
  * lines, the catalog values shown for comparison, and the variability of each setup.
  */
 
@@ -120,6 +120,34 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(screen.queryByText('Class likelihood:')).toBeNull();
     expect(screen.queryByText('Reddening:')).toBeNull();
     expect(screen.queryByText('Redshift:')).toBeNull();
+  });
+
+  /** A typed star shows the library's notes on its type in a Notes row. */
+  it('shows the notes on a measured type', () => {
+    const note = 'Type measured on the observed spectrum with interstellar dust not removed.';
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{
+          id: 'Reddened',
+          spectroscopy: { selfDeterminedSpectralType: 'B5', selfDeterminedSpectralTypeNote: note, features: [] },
+        }}
+      />
+    );
+
+    expect(screen.getByText('Notes:')).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText('Reason:')).toBeNull();
+  });
+
+  /** A typed star with no note leaves the Notes row out. */
+  it('leaves out the Notes row when a type has no note', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A1', features: [] } }}
+      />
+    );
+
+    expect(screen.queryByText('Notes:')).toBeNull();
   });
 
   /** A spectrum with no type says why, instead of hiding the classification. */

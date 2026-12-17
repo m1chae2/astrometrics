@@ -13,6 +13,9 @@ What changes (issue #239):
 - Targets, their frames and stacks, and the calibration data are kept. They
   have the same columns in versions 2, 3 and 4, so one move reads either
   older layout (there is no separate version 3 move).
+- Stored quality rows of a renamed metric take the new name
+  (``photometry.astrometry_identified_star_count`` becomes
+  ``photometry.simbad_named_star_count``).
 
 The move is never made when the library opens. `migrate_library_to_v4` is
 called by `astrometricslib/scripts/migrate_library_v4.py`, which only reports
@@ -94,6 +97,16 @@ filled with names read from the databases themselves, never with user text."""
 _SKIPPED_TABLES = ("library_schema",)
 """Tables the move writes itself (the new file records its own version)."""
 
+_QUALITY_TABLE = "quality_measurements"
+"""The table of stored quality measurements, whose metric names may change."""
+
+_RENAMED_METRICS = {
+    "photometry.astrometry_identified_star_count": "photometry.simbad_named_star_count",
+}
+"""Old metric name to new metric name. The photometry count of the stars that
+SIMBAD names was called "astrometry identified", which read as every star
+the plate solution placed (issue #239)."""
+
 
 @dataclass
 class MigrationPlan:
@@ -118,6 +131,9 @@ class MigrationPlan:
         They are copied to the backup and then deleted.
     kept_counts : `dict` [`str`, `int`]
         The row count of every other table, which the move keeps.
+    renamed_metric_rows : `dict` [`str`, `int`]
+        For each renamed metric, the number of stored quality rows that
+        carry the old name and are given the new one.
     """
 
     source_version: int = 0
@@ -128,6 +144,7 @@ class MigrationPlan:
     detection_rows: int = 0
     spectrum_files: list[str] = field(default_factory=list)
     kept_counts: dict[str, int] = field(default_factory=dict)
+    renamed_metric_rows: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -213,7 +230,33 @@ def plan_migration(connection: sqlite3.Connection) -> MigrationPlan:
         str(row[0])
         for row in connection.execute("SELECT file_path FROM spectra WHERE file_path IS NOT NULL ORDER BY 1")
     ]
+    if _QUALITY_TABLE in counts:
+        for old_name in _RENAMED_METRICS:
+            (count,) = connection.execute(
+                "SELECT COUNT(*) FROM quality_measurements WHERE metric = ?", (old_name,)
+            ).fetchone()
+            if count:
+                plan.renamed_metric_rows[old_name] = int(count)
     return plan
+
+
+def _rename_metrics(connection: sqlite3.Connection) -> None:
+    """Give the stored quality rows of each renamed metric its new name.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The new file's connection, after the kept tables were copied.
+    """
+    has_table = connection.execute(
+        "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = ?", (_QUALITY_TABLE,)
+    ).fetchone()
+    if not has_table:
+        return
+    for old_name, new_name in _RENAMED_METRICS.items():
+        connection.execute(
+            "UPDATE main.quality_measurements SET metric = ? WHERE metric = ?", (new_name, old_name)
+        )
 
 
 def _copy_kept_table(connection: sqlite3.Connection, table: str) -> None:
@@ -241,7 +284,9 @@ def _copy_extra_tables(connection: sqlite3.Connection) -> None:
     """Copy the tables of the old file that the version 4 layout does not name.
 
     Examples are the data-version counters. A table is made from the old
-    file's own definition, with its indexes, and filled with every row.
+    file's own definition, with its indexes, and filled with every row. The
+    old file's views (such as the newest quality rows) are made again after
+    all the tables, because a view reads its tables by name.
 
     Parameters
     ----------
@@ -261,6 +306,10 @@ def _copy_extra_tables(connection: sqlite3.Connection) -> None:
             (name,),
         ).fetchall():
             connection.execute(index_sql)
+    for (view_sql,) in connection.execute(
+        "SELECT sql FROM old.sqlite_master WHERE type = 'view' AND sql IS NOT NULL"
+    ).fetchall():
+        connection.execute(view_sql)
 
 
 def _build_version_4_file(new_path: str, old_path: str) -> None:
@@ -291,6 +340,7 @@ def _build_version_4_file(new_path: str, old_path: str) -> None:
         for table in _KEPT_SCHEMA_TABLES:
             _copy_kept_table(connection, table)
         _copy_extra_tables(connection)
+        _rename_metrics(connection)
         connection.execute("DELETE FROM library_schema")
         connection.execute("INSERT INTO library_schema (version) VALUES (?)", (LIBRARY_SCHEMA_VERSION,))
         bump_data_version(connection, STARS_KIND)

@@ -168,8 +168,8 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
         !!measuredSpectralType ||
         testedFeatures.length > 0 ||
         isGlowingGas;
-    // Why the library gave no type, for a spectrum without one.
-    const noTypeReason: string = spectroscopy?.selfDeterminedSpectralTypeNote || '';
+    // The library's note on the type: why there is none, or what to keep in mind about the one it gave.
+    const classificationNote: string = spectroscopy?.selfDeterminedSpectralTypeNote || '';
     const redshiftText = formatRedshift(spectroscopy?.redshift, spectroscopy?.redshiftErr);
     const measuredReddeningText = formatReddening(
         spectroscopy?.reddeningEbv,
@@ -259,11 +259,17 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                         <span className="analysis-value">{classification.probabilityText}</span>
                                     </div>
                                 )}
+                                {classificationNote && (
+                                    <div className="analysis-row" title="What to keep in mind about this type.">
+                                        <span className="analysis-label">Notes:</span>
+                                        <span className="analysis-value">{classificationNote}</span>
+                                    </div>
+                                )}
                             </>
                         ) : (
                             <div className="analysis-row" title="Why no type was found from this spectrum.">
                                 <span className="analysis-label">Reason:</span>
-                                <span className="analysis-value">{noTypeReason || 'No reason was given.'}</span>
+                                <span className="analysis-value">{classificationNote || 'No reason was given.'}</span>
                             </div>
                         )}
                         {measuredReddeningText !== MISSING_VALUE_TEXT && (

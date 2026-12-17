@@ -23,6 +23,7 @@ from astropy.nddata import StdDevUncertainty
 from astropy.table import QTable
 from pydantic import BaseModel, ConfigDict, Field
 
+from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.astropy_fields import AstropyRecord, QTableField, SpectrumField
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
@@ -32,6 +33,12 @@ from astrometricslib.models.spectrum_records import (
     DifferentialRefractionRecord,
     ExtinctionCorrectionRecord,
     SpectralExtractionDiagnostics,
+)
+from astrometricslib.models.tuned_parameter import (
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
 )
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 
@@ -73,7 +80,16 @@ _VERDICT_MAP: dict[str, LineVerdict | None] = {
 # How far from an emission line the continuum level is read, in Angstroms.
 # The emission test fits each line's own local continuum over a region of
 # about this size, so the same scale stands for "the light around the line".
-_CONTINUUM_WINDOW_ANGSTROM = 300.0
+# A design estimate, not tuned on real spectra.
+LINE_CONTINUUM_WINDOW_ANGSTROM = TunedParameter(
+    name="models.line_continuum_window_angstrom",
+    default=300.0,
+    unit="Angstrom",
+    description="Half-width of the window around a line whose median gives the local continuum level.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+)
 
 # The name of the sky that blocks a nebula-light line, written in
 # `blended_with` for such a row.
@@ -665,8 +681,8 @@ def _local_continuum(spectrum: Spectrum | None, wavelength: float | None) -> flo
     """Estimate the continuum level beside a line.
 
     The level is the median brightness of the valid samples within
-    ``_CONTINUUM_WINDOW_ANGSTROM`` of the line, or of the whole spectrum when
-    none is that close. A narrow line barely moves a median, so the median
+    ``LINE_CONTINUUM_WINDOW_ANGSTROM`` of the line, or of the whole spectrum
+    when none is that close. A narrow line barely moves a median, so the median
     stands for the level of the light around it.
 
     Parameters
@@ -688,7 +704,7 @@ def _local_continuum(spectrum: Spectrum | None, wavelength: float | None) -> flo
     valid = np.isfinite(axis) & np.isfinite(flux)
     if spectrum.mask is not None:
         valid &= ~np.asarray(spectrum.mask, dtype=bool)
-    near = valid & (np.abs(axis - wavelength) <= _CONTINUUM_WINDOW_ANGSTROM)
+    near = valid & (np.abs(axis - wavelength) <= float(resolve(LINE_CONTINUUM_WINDOW_ANGSTROM).value))
     chosen = near if near.any() else valid
     if not chosen.any():
         return None

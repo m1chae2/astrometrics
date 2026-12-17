@@ -2132,7 +2132,7 @@ export interface PhotometryPipelineQualityMetrics {
   sessionTies?: SessionTieRecord[];
   sessionScintillation?: SessionScintillationRecord[];
   longTermVariableCandidateCount?: number;
-  astrometryIdentifiedStarCount?: number;
+  simbadNamedStarCount?: number;
   sessionsWithReusedHeaderWcs?: string[];
   sessionsWithReplacedHeaderWcs?: string[];
 }

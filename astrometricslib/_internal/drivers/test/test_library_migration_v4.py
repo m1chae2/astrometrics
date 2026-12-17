@@ -5,8 +5,9 @@ targets, frames, stacks and calibration data. The move reads a version 2 or a
 version 3 database. The tests build small synthetic databases of both layouts
 (`library_migration_fixture`), then check that a dry run changes nothing,
 that an apply backs up and drops the star tables and moves the spectrum
-files, that the kept rows arrive in the new file, that a failed check leaves
-the library as it was, and that a database in version 4 is refused.
+files, that the kept rows arrive in the new file, that stored quality rows of
+a renamed metric take the new name, that a failed check leaves the library as
+it was, and that a database in version 4 is refused.
 """
 
 import os
@@ -130,6 +131,54 @@ def test_apply_backs_up_drops_the_star_tables_and_keeps_the_rest(
     forget_checked_databases()
     StarStore(database, stacks).save([StellarObject(id="New", name="New")])
     assert [star.id for star in StarStore(database, stacks).get_by_ids(["New"])] == ["New"]
+
+
+def _add_quality_rows(database: str) -> None:
+    """Add a small quality table, its view and two rows to the old library.
+
+    One row carries the old name of a renamed metric and one carries a name
+    that stays.
+
+    Parameters
+    ----------
+    database : `str`
+        The old database file.
+    """
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute(
+            "CREATE TABLE quality_measurements (row_id INTEGER PRIMARY KEY, metric TEXT NOT NULL, "
+            "run_id TEXT NOT NULL, value REAL)"
+        )
+        connection.execute("CREATE VIEW quality_measurements_latest AS SELECT * FROM quality_measurements")
+        connection.executemany(
+            "INSERT INTO quality_measurements (metric, run_id, value) VALUES (?, ?, ?)",
+            [
+                ("photometry.astrometry_identified_star_count", "run-1", 12.0),
+                ("photometry.stars_found", "run-1", 40.0),
+            ],
+        )
+        connection.commit()
+
+
+def test_quality_rows_of_a_renamed_metric_take_the_new_name(
+    library: tuple[str, str, int], tmp_path: Path
+) -> None:
+    """A dry run counts the old-name rows; an apply gives them the new name."""
+    database, stacks, _version = library
+    _add_quality_rows(database)
+    plan = migrate_library_to_v4(database, stacks, backup_root=str(tmp_path / "backup")).plan
+    assert plan.renamed_metric_rows == {"photometry.astrometry_identified_star_count": 1}
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM quality_measurements WHERE metric = ?",
+            ("photometry.astrometry_identified_star_count",),
+        ).fetchone() == (1,)
+    migrate_library_to_v4(database, stacks, apply=True, backup_root=str(tmp_path / "backup"))
+    with closing(sqlite3.connect(database)) as connection:
+        rows = connection.execute(
+            "SELECT metric, value FROM quality_measurements_latest ORDER BY metric"
+        ).fetchall()
+    assert rows == [("photometry.simbad_named_star_count", 12.0), ("photometry.stars_found", 40.0)]
 
 
 def test_a_repeat_run_refuses_on_version_4(library: tuple[str, str, int], tmp_path: Path) -> None:

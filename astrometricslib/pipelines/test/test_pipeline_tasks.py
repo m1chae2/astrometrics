@@ -974,7 +974,7 @@ def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
 
     summary = target.stacks[0].quality.photometry
     assert summary is not None
-    assert summary.photometry_metrics.astrometry_identified_star_count == 1
+    assert summary.photometry_metrics.simbad_named_star_count == 1
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == summary.target_session_ids
     assert summary.photometry_metrics.catalog_matched_star_count == 1
     assert summary.photometry_metrics.position_only_star_count == 0
@@ -1098,6 +1098,6 @@ def test_target_analyze_target_photometry_without_detections_measures_nothing(
     assert result["starsProcessed"] == 0
     assert result["starsFound"] == 0
     summary = target.stacks[0].quality.photometry
-    assert summary.photometry_metrics.astrometry_identified_star_count == 0
+    assert summary.photometry_metrics.simbad_named_star_count == 0
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == []
     assert (catalog_access.get("stellar_catalog", {}) or []) == []

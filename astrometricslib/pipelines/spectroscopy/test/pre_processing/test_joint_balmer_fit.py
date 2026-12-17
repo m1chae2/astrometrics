@@ -279,10 +279,16 @@ def test_one_emission_peak_alone_is_not_a_shift() -> None:
     assert record.method != "lines"
 
 
-def test_an_ordinary_a_star_still_gives_dips_not_peaks() -> None:
-    """The dips win on a spectrum of absorption lines."""
+@pytest.mark.parametrize("noise", [0.01, 0.003])
+def test_an_ordinary_a_star_still_gives_dips_not_peaks(noise: float) -> None:
+    """The dips win on a spectrum of absorption lines, faint or bright.
+
+    The brighter spectrum (a third of the noise) must be applied too: the
+    template fit's explained fraction does not fall as the signal-to-noise
+    ratio rises.
+    """
     depths = {"H-delta": 0.2, "H-gamma": 0.25, "H-beta": 0.3, "H-alpha": 0.25}
-    wavelengths, intensity = synthetic_spectrum(8.0, depths, 0.01, 0, blur_angstrom=30.0)
+    wavelengths, intensity = synthetic_spectrum(8.0, depths, noise, 0, blur_angstrom=30.0)
 
     record = measure_wavelength_zero_point(wavelengths, intensity, 30.0, MEASURED_BLUR)
 

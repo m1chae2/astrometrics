@@ -152,6 +152,26 @@ CURVATURE_FIT_CHI_SQUARE_RANGE = TunedParameter(
     status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 
+# A fit is called well measured only when the blur (resolution element) spans
+# at least this many samples. A line narrower than that is not resolved: it
+# sits in one or two samples, so its position inside a sample is lost, and a
+# sharp edge the slow-shape removal leaves behind (for example at a step in
+# the brightness) looks like a line. Two samples per resolution element is the
+# Nyquist rate. Real spectra have 11 A samples and a 30 to 45 A blur, 2.7 to 4
+# samples per element. A noiseless step sampled every 100 A with a 45 A blur
+# (0.45 samples per element) otherwise passed, with a 229 A offset. Design
+# estimate, set at the #239 validation run.
+MINIMUM_SAMPLES_PER_RESOLUTION_ELEMENT = TunedParameter(
+    name="spectroscopy.template_shift_minimum_samples_per_resolution_element",
+    default=2.0,
+    unit="samples",
+    description="The fewest samples the blur must span for a template shift fit to count as well measured.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
 # A fit is called well measured only when its offset error is at most this
 # many samples. Half a sample is half the error of the zero-order centre, so a
 # shift measured this well is better than the position it replaces. Set at the
@@ -183,39 +203,67 @@ WELL_MEASURED_MINIMUM_CHI_SQUARE_DROP = TunedParameter(
     status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 
+# The share of the compared samples the noise is measured from: those where
+# the best reference's error-scaled lines are weakest (see
+# `_empirical_noise_variance`). A third keeps 100 to 150 samples of a normal
+# spectrum (300 to 450 compared), and for an A star it is almost all line-free
+# continuum. On synthetic stars (A, B, F, G, K and M references, white noise of
+# 1% down to 0.1% of the continuum) the explained fraction measured with it
+# changes by at most 0.05 across that range and is within 0.1 of the value
+# from the true noise. Design estimate, set at the #239 validation run.
+NOISE_SAMPLE_FRACTION = TunedParameter(
+    name="spectroscopy.template_shift_noise_sample_fraction",
+    default=1.0 / 3.0,
+    unit="fraction",
+    description="The share of samples, those with the weakest reference lines, that the noise is read from.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
 # A fit is called well measured only when the best reference explains at least
 # this fraction of the lines' signal. The signal is the squared, error-scaled
 # line power minus the power of the noise, and the noise is measured from the
-# spectrum (`_empirical_noise_variance`), because on real spectra the stored
-# errors are about 1.15 times too small and neighbouring samples share noise
-# (lag-1 correlation about 0.2 to 0.6), so the stored errors alone counted
-# noise as signal and the fraction came out at 0.06 to 0.19 for most spectra.
-# A reference that does not describe the spectrum still explains little: 0 for
-# three unrelated dips, 0.3 to 0.45 for a Be star's peaks (synthetic).
-# First measured 2026-12-16 on 27 cross-checked fits of four targets (Youden's
-# J peaked at 0.5, but every disagreeing fit was in M 27).
+# fit's residual where the reference has its weakest lines
+# (`_empirical_noise_variance`), because the stored errors of real spectra are
+# too small and neighbouring samples share noise. The mismatch between the
+# star and its nearest reference is left out of the noise, so for a good fit
+# the fraction is the share of the signal the reference matches, and it does
+# not change with the signal-to-noise ratio. (The earlier noise estimate took
+# the mismatch in at moderate S/N, so the fraction fell as S/N rose: a clean
+# synthetic A star scored 0.70 at 1% noise and 0.59 at 0.3%; now 0.58 and
+# 0.57.) A reference that does not describe the spectrum explains little:
+# under 0.05 for three unrelated dips, 0.09 to 0.23 for a Be star's four
+# bright peaks (synthetic, 10 noise seeds, 3% to 0.3% noise). The plain A star
+# (four hydrogen dips, unlike any bundled reference in shape) scores 0.41 to
+# 0.72 at 3% noise and 0.52 to 0.59 at 1% and below, which bounds the limit
+# from above.
 #
-# Remeasured 2026-12-16 (issue #239, step 8) on all 15 Star Analyzer targets
-# that gave spectra: 840 template fits, 153 of which pass the edge, error,
-# drop and not-emission tests. 89 of those, on 13 targets, have a cross-check
-# from the lines (the independent lines, else the mean of the leave-one-out
-# check lines); a fit agrees when the two differ by at most
-# `METHOD_AGREEMENT_MAXIMUM_SIGMAS` combined errors. 76 agree and 13 disagree,
-# spread over 6 targets. The area under the curve is 0.72. Youden's J (agreeing
-# fits passed minus disagreeing fits passed) peaks at 0.39 at 0.7, against 0.22
-# at 0.5: at 0.7, 62% of agreeing and 23% of disagreeing fits pass; at 0.5,
-# 84% and 62%. With each target held out of the choice, the chosen limit is
-# 0.65 to 0.75 (0.7 for 6 targets, 0.75 for 6, 0.65 for 1), and on the held-out
-# fits 41 of 76 agreeing fits pass and 9 of 13 disagreeing fits are refused.
-# But the fraction falls as the signal-to-noise ratio rises, because at high
-# S/N the mismatch between the star and its nearest reference dominates (a
-# clean synthetic A star: 0.70 at 1% noise, 0.59 at 0.3%). A limit of 0.7
-# therefore refuses the brightest, best-measured spectra, which is most of the
-# 38% of agreeing fits it refused. The limit stays at 0.5 until the fraction
-# also allows for reference mismatch and is measured again (issue #239).
+# Measured 2026-12-16 (issue #239, step 8 spectra, refitted with this code) on
+# all 15 Star Analyzer targets that gave spectra: 840 template fits, 154 of
+# which pass the edge, error, drop and not-emission tests. 89 of those, on 13
+# targets, have a cross-check from the lines (the independent lines, else the
+# mean of the leave-one-out check lines); a fit agrees when the two differ by
+# at most `METHOD_AGREEMENT_MAXIMUM_SIGMAS` combined errors. With the
+# line-check error floor now in use, 83 agree and 6 disagree (M 27 3, Schedar
+# 2, Alcor 1). Among agreeing fits the fraction no longer follows S/N (rank
+# correlation +0.08; the old estimate -0.14, and -0.23 on the step-8 labels).
+# The area under the curve is 0.67 (0.69 for the old fraction). Youden's J
+# (agreeing fits passed minus disagreeing fits passed) peaks at 0.32 at 0.25
+# and is 0.25 at 0.3; with each target held out the chosen limit is 0.25 for 12
+# of 13 targets (0.75 with M 27, which holds half the disagreements, held out).
+# On the labels the step-8 run stored (narrower line errors: 76 agree, 13
+# disagree) J is flat, 0.14 to 0.29 from 0.25 to 0.75, and the held-out limits
+# spread from 0.45 to 0.75, so the limit is only partly measured. It is set at
+# 0.3: next to the J peak, clear of the synthetic Be star (0.23 at most) and
+# well below the plain A star. At 0.3, 76 of 83 agreeing and 4 of 6
+# disagreeing fits pass, and 125 of the 154 fits that pass the other tests.
+# Too few fits disagree with the lines to measure it better; the explained
+# test mainly guards against a reference that matches nothing.
 WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL = TunedParameter(
     name="spectroscopy.template_shift_minimum_explained_signal",
-    default=0.5,
+    default=0.3,
     unit="fraction",
     description="The least fraction of the lines' signal the best reference must explain.",
     role=ParameterRole.EXCLUSION_CRITERIA,
@@ -223,8 +271,9 @@ WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL = TunedParameter(
     kind=HardcodedKind.STATISTICS,
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=(
-        "89 cross-checked template fits (76 agree, 13 disagree) on 13 targets, measured 2026-12-16: "
-        "AUC 0.72, Youden J 0.39 at 0.7 (0.22 at 0.5), held-out limits 0.65-0.75",
+        "89 cross-checked template fits (83 agree, 6 disagree) on 13 targets, refitted 2026-12-16: "
+        "AUC 0.67, Youden J 0.32 at 0.25 (0.25 at 0.3), held-out limits 0.25 (12 targets) and 0.75 "
+        "(M 27); on the step-8 stored labels (76/13) J 0.14-0.29 over 0.25-0.75; no trend with S/N",
         "Albireo",
         "Alcor",
         "Aldebaran",
@@ -363,8 +412,10 @@ class TemplateShiftFit:
         The best reference's chi-square at each offset of the grid.
     explained_signal_fraction : `float`
         The fraction of the lines' signal (their power less the power of the
-        noise measured from the spectrum, see `_empirical_noise_variance`)
-        that the best reference explains at the best offset, 0 to 1.
+        noise measured from the residual where the reference's lines are
+        weakest, see `_empirical_noise_variance`) that the best reference
+        explains at the best offset, 0 to 1. For a good fit it does not
+        change with the signal-to-noise ratio.
     """
 
     offset_angstrom: float
@@ -416,19 +467,29 @@ def _pseudo_continuum(
 def _empirical_noise_variance(lines: np.ndarray, errors: np.ndarray, residual: np.ndarray) -> float:
     """Measure the noise of one sample, in units of its stored error squared.
 
-    The stored errors of real spectra are about 1.15 times too small, and the
-    noise of neighbouring samples is shared (the extraction spreads each
-    pixel's light over two samples). Noise that is shared looks like a line
-    to the fit, so the explained-signal test would count it as signal. Here
-    the noise is measured from the spectrum instead:
+    The stored errors of real spectra are too small, and the noise of
+    neighbouring samples is shared (the extraction spreads each pixel's light
+    over two samples). So the noise is measured from the fit's residual (the
+    lines minus the best reference's lines), not taken from the errors:
 
-    * The scatter of the differences of neighbouring samples, divided by the
-      square root of 2 (the median absolute deviation, times 1.4826, so the
-      lines do not count). For white noise this is the noise of one sample.
-    * Shared noise makes neighbours alike, which shrinks their differences
-      by the factor ``1 - r``, where ``r`` is the correlation of neighbouring
-      samples of the fit's residual. The variance is divided by ``1 - r`` to
-      undo that.
+    * Only the samples where the best reference has its weakest lines are
+      used (the `NOISE_SAMPLE_FRACTION` of the samples with the smallest
+      error-scaled reference lines). No reference matches a star exactly,
+      and that mismatch grows with the depth of the lines, so in the deep
+      lines the residual holds mismatch as well as noise. Where the
+      reference has almost no lines, the residual is the noise.
+    * The noise is the median absolute deviation of those residuals, times
+      1.4826 (equal to the standard deviation for Gaussian noise). The
+      median ignores the few samples that hold a line the reference does
+      not have, so such a line still counts as unexplained signal.
+
+    The spread of single samples does not depend on whether neighbours share
+    their noise, so no correction for that is needed. An earlier version
+    measured the noise from the differences of neighbouring samples and
+    divided by one minus their correlation; that correlation took in the
+    smooth reference mismatch, so the noise was overstated at moderate
+    signal-to-noise and the explained fraction then fell as the
+    signal-to-noise rose.
 
     Parameters
     ----------
@@ -444,21 +505,13 @@ def _empirical_noise_variance(lines: np.ndarray, errors: np.ndarray, residual: n
     -------
     noise_variance : `float`
         The variance of one sample's noise divided by its stored error
-        squared. 1 when the stored errors are right and the noise is not
-        shared.
+        squared. 1 when the stored errors are right.
     """
-    scaled = lines / errors
-    differences = np.diff(scaled)
-    variance = (1.4826 * float(np.median(np.abs(differences - np.median(differences))))) ** 2 / 2.0
     scaled_residual = residual / errors
-    centred = scaled_residual - scaled_residual.mean()
-    denominator = float(centred @ centred)
-    lag_one = float(centred[:-1] @ centred[1:]) / denominator if denominator > 0 else 0.0
-    # A correlation of 1 would mean no independent samples at all; it is held
-    # just below 1 so the division stays finite (the signal power then comes
-    # out at or below 0 and the fit explains nothing).
-    lag_one = min(max(lag_one, 0.0), 0.999)
-    return variance / (1.0 - lag_one)
+    scaled_model = np.abs((lines - residual) / errors)
+    weakest = scaled_model <= np.quantile(scaled_model, resolve(NOISE_SAMPLE_FRACTION).value)
+    quiet = scaled_residual[weakest]
+    return (1.4826 * float(np.median(np.abs(quiet - np.median(quiet))))) ** 2
 
 
 def prepare_templates(
@@ -582,6 +635,9 @@ def fit_template_shift(
       below the middle of the curve.
     * The best reference explains at least
       `WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL` of the lines' signal.
+    * The blur (resolution element) spans at least
+      `MINIMUM_SAMPLES_PER_RESOLUTION_ELEMENT` samples, so the lines are
+      resolved.
 
     Parameters
     ----------
@@ -705,8 +761,10 @@ def fit_template_shift(
     scale = max(reduced, 1.0)
     scaled = best_curve / scale
     drop = float((np.median(scaled)) - scaled[lowest])
-    # The noise power is measured from the spectrum itself, not taken from
-    # the stored errors alone (see `_empirical_noise_variance`).
+    # The noise power is measured from the fit's residual where the best
+    # reference has its weakest lines, not taken from the stored errors
+    # alone, so the reference mismatch is not counted as noise (see
+    # `_empirical_noise_variance`).
     noise_variance = _empirical_noise_variance(
         compared_lines, sample_errors[compared], compared_lines - best_model
     )
@@ -742,6 +800,7 @@ def fit_template_shift(
     combined = None if error is None else math.sqrt(error**2 + mismatch**2 + systematic**2)
     is_well_measured = bool(
         not on_edge
+        and resolution_element_angstrom >= resolve(MINIMUM_SAMPLES_PER_RESOLUTION_ELEMENT).value * spacing
         and combined is not None
         and combined <= resolve(WELL_MEASURED_MAXIMUM_ERROR_PIXELS).value * spacing
         and drop >= resolve(WELL_MEASURED_MINIMUM_CHI_SQUARE_DROP).value

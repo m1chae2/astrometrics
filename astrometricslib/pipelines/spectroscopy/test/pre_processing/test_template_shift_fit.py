@@ -11,7 +11,12 @@ a smooth response and white noise. They check that:
 * a noise-only spectrum is not called well measured;
 * the noise behind the explained-signal test is measured from the spectrum,
   so errors that are too small and noise shared between neighbouring samples
-  do not count as signal;
+  do not count as signal, and the reference mismatch does not count as
+  noise;
+* the explained fraction of a good fit does not fall when the noise drops,
+  and a Be star's bright peaks, unrelated dips and shared noise alone are
+  still refused;
+* a spectrum sampled more coarsely than half its blur is refused;
 * a stretched wavelength scale shows in the scale check, not as a wrong
   offset;
 * the hydrogen lines fitted together count as one independent line;
@@ -414,6 +419,47 @@ def test_the_measured_noise_follows_the_real_noise_not_the_stored_errors() -> No
     assert np.mean(too_small) == pytest.approx(1.15**2, rel=0.1)
 
 
+def test_the_reference_mismatch_is_not_counted_as_noise() -> None:
+    """A residual that follows the reference's lines leaves the noise at 1.
+
+    The residual holds white noise plus 30% of the reference's lines (a
+    mismatch, as between a star and its nearest reference), and the lines are
+    deep, as at high signal-to-noise. The noise is still measured as 1,
+    because it is read where the reference has almost no lines.
+    """
+    sigma = BLUR_ANGSTROM / 2.355
+    reference = np.zeros(WAVELENGTHS.size)
+    for centre in np.arange(4000.0, 8800.0, 400.0):
+        reference -= 40.0 * np.exp(-0.5 * ((WAVELENGTHS - centre) / sigma) ** 2)
+    measured = []
+    for seed in range(10):
+        noise = np.random.default_rng(seed).normal(size=WAVELENGTHS.size)
+        residual = 0.3 * reference + noise
+        measured.append(_empirical_noise_variance(reference + residual, np.ones(WAVELENGTHS.size), residual))
+
+    assert np.mean(measured) == pytest.approx(1.0, abs=0.15)
+
+
+@pytest.mark.parametrize(("source_type", "seed"), [("A2V", 3), ("A2V", 4), ("F5V", 3), ("K2V", 3)])
+def test_the_explained_fraction_does_not_fall_when_the_noise_drops(source_type: str, seed: int) -> None:
+    """The same star with a third of the noise explains as much or more.
+
+    The star's own reference is left out, so part of its lines is never
+    matched. That mismatch is the same share of the signal at any noise, and
+    the fraction must not fall with it as the signal-to-noise ratio rises.
+    """
+    templates = templates_without(source_type)
+    fractions = []
+    for noise in (0.01, 0.01 / 3.0):
+        wavelengths, brightness, errors = make_spectrum(source_type, 9.0, noise, seed)
+        fit = fit_template_shift(wavelengths, brightness, templates, BLUR_ANGSTROM, errors)
+        assert fit is not None
+        assert fit.is_well_measured is True
+        fractions.append(fit.explained_signal_fraction)
+
+    assert fractions[1] >= fractions[0] - 0.05
+
+
 @pytest.mark.parametrize("seed", [0, 2, 3])
 def test_shared_noise_with_small_errors_does_not_hide_a_matching_reference(seed: int) -> None:
     """A star with shared noise and too-small errors passes the explained test.
@@ -446,6 +492,45 @@ def test_shared_noise_alone_is_not_well_measured(seed: int) -> None:
         BLUR_ANGSTROM,
         np.full(WAVELENGTHS.size, 50.0 / 1.15),
     )
+
+    assert fit is not None
+    assert fit.is_well_measured is False
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_be_stars_bright_peaks_explain_too_little(seed: int) -> None:
+    """Bright hydrogen peaks fit no absorption-line reference.
+
+    A reference's depth is never turned upside down, so peaks are mostly left
+    unexplained.
+    """
+    sigma = BLUR_ANGSTROM / 2.355
+    continuum = np.ones(WAVELENGTHS.size)
+    for centre, height in ((4101.7, 0.2), (4340.5, 0.25), (4861.3, 0.3), (6562.8, 0.4)):
+        continuum += height * np.exp(-0.5 * ((WAVELENGTHS - centre) / sigma) ** 2)
+    noise = np.random.default_rng(seed).normal(size=WAVELENGTHS.size)
+    brightness = 1000.0 * continuum * (1.0 + 0.01 * noise)
+
+    fit = fit_template_shift(
+        WAVELENGTHS, brightness, templates_without("none"), BLUR_ANGSTROM, np.full(WAVELENGTHS.size, 10.0)
+    )
+
+    assert fit is not None
+    assert fit.explained_signal_fraction < WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL.default
+
+
+def test_a_step_sampled_coarser_than_its_blur_is_not_well_measured() -> None:
+    """A noiseless step sampled every 100 A, with a 45 A blur, is refused.
+
+    The slow-shape removal leaves a sharp edge at the step that a reference
+    line can match, but with under two samples per resolution element no line
+    is resolved.
+    """
+    wavelengths = np.arange(3800.0, 10000.0, 100.0)
+    brightness = np.where(wavelengths <= 5000.0, 40.0, 2.0)
+    templates = prepare_templates(BLUR_ANGSTROM, None, (3800.0, 10000.0))
+
+    fit = fit_template_shift(wavelengths, brightness, templates, BLUR_ANGSTROM)
 
     assert fit is not None
     assert fit.is_well_measured is False

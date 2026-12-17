@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
+from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
@@ -231,6 +232,11 @@ def _run_pipeline_on_a_star_seen_at(
         return analysis
 
     monkeypatch.setattr(pipeline_module, "analyze_spectrum", spy)
+    # This test is about extinction, not the zero point: a correct but tiny
+    # template shift (0.2 A) would move the wavelengths and blur the check.
+    monkeypatch.setattr(
+        pipeline_module, "measure_wavelength_zero_point", lambda *args, **kwargs: WavelengthZeroPointRecord()
+    )
     header = {} if airmass is None else {"AIRMASS": airmass}
     result = {
         "detected_angle": 0.0,

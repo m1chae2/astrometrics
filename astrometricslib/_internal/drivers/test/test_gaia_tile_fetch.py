@@ -97,8 +97,18 @@ def test_the_esa_query_asks_for_the_missing_depth_only(monkeypatch: pytest.Monke
                 A table with the archive's column names and no rows.
             """
             return Table(
-                names=["source_id", "ra", "dec", "phot_g_mean_mag", "designation", "pmra", "pmdec"],
-                dtype=[str, float, float, float, str, float, float],
+                names=[
+                    "source_id",
+                    "ra",
+                    "dec",
+                    "phot_g_mean_mag",
+                    "designation",
+                    "pmra",
+                    "pmdec",
+                    "ebpminrp_gspphot",
+                    "ag_gspphot",
+                ],
+                dtype=[str, float, float, float, str, float, float, float, float],
             )
 
     class _Gaia:
@@ -132,6 +142,7 @@ def test_the_esa_query_asks_for_the_missing_depth_only(monkeypatch: pytest.Monke
     low, high = pixel_source_id_range(LEVEL, 42)
     assert len(sent) == 1
     assert sent[0].startswith("SELECT TOP 5000 source_id")
+    assert "pmdec, ebpminrp_gspphot, ag_gspphot FROM gaiadr3.gaia_source" in sent[0]
     assert f"source_id >= {low} AND source_id < {high}" in sent[0]
     assert "phot_g_mean_mag < 20.0" in sent[0]
     assert "phot_g_mean_mag >= 18.0" in sent[0]

@@ -7,6 +7,7 @@ result, is `astrometricslib.CaptureSetting`. The night rule,
 from the module where its code lives today.
 """
 
+from astrometricslib.models.catalog_status import LocalCatalogStatus
 from astrometricslib.models.quality.excluded_frames import (
     SetAsideFrame,
     SetAsideFrameRecord,
@@ -40,6 +41,7 @@ __all__ = [
     "ExposureGroupSummary",
     "FrameQualityReport",
     "LimitTier",
+    "LocalCatalogStatus",
     "MeasurementReference",
     "MeasurementStatus",
     "QualityLimit",

@@ -880,3 +880,17 @@ astrometricslib/pipelines/shared/star_overlay.py,BATCH_SIZE,Overlay pass size; a
 astrometricslib/pipelines/spectroscopy/processing/spectral_classifier.py,_PROFILE_BLUR_CACHE_SIZE,How many blurred reference sets are kept; bounds memory and never changes a result
 astrometricslib/utilities/parallel_batch.py,WorkerPool.__init__.max_worker_memory_mb,Worker memory limit; resource plumbing
 astrometricslib/utilities/parallel_batch.py,WorkerPool.__init__.niceness,Process priority; resource plumbing
+astrometricslib/_internal/drivers/catalog_store.py,_ROW_LENGTH_WITH_DUST,Number of values in a cached star row that carries dust values; structure
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,DOWNLOAD_CHUNK_BYTES,Bytes read per step of a download; plumbing
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,DOWNLOAD_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_IAU_NAMES,Sanity check that a downloaded name list is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/iau_star_names.py,_NAME_WIDTH,Column width of the published file layout; structure
+astrometricslib/_internal/drivers/local_catalogs/iau_star_names.py,_DISTINCT_NAME_WIDTH,Column width of the published file layout; structure
+astrometricslib/_internal/drivers/local_catalogs/skiff_types.py,_CHUNK_ROWS,Rows read per step while building the cache; plumbing
+astrometricslib/_internal/drivers/local_catalogs/skiff_types.py,SAME_STAR_RADIUS_ARCSEC,"Follows from the catalog's stated position precision (RA to 0.01 s, Dec to 0.1 arcsec); rows of one star differ only by rounding"
+astrometricslib/_internal/drivers/local_catalogs/skiff_types.py,MAXIMUM_NAMES_PER_STAR,"Cap on names kept per star; the name ranking picks from them, so a cap only trims a long tail"
+astrometricslib/_internal/drivers/local_catalogs/skiff_types.py,_COLUMN_SPECS,Byte columns of the published file layout (ReadMe); structure
+astrometricslib/_internal/drivers/local_catalogs/sky_index.py,ARCSECONDS_PER_DEGREE,Unit conversion
+astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,_CHUNK_ROWS,Rows read per step while building the cache; plumbing
+astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,VsxCatalog._star.number.digits,Decimal places kept when reading a stored 32-bit magnitude; display rounding
+astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,_KEPT_FLAGS,VSX variability flags the catalog defines as variable or suspected; catalog meaning not tuning

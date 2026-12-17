@@ -51,6 +51,7 @@ from astrometricslib._internal.drivers.catalog_cache import (
     VSX_ANSWER_LIFETIME_DAYS,
     answer_for_cone,
 )
+from astrometricslib._internal.drivers.local_catalogs.vsx_variables import VsxCatalog
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
@@ -360,6 +361,63 @@ def look_up_vsx(positions: Table) -> Table | None:
         matches or there are no positions.
     """
     return _look_up_field(positions, VSX_CATALOG, VSX_COLUMNS, "RAJ2000", "DEJ2000", None)
+
+
+def _number_text(number: float | None) -> str:
+    """Write a number as table text.
+
+    Returns
+    -------
+    text : `str`
+        The number, or an empty string when it is missing.
+    """
+    return "" if number is None else f"{number:g}"
+
+
+def look_up_local_vsx(positions: Table, catalog: VsxCatalog) -> Table | None:
+    """Match a group of stars to the VSX entries of the downloaded file.
+
+    The answer has the same columns as `look_up_vsx`, so
+    `vsx_types_from_matches` and `vsx_entries_from_matches` read either one.
+    No request is sent. The downloaded file drops entries checked and found
+    constant, so such a star is "not in VSX" here.
+
+    Parameters
+    ----------
+    positions : `astropy.table.Table`
+        From `build_position_table`.
+    catalog : `VsxCatalog`
+        The downloaded index (see `get_vsx_catalog`).
+
+    Returns
+    -------
+    matches : `astropy.table.Table` or `None`
+        One row per (star, entry) pair within `MATCH_RADIUS_ARCSEC`; `None`
+        when no entry matches or there are no positions.
+    """
+    radius_arcsec = float(resolve(MATCH_RADIUS_ARCSEC).value)
+    sky = _sky_of(positions)
+    rows: list[tuple[str, float, str, str, str, str, str, str, str]] = []
+    for star_id, position in zip(positions["id"], sky, strict=True):
+        for entry in catalog.cone(float(position.ra.deg), float(position.dec.deg), radius_arcsec):
+            rows.append((
+                str(star_id),
+                entry.separation_arcsec,
+                entry.variability_type,
+                _number_text(entry.magnitude_maximum),
+                _number_text(entry.magnitude_minimum),
+                "(" if entry.magnitude_minimum_is_amplitude else "",
+                entry.maximum_band,
+                entry.minimum_band,
+                _number_text(entry.period_days),
+            ))
+    if not rows:
+        return None
+    return Table(
+        rows=rows,
+        names=["id", "angDist", "Type", "max", "min", "f_min", "n_max", "n_min", "Period"],
+        dtype=[str, float, str, str, str, str, str, str, str],
+    )
 
 
 def _look_up_field(

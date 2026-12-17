@@ -149,6 +149,7 @@ from astrometricslib.models.wavelength_scale import (
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.image_service import TargetPicture, ViewerImage
+from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
 from backend.services.infrastructure.system_status_service import (
@@ -691,6 +692,8 @@ def render_types() -> str:
         generate_interface(AnalysisResult, "AnalysisResult"),
         generate_interface(VariableCandidate, "VariableCandidate"),
         generate_interface(FitsHeaderEntry, "FitsHeaderEntry"),
+        generate_interface(OfflineCatalogEntry, "OfflineCatalogEntry"),
+        generate_interface(OfflineCatalogReport, "OfflineCatalogReport"),
         generate_interface(IndiStatus, "IndiStatus"),
         generate_interface(SystemHealth, "SystemHealth"),
         generate_interface(IntrospectionMethod, "IntrospectionMethod"),

@@ -1,12 +1,32 @@
-"""Names stars from SIMBAD.
+"""Names stars from the local catalogs, SIMBAD and Gaia.
 
-This layer of `StarIdentifier` (see `star_identifier`) asks SIMBAD for the
-stars in the image area in one region query, keeps the single stars, and
-matches each detected star to its nearest entry. A star close to a brighter
-entry it cannot be told apart from takes that entry
-(`brightest_unresolved_entry_index`). `identify_stars_with_wcs` runs the
-whole naming: SIMBAD first, then Gaia, then a name from the position. It
-needs a plate solution: a frame with none gets no names here.
+This layer of `StarIdentifier` (see `star_identifier`) names each detected
+star. `identify_stars_with_wcs` runs the whole naming and needs a plate
+solution: a frame with none gets no names here. The order is:
+
+1. **The local catalogs** (Skiff and the IAU list, on the disk, see
+   `pipelines/shared/local_star_names.py`) are searched first for every star.
+   Their answer decides the star's display name (an IAU proper name, then a
+   Bayer name, then the HD number), its V magnitude and its comparison
+   spectral type, and names the local catalog as the source of those values.
+   A star with an HD number is saved as ``HD <number>`` unless Gaia matches
+   it (then ``Gaia DR3 <number>``).
+2. **SIMBAD** asks for the stars in the image area in one region query, keeps
+   the single stars, and matches each detected star to its nearest entry. A
+   star close to a brighter entry it cannot be told apart from takes that
+   entry (`brightest_unresolved_entry_index`). SIMBAD still supplies object
+   types and names for the stars the local catalogs lack, but the local
+   values win for the name, magnitude and spectral type.
+3. **Gaia DR3** names the stars SIMBAD did not.
+4. **The position** names the rest (``FIELD_J...``).
+
+SIMBAD is not asked at all (`_simbad_can_be_skipped`) when the local
+catalogs found at least one star, the target is a star (its record gives a
+non-extended object type, so no object type is needed from SIMBAD), and every
+detected star that the local catalogs do not answer has a Gaia match. Then
+the stars Gaia does not name are the ones the local catalogs name, so the
+request would add nothing. With no local catalog on the disk, or any star that
+neither answers, SIMBAD is asked as before.
 
 SIMBAD is asked once per image. A run limits its total SIMBAD time
 (`simbad_time_budget`, `SIMBAD_TIME_BUDGET_SECONDS`). When the question
@@ -55,6 +75,11 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     name_simbad_star,
 )
 from astrometricslib.pipelines.shared.catalog_values_from_rows import catalog_values_from_simbad
+from astrometricslib.pipelines.shared.local_star_names import (
+    LocalStarAnswer,
+    apply_local_answer,
+    look_up_local_star,
+)
 from astrometricslib.pipelines.shared.simbad_object_types import (
     STAR_REGION_VOTABLE_FIELDS,
     simbad_row_identifiers,
@@ -100,6 +125,24 @@ SIMBAD_TIME_BUDGET_SECONDS = TunedParameter(
     default=60.0,
     unit="s",
     description="The total time one astrometry run may spend waiting on SIMBAD.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+
+# A detected star that the local catalogs name by position takes a Gaia match
+# only when the Gaia star is not much fainter than the catalog's V magnitude.
+# Gaia's G differs from V by about 0.1 mag for a sun-like star and up to 2
+# mag for a very red one, so 3 mag separates "the same star in another band"
+# from "a faint neighbor inside the match radius" (a bright star's neighbors
+# are 10 or more magnitudes fainter). A design estimate, not yet measured.
+LOCAL_GAIA_MAGNITUDE_TOLERANCE = TunedParameter(
+    name="astrometry.local_gaia_magnitude_tolerance",
+    default=3.0,
+    unit="mag",
+    description="Largest amount a Gaia match may be fainter than the local catalogs' magnitude of the star.",
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
@@ -240,6 +283,17 @@ class SimbadMatching(GaiaFieldMatching):
     # Whether SIMBAD failed (or the run's SIMBAD time ran out) for this
     # image, so later steps name from Gaia only and do not ask again.
     simbad_region_failed: bool = False
+    # The folder of the downloaded catalogs; `None` is the app's folder (tests
+    # point it at a small folder).
+    local_catalog_folder: str | None = None
+    # Whether the target may be an extended object whose SIMBAD object type
+    # the run needs. Set by the pipeline from the target record; `True` (ask
+    # SIMBAD) when the record says nothing.
+    target_may_need_object_types: bool = True
+    # How many stars of the last image the local catalogs answered, and whether
+    # SIMBAD was left unasked because they did (read by the run's summary).
+    local_answer_count: int = 0
+    simbad_skipped_for_local_answers: bool = False
 
     def _simbad_region_for(
         self, ra_center: float, dec_center: float, radius_deg: float, wcs: WCS | None, width: int, height: int
@@ -398,15 +452,20 @@ class SimbadMatching(GaiaFieldMatching):
         width: int,
         height: int,
     ) -> list[StellarObject]:
-        """Name every detected star using SIMBAD, then Gaia, then position.
+        """Name every detected star, local catalogs first.
 
         Here is the order we follow to name a star:
 
-        1. **SIMBAD**: We check SIMBAD first because it has the most famous
-        stars.
-        2. **Gaia DR3**: If SIMBAD doesn't know the star, we check Gaia, which
+        1. **Local catalogs**: The Skiff and IAU files on the disk are searched
+           first. Where they know a star, their name, V magnitude and
+           comparison spectral type win, and a star with an HD number is
+           saved as ``HD <number>`` unless Gaia matches it.
+        2. **SIMBAD**: We check SIMBAD because it has the most famous
+           stars, and for the object types. It is left out when the local
+           catalogs and Gaia name every star (see `_simbad_can_be_skipped`).
+        3. **Gaia DR3**: If SIMBAD doesn't know the star, we check Gaia, which
            has over a billion faint stars.
-        3. **Position**: If neither database knows the star, we name it based
+        4. **Position**: If no database knows the star, we name it based
            on its coordinates (like `FIELD_J123.4+45.6`). This gives the star
            a permanent name without making up a fake one.
 
@@ -444,21 +503,181 @@ class SimbadMatching(GaiaFieldMatching):
             stellar_objects, wcs, ra_center, dec_center
         )
 
-        unmatched_after_simbad = self._match_stars_against_simbad(
-            stellar_objects, sky_positions, ra_center, dec_center, wcs, width, height, query_radius_deg
-        )
+        local_answers = self._look_up_local_catalogs(stellar_objects, sky_positions)
+        self.local_answer_count = len(local_answers)
+        self.simbad_skipped_for_local_answers = False
 
-        if not unmatched_after_simbad:
-            return stellar_objects
+        if self._simbad_can_be_skipped(stellar_objects, sky_positions, local_answers, wcs, width, height):
+            self.simbad_skipped_for_local_answers = True
+            logger.info(
+                "SIMBAD is not asked: the local catalogs answer %s stars and Gaia names the others.",
+                len(local_answers),
+            )
+            unmatched_after_simbad = list(stellar_objects)
+        else:
+            unmatched_after_simbad = self._match_stars_against_simbad(
+                stellar_objects, sky_positions, ra_center, dec_center, wcs, width, height, query_radius_deg
+            )
 
-        still_unmatched = self._match_stars_against_gaia(
-            unmatched_after_simbad, sky_positions, wcs, width, height
-        )
-        self._check_query_depth(stellar_objects)
+        if unmatched_after_simbad:
+            still_unmatched = self._match_stars_against_gaia(
+                unmatched_after_simbad, sky_positions, wcs, width, height
+            )
+            self._check_query_depth(stellar_objects)
+            still_unmatched.extend(
+                self._reject_mismatched_gaia_matches(unmatched_after_simbad, local_answers)
+            )
+            self._assign_field_ids(still_unmatched, sky_positions)
 
-        self._assign_field_ids(still_unmatched, sky_positions)
-
+        for stellar_object in stellar_objects:
+            answer = local_answers.get(id(stellar_object))
+            if answer is not None:
+                apply_local_answer(stellar_object, answer)
         return stellar_objects
+
+    def _look_up_local_catalogs(
+        self,
+        stellar_objects: list[StellarObject],
+        sky_positions: dict[int, tuple[float, float]],
+    ) -> dict[int, LocalStarAnswer]:
+        """Search the local catalogs for every detected star.
+
+        Parameters
+        ----------
+        stellar_objects : `list` [`StellarObject`]
+            The detected stars.
+        sky_positions : `dict`
+            Maps `id(stellar_object)` to its `(ra, dec)` in degrees.
+
+        Returns
+        -------
+        answers : `dict` [`int`, `LocalStarAnswer`]
+            For each star the catalogs know, by `id(stellar_object)`. Each
+            star takes the nearest catalog star within
+            `CATALOG_MATCH_RADIUS_ARCSEC`; a catalog star that is nearest to
+            two detections answers the closer one only.
+        """
+        radius_arcsec = float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
+        found: list[tuple[StellarObject, LocalStarAnswer, float]] = []
+        for stellar_object in stellar_objects:
+            position = sky_positions.get(id(stellar_object))
+            if position is None:
+                continue
+            answer = look_up_local_star(position[0], position[1], radius_arcsec, self.local_catalog_folder)
+            if answer is not None:
+                found.append((stellar_object, answer, answer.separation_arcsec))
+        # A catalog star names one detection: the closest.
+        best: dict[tuple[float, float], tuple[StellarObject, LocalStarAnswer, float]] = {}
+        for entry in found:
+            key = (round(entry[1].ra_deg, 6), round(entry[1].dec_deg, 6))
+            if key not in best or entry[2] < best[key][2]:
+                best[key] = entry
+        answers = {id(star): answer for star, answer, _ in best.values()}
+        if answers:
+            logger.info("The local catalogs answer %s of %s stars.", len(answers), len(stellar_objects))
+        return answers
+
+    def _reject_mismatched_gaia_matches(
+        self,
+        stars: list[StellarObject],
+        local_answers: dict[int, LocalStarAnswer],
+    ) -> list[StellarObject]:
+        """Undo a Gaia match that cannot be the star the local catalogs name.
+
+        A bright star Gaia does not list (Vega, gamma Cassiopeiae) can have a
+        faint Gaia star inside the match radius. The nearest Gaia star would
+        then give the bright star a faint star's id. A star with a local V
+        magnitude whose Gaia match is fainter than that by more than
+        `LOCAL_GAIA_MAGNITUDE_TOLERANCE` loses the Gaia match.
+
+        Parameters
+        ----------
+        stars : `list` [`StellarObject`]
+            The stars the Gaia matching ran on.
+        local_answers : `dict` [`int`, `LocalStarAnswer`]
+            The local catalogs' answers.
+
+        Returns
+        -------
+        rejected : `list` [`StellarObject`]
+            The stars whose Gaia match was undone; they have no catalog
+            values or id, so the caller names them from the position.
+        """
+        tolerance = float(resolve(LOCAL_GAIA_MAGNITUDE_TOLERANCE).value)
+        rejected: list[StellarObject] = []
+        for stellar_object in stars:
+            answer = local_answers.get(id(stellar_object))
+            catalog = stellar_object.catalog
+            if (
+                answer is None
+                or answer.magnitude is None
+                or catalog is None
+                or catalog.band != "G"
+                or catalog.mag is None
+                or catalog.mag - answer.magnitude <= tolerance
+            ):
+                continue
+            logger.info(
+                "  Gaia match %s (G %.1f) is much fainter than the local star (%.1f); not the same star.",
+                stellar_object.id,
+                catalog.mag,
+                answer.magnitude,
+            )
+            stellar_object.catalog = None
+            rejected.append(stellar_object)
+        return rejected
+
+    def _simbad_can_be_skipped(
+        self,
+        stellar_objects: list[StellarObject],
+        sky_positions: dict[int, tuple[float, float]],
+        local_answers: dict[int, LocalStarAnswer],
+        wcs: WCS,
+        width: int,
+        height: int,
+    ) -> bool:
+        """Say whether the SIMBAD region question can be left out.
+
+        It can when the local catalogs answered at least one star, the target
+        does not need an object type from SIMBAD, and every placed star the
+        local catalogs did not answer has a Gaia match. Gaia's answer is only
+        read here; the matching itself runs later.
+
+        Parameters
+        ----------
+        stellar_objects : `list` [`StellarObject`]
+            The detected stars.
+        sky_positions : `dict`
+            Maps `id(stellar_object)` to its `(ra, dec)` in degrees.
+        local_answers : `dict` [`int`, `LocalStarAnswer`]
+            The local catalogs' answers.
+        wcs : `astropy.wcs.WCS`
+            The solved sky map.
+        width, height : `int`
+            The image size in pixels.
+
+        Returns
+        -------
+        can_skip : `bool`
+            `True` when SIMBAD need not be asked.
+        """
+        if not local_answers or self.target_may_need_object_types:
+            return False
+        unanswered = [
+            star for star in stellar_objects if id(star) in sky_positions and id(star) not in local_answers
+        ]
+        if not unanswered:
+            return True
+        try:
+            field = self._prepare_field_gaia_stars(wcs, width, height)
+        except DATA_ERRORS:
+            return False
+        if field.table is None or field.coords is None or field.missing_tiles:
+            return False
+        gaia_coords = self._move_gaia_coords_to_observation_epoch(field.table, field.coords)
+        nearest = self._nearest_entries(unanswered, sky_positions, gaia_coords)
+        match_radius_arcsec = resolve(CATALOG_MATCH_RADIUS_ARCSEC).value
+        return all(nearest.get(id(star), (0, math.inf))[1] < match_radius_arcsec for star in unanswered)
 
     def _match_stars_against_simbad(
         self,

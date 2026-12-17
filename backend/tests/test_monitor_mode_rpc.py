@@ -154,6 +154,7 @@ READ_ONLY_METHODS = frozenset({
     "system:cameras",
     "system:filters",
     "system:get_config",
+    "system:catalog_status",
     "system:health",
     "system:introspection",
     "system:notifications",

@@ -13,6 +13,11 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
+from astrometricslib._internal.drivers.catalog_cache import (
+    catalog_use_scope,
+    current_catalog_use_log,
+    describe_outside_requests,
+)
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib._internal.drivers.library_tables import StackReference
@@ -50,6 +55,7 @@ from astrometricslib.pipelines.shared.stack_entries import (
 from astrometricslib.pipelines.shared.star_recording import (
     drop_unresolved_stars,
     merge_astrometry_stellar_object,
+    name_saved_position_only_stars,
     record_pipeline_stars,
 )
 from astrometricslib.pipelines.shared.stored_variability import fill_known_variability, vizier_time_budget
@@ -610,6 +616,13 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         # Stamped before the save, so the stored star names this job.
         _stamp_job_id(context.stellar_objects, request.options.get("job_id"))
         _report_step(_SAVE_SHARE, "Saving the stars")
+        # Saved rows only a position names (a spectrum's star that this run
+        # did not detect) are named from the local catalogs, in place.
+        name_saved_position_only_stars(
+            request.catalog_access,
+            target.id,
+            folder=getattr(getattr(pipeline, "star_identifier", None), "local_catalog_folder", None),
+        )
         context.stellar_objects, _ = record_pipeline_stars(
             context.stellar_objects,
             catalog_access=request.catalog_access,
@@ -628,6 +641,15 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         # files beside it stay valid. Its failure never fails the run.
         identification_outcome = _name_stack_stars(
             path, context, request, getattr(pipeline, "star_identifier", None)
+        )
+
+        use_log = current_catalog_use_log()
+        identifier = getattr(pipeline, "star_identifier", None)
+        logger.info(
+            "Naming: the local catalogs answered %s stars; SIMBAD %s. Outside requests so far: %s.",
+            getattr(identifier, "local_answer_count", 0),
+            "was not asked" if getattr(identifier, "simbad_skipped_for_local_answers", False) else "was used",
+            describe_outside_requests(use_log) if use_log is not None else "not counted",
         )
 
         return Result(
@@ -831,6 +853,9 @@ def run_astrometry_analysis(
     from astrometricslib.pipelines.astrometry.processing.simbad_matching import simbad_time_budget
 
     # Every SIMBAD question of the run shares one time limit; past it the
-    # stars are named from Gaia only, with a note.
-    with simbad_time_budget():
-        return run_pipeline(AstrometryPipelineAdapter(), request)
+    # stars are named from Gaia only, with a note. The scope counts the
+    # requests sent to the outside services (reported in the run's log).
+    with catalog_use_scope() as use_log, simbad_time_budget():
+        result = run_pipeline(AstrometryPipelineAdapter(), request)
+    logger.info("Outside catalog requests of this run: %s.", describe_outside_requests(use_log))
+    return result

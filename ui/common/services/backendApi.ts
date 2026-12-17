@@ -15,6 +15,7 @@ import {
     SystemPulse,
     TelescopeStatus,
     SystemHealth,
+    OfflineCatalogReport,
     IntrospectionEndpoint,
     LiveGuidingStatus,
     RenderedImage,
@@ -289,6 +290,7 @@ export interface ActionRegistry {
 
     // System
     "system:save": { payload: Record<string, never>; response: void };
+    "system:catalog_status": { payload: Record<string, never>; response: OfflineCatalogReport };
     "system:health": { payload: Record<string, never>; response: SystemHealth };
     "system:static_mounts": { payload: Record<string, never>; response: StaticMount[] };
     "system:get_config": { payload: Record<string, never>; response: Record<string, Record<string, any>> };

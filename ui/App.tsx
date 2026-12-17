@@ -29,6 +29,7 @@ import { fallbackDisplayMode } from './common/constants/displayFlags';
 import { useIsModeReady } from './common/utils/appBootReadiness';
 import { useMountedModes } from './common/hooks/useMountedModes';
 import { postHandoff } from './common/utils/displayHandoffStore';
+import { postNavigateTarget } from './common/utils/navigateTarget';
 import { COMMAND_CONSOLE_EVENT_KIND } from './common/utils/commandConsoleEvents';
 // Listens for "Show these frames" from the start, so the Image Viewer also
 // knows which mode to go back to (see citedFramesStore.ts).
@@ -345,12 +346,13 @@ const AppContent: React.FC = () => {
             setMode(payload.mode);
             window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
           }
-          // A target sent with the Planetarium is shown on the sky: the map
-          // centers on it and selects it, as a pick from its list does, and
-          // zooms to `fov_deg` when that is given.
-          if (payload.mode === 'Planetarium' && typeof payload.target === 'string' && payload.target) {
+          // A target sent with the display is selected there, as a pick from
+          // its list does (see navigateTarget.ts for what each display does).
+          // The Planetarium also centers its map on it and zooms to `fov_deg`
+          // when that is given. Displays with no target list ignore it.
+          if (typeof payload.mode === 'string' && typeof payload.target === 'string') {
             const fovDeg = typeof payload.fov_deg === 'number' ? payload.fov_deg : undefined;
-            postHandoff('Planetarium', 'showOnSky', { targetId: payload.target, fovDeg });
+            postNavigateTarget(payload.mode, payload.target, fovDeg);
           }
         } else if (action === 'handoff') {
           // The shared target and planning time are adopted by HandoffProvider,

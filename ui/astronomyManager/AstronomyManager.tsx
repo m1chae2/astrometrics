@@ -1,3 +1,9 @@
+/**
+ * @file AstronomyManager.tsx
+ * @description The Astronomy Manager display: browse stars by target or by
+ * spectral class, and see each star's spectrum, light curve and analysis.
+ */
+
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { RadioListManager } from '../common/radioList/RadioListManager';
 import { useSpectrumList } from './hooks/useSpectrumList';
@@ -22,6 +28,7 @@ import { Button } from '../common/components/Button';
 import { CollapsibleColumn } from '../common/components/CollapsibleColumn';
 import { usePersistentFlag } from '../common/hooks/usePersistentFlag';
 import { useHandoffConsumer } from '../common/utils/displayHandoffStore';
+import { ASTRONOMY_SELECT_TARGET_KIND, AstronomySelectTargetPayload } from '../common/utils/navigateTarget';
 
 /**
  * AstronomyManager Component
@@ -86,6 +93,22 @@ export const AstronomyManager: React.FC = () => {
       setSelectedTarget(targetParam);
     }
   }, []);
+
+  // Picks up a target another part of the app asked for, such as an AI agent's
+  // "navigate to the Astronomy Manager with this target". The target browser
+  // switches to "By target" and selects it. The request waits in the hand-off
+  // store, so it also arrives when this display was not yet mounted, or was
+  // hidden or paused, at the moment it was sent.
+  useHandoffConsumer<AstronomySelectTargetPayload | string>(
+    'Astronomy Manager',
+    ASTRONOMY_SELECT_TARGET_KIND,
+    (payload) => {
+      const targetId = typeof payload === 'string' ? payload : payload?.targetId;
+      if (!targetId) return;
+      setNavigationMode('target');
+      setSelectedTarget(targetId);
+    }
+  );
 
   // Picks up a star handed off from another display, such as the Planetarium's
   // "Open in Astronomy Manager" action. The request waits in the hand-off

@@ -297,8 +297,11 @@ class HandoffService:
         mode : `str`
             The screen to show, such as ``"Planetarium"``.
         target : `str`, optional
-            A target to select on that screen. The Planetarium also centers
-            its sky map on it.
+            A target to select on that screen. The Image Viewer, Image
+            Processing, the Astronomy Manager and the Planetarium select it;
+            the Planetarium also centers its sky map on it. The Observatory
+            Manager, the Observation Manager and the Command Console have no
+            target list and ignore it.
         fov_deg : `float`, optional
             For the Planetarium with a target: how wide the sky map shows,
             in degrees. Left out, the map keeps its zoom.

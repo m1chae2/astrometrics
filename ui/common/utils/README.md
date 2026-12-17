@@ -16,6 +16,7 @@ This folder contains small cross-cutting utilities used by the UI.
 - **dataUrl.ts**: Decodes a `data:` URL (a picture sent as text) into a Blob. The app's security policy blocks `fetch` on `data:` URLs, so use this instead.
 - **starDisplayFormat.ts**: Turns a star's raw data into short text, such as list labels, coordinates and light-curve axis titles. The Astronomy Manager, the planetarium and the FITS viewer's star labels all use it.
 - **displayHandoffStore.ts**: The one place where a "show this in that display" request waits until the display can act on it. See "Hidden displays and hand-offs" below.
+- **navigateTarget.ts**: Selects the target of a backend "navigate" request on the display it opens, by posting the hand-off that display already uses. Displays with no target list ignore the target.
 - **commandConsoleEvents.ts**: The name and shape of the events the Command Console receives through the hand-off store (what an AI agent ran in the terminal, a plot it made, an editor change).
 - **targetsUpdatedVersion.ts**: Counts the `targetsUpdated` events, so a display that was paused can tell that its cache is out of date.
 - **socketClient.ts**: The app's WebSocket connections to the backend. `socketClient` keeps the `/ws/events` connection open and turns its messages into events. `rpcSocket` keeps the `/ws/rpc` connection open; `callBackend` sends calls over it when it is open and over HTTP when it is not. `openTerminalSocket` opens the Python terminal's `/ws/terminal` connection.

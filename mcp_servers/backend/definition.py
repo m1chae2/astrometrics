@@ -61,6 +61,18 @@ history size."""
 MAXIMUM_PLOT_WIDTH_PIXELS = 1200
 """A figure wider than this is shrunk before it is sent as an image."""
 
+APP_VIEWS = (
+    "Image Viewer",
+    "Astronomy Manager",
+    "Planetarium",
+    "Image Processing",
+    "Observatory Manager",
+    "Observation Manager",
+    "Command Console",
+)
+"""The app's displays an agent can switch to: every display in ``MODE_PANELS``
+of ``ui/App.tsx``, in screen order."""
+
 ToolFunction = Callable[..., Awaitable[Any]]
 """An async function that runs one tool."""
 
@@ -480,13 +492,7 @@ async def tool_terminal_inspect_api(target: str) -> dict[str, Any]:
         "properties": {
             "mode": {
                 "type": "string",
-                "enum": [
-                    "Planetarium",
-                    "Observatory Manager",
-                    "Image Processing",
-                    "Observation Manager",
-                    "Command Console",
-                ],
+                "enum": list(APP_VIEWS),
                 "description": "Target workspace mode.",
             },
             "target": {
@@ -962,16 +968,16 @@ async def _active_jobs() -> Any:
             },
             "mode": {
                 "type": "string",
-                "enum": [
-                    "Planetarium",
-                    "Observatory Manager",
-                    "Image Processing",
-                    "Observation Manager",
-                    "Command Console",
-                ],
+                "enum": list(APP_VIEWS),
                 "description": "For navigate: the view to show.",
             },
-            "target": {"type": "string", "description": "For navigate: a target to select."},
+            "target": {
+                "type": "string",
+                "description": (
+                    "For navigate: a target to select. Image Viewer, Image Processing, Astronomy Manager "
+                    "and Planetarium select it (Planetarium also centers on it); the other views ignore it."
+                ),
+            },
             "name": {
                 "type": "string",
                 "description": "For capture: a file name of letters, digits, '_' and '-'.",

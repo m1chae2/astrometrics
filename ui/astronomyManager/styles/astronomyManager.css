@@ -242,6 +242,15 @@
     white-space: normal;
 }
 
+/* The catalog comparison has four columns in a narrow panel: its headings and
+   cells (a catalog source can be a long name) wrap instead of scrolling. */
+.stellar-analysis-details__table--comparison td,
+.stellar-analysis-details__table--comparison th {
+    white-space: normal;
+    overflow-wrap: break-word;
+    vertical-align: top;
+}
+
 .stellar-analysis-details__table th {
     text-align: left;
     font-weight: 500;

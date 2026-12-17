@@ -213,6 +213,8 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(within(typeRow).getByText('F')).toBeInTheDocument();
     expect(within(typeRow).getByText('A0V')).toBeInTheDocument();
     expect(within(typeRow).getByText('IAU WGSN + Skiff B/mk')).toBeInTheDocument();
+    // The comparison table wraps its text so it fits the narrow panel.
+    expect(typeRow.closest('table')).toHaveClass('stellar-analysis-details__table--comparison');
     const reddeningRow = screen.getByText('Reddening').closest('tr') as HTMLElement;
     expect(within(reddeningRow).getByText('0.05 mag (0.01–0.09)')).toBeInTheDocument();
     expect(within(reddeningRow).getByText('0.02 mag')).toBeInTheDocument();

@@ -317,7 +317,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                         <InfoTip text="Values that star catalogs list, shown next to what this spectrum gives. They are only for comparison: they are never used to find the type, the reddening or the lines. A difference is a reason to look closer, for example at light from a neighboring star." />
                     </div>
                     <div className="stellar-analysis-details__table-wrapper">
-                        <table className="stellar-analysis-details__table">
+                        <table className="stellar-analysis-details__table stellar-analysis-details__table--comparison">
                             <thead>
                                 <tr>
                                     <th>Value</th>

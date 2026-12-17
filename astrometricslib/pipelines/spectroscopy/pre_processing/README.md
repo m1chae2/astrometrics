@@ -308,6 +308,7 @@ No measurement says what value of the three error-based metrics is too low, and 
 - `quantum_efficiency_correction.py` and `instrument_response.py` remove the sensor's and the instrument's color tilt. `instrument_response.py` can also read a response from any JSON file (`read_instrument_response_file`, used by `compare_instrument_responses.py`).
 - `atmospheric_mask.py` lists the atmospheric absorption bands.
 - `intensity_scale.py` and `intensity_variance.py` record the intensity scale and carry the per-sample errors.
+- `held_parameter_values.py` reads each tuned value once while one star is extracted, instead of at every step; the values cannot change during one star.
 - `spectral_resolution.py` and `measured_line_spread.py` handle the line spread (see [Measured line spread](#measured-line-spread)).
 - `assess_raw_frame_quality.py` and `assess_input_quality.py` build checkpoints 0 and 1.
 - `spectral_frame_check.py` measures raw spectral frames outside any run.

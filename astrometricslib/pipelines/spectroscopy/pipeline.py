@@ -4,11 +4,12 @@ This ties all the other tools together. It takes a raw picture and a list
 of stars, and returns the final, cleaned-up color data (spectra) for each star.
 """
 
+import contextlib
 import logging
 import os
 import pickle  # ruff: ignore[suspicious-pickle-import] -- the pool's scratch files are written by this run
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -103,6 +104,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.differential_refracti
     local_dispersion_angstrom_per_px,
     mid_exposure_time,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import hold_parameter_values
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
     load_instrument_response,
@@ -125,6 +127,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correct
     STATUS_NOT_APPLIED_TURNED_OFF,
     STATUS_NOT_NEEDED,
     StoredCrossTrailBlur,
+    box_half_widths_px,
     correct_neighbor_wings,
     estimate_neighbor_shares,
     load_cross_trail_blur,
@@ -182,7 +185,7 @@ from astrometricslib.pipelines.spectroscopy.processing.star_reddening import (
 from astrometricslib.utilities import SpectroscopyConfig
 from astrometricslib.utilities.concurrency import resolve_worker_counts
 from astrometricslib.utilities.exceptions import DATA_ERRORS
-from astrometricslib.utilities.parallel_batch import run_parallel_batch
+from astrometricslib.utilities.parallel_batch import WorkerPool, run_parallel_batch
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 logger = logging.getLogger(__name__)
@@ -1126,8 +1129,11 @@ class SpectrumStarSelection:
 
 
 # Where `_is_below_feature_limit` leaves the steps it already ran, so
-# `_apply_result_to_stellar_object` does not repeat them.
+# `_build_spectrum_record` does not repeat them.
 _CORRECTED_SPECTRUM_KEY = "_corrected_spectrum"
+# Where the parent leaves a star's refraction correction for a worker that
+# corrects and analyzes the spectrum (see `_StarAnalysisJob`).
+_REFRACTION_KEY = "_refraction_correction"
 
 
 @dataclass(frozen=True)
@@ -1157,6 +1163,45 @@ class _CorrectedSpectrum:
     zero_point: Any
     corrected_wavelengths: np.ndarray
     quantum_efficiency_corrected_intensities: list[float] | None
+
+
+@dataclass(frozen=True)
+class _SpectrumParts:
+    """What `SpectroscopyPipeline._compute_spectrum_parts` computes for a star.
+
+    It is the computing part of a spectrum record: the corrections, the
+    analysis and the catalog comparison. It reads no catalog service, so a
+    worker process can make it; `SpectroscopyPipeline._build_spectrum_record`
+    builds the record from it.
+
+    Attributes
+    ----------
+    corrected : `_CorrectedSpectrum`
+        The spectrum after the refraction, zero-point and efficiency steps.
+    response_corrected_errors : `numpy.ndarray` or `None`
+        The 1-sigma error of each response-corrected sample.
+    measured_line_spread : `Any`
+        This spectrum's own line spread (see `measure_line_spread`).
+    analysis : `SpectrumAnalysis`
+        The result of `analyze_spectrum`.
+    catalog_comparison : `Any`
+        The comparison of the measured type and color with the catalog's.
+    input_quality : `Any`
+        The input-quality assessment (`assess_input_quality`).
+    noise_summary : `Any`
+        The signal-to-noise summary, or `None` without errors.
+    second_order_blue_to_red_ratio : `list` [`float`]
+        The second-order blue-to-red ratio at each sample.
+    """
+
+    corrected: _CorrectedSpectrum
+    response_corrected_errors: np.ndarray | None
+    measured_line_spread: Any
+    analysis: Any
+    catalog_comparison: Any
+    input_quality: Any
+    noise_summary: Any
+    second_order_blue_to_red_ratio: list[float]
 
 
 # The `neighbor_wing_status` of a star stored with no catalog identity. Such a
@@ -1216,6 +1261,9 @@ def _image_airmass(
 # `SpectroscopyPipeline._extract_stars`).
 _EXTRACTION_IMAGE_FILE = "image.npy"
 _EXTRACTION_INPUTS_FILE = "inputs.pkl"
+# The inputs file of a pooled analysis (see
+# `SpectroscopyPipeline._analyze_stars_in_pool`).
+_ANALYSIS_INPUTS_FILE = "analysis_inputs.pkl"
 
 
 def _noise_assumptions(noise_model: PixelNoiseModel | None) -> str:
@@ -1365,13 +1413,15 @@ def _read_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
         if context is not None:
             context.bases.update(run_inputs.run_bases)
         try:
-            result = pipeline._process_single_star(
-                image,
-                job.position,
-                auto_detect_angle=False,
-                extraction_radius=job.extraction_radius,
-                reject_narrow_contaminants=job.reject_narrow_contaminants,
-            )
+            # The tuned values are read once for the star, not at every step.
+            with hold_parameter_values():
+                result = pipeline._process_single_star(
+                    image,
+                    job.position,
+                    auto_detect_angle=False,
+                    extraction_radius=job.extraction_radius,
+                    reject_narrow_contaminants=job.reject_narrow_contaminants,
+                )
         except ProcessingError as error:
             return {
                 "status": "skipped",
@@ -1381,6 +1431,176 @@ def _read_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
         return {
             "status": "success",
             "result": result,
+            "notices": list(context.notices) if context is not None else [],
+        }
+
+
+@dataclass(frozen=True)
+class _StarAnalysisJob:
+    """One star whose spectrum a worker corrects and analyzes.
+
+    Attributes
+    ----------
+    star : `SpectralPlacement`
+        The star's dot.
+    result : `dict`
+        A copy of the star's extraction result, after the neighbor-wing
+        step, with the refraction correction the parent made under
+        `_REFRACTION_KEY` (the sky map it reads stays in the parent).
+    applies_feature_limit : `bool`
+        Whether the signal-to-noise limit is checked first
+        (`SpectroscopyPipeline._is_below_feature_limit`). A star read only
+        as a neighbor is analyzed without it.
+    catalog_spectral_type : `str` or `None`
+        The star's catalog type, compared with the measured one only.
+    catalog_b_minus_v : `float` or `None`
+        The star's catalog color, compared with the measured one only.
+    """
+
+    star: Any
+    result: dict[str, Any]
+    applies_feature_limit: bool
+    catalog_spectral_type: str | None
+    catalog_b_minus_v: float | None
+
+
+@dataclass(frozen=True)
+class _StarAnalysisRun:
+    """Everything a worker needs to analyze the spectra of one run.
+
+    The pipeline's settings are copied from the parent's pipeline, so a
+    worker computes with exactly the values the parent would.
+
+    Attributes
+    ----------
+    config : `SpectroscopyConfig`
+        The camera and grating settings, with the run's dispersion angle.
+    observatory_site : `ObservatorySite` or `None`
+        Where the observatory is, for the refraction correction.
+    atmospheric_conditions : `AtmosphericConditions` or `None`
+        The air's pressure, temperature and humidity.
+    use_measured_line_spread : `bool`
+        Whether the classifier uses each spectrum's own line spread.
+    quantum_efficiency_curve : `QuantumEfficiencyCurve` or `None`
+        The camera's sensitivity curve.
+    instrument_response : `InstrumentResponse` or `None`
+        The stored instrument response.
+    line_spread_profile : `ResolutionProfile` or `None`
+        The camera's stored line spread.
+    drops_faint_spectra : `bool`
+        Whether a spectrum below the feature-analysis limit is dropped.
+    target_star_ids : `frozenset` [`str`]
+        The stack's target stars, never dropped.
+    extended_radii : `dict` [`str`, `int`]
+        The extended objects of the run, never dropped.
+    airmass : `float` or `None`
+        The stack's airmass (`SpectroscopyPipeline._target_airmass`).
+    run_bases : `dict` [`RunBasis`, `float`]
+        The bases the run measured from its spectra.
+    jobs : `list` [`_StarAnalysisJob`]
+        The stars, in the order of the run.
+    """
+
+    config: SpectroscopyConfig
+    observatory_site: ObservatorySite | None
+    atmospheric_conditions: Any
+    use_measured_line_spread: bool
+    quantum_efficiency_curve: Any
+    instrument_response: Any
+    line_spread_profile: Any
+    drops_faint_spectra: bool
+    target_star_ids: frozenset[str]
+    extended_radii: dict[str, int]
+    airmass: float | None
+    run_bases: dict[RunBasis, float]
+    jobs: list[_StarAnalysisJob]
+
+
+# What a worker process keeps between the stars of an analysis: the pipeline
+# it built, a stand-in for the image and the run's inputs.
+_ANALYSIS_WORKER_STATE: dict[str, tuple[SpectroscopyPipeline, Any, _StarAnalysisRun]] = {}
+
+
+def _analysis_worker_state(run_directory: str) -> tuple[SpectroscopyPipeline, Any, _StarAnalysisRun]:
+    """Give a worker its pipeline, image stand-in and analysis inputs.
+
+    Parameters
+    ----------
+    run_directory : `str`
+        The analysis's scratch folder (see
+        `SpectroscopyPipeline._analyze_stars_in_pool`).
+
+    Returns
+    -------
+    pipeline, image, run_inputs : `tuple`
+        A pipeline with the parent's settings, a stand-in for the image (the
+        analysis reads only its airmass, given here) and the inputs.
+    """
+    if run_directory not in _ANALYSIS_WORKER_STATE:
+        with open(os.path.join(run_directory, _ANALYSIS_INPUTS_FILE), "rb") as inputs_file:
+            run_inputs = pickle.load(inputs_file)  # ruff: ignore[suspicious-pickle-usage] -- written by the parent
+        image = SimpleNamespace()
+        pipeline = SpectroscopyPipeline(
+            config=run_inputs.config,
+            drivers=None,
+            observatory_site=run_inputs.observatory_site,
+            atmospheric_conditions=run_inputs.atmospheric_conditions,
+            use_measured_line_spread=run_inputs.use_measured_line_spread,
+        )
+        pipeline.quantum_efficiency_curve = run_inputs.quantum_efficiency_curve
+        pipeline.instrument_response = run_inputs.instrument_response
+        pipeline.line_spread_profile = run_inputs.line_spread_profile
+        pipeline.drops_faint_spectra = run_inputs.drops_faint_spectra
+        pipeline.target_star_ids = run_inputs.target_star_ids
+        pipeline._extended_radii = dict(run_inputs.extended_radii)
+        pipeline._airmass_cache = (image, run_inputs.airmass)
+        # The extraction's image is not needed any more.
+        _EXTRACTION_WORKER_STATE.clear()
+        _ANALYSIS_WORKER_STATE.clear()
+        _ANALYSIS_WORKER_STATE[run_directory] = (pipeline, image, run_inputs)
+    return _ANALYSIS_WORKER_STATE[run_directory]
+
+
+def _analyze_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
+    """Correct and analyze one star's spectrum, in a worker process.
+
+    It runs the same code as a run in one process: the signal-to-noise check
+    (`SpectroscopyPipeline._is_below_feature_limit`), then the corrections
+    and the analysis (`SpectroscopyPipeline._compute_spectrum_parts`), in a
+    parameter context for the run's equipment that holds the bases the run
+    measured. Catalog lookups and saving stay in the parent process.
+
+    Parameters
+    ----------
+    item_id : `str`
+        The index of the star in the run's jobs, as text.
+    run_directory : `str`
+        The analysis's scratch folder.
+
+    Returns
+    -------
+    outcome : `dict`
+        ``status`` is ``"success"``. ``parts`` holds the computed
+        `_SpectrumParts`, or `None` when the spectrum is below the
+        feature-analysis limit. ``notices`` lists the default-value notices
+        recorded, so the parent run can record them too.
+    """
+    pipeline, image, run_inputs = _analysis_worker_state(run_directory)
+    job = run_inputs.jobs[int(item_id)]
+    with worker_item_parameter_context() as context:
+        if context is not None:
+            context.bases.update(run_inputs.run_bases)
+        parts = None
+        if not (job.applies_feature_limit and pipeline._is_below_feature_limit(job.star, job.result, image)):
+            corrected = job.result.pop(_CORRECTED_SPECTRUM_KEY, None)
+            if corrected is None:
+                corrected = pipeline._correct_wavelengths_and_efficiency(job.result, image)
+            parts = pipeline._compute_spectrum_parts(
+                job.result, image, corrected, job.catalog_spectral_type, job.catalog_b_minus_v
+            )
+        return {
+            "status": "success",
+            "parts": parts,
             "notices": list(context.notices) if context is not None else [],
         }
 
@@ -1535,6 +1755,9 @@ class SpectroscopyPipeline:
         self.calibrator = SpectrumCalibrator(self.instrument)
         self._drivers = drivers or Drivers()
         self._gaia_xp_driver: GaiaXpDriver | None = None
+        # The worker processes that read and analyze the stars, when a run
+        # uses them (see `start_worker_pool`).
+        self._worker_pool: WorkerPool | None = None
         # How many stars the latest run compared with Gaia XP from the cache.
         self._gaia_xp_cached_comparison_count = 0
         # The camera noise for the latest image, found once per image because
@@ -1595,6 +1818,91 @@ class SpectroscopyPipeline:
         # How many stars had no catalog reddening because the Gaia lookup
         # failed. Read by the runner for the run's quality metrics.
         self.last_run_reddening_lookup_failed_count = 0
+
+    def start_worker_pool(self) -> None:
+        """Start the worker processes of a run now, before they are needed.
+
+        A spawned worker takes seconds to start. A caller that has
+        single-process work to do first (placing the stars) can start the
+        pool before it, so the workers start meanwhile. `process` uses the
+        pool for the star readings and the analysis, and the caller stops it
+        with `close_worker_pool`. Nothing is started when the run would read
+        its stars in this process (see `_extraction_worker_count`).
+        """
+        if self._worker_pool is not None:
+            return
+        worker_count = self._pool_worker_count()
+        if worker_count > 1:
+            self._worker_pool = self._new_worker_pool(worker_count)
+
+    def close_worker_pool(self) -> None:
+        """Stop the worker processes `start_worker_pool` started, if any."""
+        if self._worker_pool is not None:
+            self._worker_pool.close()
+            self._worker_pool = None
+
+    def _pool_worker_count(self) -> int:
+        """Give how many worker processes a pooled run may use.
+
+        Returns
+        -------
+        worker_count : `int`
+            The configured number of workers per job, checked against this
+            computer (`resolve_worker_counts`); 1 when the run must stay in
+            this process (see `_extraction_worker_count`).
+        """
+        if current_parameter_context() is not None and current_equipment_key() is None:
+            return 1
+        return resolve_worker_counts("1", get_configuration().get_workers_per_job()).inner_worker_count
+
+    def _new_worker_pool(self, worker_count: int) -> WorkerPool:
+        """Start a pool of worker processes for this run's stars.
+
+        Parameters
+        ----------
+        worker_count : `int`
+            How many processes to start.
+
+        Returns
+        -------
+        pool : `WorkerPool`
+            The pool. Each worker imports this module as it starts.
+        """
+        return WorkerPool(
+            worker_count,
+            niceness=get_configuration().get_worker_niceness(),
+            preload_modules=(__name__,),
+        )
+
+    @contextlib.contextmanager
+    def _worker_pool_for_stars(self, star_count: int, auto_detect_angle: bool) -> Generator[None]:
+        """Have a pool for the stars of one batch, started here if needed.
+
+        The pool `start_worker_pool` started is used as it is. Otherwise,
+        when the stars are read by workers, one pool is started for both the
+        readings and the analysis and stopped at the end of the block.
+
+        Parameters
+        ----------
+        star_count : `int`
+            How many stars the batch reads.
+        auto_detect_angle : `bool`
+            Whether the camera tilt is measured for each star.
+
+        Yields
+        ------
+        None
+            The pool, if any, is in ``self._worker_pool``.
+        """
+        worker_count = self._extraction_worker_count(star_count, auto_detect_angle)
+        if self._worker_pool is not None or worker_count <= 1:
+            yield
+            return
+        self._worker_pool = self._new_worker_pool(worker_count)
+        try:
+            yield
+        finally:
+            self.close_worker_pool()
 
     def _target_airmass(self, image: Any) -> float | None:
         """Give the airmass of the stack being read, found once per image.
@@ -2131,6 +2439,40 @@ class SpectroscopyPipeline:
             One result dict per successfully processed star, each also
             carrying its original `star_source` object.
         """
+        star_count = len(target_stars) if limit is None else len(target_stars[:limit])
+        with self._worker_pool_for_stars(star_count, auto_detect_angle):
+            return self._read_and_analyze_target_stars(
+                image, target_stars, limit, auto_detect_angle, neighbor_only_stars
+            )
+
+    def _read_and_analyze_target_stars(
+        self,
+        image: AstrometricsImage,
+        target_stars: list[Any],
+        limit: int | None,
+        auto_detect_angle: bool,
+        neighbor_only_stars: list[Any] | None,
+    ) -> list[dict[str, Any]]:
+        """Read, correct and analyze the stars (see `_process_target_stars`).
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The picture to read from.
+        target_stars : `list`
+            The stars to read.
+        limit : `int`, optional
+            A cap on how many of `target_stars` to read.
+        auto_detect_angle : `bool`
+            Whether to find the camera tilt for each star.
+        neighbor_only_stars : `list`, optional
+            Stars read only as neighbors.
+
+        Returns
+        -------
+        results : `list` [`dict`]
+            One result dict per successfully processed star.
+        """
         self.last_run_below_feature_limit_count = 0
         self.last_run_gaia_xp_download_failed_count = 0
         self.last_run_reddening_lookup_failed_count = 0
@@ -2228,16 +2570,34 @@ class SpectroscopyPipeline:
         # A spectrum below the feature-analysis limit is dropped here, after
         # the neighbor-wing step (which needs every trace) and before the
         # catalog lookups, the analysis and the save. It is only counted.
+        # With a pool, the check and the computing part of each record
+        # (the corrections and the analysis) are made by the workers, one
+        # star each; the catalog lookups and the records are made here.
+        analysis_indices = self._star_analysis_indices(extracted)
+        analysis_worker_count = self._extraction_worker_count(len(analysis_indices), auto_detect_angle)
+        parts_by_index: dict[int, _SpectrumParts] = {}
         kept = []
-        for star, is_stellar_obj, result in extracted:
-            if (
-                not result.get("is_neighbor_only")
-                and is_stellar_obj
-                and self._is_below_feature_limit(star, result, image)
-            ):
-                self.last_run_below_feature_limit_count += 1
-                continue
-            kept.append((star, is_stellar_obj, result))
+        if analysis_worker_count > 1:
+            outcomes = self._analyze_stars_in_pool(
+                image, self._star_analysis_jobs(image, extracted, analysis_indices), analysis_worker_count
+            )
+            for index, (star, is_stellar_obj, result) in enumerate(extracted):
+                if index in outcomes and outcomes[index] is None:
+                    self.last_run_below_feature_limit_count += 1
+                    continue
+                if outcomes.get(index) is not None:
+                    parts_by_index[index] = outcomes[index]
+                kept.append((index, star, is_stellar_obj, result))
+        else:
+            for index, (star, is_stellar_obj, result) in enumerate(extracted):
+                if (
+                    not result.get("is_neighbor_only")
+                    and is_stellar_obj
+                    and self._is_below_feature_limit(star, result, image)
+                ):
+                    self.last_run_below_feature_limit_count += 1
+                    continue
+                kept.append((index, star, is_stellar_obj, result))
         # The Gaia XP download (`GaiaXpDriver.prefetch_spectra`) used to be
         # called here. It is turned off until the download is fixed: the
         # Gaia archive builds each spectrum slowly, so a request for a whole
@@ -2247,22 +2607,25 @@ class SpectroscopyPipeline:
         prefetch_star_reddening(
             (
                 self._record_for(star)
-                for star, is_stellar_obj, result in kept
+                for _, star, is_stellar_obj, result in kept
                 if is_stellar_obj and not result.get("is_neighbor_only")
             ),
             self.reddening_driver,
         )
         results = []
-        for star, is_stellar_obj, result in kept:
+        for index, star, is_stellar_obj, result in kept:
+            # The parts a worker computed, passed on only when there are some
+            # (a run in this process computes them in the steps below).
+            parts = {"parts": parts_by_index[index]} if index in parts_by_index else {}
             if result.get("is_neighbor_only"):
                 # Read for its neighbors' sake. Its reading is reused, not
                 # repeated, if it can be stored under its sky position.
-                if is_stellar_obj and self._keep_strong_unidentified_star(star, result, image):
+                if is_stellar_obj and self._keep_strong_unidentified_star(star, result, image, **parts):
                     results.append(result)
                 continue
             # A placement gets its spectrum record built from the result
             if is_stellar_obj:
-                self._build_spectrum_record(star, result, image)
+                self._build_spectrum_record(star, result, image, **parts)
             results.append(result)
 
         logger.info(
@@ -2315,15 +2678,18 @@ class SpectroscopyPipeline:
             readings: list[dict[str, Any] | str] = []
             for job in jobs:
                 try:
-                    readings.append(
-                        self._process_single_star(
-                            image,
-                            job.position,
-                            auto_detect_angle=auto_detect_angle,
-                            extraction_radius=job.extraction_radius,
-                            reject_narrow_contaminants=job.reject_narrow_contaminants,
+                    # The tuned values are read once for the star, not at
+                    # every step.
+                    with hold_parameter_values():
+                        readings.append(
+                            self._process_single_star(
+                                image,
+                                job.position,
+                                auto_detect_angle=auto_detect_angle,
+                                extraction_radius=job.extraction_radius,
+                                reject_narrow_contaminants=job.reject_narrow_contaminants,
+                            )
                         )
-                    )
                 except ProcessingError as error:
                     readings.append(str(error))
             return readings
@@ -2353,6 +2719,7 @@ class SpectroscopyPipeline:
                 # One process serves every star; a new one would import the
                 # libraries and read the image again.
                 max_tasks_per_child=len(jobs) + 1,
+                pool=self._worker_pool,
             )
         if summary.failed:
             first_item, first_error = summary.failed[0]
@@ -2396,8 +2763,180 @@ class SpectroscopyPipeline:
         counts = resolve_worker_counts("1", get_configuration().get_workers_per_job())
         return min(counts.inner_worker_count, star_count)
 
+    def _star_analysis_indices(self, extracted: list[tuple[Any, bool, dict[str, Any]]]) -> list[int]:
+        """List the stars whose spectra are corrected and analyzed.
+
+        These are the placements that are not read only as neighbors, and
+        the neighbor-only placements that could be stored under their sky
+        position (`_can_store_unidentified_star`).
+
+        Parameters
+        ----------
+        extracted : `list` [`tuple`]
+            Each read star, whether it is a placement, and its result.
+
+        Returns
+        -------
+        indices : `list` [`int`]
+            The index of each such star in `extracted`, in order.
+        """
+        return [
+            index
+            for index, (star, is_stellar_obj, result) in enumerate(extracted)
+            if is_stellar_obj
+            and (not result.get("is_neighbor_only") or self._can_store_unidentified_star(star))
+        ]
+
+    def _star_analysis_jobs(
+        self,
+        image: AstrometricsImage,
+        extracted: list[tuple[Any, bool, dict[str, Any]]],
+        indices: list[int],
+    ) -> list[tuple[int, _StarAnalysisJob]]:
+        """Build the work of each star a worker corrects and analyzes.
+
+        Each job carries the star's catalog type and color, read here from
+        its record, and its refraction correction, made here because it
+        reads the sky map.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The picture the spectra were read from.
+        extracted : `list` [`tuple`]
+            Each read star, whether it is a placement, and its result.
+        indices : `list` [`int`]
+            The stars to analyze (`_star_analysis_indices`).
+
+        Returns
+        -------
+        jobs : `list` [`tuple` [`int`, `_StarAnalysisJob`]]
+            The index of each star in `extracted`, with its job, in order.
+        """
+        jobs = []
+        for index in indices:
+            star, _is_stellar_obj, result = extracted[index]
+            is_neighbor_only = bool(result.get("is_neighbor_only"))
+            record = self._star_records.get(star.star_id)
+            catalog = record.catalog if record is not None else None
+            _rectangle, dispersion_angle = self._dispersion_overlay_geometry(
+                result["target_pos"],
+                result.get("extraction_radius", self.config.extraction_radius),
+                dispersion_angle_degrees=result["detected_angle"],
+            )
+            refraction = self._correct_differential_refraction(result, image, dispersion_angle)
+            jobs.append((
+                index,
+                _StarAnalysisJob(
+                    star=star,
+                    result={**result, _REFRACTION_KEY: refraction},
+                    applies_feature_limit=not is_neighbor_only,
+                    catalog_spectral_type=catalog.spectral_type if catalog is not None else None,
+                    catalog_b_minus_v=catalog.b_minus_v if catalog is not None else None,
+                ),
+            ))
+        return jobs
+
+    def _analyze_stars_in_pool(
+        self, image: AstrometricsImage, jobs: list[tuple[int, _StarAnalysisJob]], worker_count: int
+    ) -> dict[int, _SpectrumParts | None]:
+        """Check, correct and analyze the stars' spectra in worker processes.
+
+        Each worker runs `_analyze_star_in_worker`: the same signal-to-noise
+        check and the same computing steps a run in one process makes, with
+        this pipeline's settings and the bases the run measured.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The picture the spectra were read from (for its airmass).
+        jobs : `list` [`tuple` [`int`, `_StarAnalysisJob`]]
+            The stars, from `_star_analysis_jobs`.
+        worker_count : `int`
+            How many workers may run at once.
+
+        Returns
+        -------
+        outcomes : `dict` [`int`, `_SpectrumParts` or `None`]
+            For each job's index, its parts, or `None` when its spectrum is
+            below the feature-analysis limit.
+
+        Raises
+        ------
+        ProcessingError
+            A worker failed, or a worker process crashed.
+        """
+        parameter_context = current_parameter_context()
+        run_inputs = _StarAnalysisRun(
+            config=self.config,
+            observatory_site=self.observatory_site,
+            atmospheric_conditions=self.atmospheric_conditions,
+            use_measured_line_spread=self.use_measured_line_spread,
+            quantum_efficiency_curve=self.quantum_efficiency_curve,
+            instrument_response=self.instrument_response,
+            line_spread_profile=self.line_spread_profile,
+            drops_faint_spectra=self.drops_faint_spectra,
+            target_star_ids=self.target_star_ids,
+            extended_radii=dict(self._extended_radii),
+            airmass=self._target_airmass(image),
+            run_bases=dict(parameter_context.bases) if parameter_context is not None else {},
+            jobs=[job for _, job in jobs],
+        )
+        with tempfile.TemporaryDirectory(prefix="spectroscopy_analysis_") as run_directory:
+            with open(os.path.join(run_directory, _ANALYSIS_INPUTS_FILE), "wb") as inputs_file:
+                pickle.dump(run_inputs, inputs_file, protocol=pickle.HIGHEST_PROTOCOL)
+            summary = run_parallel_batch(
+                [str(position) for position in range(len(jobs))],
+                _analyze_star_in_worker,
+                (run_directory,),
+                max_workers=worker_count,
+                niceness=get_configuration().get_worker_niceness(),
+                max_tasks_per_child=len(jobs) + 1,
+                pool=self._worker_pool,
+            )
+        if summary.failed:
+            first_item, first_error = summary.failed[0]
+            raise ProcessingError(
+                f"Analyzing the spectra of {len(summary.failed)} star(s) failed; the first, star "
+                f"{first_item} of this run, with: {first_error}"
+            )
+        outcomes: dict[int, _SpectrumParts | None] = {}
+        for position, (index, _job) in enumerate(jobs):
+            outcome = summary.results[str(position)]
+            if parameter_context is not None:
+                for notice in outcome["notices"]:
+                    parameter_context.note(notice)
+            outcomes[index] = outcome["parts"]
+        return outcomes
+
+    def _can_store_unidentified_star(self, star: SpectralPlacement) -> bool:
+        """Say whether a neighbor-only star could be stored by sky position.
+
+        Parameters
+        ----------
+        star : `SpectralPlacement`
+            The neighbor-only dot.
+
+        Returns
+        -------
+        can_store : `bool`
+            `True` for a dot no catalog names, with a sky position, that is
+            not an extended object. Whether it is stored then depends on its
+            signal-to-noise (see `_keep_strong_unidentified_star`).
+        """
+        return (
+            is_unnamed_placement(star)
+            and star.right_ascension is not None
+            and star.declination is not None
+            and star.star_id not in self._extended_radii
+        )
+
     def _keep_strong_unidentified_star(
-        self, star: SpectralPlacement, result: dict[str, Any], image: AstrometricsImage
+        self,
+        star: SpectralPlacement,
+        result: dict[str, Any],
+        image: AstrometricsImage,
+        parts: _SpectrumParts | None = None,
     ) -> bool:
         """Keep a star no catalog names if its spectrum is strong enough.
 
@@ -2422,23 +2961,23 @@ class SpectroscopyPipeline:
             Its extraction result.
         image : `AstrometricsImage`
             The picture it was read from.
+        parts : `_SpectrumParts`, optional
+            The star's corrections and analysis, when a worker made them.
 
         Returns
         -------
         is_kept : `bool`
             `True` when the star now has a position-based id and a spectrum.
         """
-        if (
-            not is_unnamed_placement(star)
-            or star.right_ascension is None
-            or star.declination is None
-            or star.star_id in self._extended_radii
-        ):
+        if not self._can_store_unidentified_star(star):
             return False
         earlier_position = star.position
         earlier_record_count = len(self.last_run_records)
         result["neighbor_wing_status"] = _NEIGHBORS_NOT_CHECKED_STATUS
-        self._build_spectrum_record(star, result, image)
+        if parts is None:
+            self._build_spectrum_record(star, result, image)
+        else:
+            self._build_spectrum_record(star, result, image, parts=parts)
         signal_to_noise = result["analysis_signal_to_noise"]
         if (
             signal_to_noise is None
@@ -2604,7 +3143,11 @@ class SpectroscopyPipeline:
         self.last_run_reddening_lookup_failed_count += 1
 
     def _build_spectrum_record(
-        self, placement: SpectralPlacement, result: dict[str, Any], image: AstrometricsImage
+        self,
+        placement: SpectralPlacement,
+        result: dict[str, Any],
+        image: AstrometricsImage,
+        parts: _SpectrumParts | None = None,
     ) -> None:
         """Build a single star's spectrum record from its extraction result.
 
@@ -2636,6 +3179,10 @@ class SpectroscopyPipeline:
             The star's extraction result.
         image : `AstrometricsImage`
             The picture it was read from.
+        parts : `_SpectrumParts`, optional
+            The computing part of the record (steps 1 to 5 without the
+            catalog lookups), when a worker made it. Left out, it is made
+            here (`_compute_spectrum_parts`).
 
         "Quantum Efficiency" (QE) corrects for the fact that camera
         sensors see some colors of light better than others. If we
@@ -2647,72 +3194,29 @@ class SpectroscopyPipeline:
         catalog_spectral_type = catalog.spectral_type if catalog is not None else None
         catalog_b_minus_v = catalog.b_minus_v if catalog is not None else None
         intensities = result["intensities"]
-        corrected = result.pop(_CORRECTED_SPECTRUM_KEY, None) or self._correct_wavelengths_and_efficiency(
-            result, image
-        )
+        if parts is None:
+            corrected = result.pop(_CORRECTED_SPECTRUM_KEY, None) or self._correct_wavelengths_and_efficiency(
+                result, image
+            )
+            parts = self._compute_spectrum_parts(
+                result, image, corrected, catalog_spectral_type, catalog_b_minus_v
+            )
+        corrected = parts.corrected
         rectangle = corrected.rectangle
         dispersion_angle = corrected.dispersion_angle
         differential_refraction = corrected.differential_refraction
         zero_point = corrected.zero_point
         wavelengths_angstrom = corrected.corrected_wavelengths.tolist()
         quantum_efficiency_corrected_intensities = corrected.quantum_efficiency_corrected_intensities
-
-        # The instrument response was derived from QE-corrected spectra, so
-        # it is only ever applied to one -- same rule the classifier used
-        # to apply internally, now applied here alongside QE correction,
-        # right next to it, as one coherent equipment-calibration step.
-        best_available_intensity = (
-            quantum_efficiency_corrected_intensities
-            if quantum_efficiency_corrected_intensities is not None
-            else intensities
-        )
         response = self.instrument_response if quantum_efficiency_corrected_intensities is not None else None
-        response_corrected_intensity = (
-            apply_instrument_response(
-                np.array(wavelengths_angstrom), np.array(best_available_intensity), response
-            )
-            if response is not None
-            else None
-        )
-        # The response includes the air's dimming at the standard star's
-        # airmass. Scale the spectrum to that airmass, using the airmass of
-        # this frame, so a target observed higher or lower does not keep a
-        # leftover blue-red tilt.
-        extinction_record = None
-        if response_corrected_intensity is not None and response is not None:
-            response_corrected_intensity, extinction_record = apply_extinction_correction(
-                np.array(wavelengths_angstrom),
-                response_corrected_intensity,
-                self._target_airmass(image),
-                response.reference_airmass,
-            )
-            logger.debug("Extinction correction: %s", extinction_record.as_dict())
-
-        # The extraction errors go through the same corrections as the
-        # brightness: each one multiplies the brightness by a factor and so
-        # the error by the size of that factor.
         raw_errors = result.get("intensity_errors")
-        propagated = (
-            propagate_calibration_errors(
-                np.array(wavelengths_angstrom),
-                np.array(raw_errors),
-                self.quantum_efficiency_curve,
-                response,
-                extinction_record,
-            )
-            if raw_errors is not None
-            else None
-        )
-        best_available_errors = (
-            None
-            if propagated is None
-            else (
-                propagated.quantum_efficiency_corrected
-                if propagated.quantum_efficiency_corrected is not None
-                else np.array(raw_errors)
-            )
-        )
-        response_corrected_errors = None if propagated is None else propagated.response_corrected
+        response_corrected_errors = parts.response_corrected_errors
+        measured_line_spread = parts.measured_line_spread
+        analysis = parts.analysis
+        catalog_comparison = parts.catalog_comparison
+        input_quality = parts.input_quality
+        noise_summary = parts.noise_summary
+        second_order_blue_to_red_ratio = parts.second_order_blue_to_red_ratio
 
         # The star's catalog reddening, when it has a Gaia DR3 id. It is only
         # recorded beside the measured type, for the later comparison; the
@@ -2726,125 +3230,14 @@ class SpectroscopyPipeline:
         # missing value changes nothing: a value stored before stays.
         if reddening is not None and star.catalog is not None:
             star.catalog = star.catalog.model_copy(update={"reddening_ebv": float(reddening.ebv)})
-
-        # How wide the blur is at each wavelength, from this spectrum's own
-        # trail width. Always measured and reported at checkpoint 1; it
-        # reaches the classifier only when `use_measured_line_spread` is on.
-        measured_line_spread = measure_line_spread(
-            wavelengths_angstrom, result.get("trail_width_px"), result.get("sample_distances_px")
-        )
-        measured_resolution_profile = (
-            to_resolution_profile(measured_line_spread) if self.use_measured_line_spread else None
-        )
-
-        # The sky bands beside the trail, for the nebula-light test of the
-        # emission lines. Both are on the same grid as the wavelengths.
-        sky_band_levels = result.get("sky_band_levels")
-        sky_band_lower_level = (
-            np.asarray(sky_band_levels["lower"], dtype=float) if sky_band_levels is not None else None
-        )
-        sky_band_upper_level = (
-            np.asarray(sky_band_levels["upper"], dtype=float) if sky_band_levels is not None else None
-        )
-
-        # Classify and test features on the response-corrected spectrum
-        # when available -- it better reflects the star's true color than
-        # QE-corrected or raw sensor counts.
-        analysis = analyze_spectrum(
-            np.array(wavelengths_angstrom),
-            np.array(best_available_intensity),
-            response_corrected_intensity,
-            trail_width_px=result.get("trail_width_px"),
-            extraction_box_width_px=float(rectangle[3]) if rectangle is not None else None,
-            resolution_profile=(
-                measured_resolution_profile
-                if measured_resolution_profile is not None
-                else self.line_spread_profile
-            ),
-            possible_neighbor_contamination=result.get("possible_neighbor_contamination"),
-            extinction_correction=extinction_record,
-            intensity_errors=best_available_errors,
-            response_corrected_intensity_errors=response_corrected_errors,
-            valid_fraction=result.get("valid_fraction"),
-            zero_point_uncertainty_angstrom=(
-                zero_point.uncertainty_angstrom if zero_point.is_applied else None
-            ),
-            lower_band_level=sky_band_lower_level,
-            upper_band_level=sky_band_upper_level,
-            # The redshift of an emission-line source is measured with the
-            # zero-point shift undone (the fit slides lines to rest).
-            applied_zero_point_offset_angstrom=(
-                zero_point.offset_angstrom
-                if zero_point.is_applied and zero_point.offset_angstrom is not None
-                else None
-            ),
-        )
-        # The catalog is read only now, after the analysis: its type and
-        # colour are compared with the measured ones and recorded for quality.
-        # Nothing here changes a measured value.
-        catalog_comparison = compare_analysis_to_catalog(
-            analysis,
-            np.array(wavelengths_angstrom),
-            catalog_spectral_type,
-            catalog_b_minus_v,
-            resolution_profile=(
-                measured_resolution_profile
-                if measured_resolution_profile is not None
-                else self.line_spread_profile
-            ),
-            response_corrected_intensity_errors=response_corrected_errors,
-        )
         reddening_record = record_gaia_reddening(reddening, str(analysis.classification["spectral_type"]))
         classification = analysis.classification
         probable_spectral_features = analysis.features
-
-        input_quality = assess_input_quality(
-            resolution_element_angstrom=analysis.resolution_element_angstrom,
-            is_resolution_measured=analysis.is_resolution_measured,
-            zero_order_saturated_pixel_fraction=result.get("zero_order_saturated_pixel_fraction"),
-            valid_fraction=result.get("valid_fraction"),
-            signal_to_noise=analysis.signal_to_noise,
-        )
         gaia_xp_comparison = self._gaia_xp_comparison(
             star, wavelengths_angstrom, analysis, response_corrected_errors
         )
-        # The signal-to-noise numbers from the per-sample errors use the same
-        # brightness the post-hoc estimate saw (`best_available_intensity`).
         noise_model_record = result.get("intensity_noise_model")
         noise_model = PixelNoiseModel(**noise_model_record) if noise_model_record is not None else None
-        noise_summary = (
-            summarize_spectrum_noise(
-                np.array(wavelengths_angstrom),
-                np.array(best_available_intensity),
-                best_available_errors,
-                analysis.resolution_element_angstrom,
-                analysis.signal_to_noise,
-                self.line_spread_profile,
-            )
-            if best_available_errors is not None
-            else None
-        )
-        if noise_summary is not None:
-            # The signal-to-noise where the classifying lines are measured,
-            # with the measured line spread when there is one (else the stored
-            # one).
-            # A failure here leaves the number out (None) and never fails
-            # the spectrum: it is a reported number with no limit.
-            try:
-                snr_at_lines = line_window_signal_to_noise(
-                    np.array(wavelengths_angstrom),
-                    np.array(best_available_intensity),
-                    best_available_errors,
-                    analysis.resolution_element_angstrom,
-                    to_resolution_profile(measured_line_spread) or self.line_spread_profile,
-                )
-            except (AttributeError, *DATA_ERRORS):
-                logger.exception("The signal-to-noise at the classifying lines could not be computed")
-                snr_at_lines = None
-            noise_summary = replace(noise_summary, snr_at_classifying_lines=snr_at_lines)
-        second_order_blue_to_red_ratio = compute_second_order_blue_to_red_ratio(
-            np.array(wavelengths_angstrom), np.array(intensities)
-        ).tolist()
 
         # The four quality checkpoints, in the order a spectrum passes them.
         # Checkpoint 0 reuses the numbers the extraction already measured for
@@ -3013,6 +3406,226 @@ class SpectroscopyPipeline:
         placement.x = float(result["target_pos"][0])
         placement.y = float(result["target_pos"][1])
 
+    def _compute_spectrum_parts(
+        self,
+        result: dict[str, Any],
+        image: Any,
+        corrected: _CorrectedSpectrum,
+        catalog_spectral_type: str | None,
+        catalog_b_minus_v: float | None,
+    ) -> _SpectrumParts:
+        """Compute the parts of a star's spectrum record that need no catalog.
+
+        These are steps 4 and 5 of `_build_spectrum_record` without the
+        lookups: the instrument response and airmass scaling, the error
+        propagation, the analysis, the comparison with the catalog type and
+        color, and the signal-to-noise summary. A worker process can make
+        them (see `_analyze_star_in_worker`).
+
+        Parameters
+        ----------
+        result : `dict`
+            The star's extraction result.
+        image : `AstrometricsImage`
+            The picture it was read from (for its airmass).
+        corrected : `_CorrectedSpectrum`
+            The spectrum after steps 1 to 3
+            (`_correct_wavelengths_and_efficiency`).
+        catalog_spectral_type : `str` or `None`
+            The star's catalog type, compared with the measured one only.
+        catalog_b_minus_v : `float` or `None`
+            The star's catalog color, compared with the measured one only.
+
+        Returns
+        -------
+        parts : `_SpectrumParts`
+            What was computed.
+        """
+        intensities = result["intensities"]
+        rectangle = corrected.rectangle
+        zero_point = corrected.zero_point
+        wavelengths_angstrom = corrected.corrected_wavelengths.tolist()
+        quantum_efficiency_corrected_intensities = corrected.quantum_efficiency_corrected_intensities
+
+        # The instrument response was derived from QE-corrected spectra, so
+        # it is only ever applied to one -- same rule the classifier used
+        # to apply internally, now applied here alongside QE correction,
+        # right next to it, as one coherent equipment-calibration step.
+        best_available_intensity = (
+            quantum_efficiency_corrected_intensities
+            if quantum_efficiency_corrected_intensities is not None
+            else intensities
+        )
+        response = self.instrument_response if quantum_efficiency_corrected_intensities is not None else None
+        response_corrected_intensity = (
+            apply_instrument_response(
+                np.array(wavelengths_angstrom), np.array(best_available_intensity), response
+            )
+            if response is not None
+            else None
+        )
+        # The response includes the air's dimming at the standard star's
+        # airmass. Scale the spectrum to that airmass, using the airmass of
+        # this frame, so a target observed higher or lower does not keep a
+        # leftover blue-red tilt.
+        extinction_record = None
+        if response_corrected_intensity is not None and response is not None:
+            response_corrected_intensity, extinction_record = apply_extinction_correction(
+                np.array(wavelengths_angstrom),
+                response_corrected_intensity,
+                self._target_airmass(image),
+                response.reference_airmass,
+            )
+            logger.debug("Extinction correction: %s", extinction_record.as_dict())
+
+        # The extraction errors go through the same corrections as the
+        # brightness: each one multiplies the brightness by a factor and so
+        # the error by the size of that factor.
+        raw_errors = result.get("intensity_errors")
+        propagated = (
+            propagate_calibration_errors(
+                np.array(wavelengths_angstrom),
+                np.array(raw_errors),
+                self.quantum_efficiency_curve,
+                response,
+                extinction_record,
+            )
+            if raw_errors is not None
+            else None
+        )
+        best_available_errors = (
+            None
+            if propagated is None
+            else (
+                propagated.quantum_efficiency_corrected
+                if propagated.quantum_efficiency_corrected is not None
+                else np.array(raw_errors)
+            )
+        )
+        response_corrected_errors = None if propagated is None else propagated.response_corrected
+
+        # How wide the blur is at each wavelength, from this spectrum's own
+        # trail width. Always measured and reported at checkpoint 1; it
+        # reaches the classifier only when `use_measured_line_spread` is on.
+        measured_line_spread = measure_line_spread(
+            wavelengths_angstrom, result.get("trail_width_px"), result.get("sample_distances_px")
+        )
+        measured_resolution_profile = (
+            to_resolution_profile(measured_line_spread) if self.use_measured_line_spread else None
+        )
+
+        # The sky bands beside the trail, for the nebula-light test of the
+        # emission lines. Both are on the same grid as the wavelengths.
+        sky_band_levels = result.get("sky_band_levels")
+        sky_band_lower_level = (
+            np.asarray(sky_band_levels["lower"], dtype=float) if sky_band_levels is not None else None
+        )
+        sky_band_upper_level = (
+            np.asarray(sky_band_levels["upper"], dtype=float) if sky_band_levels is not None else None
+        )
+
+        # Classify and test features on the response-corrected spectrum
+        # when available -- it better reflects the star's true color than
+        # QE-corrected or raw sensor counts.
+        analysis = analyze_spectrum(
+            np.array(wavelengths_angstrom),
+            np.array(best_available_intensity),
+            response_corrected_intensity,
+            trail_width_px=result.get("trail_width_px"),
+            extraction_box_width_px=float(rectangle[3]) if rectangle is not None else None,
+            resolution_profile=(
+                measured_resolution_profile
+                if measured_resolution_profile is not None
+                else self.line_spread_profile
+            ),
+            possible_neighbor_contamination=result.get("possible_neighbor_contamination"),
+            extinction_correction=extinction_record,
+            intensity_errors=best_available_errors,
+            response_corrected_intensity_errors=response_corrected_errors,
+            valid_fraction=result.get("valid_fraction"),
+            zero_point_uncertainty_angstrom=(
+                zero_point.uncertainty_angstrom if zero_point.is_applied else None
+            ),
+            lower_band_level=sky_band_lower_level,
+            upper_band_level=sky_band_upper_level,
+            # The redshift of an emission-line source is measured with the
+            # zero-point shift undone (the fit slides lines to rest).
+            applied_zero_point_offset_angstrom=(
+                zero_point.offset_angstrom
+                if zero_point.is_applied and zero_point.offset_angstrom is not None
+                else None
+            ),
+        )
+        # The catalog is read only now, after the analysis: its type and
+        # colour are compared with the measured ones and recorded for quality.
+        # Nothing here changes a measured value.
+        catalog_comparison = compare_analysis_to_catalog(
+            analysis,
+            np.array(wavelengths_angstrom),
+            catalog_spectral_type,
+            catalog_b_minus_v,
+            resolution_profile=(
+                measured_resolution_profile
+                if measured_resolution_profile is not None
+                else self.line_spread_profile
+            ),
+            response_corrected_intensity_errors=response_corrected_errors,
+        )
+
+        input_quality = assess_input_quality(
+            resolution_element_angstrom=analysis.resolution_element_angstrom,
+            is_resolution_measured=analysis.is_resolution_measured,
+            zero_order_saturated_pixel_fraction=result.get("zero_order_saturated_pixel_fraction"),
+            valid_fraction=result.get("valid_fraction"),
+            signal_to_noise=analysis.signal_to_noise,
+        )
+        # The signal-to-noise numbers from the per-sample errors use the same
+        # brightness the post-hoc estimate saw (`best_available_intensity`).
+        noise_summary = (
+            summarize_spectrum_noise(
+                np.array(wavelengths_angstrom),
+                np.array(best_available_intensity),
+                best_available_errors,
+                analysis.resolution_element_angstrom,
+                analysis.signal_to_noise,
+                self.line_spread_profile,
+            )
+            if best_available_errors is not None
+            else None
+        )
+        if noise_summary is not None:
+            # The signal-to-noise where the classifying lines are measured,
+            # with the measured line spread when there is one (else the stored
+            # one).
+            # A failure here leaves the number out (None) and never fails
+            # the spectrum: it is a reported number with no limit.
+            try:
+                snr_at_lines = line_window_signal_to_noise(
+                    np.array(wavelengths_angstrom),
+                    np.array(best_available_intensity),
+                    best_available_errors,
+                    analysis.resolution_element_angstrom,
+                    to_resolution_profile(measured_line_spread) or self.line_spread_profile,
+                )
+            except (AttributeError, *DATA_ERRORS):
+                logger.exception("The signal-to-noise at the classifying lines could not be computed")
+                snr_at_lines = None
+            noise_summary = replace(noise_summary, snr_at_classifying_lines=snr_at_lines)
+        second_order_blue_to_red_ratio = compute_second_order_blue_to_red_ratio(
+            np.array(wavelengths_angstrom), np.array(intensities)
+        ).tolist()
+
+        return _SpectrumParts(
+            corrected=corrected,
+            response_corrected_errors=response_corrected_errors,
+            measured_line_spread=measured_line_spread,
+            analysis=analysis,
+            catalog_comparison=catalog_comparison,
+            input_quality=input_quality,
+            noise_summary=noise_summary,
+            second_order_blue_to_red_ratio=second_order_blue_to_red_ratio,
+        )
+
     def _correct_wavelengths_and_efficiency(
         self, result: dict[str, Any], image: AstrometricsImage
     ) -> _CorrectedSpectrum:
@@ -3053,8 +3666,13 @@ class SpectroscopyPipeline:
         # air has displaced each wavelength's light along the trail, by an
         # amount that changes with wavelength, so each sample's wavelength is
         # shifted back here. `result["wavelengths"]` keeps the unshifted scale.
-        refraction_corrected_angstrom, differential_refraction = self._correct_differential_refraction(
-            result, image, dispersion_angle
+        # A worker gets the correction the parent made (`_REFRACTION_KEY`),
+        # because the sky map it reads stays in the parent process.
+        refraction = result.get(_REFRACTION_KEY)
+        refraction_corrected_angstrom, differential_refraction = (
+            refraction
+            if refraction is not None
+            else self._correct_differential_refraction(result, image, dispersion_angle)
         )
 
         # The wavelength zero point comes next, measured on the
@@ -3433,6 +4051,12 @@ class SpectroscopyPipeline:
                         float(pos[1]) + self.config.dispersion_offset_y,
                     ),
                     "dispersion_vector": tuple(float(v) for v in self.instrument.get_dispersion_vector()),
+                    # Half the width of the box that measured each kept
+                    # sample, for the neighbor-wing stage. It is computed
+                    # here, with the star's reading, so that stage need not.
+                    "box_half_widths_px": box_half_widths_px(
+                        trail_width_px, int(radius or 0), sample_distances_px.size
+                    ).tolist(),
                 }
             ),
         }

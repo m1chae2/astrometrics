@@ -182,29 +182,6 @@ limit is applied to two gaps: `rms_gap_to_second_best` (the subtype level)
 and `rms_gap_to_next_class` (the best reference of another spectral class
 letter). The run gate fails only on the class-level one."""
 
-DIFFERS_FROM_CATALOG_SUBTYPES = TunedParameter(
-    name="models.differs_from_catalog_subtypes",
-    default=20.0,
-    unit="subtypes",
-    description="Spectral subtype distance beyond which a star differs from its catalog entry.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="SPE-19",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("29 stars from one night's run",),
-)
-"""Catalog-disagreement limit. Unit: subtype steps on the O-to-M ladder (ten
-steps to a letter class, so 20 is two whole classes, such as B to F). A
-measured type whose class letter is more than this many steps from the catalog
-type's letter is called different (the measured type has no subtype to
-compare; see `reported_spectral_type`). The 20 steps were set on full
-subtype types: of the 29 stars with a catalog type classified on 2026-09-24, 27
-were within 12 steps (F8 matched as K0 was the worst), and the two beyond
-that were both wrong for reasons other than the templates (34.5 and 45
-steps). A limit of 8 steps has no measurement behind it, and it would call
-the F8-as-K0 match a disagreement."""
-
 DIFFERS_FROM_CATALOG_LETTER_STEPS = TunedParameter(
     name="models.differs_from_catalog_letter_steps",
     default=0.0,

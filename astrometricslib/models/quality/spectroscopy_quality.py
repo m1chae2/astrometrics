@@ -197,9 +197,10 @@ class CatalogComparison(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    # Why the self-determined type is more than `DIFFERS_FROM_CATALOG_SUBTYPES`
-    # steps from the catalog type, or an empty string when it is not. The
-    # number of steps is the checkpoint 3 metric `catalog_type_steps_apart`.
+    # Why the self-determined type is more than
+    # `DIFFERS_FROM_CATALOG_LETTER_STEPS` steps from the catalog type, or an
+    # empty string when it is not. The number of steps is the checkpoint 3
+    # metric `catalog_type_steps_apart`.
     spectral_type_note: str = Field(default="", alias="spectralTypeNote")
     # True when the catalog calls this star a giant or supergiant. The
     # classifier only ever compares against main-sequence (dwarf)

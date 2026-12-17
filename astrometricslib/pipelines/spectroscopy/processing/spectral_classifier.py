@@ -324,6 +324,16 @@ _reference_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 # would be wasted work. A 0.5 A difference in blur is far below anything
 # the comparison can see.
 _blurred_cache: dict[int, dict[str, tuple[np.ndarray, np.ndarray]]] = {}
+# Blurred references for the latest few resolution profiles, by the exact
+# numbers of the profile. One star blurs them to the same profile several
+# times (the zero point, the classification, the deepest-dip check and the
+# catalog comparison), and the stored profile is the same for every star.
+# A profile that differs in any digit gets its own entry, so a kept copy is
+# always exactly what blurring again would give.
+_profile_blurred_cache: dict[bytes, dict[str, tuple[np.ndarray, np.ndarray]]] = {}
+# How many profiles `_profile_blurred_cache` keeps. It only bounds memory
+# (each entry is about 1 MB); it never changes a result.
+_PROFILE_BLUR_CACHE_SIZE = 8
 
 
 _SPECTRAL_LETTER_ORDER = "OBAFGKM"
@@ -496,8 +506,8 @@ def _get_blurred_templates(
         The resolution element to blur to, in Angstroms.
     resolution_profile : `ResolutionProfile`, optional
         How the resolution element changes with wavelength. When given, it
-        is used instead of the single width. These blurred copies are not
-        kept for reuse, since each spectrum has its own profile.
+        is used instead of the single width. The copies blurred to the
+        latest few profiles are kept (see `_profile_blurred_cache`).
 
     Returns
     -------
@@ -506,10 +516,7 @@ def _get_blurred_templates(
         flux blurred with a gaussian as wide as one resolution element.
     """
     if resolution_profile is not None:
-        return {
-            spectral_type: (wavelength, blur_to_resolution_profile(wavelength, flux, resolution_profile))
-            for spectral_type, (wavelength, flux) in _get_reference_templates().items()
-        }
+        return _get_profile_blurred_templates(resolution_profile)
     cache_key = round(resolution_element_angstrom)
     if cache_key not in _blurred_cache:
         _blurred_cache[cache_key] = {
@@ -522,6 +529,53 @@ def _get_blurred_templates(
             for spectral_type, (wavelength, flux) in _get_reference_templates().items()
         }
     return _blurred_cache[cache_key]
+
+
+def _get_profile_blurred_templates(
+    resolution_profile: ResolutionProfile,
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Give every reference spectrum blurred to a resolution profile.
+
+    The references share one wavelength grid, so they are blurred together,
+    one row each (`blur_to_resolution_profile`); each comes out exactly as
+    it would alone. The answer is kept for the latest few profiles.
+
+    Parameters
+    ----------
+    resolution_profile : `ResolutionProfile`
+        How the resolution element changes with wavelength.
+
+    Returns
+    -------
+    templates : `dict`
+        Spectral type label mapped to `(wavelength_angstrom, flux)`. The
+        arrays are shared and read-only.
+    """
+    centres = np.asarray(resolution_profile.wavelength_angstrom, dtype=float)
+    values = np.asarray(resolution_profile.resolution_element_angstrom, dtype=float)
+    cache_key = centres.size.to_bytes(8, "little") + centres.tobytes() + values.tobytes()
+    cached = _profile_blurred_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    references = _get_reference_templates()
+    blurred: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    by_grid: dict[bytes, list[str]] = {}
+    for spectral_type, (wavelength, _flux) in references.items():
+        by_grid.setdefault(wavelength.tobytes(), []).append(spectral_type)
+    for spectral_types in by_grid.values():
+        wavelength = references[spectral_types[0]][0]
+        rows = blur_to_resolution_profile(
+            wavelength, np.array([references[label][1] for label in spectral_types]), resolution_profile
+        )
+        rows.setflags(write=False)
+        for row, spectral_type in zip(rows, spectral_types, strict=True):
+            blurred[spectral_type] = (wavelength, row)
+    # Keep the order of the references, which the callers loop over.
+    ordered = {spectral_type: blurred[spectral_type] for spectral_type in references}
+    if len(_profile_blurred_cache) >= _PROFILE_BLUR_CACHE_SIZE:
+        del _profile_blurred_cache[next(iter(_profile_blurred_cache))]
+    _profile_blurred_cache[cache_key] = ordered
+    return ordered
 
 
 def blurred_reference_spectrum(
@@ -552,9 +606,8 @@ def blurred_reference_spectrum(
     """
     if resolution_element_angstrom is None:
         resolution_element_angstrom = resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value
-    wavelength, flux = _get_reference_templates()[spectral_type]
     if resolution_profile is not None:
-        return wavelength, blur_to_resolution_profile(wavelength, flux, resolution_profile)
+        return _get_profile_blurred_templates(resolution_profile)[spectral_type]
     return _get_blurred_templates(resolution_element_angstrom)[spectral_type]
 
 

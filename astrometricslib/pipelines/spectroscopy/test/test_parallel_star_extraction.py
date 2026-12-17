@@ -4,11 +4,19 @@ Applies to the spectral extraction pipeline.
 
 Description: Each speed-up must leave every result as it was. These tests
 check that the readings made by a pool of worker processes equal the readings
-made in one process, in the same order; that the image-wide saturation levels
+made in one process, in the same order; that the spectra the pool's workers
+correct and analyze equal the ones made in one process; that the image-wide
+saturation levels
 are found once and give the old answer; that a sky level found for one box is
-reused only for a box that would give the same sky; and that reading the tuned
-values once for the feature controls changes no number.
+reused only for a box that would give the same sky; that reading the tuned
+values once for the feature controls changes no number; and that the faster
+blur of the reference spectra, the deepest-dip check of all references at
+once, the running median of the aperture widths and the tuned values held
+for one star give the numbers they gave before.
 """
+
+import warnings
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -16,10 +24,21 @@ import pytest
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.pipelines.shared.quality import saturation
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
-from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-from astrometricslib.pipelines.spectroscopy.pre_processing import spectrum_extractor
+from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, SpectrumSource
+from astrometricslib.pipelines.spectroscopy.pre_processing import held_parameter_values, spectrum_extractor
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
+    ResolutionProfile,
+    blur_to_resolution_profile,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
+from astrometricslib.pipelines.spectroscopy.processing import spectral_classifier
 from astrometricslib.pipelines.spectroscopy.processing import spectral_feature_detector as detector
+from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    GIANT_REFERENCE_SPECTRAL_TYPES,
+    REFERENCE_SPECTRAL_TYPES,
+)
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import NAMED_FEATURES
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 
@@ -123,6 +142,49 @@ def test_a_pool_reads_the_same_spectra_as_one_process(monkeypatch: pytest.Monkey
                 assert value == pooled_result[key]
             else:
                 assert pooled_result[key] == value, key
+
+
+def _placements(positions: list[tuple[float, float]]) -> list[SpectralPlacement]:
+    """Make one placed dot per star position.
+
+    Parameters
+    ----------
+    positions : `list` [`tuple` [`float`, `float`]]
+        The zero order of each star.
+
+    Returns
+    -------
+    placements : `list` [`SpectralPlacement`]
+        New dots, named ``STAR_0``, ``STAR_1`` and so on.
+    """
+    return [
+        SpectralPlacement(star_id=f"STAR_{index}", x=x, y=y, position_source="placed")
+        for index, (x, y) in enumerate(positions)
+    ]
+
+
+@pytest.mark.spawns_processes
+def test_a_pool_analyzes_the_spectra_as_one_process_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify the records the workers make equal the one-process ones."""
+    positions = [(100.0, 60.0), (230.0, 80.0), (350.0, 70.0), (470.0, 90.0)]
+    image = _ArrayImage(_image_with_trails(_build_pipeline(), positions))
+    runs = {}
+    for worker_count in (1, 2):
+        pipeline = _build_pipeline()
+        pipeline.spectrum_source = SpectrumSource("target", "setup", "", "job")
+        monkeypatch.setattr(
+            pipeline, "_extraction_worker_count", lambda _stars, _angle, count=worker_count: count
+        )
+        results = pipeline.process_image(image, target_stars=_placements(positions), auto_detect_angle=False)
+        runs[worker_count] = (results, pipeline.last_run_records, pipeline.last_run_below_feature_limit_count)
+
+    (serial, serial_records, serial_dropped), (pooled, pooled_records, pooled_dropped) = runs[1], runs[2]
+    assert serial_dropped == pooled_dropped
+    assert len(serial) == len(pooled) > 0
+    for serial_result, pooled_result in zip(serial, pooled, strict=True):
+        assert serial_result.keys() == pooled_result.keys()
+        assert serial_result["spectrum"].model_dump() == pooled_result["spectrum"].model_dump()
+    assert [repr(record) for record in serial_records] == [repr(record) for record in pooled_records]
 
 
 def test_a_run_that_measures_the_tilt_per_star_stays_in_one_process() -> None:
@@ -238,3 +300,131 @@ def test_the_feature_controls_do_not_change_when_the_settings_are_read_once() ->
         )
     dips, bumps = detector._control_significances(wavelength, intensity, 20.0, 15.0)
     assert len(dips) == len(bumps) > 0
+
+
+def _profile(seed: int) -> ResolutionProfile:
+    """Make a random resolution profile across the spectrum.
+
+    Parameters
+    ----------
+    seed : `int`
+        The random seed.
+
+    Returns
+    -------
+    profile : `ResolutionProfile`
+        Five widths between 30 and 160 Angstroms.
+    """
+    rng = np.random.default_rng(seed)
+    return ResolutionProfile(np.sort(rng.uniform(3600.0, 9000.0, 5)), rng.uniform(30.0, 160.0, 5))
+
+
+def test_blurring_rows_together_gives_each_row_as_blurred_alone() -> None:
+    """Verify the batch blur is bit for bit each spectrum's blur alone."""
+    wavelength = np.arange(3000.0, 10000.01, 5.0)
+    rows = np.random.default_rng(2).random((6, wavelength.size))
+    for profile in (_profile(3), ResolutionProfile(np.array([4000.0, 8000.0]), np.array([55.0, 55.0]))):
+        together = blur_to_resolution_profile(wavelength, rows, profile)
+        for row, blurred in zip(rows, together, strict=True):
+            assert np.array_equal(blurred, blur_to_resolution_profile(wavelength, row, profile))
+
+
+def test_the_references_blurred_to_a_profile_are_kept_and_unchanged() -> None:
+    """Verify the kept blurred references equal a fresh blur of each one."""
+    profile = _profile(4)
+    first = spectral_classifier._get_profile_blurred_templates(profile)
+    same_numbers = ResolutionProfile(
+        profile.wavelength_angstrom.copy(), profile.resolution_element_angstrom.copy()
+    )
+
+    assert spectral_classifier._get_profile_blurred_templates(same_numbers) is first
+    for spectral_type, (wavelength, flux) in spectral_classifier._get_reference_templates().items():
+        assert np.array_equal(first[spectral_type][1], blur_to_resolution_profile(wavelength, flux, profile))
+        assert np.array_equal(
+            spectral_classifier.blurred_reference_spectrum(spectral_type, 70.0, profile)[1],
+            first[spectral_type][1],
+        )
+
+
+@pytest.mark.parametrize("profile_seed", [None, 5, 6])
+def test_the_deepest_template_dips_equal_the_dips_measured_one_template_at_a_time(
+    profile_seed: int | None,
+) -> None:
+    """Verify measuring all references at once gives the one-by-one depths."""
+    profile = None if profile_seed is None else _profile(profile_seed)
+    resolution, tolerance = 61.3, 27.0
+    settings = detector._dip_settings()
+    expected: dict[str, float] = {}
+    for spectral_type in (*REFERENCE_SPECTRAL_TYPES, *GIANT_REFERENCE_SPECTRAL_TYPES):
+        wavelength, smoothed = spectral_classifier.blurred_reference_spectrum(
+            spectral_type, resolution, profile
+        )
+        for feature in NAMED_FEATURES:
+            candidates = detector._candidate_dips(
+                wavelength,
+                smoothed,
+                float(feature["wavelength_angstrom"]),
+                float(feature["window_angstrom"]),
+                resolution,
+                tolerance,
+                settings,
+            )
+            measurable = [candidate.depth for candidate in candidates if candidate.continuum_measurable]
+            if measurable:
+                name = str(feature["name"])
+                expected[name] = max(expected.get(name, 0.0), max(measurable))
+    detector._deepest_template_depth_cache.clear()
+
+    assert list(detector.deepest_template_depths(resolution, profile, tolerance).items()) == list(
+        expected.items()
+    )
+
+
+def test_the_aperture_widths_are_smoothed_as_one_window_at_a_time() -> None:
+    """Verify the all-at-once running median is one `nanmedian` per window."""
+    rng = np.random.default_rng(8)
+    widths = rng.uniform(1.0, 3.0, 900)
+    widths[rng.random(900) < 0.3] = 0.0  # failed fits
+    widths[200:300] = np.nan  # a long gap, longer than the window
+    widths[5] = np.inf
+    half_window = spectrum_extractor.APERTURE_SIGMA_SMOOTHING_STEPS.default // 2
+    values = np.where(widths > 0, widths, np.nan)
+    expected = np.full(values.size, np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        for index in range(values.size):
+            window = values[max(0, index - half_window) : index + half_window + 1]
+            if np.isfinite(window).any():
+                expected[index] = np.nanmedian(window)
+
+    assert np.array_equal(spectrum_extractor.smooth_aperture_sigmas(widths), expected, equal_nan=True)
+    assert spectrum_extractor.smooth_aperture_sigmas([]).size == 0
+
+
+def test_a_held_value_is_read_once_inside_the_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a tuned value is read once in a block, each time outside it."""
+    reads = []
+
+    def counting_resolve(parameter: object) -> SimpleNamespace:
+        """Count the reads and give a value.
+
+        Parameters
+        ----------
+        parameter : `object`
+            The parameter read.
+
+        Returns
+        -------
+        resolved : `SimpleNamespace`
+            A stand-in with ``value`` set to the read count.
+        """
+        reads.append(parameter)
+        return SimpleNamespace(value=len(reads))
+
+    monkeypatch.setattr(held_parameter_values, "resolve", counting_resolve)
+    parameter = spectrum_extractor.APERTURE_SIGMA_SMOOTHING_STEPS
+
+    with held_parameter_values.hold_parameter_values():
+        assert [held_parameter_values.held_value(parameter) for _ in range(3)] == [1, 1, 1]
+    assert held_parameter_values.held_value(parameter) == 2
+    assert held_parameter_values.held_value(parameter) == 3

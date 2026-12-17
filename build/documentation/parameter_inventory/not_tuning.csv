@@ -877,3 +877,6 @@ astrometricslib/pipelines/astrometry/processing/detection_widths.py,_MINIMUM_WIN
 astrometricslib/pipelines/photometry/pre_processing/stack_star_list.py,read_run_star_list.chunk_size,Number of stored stars loaded per request; affects only speed
 astrometricslib/pipelines/photometry/working_light_curve.py,NONLINEAR_UNKNOWN,Code that stands for a not-recorded flag in an integer array; not a tuned value
 astrometricslib/pipelines/shared/star_overlay.py,BATCH_SIZE,Overlay pass size; affects only speed
+astrometricslib/pipelines/spectroscopy/processing/spectral_classifier.py,_PROFILE_BLUR_CACHE_SIZE,How many blurred reference sets are kept; bounds memory and never changes a result
+astrometricslib/utilities/parallel_batch.py,WorkerPool.__init__.max_worker_memory_mb,Worker memory limit; resource plumbing
+astrometricslib/utilities/parallel_batch.py,WorkerPool.__init__.niceness,Process priority; resource plumbing

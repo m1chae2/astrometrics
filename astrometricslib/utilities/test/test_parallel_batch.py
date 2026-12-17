@@ -255,3 +255,54 @@ class TestParallelBatchResourceGovernors:
             assert later_start >= earlier_end, (
                 "items retried after a worker-process crash must run one at a time, not concurrently"
             )
+
+
+def _process_id_worker(item_id: str) -> dict[str, Any]:
+    """Report which process ran an item.
+
+    Returns
+    -------
+    result : `dict`
+        Success status and the worker's process id.
+    """
+    return {"status": "success", "pid": os.getpid()}
+
+
+class TestSharedWorkerPool:
+    """Tests for a `WorkerPool` that several batches share."""
+
+    def test_two_batches_use_the_same_started_processes(self) -> None:
+        """Both batches run in the pool's processes, which stay up between."""
+        with parallel_batch.WorkerPool(
+            2, niceness=0, max_worker_memory_mb=WORKER_MEMORY_LIMIT_MB, preload_modules=("json",)
+        ) as pool:
+            first = parallel_batch.run_parallel_batch(
+                ["a", "b", "c"], _process_id_worker, max_workers=2, pool=pool
+            )
+            second = parallel_batch.run_parallel_batch(
+                ["d", "e"], _process_id_worker, max_workers=2, pool=pool
+            )
+
+            assert not pool.is_broken
+        first_pids = {result["pid"] for result in first.results.values()}
+        second_pids = {result["pid"] for result in second.results.values()}
+        assert set(first.succeeded) == {"a", "b", "c"}
+        assert set(second.succeeded) == {"d", "e"}
+        assert len(first_pids | second_pids) <= 2
+        assert os.getpid() not in first_pids | second_pids
+
+    def test_a_crashed_pool_is_marked_and_the_batch_retries_on_its_own(self, tmp_path: Path) -> None:
+        """A worker crash marks the shared pool broken; items still finish."""
+        with parallel_batch.WorkerPool(2, niceness=0, max_worker_memory_mb=WORKER_MEMORY_LIMIT_MB) as pool:
+            summary = parallel_batch.run_parallel_batch(
+                ["A", "B"],
+                _crash_once_then_record_worker,
+                worker_arguments=(str(tmp_path),),
+                max_workers=2,
+                max_pool_restarts=10,
+                pool=pool,
+            )
+
+            assert pool.is_broken
+            assert not pool.can_serve_current_run()
+        assert set(summary.succeeded) == {"A", "B"}

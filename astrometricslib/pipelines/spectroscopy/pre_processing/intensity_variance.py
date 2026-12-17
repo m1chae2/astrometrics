@@ -54,7 +54,6 @@ from typing import Any
 import numpy as np
 
 from astrometricslib.foundation.constants import FULL_SCALE_COUNTS
-from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -71,6 +70,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinctio
     ExtinctionCorrection,
     extinction_correction_factor,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import held_value
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     InstrumentResponse,
     instrument_response_correction_factor,
@@ -206,9 +206,9 @@ def median_variance_factor(sample_count: int) -> float:
         variance to get the variance of the sky level.
     """
     offset = (
-        resolve(MEDIAN_VARIANCE_EVEN_OFFSET).value
+        held_value(MEDIAN_VARIANCE_EVEN_OFFSET)
         if sample_count % 2 == 0
-        else resolve(MEDIAN_VARIANCE_ODD_OFFSET).value
+        else held_value(MEDIAN_VARIANCE_ODD_OFFSET)
     )
     return MEDIAN_VARIANCE_PI_OVER_TWO / (sample_count + offset)
 
@@ -437,7 +437,7 @@ def build_pixel_noise_model(
     frames = 1
     frames_assumed = False
     if is_normalised_stack_scale(header):
-        adu_per_unit = float(resolve(FULL_SCALE_COUNTS).value)
+        adu_per_unit = float(held_value(FULL_SCALE_COUNTS))
         try:
             frames = int(header.get("STACKCNT", 0) or 0) if header is not None else 0
         except TypeError, ValueError:
@@ -712,7 +712,7 @@ def resolution_element_signal_to_noise(
     signal = signal_cumulative[last] - signal_cumulative[first]
     variance = variance_cumulative[last] - variance_cumulative[first]
     enough = (window_size > 0) & (
-        window_usable >= resolve(_MINIMUM_WINDOW_VALID_FRACTION).value * np.maximum(window_size, 1)
+        window_usable >= held_value(_MINIMUM_WINDOW_VALID_FRACTION) * np.maximum(window_size, 1)
     )
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = np.where(enough & (variance > 0), signal / np.sqrt(variance), np.nan)
@@ -772,7 +772,7 @@ def variance_based_signal_to_noise(
     _, inverse, counts = np.unique(element_index, return_inverse=True, return_counts=True)
     element_means = np.bincount(inverse, weights=values) / counts
     element_noise = np.sqrt(np.bincount(inverse, weights=sigma**2)) / counts
-    if element_means.size < resolve(_MINIMUM_ELEMENTS).value:
+    if element_means.size < held_value(_MINIMUM_ELEMENTS):
         return None
     signal = float(np.median(element_means))
     noise = float(np.median(element_noise))
@@ -817,8 +817,8 @@ def summarize_spectrum_noise(
     sigma = np.asarray(errors, dtype=float)
     in_range = (
         np.isfinite(wavelength)
-        & (wavelength >= resolve(SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM).value)
-        & (wavelength <= resolve(SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM).value)
+        & (wavelength >= held_value(SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM))
+        & (wavelength <= held_value(SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM))
     )
 
     element_snr = resolution_element_signal_to_noise(
@@ -830,7 +830,7 @@ def summarize_spectrum_noise(
     sample_ok = in_range & np.isfinite(values) & np.isfinite(sigma) & (sigma > 0)
     sample_snr = values[sample_ok] / sigma[sample_ok]
     fraction_low = (
-        float(np.mean(sample_snr < resolve(LOW_SAMPLE_SIGNAL_TO_NOISE).value)) if sample_snr.size else None
+        float(np.mean(sample_snr < held_value(LOW_SAMPLE_SIGNAL_TO_NOISE))) if sample_snr.size else None
     )
 
     ratio = None

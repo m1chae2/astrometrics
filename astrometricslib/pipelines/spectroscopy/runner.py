@@ -664,122 +664,133 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         # target leaves the names empty (nothing is guessed).
         job_id = str(request.options.get("job_id") or "")
         spectroscopy.spectrum_source = spectrum_source_for_path(target, request.path, job_id)
-        # No star finder runs on a spectral stack: a finder judges a dot by
-        # its shape, and a zero order is often saturated and flat-topped.
-        # The bright dots are only seeds, which measure the offset between
-        # the direct image's sky map and this stack. The stars themselves
-        # are placed below, from the direct image's detections.
-        image = AstrometricsImage(request.path)
-        seeds = find_zero_order_seeds(image, spectroscopy.config)
+        # The worker processes that read and analyze the stars start now, so
+        # they are ready when the placement below (single-process work)
+        # ends; they are stopped when the stars are done.
+        spectroscopy.start_worker_pool()
+        try:
+            # No star finder runs on a spectral stack: a finder judges a dot by
+            # its shape, and a zero order is often saturated and flat-topped.
+            # The bright dots are only seeds, which measure the offset between
+            # the direct image's sky map and this stack. The stars themselves
+            # are placed below, from the direct image's detections.
+            image = AstrometricsImage(request.path)
+            seeds = find_zero_order_seeds(image, spectroscopy.config)
 
-        # Unless astrometry solved the spectral stack itself (handled
-        # first below), it has no WCS of its own (see the module
-        # docstring on spectral_star_registration), so these stars
-        # would otherwise stay permanently unidentified. If a
-        # plate-solved star field is available (from an earlier astrometry
-        # run), register the two point sets purely by their geometry and
-        # carry each matched star's real identity over -- automatically,
-        # whenever a reference field is available, no caller opt-in needed.
-        # Registration sets only the id of a dot, and works on the seeds
-        # that placement uses next.
-        field_center = _field_center_for_registration(request.path, hint_ra, hint_dec)
-        target_center = resolve_target_center_hint(target)
-        spectral_image_wcs = None
-        reference_stars = _reference_stars(target, catalog_access, detections, field_center, target_center)
-        if reference_stars and own_solution is not None:
-            from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
-                identify_spectral_stars_via_solution,
+            # Unless astrometry solved the spectral stack itself (handled
+            # first below), it has no WCS of its own (see the module
+            # docstring on spectral_star_registration), so these stars
+            # would otherwise stay permanently unidentified. If a
+            # plate-solved star field is available (from an earlier astrometry
+            # run), register the two point sets purely by their geometry and
+            # carry each matched star's real identity over -- automatically,
+            # whenever a reference field is available, no caller opt-in needed.
+            # Registration sets only the id of a dot, and works on the seeds
+            # that placement uses next.
+            field_center = _field_center_for_registration(request.path, hint_ra, hint_dec)
+            target_center = resolve_target_center_hint(target)
+            spectral_image_wcs = None
+            reference_stars = _reference_stars(
+                target, catalog_access, detections, field_center, target_center
             )
-
-            # The spectral stack's own solution fits its pixels as it is, so
-            # no shift is measured.
-            identify_spectral_stars_via_solution(
-                seeds,
-                reference_stars,
-                own_solution.wcs,
-                solution_fits_this_image=True,
-            )
-            spectral_image_wcs = own_solution.wcs
-        elif reference_stars:
-            from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
-                identify_spectral_stars_via_registered_sky_map,
-                identify_spectral_stars_via_solution,
-                solution_shifted_onto_spectral_image,
-            )
-
-            # Prefer the plate solution of the target's solved standard
-            # stack: it places every star by sky position. Stacking may have
-            # turned that stack so north is near the top;
-            # `resolve_solved_stack_wcs` turns the solution back, because the
-            # spectral stack is never turned. The solution is then shifted
-            # onto the spectral stack by the shift most star pairs vote for.
-            # When the vote has no clear winner, or the grating turned the
-            # field a little, a rotation fit is used instead. The last
-            # fallback, for a target with no solved stack or whose stars fit
-            # neither, matches the stars' pixel positions in the direct stack
-            # by geometry and fits a sky map from those stars.
-            reference_wcs = resolve_solved_stack_wcs(target, request.path)
-            matched_from_solution = (
-                identify_spectral_stars_via_solution(seeds, reference_stars, reference_wcs)
-                if reference_wcs is not None
-                else None
-            )
-            if matched_from_solution:
-                spectral_image_wcs = solution_shifted_onto_spectral_image(
-                    seeds, reference_stars, reference_wcs
+            if reference_stars and own_solution is not None:
+                from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
+                    identify_spectral_stars_via_solution,
                 )
-                # No single shift fits when the grating also turned a little
-                # from the direct image's angle, or when the shift vote has no
-                # clear winner.
-                if spectral_image_wcs is None:
-                    spectral_image_wcs = solution_rotated_onto_spectral_image(
+
+                # The spectral stack's own solution fits its pixels as it is,
+                # so no shift is measured.
+                identify_spectral_stars_via_solution(
+                    seeds,
+                    reference_stars,
+                    own_solution.wcs,
+                    solution_fits_this_image=True,
+                )
+                spectral_image_wcs = own_solution.wcs
+            elif reference_stars:
+                from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
+                    identify_spectral_stars_via_registered_sky_map,
+                    identify_spectral_stars_via_solution,
+                    solution_shifted_onto_spectral_image,
+                )
+
+                # Prefer the plate solution of the target's solved standard
+                # stack: it places every star by sky position. Stacking may
+                # have turned that stack so north is near the top;
+                # `resolve_solved_stack_wcs` turns the solution back, because
+                # the spectral stack is never turned. The solution is then
+                # shifted onto the spectral stack by the shift most star pairs
+                # vote for. When the vote has no clear winner, or the grating
+                # turned the field a little, a rotation fit is used instead.
+                # The last fallback, for a target with no solved stack or whose
+                # stars fit neither, matches the stars' pixel positions in the
+                # direct stack by geometry and fits a sky map from those stars.
+                reference_wcs = resolve_solved_stack_wcs(target, request.path)
+                matched_from_solution = (
+                    identify_spectral_stars_via_solution(seeds, reference_stars, reference_wcs)
+                    if reference_wcs is not None
+                    else None
+                )
+                if matched_from_solution:
+                    spectral_image_wcs = solution_shifted_onto_spectral_image(
                         seeds, reference_stars, reference_wcs
                     )
-            else:
-                _, spectral_image_wcs = identify_spectral_stars_via_registered_sky_map(seeds, reference_stars)
+                    # No single shift fits when the grating also turned a
+                    # little from the direct image's angle, or when the shift
+                    # vote has no clear winner.
+                    if spectral_image_wcs is None:
+                        spectral_image_wcs = solution_rotated_onto_spectral_image(
+                            seeds, reference_stars, reference_wcs
+                        )
+                else:
+                    _, spectral_image_wcs = identify_spectral_stars_via_registered_sky_map(
+                        seeds, reference_stars
+                    )
 
-        # Place every star of the direct image through the sky map, center
-        # each on its zero order, and keep the ones that are there. Seeds that
-        # matched no star stay as unnamed dots. Without a sky map only the
-        # seeds (and the central target) remain.
-        # The trail of a tilted grating must be read along its tilt: the quick
-        # trail check of the placement reads the configured angle, so the
-        # angle is measured from the bright dots first (the extraction
-        # measures it again from the stars that remain). The target star is
-        # never removed by that check.
-        if seeds:
-            spectroscopy.resolve_global_dispersion_angle(image, seeds)
-        target_star_ids = _target_star_ids(target, reference_stars, target_center)
-        placements = place_zero_orders(
-            image,
-            spectroscopy.config,
-            seeds,
-            reference_stars,
-            spectral_image_wcs,
-            target_star_ids=target_star_ids,
-        )
-        # The target's own place is added when no dot is there: a nebula has
-        # no zero-order dot to place.
-        _add_target_placement(
-            placements, target, target_center, target_star_ids, spectral_image_wcs, image.data.shape[-2:]
-        )
-        # A sky position lets a strong spectrum with no catalog name be
-        # stored under a position-based id. Without a map none can be.
-        if spectral_image_wcs is not None:
-            set_sky_positions_of_unnamed_detections(placements, spectral_image_wcs)
+            # Place every star of the direct image through the sky map, center
+            # each on its zero order, and keep the ones that are there. Seeds
+            # that matched no star stay as unnamed dots. Without a sky map only
+            # the seeds (and the central target) remain. The trail of a tilted
+            # grating must be read along its tilt: the quick trail check of the
+            # placement reads the configured angle, so the angle is measured
+            # from the bright dots first (the extraction measures it again from
+            # the stars that remain). The target star is never removed by that
+            # check.
+            if seeds:
+                spectroscopy.resolve_global_dispersion_angle(image, seeds)
+            target_star_ids = _target_star_ids(target, reference_stars, target_center)
+            placements = place_zero_orders(
+                image,
+                spectroscopy.config,
+                seeds,
+                reference_stars,
+                spectral_image_wcs,
+                target_star_ids=target_star_ids,
+            )
+            # The target's own place is added when no dot is there: a nebula
+            # has no zero-order dot to place.
+            _add_target_placement(
+                placements, target, target_center, target_star_ids, spectral_image_wcs, image.data.shape[-2:]
+            )
+            # A sky position lets a strong spectrum with no catalog name be
+            # stored under a position-based id. Without a map none can be.
+            if spectral_image_wcs is not None:
+                set_sky_positions_of_unnamed_detections(placements, spectral_image_wcs)
 
-        stars = _star_records_of(placements, target, catalog_access, job_id)
-        limit = spectrum_star_limit(request.options)
-        extracted_stars = spectroscopy.process(
-            image,
-            placements,
-            stars=stars,
-            limit=limit,
-            target_star_ids=target_star_ids,
-            # The same sky map named and placed the stars. The refraction
-            # correction reads it too, since the stack's header has none.
-            sky_map=spectral_image_wcs,
-        )
+            stars = _star_records_of(placements, target, catalog_access, job_id)
+            limit = spectrum_star_limit(request.options)
+            extracted_stars = spectroscopy.process(
+                image,
+                placements,
+                stars=stars,
+                limit=limit,
+                target_star_ids=target_star_ids,
+                # The same sky map named and placed the stars. The refraction
+                # correction reads it too, since the stack's header has none.
+                sky_map=spectral_image_wcs,
+            )
+        finally:
+            spectroscopy.close_worker_pool()
         stellar_objects, star_id_breakdown, flagged_spectral_classifications = (
             record_and_flag_spectroscopy_stars(
                 extracted_stars,

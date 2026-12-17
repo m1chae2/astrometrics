@@ -119,7 +119,7 @@ This stage produces a likely spectral type with its 68% type range and class pro
 
 - **Match limits.** `NO_GOOD_MATCH_RMS` is 0.15, the gap between correct and wrong matches on stars of known type (partly measured).
 - **Ambiguity gap.** `AMBIGUOUS_RMS_GAP` is 0.02, the smallest RMS distance between two neighboring templates on the reference ladder (measured). A smaller gap means the spectrum cannot prefer one rung over its neighbor even by the margin a perfect match to the closest-spaced pair would show.
-- **Disagreement limit.** `DIFFERS_FROM_CATALOG_SUBTYPES` is 20 subtype steps, two whole letter classes, such as B to F. It sits above the ordinary misses of real stars (partly measured).
+- **Disagreement limit.** `DIFFERS_FROM_CATALOG_LETTER_STEPS` is 0: the measured class letter must be the catalog's, so one letter apart, such as B to A, is a disagreement (partly measured).
 
 **Second-order figures.** The risk metric assumes that second-order light is at most 2% of the first-order brightness at half the wavelength. The 2% is the largest value seen when fitting stored spectra, so it is an upper bound and not a measured amount (partly measured). A wavelength is called risky when that 2% could add 10% of its own brightness, that is, when the star is at least 5 times brighter at half the wavelength. The 10% is about where an added signal starts to change a spectrum's shape visibly (design estimate). The two second-order metrics have no limit because neither figure is validated.
 
@@ -164,10 +164,10 @@ The `processing_quality` run gate counts the spectra in which any of these metri
 - `spectrum_signal.py` checks for a real signal.
 - `emission_line_detector.py` finds emission lines, and refuses a star's line that a sky band shows too (nebula light; not yet used by the pipeline).
 - `emission_redshift.py` measures the redshift of an emission-line source and its error (zero-order position, source size, blends and noise), from two or more detected lines, with specutils `template_correlate` and a line-by-line check (step 2).
-- `spectral_feature_detector.py` tests named absorption features. Features that share a window share one set of control measurements, and the continuum fit calls the same least-squares routine as `numpy.polyfit` without its overhead, so the detector gives the same numbers in about 40% of the time.
+- `spectral_feature_detector.py` tests named absorption features. Features that share a window share one set of control measurements, and the continuum fit calls the same least-squares routine as `numpy.polyfit` without its overhead, so the detector gives the same numbers in about 40% of the time. The deepest-dip check measures all reference spectra at once (they share one wavelength grid), with the same numbers as one at a time.
 - `detection_label_limits.py` builds `DetectionLabelLimits`, the limits behind the labels with their register entries, from the detectors' own constants: features (partly measured) and emission lines (partly measured).
 - `star_reddening.py` and `interstellar_extinction.py` look up and remove interstellar reddening.
-- `spectral_classifier.py` compares the spectrum with the reference spectra and gives the type range and class probability.
+- `spectral_classifier.py` compares the spectrum with the reference spectra and gives the type range and class probability. It blurs all reference spectra to a resolution profile in one pass and keeps the result for the latest few profiles, because one star's zero point, classification, deepest-dip check and catalog comparison all blur them to the same profile.
 - `line_signal_to_noise.py` gives the signal-to-noise around the classifying lines.
 - `class_gap_calibration.py` builds and reads the class-gap table.
 - `equivalent_width.py` measures equivalent widths and their errors.

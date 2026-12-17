@@ -713,6 +713,82 @@ def _measure_dips(
     return measurements
 
 
+def _measure_template_dips(
+    wavelength_angstrom: np.ndarray,
+    intensities: np.ndarray,
+    centers: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    settings: _DipSettings,
+) -> list[list[_DipMeasurement | None]]:
+    """Measure the dips of several spectra on one wavelength grid at once.
+
+    Each spectrum is measured at every center by the rule of `_measure_dips`.
+    The spectra share the grid, so each center's core and bands hold the
+    same samples in every spectrum, and all of them are fitted in one pass.
+    Each fit uses only its own spectrum's samples, so every number is the
+    one `_measure_dips` gives for that spectrum alone.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `np.ndarray`
+        Wavelengths, sorted, in Angstroms.
+    intensities : `np.ndarray`
+        One spectrum's brightness per row.
+    centers : `np.ndarray`
+        Where to center each core, in Angstroms.
+    half_window : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`
+        The tuned values.
+
+    Returns
+    -------
+    measurements : `list` [`list` [`_DipMeasurement` or `None`]]
+        For each spectrum, one entry per center, as `_measure_dips` gives.
+    """
+    centers = np.asarray(centers, dtype=float)
+    spectrum_count = intensities.shape[0]
+    measurements: list[_DipMeasurement | None] = [None] * (spectrum_count * centers.size)
+    if centers.size == 0 or spectrum_count == 0:
+        return [[] for _ in range(spectrum_count)]
+    inner, outer = _shoulder_edges(half_window, resolution_element_angstrom, settings)
+    cut_margin = 1e-6
+    first = np.searchsorted(wavelength_angstrom, centers - outer - cut_margin, side="left")
+    last = np.searchsorted(wavelength_angstrom, centers + outer + cut_margin, side="right")
+    run_width = int((last - first).max())
+    if run_width > 0:
+        # Row `spectrum * len(centers) + center` measures that spectrum at
+        # that center.
+        all_centers = np.tile(centers, spectrum_count)
+        all_first = np.tile(first, spectrum_count)
+        all_last = np.tile(last, spectrum_count)
+        rows = np.repeat(np.arange(spectrum_count), centers.size)
+        rows_per_batch = max(1, _DIP_BATCH_SAMPLES // run_width)
+        for batch_start in range(0, all_centers.size, rows_per_batch):
+            batch = slice(batch_start, batch_start + rows_per_batch)
+            _measure_dip_batch(
+                wavelength_angstrom,
+                intensities,
+                all_centers[batch],
+                all_first[batch],
+                all_last[batch],
+                half_window,
+                resolution_element_angstrom,
+                settings,
+                (inner, outer),
+                measurements,
+                batch_start,
+                intensity_rows=rows[batch],
+            )
+    return [
+        measurements[spectrum * centers.size : (spectrum + 1) * centers.size]
+        for spectrum in range(spectrum_count)
+    ]
+
+
 def _measure_dip_batch(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -725,6 +801,7 @@ def _measure_dip_batch(
     band_edges: tuple[float, float],
     measurements: list[_DipMeasurement | None],
     offset: int,
+    intensity_rows: np.ndarray | None = None,
 ) -> None:
     """Measure one batch of centers for `_measure_dips`, filling in its list.
 
@@ -751,6 +828,9 @@ def _measure_dip_batch(
         The list of all centers' results, written in place.
     offset : `int`
         Where this batch's first center sits in `measurements`.
+    intensity_rows : `np.ndarray`, optional
+        When `intensity` holds one spectrum per row, the row each center of
+        the batch is measured on (see `_measure_template_dips`).
     """
     inner, outer = band_edges
     run_width = int((last - first).max())
@@ -785,7 +865,11 @@ def _measure_dip_batch(
         core_samples = int(core_count[group[0]])
         shoulder_samples = int(shoulder_count[group[0]])
         group_offset = run_offset[group]
-        group_intensity = intensity[positions[group]]
+        group_intensity = (
+            intensity[positions[group]]
+            if intensity_rows is None
+            else intensity[intensity_rows[group][:, None], positions[group]]
+        )
         shoulder_mask = in_shoulder[group]
         core_mask = in_core[group]
         # Centering the wavelengths on the feature keeps the fit well behaved.
@@ -880,50 +964,6 @@ def _measure_dip(
         resolution_element_angstrom,
         settings,
     )[0]
-
-
-def measure_local_dip_depth(
-    wavelength_angstrom: np.ndarray,
-    intensity: np.ndarray,
-    center: float,
-    half_window: float,
-    resolution_element_angstrom: float,
-) -> float | None:
-    """Measure how deep a spectrum dips at one wavelength.
-
-    This gives other modules the detector's own continuum rule: a quadratic
-    curve fitted to the bands on both sides of the core (see
-    `_measure_dip`). It measures at the given center only and does not
-    search around it.
-
-    Parameters
-    ----------
-    wavelength_angstrom : `np.ndarray`
-        Wavelengths, sorted, in Angstroms.
-    intensity : `np.ndarray`
-        The brightness at each wavelength.
-    center : `float`
-        The wavelength to measure at, in Angstroms.
-    half_window : `float`
-        The core's half-width, in Angstroms.
-    resolution_element_angstrom : `float`
-        The width of one independent measurement, in Angstroms. It sets how
-        far the continuum bands start from the center.
-
-    Returns
-    -------
-    depth : `float` or `None`
-        How far below the local continuum the core is, as a fraction of the
-        continuum (0.05 means 5% dimmer; negative means a bump). `None`
-        when there are too few samples in the bands or the core, or the
-        continuum cannot give a fractional depth there.
-    """
-    measurement = _measure_dip(
-        wavelength_angstrom, intensity, center, half_window, resolution_element_angstrom
-    )
-    if measurement is None or not measurement.continuum_measurable:
-        return None
-    return measurement.depth
 
 
 def _feature_equivalent_width(
@@ -1179,22 +1219,42 @@ def deepest_template_depths(
         return _deepest_template_depth_cache[cache_key]
 
     settings = _dip_settings()
-    depths: dict[str, float] = {}
-    for spectral_type in (*REFERENCE_SPECTRAL_TYPES, *GIANT_REFERENCE_SPECTRAL_TYPES):
-        template_wavelength, smoothed = blurred_reference_spectrum(
-            spectral_type, resolution_element_angstrom, resolution_profile
-        )
+    spectral_types = (*REFERENCE_SPECTRAL_TYPES, *GIANT_REFERENCE_SPECTRAL_TYPES)
+    blurred = [
+        blurred_reference_spectrum(spectral_type, resolution_element_angstrom, resolution_profile)
+        for spectral_type in spectral_types
+    ]
+    # The references share one wavelength grid, so each feature's candidate
+    # dips are measured in all of them at once (`_measure_template_dips`),
+    # by the same rule `_candidate_dips` applies to each one alone. A
+    # reference on a grid of its own is measured alone.
+    groups: dict[bytes, list[int]] = {}
+    for template_index, (wavelength, _flux) in enumerate(blurred):
+        groups.setdefault(np.asarray(wavelength, dtype=float).tobytes(), []).append(template_index)
+    candidates: list[list[list[_DipMeasurement | None]]] = [[] for _ in spectral_types]
+    for members in groups.values():
+        template_wavelength = blurred[members[0]][0]
+        smoothed = np.array([blurred[template_index][1] for template_index in members])
+        step = _candidate_step(template_wavelength)
         for feature in NAMED_FEATURES:
-            candidates = _candidate_dips(
+            by_member = _measure_template_dips(
                 template_wavelength,
                 smoothed,
-                float(feature["wavelength_angstrom"]),
+                _candidate_centers(float(feature["wavelength_angstrom"]), tolerance_angstrom, step),
                 float(feature["window_angstrom"]),
                 resolution_element_angstrom,
-                tolerance_angstrom,
                 settings,
             )
-            measurable = [candidate.depth for candidate in candidates if candidate.continuum_measurable]
+            for template_index, measurements in zip(members, by_member, strict=True):
+                candidates[template_index].append(measurements)
+    depths: dict[str, float] = {}
+    for template_index in range(len(spectral_types)):
+        for feature, measurements in zip(NAMED_FEATURES, candidates[template_index], strict=True):
+            measurable = [
+                candidate.depth
+                for candidate in measurements
+                if candidate is not None and candidate.continuum_measurable
+            ]
             if measurable:
                 name = str(feature["name"])
                 depths[name] = max(depths.get(name, 0.0), max(measurable))

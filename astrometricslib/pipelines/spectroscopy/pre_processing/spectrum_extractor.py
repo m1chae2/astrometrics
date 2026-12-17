@@ -95,7 +95,6 @@ not been tested that a 2D fit would remove the gap.
 
 import logging
 import math
-import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -104,7 +103,6 @@ from scipy.ndimage import binary_dilation, median_filter
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import ConfigurationError, InvalidArgumentError
-from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -116,6 +114,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.neighbor_masking import clipped_median_and_sigma
+from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import held_value
 from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import (
     PixelNoiseModel,
     combine_neighbour_variances,
@@ -536,18 +535,18 @@ def replace_narrow_spikes(cross_section: np.ndarray) -> np.ndarray:
         A line shorter than the smoothing window comes back unchanged.
     """
     values = np.asarray(cross_section, dtype=float)
-    if values.size < resolve(CONTAMINANT_BASELINE_WIDTH_PX).value:
+    if values.size < held_value(CONTAMINANT_BASELINE_WIDTH_PX):
         return values.copy()
     finite = np.isfinite(values)
     if not finite.all():
         return values.copy()
-    baseline = median_filter(values, size=resolve(CONTAMINANT_BASELINE_WIDTH_PX).value, mode="nearest")
+    baseline = median_filter(values, size=held_value(CONTAMINANT_BASELINE_WIDTH_PX), mode="nearest")
     residual = values - baseline
     noise_width = robust_sigma(residual)
-    is_spike = residual > resolve(CONTAMINANT_THRESHOLD_SIGMA).value * noise_width
+    is_spike = residual > held_value(CONTAMINANT_THRESHOLD_SIGMA) * noise_width
     if not is_spike.any():
         return values.copy()
-    is_spike = binary_dilation(is_spike, iterations=resolve(CONTAMINANT_DILATION_PX).value)
+    is_spike = binary_dilation(is_spike, iterations=held_value(CONTAMINANT_DILATION_PX))
     return np.where(is_spike, baseline, values)
 
 
@@ -787,9 +786,9 @@ def _clipped_band_statistics(band: np.ndarray) -> tuple[float, float, int] | Non
     """
     return clipped_median_and_sigma(
         band,
-        minimum_count=resolve(SKY_BAND_MINIMUM_SAMPLE_COUNT).value,
-        maximum_passes=resolve(SKY_CLIP_MAX_PASSES).value,
-        clip_sigma=resolve(SKY_CLIP_SIGMA).value,
+        minimum_count=held_value(SKY_BAND_MINIMUM_SAMPLE_COUNT),
+        maximum_passes=held_value(SKY_CLIP_MAX_PASSES),
+        clip_sigma=held_value(SKY_CLIP_SIGMA),
     )
 
 
@@ -905,8 +904,8 @@ def sky_bands(
         The pixels of the band before the box and of the band after it.
     """
     centre = round(aperture_center)
-    nearest_band_edge = math.ceil(aperture_half_width) + resolve(SKY_BAND_GAP_PX).value
-    farthest_band_edge = nearest_band_edge + resolve(SKY_BAND_WIDTH_PX).value
+    nearest_band_edge = math.ceil(aperture_half_width) + held_value(SKY_BAND_GAP_PX)
+    farthest_band_edge = nearest_band_edge + held_value(SKY_BAND_WIDTH_PX)
     line_length = cross_section.size
     lower_band = cross_section[max(0, centre - farthest_band_edge) : max(0, centre - nearest_band_edge)]
     upper_band = cross_section[
@@ -1027,11 +1026,11 @@ def _sky_from_band_statistics(
     # one band holds a neighbour. So the reference noise is the lower band
     # scatter, but not below `SKY_POOLED_NOISE_FLOOR` of the pooled scatter.
     pooled_noise = math.sqrt(0.5 * (lower_noise**2 + upper_noise**2))
-    reference_noise = max(min(lower_noise, upper_noise), resolve(SKY_POOLED_NOISE_FLOOR).value * pooled_noise)
+    reference_noise = max(min(lower_noise, upper_noise), held_value(SKY_POOLED_NOISE_FLOOR) * pooled_noise)
     difference_noise = (
         MEDIAN_STANDARD_ERROR_FACTOR * reference_noise * math.sqrt(1.0 / lower_count + 1.0 / upper_count)
     )
-    if abs(upper_median - lower_median) > resolve(SKY_CONTAMINATION_SIGMA).value * difference_noise:
+    if abs(upper_median - lower_median) > held_value(SKY_CONTAMINATION_SIGMA) * difference_noise:
         if upper_median > lower_median:
             return SkyMeasurement(
                 lower_median, SKY_MODE_UPPER_BAND_CONTAMINATED, _sky_level_variance([lower], noise_model)
@@ -1096,14 +1095,28 @@ def smooth_aperture_sigmas(sigma_px: list[float | None] | np.ndarray) -> np.ndar
     """
     values = np.array([np.nan if value is None else value for value in sigma_px], dtype=float)
     values[~(values > 0)] = np.nan
-    half_window = resolve(APERTURE_SIGMA_SMOOTHING_STEPS).value // 2
-    smoothed = np.full(values.size, np.nan)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", category=RuntimeWarning)  # all-NaN windows give NaN, as wanted
-        for index in range(values.size):
-            window = values[max(0, index - half_window) : index + half_window + 1]
-            if np.isfinite(window).any():
-                smoothed[index] = np.nanmedian(window)
+    if values.size == 0:
+        return values
+    half_window = held_value(APERTURE_SIGMA_SMOOTHING_STEPS) // 2
+    # Every window at once: the steps padded with gaps at both ends, so a
+    # window cut short by an end holds the same values as before, plus gaps
+    # that the median skips. Sorting puts the gaps last; the median is the
+    # middle value, or the mean of the two middle values, of what is left,
+    # exactly as `numpy.nanmedian` gives it.
+    padding = np.full(half_window, np.nan)
+    windows = np.sort(
+        np.lib.stride_tricks.sliding_window_view(
+            np.concatenate([padding, values, padding]), 2 * half_window + 1
+        ),
+        axis=1,
+    )
+    present_count = (~np.isnan(windows)).sum(axis=1)
+    rows = np.arange(values.size)
+    lower_middle = windows[rows, np.maximum(present_count - 1, 0) // 2]
+    upper_middle = windows[rows, present_count // 2]
+    smoothed = (lower_middle + upper_middle) / 2.0
+    # A window with no finite width gets no value.
+    smoothed[~np.isfinite(windows).any(axis=1)] = np.nan
     return smoothed
 
 
@@ -1144,7 +1157,7 @@ def traced_aperture_half_widths_px(
     filled = np.where(fitted, raw, float(np.median(raw[fitted])))
     smoothed = smooth_aperture_sigmas(filled)
     return np.maximum(
-        resolve(_MINIMUM_APERTURE_HALF_WIDTH_PX).value, resolve(APERTURE_SIGMA_MULTIPLIER).value * smoothed
+        held_value(_MINIMUM_APERTURE_HALF_WIDTH_PX), held_value(APERTURE_SIGMA_MULTIPLIER) * smoothed
     )
 
 
@@ -1448,9 +1461,9 @@ class SpectrumExtractor:
         if self.reject_narrow_contaminants:
             # Clean with a margin of real pixels beyond each box edge, so a
             # trail at the edge still has neighbours to be compared with.
-            margin_start = max(0, int(box_indices[0]) - resolve(CONTAMINANT_BASELINE_WIDTH_PX).value)
+            margin_start = max(0, int(box_indices[0]) - held_value(CONTAMINANT_BASELINE_WIDTH_PX))
             margin_end = min(
-                cross_section.size, int(box_indices[-1]) + 1 + resolve(CONTAMINANT_BASELINE_WIDTH_PX).value
+                cross_section.size, int(box_indices[-1]) + 1 + held_value(CONTAMINANT_BASELINE_WIDTH_PX)
             )
             cleaned_with_margin = replace_narrow_spikes(cross_section[margin_start:margin_end])
             box_pixels = cleaned_with_margin[box_indices - margin_start]
@@ -1965,7 +1978,7 @@ class SpectrumExtractor:
         h, w = data.shape
         x0, y0 = start_pos
         ix0, iy0 = round(x0), round(y0)
-        box_half_width = round(resolve(CENTROID_BOX_HALF_WIDTH_PX).value)
+        box_half_width = round(held_value(CENTROID_BOX_HALF_WIDTH_PX))
         y_start = max(0, iy0 - box_half_width)
         y_end = min(h, iy0 + box_half_width + 1)
         x_start = max(0, ix0 - box_half_width)
@@ -2037,7 +2050,7 @@ class SpectrumExtractor:
             The refined centroid, in the box's own pixel indices.
         """
         if half_width is None:
-            half_width = float(resolve(CENTROID_WINDOW_HALF_WIDTH_PX).value)
+            half_width = float(held_value(CENTROID_WINDOW_HALF_WIDTH_PX))
         n_rows, n_cols = box.shape
         for _ in range(iterations):
             weights_x = _window_weights(n_cols, centre_x, half_width)

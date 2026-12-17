@@ -16,7 +16,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     _label_features_sharing_a_dip,
     _measure_dip,
     detect_named_features,
-    measure_local_dip_depth,
 )
 
 _RESOLUTION_ELEMENT = 26.0
@@ -74,7 +73,6 @@ def test_a_core_with_no_light_is_not_a_measurable_continuum() -> None:
 
     assert measurement is not None
     assert not measurement.continuum_measurable
-    assert measure_local_dip_depth(wavelength, intensity, 4000.0, 35.0, _RESOLUTION_ELEMENT) is None
 
 
 def test_no_dip_depth_is_above_one_where_the_spectrum_is_as_faint_as_its_noise() -> None:

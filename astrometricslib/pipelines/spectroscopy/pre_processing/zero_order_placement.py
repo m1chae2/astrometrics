@@ -918,6 +918,7 @@ def _drop_seeds_on_streaks(
         `stars` without the unnamed seeds on a streak.
     """
     kept: list[SpectralPlacement] = []
+    dropped_positions: list[tuple[float, float]] = []
     for star in stars:
         position = _pixel_position(star)
         if (
@@ -936,9 +937,16 @@ def _drop_seeds_on_streaks(
                 if (owner_position := _pixel_position(owner)) is not None
             )
         ):
-            logger.info("Dropping the dot at (%.1f, %.1f): it is on a brighter star's streak.", *position)
+            dropped_positions.append(position)
             continue
         kept.append(star)
+    # One line for all of them: a crowded field drops dozens of dots.
+    if dropped_positions:
+        logger.info(
+            "Dropped %d unnamed dot(s) on a brighter star's streak, at: %s.",
+            len(dropped_positions),
+            ", ".join(f"({x:.1f}, {y:.1f})" for x, y in dropped_positions),
+        )
     return kept
 
 

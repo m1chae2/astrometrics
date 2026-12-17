@@ -5,7 +5,7 @@ much closer that reference is than the runner-up (in RMS, the root-mean-square
 difference), are worked out by `rms_gap_to_second_best` and
 `rms_gap_to_next_class`. The functions make no verdict from them. The limits
 the checks compare them with (`AMBIGUOUS_RMS_GAP`,
-`DIFFERS_FROM_CATALOG_SUBTYPES`) are defined once in `stellar_source`.
+`DIFFERS_FROM_CATALOG_LETTER_STEPS`) are defined once in `stellar_source`.
 """
 
 import pytest
@@ -13,7 +13,6 @@ import pytest
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    DIFFERS_FROM_CATALOG_SUBTYPES,
     is_rms_gap_ambiguous,
     ladder_position,
     rms_gap_to_next_class,
@@ -85,7 +84,6 @@ def test_types_differ_on_ladder_needs_both_types_on_the_ladder() -> None:
 def test_the_catalog_gate_needs_the_same_class_letter() -> None:
     """Any class letter difference differs; the subtype does not matter."""
     assert DIFFERS_FROM_CATALOG_LETTER_STEPS.default == pytest.approx(0.0)
-    assert DIFFERS_FROM_CATALOG_SUBTYPES.default == pytest.approx(20.0)
     assert types_differ_on_ladder("K0V", "F8V") is True
     assert types_differ_on_ladder("A3V", "B9V") is True  # one letter apart
     assert types_differ_on_ladder("G", "G9V") is False

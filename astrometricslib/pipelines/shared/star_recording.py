@@ -51,7 +51,12 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     order_names_by_familiarity,
     set_aliases,
 )
-from astrometricslib.pipelines.shared.local_star_names import apply_local_answer, look_up_local_star
+from astrometricslib.pipelines.shared.local_star_names import (
+    IAU_SOURCE_NAME,
+    SKIFF_SOURCE_NAME,
+    apply_local_answer,
+    look_up_local_star,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -272,6 +277,38 @@ def name_position_only_stars_locally(stellar_objects: list, *, folder: str | Non
     return len(best)
 
 
+def _is_brighter_local_replacement(row: Any, answer: Any) -> bool:
+    """Say whether a locally named saved row is a brighter star's.
+
+    An earlier run may have named a close double after its fainter star (the
+    nearest one). The row is renamed only when both names come from the
+    local catalogs: every source of the row is Skiff or the IAU list, the
+    local answer has another HD number, and its magnitude is brighter than
+    the row's.
+
+    Parameters
+    ----------
+    row : `StellarObject`
+        A saved row whose id is not a position-only id.
+    answer : `LocalStarAnswer`
+        The local catalogs' answer for the row's position.
+
+    Returns
+    -------
+    is_replacement : `bool`
+        `True` when the row should take the answer's name in place.
+    """
+    catalog = row.catalog
+    if catalog is None or not catalog.source or not answer.hd_id or answer.hd_id == row.id:
+        return False
+    local_names = {SKIFF_SOURCE_NAME, IAU_SOURCE_NAME}
+    if not set(catalog.source.split(" + ")) <= local_names:
+        return False
+    if answer.magnitude is None:
+        return False
+    return catalog.mag is None or answer.magnitude < catalog.mag
+
+
 def name_saved_position_only_stars(catalog_access: Any, target_id: str, *, folder: str | None = None) -> int:
     """Name a target's saved position-only rows from the local catalogs.
 
@@ -281,8 +318,11 @@ def name_saved_position_only_stars(catalog_access: Any, target_id: str, *, folde
     looks each of the target's saved position-only rows up in the local
     catalogs, with no network call. A row a catalog star answers is renamed
     in place (same key, so spectra, light curve and detections stay) and
-    takes the catalog's name, magnitude and comparison type. A row whose new
-    id already has a row is left for the save step to fold.
+    takes the catalog's name, magnitude and comparison type. A row a local
+    catalog named (an ``HD`` id, sources Skiff or IAU only) is renamed the same
+    way when the nearby catalog stars include a brighter one the detection
+    cannot be told from (Albireo A, first named after its companion). A row
+    whose new id already has a row is left for the save step to fold.
 
     Parameters
     ----------
@@ -302,14 +342,14 @@ def name_saved_position_only_stars(catalog_access: Any, target_id: str, *, folde
     if catalog_access is None:
         return 0
     try:
-        field_ids = [
+        candidate_ids = [
             summary.id
             for summary in catalog_access.list_star_summaries(target_id=target_id)
-            if summary.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
+            if summary.id.startswith((_POSITION_ONLY_STAR_ID_PREFIX, "HD "))
         ]
-        if not field_ids:
+        if not candidate_ids:
             return 0
-        rows = catalog_access.get_by_ids("stellar_catalog", field_ids)
+        rows = catalog_access.get_by_ids("stellar_catalog", candidate_ids)
     except (AstrometricsError, sqlite3.Error) as lookup_error:
         logger.debug("[%s] Could not read saved position-only rows: %s", target_id, lookup_error)
         return 0
@@ -319,6 +359,10 @@ def name_saved_position_only_stars(catalog_access: Any, target_id: str, *, folde
         if found is None:
             continue
         answer, separation = found
+        if not row.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX) and not _is_brighter_local_replacement(
+            row, answer
+        ):
+            continue
         key = (round(answer.ra_deg, 6), round(answer.dec_deg, 6))
         if key not in best or separation < best[key][0]:
             best[key] = (separation, row, answer)
@@ -326,6 +370,11 @@ def name_saved_position_only_stars(catalog_access: Any, target_id: str, *, folde
     for _, row, answer in best.values():
         old_id = row.id
         try:
+            if not old_id.startswith(_POSITION_ONLY_STAR_ID_PREFIX):
+                # A row named after the fainter companion: forget its names so
+                # they cannot outrank the brighter star's.
+                row.name = ""
+                row.catalog = row.catalog.model_copy(update={"aliases": []})
             apply_local_answer(row, answer)
             if row.id != old_id and not catalog_access.rename_star(old_id, row.id, row.name):
                 continue

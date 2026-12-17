@@ -648,7 +648,9 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         logger.info(
             "Naming: the local catalogs answered %s stars; SIMBAD %s. Outside requests so far: %s.",
             getattr(identifier, "local_answer_count", 0),
-            "was not asked" if getattr(identifier, "simbad_skipped_for_local_answers", False) else "was used",
+            "was not asked for star names"
+            if getattr(identifier, "simbad_skipped_for_local_answers", False)
+            else "was asked for star names",
             describe_outside_requests(use_log) if use_log is not None else "not counted",
         )
 

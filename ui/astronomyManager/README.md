@@ -30,8 +30,9 @@ Default star
 
 - No view should look empty when there is data to show. When a target's star list first
   loads (on first open, or after the target changes), `useSpectrumList` picks a star
-  (`chooseDefaultStar`). The backend lists a target's stars most useful first. The pick is the
-  first star with a spectrum, else the first with photometry, else the first star.
+  (`chooseDefaultStar`). The backend lists a target's stars most useful first: the target's own
+  star, then stars with a spectrum, then the rest by brightness. The pick is the first star with
+  a spectrum or photometry, else the first star.
 - A star the user picked in a target is remembered for the session and chosen again when the
   user returns to that target. A star already open on first mount (a hand-off from another
   view) is kept.

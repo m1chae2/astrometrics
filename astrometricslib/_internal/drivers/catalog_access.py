@@ -1414,9 +1414,10 @@ class CatalogAccess(AbstractCatalogAccess):
         include_unresolved : `bool`, optional
             Keep the single-frame photometry detections. Hidden by default.
         order : `str`, optional
-            ``"id"`` for id order, or ``"useful"`` for stars with a
-            spectrum first, then real catalog names, then photometry, then
-            the brightest catalog magnitude, then id.
+            ``"id"`` for id order, or ``"useful"``: the target's own star
+            first (its name or id equals ``target_id``, ignoring case), then
+            stars with a spectrum, then real catalog names, then the
+            brightest catalog magnitude, then id.
         limit : `int`, optional
             Most stars in the page. Every match when `None`.
         offset : `int`, optional
@@ -1463,14 +1464,20 @@ class CatalogAccess(AbstractCatalogAccess):
             values.extend([f"%{escaped}%", f"%{escaped}%"])
         where_sql = " AND ".join(conditions)
 
+        order_values: list[Any] = []
         if order == "useful":
             # The prefix and the magnitude limit are fixed constants of this
             # library, so they are written into the text.
             known_in_order = known_magnitude.replace("?", repr(float(BRIGHTEST_CATALOG_MAGNITUDE)))
+            # The target's own star (its name or id is the target id) leads.
+            # Without a target there is no own star.
+            own_star_sql = ""
+            if target_id:
+                own_star_sql = "(NOT (lower(COALESCE(name, '')) = lower(?) OR lower(id) = lower(?))), "
+                order_values = [target_id, target_id]
             order_by_sql = (
-                "(COALESCE(has_spectra, 0) = 0), "
+                own_star_sql + "(COALESCE(has_spectra, 0) = 0), "
                 f"(substr(id, 1, {len(POSITION_ONLY_STAR_ID_PREFIX)}) = '{POSITION_ONLY_STAR_ID_PREFIX}'), "
-                "(COALESCE(has_photometry, 0) = 0), "
                 f"(NOT {known_in_order}), "
                 f"CASE WHEN {known_in_order} THEN magnitude ELSE 0.0 END, id"
             )
@@ -1492,7 +1499,7 @@ class CatalogAccess(AbstractCatalogAccess):
             ],
             where_sql,
             # The order's placeholders come after the WHERE ones in the text.
-            values,
+            values + order_values,
             order_by_sql,
             limit,
             offset,

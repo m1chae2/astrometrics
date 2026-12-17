@@ -589,29 +589,36 @@ def _most_probable_class_first(storage: Any, rows: list[dict[str, Any]]) -> list
     return sorted(rows, key=lambda row: (row["id"] not in scored, -scored.get(row["id"], 0.0)))
 
 
-def _useful_order_key(row: dict[str, Any]) -> tuple:
+def _useful_order_key(row: dict[str, Any], target_id: str | None = None) -> tuple:
     """Sort key that puts the most useful stars first.
 
     Parameters
     ----------
     row : `dict`
         One summary row.
+    target_id : `str` or `None`, optional
+        The target the listing is scoped to. `None` when it has no target,
+        so no star counts as the target's own star.
 
     Returns
     -------
     key : `tuple`
-        Stars with a spectrum come first, then stars with a real catalog
-        name (not a ``FIELD_J`` position-only id), then stars with
-        photometry, then by catalog magnitude with the brightest first. A
-        star with no catalog magnitude sorts after every star that has one.
-        The id comes last, so the order is the same on every request and
-        page boundaries never repeat or skip a star.
+        The target's own star comes first: the star whose name or id equals
+        ``target_id``, ignoring case (for a star target such as Albireo the
+        star's name is the target name). Then stars with a spectrum, then
+        stars with a real catalog name (not a ``FIELD_J`` position-only id),
+        then by catalog magnitude with the brightest first. A star with no
+        catalog magnitude sorts after every star that has one. The id comes
+        last, so the order is the same on every request and page boundaries
+        never repeat or skip a star.
     """
     known_magnitude = row["hasCatalogMagnitude"]
+    wanted = (target_id or "").lower()
+    own_star = bool(wanted) and wanted in (str(row["name"] or "").lower(), str(row["id"]).lower())
     return (
+        not own_star,
         not row["hasSpectra"],
         str(row["id"]).startswith(POSITION_ONLY_STAR_ID_PREFIX),
-        not row["hasPhotometry"],
         not known_magnitude,
         row["magnitude"] if known_magnitude else 0.0,
         str(row["id"]),
@@ -684,7 +691,7 @@ def _matching_page(
         return paged
     rows = _filtered_rows(storage, filters)
     if order == "useful":
-        rows.sort(key=_useful_order_key)
+        rows.sort(key=lambda row: _useful_order_key(row, filters.target_id))
     else:
         rows.sort(key=lambda row: row["id"])
     if order == "match":

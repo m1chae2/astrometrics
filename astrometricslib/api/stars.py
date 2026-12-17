@@ -158,11 +158,12 @@ class StellarCatalog:
             photometry finds in one frame and saves with ids ending in
             ``":Star_<n>"``. They are hidden by default.
         order_by : `str`, optional
-            ``"id"`` (the default), ``"useful"`` (stars with spectra first,
-            then named stars, then stars with photometry, then brightest
-            first), ``"match"`` (stars whose own spectrum best matches a
-            reference spectrum first) or ``"class_probability"`` (stars whose
-            spectral class is most probable first).
+            ``"id"`` (the default), ``"useful"`` (the target's own star
+            first, the one named like the target; then stars with spectra,
+            then named stars, then brightest first), ``"match"`` (stars
+            whose own spectrum best matches a reference spectrum first) or
+            ``"class_probability"`` (stars whose spectral class is most
+            probable first).
         include : `Iterable` [`str`] or `None`, optional
             Heavy parts to read too: ``"light_curves"`` (see `get`).
         limit : `int` or `None`, optional

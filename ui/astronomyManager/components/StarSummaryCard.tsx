@@ -9,6 +9,7 @@ import {
     describeAliases,
     formatCatalogMagnitude,
     formatDeclinationSexagesimal,
+    formatStarDisplayName,
     formatRightAscensionSexagesimal,
 } from '../../common/utils/starDisplayFormat';
 import { useOptionalTargetContext } from '../../common/context/TargetContext';
@@ -168,7 +169,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                         Back to image
                     </Button>
                 )}
-                <span className="star-summary-card__title">{name}</span>
+                <span className="star-summary-card__title">{formatStarDisplayName(String(name))}</span>
                 <StarBadges star={astronomyData ? { ...astronomyData, spectralType } : null} />
                 {canLocate && (
                     <Button

@@ -10,6 +10,8 @@
 .statement-item__type { font-weight: 600; }
 .statement-item__setting { color: var(--text-dim); }
 .statement-item__message { margin: 6px 0 0; font-size: var(--label-font-size); line-height: 1.4; }
+.statement-item__message--compact { margin: 0; display: flex; gap: 6px; align-items: flex-start; }
+.statement-item__icon { flex: 0 0 auto; display: inline-flex; }
 .statement-item__buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .quality-state { color: var(--text-dim); padding: 8px; display: flex; gap: 8px; align-items: center; }
 .quality-state--error { border: 1px solid var(--danger-red); border-radius: var(--radius-sm); }

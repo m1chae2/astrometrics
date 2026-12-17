@@ -111,6 +111,10 @@ def _make_catalog(
             name = f"ALPHA Orionis {number}"
         elif number % 5 == 0:
             name = ""
+        if number == 50:
+            # A star named like its target, in other letter case: the
+            # target's own star.
+            name = "m 13"
         targets = target_lists[number % len(target_lists)]
         owner = targets[0] if targets else "M 13"
         sky = SkyCoord(float(number) * u.deg, float(number % 90) * u.deg)
@@ -276,6 +280,18 @@ def test_catalog_has_each_case_the_filters_look_at(catalog: StellarCatalog) -> N
     assert catalog.query(magnitude_max=0.0).total > 0
     useful = _ids(catalog.query(order_by="useful"))
     assert useful != sorted(useful)
+
+
+def test_useful_order_puts_the_target_own_star_first(catalog: StellarCatalog) -> None:
+    """Verify the star named like the target leads its target's useful order.
+
+    The star has no spectrum, yet it comes before every star with one. The
+    name match ignores case, and a listing with no target has no own star.
+    """
+    useful = _ids(catalog.query(target=Target(id="M 13"), order_by="useful"))
+    assert useful[0] == "HD 0050"
+    assert catalog.get("HD 0050").spectra == []
+    assert _ids(catalog.query(order_by="useful"))[0] != "HD 0050"
 
 
 def test_target_scoping_does_not_confuse_targets_that_start_alike(catalog: StellarCatalog) -> None:

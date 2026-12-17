@@ -21,7 +21,7 @@ When the server starts, it removes every tool that the manifest does not allow f
 The profile offers these backend tools:
 
 - `app_status` reports health, connections, system resources, which offline catalogs are installed (`catalogs`, with a hint to run the setup script when one is missing), the telescope, guiding, INDI devices and properties, and running jobs. The running jobs come from the `jobs:query` RPC method (`active_only`), and a job whose process most likely died is marked `looks_stale`. A section that fails holds an error record, and the other sections still answer.
-- `app_controls` switches the view.
+- `app_controls` switches the view, or saves a picture of the main window (`capture`). The `folder` input picks `docs` (the user guides' picture folder in the repository, the default) or `scratch` (the app's scratch folder outside the repository, for pictures that check an agent's work).
 - `docs_get` reads a documentation topic.
 - `terminal_add_script` lets an AI add a new Python script to the Command Console's My scripts list.
 - `terminal_get_recent_runs(limit=1, include_plots=True)` lets an AI read the results of scripts the person ran in the Command Console.

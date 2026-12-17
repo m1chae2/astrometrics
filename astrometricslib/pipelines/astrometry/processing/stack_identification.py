@@ -190,6 +190,7 @@ _PROGRESS_SOLVED = 0.25
 _PROGRESS_DETECTED = 0.35
 _PROGRESS_TILES_DONE = 0.8
 _PROGRESS_SIMBAD_DONE = 0.9
+_PROGRESS_MATCHED = 0.95
 
 ProgressReport = Callable[[float, str], None]
 StopCheck = Callable[[], bool]
@@ -1020,7 +1021,14 @@ def identify_stack_stars(
             )
         gaia_coords = SkyCoord(ra=ra * u.deg, dec=dec * u.deg)
 
-    _report(progress, _PROGRESS_TILES_DONE, "Asking SIMBAD for the familiar names")
+    # Name each request for what it asks: when the local catalogs answered,
+    # SIMBAD is not asked for star names at all.
+    naming_stage = (
+        "Naming the stars from the local catalogs"
+        if identifier.simbad_skipped_for_local_answers
+        else "Asking SIMBAD for the stars' familiar names"
+    )
+    _report(progress, _PROGRESS_TILES_DONE, naming_stage)
     simbad_coords, simbad_names, simbad_note = _simbad_names(identifier, wcs, width, height)
     if simbad_note:
         notes.append(simbad_note)
@@ -1076,11 +1084,10 @@ def identify_stack_stars(
     )
     # The objects are looked for only when the run is complete: with missing
     # catalogs, real stars would count as unmatched detections.
-    field_objects = (
-        _search_field_objects(stack_path, header, wcs, width, height, stars, identifier)
-        if identification.simbad_used and identification.gaia_tiles_missing == 0
-        else None
-    )
+    field_objects = None
+    if identification.simbad_used and identification.gaia_tiles_missing == 0:
+        _report(progress, _PROGRESS_MATCHED, "Asking SIMBAD for the objects in the field")
+        field_objects = _search_field_objects(stack_path, header, wcs, width, height, stars, identifier)
     _save(stack_path, identification, field_objects)
     _report(progress, 1.0, "Done")
     return identification

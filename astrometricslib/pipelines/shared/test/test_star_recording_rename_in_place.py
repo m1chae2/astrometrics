@@ -11,7 +11,9 @@ on a throwaway library, never the real one.
 import sqlite3
 from pathlib import Path
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.local_catalogs import skiff_types
@@ -21,6 +23,7 @@ from astrometricslib._internal.drivers.local_catalogs.test.test_local_catalog_re
 )
 from astrometricslib._internal.drivers.test.library_measurement_support import seed_measurement_targets
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.shared.star_recording import name_saved_position_only_stars
 from astrometricslib.pipelines.shared.test.test_star_recording_identified_reconciliation import (
@@ -217,3 +220,57 @@ def test_a_saved_position_only_row_is_named_locally_without_a_detection(
     assert row.catalog.mag == pytest.approx(2.4)
     assert len(row.spectra) == 1
     assert name_saved_position_only_stars(catalog_access, "M 13", folder=_local_folder(tmp_path)) == 0
+
+
+def _albireo_folder(tmp_path: Path) -> str:
+    """Write Albireo's two Skiff entries, 0.4 arcseconds apart.
+
+    Parameters
+    ----------
+    tmp_path : `pathlib.Path`
+        The test's folder.
+
+    Returns
+    -------
+    folder : `str`
+        The catalogs folder.
+    """
+    skiff_types._loaded.clear()
+    folder = tmp_path / "albireo_catalogs"
+    write_skiff(
+        folder,
+        [
+            skiff_line("1943MKAtl.C......0M", "HD 183912", "19 30 43.25", "+27 57 34.8", "K3II", " 3.1"),
+            skiff_line("1943MKAtl.C......0M", "HD 183913", "19 30 43.28", "+27 57 34.8", "B9.5V", " 5.2"),
+        ],
+    )
+    return str(folder)
+
+
+def test_a_row_named_after_the_companion_is_renamed_to_the_brighter_star(
+    catalog_access: CatalogAccess, tmp_path: Path
+) -> None:
+    """HD 183913 becomes HD 183912 in place, with its star_key and spectrum."""
+    companion = _star("HD 183913", spectra=[_spectrum((4000.0, 4100.0), "K3II")])
+    companion.sky = SkyCoord(292.680333 * u.deg, 27.959667 * u.deg)
+    companion.name = "HD 183913"
+    companion.catalog = CatalogValues(
+        source="Skiff B/mk",
+        job_id="",
+        sky=_catalog_sky(292.680333, 27.959667, _SIMBAD_EPOCH),
+        mag=5.2,
+        band="V",
+        spectral_type="B9.5V",
+    )
+    _save(catalog_access, companion)
+    old_key = _star_keys(tmp_path)["HD 183913"]
+
+    count = name_saved_position_only_stars(catalog_access, "M 13", folder=_albireo_folder(tmp_path))
+
+    assert count == 1
+    assert _star_keys(tmp_path) == {"HD 183912": old_key}
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["HD 183912"])
+    assert row.catalog.mag == pytest.approx(3.1)
+    assert row.catalog.spectral_type == "K3II"
+    assert len(row.spectra) == 1
+    assert name_saved_position_only_stars(catalog_access, "M 13", folder=_albireo_folder(tmp_path)) == 0

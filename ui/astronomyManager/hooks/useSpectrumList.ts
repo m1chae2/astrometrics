@@ -11,18 +11,16 @@ const STARS_PER_PAGE = 100;
 /**
  * Chooses the star to show when nothing has been picked.
  *
- * The backend sorts a target's stars most useful first, so the order is kept
- * within each group: a star with a spectrum wins, then one with photometry
- * (a light curve), then the first star in the list.
+ * The backend sorts a target's stars most useful first: the target's own
+ * star, then stars with a spectrum, then the rest by brightness. The pick is
+ * the first star that has a spectrum or photometry (a light curve), else the
+ * first star in the list.
  *
  * @param items The star list rows, in the backend's order.
  * @returns The id of the star to select, or undefined when the list is empty.
  */
 export const chooseDefaultStar = (items: SelectableItem[]): string | undefined => {
-    const best =
-        items.find((item) => item.hasSpectra) ??
-        items.find((item) => item.hasPhotometry) ??
-        items[0];
+    const best = items.find((item) => item.hasSpectra || item.hasPhotometry) ?? items[0];
     return best?.id;
 };
 

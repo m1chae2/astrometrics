@@ -86,10 +86,10 @@ if star.catalog is not None:
     print(star.catalog.spectral_type, star.catalog.mag, star.catalog.band)
 print(star.light_curve["time"], star.light_curve["flux"])
 for result in star.variability:
-    print(result.configuration_id, result.p_value, result.q_value)
+    print(result.configuration_id, result.p_value, result.q_value, result.brightness_changes)
 ```
 
-The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. The light curve and spectra of a star from `stars.query` load the first time they are read, and `stars.get` reads every part at once. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
+The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. A variability result's `brightness_changes` is `True` when the brightness changes by more than the noise, `False` when it stays steady and `None` when it was not judged. The light curve and spectra of a star from `stars.query` load the first time they are read, and `stars.get` reads every part at once. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
 
 ## Spectra
 

@@ -61,6 +61,18 @@ history size."""
 MAXIMUM_PLOT_WIDTH_PIXELS = 1200
 """A figure wider than this is shrunk before it is sent as an image."""
 
+APP_VIEWS = (
+    "Image Viewer",
+    "Astronomy Manager",
+    "Planetarium",
+    "Image Processing",
+    "Observatory Manager",
+    "Observation Manager",
+    "Command Console",
+)
+"""The app's displays an agent can switch to: every display in ``MODE_PANELS``
+of ``ui/App.tsx``, in screen order."""
+
 ToolFunction = Callable[..., Awaitable[Any]]
 """An async function that runs one tool."""
 
@@ -480,13 +492,7 @@ async def tool_terminal_inspect_api(target: str) -> dict[str, Any]:
         "properties": {
             "mode": {
                 "type": "string",
-                "enum": [
-                    "Planetarium",
-                    "Observatory Manager",
-                    "Image Processing",
-                    "Observation Manager",
-                    "Command Console",
-                ],
+                "enum": list(APP_VIEWS),
                 "description": "Target workspace mode.",
             },
             "target": {
@@ -644,6 +650,12 @@ APP_CONTROL_ACTIONS = ("navigate", "capture")
 main window for the user guides. Pausing and resuming pipelines freeze or
 thaw Siril and the plate solver, so they are not offered. Notifications are
 not offered either: the AI tells the person in its own reply."""
+
+
+APP_CAPTURE_FOLDERS = ("docs", "scratch")
+"""Where a picture may go: the user guides' folder in the repository, or the
+app's scratch folder outside it. The backend and Electron check the path
+again."""
 
 
 @tool(
@@ -983,24 +995,34 @@ async def _active_jobs() -> Any:
                 "enum": list(APP_CONTROL_ACTIONS),
                 "description": (
                     "navigate: switch to a view (and select a target). capture: save a picture of the "
-                    "main window as <name>.png."
+                    "main window as <name>.png, in the folder chosen by folder."
                 ),
             },
             "mode": {
                 "type": "string",
-                "enum": [
-                    "Planetarium",
-                    "Observatory Manager",
-                    "Image Processing",
-                    "Observation Manager",
-                    "Command Console",
-                ],
+                "enum": list(APP_VIEWS),
                 "description": "For navigate: the view to show.",
             },
-            "target": {"type": "string", "description": "For navigate: a target to select."},
+            "target": {
+                "type": "string",
+                "description": (
+                    "For navigate: a target to select. Image Viewer, Image Processing, Astronomy Manager "
+                    "and Planetarium select it (Planetarium also centers on it); the other views ignore it."
+                ),
+            },
             "name": {
                 "type": "string",
                 "description": "For capture: a file name of letters, digits, '_' and '-'.",
+            },
+            "folder": {
+                "type": "string",
+                "enum": list(APP_CAPTURE_FOLDERS),
+                "description": (
+                    "For capture: where the picture goes. docs (the default) is the user guides' picture "
+                    "folder in the repository, for pictures that become part of the guides. scratch is "
+                    "the app's scratch folder outside the repository, for pictures you take to check "
+                    "your work."
+                ),
             },
         },
         "required": ["action"],
@@ -1011,6 +1033,7 @@ async def tool_app_controls(
     mode: str | None = None,
     target: str | None = None,
     name: str | None = None,
+    folder: str = "docs",
 ) -> dict[str, Any]:
     """Switch the app's view, or save a picture of its main window.
 
@@ -1023,8 +1046,12 @@ async def tool_app_controls(
     target : `str`, optional
         A target to select, for ``navigate``.
     name : `str`, optional
-        The picture's file name, for ``capture``. It is saved in the user
-        guides' picture folder through ``ui:capture_window``.
+        The picture's file name, for ``capture``. It is saved through
+        ``ui:capture_window``.
+    folder : `str`, optional
+        For ``capture``, ``"docs"`` (the user guides' picture folder in the
+        repository, the default) or ``"scratch"`` (the app's scratch folder,
+        outside the repository, for pictures that check an agent's work).
 
     Returns
     -------
@@ -1036,7 +1063,7 @@ async def tool_app_controls(
     ------
     InvalidArgumentError
         If the action is not one of `APP_CONTROL_ACTIONS`, or a needed
-        argument is missing.
+        argument is missing, or `folder` is not one of `APP_CAPTURE_FOLDERS`.
     """
     if action == "navigate":
         if not mode:
@@ -1045,7 +1072,9 @@ async def tool_app_controls(
     if action == "capture":
         if not name:
             raise InvalidArgumentError("action='capture' needs name.")
-        return _unwrap(await execute_rpc("ui:capture_window", {"name": name, "folder": "docs"}))
+        if folder not in APP_CAPTURE_FOLDERS:
+            raise InvalidArgumentError(f"folder must be one of {list(APP_CAPTURE_FOLDERS)}; got {folder!r}.")
+        return _unwrap(await execute_rpc("ui:capture_window", {"name": name, "folder": folder}))
     raise InvalidArgumentError(
         f"action must be one of {list(APP_CONTROL_ACTIONS)}. Pausing jobs and notifications are not offered."
     )

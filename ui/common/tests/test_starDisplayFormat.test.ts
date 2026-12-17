@@ -5,6 +5,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    describeBrightnessChange,
+    describeSpectralClassInWords,
+    plainFeatureName,
     buildStarListSubtitle,
     formatCatalogMagnitude,
     formatCoordinateDegrees,
@@ -12,6 +15,7 @@ import {
     formatRightAscensionSexagesimal,
     formatClassProbability,
     formatStarListLabel,
+    formatStarDisplayName,
     formatTimeSpan,
     selectLightCurveSeries,
     spectralClassLetter,
@@ -607,5 +611,50 @@ describe('spectrum value formatting', () => {
             catalogComparisonNotes({ colourNote: 'Redder than the catalog.', spectralTypeNote: '', luminosityClassNote: 'A giant.' })
         ).toEqual(['Redder than the catalog.', 'A giant.']);
         expect(catalogComparisonNotes(null)).toEqual([]);
+    });
+});
+
+describe('formatStarDisplayName', () => {
+  it('removes the object-type markers SIMBAD puts before a name', () => {
+    expect(formatStarDisplayName('* alf Lyr')).toBe('alf Lyr');
+    expect(formatStarDisplayName('** 61 Cyg')).toBe('61 Cyg');
+    expect(formatStarDisplayName('V* R Lyr')).toBe('R Lyr');
+    expect(formatStarDisplayName('NAME Vega')).toBe('Vega');
+  });
+
+  it('keeps other catalog prefixes and a name with no marker', () => {
+    expect(formatStarDisplayName('HD 172167')).toBe('HD 172167');
+    expect(formatStarDisplayName('Gaia DR3 1')).toBe('Gaia DR3 1');
+    expect(formatStarDisplayName('*')).toBe('*');
+  });
+
+  it('is applied to list labels', () => {
+    expect(formatStarListLabel('* gam Cas')).toBe('gam Cas');
+  });
+});
+
+describe('plain wording for the Stellar Analysis rows', () => {
+    /** Each class letter gets short plain words, and an emission-line class adds bright lines. */
+    it('describes class letters in words', () => {
+        expect(describeSpectralClassInWords('G')).toBe('G · yellow, like the Sun');
+        expect(describeSpectralClassInWords('M')).toBe('M · cool, red');
+        expect(describeSpectralClassInWords('Be')).toBe('Be · hot, blue-white, bright lines');
+        expect(describeSpectralClassInWords('C')).toBe('C');
+    });
+
+    /** Known lines get plain names; an unknown line falls back to its short name. */
+    it('gives lines plain names', () => {
+        expect(plainFeatureName('Sodium D doublet')).toBe('Sodium');
+        expect(plainFeatureName('[O III] 4959+5007')).toBe('Oxygen ([O III])');
+        expect(plainFeatureName('Unknown line (X 1234)')).toBe('X 1234');
+    });
+
+    /** The brightness change is read from the library's answer for each setup. */
+    it('reads a brightness change from the setups', () => {
+        expect(describeBrightnessChange([])).toBe('unknown');
+        expect(describeBrightnessChange([{ brightnessChanges: null }])).toBe('not_judged');
+        expect(describeBrightnessChange([{}])).toBe('not_judged');
+        expect(describeBrightnessChange([{ brightnessChanges: false }, { brightnessChanges: true }])).toBe('changes');
+        expect(describeBrightnessChange([{ brightnessChanges: false }, { brightnessChanges: null }])).toBe('steady');
     });
 });

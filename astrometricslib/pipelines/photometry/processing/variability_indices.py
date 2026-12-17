@@ -24,7 +24,8 @@ the flagged set. This module adds three things.
      products and a smooth change adds up. No unit. A constant star is
      near 0.
 
-3. The candidate rule (`assess_variability`): a star is a candidate when its
+3. The candidate rule (`assess_variability`, written once in
+   `passes_candidate_rule`): a star is a candidate when its
    reduced chi-square, its Stetson J and its excess scatter all exceed a
    threshold and its false discovery q-value (`benjamini_hochberg`, from the
    chi-square false alarm probability, `false_alarm_probability`) is below
@@ -54,6 +55,7 @@ import numpy as np
 from scipy.stats import chi2, false_discovery_control
 
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.light_curve import FALSE_DISCOVERY_LEVEL, passes_candidate_rule
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -147,23 +149,12 @@ CALIBRATION_SIGMAS = TunedParameter(
     register_entry="PHO-06",
 )
 
+
 # A candidate must also have a false discovery q-value (see
 # `benjamini_hochberg`) below this level: about 1 in 100 of the stars the
 # rule accepts may be false when the errors are right and the noise is
 # independent. A design value; it is the level journals usually ask for and
 # has been measured only on the synthetic fields (see the README).
-FALSE_DISCOVERY_LEVEL = TunedParameter(
-    name="photometry.false_discovery_level",
-    default=0.01,
-    unit="probability",
-    description="Largest false discovery q-value a candidate may have.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="PHO-07",
-)
-
-
 @dataclass(frozen=True)
 class NoiseModel:
     """The scatter a constant star shows in this field, by brightness.
@@ -1041,6 +1032,8 @@ def assess_series(
         photometry.reduced_chi_square = chi_square
         photometry.stetson_j = j_index
         photometry.variability_score = score
-        if score > 1.0 and q_values[position] < false_discovery_level and not photometry.not_judged_reason:
+        if not photometry.not_judged_reason and passes_candidate_rule(
+            score, float(q_values[position]), false_discovery_level
+        ):
             candidates.append(stars[index])
     return FieldAssessment(model, thresholds, candidates, len(star_indexes))

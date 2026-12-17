@@ -48,3 +48,11 @@ def test_enable_installs_the_filter_and_turns_on_all_imports(monkeypatch: pytest
     assert lazy_imports.enable() is True
     assert filters == [lazy_imports.should_import_lazily]
     assert modes == ["all"]
+
+
+@pytest.mark.parametrize(
+    "module_name", ["cupy", "cupy._core._ufuncs", "cupyx.scipy.ndimage", "cupy_backends.cuda"]
+)
+def test_cupy_is_imported_at_once(module_name: str) -> None:
+    """CuPy crashes the process when its import is delayed: it stays eager."""
+    assert lazy_imports.should_import_lazily("astrometricslib.processing", module_name) is False

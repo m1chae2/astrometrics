@@ -109,7 +109,8 @@ class SpectrumClassification(BaseModel):
         How likely it is, from 0 to 1, that the spectral class (the letter)
         is right. Checked on stars with a known type: a star given 0.8 had
         the right letter about three times in four. `None` when no type was
-        found.
+        found, and for an emission-line star (a type ending in "e"), whose
+        light does not follow its type.
     reddening_ebv : `float` or `None`
         How much interstellar dust reddened the star, as E(B-V) in
         magnitudes, found from this spectrum. Set only after the
@@ -135,9 +136,12 @@ class SpectrumClassification(BaseModel):
         position error.
     is_emission_source : `bool`
         True when at least two emission lines were found, so the spectrum
-        looks like glowing gas and not like a star.
+        looks like glowing gas and not like a star. A bright star whose
+        found lines are all hydrogen (a Be star) is not counted.
     reason : `str` or `None`
-        Why no type was found, or `None` when one was.
+        Why no type was found. For a typed star, notes on the type: always
+        that interstellar dust was not removed, and for an emission-line
+        star that its type from the continuum is unreliable.
     """
 
     model_config = ConfigDict(frozen=True)

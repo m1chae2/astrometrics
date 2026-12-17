@@ -4,10 +4,11 @@ Astrometry, spectroscopy, and photometry each find their own stars, but
 once a star is found, saving it works the same way for all three:
 
 1. Throw away any star we could never name at all (`drop_unresolved_stars`).
-2. Check whether it is actually a star we already know about, just with
-   a position that shifted slightly since last time
-   (`_reconcile_position_only_star_ids`), or just under a different
-   catalog's name for it (`_reconcile_identified_star_ids`).
+2. Check whether it is actually a star we already know about: a star
+   with no catalog name that sits where a named star is saved
+   (`_adopt_saved_named_ids`), a star with a position that shifted
+   slightly since last time (`_reconcile_position_only_star_ids`), or a
+   star under a different catalog's name (`_reconcile_identified_star_ids`).
 3. Merge it into the catalog rather than overwriting it, since a star can
    carry data from more than one target and more than one pipeline
    (`merge_astrometry_stellar_object` and its two siblings).
@@ -313,6 +314,115 @@ def _reconcile_position_only_star_ids(
             target_id,
             reused_count,
             resolve(CATALOG_MATCH_RADIUS_ARCSEC).value,
+        )
+    return stellar_objects
+
+
+def _adopt_saved_named_ids(
+    stellar_objects: list,
+    *,
+    catalog_access: Any,
+    target_id: str,
+) -> list:
+    """Give a position-only star the id of the named star saved at its spot.
+
+    A run that finds a star but cannot name it gives it a ``FIELD_J...``
+    id. When an earlier run already saved that star under a catalog name
+    (for example ``Gaia DR3 ...``), saving the new id would store the star
+    twice. Each position-only star of this run that has a saved named row
+    within `POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC` takes that row's id and
+    name instead, so the save merges into the named row. The pairing is the
+    one `_absorb_position_only_rows` uses for the opposite case: closest
+    pairs first, each star takes one row and each row goes to one star. A
+    named row that a star of this same run already carries is skipped,
+    because the run saw two separate stars there.
+
+    Parameters
+    ----------
+    stellar_objects : `list`
+        Candidate stars about to be recorded, changed in place (a matched
+        star's ``id`` and ``name`` become those of the saved named row).
+    catalog_access : `Any`
+        Provides `list_stars_in_region`.
+    target_id : `str`
+        The target, for the log line only. Like the named-star step, this
+        is not limited to the target's own rows: a star imaged for two
+        targets is one star.
+
+    Returns
+    -------
+    stellar_objects : `list`
+        The same list, for chaining with the other reconcile steps.
+    """
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord, search_around_sky
+
+    position_only_stars = [
+        stellar_object
+        for stellar_object in stellar_objects
+        if stellar_object.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
+        and _position_degrees(stellar_object) is not None
+    ]
+    if not position_only_stars:
+        return stellar_objects
+    run_ids = {stellar_object.id for stellar_object in stellar_objects}
+    radius_arcsec = resolve(POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC).value
+    star_positions = [_position_degrees(star) or (0.0, 0.0) for star in position_only_stars]
+    star_coordinates = SkyCoord(
+        ra=[position[0] for position in star_positions] * u.deg,
+        dec=[position[1] for position in star_positions] * u.deg,
+    )
+    center_right_ascension, center_declination, search_radius_degrees = _search_circle(
+        star_coordinates, radius_arcsec
+    )
+    try:
+        named_rows = [
+            row
+            for row in catalog_access.list_stars_in_region(
+                center_right_ascension, center_declination, search_radius_degrees
+            )
+            if not row.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
+            and not _UNRESOLVED_STAR_ID_PATTERN.match(row.id)
+            and row.id not in run_ids
+        ]
+    except (AstrometricsError, sqlite3.Error) as lookup_error:
+        # Same reasoning as the other steps: a failed lookup must not stop
+        # a run's own stars being saved.
+        logger.debug("[%s] Could not read named rows for position-only stars: %s", target_id, lookup_error)
+        return stellar_objects
+    if not named_rows:
+        return stellar_objects
+
+    row_coordinates = SkyCoord(
+        ra=[row.right_ascension for row in named_rows] * u.deg,
+        dec=[row.declination for row in named_rows] * u.deg,
+    )
+    star_indices, row_indices, separations, _ = search_around_sky(
+        star_coordinates, row_coordinates, radius_arcsec * u.arcsec
+    )
+    # Closest pairs first, so each star takes the row nearest it.
+    pairs = sorted(
+        zip(separations.arcsec, star_indices, row_indices, strict=True), key=lambda pair: float(pair[0])
+    )
+    matched_stars: set[int] = set()
+    claimed_row_ids: set[str] = set()
+    for _, star_index, row_index in pairs:
+        row = named_rows[int(row_index)]
+        if int(star_index) in matched_stars or row.id in claimed_row_ids:
+            continue
+        stellar_object = position_only_stars[int(star_index)]
+        stellar_object.id = row.id
+        stellar_object.name = row.name or row.id
+        matched_stars.add(int(star_index))
+        claimed_row_ids.add(row.id)
+
+    if matched_stars:
+        logger.info(
+            "[%s] Saved %s position-only star(s) under the named star saved within %g arcsec of each, "
+            "instead of adding a second row.",
+            target_id,
+            len(matched_stars),
+            radius_arcsec,
         )
     return stellar_objects
 
@@ -918,7 +1028,9 @@ def record_pipeline_stars(
     This is the block astrometry, spectroscopy, and photometry all run
     right before returning: every star gets tagged with this target's id,
     a position-only star gets checked against the catalog in case it is
-    really one we already have (`_reconcile_position_only_star_ids`), a
+    really one we already have under a catalog name
+    (`_adopt_saved_named_ids`) or a position-only id
+    (`_reconcile_position_only_star_ids`), a
     named star in case we already have it under another catalog's name
     (`_reconcile_identified_star_ids`), and the result is merged into
     `stellar_catalog` rather than overwritten, since one star can carry
@@ -974,6 +1086,9 @@ def record_pipeline_stars(
         if target_id not in stellar_object.target_ids:
             stellar_object.target_ids.append(target_id)
 
+    stellar_objects = _adopt_saved_named_ids(
+        stellar_objects, catalog_access=catalog_access, target_id=target_id
+    )
     stellar_objects = _reconcile_position_only_star_ids(
         stellar_objects, catalog_access=catalog_access, target_id=target_id
     )

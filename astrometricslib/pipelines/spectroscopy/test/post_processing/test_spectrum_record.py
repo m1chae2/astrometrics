@@ -15,6 +15,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     metric,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import (
+    OBSERVED_SPECTRUM_NOTE,
     SpectrumRunRecord,
     build_classification,
     build_features_table,
@@ -253,7 +254,10 @@ def test_a_redshift_with_no_number_keeps_its_reason() -> None:
 
 
 def test_a_star_that_is_not_an_emission_source_stores_no_redshift() -> None:
-    """A redshift is stored for emission-line sources only."""
+    """A redshift is stored for emission-line sources only.
+
+    The typed star's reason is only the note that dust was not removed.
+    """
     measured = EmissionRedshift(redshift=0.01, redshift_err=0.003)
 
     record = build_classification(
@@ -261,7 +265,7 @@ def test_a_star_that_is_not_an_emission_source_stores_no_redshift() -> None:
     )
 
     assert record.redshift is None
-    assert record.reason is None
+    assert record.reason == OBSERVED_SPECTRUM_NOTE
 
 
 def test_the_extraction_errors_are_kept_as_a_private_array() -> None:

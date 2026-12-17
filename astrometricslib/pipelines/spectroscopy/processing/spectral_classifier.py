@@ -860,6 +860,44 @@ def type_range_and_class_probability(
     return type_range, class_probability
 
 
+# The spectral classes from hottest to coolest.
+_CLASS_LETTERS = "OBAFGKM"
+
+
+def emission_line_star_type_range(type_range: tuple[str, str]) -> tuple[str, str]:
+    """Widen the type range of a star that shows its own emission lines.
+
+    A star with hydrogen emission, such as a Be star, has a disc of gas
+    around it. The disc adds red light, so the continuum looks cooler than
+    the star is: gamma Cas (catalog B0.5IVe) reads B8 here. The range
+    therefore reaches back to the first reference of the next hotter class
+    (for a range that starts in B, the first O reference), so it holds a
+    star up to about one class hotter than it looks. The cool end stays,
+    because the disc does not make a star look hotter. This is a rule of
+    thumb checked on gamma Cas only, not a fitted range.
+
+    Parameters
+    ----------
+    type_range : `tuple` [`str`, `str`]
+        The 68% range from `type_range_and_class_probability`, as class
+        letter and subtype, earlier type first.
+
+    Returns
+    -------
+    type_range : `tuple` [`str`, `str`]
+        The widened range, earlier type first. A range that starts in class O
+        starts at the first O reference.
+    """
+    early_letter = type_range[0][0]
+    letter_index = _CLASS_LETTERS.find(early_letter)
+    hotter_letter = _CLASS_LETTERS[max(letter_index - 1, 0)] if letter_index >= 0 else early_letter
+    first_of_class = next(
+        (label for label in REFERENCE_SPECTRAL_TYPES if label.startswith(hotter_letter)),
+        REFERENCE_SPECTRAL_TYPES[0],
+    )
+    return _class_and_subtype(first_of_class), type_range[1]
+
+
 def _reduced_chi_square(
     observed_wavelength: np.ndarray,
     observed: np.ndarray,

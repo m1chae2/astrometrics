@@ -6,20 +6,33 @@ absorption gives a wrong type: the Be star gamma Cas (catalog B0IVe) was
 classified A5V, because its H-alpha and H-beta emission made it look like a
 star with weak Balmer lines. These tests build a spectrum from a real bundled
 reference plus an H-alpha emission line and check that the comparison leaves
-the line out, keeps the right type, and says what it did.
+the line out, keeps the right type, and says what it did. They also check
+that such a star is an emission-line star, not glowing gas, with a wider type
+range and no class probability, that a nebula with oxygen lines stays glowing
+gas, and that every typed star is told that dust was not removed.
 """
 
 import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter1d
 
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import (
+    OBSERVED_SPECTRUM_NOTE,
+    build_classification,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
     load_instrument_response,
 )
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    detects_only_hydrogen_lines,
+    is_emission_line_source,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     _get_reference_templates,
     classify_spectral_type,
+    emission_line_star_type_range,
+    type_range_and_class_probability,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 
@@ -222,3 +235,113 @@ def test_a_negligible_flagged_neighbor_window_is_not_excluded() -> None:
     )
 
     assert analysis.classification["excluded_windows_angstrom"] == []
+
+
+def _hydrogen_emission_star(halpha_height: float, hbeta_height: float, seed: int = 4) -> np.ndarray:
+    """Build a bright B0V spectrum with H-alpha and H-beta emission.
+
+    Parameters
+    ----------
+    halpha_height, hbeta_height : `float`
+        The heights of the two bumps, as fractions of the spectrum's level
+        at each line.
+    seed : `int`, optional
+        The seed of the small noise added.
+
+    Returns
+    -------
+    observed : `numpy.ndarray`
+        The spectrum on `WAVELENGTHS` with the instrument's response put on,
+        as the camera records it.
+    """
+    intensity = _reference_with_emission("B0V", emission_height=halpha_height, seed=seed)
+    intensity = _add_bump_at(intensity, centre_angstrom=4861.0, height=hbeta_height)
+    return intensity * RESPONSE.value_at(WAVELENGTHS)
+
+
+def test_a_b_star_with_h_alpha_emission_is_an_emission_line_star_with_a_wide_range() -> None:
+    """A B star with H-alpha emission is typed with an "e" and a wide range.
+
+    It is not glowing gas. Its range reaches back to the first O reference,
+    it gets no class probability, and the reason says the continuum type is
+    unreliable and that dust was not removed.
+    """
+    observed = _hydrogen_emission_star(halpha_height=0.5, hbeta_height=0.0)
+
+    analysis = analyze_spectrum(WAVELENGTHS, observed, _response_corrected(observed))
+    record = build_classification(
+        analysis.classification, is_emission_source=analysis.is_emission_line_source
+    )
+    plain = type_range_and_class_probability(analysis.classification["ranked_types"])
+
+    assert analysis.is_emission_line_source is False
+    assert analysis.classification["is_emission_line_star"] is True
+    assert record.spectral_type == "Be"
+    assert record.spectral_type_range is not None and plain[0] is not None
+    assert record.spectral_type_range[0] == "O5"
+    assert record.spectral_type_range[1] == plain[0][1]
+    assert record.class_probability is None
+    assert str(record.reason).startswith("emission-line star: continuum type unreliable")
+    assert "dust not removed" in str(record.reason)
+
+
+def test_a_b_star_with_h_alpha_and_h_beta_emission_is_a_star_not_glowing_gas() -> None:
+    """Two detected hydrogen lines on a bright star still make a star.
+
+    The emission-line detector detects both lines, which alone would call the
+    spectrum glowing gas, but a nebula also shines in lines of other atoms.
+    """
+    observed = _hydrogen_emission_star(halpha_height=1.5, hbeta_height=1.0)
+
+    analysis = analyze_spectrum(WAVELENGTHS, observed, _response_corrected(observed))
+
+    assert is_emission_line_source(analysis.emission_lines)
+    assert detects_only_hydrogen_lines(analysis.emission_lines)
+    assert analysis.is_emission_line_source is False
+    assert analysis.classification["spectral_type"].startswith("B")
+    assert analysis.classification["is_emission_line_star"] is True
+
+
+def test_a_nebula_with_oxygen_lines_stays_glowing_gas() -> None:
+    """Hydrogen plus [O III] emission on a bright star is still glowing gas."""
+    observed = _hydrogen_emission_star(halpha_height=1.5, hbeta_height=1.0)
+    observed = _add_bump_at(observed, centre_angstrom=5007.0, height=3.0)
+
+    analysis = analyze_spectrum(WAVELENGTHS, observed, _response_corrected(observed))
+    record = build_classification(
+        analysis.classification, is_emission_source=analysis.is_emission_line_source
+    )
+
+    assert analysis.is_emission_line_source is True
+    assert record.spectral_type is None
+    assert "glowing gas" in str(record.reason)
+    assert "emission-line star" not in str(record.reason)
+
+
+def test_an_ordinary_star_is_told_that_dust_was_not_removed() -> None:
+    """A star without emission keeps its range and gets the dust sentence."""
+    observed = _hydrogen_emission_star(halpha_height=0.0, hbeta_height=0.0)
+
+    analysis = analyze_spectrum(WAVELENGTHS, observed, _response_corrected(observed))
+    record = build_classification(
+        analysis.classification, is_emission_source=analysis.is_emission_line_source
+    )
+
+    assert analysis.classification["is_emission_line_star"] is False
+    assert record.spectral_type is not None and not record.spectral_type.endswith("e")
+    assert (record.spectral_type_range, record.class_probability) == type_range_and_class_probability(
+        analysis.classification["ranked_types"]
+    )
+    assert record.reason == OBSERVED_SPECTRUM_NOTE
+    assert "emission-line star" not in str(record.reason)
+
+
+@pytest.mark.parametrize(
+    ("measured", "widened"),
+    [(("B3", "A3"), ("O5", "A3")), (("A0", "A2"), ("B0", "A2")), (("O9", "B1"), ("O5", "B1"))],
+)
+def test_the_emission_line_star_range_reaches_one_class_hotter(
+    measured: tuple[str, str], widened: tuple[str, str]
+) -> None:
+    """The early end moves to the first reference of the next hotter class."""
+    assert emission_line_star_type_range(measured) == widened

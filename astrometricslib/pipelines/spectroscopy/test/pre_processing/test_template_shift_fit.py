@@ -9,6 +9,9 @@ a smooth response and white noise. They check that:
 
 * the known shift is recovered within its error, for an A star and a K star;
 * a noise-only spectrum is not called well measured;
+* the noise behind the explained-signal test is measured from the spectrum,
+  so errors that are too small and noise shared between neighbouring samples
+  do not count as signal;
 * a stretched wavelength scale shows in the scale check, not as a wrong
   offset;
 * the hydrogen lines fitted together count as one independent line;
@@ -22,6 +25,8 @@ import pytest
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import ResolutionProfile
 from astrometricslib.pipelines.spectroscopy.pre_processing.template_shift_fit import (
     TEMPLATE_SYSTEMATIC_ERROR_ANGSTROM,
+    WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL,
+    _empirical_noise_variance,
     fit_template_shift,
     prepare_templates,
 )
@@ -356,3 +361,94 @@ def test_the_template_fit_alone_applies_without_any_line() -> None:
     assert record.offset_angstrom == pytest.approx(
         12.0, abs=max(3.0 * (record.uncertainty_angstrom or 0.0), 3.0)
     )
+
+
+def shared_noise(seed: int) -> np.ndarray:
+    """Make unit-variance noise that neighbouring samples share.
+
+    Parameters
+    ----------
+    seed : `int`
+        The noise seed.
+
+    Returns
+    -------
+    noise : `numpy.ndarray`
+        One value per sample of `WAVELENGTHS`: the mean of two neighbouring
+        white-noise values, scaled back to a variance of 1, so the lag-1
+        correlation is 0.5.
+    """
+    white = np.random.default_rng(seed).normal(size=WAVELENGTHS.size + 1)
+    return (white[:-1] + white[1:]) / np.sqrt(2.0)
+
+
+def test_the_measured_noise_follows_the_real_noise_not_the_stored_errors() -> None:
+    """White noise with right errors gives 1; shared, under-rated noise more.
+
+    With errors 1.15 times too small the measured noise is 1.15 squared.
+    """
+    right = []
+    too_small = []
+    for seed in range(10):
+        white = np.random.default_rng(seed).normal(size=WAVELENGTHS.size)
+        right.append(_empirical_noise_variance(white, np.ones(WAVELENGTHS.size), white))
+        noise = shared_noise(seed)
+        too_small.append(_empirical_noise_variance(noise, np.full(WAVELENGTHS.size, 1.0 / 1.15), noise))
+
+    assert np.mean(right) == pytest.approx(1.0, abs=0.1)
+    assert np.mean(too_small) == pytest.approx(1.15**2, rel=0.1)
+
+
+@pytest.mark.parametrize("seed", [0, 2, 3])
+def test_shared_noise_with_small_errors_does_not_hide_a_matching_reference(seed: int) -> None:
+    """A star with shared noise and too-small errors passes the explained test.
+
+    The errors given are 1.15 times too small, as on real spectra.
+    """
+    wavelengths, smooth, _ = make_spectrum("A2V", 9.0, 0.0, seed=1)
+    true_errors = 0.06 * smooth
+    brightness = smooth + true_errors * shared_noise(seed)
+
+    fit = fit_template_shift(
+        wavelengths, brightness, templates_without("A2V"), BLUR_ANGSTROM, true_errors / 1.15
+    )
+
+    assert fit is not None
+    assert fit.explained_signal_fraction >= WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL.default
+    assert fit.is_well_measured is True
+    assert fit.offset_angstrom == pytest.approx(9.0, abs=3.0 * fit.offset_error_angstrom)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_shared_noise_alone_is_not_well_measured(seed: int) -> None:
+    """A flat spectrum with shared noise and small errors is refused."""
+    brightness = 1000.0 * (1.0 + 0.05 * shared_noise(seed))
+
+    fit = fit_template_shift(
+        WAVELENGTHS,
+        brightness,
+        templates_without("A2V"),
+        BLUR_ANGSTROM,
+        np.full(WAVELENGTHS.size, 50.0 / 1.15),
+    )
+
+    assert fit is not None
+    assert fit.is_well_measured is False
+
+
+def test_unrelated_dips_explain_too_little_to_be_well_measured() -> None:
+    """Three dips at no star's line wavelengths fit no reference."""
+    sigma = BLUR_ANGSTROM / 2.355
+    continuum = np.ones(WAVELENGTHS.size)
+    for centre in (4710.0, 6020.0, 7480.0):
+        continuum -= 0.3 * np.exp(-0.5 * ((WAVELENGTHS - centre) / sigma) ** 2)
+    noise = np.random.default_rng(2).normal(size=WAVELENGTHS.size)
+    brightness = 1000.0 * continuum * (1.0 + 0.01 * noise)
+
+    fit = fit_template_shift(
+        WAVELENGTHS, brightness, templates_without("none"), BLUR_ANGSTROM, np.full(WAVELENGTHS.size, 10.0)
+    )
+
+    assert fit is not None
+    assert fit.explained_signal_fraction < WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL.default
+    assert fit.is_well_measured is False

@@ -43,7 +43,7 @@ Learn more: [*Astronomy 2e*, 17.3 The Spectra of Stars (and Brown Dwarfs)](https
 
 ## Dust reddening
 
-Dust between a star and the telescope absorbs blue light more than red light, so the star looks redder than it is. This reddening makes a hot star look cooler. It is measured as the extra B−V color, called the color excess. A catalog value of the reddening is used only to check the results across many stars. The software does not report a reddening of its own, because the values it measured did not agree with the catalog values.
+Dust between a star and the telescope absorbs blue light more than red light, so the star looks redder than it is. This reddening makes a hot star look cooler. It is measured as the extra B−V color, called the color excess. The software finds a star's type from its spectrum as observed and does not remove the dust yet, so a star behind a lot of dust gets a cooler type than it has. A catalog value of the reddening is used only to check the results across many stars. The software does not report a reddening of its own, because the values it measured did not agree with the catalog values.
 
 Learn more: [*Astronomy 2e*, 20.3 Cosmic Dust](https://openstax.org/books/astronomy-2e/pages/20-3-cosmic-dust).
 

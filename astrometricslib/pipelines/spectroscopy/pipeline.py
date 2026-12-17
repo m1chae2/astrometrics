@@ -1498,6 +1498,9 @@ class SpectroscopyPipeline:
         self.config = config
         self.observatory_site = observatory_site
         self.atmospheric_conditions = atmospheric_conditions
+        # The sky map `process` was given for this run
+        # (see `_refraction_sky_map`).
+        self._sky_map: Any | None = None
         # The catalog that gives each star's reddening. Built here but asked
         # only for a star that carries a Gaia DR3 id (see `star_reddening`).
         self.reddening_driver = (drivers or Drivers()).reddening_or_default()
@@ -1656,6 +1659,7 @@ class SpectroscopyPipeline:
         limit: int | None = None,
         auto_detect_angle: bool = True,
         target_star_ids: Iterable[str] = (),
+        sky_map: Any | None = None,
     ) -> list[StellarObject]:
         """Process all the stars we found in an image.
 
@@ -1688,6 +1692,12 @@ class SpectroscopyPipeline:
             The ids of the stack's target star. A spectrum below
             `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` is dropped, except the
             target's, which is kept (flagged by its input quality).
+        sky_map : `astropy.wcs.WCS`, optional
+            A sky map (WCS) for this picture's pixels, used by the refraction
+            correction when the picture's own header has none: the spectral
+            stack's own plate solution, or the target's solved direct stack's
+            solution moved onto this picture (see the spectroscopy runner).
+            The picture's own sky map is always used first.
 
         Returns
         -------
@@ -1697,6 +1707,7 @@ class SpectroscopyPipeline:
             in `last_run_records`.
         """
         self.target_star_ids = frozenset(target_star_ids)
+        self._sky_map = sky_map
         self._star_records = dict(stars or {})
         self.last_run_records = []
         # A trail much wider than the other stars' marks an extended object (a
@@ -3209,13 +3220,37 @@ class SpectroscopyPipeline:
             np.asarray(result["wavelengths"], dtype=float) * 10.0,
             np.asarray(result["intensities"], dtype=float),
             header=getattr(image, "header", None),
-            wcs=getattr(image, "wcs", None),
+            wcs=self._refraction_sky_map(image),
             target_pixel_xy=(float(result["target_pos"][0]), float(result["target_pos"][1])),
             dispersion_image_angle_degrees=dispersion_image_angle_degrees,
             site=self.observatory_site,
             conditions=self.atmospheric_conditions,
             dispersion_angstrom_per_px=dispersion,
         )
+
+    def _refraction_sky_map(self, image: AstrometricsImage) -> Any | None:
+        """Give the sky map (WCS) the refraction correction reads.
+
+        A spectral stack's header seldom holds a sky map. The picture's own
+        sky map is used when it has sky axes; otherwise the one `process`
+        was given (the stack's plate solution or the direct stack's solution
+        moved onto it).
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The frame the spectrum was extracted from.
+
+        Returns
+        -------
+        sky_map : `astropy.wcs.WCS` or `None`
+            The sky map, or `None` when there is none (the refraction record
+            then says so).
+        """
+        own = getattr(image, "wcs", None)
+        if own is not None and getattr(own, "has_celestial", False):
+            return own
+        return self._sky_map if self._sky_map is not None else own
 
     def _process_single_star(
         self,

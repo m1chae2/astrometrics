@@ -42,6 +42,7 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
 from astrometricslib.pipelines.shared.star_recording import (
     _reconcile_identified_star_ids,
     merge_astrometry_stellar_object,
+    merge_spectroscopy_stellar_object,
     record_pipeline_stars,
 )
 
@@ -519,3 +520,98 @@ def test_a_later_run_merges_a_pair_saved_for_one_star(catalog_access: CatalogAcc
     assert list(row.light_curve["flux"].value) == [7.0]
     assert row._holds_part("spectra")
     assert "* bet01 Cyg" in [row.name, *row.catalog.aliases]
+
+
+def _record_spectra(catalog_access: CatalogAccess, *stars: StellarObject) -> list[StellarObject]:
+    """Save stars the way the spectroscopy pipeline does.
+
+    Returns
+    -------
+    recorded : `list` [`StellarObject`]
+        The stars as recorded.
+    """
+    recorded, _ = record_pipeline_stars(
+        list(stars),
+        catalog_access=catalog_access,
+        target_id="M 13",
+        merge_function=merge_spectroscopy_stellar_object,
+        already_dropped=True,
+        measured_only=True,
+    )
+    return recorded
+
+
+def test_a_new_position_only_star_at_a_saved_gaia_row_is_saved_under_the_gaia_id(
+    catalog_access: CatalogAccess,
+) -> None:
+    """Verify a FIELD_J star of a new run merges into the saved Gaia row.
+
+    This is the M 27 case: an earlier run saved the star as ``Gaia DR3 7``
+    with a light curve, and a later spectroscopy run could not name the star
+    and gave it a ``FIELD_J`` id about 2 arcseconds away. One row must hold
+    the light curve and the new spectrum.
+    """
+    _save(catalog_access, _star("Gaia DR3 7", light_curve=_curve(5.0), catalog=_catalog(7)))
+    new_star = _position_only_star(2.1, light_curve=None, spectra=[_spectrum(spectral_type="M2")])
+
+    (recorded,) = _record_spectra(catalog_access, new_star)
+
+    assert recorded.id == "Gaia DR3 7"
+    assert _saved_ids(catalog_access) == ["Gaia DR3 7"]
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 7"])
+    assert list(row.light_curve["flux"].value) == [5.0]
+    assert row._holds_part("spectra")
+    assert row.catalog is not None and row.catalog.gaia_source_id == 7
+
+
+def test_a_saved_position_only_row_and_its_gaia_row_merge_on_the_next_run(
+    catalog_access: CatalogAccess,
+) -> None:
+    """Verify a FIELD_J row and a Gaia row saved for one star become one.
+
+    The library already holds both rows (the duplicate an earlier run left).
+    A run that finds the star again without a name folds them together
+    under the Gaia id, keeping the FIELD_J row's spectrum and the Gaia row's
+    light curve.
+    """
+    field_row = _position_only_star(2.1, light_curve=None, spectra=[_spectrum()])
+    _save(catalog_access, _star("Gaia DR3 7", light_curve=_curve(5.0), catalog=_catalog(7)), field_row)
+    rerun_star = _position_only_star(2.1, light_curve=None, spectra=[_spectrum(spectral_type="M2")])
+
+    (recorded,) = _record_spectra(catalog_access, rerun_star)
+
+    assert recorded.id == "Gaia DR3 7"
+    assert _saved_ids(catalog_access) == ["Gaia DR3 7"]
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 7"])
+    assert list(row.light_curve["flux"].value) == [5.0]
+    assert row._holds_part("spectra")
+
+
+def test_a_position_only_star_five_arcsec_from_a_gaia_row_is_another_star(
+    catalog_access: CatalogAccess,
+) -> None:
+    """Verify a FIELD_J star 5 arcsec from a saved Gaia row keeps its row."""
+    _save(catalog_access, _star("Gaia DR3 7"))
+    new_star = _position_only_star(5.0)
+
+    (recorded,) = _record(catalog_access, new_star)
+
+    assert recorded.id == new_star.id
+    assert _saved_ids(catalog_access) == sorted(["Gaia DR3 7", new_star.id])
+
+
+def test_a_position_only_star_next_to_a_named_star_of_the_same_run_stays_apart(
+    catalog_access: CatalogAccess,
+) -> None:
+    """Verify a FIELD_J star does not take a named id this run also saves.
+
+    The run saw two separate stars there, so they must not collapse onto
+    one row.
+    """
+    _save(catalog_access, _star("Gaia DR3 7"))
+    new_star = _position_only_star(2.0)
+
+    _record(catalog_access, _star("Gaia DR3 7"), new_star)
+
+    assert new_star.id.startswith("FIELD_J")
+    assert _saved_ids(catalog_access) == sorted(["Gaia DR3 7", new_star.id])

@@ -185,13 +185,24 @@ WELL_MEASURED_MINIMUM_CHI_SQUARE_DROP = TunedParameter(
 
 # A fit is called well measured only when the best reference explains at least
 # this fraction of the lines' signal. The signal is the squared, error-scaled
-# line power minus what noise alone would give (one per degree of freedom). A
-# reference that matches the lines explains nearly all of it, whatever the
-# noise: 0.9 for an A star read against a neighbouring A type, 0.85 for a K
-# star. A reference that does not describe the spectrum (not a star's, or a
-# bright peak that no absorption reference holds) explains little: 0.05 for
-# three unrelated dips, 0.46 for a Be star's peaks. Half keeps a margin on
-# both sides. Set at the #239 validation run.
+# line power minus the power of the noise, and the noise is measured from the
+# spectrum (`_empirical_noise_variance`), because on real spectra the stored
+# errors are about 1.15 times too small and neighbouring samples share noise
+# (lag-1 correlation about 0.2 to 0.6), so the stored errors alone counted
+# noise as signal and the fraction came out at 0.06 to 0.19 for most spectra.
+# A reference that does not describe the spectrum still explains little: 0 for
+# three unrelated dips, 0.3 to 0.45 for a Be star's peaks (synthetic).
+# Measured 2026-12-16 on the #239 copy of the library: 365 stored spectra
+# (341 distinct) of Navi, M 27, Vega and M 13, refitted. Of the fits that pass
+# the edge, error and drop tests, 27 have a cross-check from the lines (the
+# independent lines, else the mean of the leave-one-out check lines), and a fit
+# agrees when the two differ by at most `METHOD_AGREEMENT_MAXIMUM_SIGMAS`
+# combined errors. Youden's J (agreeing fits passed minus disagreeing fits
+# passed) peaks at 0.5: 19 of 20 agreeing fits pass, 2 of 7 disagreeing fits
+# pass (area under the curve 0.85; the stored-error fraction gave 13 of 20 and
+# 1 of 7 at the same limit). Holding out M 13, Navi or Vega gives 0.5 again;
+# all 7 disagreeing fits are in M 27, so holding it out leaves no refusals to
+# set the limit and is no test. A small sample.
 WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL = TunedParameter(
     name="spectroscopy.template_shift_minimum_explained_signal",
     default=0.5,
@@ -200,7 +211,11 @@ WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL = TunedParameter(
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
-    status=EvidenceStatus.DESIGN_ESTIMATE,
+    # Partly measured: 27 cross-checked fits, and every disagreeing fit is in
+    # M 27, so holding M 27 out cannot test the limit. Remeasure on all 17
+    # Star Analyzer targets in the #239 step 8 run.
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("2026-12-16: Navi, M 27, Vega and M 13 (365 stored spectra, 27 with a line cross-check)",),
 )
 
 
@@ -324,9 +339,9 @@ class TemplateShiftFit:
     chi_square : `numpy.ndarray`
         The best reference's chi-square at each offset of the grid.
     explained_signal_fraction : `float`
-        The fraction of the lines' signal (their power less the power noise
-        alone would give) that the best reference explains at the best
-        offset, 0 to 1.
+        The fraction of the lines' signal (their power less the power of the
+        noise measured from the spectrum, see `_empirical_noise_variance`)
+        that the best reference explains at the best offset, 0 to 1.
     """
 
     offset_angstrom: float
@@ -373,6 +388,54 @@ def _pseudo_continuum(
     smooth_samples = max((median_samples // 3) | 1, 3)
     shape = median_filter(flux, size=median_samples, mode="nearest")
     return uniform_filter1d(shape, size=smooth_samples, mode="nearest")
+
+
+def _empirical_noise_variance(lines: np.ndarray, errors: np.ndarray, residual: np.ndarray) -> float:
+    """Measure the noise of one sample, in units of its stored error squared.
+
+    The stored errors of real spectra are about 1.15 times too small, and the
+    noise of neighbouring samples is shared (the extraction spreads each
+    pixel's light over two samples). Noise that is shared looks like a line
+    to the fit, so the explained-signal test would count it as signal. Here
+    the noise is measured from the spectrum instead:
+
+    * The scatter of the differences of neighbouring samples, divided by the
+      square root of 2 (the median absolute deviation, times 1.4826, so the
+      lines do not count). For white noise this is the noise of one sample.
+    * Shared noise makes neighbours alike, which shrinks their differences
+      by the factor ``1 - r``, where ``r`` is the correlation of neighbouring
+      samples of the fit's residual. The variance is divided by ``1 - r`` to
+      undo that.
+
+    Parameters
+    ----------
+    lines : `numpy.ndarray`
+        The compared samples' lines (brightness over slow shape, minus 1), in
+        wavelength order.
+    errors : `numpy.ndarray`
+        Their stored 1-sigma errors, in the same units.
+    residual : `numpy.ndarray`
+        The lines minus the best reference's lines at the best offset.
+
+    Returns
+    -------
+    noise_variance : `float`
+        The variance of one sample's noise divided by its stored error
+        squared. 1 when the stored errors are right and the noise is not
+        shared.
+    """
+    scaled = lines / errors
+    differences = np.diff(scaled)
+    variance = (1.4826 * float(np.median(np.abs(differences - np.median(differences))))) ** 2 / 2.0
+    scaled_residual = residual / errors
+    centred = scaled_residual - scaled_residual.mean()
+    denominator = float(centred @ centred)
+    lag_one = float(centred[:-1] @ centred[1:]) / denominator if denominator > 0 else 0.0
+    # A correlation of 1 would mean no independent samples at all; it is held
+    # just below 1 so the division stays finite (the signal power then comes
+    # out at or below 0 and the fit explains nothing).
+    lag_one = min(max(lag_one, 0.0), 0.999)
+    return variance / (1.0 - lag_one)
 
 
 def prepare_templates(
@@ -586,6 +649,7 @@ def fit_template_shift(
 
     best_name = ""
     best_curve = None
+    best_model = None
     all_curves = []
     for template in templates:
         # A spectrum whose wavelengths read too high by an offset has the
@@ -603,7 +667,12 @@ def fit_template_shift(
         if best_curve is None or float(curve.min()) < float(best_curve.min()):
             best_curve = curve
             best_name = template.name
-    if best_curve is None:
+            # The best reference's lines at its best offset, scaled by the
+            # fitted depth, for the residual the noise check reads.
+            index = int(np.argmin(curve))
+            depth = max(float(cross[index]), 0.0) / float(power[index]) if power[index] > 0 else 0.0
+            best_model = depth * template_lines[index]
+    if best_curve is None or best_model is None:
         return None
 
     # Two numbers were fitted (the offset and the depth multiplier).
@@ -613,7 +682,12 @@ def fit_template_shift(
     scale = max(reduced, 1.0)
     scaled = best_curve / scale
     drop = float((np.median(scaled)) - scaled[lowest])
-    signal_power = total_power - degrees_of_freedom
+    # The noise power is measured from the spectrum itself, not taken from
+    # the stored errors alone (see `_empirical_noise_variance`).
+    noise_variance = _empirical_noise_variance(
+        compared_lines, sample_errors[compared], compared_lines - best_model
+    )
+    signal_power = total_power - degrees_of_freedom * noise_variance
     explained = (
         float(np.clip((total_power - best_curve[lowest]) / signal_power, 0.0, 1.0))
         if signal_power > 0

@@ -9,7 +9,8 @@ with the detections of the same stack.
 These tests run `SpectroscopyPipelineAdapter` with the zero-order
 search, the placement, the reference stars and the extraction replaced by
 stand-ins, and check which solution names the stars, which stack's
-detections are read and which frame center the reference stars are
+detections are read, which sky map the extraction gets for the refraction
+correction, and which frame center the reference stars are
 chosen around. With no solution at all the adapter refuses; the stage
 runner skips the
 stage first.
@@ -97,6 +98,7 @@ class _Calls:
         self.solution_calls: list[dict] = []
         self.sky_map_calls = 0
         self.detections_stack_path: str | None = None
+        self.process_keywords: dict[str, Any] = {}
 
 
 @pytest.fixture
@@ -119,13 +121,14 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
             self.last_run_records: list = []
 
         def process(self, image: Any, placements: Any, **keywords: Any) -> list:
-            """Extract nothing.
+            """Extract nothing, and record the keywords it was given.
 
             Returns
             -------
             stars : `list`
                 Empty.
             """
+            recorded.process_keywords = dict(keywords)
             return []
 
     def identify_via_solution(spectral: list, reference: list, wcs: Any, **kwargs: Any) -> int:
@@ -399,3 +402,49 @@ def test_the_run_names_its_job_on_the_spectra_it_makes(
 
     assert seen[0].job_id == "job-42"
     assert seen[0].target_id == "Vega"
+
+
+def test_the_spectral_stacks_own_solution_is_given_to_the_extraction(tmp_path: Path, calls: _Calls) -> None:
+    """Verify the extraction gets the solved spectral stack's sky map."""
+    imaging = _write_stack(tmp_path / "imaging.fits", None)
+    spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
+
+    _run(target, spectral)
+
+    sky_map = calls.process_keywords["sky_map"]
+    assert sky_map is not None
+    assert sky_map.wcs.crval[0] == pytest.approx(SPECTRAL_CENTER[0])
+
+
+def test_the_direct_stacks_solution_moved_onto_the_spectral_stack_is_given_to_the_extraction(
+    tmp_path: Path, calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the extraction gets the direct stack's solution, moved."""
+    moved = object()
+    monkeypatch.setattr(
+        spectral_star_registration, "solution_shifted_onto_spectral_image", lambda *_args: moved
+    )
+    imaging = _write_stack(tmp_path / "imaging.fits", IMAGING_CENTER)
+    spectral = _write_stack(tmp_path / "spectral.fits", None)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            ),
+        ],
+    )
+
+    _run(target, spectral)
+
+    assert calls.process_keywords["sky_map"] is moved

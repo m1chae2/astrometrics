@@ -35,7 +35,11 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
     VERDICT_DETECTED as EMISSION_LINE_DETECTED,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    VERDICT_UNCLEAR as EMISSION_LINE_UNCLEAR,
+)
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
     detect_emission_lines,
+    detects_only_hydrogen_lines,
     is_emission_line_source,
     line_half_width_angstrom,
     refuse_nebula_light_lines,
@@ -192,7 +196,15 @@ def _emission_windows(
 def _emission_line_detector_confirms(
     feature: dict[str, object], emission_lines: list[dict[str, object]]
 ) -> bool:
-    """Say whether the emission-line detector detected the line a bump sits on.
+    """Say whether the emission-line detector also sees a bump's line.
+
+    "Sees" means detected or unclear: at least `UNCLEAR_SIGNIFICANCE` (3)
+    error bars above zero. The feature test has already found the bump, so
+    the detector only has to agree that a line is there. Its error bar on a
+    bright star is set mostly by how badly its smooth local continuum
+    follows the star's broad Balmer absorption, not by noise, so 5 sigma
+    there is too strict: gamma Cas's H-alpha (feature test 10.9 sigma) reads
+    4.2 sigma. A line refused as nebula light does not count.
 
     Parameters
     ----------
@@ -206,11 +218,12 @@ def _emission_line_detector_confirms(
     -------
     is_confirmed : `bool`
         `True` when an entry that holds the feature's Balmer line (alone or
-        blended, as in "H-alpha + [N II]") has the verdict detected.
+        blended, as in "H-alpha + [N II]") has the verdict detected or
+        unclear.
     """
     balmer_line = str(feature["feature"]).split("(")[-1].strip(")")
     return any(
-        entry["verdict"] == EMISSION_LINE_DETECTED
+        entry["verdict"] in (EMISSION_LINE_DETECTED, EMISSION_LINE_UNCLEAR)
         and any(balmer_line in str(member) for member in entry["members"])  # type: ignore[attr-defined]
         for entry in emission_lines
     )
@@ -219,17 +232,23 @@ def _emission_line_detector_confirms(
 def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict[str, object]]) -> bool:
     """Say whether the star shows an emission line worth an "e".
 
-    The feature test must find the emission (detected, or possible with a
-    bump at least `INCONCLUSIVE_MINIMUM_DEPTH` deep), and the emission-line
-    detector must also detect that Balmer line. The feature test alone is not
+    A star that does is an emission-line star, such as a Be star: a star
+    with significant Balmer emission over its own absorption spectrum. The
+    feature test must find the emission (detected, or possible with a bump
+    at least `INCONCLUSIVE_MINIMUM_DEPTH` deep), and the emission-line
+    detector must also see that Balmer line (detected or unclear, see
+    `_emission_line_detector_confirms`). The feature test alone is not
     enough: it makes two bump tests per spectrum, so noise alone gives about
     2.5% of them a "possible" or better verdict, and the real library
     shows more such bumps than that in K and M stars, where bands of the
     star's own spectrum stand up against the local continuum. The detector
-    fits the line and its blur together and needs 5 sigma, a separate test
-    with a separate failure mode. On the stored library this keeps gamma
-    Cassiopeiae (H-alpha, depth 0.27; detector 8.6 sigma) and drops the
-    other "e" marks that the detector does not support.
+    fits the line and its blur together, a separate test with a separate
+    failure mode. On the 344 spectra of the copy of the library recomputed
+    on 2026-12-16 this marks three stars: gamma Cassiopeiae (H-alpha, depth
+    0.27; detector 4.2 sigma), one other Navi field star (depth 0.66,
+    detector 4.3 sigma) and HD 345471 in the M 27 field (detector 9.6
+    sigma). With the detector held to 5 sigma only HD 345471 was marked and
+    gamma Cas was not.
 
     Parameters
     ----------
@@ -563,6 +582,20 @@ def analyze_spectrum(
             resolution_element_angstrom=resolution_element_angstrom,
         )
     is_emission_source = is_emission_line_source(emission_lines)
+    # A star bright enough to classify whose detected lines are all hydrogen
+    # is a star with its own hydrogen emission, such as a Be star (gamma Cas
+    # shows H-alpha and H-beta), not glowing gas: a nebula also shines in
+    # lines of other atoms. It is classified like any star, and the "e" and
+    # the wider type range below say that it shows emission.
+    if (
+        is_emission_source
+        and detects_only_hydrogen_lines(emission_lines)
+        and (
+            signal_to_noise is None
+            or signal_to_noise >= resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value
+        )
+    ):
+        is_emission_source = False
 
     # A star above the cut above but below the feature limit has a continuum,
     # yet too little signal for an absorption line to be found (see
@@ -705,6 +738,11 @@ def analyze_spectrum(
     # class letter, with a subtype only when decisive and an "e" for emission
     # (see `reported_spectral_type`).
     has_emission_feature = _shows_emission(features, emission_lines)
+    # A typed star that shows its own emission is an emission-line star. Its
+    # continuum type is less sure (see `build_classification`).
+    classification["is_emission_line_star"] = (
+        has_emission_feature and classification["spectral_type"] != "Unknown"
+    )
     classification["spectral_type"] = reported_spectral_type(classification, has_emission_feature)
     return SpectrumAnalysis(
         classification,

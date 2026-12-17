@@ -776,6 +776,9 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             stars=stars,
             limit=limit,
             target_star_ids=target_star_ids,
+            # The same sky map named and placed the stars. The refraction
+            # correction reads it too, since the stack's header has none.
+            sky_map=spectral_image_wcs,
         )
         stellar_objects, star_id_breakdown, flagged_spectral_classifications = (
             record_and_flag_spectroscopy_stars(

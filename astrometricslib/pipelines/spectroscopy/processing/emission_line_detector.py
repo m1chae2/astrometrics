@@ -750,6 +750,41 @@ def is_emission_line_source(lines: list[dict[str, object]]) -> bool:
     return detected_count >= resolve(MINIMUM_DETECTED_FOR_EMISSION_SOURCE).value
 
 
+# The line groups a star's own emission falls in. A Be star (a hot star
+# spinning so fast that it throws off a disc of gas) shines in hydrogen:
+# H-alpha, and in a strong case H-beta too. At this resolution H-alpha
+# cannot be told from the [N II] lines beside it, so its group counts.
+# Glowing gas (a nebula) also shines in lines of other atoms, such as
+# [O III], [S II] or helium.
+HYDROGEN_LINE_GROUPS: frozenset[str] = frozenset({"H-beta", "H-alpha + [N II]"})
+
+
+def detects_only_hydrogen_lines(lines: list[dict[str, object]]) -> bool:
+    """Say whether every detected line or blend is a hydrogen line.
+
+    A star with hydrogen emission, such as a Be star, can show both H-alpha
+    and H-beta, which makes two detected lines. Glowing gas also shows lines
+    of other atoms. This test lets the caller tell the two apart.
+
+    Parameters
+    ----------
+    lines : `list` [`dict`]
+        The entries from `detect_emission_lines`.
+
+    Returns
+    -------
+    only_hydrogen : `bool`
+        `True` when at least one entry was detected and every member of every
+        detected entry is in `HYDROGEN_LINE_GROUPS`.
+    """
+    detected = [entry for entry in lines if entry["verdict"] == VERDICT_DETECTED]
+    return bool(detected) and all(
+        str(member) in HYDROGEN_LINE_GROUPS
+        for entry in detected
+        for member in entry["members"]  # type: ignore[attr-defined]
+    )
+
+
 def refuse_nebula_light_lines(
     star_lines: list[dict[str, object]],
     wavelength_angstrom: np.ndarray,

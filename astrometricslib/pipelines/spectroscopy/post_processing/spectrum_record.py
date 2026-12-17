@@ -50,6 +50,7 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
     EmissionRedshift,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    emission_line_star_type_range,
     type_range_and_class_probability,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
@@ -190,6 +191,21 @@ def _redshift_note(emission_redshift: EmissionRedshift) -> str:
     return "; ".join([text, *emission_redshift.notes])
 
 
+# Said for every typed star: the type is read from the spectrum as it
+# arrives, and dust between us and the star makes it redder, so it looks
+# cooler. No reddening is removed (see the reddening note below).
+OBSERVED_SPECTRUM_NOTE = (
+    "type measured on the observed spectrum with interstellar dust not removed, "
+    "so a star behind dust reads cooler than it is"
+)
+
+# Said for a typed star that shows its own emission lines.
+EMISSION_LINE_STAR_NOTE = (
+    "emission-line star: continuum type unreliable, because light from the gas around the star "
+    "makes it look cooler; the range reaches one class hotter and no class probability is given"
+)
+
+
 def build_classification(
     classification: Mapping[str, Any],
     *,
@@ -202,6 +218,14 @@ def build_classification(
     group holds the registered metrics made from them. The 68% type range and
     the class probability come from the candidates' scores (see
     `type_range_and_class_probability`); a spectrum with no type has neither.
+
+    An emission-line star (``classification["is_emission_line_star"]``, set
+    by `analyze_spectrum`) gets the wider range of
+    `emission_line_star_type_range` and no class probability: the class
+    probability was calibrated on stars whose continuum follows their type,
+    and the gas around an emission-line star breaks that. The reason starts
+    with `EMISSION_LINE_STAR_NOTE`. Every typed star's reason ends with
+    `OBSERVED_SPECTRUM_NOTE`.
 
     Our own reddening (`reddening_ebv` and its range) stays `None` for every
     star. Fitting E(B-V) together with the type failed the check across all
@@ -219,7 +243,8 @@ def build_classification(
     classification : `~collections.abc.Mapping`
         The result of `classify_spectral_type` (or an ``"Unknown"`` result).
     is_emission_source : `bool`
-        Whether the spectrum shows at least two emission lines.
+        Whether the spectrum is glowing gas
+        (`SpectrumAnalysis.is_emission_line_source`).
     emission_redshift : `EmissionRedshift`, optional
         The redshift measurement of an emission-line source
         (`SpectrumAnalysis.emission_redshift`). `None` means none was tried.
@@ -244,6 +269,13 @@ def build_classification(
         if has_type
         else (None, None)
     )
+    if has_type:
+        is_emission_line_star = bool(classification.get("is_emission_line_star"))
+        if is_emission_line_star:
+            type_range = emission_line_star_type_range(type_range) if type_range is not None else None
+            class_probability = None
+        notes = [EMISSION_LINE_STAR_NOTE] if is_emission_line_star else []
+        reason = "; ".join([*notes, *([reason] if reason else []), OBSERVED_SPECTRUM_NOTE])
     return SpectrumClassification(
         spectral_type=spectral_type if has_type else None,
         spectral_type_range=type_range,

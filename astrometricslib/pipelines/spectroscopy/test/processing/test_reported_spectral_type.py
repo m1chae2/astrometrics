@@ -116,13 +116,18 @@ def test_the_checkpoint_distance_uses_the_letter() -> None:
         ("possible", 0.03, "detected", False),
         ("inconclusive", 0.5, "detected", False),
         ("possible", 0.29, "not_seen", False),
-        ("detected", 0.33, "unclear", False),
+        ("possible", 0.27, "unclear", True),
+        ("detected", 0.33, "nebula_light", False),
     ],
 )
 def test_the_e_needs_the_feature_test_and_the_emission_line_detector(
     verdict: str, depth: float, detector_verdict: str, expected: bool
 ) -> None:
-    """Gamma Cas counts; a bump the detector misses does not."""
+    """Gamma Cas counts; a bump the detector misses or refuses does not.
+
+    Gamma Cas's H-alpha is a possible bump 0.27 deep that the detector sees
+    at 4.2 sigma (unclear), which is enough.
+    """
     from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
 
     emission = {

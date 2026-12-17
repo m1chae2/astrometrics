@@ -5,7 +5,9 @@ raw-frame checkpoint carries, first from hand-made refraction records, then
 on a result that the real pipeline builds from a synthetic spectral frame
 with a WCS, a time and an observatory site. The pipeline tests check that the
 wavelengths move the right way, that the result stores the record, that a
-missing site or a low target leaves the wavelengths alone, and that the
+missing site or a low target leaves the wavelengths alone, that a sky map
+given to the run stands in for a frame with none (the frame's own comes
+first), and that the
 record survives a round trip through its camelCase form.
 """
 
@@ -218,6 +220,7 @@ def _build_pipeline_result(
     site: ObservatorySite | None = SITE,
     conditions: AtmosphericConditions | None = CONDITIONS,
     with_wcs: bool = True,
+    given_sky_map_angle_degrees: float | None = None,
 ) -> tuple[AppliedSpectrum, np.ndarray]:
     """Extract a synthetic star with a WCS and time, and build its result.
 
@@ -233,6 +236,10 @@ def _build_pipeline_result(
         The air's conditions given to the pipeline.
     with_wcs : `bool`, optional
         Whether the image carries a WCS.
+    given_sky_map_angle_degrees : `float`, optional
+        When set, the pipeline is also given a sky map of its own (as the
+        runner gives the plate solution), with the dispersion this many
+        degrees from the parallactic angle.
 
     Returns
     -------
@@ -255,6 +262,9 @@ def _build_pipeline_result(
     pipeline = _build_pipeline("traced")
     pipeline.observatory_site = site
     pipeline.atmospheric_conditions = conditions
+    if given_sky_map_angle_degrees is not None:
+        _, zenith_angle = parallactic_angle_deg(target, MID_EXPOSURE, SITE)
+        pipeline._sky_map = _wcs_with_x_axis_at(target, zenith_angle + given_sky_map_angle_degrees)
     extraction = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
     return apply_result(pipeline, extraction, image), np.array(extraction["wavelengths"]) * 10.0
 
@@ -418,6 +428,33 @@ def test_without_a_wcs_the_pipeline_skips_the_correction_and_flags_it() -> None:
     assert "dar_not_computed" in result.record.stage_quality[0].flags
     assert result.calibration.differential_refraction is not None
     assert result.calibration.differential_refraction.is_computed is False
+
+
+def test_a_given_sky_map_stands_in_when_the_frame_has_none() -> None:
+    """The plate solution given to the run stands in for a missing WCS."""
+    with_header_wcs, raw = _build_pipeline_result()
+    with_given_map, _ = _build_pipeline_result(with_wcs=False, given_sky_map_angle_degrees=0.0)
+
+    record = with_given_map.calibration.differential_refraction
+    assert record is not None
+    assert record.is_computed is True
+    assert record.is_applied is True
+    assert "dar_not_computed" not in with_given_map.record.stage_quality[0].flags
+    np.testing.assert_allclose(
+        np.array(with_given_map.wavelengths_angstrom), np.array(with_header_wcs.wavelengths_angstrom)
+    )
+    assert not np.allclose(np.array(with_given_map.wavelengths_angstrom), raw)
+
+
+def test_the_frames_own_sky_map_comes_before_a_given_one() -> None:
+    """A frame with its own WCS ignores the sky map given to the run."""
+    header_only, _ = _build_pipeline_result()
+    both, _ = _build_pipeline_result(given_sky_map_angle_degrees=90.0)
+
+    assert both.calibration.differential_refraction is not None
+    assert both.calibration.differential_refraction.parallactic_to_dispersion_angle_deg == pytest.approx(
+        header_only.calibration.differential_refraction.parallactic_to_dispersion_angle_deg
+    )
 
 
 def test_without_given_conditions_the_pipeline_uses_the_standard_atmosphere() -> None:

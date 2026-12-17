@@ -12,7 +12,8 @@ the library's records of them (their measured sky position and their catalog
 values), with a brightness cut (`REFERENCE_FAINT_LIMIT_G`). The stage runner
 skips spectroscopy when the solution or the detections are missing or out of
 date (`tasks.missing_astrometry_reason`), and the adapter refuses inside, as
-photometry does.
+photometry does. Both also refuse an image that is no stack of the target,
+because each spectrum is saved with the stack it came from.
 
 Without either, the stage is skipped and no star is named from the mount's
 reported position. The adapter runs no star finder on the spectral stack.
@@ -589,8 +590,18 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         Raises
         ------
         ProcessingError
-            If there is no plate solution, or its stack has no detections.
+            If the image is no stack of the target, if there is no plate
+            solution, or if its stack has no detections.
         """
+        # Each spectrum is saved with the stack it came from, so an image that
+        # is no stack of the target is refused before any work (the stage
+        # runner skips it first with the same reason).
+        if stack_entry_for_path(request.target, request.path) is None:
+            raise ProcessingError(
+                "needs a stack of the target: the spectrum image must be a stack of the target, "
+                f"and {request.path!r} is not one; stack the target's spectroscopy frames with "
+                "processing.stacking.run(target, frames) first, then run spectroscopy on that stack"
+            )
         solution = resolve_spectral_stack_solution(request.target, request.path)
         if solution is None:
             raise ProcessingError(
@@ -660,8 +671,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             camera_name=analyzed_camera_name(request.path, target),
         )
         # Name the stack and job this run reads, so each spectrum is stored
-        # for the star, the stack and the job. A path that is no stack of the
-        # target leaves the names empty (nothing is guessed).
+        # for the star, the stack and the job. `process_input` has refused a
+        # path that is no stack of the target.
         job_id = str(request.options.get("job_id") or "")
         spectroscopy.spectrum_source = spectrum_source_for_path(target, request.path, job_id)
         # The worker processes that read and analyze the stars start now, so

@@ -205,6 +205,19 @@ def _request(target: Target) -> Any:
     )
 
 
+def _spectral_stack() -> StackConfigurationResult:
+    """Give the target's entry for the spectral stack the requests name.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult`
+        The entry for ``spectral.fits``.
+    """
+    return StackConfigurationResult(
+        configuration_key="cam", filter="Star Analyzer 200", stacked_image="spectral.fits"
+    )
+
+
 def test_the_adapter_refuses_a_stack_with_no_detections(monkeypatch: pytest.MonkeyPatch) -> None:
     """The adapter refuses inside, as photometry does, with the same reason."""
     from astrometricslib.foundation.errors import ProcessingError
@@ -213,11 +226,36 @@ def test_the_adapter_refuses_a_stack_with_no_detections(monkeypatch: pytest.Monk
     solution = SpectralStackSolution(wcs=_wcs(FIELD_CENTER), stack_path="imaging.fits", borrowed=True)
     monkeypatch.setattr(runner, "resolve_spectral_stack_solution", lambda _target, _path: solution)
     target = Target(
-        id="Albireo", stacks=[StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits")]
+        id="Albireo",
+        stacks=[
+            StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits"),
+            _spectral_stack(),
+        ],
     )
 
     with pytest.raises(ProcessingError, match="needs astrometry on the current stack"):
         runner.SpectroscopyPipelineAdapter().process_input(_request(target))
+
+
+def test_the_adapter_refuses_an_image_that_is_no_stack_of_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An image that is no stack of the target is refused before any work.
+
+    Each spectrum is saved with the stack it came from, so such an image
+    would fail only at the save, after the whole analysis.
+    """
+    from unittest.mock import MagicMock
+
+    from astrometricslib.foundation.errors import ProcessingError
+
+    solution_lookup = MagicMock()
+    monkeypatch.setattr(runner, "resolve_spectral_stack_solution", solution_lookup)
+    target = Target(
+        id="Albireo", stacks=[StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits")]
+    )
+
+    with pytest.raises(ProcessingError, match="must be a stack of the target"):
+        runner.SpectroscopyPipelineAdapter().process_input(_request(target))
+    solution_lookup.assert_not_called()
 
 
 def test_the_adapter_reads_the_detections_of_the_solutions_stack(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,7 +266,7 @@ def test_the_adapter_reads_the_detections_of_the_solutions_stack(monkeypatch: py
     stack = StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits")
     detections = _detections(["A", "B"])
     stack._detection_reader = lambda: detections
-    target = Target(id="Albireo", stacks=[stack])
+    target = Target(id="Albireo", stacks=[stack, _spectral_stack()])
     monkeypatch.setattr(runner, "resolve_spectral_stack_solution", lambda _target, _path: solution)
 
     result = runner.SpectroscopyPipelineAdapter().process_input(_request(target))

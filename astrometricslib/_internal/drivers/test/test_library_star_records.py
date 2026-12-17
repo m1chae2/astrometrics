@@ -312,6 +312,40 @@ def test_each_stack_has_its_own_spectrum_row(
         store.save([make_star("F", spectra=[make_spectrum(filter_name="Not a grating")])])
 
 
+def test_a_stack_saved_in_this_session_reads_its_later_detections(
+    library: str, stacks: str, make_star: Callable[..., Any]
+) -> None:
+    """A new stack reads the stars detected on it after its first save.
+
+    Stacking adds the stack and saves the target, then astrometry writes the
+    detections. The same target object must see them without being read
+    again, or photometry and spectroscopy would find them missing.
+    """
+    (target,) = TargetStore(library).load(["M 27"])
+    new_stack = StackConfigurationResult(
+        configuration_key="other@300mm", camera="other", filter="L", stacked_image="/s/other_L.fits"
+    )
+    target.stacks.append(new_stack)
+    assert len(new_stack.detections) == 0
+    TargetStore(library).save([target])
+    store = StarStore(library, stacks)
+    store.save([make_star("G1")])
+
+    store.write_stack_detections(
+        StackReference("M 27", "other@300mm", "L"),
+        QTable({
+            "star_id": ["G1"],
+            "xcentroid": [1.0] * u.pix,
+            "ycentroid": [2.0] * u.pix,
+            "flux": [3.0] * u.adu,
+            "fwhm": [4.0] * u.pix,
+            "radius_px": [5.0] * u.pix,
+        }),
+    )
+
+    assert list(new_stack.detections["star_id"]) == ["G1"]
+
+
 def test_write_stack_detections_replaces_one_stack(
     library: str, stacks: str, make_star: Callable[..., Any]
 ) -> None:

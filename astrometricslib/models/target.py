@@ -363,7 +363,8 @@ class StackConfigurationResult(BaseModel):
     # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
     # Reads the stars found on this stack from the library, the first time
-    # `detections` is used. Set by the library when it reads the target.
+    # `detections` is used. Set by the library when it reads the target, or
+    # when it first saves the stack.
     _detection_reader: Callable[[], QTable] | None = PrivateAttr(default=None)
     # The table `_detection_reader` gave, kept after the first read.
     _detections: QTable | None = PrivateAttr(default=None)

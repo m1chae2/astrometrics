@@ -45,7 +45,10 @@ A target is still one object in memory. Reading it attaches a private
 baseline and writes only the columns, frames and stacks that changed, in one
 transaction. So two programs that change different frames or fields of one
 target at the same time both keep their change. A target with no baseline
-(made in a script or a test) replaces what is stored.
+(made in a script or a test) replaces what is stored. A stack's
+``detections`` are read from the library on first use; a stack first saved
+in this session gets its reader at the save, so it reads the stars that
+astrometry detects on it later without the target being read again.
 
 A database in any other layout is refused with a `LibrarySchemaError`. The
 library reads and writes only the version 4 tables. The move from version 3
@@ -966,6 +969,61 @@ def _database_file(connection: sqlite3.Connection) -> str:
     return str(connection.execute("PRAGMA database_list").fetchone()["file"])
 
 
+def _missing_detection_readers(
+    connection: sqlite3.Connection, target: Any, target_key: int
+) -> list[tuple[Any, _StackDetectionReader]]:
+    """Give a reader for each saved stack of a target that has none yet.
+
+    A stack made in this session (a new stack, or the entry of a restack)
+    has no reader until the target is read again, so the stars astrometry
+    detects on it later would look missing. After the save the stack has a
+    row, and its reader can be made.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the save.
+    target : `Target`
+        The saved target.
+    target_key : `int`
+        The target's row key.
+
+    Returns
+    -------
+    readers : `list` [`tuple`]
+        Each stack with no reader and the reader to give it once the save is
+        committed.
+    """
+    stacks = [stack for stack in target.stacks if stack._detection_reader is None]
+    if not stacks:
+        return []
+    keys = {
+        (row["configuration_key"], row["filter"]): int(row["stack_key"])
+        for row in connection.execute(
+            "SELECT stack_key, configuration_key, filter FROM stacks WHERE target_key = ?", (target_key,)
+        )
+    }
+    database_file = _database_file(connection)
+    return [
+        (stack, _StackDetectionReader(database_file, keys[_stack_key(stack)]))
+        for stack in stacks
+        if _stack_key(stack) in keys
+    ]
+
+
+def _attach_detection_readers(readers: list[tuple[Any, _StackDetectionReader]]) -> None:
+    """Give each stack its reader, dropping any empty table it read before.
+
+    Parameters
+    ----------
+    readers : `list` [`tuple`]
+        From `_missing_detection_readers`.
+    """
+    for stack, reader in readers:
+        stack._detection_reader = reader
+        stack._detections = None
+
+
 class TargetStore:
     """Reads and saves targets, their frames and their stacks.
 
@@ -1131,6 +1189,7 @@ class TargetStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
             saved: list[tuple[Any, int, int]] = []
+            readers: list[tuple[Any, _StackDetectionReader]] = []
             for target in targets:
                 to_save = target
                 if merge_function is not None:
@@ -1140,6 +1199,7 @@ class TargetStore:
                         continue
                 target_key, revision = self.write_with(connection, to_save)
                 saved.append((to_save, target_key, revision))
+                readers.extend(_missing_detection_readers(connection, to_save, target_key))
             if saved:
                 bump_data_version(connection, TARGETS_KIND)
             connection.commit()
@@ -1150,6 +1210,7 @@ class TargetStore:
             connection.close()
         for target, target_key, revision in saved:
             _set_baseline(target, _baseline_of(target, target_key, revision))
+        _attach_detection_readers(readers)
 
     def replace_all(self, targets: Iterable[Any]) -> None:
         """Make the stored targets exactly the given ones.
@@ -1167,6 +1228,11 @@ class TargetStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
             saved = [(target, *self.write_with(connection, target)) for target in targets]
+            readers = [
+                reader
+                for target, target_key, _revision in saved
+                for reader in _missing_detection_readers(connection, target, target_key)
+            ]
             kept = {target.id for target in targets}
             removed = [row[0] for row in connection.execute("SELECT id FROM targets") if row[0] not in kept]
             self._delete_with(connection, removed)
@@ -1179,6 +1245,7 @@ class TargetStore:
             connection.close()
         for target, target_key, revision in saved:
             _set_baseline(target, _baseline_of(target, target_key, revision))
+        _attach_detection_readers(readers)
 
     def delete(self, ids: Sequence[str]) -> None:
         """Delete targets with their frames and stacks.

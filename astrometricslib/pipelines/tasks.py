@@ -1051,7 +1051,9 @@ def missing_astrometry_reason(
       stack. The check is as strict as photometry's: that stack's own
       astrometry result must be current, say the stack was solved and have
       saved detections. A stack plate-solved without an astrometry
-      run is skipped.
+      run is skipped. The spectral image must itself be a stack of the
+      target, because each spectrum is saved with its stack: any other
+      image is skipped before any work.
 
     Parameters
     ----------
@@ -1076,7 +1078,9 @@ def missing_astrometry_reason(
         the current stack: <why>; run processing.astrometry.run(target,
         stack) first`` when the stack the solution is read from has no
         current astrometry result or detections. When the solution must
-        come from a named image the sentence names it in the call.
+        come from a named image the sentence names it in the call. For a
+        spectral image that is no stack of the target it is ``needs a stack
+        of the target: ...``, which says to stack the frames first.
 
     Raises
     ------
@@ -1106,6 +1110,14 @@ def missing_astrometry_reason(
         )
     if stage == "spectroscopy":
         image_path = _spectroscopy_image_path(target, dict(stage_options.get("spectroscopy") or {}))
+        if image_path and stack_entry_for_path(target, image_path) is None:
+            # Each spectrum is saved with the stack it came from, so an image
+            # that is no stack of the target is refused before any work.
+            return (
+                "needs a stack of the target: the spectrum image must be a stack of the target, "
+                f"and {image_path!r} is not one; stack the target's spectroscopy frames with "
+                "processing.stacking.run(target, frames) first, then run spectroscopy on that stack"
+            )
         solution = resolve_spectral_stack_solution(target, image_path) if image_path else None
         if solution is not None:
             # One stack gives the solution, the up-to-date check and the

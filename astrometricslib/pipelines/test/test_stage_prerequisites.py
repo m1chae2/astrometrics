@@ -778,6 +778,27 @@ def test_spectroscopy_is_skipped_when_the_stacks_detections_are_missing(
     )
 
 
+def test_a_spectral_image_that_is_no_stack_of_the_target_is_skipped(
+    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
+) -> None:
+    """Verify spectroscopy refuses an image that is no stack of the target.
+
+    Each spectrum is saved with the stack it came from, so the stage is
+    skipped before any work and the reason says to stack the frames first.
+    """
+    target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
+    image_path = _fits_file(tmp_path / "bundled_spectral_stack.fits")
+
+    result = runner.run(target, ["spectroscopy"], spectroscopy={"path": image_path})
+
+    assert recorder.calls == []
+    reason = result.stages_skipped["spectroscopy"]
+    assert reason.startswith("needs a stack of the target: the spectrum image must be a stack of the target")
+    assert repr(image_path) in reason
+    assert "processing.stacking.run(target, frames) first" in reason
+    assert result.results["spectroscopy"] == {"status": "skipped", "reason": reason}
+
+
 def test_spectroscopy_is_skipped_when_the_solving_stack_has_no_astrometry_result(
     runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
 ) -> None:

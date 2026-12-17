@@ -153,6 +153,13 @@ class StarSetupVariabilityTransfer(_CamelCaseTransfer):
     periodogram: StarPeriodogramTransfer | None = None
     transit_candidate: StarTransitTransfer | None = None
     reason: str | None = Field(default=None, description="Why the variability was not judged, or `None`.")
+    brightness_changes: bool | None = Field(
+        default=None,
+        description=(
+            "The library's answer: whether the brightness changes by more than the noise, "
+            "or `None` when it was not judged."
+        ),
+    )
     notes: list[str] = Field(default_factory=list)
 
 
@@ -345,6 +352,11 @@ class StarTransfer(BaseModel):
     vsx_magnitude_band: str = Field(default="", alias="vsxMagnitudeBand")
     vsx_range_checked: bool = Field(default=False, alias="vsxRangeChecked")
     catalog_match_quality: dict[str, Any] | None = Field(default=None, alias="catalogMatchQuality")
+    catalog_source: str = Field(
+        default="",
+        alias="catalogSource",
+        description="The catalogs behind the catalog values, such as 'SIMBAD' or 'IAU WGSN + Skiff B/mk'.",
+    )
     catalog_reddening_ebv: float | None = Field(
         default=None,
         alias="catalogReddeningEbv",
@@ -981,6 +993,7 @@ def _catalog_fields(star: Any) -> dict[str, Any]:
         "simbad_object_types": "|".join(catalog.object_types),
         "gaia_dr3_source_id": catalog.gaia_source_id,
         "gaia_variable_flag": "" if variability is None else variability.gaia_flag or "",
+        "catalog_source": catalog.source,
         "catalog_reddening_ebv": catalog.reddening_ebv,
         "catalog_match_quality": (
             None

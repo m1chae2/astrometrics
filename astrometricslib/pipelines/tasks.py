@@ -807,14 +807,44 @@ def stage_staleness_reason(target: Target, stage: str, stack_path: str | None = 
     return None
 
 
-def astrometry_unchanged_reason(target: Target, path: str | None = None) -> str | None:
+def _target_has_saved_stars(target: Target, catalog_access: Any = None) -> bool:
+    """Say whether the star catalog holds at least one star of the target.
+
+    A run's detections and star names are saved in the catalog. A library
+    change can drop them while the stack's labels file stays current, so the
+    labels alone do not show that the stars are still there.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    catalog_access : `AbstractCatalogAccess`, optional
+        The star catalog. Left out, the library's own.
+
+    Returns
+    -------
+    has_stars : `bool`
+        `True` when the catalog lists a star of the target.
+    """
+    if catalog_access is None:
+        from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+
+        catalog_access = CatalogAccess()
+    return bool(catalog_access.list_star_summaries(target_id=target.id, limit=1))
+
+
+def astrometry_unchanged_reason(
+    target: Target, path: str | None = None, catalog_access: Any = None
+) -> str | None:
     """Say why an astrometry run on a stack would repeat itself, or `None`.
 
     A run would repeat itself when the stack's labels file is current (its
     stamp matches the stack, SIMBAD answered and no Gaia tile was missing,
     and the astrometry pipeline version and the identification file version
     are the current ones). For a stack of the target, the stack must also
-    hold its astrometry summary, since a run on it is what makes one.
+    hold its astrometry summary, since a run on it is what makes one. The
+    target must also have stars saved in the star catalog; with none (for
+    example after a library change dropped them) the run goes on.
 
     Parameters
     ----------
@@ -822,6 +852,9 @@ def astrometry_unchanged_reason(target: Target, path: str | None = None) -> str 
         The target.
     path : `str`, optional
         The stack the run is for. Left out, the target's newest imaging stack.
+    catalog_access : `AbstractCatalogAccess`, optional
+        The star catalog to look for the target's stars in. Left out, the
+        library's own.
 
     Returns
     -------
@@ -835,6 +868,8 @@ def astrometry_unchanged_reason(target: Target, path: str | None = None) -> str 
         return None
     entry = stack_entry_for_path(target, stack_path)
     if entry is not None and entry.quality.astrometry is None:
+        return None
+    if not _target_has_saved_stars(target, catalog_access):
         return None
     return (
         "nothing changed since the last run (the stack's star names are current); use force=True to run again"
@@ -1620,7 +1655,7 @@ def _run_stages(
         options = dict(stage_options.get(stage) or {})
         skip_if_unchanged = bool(options.pop("skip_if_unchanged", False))
         if stage == "astrometry" and skip_if_unchanged:
-            unchanged = astrometry_unchanged_reason(target, options.get("path"))
+            unchanged = astrometry_unchanged_reason(target, options.get("path"), catalog_access)
             if unchanged is not None:
                 result.results[stage] = {"status": "skipped", "reason": unchanged}
                 result.stages_skipped[stage] = unchanged

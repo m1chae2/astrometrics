@@ -20,6 +20,7 @@ nothing and the run asks the online services instead.
 
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,12 +31,15 @@ from astropy.coordinates import Angle
 from astrometricslib._internal.drivers.local_catalogs.iau_star_names import IauStarName, get_iau_star_names
 from astrometricslib._internal.drivers.local_catalogs.skiff_types import SkiffStar, get_skiff_catalog
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogMatch, CatalogValues, _catalog_sky
 from astrometricslib.models.tuned_parameter import (
+    EquipmentKind,
     EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
+    RunBasis,
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.catalog_star_identity import name_simbad_star
@@ -44,6 +48,7 @@ from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX
 __all__ = [
     "IAU_SOURCE_NAME",
     "SKIFF_SOURCE_NAME",
+    "UNRESOLVED_COMPANION_RADIUS_ARCSEC",
     "LocalStarAnswer",
     "apply_local_answer",
     "local_catalogs_are_present",
@@ -73,6 +78,31 @@ SAME_STAR_ARCSEC = TunedParameter(
     kind=HardcodedKind.METHOD_CHOICE,
     status=EvidenceStatus.DESIGN_ESTIMATE,
 )
+
+# Catalog entries closer together than this cannot be told apart in one of our
+# frames, so the light comes from all of them and the brightest dominates. The
+# scale is 1.9 arcseconds per pixel and a star's blur spans a few pixels; 3
+# arcseconds is about one and a half pixels. Albireo's two stars (beta1 Cyg A,
+# a K3II star, and its B9.5V companion, 0.4 arcseconds apart) were the case
+# that showed the problem: the spectrum was K-type, but the star was named
+# after the companion because it happened to be nearer by a fraction of a
+# pixel. A judgement call, checked on that one pair.
+# Stands for the sky distance within which a catalog neighbor blends with a
+# star. It follows the star width: the value is a factor times the star
+# width the run measured (3.0 on the reference setup).
+UNRESOLVED_COMPANION_RADIUS_ARCSEC = TunedParameter(
+    name="astrometry.unresolved_companion_radius_arcsec",
+    default=factor_for(3.0, RunBasis.STAR_WIDTH_PX),
+    unit="× star width",
+    description="Catalog entries closer together than this cannot be told apart in a frame.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.DETERMINED_EACH_RUN,
+    basis=RunBasis.STAR_WIDTH_PX,
+    reference_value=3.0,
+    equipment=frozenset({EquipmentKind.TELESCOPE}),
+    register_entry="AST-10",
+)
+
 
 _HD_NAME_PATTERN = re.compile(r"^HD\s+(\d+)$")
 
@@ -283,10 +313,42 @@ def _same_star(skiff_star: SkiffStar, iau_entry: IauStarName) -> bool:
     return (delta_ra**2 + delta_dec**2) ** 0.5 * 3600.0 <= resolve(SAME_STAR_ARCSEC).value
 
 
+def _brightest_unresolved(stars: list[Any], magnitude_of: Callable[[Any], float | None]) -> Any:
+    """Pick the catalog star a detection is named after.
+
+    Catalog stars within `UNRESOLVED_COMPANION_RADIUS_ARCSEC` of the position
+    cannot be told apart in one of our frames (a close double such as
+    Albireo), so the brightest of them, which dominates the light, names the
+    detection. A star with no magnitude counts as the faintest. When none of
+    them has a magnitude, or only one is that close, the nearest star wins.
+
+    Parameters
+    ----------
+    stars : `list`
+        Catalog stars, nearest first, each with `separation_arcsec`.
+    magnitude_of : `callable`
+        Gives a star's magnitude, or `None`.
+
+    Returns
+    -------
+    star : `object`
+        The chosen star.
+    """
+    radius = resolve(UNRESOLVED_COMPANION_RADIUS_ARCSEC).value
+    close = [star for star in stars if star.separation_arcsec <= radius]
+    with_magnitude = [star for star in close if magnitude_of(star) is not None]
+    if len(close) < 2 or not with_magnitude:
+        return stars[0]
+    return min(with_magnitude, key=magnitude_of)
+
+
 def look_up_local_star(
     ra_deg: float, dec_deg: float, radius_arcsec: float, folder: str | Path | None = None
 ) -> LocalStarAnswer | None:
-    """Find the star of the local catalogs nearest to a position.
+    """Find the star of the local catalogs that a position names.
+
+    The nearest star names it, unless several stars lie within
+    `UNRESOLVED_COMPANION_RADIUS_ARCSEC`: then the brightest of them does.
 
     Parameters
     ----------
@@ -300,7 +362,7 @@ def look_up_local_star(
     Returns
     -------
     answer : `LocalStarAnswer` or `None`
-        The nearest Skiff star joined with its IAU entry, or the nearest IAU
+        The Skiff star joined with its IAU entry, or the nearest IAU
         entry when Skiff has no star there. `None` when neither file has a star
         in the circle or no file is on the disk.
     """
@@ -309,11 +371,12 @@ def look_up_local_star(
     skiff_stars = skiff.cone(ra_deg, dec_deg, radius_arcsec) if skiff is not None else []
     iau_entries = iau.cone(ra_deg, dec_deg, radius_arcsec) if iau is not None else []
     if skiff_stars:
-        skiff_star = skiff_stars[0]
+        skiff_star = _brightest_unresolved(skiff_stars, lambda star: star.magnitude)
         partner = next((entry for entry in iau_entries if _same_star(skiff_star, entry)), None)
         return _join(skiff_star, partner, skiff_star.separation_arcsec)
     if iau_entries:
-        return _join(None, iau_entries[0], iau_entries[0].separation_arcsec)
+        iau_entry = _brightest_unresolved(iau_entries, lambda entry: entry.magnitude)
+        return _join(None, iau_entry, iau_entry.separation_arcsec)
     return None
 
 

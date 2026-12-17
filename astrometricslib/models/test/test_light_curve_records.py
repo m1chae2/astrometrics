@@ -175,3 +175,14 @@ def test_variability_round_trips_through_json() -> None:
     assert again.periodogram is not None
     assert again.periodogram.notes == ["Weak peak."]
     assert again.notes == []
+
+
+def test_variability_says_whether_the_brightness_changes() -> None:
+    """The record applies the candidate rule; it is None when not judged."""
+    assert Variability(score=2.0, q_value=0.001).brightness_changes is True
+    assert Variability(score=2.0, q_value=0.5).brightness_changes is False
+    assert Variability(score=0.8, q_value=0.001).brightness_changes is False
+    assert Variability(score=2.0, q_value=0.001, reason="Too few points.").brightness_changes is None
+    assert Variability(score=None, q_value=0.001).brightness_changes is None
+    assert Variability(score=float("nan"), q_value=0.001).brightness_changes is None
+    assert Variability(score=2.0, q_value=0.001).model_dump()["brightness_changes"] is True

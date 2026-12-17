@@ -208,6 +208,7 @@ astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,CATALOG_ONLY_MARGIN_MAG,"Which missed catalog stars the viewer shows; display choice, changes no name or measurement"
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,IDENTIFICATION_FILE_VERSION,Version number of a saved file layout; plumbing
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,_PROGRESS_DETECTED,Share of a progress bar; display only
+astrometricslib/pipelines/astrometry/processing/stack_identification.py,_PROGRESS_MATCHED,Share of a progress bar; display only
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,_PROGRESS_SIMBAD_DONE,Share of a progress bar; display only
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,_PROGRESS_SOLVED,Share of a progress bar; display only
 astrometricslib/pipelines/astrometry/processing/stack_identification.py,_PROGRESS_TILES_DONE,Share of a progress bar; display only

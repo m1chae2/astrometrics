@@ -60,6 +60,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(documentation/|build/documentation/|(astrometricslib|wayfindinglib)/.*(README\.md|\.py)$)
+      - id: parameter-inventory
+        name: Parameter Inventory
+        # Every plain number in the libraries is a TunedParameter or on one of
+        # the two lists in build/documentation/parameter_inventory/. Run here
+        # because a new constant otherwise fails only in CI (about 8 s).
+        entry: .venv/bin/pytest -q -p no:cacheprovider astrometricslib/test/test_parameter_inventory.py
+        language: system
+        pass_filenames: false
+        files: ^((astrometricslib|wayfindinglib)/.*\.py|build/documentation/parameter_inventory/.*)$
       - id: documentation-lint
         name: Documentation Lint (Vale and markdownlint)
         # Spelling, terms, units, status labels and Markdown mechanics; see

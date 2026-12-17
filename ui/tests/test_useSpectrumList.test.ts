@@ -229,17 +229,28 @@ describe('useSpectrumList default star', () => {
         } as any);
     };
 
-    /** A star with a spectrum is chosen over a photometry-only star and over the others. */
-    it('chooses a spectrum star over a photometry-only star over the rest', () => {
+    /** The first star with a spectrum or photometry in the backend's order is chosen; plain stars are skipped. */
+    it('chooses the first star with data in the backend order', () => {
         mockStars([
             { id: 'plain', name: 'plain' },
-            { id: 'light-curve', name: 'light-curve', has_photometry: true },
             { id: 'with-spectrum', name: 'with-spectrum', has_spectra: true },
+            { id: 'light-curve', name: 'light-curve', has_photometry: true },
         ] as Spectrum[]);
         const setPendingId = vi.fn();
         renderHook(() => useSpectrumList('Albireo', undefined, '', '', setPendingId));
         expect(setPendingId).toHaveBeenCalledTimes(1);
         expect(setPendingId).toHaveBeenCalledWith('with-spectrum');
+    });
+
+    /** The target's own star leads the backend's list, so it is chosen even with photometry only. */
+    it('chooses the target own star listed first even without a spectrum', () => {
+        mockStars([
+            { id: 'HD 183912', name: 'Albireo', has_photometry: true },
+            { id: 'with-spectrum', name: 'with-spectrum', has_spectra: true },
+        ] as Spectrum[]);
+        const setPendingId = vi.fn();
+        renderHook(() => useSpectrumList('Albireo', undefined, '', '', setPendingId));
+        expect(setPendingId).toHaveBeenCalledWith('HD 183912');
     });
 
     /** With no spectrum star, the photometry star is chosen; with neither, the first star. */

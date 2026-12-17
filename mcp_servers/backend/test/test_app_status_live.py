@@ -182,6 +182,46 @@ def test_app_controls_refuses_bad_arguments(arguments: dict, message: str) -> No
         asyncio.run(tool_app_controls(**arguments))
 
 
+def test_app_controls_capture_sends_the_chosen_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Capture sends `docs` by default, `scratch` on request, no others."""
+    sent: list[tuple[str, dict]] = []
+
+    async def record(method: str, params: dict | None = None) -> dict:
+        """Note the call and answer as the backend does.
+
+        Returns
+        -------
+        response : `dict`
+            A saved-picture answer.
+        """
+        await asyncio.sleep(0)
+        sent.append((method, params or {}))
+        return {"path": "/x/shot.png", "width": 1, "height": 1}
+
+    monkeypatch.setattr(definition, "execute_rpc", record)
+    with pytest.raises(InvalidArgumentError, match="folder must be one of"):
+        asyncio.run(tool_app_controls(action="capture", name="shot", folder="elsewhere"))
+    assert sent == []
+    asyncio.run(tool_app_controls(action="capture", name="shot"))
+    asyncio.run(tool_app_controls(action="capture", name="shot", folder="scratch"))
+    assert sent == [
+        ("ui:capture_window", {"name": "shot", "folder": "docs"}),
+        ("ui:capture_window", {"name": "shot", "folder": "scratch"}),
+    ]
+
+
+def test_app_controls_offers_every_display_of_the_app() -> None:
+    """app_controls can switch to exactly the displays in ui/App.tsx."""
+    import re
+    from pathlib import Path
+
+    app_source = (Path(__file__).resolve().parents[3] / "ui" / "App.tsx").read_text(encoding="utf-8")
+    panels = app_source[app_source.index("const MODE_PANELS") :]
+    panels = panels[: panels.index("];")]
+    displays = re.findall(r"mode: '([^']+)'", panels)
+    assert displays == list(definition.APP_VIEWS)
+
+
 def test_missing_catalogs_are_a_status_with_a_hint(fake_backend: list) -> None:
     """The catalogs section lists each catalog and the hint, with no error."""
     answer = asyncio.run(tool_app_status(["catalogs"]))["catalogs"]

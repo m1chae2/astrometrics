@@ -1,7 +1,7 @@
 /**
  * @file test_StellarAnalysisQuality.test.tsx
  * @description Unit tests for the Quality card in the Stellar Analysis panel.
- * Verifies that it asks about the star under the right target and shows the first statement.
+ * Verifies that it asks about the star under the right target and shows the first statement as one sentence.
  */
 
 import React from 'react';
@@ -76,8 +76,31 @@ describe('StellarAnalysisDetails Quality card', () => {
     render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', name: 'Vega', targetIds: ['M 13'] }} />);
 
     await waitFor(() => expect(screen.getByText('This star is a cool orange giant.')).toBeInTheDocument());
-    expect(screen.getByText('Result')).toBeInTheDocument();
     expect(screen.queryByText(/Teff 4500/)).toBeNull();
+  });
+
+  /**
+   * Verifies the card shows its statement as one sentence after an icon: no kind word, severity or
+   * confidence chip on screen, while the screen-reader name and the icon's hover text keep them.
+   */
+  it('shows a statement as one sentence with one icon', async () => {
+    callBackendMock.mockResolvedValue([
+      {
+        rule: 'rule_a',
+        kind: StatementKind.WARNING,
+        severity: Severity.WARNING,
+        message: 'Spectrum is noisy.',
+        confidence: Confidence.MEASURED,
+      },
+    ]);
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', name: 'Vega', targetIds: ['M 13'] }} />);
+
+    await waitFor(() => expect(screen.getByText('Spectrum is noisy.')).toBeInTheDocument());
+    expect(screen.queryByText('Warning')).toBeNull();
+    expect(screen.queryByText(/Severity:/)).toBeNull();
+    expect(screen.queryByText('Measured')).toBeNull();
+    expect(document.querySelectorAll('.quality-chip svg')).toHaveLength(1);
+    expect(screen.getByRole('listitem', { name: /Warning, severity Warning, Measured: Spectrum is noisy\./ })).toBeInTheDocument();
   });
 
   /**

@@ -196,6 +196,39 @@ def test_a_simbad_name_wins_over_the_gaia_number(tmp_path: Path, monkeypatch: py
     assert result.notes == []
 
 
+@pytest.mark.parametrize(
+    ("skipped", "naming_stage"),
+    [
+        (False, "Asking SIMBAD for the stars' familiar names"),
+        (True, "Naming the stars from the local catalogs"),
+    ],
+)
+def test_each_stage_names_what_it_asks_simbad(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skipped: bool, naming_stage: str
+) -> None:
+    """Each stage that asks SIMBAD says what it asks.
+
+    The naming stage says whether SIMBAD is asked for star names, and the
+    lookup of the objects in the field has its own stage after it.
+    """
+    path = _stack(tmp_path)
+    ra, dec = _sky(50, 50)
+    _setup(
+        monkeypatch,
+        path,
+        (SkyCoord([ra] * u.deg, [dec] * u.deg), [SimbadStarNames("Gaia DR3 11", "Vega", 11, [])], ""),
+    )
+    monkeypatch.setattr(module, "_search_field_objects", lambda *_a: None)
+    monkeypatch.setattr(module.StarIdentifier, "simbad_skipped_for_local_answers", skipped)
+    stages: list[str] = []
+
+    module.identify_stack_stars(path, config=None, progress=lambda _share, text: stages.append(text))
+
+    assert naming_stage in stages
+    assert stages.index(naming_stage) < stages.index("Asking SIMBAD for the objects in the field")
+    assert skipped != any("familiar names" in stage for stage in stages)
+
+
 def test_a_simbad_only_star_takes_simbads_position_not_its_centroid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

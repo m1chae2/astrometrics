@@ -22,6 +22,8 @@ export interface StatementListProps {
     actions?: StatementActions;
     /** A label for the list, read by screen readers. */
     label?: string;
+    /** Shows each statement in its compact form: the type icon and the sentence only. */
+    compact?: boolean;
 }
 
 /**
@@ -29,7 +31,13 @@ export interface StatementListProps {
  * @param props The statements, the count to show first and the actions.
  * @return The list.
  */
-export const StatementList: React.FC<StatementListProps> = ({ statements, topCount = 3, actions, label = 'Statements' }) => {
+export const StatementList: React.FC<StatementListProps> = ({
+    statements,
+    topCount = 3,
+    actions,
+    label = 'Statements',
+    compact = false,
+}) => {
     const [showAll, setShowAll] = useState(false);
     const toggleReference = useRef<HTMLButtonElement>(null);
     const shown = showAll ? statements : statements.slice(0, topCount);
@@ -40,7 +48,7 @@ export const StatementList: React.FC<StatementListProps> = ({ statements, topCou
             <ul className="statement-list__items" aria-label={label}>
                 {shown.map((statement, index) => {
                     const key = statementKey(statement.rule, index);
-                    return <StatementItem key={key} itemKey={key} statement={statement} actions={actions} />;
+                    return <StatementItem key={key} itemKey={key} statement={statement} actions={actions} compact={compact} />;
                 })}
             </ul>
             {hasMore && (

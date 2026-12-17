@@ -6,6 +6,7 @@
  * (a result has none), and its confidence by a text chip. The text is the
  * plain-language sentence; the technical message is not shown (it is in the
  * library's reply for anyone who reads it through the API). Text is selectable.
+ * The compact form shows only the icon and the sentence.
  */
 
 import React from 'react';
@@ -24,6 +25,12 @@ export interface StatementItemProps {
     itemKey: string;
     /** The action controller. Without it the item shows no action buttons. */
     actions?: StatementActions;
+    /**
+     * Shows the statement as one sentence after its type icon, without the type word, severity word
+     * or confidence chip. The icon's hover text and the item's screen-reader name still give the type
+     * and confidence. The Stellar Analysis panel uses it so the card reads as plain text.
+     */
+    compact?: boolean;
 }
 
 /**
@@ -46,7 +53,7 @@ function describeCaptureSetting(setting: CaptureSetting): string {
  * @param props The statement, its key and the optional actions.
  * @return The list item.
  */
-export const StatementItem: React.FC<StatementItemProps> = ({ statement, itemKey, actions }) => {
+export const StatementItem: React.FC<StatementItemProps> = ({ statement, itemKey, actions, compact = false }) => {
     const typeWord = statementKindWord(statement.kind);
     const severity = statement.kind === StatementKind.RESULT ? '' : severityWord(statement.severity);
     const evidence = statement.evidence ?? [];
@@ -72,18 +79,34 @@ export const StatementItem: React.FC<StatementItemProps> = ({ statement, itemKey
             aria-label={`${accessibleName}: ${text}`}
             data-severity={statement.severity ?? 'none'}
         >
-            <div className="statement-item__head">
-                <StatementTypeIcon kind={statement.kind} severity={statement.severity} />
-                <span className="statement-item__type">{typeWord}</span>
-                {severity && statement.kind !== StatementKind.INSUFFICIENT_DATA && statement.kind !== StatementKind.RESULT && (
-                    <span className="statement-item__severity">Severity: {severity}</span>
-                )}
-                <ConfidenceChip confidence={statement.confidence} />
-                {statement.captureSetting && (
-                    <span className="statement-item__setting">{describeCaptureSetting(statement.captureSetting)}</span>
-                )}
-            </div>
-            <p className="statement-item__message">{text}</p>
+            {compact ? (
+                <p className="statement-item__message statement-item__message--compact">
+                    <span className="statement-item__icon" title={accessibleName}>
+                        <StatementTypeIcon kind={statement.kind} severity={statement.severity} />
+                    </span>
+                    <span>
+                        {text}
+                        {statement.captureSetting && (
+                            <span className="statement-item__setting"> ({describeCaptureSetting(statement.captureSetting)})</span>
+                        )}
+                    </span>
+                </p>
+            ) : (
+                <>
+                    <div className="statement-item__head">
+                        <StatementTypeIcon kind={statement.kind} severity={statement.severity} />
+                        <span className="statement-item__type">{typeWord}</span>
+                        {severity && statement.kind !== StatementKind.INSUFFICIENT_DATA && statement.kind !== StatementKind.RESULT && (
+                            <span className="statement-item__severity">Severity: {severity}</span>
+                        )}
+                        <ConfidenceChip confidence={statement.confidence} />
+                        {statement.captureSetting && (
+                            <span className="statement-item__setting">{describeCaptureSetting(statement.captureSetting)}</span>
+                        )}
+                    </div>
+                    <p className="statement-item__message">{text}</p>
+                </>
+            )}
 
             {(showEvidence || showCalibration) && (
                 <div className="statement-item__buttons">

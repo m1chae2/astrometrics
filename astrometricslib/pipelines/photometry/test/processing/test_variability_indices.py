@@ -622,3 +622,14 @@ def test_benjamini_hochberg_keeps_the_values_of_the_hand_written_rule() -> None:
     assert q_values == pytest.approx([2 / 3, 0.08 / 3, 0.08 / 3, 0.32, 1.0, 0.0, 0.06, 1.0], rel=1e-12)
     assert vi.benjamini_hochberg([0.5]) == pytest.approx([0.5])
     assert np.isnan(vi.benjamini_hochberg([0.01, np.nan, 0.5])).all()
+
+
+def test_passes_candidate_rule_needs_both_score_and_false_discovery_value() -> None:
+    """A star passes with a score above 1 and a q-value below the level."""
+    level = vi.resolve(vi.FALSE_DISCOVERY_LEVEL).value
+
+    assert vi.passes_candidate_rule(2.0, level / 10)
+    assert not vi.passes_candidate_rule(2.0, level * 5)
+    assert not vi.passes_candidate_rule(0.8, level / 10)
+    assert not vi.passes_candidate_rule(1.0, level / 10)
+    assert vi.passes_candidate_rule(2.0, 0.04, false_discovery_level=0.05)

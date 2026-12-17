@@ -189,3 +189,52 @@ def test_a_circle_lists_each_star_once_with_its_iau_name(folder: Path) -> None:
     assert sum("Vega" in answer.identifiers for answer in answers) == 1
     assert local_catalogs_are_present(folder) is True
     assert GAMMA_CAS_RA == "0 56 42.53" and GAMMA_CAS_DEC == "+60 43 00.3"
+
+
+ALBIREO_RA_DEG, ALBIREO_DEC_DEG = 292.680333, 27.959667
+
+
+@pytest.fixture
+def albireo_folder(tmp_path: Path) -> Path:
+    """Write Albireo's two Skiff entries, 0.4 arcseconds apart.
+
+    Returns
+    -------
+    folder : `pathlib.Path`
+        The catalogs folder; HD 183912 (A, V 3.1, K3II) is slightly farther
+        from the test position than HD 183913 (B, V 5.2, B9.5V).
+    """
+    write_skiff(
+        tmp_path,
+        [
+            skiff_line("1943MKAtl.C......0M", "HD 183912", "19 30 43.25", "+27 57 34.8", "K3II", " 3.1"),
+            skiff_line("1943MKAtl.C......0M", "HD 183913", "19 30 43.28", "+27 57 34.8", "B9.5V", " 5.2"),
+        ],
+    )
+    return tmp_path
+
+
+def test_the_brightest_of_two_unresolved_stars_names_the_detection(albireo_folder: Path) -> None:
+    """A detection nearer the faint companion takes the bright star's name."""
+    answer = look_up_local_star(ALBIREO_RA_DEG + 0.00001, ALBIREO_DEC_DEG, 10.0, albireo_folder)
+
+    assert answer is not None
+    assert answer.hd_id == "HD 183912"
+    assert answer.spectral_type == "K3II"
+    assert answer.magnitude == pytest.approx(3.1)
+
+
+def test_a_resolved_neighbor_does_not_win_by_brightness(tmp_path: Path) -> None:
+    """A bright star several arcseconds away does not name the detection."""
+    write_skiff(
+        tmp_path,
+        [
+            skiff_line("1943MKAtl.C......0M", "HD 1", "19 30 43.25", "+27 57 34.8", "K3II", " 3.1"),
+            skiff_line("1943MKAtl.C......0M", "HD 2", "19 30 43.25", "+27 57 59.8", "B9.5V", " 5.2"),
+        ],
+    )
+
+    answer = look_up_local_star(292.680208, 27.959667, 40.0, tmp_path)
+
+    assert answer is not None
+    assert answer.hd_id == "HD 1"

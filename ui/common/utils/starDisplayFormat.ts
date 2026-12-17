@@ -30,6 +30,24 @@ export interface LightCurveSeries {
     isMagnitude: boolean;
 }
 
+/** The object-type markers SIMBAD puts before a name: "* ", "** ", "V* " and "NAME ". */
+const SIMBAD_NAME_MARKER_PATTERN = /^(?:\*\*|\*|V\*|NAME)\s+/;
+
+/**
+ * Removes the marker SIMBAD puts before a name to say what kind of object it is.
+ *
+ * "* alf Lyr" becomes "alf Lyr", "** 61 Cyg" becomes "61 Cyg", "V* R Lyr" becomes "R Lyr" and
+ * "NAME Vega" becomes "Vega". Other catalog prefixes (HD, HR, Gaia DR3) stay. Only the shown text changes,
+ * never the star's stored id.
+ *
+ * @param name A star name or alias.
+ * @returns The name without its leading marker, or the name unchanged when it has none.
+ */
+export function formatStarDisplayName(name: string): string {
+    const stripped = name.trim().replace(SIMBAD_NAME_MARKER_PATTERN, '').trim();
+    return stripped === '' ? name : stripped;
+}
+
 /**
  * Shortens a star's name so the part that tells stars apart stays visible.
  *
@@ -39,10 +57,11 @@ export interface LightCurveSeries {
  * says it has no catalog match).
  * Any other name is returned unchanged.
  *
- * @param starName The star's name or id.
+ * @param rawStarName The star's name or id.
  * @returns The short label to show in a list row.
  */
-export function formatStarListLabel(starName: string): string {
+export function formatStarListLabel(rawStarName: string): string {
+    const starName = formatStarDisplayName(rawStarName);
     const positionMatch = POSITION_ONLY_STAR_ID_PATTERN.exec(starName);
     if (positionMatch) {
         const rightAscensionDegrees = Number(positionMatch[1]).toFixed(2);
@@ -750,6 +769,92 @@ export function shortFeatureName(featureName: string): string {
     return parenthesized ? parenthesized[1] : featureName;
 }
 
+/**
+ * Plain names for the lines the backend tests, keyed by the backend's full names: the element first,
+ * then the short label astronomers use. The absorption names come from the spectrum classifier and
+ * the emission names from the glowing-gas line list.
+ */
+const FEATURE_PLAIN_NAMES: Record<string, string> = {
+    'Hydrogen Balmer series (H-alpha)': 'Hydrogen (Hα)',
+    'Hydrogen Balmer series (H-beta)': 'Hydrogen (Hβ)',
+    'Hydrogen Balmer series (H-gamma)': 'Hydrogen (Hγ)',
+    'Hydrogen Balmer series (H-delta)': 'Hydrogen (Hδ)',
+    'Calcium II H & K': 'Calcium (H and K)',
+    'Magnesium b triplet': 'Magnesium',
+    'Sodium D doublet': 'Sodium',
+    'CH and iron blend (G band)': 'Carbon and iron (G band)',
+    'Titanium oxide band (4955)': 'Titanium oxide (4955 Å)',
+    'Titanium oxide band (5167)': 'Titanium oxide (5167 Å)',
+    'Titanium oxide band (5448)': 'Titanium oxide (5448 Å)',
+    'Titanium oxide band (6159)': 'Titanium oxide (6159 Å)',
+    'Titanium oxide band (7054)': 'Titanium oxide (7054 Å)',
+    'He II 4686': 'Ionized helium',
+    'H-beta': 'Hydrogen (Hβ)',
+    'H-alpha': 'Hydrogen (Hα)',
+    '[O III] 4959+5007': 'Oxygen ([O III])',
+    'He I 5876': 'Helium',
+    '[O I] 6300': 'Oxygen ([O I])',
+    'H-alpha + [N II]': 'Hydrogen and nitrogen (Hα + [N II])',
+    '[S II] 6717+6731': 'Sulfur ([S II])',
+    '[Ar III] 7136': 'Argon ([Ar III])',
+};
+
+/**
+ * Gives a tested line a plain name a reader without a chemistry background can follow.
+ * @param featureName The backend's full feature name.
+ * @returns For example "Hydrogen (Hα)" or "Sodium", or the short name when the line has no plain name here.
+ */
+export function plainFeatureName(featureName: string): string {
+    return FEATURE_PLAIN_NAMES[featureName] ?? shortFeatureName(featureName);
+}
+
+/**
+ * Plain words for each star class letter, from hottest (O) to coolest (M). The class letter
+ * mostly tells the temperature of the star's surface, which sets its color.
+ */
+const SPECTRAL_CLASS_WORDS: Record<string, string> = {
+    O: 'very hot, blue',
+    B: 'hot, blue-white',
+    A: 'hot, white',
+    F: 'yellow-white',
+    G: 'yellow, like the Sun',
+    K: 'cool, orange',
+    M: 'cool, red',
+};
+
+/**
+ * Gives a measured star class with short plain words, for the Type row of the Stellar Analysis.
+ * @param spectralClass The measured class, a letter with "e" when bright emission lines were found, such as "K" or "Be".
+ * @returns For example "K · cool, orange" or "Be · hot, blue-white, bright lines", or the class alone when it
+ *     is not one of O, B, A, F, G, K and M.
+ */
+export function describeSpectralClassInWords(spectralClass: string): string {
+    const words = SPECTRAL_CLASS_WORDS[spectralClass.charAt(0)];
+    if (!words) return spectralClass;
+    const brightLines = spectralClass.endsWith('e') ? ', bright lines' : '';
+    return `${spectralClass} · ${words}${brightLines}`;
+}
+
+/** Whether a star's brightness changes, judged over its telescope setups. */
+export type BrightnessChange = 'changes' | 'steady' | 'not_judged' | 'unknown';
+
+/**
+ * Says whether a star's brightness changes by more than the noise. The backend sends the library's
+ * answer for each setup as `brightnessChanges`; the star counts as changing when any setup says so.
+ * @param setups The star's variability result for each setup and filter.
+ * @returns "changes" or "steady" when at least one setup was judged, "not_judged" when no setup
+ *     was judged, and "unknown" when there are no setups.
+ */
+export function describeBrightnessChange(
+    setups: ReadonlyArray<{ brightnessChanges?: boolean | null }> | null | undefined
+): BrightnessChange {
+    const all = setups ?? [];
+    if (all.length === 0) return 'unknown';
+    const judged = all.filter((setup) => setup.brightnessChanges === true || setup.brightnessChanges === false);
+    if (judged.length === 0) return 'not_judged';
+    return judged.some((setup) => setup.brightnessChanges === true) ? 'changes' : 'steady';
+}
+
 
 /**
  * Formats a period in the unit that reads best: minutes, hours or days.
@@ -862,10 +967,10 @@ export interface AliasList {
  */
 export function describeAliases(aliases: readonly string[] | null | undefined, starName: string): AliasList {
     const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
-    const seen = new Set<string>([normalize(starName)]);
+    const seen = new Set<string>([normalize(formatStarDisplayName(starName))]);
     const names: string[] = [];
     for (const alias of aliases ?? []) {
-        const cleaned = alias.replace(/^NAME\s+/i, '').replace(/\s+/g, ' ').trim();
+        const cleaned = formatStarDisplayName(alias.replace(/\s+/g, ' '));
         const key = normalize(cleaned);
         if (key === '' || seen.has(key)) continue;
         seen.add(key);

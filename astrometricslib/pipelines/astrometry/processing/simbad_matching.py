@@ -50,15 +50,12 @@ from astropy.wcs.utils import proj_plane_pixel_scales
 from astrometricslib._internal.drivers import outside_services
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
-    EquipmentKind,
     EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
-    RunBasis,
     TunedParameter,
 )
 from astrometricslib.pipelines.astrometry.post_processing.assess_match_quality import assess_match_quality
@@ -76,6 +73,7 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
 )
 from astrometricslib.pipelines.shared.catalog_values_from_rows import catalog_values_from_simbad
 from astrometricslib.pipelines.shared.local_star_names import (
+    UNRESOLVED_COMPANION_RADIUS_ARCSEC,
     LocalStarAnswer,
     apply_local_answer,
     look_up_local_star,
@@ -90,29 +88,8 @@ from astrometricslib.utilities.exceptions import DATA_ERRORS
 logger = logging.getLogger(__name__)
 
 
-# Catalog entries closer together than this cannot be told apart in one of our
-# frames, so the light comes from all of them and the brightest dominates. The
-# scale is 1.9 arcseconds per pixel and a star's blur spans a few pixels; 3
-# arcseconds is about one and a half pixels. Albireo's two stars (beta1 Cyg A,
-# a K3II star, and its B9.5V companion, 0.4 arcseconds apart) were the case
-# that showed the problem: the spectrum was K-type, but the star was named
-# after the companion because it happened to be nearer by a fraction of a
-# pixel. A judgement call, checked on that one pair.
-# Stands for the sky distance within which a catalog neighbor blends with a
-# star. It follows the star width: the value is a factor times the star
-# width the run measured (3.0 on the reference setup).
-UNRESOLVED_COMPANION_RADIUS_ARCSEC = TunedParameter(
-    name="astrometry.unresolved_companion_radius_arcsec",
-    default=factor_for(3.0, RunBasis.STAR_WIDTH_PX),
-    unit="× star width",
-    description="Catalog entries closer together than this cannot be told apart in a frame.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    basis=RunBasis.STAR_WIDTH_PX,
-    reference_value=3.0,
-    equipment=frozenset({EquipmentKind.TELESCOPE}),
-    register_entry="AST-10",
-)
+# `UNRESOLVED_COMPANION_RADIUS_ARCSEC` is declared in
+# `pipelines/shared/local_star_names.py`, which the local naming also uses.
 
 
 # The longest one astrometry run may wait on SIMBAD in all: every request,

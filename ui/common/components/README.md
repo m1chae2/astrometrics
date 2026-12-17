@@ -67,7 +67,7 @@ Every panel on every display loads the same way, with `Skeleton.tsx`: grey place
 - `PopoverSelect.tsx` is the shared single-choice picker. It takes a label, a list of `{id, label, detail?}` and the picked id. Pass `emptyLabel` to add a first "nothing picked" choice that reports `null`. It is our own menu, so it follows the dark theme, unlike a native select. Use it instead of a native select: no screen in the app uses one now. `disabled` dims it, `size="compact"` makes a small toolbar-size button, and `placement="above"` opens the menu upward for a picker at the bottom of a panel. `SessionPicker.tsx` is `PopoverSelect` with a "Live" first choice. The Planetarium toolbar and the Observatory Manager use it.
 
 - `EmptyState.tsx` and `ErrorBoundary.tsx` show the empty and failed states. `EmptyState variant="loading"` shows the list `Skeleton`. See "Loading" below.
-- `quality/` holds the statement components: `StatementList.tsx`, `StatementItem.tsx`, `ConfidenceChip.tsx`, `QualityChip.tsx` (the star Quality card) and the words they use (`statementLabels.ts`). A statement shows its plain message, a kind word and a confidence word. The Result kind marks a finding such as a star class.
+- `quality/` holds the statement components: `StatementList.tsx`, `StatementItem.tsx`, `ConfidenceChip.tsx`, `QualityChip.tsx` (the star Quality card) and the words they use (`statementLabels.ts`). A statement shows its plain message, a kind word and a confidence word. The Result kind marks a finding such as a star class. With `compact` (the Quality card uses it) a statement is one sentence after its kind icon; the icon's hover text and the screen-reader name keep the kind and confidence words.
 - `plotting/` holds the shared chart components.
 
 ## Styling rule

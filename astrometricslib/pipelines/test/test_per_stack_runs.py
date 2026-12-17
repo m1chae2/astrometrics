@@ -54,6 +54,16 @@ def the_stacks_have_detections(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def the_targets_have_saved_stars(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Say every target already has stars in the star catalog.
+
+    A current stack is skipped only when its target's stars are saved. These
+    tests use no catalog, so the check is replaced.
+    """
+    monkeypatch.setattr(tasks, "_target_has_saved_stars", lambda target, catalog_access=None: True)
+
+
 def _astrometry(created_at: datetime, solved: bool = True) -> AstrometryQualitySummary:
     """Build an astrometry summary with only the fields the rules read.
 

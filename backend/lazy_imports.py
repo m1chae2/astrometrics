@@ -55,6 +55,14 @@ EAGER_PACKAGES: frozenset[str] = frozenset({
     # imported, and nothing else uses that module by name, so a delayed
     # import never runs it.
     "scipy.fft",
+    # Measured 2026-12-17. Without these, the first photometry run after a
+    # backend start ends the whole backend with "Fatal Python error:
+    # Segmentation fault" while `cupy/_core/_ufuncs.py` is imported in a
+    # worker thread: CuPy's compiled modules set up their GPU state when they
+    # are imported and cannot be delayed.
+    "cupy",
+    "cupyx",
+    "cupy_backends",
 })
 
 

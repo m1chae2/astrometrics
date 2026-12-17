@@ -5,7 +5,7 @@ Astrometry.net, file downloads and the server Siril asks for Gaia stars are
 asked only through this package. It applies one rate limit per host across
 processes, backs a host off after 429, 503, a timeout or repeated
 refusals, picks and falls back between a service's servers, and counts what
-happened for the run. See
+happened for the run. A run may also give a service a total time budget. See
 ``drivers/README.md`` ("Talking to outside services"). No module outside
 this package may import a network client.
 """
@@ -29,17 +29,21 @@ from astrometricslib._internal.drivers.outside_services.failures import (
     HTTP_PROTOCOL_ERRORS,
     Failure,
     FailureKind,
+    ServiceBudgetSpentError,
     ServicePausedError,
     ServiceTimeoutError,
     classify_failure,
 )
 from astrometricslib._internal.drivers.outside_services.gateway import (
     ServiceEvent,
+    budget_seconds_left,
     call_service,
     hosts_in_order,
     merge_identical_requests,
     record_service_events,
     run_with_deadline,
+    run_within_budget,
+    service_time_budget,
 )
 from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
@@ -71,9 +75,11 @@ __all__ = [
     "FailureKind",
     "GaiaArchive",
     "OutsideService",
+    "ServiceBudgetSpentError",
     "ServiceEvent",
     "ServicePausedError",
     "ServiceTimeoutError",
+    "budget_seconds_left",
     "call_service",
     "check_siril_gaia_catalog_server",
     "classify_failure",
@@ -85,6 +91,8 @@ __all__ = [
     "open_download",
     "record_service_events",
     "run_with_deadline",
+    "run_within_budget",
+    "service_time_budget",
     "simbad_query_object",
     "simbad_query_region",
     "simbad_query_tap",

@@ -27,6 +27,13 @@ this program's own run time:
    a 404 is an ordinary "not found" (``not_found_is_answer``); then nothing
    fails over and no pause starts.
 
+6. A run may give a service a total time budget (`service_time_budget`).
+   Every request to that service inside the ``with`` block draws on it: the
+   time of each try, its rate-limit wait and its busy repeats are taken off
+   what is left, and a request may wait no longer than what is left
+   (`run_within_budget`). Once it is spent, `ServiceBudgetSpentError` is
+   raised with no network use, and no host is paused for it.
+
 Everything is also counted as a `ServiceEvent`. A job that opens
 `catalog_use_scope` can then say "12 live, 340 stored, SIMBAD paused 4 min".
 `merge_identical_requests` makes two threads that ask the same question at the
@@ -47,6 +54,7 @@ from astrometricslib._internal.drivers.outside_services import host_state
 from astrometricslib._internal.drivers.outside_services.failures import (
     Failure,
     FailureKind,
+    ServiceBudgetSpentError,
     ServicePausedError,
     ServiceTimeoutError,
     classify_failure,
@@ -71,6 +79,9 @@ _REQUEST_ERRORS = (ExternalServiceError, RuntimeError, ValueError, KeyError, *ON
 
 # The wait function. Tests replace it so no test sleeps.
 _sleep: Callable[[float], None] = time.sleep
+
+# The clock the time budgets are measured with. Tests replace it.
+_clock: Callable[[], float] = time.monotonic
 
 
 @dataclass(frozen=True)
@@ -138,6 +149,196 @@ def _note(service: OutsideService, host: str, kind: str, seconds: float = 0.0) -
     sink = _event_sink.get()
     if sink is not None:
         sink.append(ServiceEvent(service.name, host, kind, seconds))
+
+
+class _TimeBudget:
+    """The time a run has left to spend on one service.
+
+    Attributes
+    ----------
+    service : `str`
+        The service's name.
+    total_seconds : `float`
+        The whole budget.
+    seconds_left : `float`
+        The time left. Zero or less means the budget is spent.
+    """
+
+    def __init__(self, service: str, seconds: float) -> None:
+        """Start a budget with all its time left.
+
+        Parameters
+        ----------
+        service : `str`
+            The service's name.
+        seconds : `float`
+            The total time.
+        """
+        self.service = service
+        self.total_seconds = float(seconds)
+        self.seconds_left = float(seconds)
+        self._warned = False
+        self._lock = threading.Lock()
+
+    def charge(self, seconds: float) -> None:
+        """Take time off what is left.
+
+        Parameters
+        ----------
+        seconds : `float`
+            The time spent.
+        """
+        with self._lock:
+            self.seconds_left -= max(0.0, seconds)
+
+    def spend_all(self) -> None:
+        """Mark the budget as spent."""
+        with self._lock:
+            self.seconds_left = 0.0
+
+    def warn_once_spent(self) -> None:
+        """Log one warning, the first time the budget is found spent."""
+        with self._lock:
+            if self._warned or self.seconds_left > 0:
+                return
+            self._warned = True
+        logger.warning(
+            "%s used up the %.0f s this run allows for it; nothing more is sent to it in this run.",
+            self.service,
+            self.total_seconds,
+        )
+
+
+_budgets: contextvars.ContextVar[tuple[_TimeBudget, ...]] = contextvars.ContextVar(
+    "outside_service_budgets", default=()
+)
+
+
+def _budget_for(service: OutsideService) -> _TimeBudget | None:
+    """Find the open time budget of a service.
+
+    Returns
+    -------
+    budget : `_TimeBudget` or `None`
+        The budget, or `None` when no ``with`` block opened one.
+    """
+    return next((budget for budget in _budgets.get() if budget.service == service.name), None)
+
+
+@contextlib.contextmanager
+def service_time_budget(service: OutsideService | str, seconds: float) -> Generator[None]:
+    """Give a service a total time budget inside a ``with`` block.
+
+    Every request to the service inside the block, from this thread or from
+    threads started with a copy of its context, draws on one shared budget.
+    A block opened inside another one for the same service shares the outer
+    budget, so a step that opens its own block inside a run does not get
+    fresh time.
+
+    Parameters
+    ----------
+    service : `OutsideService` or `str`
+        The service or its name.
+    seconds : `float`
+        The total time the requests may take.
+
+    Yields
+    ------
+    None
+    """
+    service = SERVICES[service] if isinstance(service, str) else service
+    if _budget_for(service) is not None:
+        yield
+        return
+    token = _budgets.set((*_budgets.get(), _TimeBudget(service.name, seconds)))
+    try:
+        yield
+    finally:
+        _budgets.reset(token)
+
+
+def budget_seconds_left(service: OutsideService | str) -> float | None:
+    """Say how much of a service's open time budget is left.
+
+    Parameters
+    ----------
+    service : `OutsideService` or `str`
+        The service or its name.
+
+    Returns
+    -------
+    seconds : `float` or `None`
+        The time left (zero or less when spent), or `None` when no budget is
+        open.
+    """
+    budget = _budget_for(SERVICES[service] if isinstance(service, str) else service)
+    return None if budget is None else budget.seconds_left
+
+
+def _check_budget(service: OutsideService) -> None:
+    """Refuse a request when the service's time budget is spent.
+
+    Raises
+    ------
+    ServiceBudgetSpentError
+        If a budget is open and spent. Nothing was sent.
+    """
+    budget = _budget_for(service)
+    if budget is not None and budget.seconds_left <= 0:
+        budget.warn_once_spent()
+        _note(service, service.hosts[0], "skipped")
+        raise ServiceBudgetSpentError(
+            f"{service.name} used up the time this run allows for it; nothing more was sent."
+        )
+
+
+def run_within_budget[T](
+    service: OutsideService | str, usual_seconds: float, work: Callable[[float], T]
+) -> T:
+    """Run one request with a time limit cut to the service's budget.
+
+    With no budget open, `work` is given `usual_seconds` and runs as it is.
+    With one open, the limit is the smaller of `usual_seconds` and what is
+    left, and the request is stopped at that limit even when the client's
+    own timeouts would let it run longer.
+
+    Parameters
+    ----------
+    service : `OutsideService` or `str`
+        The service or its name.
+    usual_seconds : `float`
+        The request's usual time limit.
+    work : `Callable` [[`float`], `object`]
+        Sends the request with the time limit it is given.
+
+    Returns
+    -------
+    answer : `object`
+        What `work` returned.
+
+    Raises
+    ------
+    ServiceBudgetSpentError
+        If the budget is spent, or ran out while the request was waiting.
+    ServiceTimeoutError
+        If the request took its usual time limit.
+    """
+    service = SERVICES[service] if isinstance(service, str) else service
+    budget = _budget_for(service)
+    if budget is None:
+        return work(usual_seconds)
+    _check_budget(service)
+    limit = min(usual_seconds, budget.seconds_left)
+    try:
+        return run_with_deadline(lambda: work(limit), limit)
+    except ServiceTimeoutError:
+        if limit >= usual_seconds:
+            raise
+        budget.spend_all()
+        budget.warn_once_spent()
+        raise ServiceBudgetSpentError(
+            f"{service.name} did not answer within the {limit:.0f} s left of the time this run allows for it."
+        ) from None
 
 
 # The host that last answered, for each service without a configured
@@ -237,26 +438,35 @@ def _ask_host[T](service: OutsideService, host: str, ask: Callable[[str], T]) ->
         What `ask` returned.
     """
     attempt = 0
+    budget = _budget_for(service)
     while True:
-        wait = host_state.reserve_slot(host, service.requests_per_second)
-        if wait > 0:
-            _note(service, host, "waited", wait)
-            _sleep(wait)
-        _note(service, host, "live")
+        started = _clock()
         try:
-            return ask(host)
-        except _REQUEST_ERRORS as error:
-            failure = classify_failure(error)
-            if (
-                failure.kind is FailureKind.BUSY
-                and failure.retry_after_seconds is None
-                and attempt < service.busy_retries
-            ):
-                attempt += 1
-                logger.info("%s server %s is too busy; asking again shortly.", service.name, host)
-                _sleep(service.busy_wait_seconds)
-                continue
-            raise
+            wait = host_state.reserve_slot(host, service.requests_per_second)
+            if wait > 0:
+                _note(service, host, "waited", wait)
+                _sleep(wait)
+            _note(service, host, "live")
+            try:
+                return ask(host)
+            except _REQUEST_ERRORS as error:
+                failure = classify_failure(error)
+                if (
+                    failure.kind is FailureKind.BUSY
+                    and failure.retry_after_seconds is None
+                    and attempt < service.busy_retries
+                    and (budget is None or budget.seconds_left - (_clock() - started) > 0)
+                ):
+                    attempt += 1
+                    logger.info("%s server %s is too busy; asking again shortly.", service.name, host)
+                    _sleep(service.busy_wait_seconds)
+                    continue
+                raise
+        finally:
+            # The tries, their waits and the busy repeats all count against
+            # the run's time budget for the service, when one is open.
+            if budget is not None:
+                budget.charge(_clock() - started)
 
 
 def _record_failure(service: OutsideService, host: str, error: BaseException, failure: Failure) -> None:
@@ -340,6 +550,9 @@ def call_service[T](
         If this launch sends nothing off the computer.
     ServicePausedError
         If every host of the service is paused. Nothing was sent.
+    ServiceBudgetSpentError
+        If the run's time budget for the service is spent (see
+        `service_time_budget`).
     ExternalServiceError
         If the service lists no host. When no host answers, what `ask` raised
         for the last host is raised instead.
@@ -364,8 +577,12 @@ def call_service[T](
             f"{service.name} is paused for {shortest_pause:.0f} s more after trouble; nothing was sent."
         )
     for position, host in enumerate(candidates):
+        _check_budget(service)
         try:
             answer = _ask_host(service, host, ask)
+        except ServiceBudgetSpentError:
+            # The run's own limit, not trouble with the host: no pause.
+            raise
         except _REQUEST_ERRORS as error:
             failure = classify_failure(error)
             if not_found_is_answer:

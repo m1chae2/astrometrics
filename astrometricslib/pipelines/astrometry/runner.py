@@ -406,8 +406,8 @@ def _name_stack_stars(
     The names come from `identify_stack_stars`, which reuses the run's solved
     sky map (nothing is re-read or solved) and the run's own catalog data: the
     Gaia field the run loaded, and the SIMBAD answer when its circle holds the
-    circle the names need (otherwise SIMBAD is asked once more). A failure
-    here never fails the run. The step
+    circle the names need (otherwise SIMBAD is asked once more, unless it
+    already failed this run). A failure here never fails the run. The step
     is skipped, with a reason and no error, for a single frame and for a run
     with no plate solution (none, or only the pointing read from the file's
     header).
@@ -810,4 +810,9 @@ def run_astrometry_analysis(
         path=path,
         options=kwargs,
     )
-    return run_pipeline(AstrometryPipelineAdapter(), request)
+    from astrometricslib.pipelines.astrometry.processing.simbad_matching import simbad_time_budget
+
+    # Every SIMBAD question of the run shares one time limit; past it the
+    # stars are named from Gaia only, with a note.
+    with simbad_time_budget():
+        return run_pipeline(AstrometryPipelineAdapter(), request)

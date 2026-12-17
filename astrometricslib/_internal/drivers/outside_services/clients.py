@@ -29,7 +29,11 @@ import astropy.units as u
 from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
-from astrometricslib._internal.drivers.outside_services.gateway import call_service, run_with_deadline
+from astrometricslib._internal.drivers.outside_services.gateway import (
+    call_service,
+    run_with_deadline,
+    run_within_budget,
+)
 from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
@@ -138,17 +142,28 @@ def _ask_simbad(
     """
 
     def ask(host: str) -> Any:
-        """Query one SIMBAD host.
+        """Query one SIMBAD host, within the run's SIMBAD time budget.
 
         Returns
         -------
         result : `astropy.table.Table` or `None`
             The rows.
         """
-        client = _build_simbad_client(timeout_seconds)
-        client.server = host
-        _configure_simbad(client, votable_fields, row_limit)
-        return query(client)
+
+        def send(limit_seconds: float) -> Any:
+            """Send the query with the given time limit.
+
+            Returns
+            -------
+            result : `astropy.table.Table` or `None`
+                The rows.
+            """
+            client = _build_simbad_client(limit_seconds)
+            client.server = host
+            _configure_simbad(client, votable_fields, row_limit)
+            return query(client)
+
+        return run_within_budget(SIMBAD, timeout_seconds, send)
 
     return call_service(SIMBAD, ask)
 
@@ -218,16 +233,27 @@ def simbad_query_tap(adql_query: str) -> Any:
     """
 
     def ask(host: str) -> Any:
-        """Run the query on one SIMBAD host.
+        """Run the query on one SIMBAD host, within the run's time budget.
 
         Returns
         -------
         result : `astropy.table.Table` or `None`
             The rows.
         """
-        client = _build_simbad_client(SIMBAD.timeout_seconds)
-        client.server = host
-        return client.query_tap(adql_query)
+
+        def send(limit_seconds: float) -> Any:
+            """Send the query with the given time limit.
+
+            Returns
+            -------
+            result : `astropy.table.Table` or `None`
+                The rows.
+            """
+            client = _build_simbad_client(limit_seconds)
+            client.server = host
+            return client.query_tap(adql_query)
+
+        return run_within_budget(SIMBAD, SIMBAD.timeout_seconds, send)
 
     return call_service(SIMBAD, ask)
 

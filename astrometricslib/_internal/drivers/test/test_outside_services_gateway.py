@@ -3,8 +3,9 @@
 Description: The gateway (``outside_services``) applies one rate limit per
 host across processes, pauses a host after 429, 503, a timeout or
 repeated refusals, honors ``Retry-After``, chooses between a service's
-servers, serves stored answers while a service is paused, and counts what
-happened for a run. No test here uses the network: a fake function stands in
+servers, serves stored answers while a service is paused, counts what
+happened for a run, and keeps a run's total time on a service within its
+budget. No test here uses the network: a fake function stands in
 for each request.
 """
 
@@ -27,6 +28,7 @@ from astrometricslib._internal.drivers.outside_services import (
     SIMBAD,
     VIZIER,
     FailureKind,
+    ServiceBudgetSpentError,
     ServicePausedError,
     call_service,
     classify_failure,
@@ -742,3 +744,115 @@ def test_a_hung_xp_download_does_not_pause_the_archive_query_service(monkeypatch
     assert xp_requests == [[1]]
     assert queries == ["SELECT 1"]
     assert host_state.pause_remaining(ESA_GAIA.hosts[0]) == 0
+
+
+# --- Time budget -------------------------------------------------------------
+
+
+def test_a_spent_budget_sends_nothing_and_pauses_no_host(caplog: pytest.LogCaptureFixture) -> None:
+    """With the run's SIMBAD time spent, a question is refused before any host.
+
+    The refusal is the run's own limit, not trouble with a server, so no host
+    is paused for it, and one warning says so.
+    """
+    asked: list[str] = []
+
+    def ask(host: str) -> str:
+        """Record the host and answer.
+
+        Returns
+        -------
+        answer : `str`
+            Always ``"ok"``.
+        """
+        asked.append(host)
+        return "ok"
+
+    with gateway.service_time_budget(SIMBAD, 0.0), pytest.raises(ServiceBudgetSpentError):
+        call_service(SIMBAD, ask)
+
+    assert asked == []
+    assert host_state.pause_remaining(HARVARD) == 0
+    assert host_state.pause_remaining(CDS) == 0
+    assert any("used up the 0 s" in record.getMessage() for record in caplog.records)
+
+
+def test_each_try_is_taken_off_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A try that takes 40 s of a 60 s budget leaves 20 s; a second spends it.
+
+    The third question is then refused without being sent.
+    """
+    now = [0.0]
+    monkeypatch.setattr(gateway, "_clock", lambda: now[0])
+    asked: list[str] = []
+
+    def slow_ask(host: str) -> str:
+        """Take 40 s of the fake clock and answer.
+
+        Returns
+        -------
+        answer : `str`
+            Always ``"ok"``.
+        """
+        asked.append(host)
+        now[0] += 40.0
+        return "ok"
+
+    with gateway.service_time_budget(SIMBAD, 60.0):
+        assert call_service(SIMBAD, slow_ask) == "ok"
+        assert gateway.budget_seconds_left(SIMBAD) == pytest.approx(20.0)
+        assert call_service(SIMBAD, slow_ask) == "ok"
+        with pytest.raises(ServiceBudgetSpentError):
+            call_service(SIMBAD, slow_ask)
+
+    assert len(asked) == 2
+    assert gateway.budget_seconds_left(SIMBAD) is None
+
+
+def test_a_budget_inside_another_shares_its_time() -> None:
+    """A step that opens its own budget inside a run uses the run's time."""
+    with gateway.service_time_budget(SIMBAD, 5.0):
+        with gateway.service_time_budget(SIMBAD, 500.0):
+            assert gateway.budget_seconds_left(SIMBAD) == pytest.approx(5.0)
+        assert gateway.budget_seconds_left(SIMBAD) == pytest.approx(5.0)
+
+
+def test_a_request_may_wait_no_longer_than_the_budget_left() -> None:
+    """A request's time limit is cut to the budget left, and only then."""
+    limits: list[float] = []
+    with gateway.service_time_budget(SIMBAD, 12.0):
+        gateway.run_within_budget(SIMBAD, 90.0, limits.append)
+    gateway.run_within_budget(SIMBAD, 90.0, limits.append)
+
+    assert limits[0] == pytest.approx(12.0, abs=0.5)
+    assert limits[1] == pytest.approx(90.0)
+
+
+def test_a_hung_request_is_stopped_when_the_budget_runs_out() -> None:
+    """A request that hangs past the budget left is given up, with no pause.
+
+    The budget, not the server, ended it, so neither host is paused and the
+    other host is not asked.
+    """
+    release = threading.Event()
+    asked: list[str] = []
+
+    def hang(host: str) -> str:
+        """Wait for the test to finish, within the budget.
+
+        Returns
+        -------
+        answer : `str`
+            Never returned in time.
+        """
+        asked.append(host)
+        return gateway.run_within_budget(SIMBAD, 30.0, lambda _limit: release.wait(5.0) and "late")
+
+    try:
+        with gateway.service_time_budget(SIMBAD, 0.2), pytest.raises(ServiceBudgetSpentError):
+            call_service(SIMBAD, hang)
+    finally:
+        release.set()
+
+    assert asked == [HARVARD]
+    assert host_state.pause_remaining(HARVARD) == 0

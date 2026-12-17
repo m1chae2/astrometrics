@@ -106,7 +106,7 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
 from astrometricslib.pipelines.astrometry.processing.gaia_tile_queries import (
     make_gaia_tile_fetcher,
 )
-from astrometricslib.pipelines.astrometry.processing.simbad_matching import naming_circle
+from astrometricslib.pipelines.astrometry.processing.simbad_matching import naming_circle, simbad_time_budget
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
@@ -488,7 +488,9 @@ def _simbad_names(
     """Ask SIMBAD for the stars of the field and name each one.
 
     The run's own answer is used when its circle holds the circle needed
-    here (`StarIdentifier._simbad_region_for`); otherwise SIMBAD is asked once.
+    here (`StarIdentifier._simbad_region_for`). When the run's own question
+    failed, or its SIMBAD time ran out, SIMBAD is not asked again; otherwise
+    it is asked once.
 
     SIMBAD can return more than one row for one star. Rows with the same
     Gaia DR3 number are joined into one star that holds every identifier of
@@ -1286,11 +1288,13 @@ def identify_stack(stack_path: str, *, config: Any = None, drivers: Any = None) 
         raise_if_abandoned()
         return False
 
-    return identify_stack_stars(
-        stack_path,
-        config=config,
-        drivers=drivers,
-        progress=report,
-        should_stop=stopped,
-        job_id=current_job_id(),
-    )
+    # The run's SIMBAD questions share one time limit, as in an astrometry run.
+    with simbad_time_budget():
+        return identify_stack_stars(
+            stack_path,
+            config=config,
+            drivers=drivers,
+            progress=report,
+            should_stop=stopped,
+            job_id=current_job_id(),
+        )

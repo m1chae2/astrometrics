@@ -266,6 +266,8 @@ class StarIdentifier(PlateSolutionSteps):
         # The last SIMBAD answer and the circle asked for it, kept so the
         # naming of the same image does not ask again (`_simbad_region_for`).
         self.simbad_region_answer: SimbadRegionAnswer | None = None
+        # Whether SIMBAD failed for the last image, so it is not asked again.
+        self.simbad_region_failed: bool = False
         # Whether the last image header was a stack's (STACKCNT above 1).
         self.image_is_stack: bool = False
 
@@ -291,6 +293,7 @@ class StarIdentifier(PlateSolutionSteps):
         self.stack_mid_time = read_stack_mid_time(header)
         self.field_gaia_stars = None
         self.simbad_region_answer = None
+        self.simbad_region_failed = False
         try:
             self.image_is_stack = header is not None and int(header.get("STACKCNT", 0) or 0) > 1
         except TypeError, ValueError:

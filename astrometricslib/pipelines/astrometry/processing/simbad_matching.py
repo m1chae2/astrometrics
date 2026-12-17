@@ -7,10 +7,17 @@ entry it cannot be told apart from takes that entry
 (`brightest_unresolved_entry_index`). `identify_stars_with_wcs` runs the
 whole naming: SIMBAD first, then Gaia, then a name from the position. It
 needs a plate solution: a frame with none gets no names here.
+
+SIMBAD is asked once per image. A run limits its total SIMBAD time
+(`simbad_time_budget`, `SIMBAD_TIME_BUDGET_SECONDS`). When the question
+fails or the time runs out, the stars are named from Gaia only and the
+image's later steps do not ask SIMBAD again (`simbad_region_failed`).
 """
 
+import contextlib
 import logging
 import math
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,12 +27,15 @@ from astropy.coordinates import SkyCoord
 from astropy.wcs import WCS
 from astropy.wcs.utils import proj_plane_pixel_scales
 
+from astrometricslib._internal.drivers import outside_services
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
+    HardcodedKind,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -78,6 +88,39 @@ UNRESOLVED_COMPANION_RADIUS_ARCSEC = TunedParameter(
     equipment=frozenset({EquipmentKind.TELESCOPE}),
     register_entry="AST-10",
 )
+
+
+# The longest one astrometry run may wait on SIMBAD in all: every request,
+# its retries, its other server and its tiles count. On M 27 (2026-12-16) a
+# run took 881 s, 766 s of them waiting on SIMBAD, against 171 s when SIMBAD
+# answered quickly. A chosen limit, not a measured one: about one slow
+# region question. Past it, the stars are named from Gaia only, with a note.
+SIMBAD_TIME_BUDGET_SECONDS = TunedParameter(
+    name="astrometry.simbad_time_budget_seconds",
+    default=60.0,
+    unit="s",
+    description="The total time one astrometry run may spend waiting on SIMBAD.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+
+@contextlib.contextmanager
+def simbad_time_budget() -> Generator[None]:
+    """Limit the total SIMBAD time of the work inside a ``with`` block.
+
+    Every SIMBAD request inside the block shares `SIMBAD_TIME_BUDGET_SECONDS`.
+    A block inside another one shares the outer block's time.
+
+    Yields
+    ------
+    None
+    """
+    seconds = float(resolve(SIMBAD_TIME_BUDGET_SECONDS).value)
+    with outside_services.service_time_budget(outside_services.SIMBAD, seconds):
+        yield
 
 
 def brightest_unresolved_entry_index(
@@ -194,6 +237,9 @@ class SimbadMatching(GaiaFieldMatching):
     # Whether the image is a stack, which is named after the run (set by
     # `use_image_header`).
     image_is_stack: bool = False
+    # Whether SIMBAD failed (or the run's SIMBAD time ran out) for this
+    # image, so later steps name from Gaia only and do not ask again.
+    simbad_region_failed: bool = False
 
     def _simbad_region_for(
         self, ra_center: float, dec_center: float, radius_deg: float, wcs: WCS | None, width: int, height: int
@@ -202,8 +248,9 @@ class SimbadMatching(GaiaFieldMatching):
 
         The kept answer is used when its circle holds the wanted circle. Its
         rows are then cut to the wanted circle, so the answer is the one a
-        new query would give. Otherwise SIMBAD is asked once for the wanted
-        circle, and that answer is kept.
+        new query would give. When SIMBAD already failed for this image
+        (`simbad_region_failed`), it is not asked again. Otherwise SIMBAD is
+        asked once for the wanted circle, and that answer is kept.
 
         Parameters
         ----------
@@ -233,6 +280,9 @@ class SimbadMatching(GaiaFieldMatching):
                 if inside.all():
                     return kept.table, kept.coords
                 return kept.table[inside], kept.coords[inside]
+        if self.simbad_region_failed:
+            logger.info("SIMBAD failed earlier for this image, so it is not asked again.")
+            return None, None
         return self._query_simbad_region(
             ra_center, dec_center, wcs, width, height, radius_deg_override=radius_deg
         )
@@ -290,6 +340,7 @@ class SimbadMatching(GaiaFieldMatching):
             )
         except (ExternalServiceError, ValueError) as simbad_error:
             logger.warning("%s", simbad_error)
+            self.simbad_region_failed = True
             return None, None
 
         if result_table is None or len(result_table) == 0:

@@ -13,7 +13,12 @@ database has these tables:
 - ``gaia_stars``: one row per star we have downloaded, keyed by its Gaia
   source ID, with the tile it is in, its position at Gaia's reference epoch
   (2016.0), its G magnitude and, when Gaia measured it, its proper motion
-  (how far the star moves across the sky each year).
+  (how far the star moves across the sky each year). It also keeps Gaia's
+  two dust values for the star (``ebpminrp_gspphot`` and ``ag_gspphot``) and
+  a flag, ``dust_checked``, that says whether the dust values were asked for.
+  A star saved without them (from VizieR, or from a file written before
+  version 3) has the flag at 0, and a reader must ask the Gaia archive for it;
+  a star with the flag at 1 and empty values is one Gaia has no dust for.
 - ``gaia_tiles``: one row per tile we have tried to download. It says how
   deep the tile is complete (every star brighter than ``complete_to_g`` is
   in ``gaia_stars``), where the answer came from, and when and why the last
@@ -23,6 +28,9 @@ database has these tables:
 existed (with a ``gaia_sources`` table and circle records) is treated as
 empty: the tile tables are created next to the old ones and nothing is
 converted, so the stars download again. The old tables are never read.
+A file at version 2 gains the three dust columns in place (empty, flag 0), so
+its tiles stay in use; the dust of an old star is filled in the first time it
+is looked up (see `record_star_dust`), without downloading the tile again.
 """
 
 import logging
@@ -50,7 +58,7 @@ logger = logging.getLogger(__name__)
 _CATALOG_DB_FILENAME = "catalog_cache.db"
 
 # The schema version this file writes into ``PRAGMA user_version``.
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 # The HEALPix level of a cache tile. At level 7 a tile covers about 0.21
 # square degrees and is about 0.46 degrees across. Counted on 2026-11-20
@@ -78,13 +86,23 @@ GAIA_TILE_LEVEL = TunedParameter(
 # the wanted depth, give or take rounding of this size (magnitudes).
 _DEPTH_TOLERANCE = 1e-6
 
+# The dust columns of ``gaia_stars`` that a version-2 file lacks, with their
+# SQL definitions. The names are fixed strings, never user input.
+_DUST_COLUMNS = (
+    ("ebpminrp_gspphot", "REAL"),
+    ("ag_gspphot", "REAL"),
+    ("dust_checked", "INTEGER NOT NULL DEFAULT 0"),
+)
+
 # The most tile numbers put into one SQL statement (SQLite allows 999 values).
 _SQL_CHUNK = 500
 
 __all__ = [
     "GAIA_TILE_LEVEL",
+    "dust_by_source_id",
     "get_catalog_cache_path",
     "missing_tiles",
+    "record_star_dust",
     "record_tile_failure",
     "record_tile_fetch",
     "stars_by_source_id",
@@ -129,7 +147,10 @@ def _create_tables(connection: sqlite3.Connection) -> None:
             dec REAL,
             g REAL,
             pmra REAL,
-            pmdec REAL
+            pmdec REAL,
+            ebpminrp_gspphot REAL,
+            ag_gspphot REAL,
+            dust_checked INTEGER NOT NULL DEFAULT 0
         )
     """)
     connection.execute("CREATE INDEX IF NOT EXISTS gaia_stars_tile_g ON gaia_stars (tile, g)")
@@ -168,6 +189,25 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
+def _add_missing_dust_columns(connection: sqlite3.Connection) -> None:
+    """Add the three dust columns to a ``gaia_stars`` table that lacks them.
+
+    A file written before schema version 3 has the table without the dust
+    columns. Adding a column in SQLite changes only the table definition, so
+    this is instant however many stars are saved. The old stars get empty
+    dust values and ``dust_checked`` 0, which means "not asked yet".
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection to the cache database, inside a transaction.
+    """
+    present = {row[1] for row in connection.execute("PRAGMA table_info(gaia_stars)")}
+    for name, definition in _DUST_COLUMNS:
+        if name not in present:
+            connection.execute(f"ALTER TABLE gaia_stars ADD COLUMN {name} {definition}")
+
+
 def _ensure_schema(connection: sqlite3.Connection) -> None:
     """Make sure the tile tables exist and the schema version is set.
 
@@ -186,6 +226,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         return
     connection.execute("BEGIN IMMEDIATE")
     _create_tables(connection)
+    _add_missing_dust_columns(connection)
     connection.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
     connection.commit()
 
@@ -197,19 +238,34 @@ def _star_row(row: Sequence[Any], level: int) -> tuple:
     ----------
     row : `Sequence`
         ``(source_id, ra, dec, phot_g_mean_mag)``, then optionally a name,
-        ``pmra`` and ``pmdec``. The name is not stored: it is always
-        ``"Gaia DR3 <source_id>"``.
+        ``pmra`` and ``pmdec``, then optionally ``ebpminrp_gspphot`` and
+        ``ag_gspphot`` (each `None` when Gaia has no value). The name is not
+        stored: it is always ``"Gaia DR3 <source_id>"``. A row with the two
+        dust values counts as "dust asked for", even when both are `None`.
     level : `int`
         The tile level.
 
     Returns
     -------
     stored : `tuple`
-        ``(source_id, tile, ra, dec, g, pmra, pmdec)``.
+        ``(source_id, tile, ra, dec, g, pmra, pmdec, ebpminrp_gspphot,
+        ag_gspphot, dust_checked)``.
     """
-    full = tuple(row) + (None,) * (7 - len(row))
+    dust_asked = len(row) >= _ROW_LENGTH_WITH_DUST
+    full = tuple(row) + (None,) * (_ROW_LENGTH_WITH_DUST - len(row))
     number = int(full[0])
-    return (number, int(tile_of_source_id(number, level)), full[1], full[2], full[3], full[5], full[6])
+    return (
+        number,
+        int(tile_of_source_id(number, level)),
+        full[1],
+        full[2],
+        full[3],
+        full[5],
+        full[6],
+        full[7],
+        full[8],
+        int(dust_asked),
+    )
 
 
 def _star_tuple(row: Sequence[Any], include_proper_motion: bool) -> tuple:
@@ -232,6 +288,9 @@ def _star_tuple(row: Sequence[Any], include_proper_motion: bool) -> tuple:
     star = (source_id, row[1], row[2], row[3], gaia_record_id(source_id))
     return (*star, row[4], row[5]) if include_proper_motion else star
 
+
+# The length of a star tuple that carries the two dust values.
+_ROW_LENGTH_WITH_DUST = 9
 
 _STAR_COLUMNS = "source_id, ra, dec, g, pmra, pmdec"
 
@@ -372,6 +431,84 @@ def stars_by_source_id(
     return found
 
 
+def dust_by_source_id(
+    config: Any, source_ids: Iterable[int | str]
+) -> dict[int, tuple[float | None, float | None]]:
+    """Read Gaia's dust values for cached stars, by Gaia source ID.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The application settings.
+    source_ids : `iterable` of `int` or `str`
+        The Gaia DR3 source IDs.
+
+    Returns
+    -------
+    dust : `dict` [`int`, `tuple` [`float` or `None`, `float` or `None`]]
+        For each star whose dust was asked for, ``(ebpminrp_gspphot,
+        ag_gspphot)`` in magnitudes, with `None` for a value Gaia lacks (both
+        `None` means Gaia has no dust estimate for the star). A star that is
+        not cached, or was saved without its dust, is left out: the caller
+        must ask the Gaia archive about it.
+    """
+    wanted = [int(source_id) for source_id in source_ids]
+    found: dict[int, tuple[float | None, float | None]] = {}
+    connection = connect_db(str(get_catalog_cache_path(config)))
+    try:
+        _ensure_schema(connection)
+        for start in range(0, len(wanted), _SQL_CHUNK):
+            chunk = wanted[start : start + _SQL_CHUNK]
+            marks = ",".join("?" * len(chunk))
+            cursor = connection.execute(
+                "SELECT source_id, ebpminrp_gspphot, ag_gspphot FROM gaia_stars "  # ruff: ignore[hardcoded-sql-expression]
+                f"WHERE dust_checked = 1 AND source_id IN ({marks})",
+                chunk,
+            )
+            for source_id, colour_excess, dimming in cursor.fetchall():
+                found[int(source_id)] = (colour_excess, dimming)
+    finally:
+        connection.close()
+    return found
+
+
+def record_star_dust(config: Any, dust: dict[int, tuple[float | None, float | None]]) -> int:
+    """Save Gaia's dust values for stars that are already cached.
+
+    This is how a star saved without dust (from VizieR, or from a file
+    written before schema version 3) gains it: the Gaia archive is asked
+    about the star once, and the answer is kept here. A star that is not
+    cached is skipped, because a row needs its position and magnitude.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The application settings.
+    dust : `dict` [`int`, `tuple` [`float` or `None`, `float` or `None`]]
+        For each Gaia source ID, ``(ebpminrp_gspphot, ag_gspphot)`` in
+        magnitudes, with `None` where Gaia has no value.
+
+    Returns
+    -------
+    updated : `int`
+        How many cached stars were updated.
+    """
+    connection = connect_db(str(get_catalog_cache_path(config)))
+    try:
+        _ensure_schema(connection)
+        updated = 0
+        for source_id, (colour_excess, dimming) in dust.items():
+            updated += connection.execute(
+                "UPDATE gaia_stars SET ebpminrp_gspphot = ?, ag_gspphot = ?, dust_checked = 1 "
+                "WHERE source_id = ?",
+                (colour_excess, dimming, int(source_id)),
+            ).rowcount
+        connection.commit()
+    finally:
+        connection.close()
+    return updated
+
+
 def record_tile_fetch(config: Any, tile: int, complete_to_g: float, rows: list[tuple], service: str) -> None:
     """Save the stars of one tile download and record how deep it is complete.
 
@@ -394,8 +531,10 @@ def record_tile_fetch(config: Any, tile: int, complete_to_g: float, rows: list[t
         The stars downloaded: ``(source_id, ra, dec, G, designation)``,
         optionally followed by ``pmra`` and ``pmdec`` in milliarcseconds per
         year (``pmra`` already includes the cosine of the declination, as in
-        the Gaia catalog; `None` when unknown). A star already cached is
-        replaced.
+        the Gaia catalog; `None` when unknown), then optionally Gaia's
+        ``ebpminrp_gspphot`` and ``ag_gspphot`` in magnitudes (`None` when
+        Gaia has none). A row with only seven values is saved as "dust not
+        asked for". A star already cached is replaced.
     service : `str`
         The service that answered.
     """
@@ -407,7 +546,11 @@ def record_tile_fetch(config: Any, tile: int, complete_to_g: float, rows: list[t
     connection = connect_db(str(get_catalog_cache_path(config)))
     try:
         _ensure_schema(connection)
-        connection.executemany("INSERT OR REPLACE INTO gaia_stars VALUES (?, ?, ?, ?, ?, ?, ?)", stored)
+        connection.executemany(
+            "INSERT OR REPLACE INTO gaia_stars (source_id, tile, ra, dec, g, pmra, pmdec, "
+            "ebpminrp_gspphot, ag_gspphot, dust_checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            stored,
+        )
         connection.execute(
             "INSERT INTO gaia_tiles (tile, complete_to_g, row_count, service, fetched_at, last_attempt_at, "
             "last_error, attempts) VALUES "
@@ -491,6 +634,7 @@ def summarize_catalog_coverage(config: Any = None) -> dict[str, Any]:
         "exists": os.path.exists(cache_path),
         "source_count": 0,
         "region_count": 0,
+        "stars_without_dust": 0,
         "size_megabytes": 0.0,
     }
     if not coverage["exists"]:
@@ -503,6 +647,15 @@ def summarize_catalog_coverage(config: Any = None) -> dict[str, Any]:
             # A file from before tiles has no tile tables and counts as empty.
             if _table_exists(connection, "gaia_stars"):
                 coverage["source_count"] = connection.execute("SELECT COUNT(*) FROM gaia_stars").fetchone()[0]
+                # A file before version 3 has no flag: every star lacks dust.
+                has_flag = any(
+                    row[1] == "dust_checked" for row in connection.execute("PRAGMA table_info(gaia_stars)")
+                )
+                coverage["stars_without_dust"] = (
+                    connection.execute("SELECT COUNT(*) FROM gaia_stars WHERE dust_checked = 0").fetchone()[0]
+                    if has_flag
+                    else coverage["source_count"]
+                )
                 coverage["region_count"] = connection.execute(
                     "SELECT COUNT(*) FROM gaia_tiles WHERE complete_to_g IS NOT NULL"
                 ).fetchone()[0]

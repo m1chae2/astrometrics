@@ -8,7 +8,7 @@
     installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
     (the stacking and gradient-removal programs, each downloaded from its own project and checked
     against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
-    same way), runs `npm ci` (the Node packages in package-lock.json), and builds the UI MCP server in ui\mcp.
+    same way), downloads the offline star catalogs (Skiff MK types, IAU star names and the AAVSO variable star index, about 1.1 GB), runs `npm ci` (the Node packages in package-lock.json), and builds the UI MCP server in ui\mcp.
     At the end it warns when Windows long paths are turned off, and says how to turn them on.
     No Python install is needed beforehand. Run it from anywhere:
 
@@ -109,6 +109,14 @@ if ($LASTEXITCODE -ne 0) { throw "Setting up Siril or GraXpert failed." }
 Write-Host "Setting up Siril's Gaia astrometry catalog (about 1.5 GB)..." -ForegroundColor Yellow
 & $VenvPython -m astrometricslib.scripts.set_up_siril_catalog
 if ($LASTEXITCODE -ne 0) { throw "Setting up Siril's Gaia astrometry catalog failed." }
+
+# 5c. The offline star catalogs the pipelines read before asking the internet: Skiff MK spectral
+# types (97 MB), the IAU star names (70 kB) and the AAVSO variable star index VSX (about 1 GB).
+# A file already installed and good is kept. A source that cannot be reached is a warning, not a
+# stop: the pipelines then ask the online services for what they lack.
+Write-Host "Setting up the offline star catalogs (about 1.1 GB)..." -ForegroundColor Yellow
+& $VenvPython -m astrometricslib.scripts.set_up_offline_catalogs
+if ($LASTEXITCODE -ne 0) { Write-Host "Some offline catalogs could not be set up. Run the step again later: python -m astrometricslib.scripts.set_up_offline_catalogs" -ForegroundColor Yellow }
 
 # 6. Node packages.
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {

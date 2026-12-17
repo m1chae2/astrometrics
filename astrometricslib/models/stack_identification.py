@@ -40,7 +40,8 @@ class NamedDetection(BaseModel):
     gaia_source_id : `str` or `None`
         The Gaia DR3 source ID, when a Gaia star is matched.
     name_source : `str`
-        ``simbad``, ``gaia`` or ``none``: where the name came from.
+        ``simbad``, ``local`` (the Skiff and IAU files), ``gaia`` or ``none``:
+        where the name came from.
     aliases : `list` [`str`]
         The familiar other names SIMBAD lists for the star, most familiar
         first, as a library record keeps them.

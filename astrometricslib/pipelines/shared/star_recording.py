@@ -51,6 +51,7 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     order_names_by_familiarity,
     set_aliases,
 )
+from astrometricslib.pipelines.shared.local_star_names import apply_local_answer, look_up_local_star
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +202,147 @@ def drop_unresolved_stars(
         unresolved,
     )
     return resolved, StarIdentificationBreakdown(catalog_matched, position_only, unresolved)
+
+
+def _local_answer_near(stellar_object: Any, folder: str | None) -> tuple[Any, float] | None:
+    """Look a star up in the local catalogs by its measured position.
+
+    Parameters
+    ----------
+    stellar_object : `StellarObject`
+        The star.
+    folder : `str` or `None`
+        The catalogs folder; `None` is the app's folder.
+
+    Returns
+    -------
+    found : `tuple` or `None`
+        The `LocalStarAnswer` and the star's distance from it in arcseconds,
+        or `None` when the star has no position or the catalogs know nothing
+        near it.
+    """
+    position = _position_degrees(stellar_object)
+    if position is None:
+        return None
+    answer = look_up_local_star(
+        position[0], position[1], float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value), folder
+    )
+    return None if answer is None else (answer, answer.separation_arcsec)
+
+
+def name_position_only_stars_locally(stellar_objects: list, *, folder: str | None = None) -> int:
+    """Name this run's position-only stars from the local catalogs.
+
+    A star a pipeline could not name (Gaia does not list a bright star, and
+    SIMBAD was not asked or is down) has a ``FIELD_J...`` id. The Skiff and
+    IAU files on the disk can name it, with no network call, so this runs
+    before the stars are saved: each such star takes the name, id
+    (``HD <number>``), catalog magnitude and comparison type of the catalog
+    star nearest it (`apply_local_answer`). A catalog star names only its
+    closest star of the run. The save then renames a saved row of the same
+    star in place (`_absorb_position_only_rows`).
+
+    Parameters
+    ----------
+    stellar_objects : `list`
+        The run's stars; changed in place.
+    folder : `str`, optional
+        The catalogs folder; the app's folder when omitted.
+
+    Returns
+    -------
+    named_count : `int`
+        How many stars were named.
+    """
+    best: dict[tuple[float, float], tuple[float, Any, Any]] = {}
+    for stellar_object in stellar_objects:
+        if not stellar_object.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX):
+            continue
+        found = _local_answer_near(stellar_object, folder)
+        if found is None:
+            continue
+        answer, separation = found
+        key = (round(answer.ra_deg, 6), round(answer.dec_deg, 6))
+        if key not in best or separation < best[key][0]:
+            best[key] = (separation, stellar_object, answer)
+    for _, stellar_object, answer in best.values():
+        apply_local_answer(stellar_object, answer)
+    if best:
+        logger.info("Named %s position-only star(s) from the local catalogs.", len(best))
+    return len(best)
+
+
+def name_saved_position_only_stars(catalog_access: Any, target_id: str, *, folder: str | None = None) -> int:
+    """Name a target's saved position-only rows from the local catalogs.
+
+    A forced astrometry run does not detect every saved star again (it names
+    only the brightest detections), so a row an earlier run saved as
+    ``FIELD_J...`` (a spectrum's star, say) would keep its position id. This
+    looks each of the target's saved position-only rows up in the local
+    catalogs, with no network call. A row a catalog star answers is renamed
+    in place (same key, so spectra, light curve and detections stay) and
+    takes the catalog's name, magnitude and comparison type. A row whose new
+    id already has a row is left for the save step to fold.
+
+    Parameters
+    ----------
+    catalog_access : `Any`
+        Provides `list_star_summaries`, `get_by_ids`, `rename_star` and
+        `merge_and_record`; `None` (a run with no catalog) names nothing.
+    target_id : `str`
+        The target.
+    folder : `str`, optional
+        The catalogs folder; the app's folder when omitted.
+
+    Returns
+    -------
+    named_count : `int`
+        How many saved rows were named.
+    """
+    if catalog_access is None:
+        return 0
+    try:
+        field_ids = [
+            summary.id
+            for summary in catalog_access.list_star_summaries(target_id=target_id)
+            if summary.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
+        ]
+        if not field_ids:
+            return 0
+        rows = catalog_access.get_by_ids("stellar_catalog", field_ids)
+    except (AstrometricsError, sqlite3.Error) as lookup_error:
+        logger.debug("[%s] Could not read saved position-only rows: %s", target_id, lookup_error)
+        return 0
+    best: dict[tuple[float, float], tuple[float, Any, Any]] = {}
+    for row in rows:
+        found = _local_answer_near(row, folder)
+        if found is None:
+            continue
+        answer, separation = found
+        key = (round(answer.ra_deg, 6), round(answer.dec_deg, 6))
+        if key not in best or separation < best[key][0]:
+            best[key] = (separation, row, answer)
+    named_count = 0
+    for _, row, answer in best.values():
+        old_id = row.id
+        try:
+            apply_local_answer(row, answer)
+            if row.id != old_id and not catalog_access.rename_star(old_id, row.id, row.name):
+                continue
+            catalog_access.merge_and_record(
+                "stellar_catalog", [row], lambda _existing_row, updated_row: updated_row
+            )
+        except (AstrometricsError, sqlite3.Error, ValueError) as storage_error:
+            logger.warning("[%s] Could not name saved row %s locally: %s", target_id, old_id, storage_error)
+            continue
+        named_count += 1
+    if named_count:
+        logger.info(
+            "[%s] Named %s saved position-only row(s) from the local catalogs, in place.",
+            target_id,
+            named_count,
+        )
+    return named_count
 
 
 def _reconcile_position_only_star_ids(
@@ -434,17 +576,15 @@ def _move_catalog_row_to_new_id(
     new_id: str,
     new_name: str,
 ) -> bool:
-    """Rename a saved star's row, keeping everything stored on it.
+    """Rename a saved star's row in place, keeping everything stored on it.
 
-    The row is written under its new id first and only then is the old
-    one deleted, so a failure half way leaves a duplicate row (which
-    a later run merges) rather than
-    losing the star's spectra and light curve.
+    The row keeps its key, so its spectra, light curve and stack detections
+    stay attached (see `CatalogAccess.rename_star`).
 
     Parameters
     ----------
     catalog_access : `Any`
-        Provides `get_by_ids`, `merge_and_record` and `delete_by_ids`.
+        Provides `rename_star`.
     old_id : `str`
         The id the row is saved under now.
     new_id : `str`
@@ -460,28 +600,10 @@ def _move_catalog_row_to_new_id(
         `new_id`, or a storage error); nothing is changed then.
     """
     try:
-        if catalog_access.get_by_ids("stellar_catalog", [new_id]):
-            return False
-        saved_rows = catalog_access.get_by_ids("stellar_catalog", [old_id])
-        if not saved_rows:
-            return False
-        renamed_row = saved_rows[0]
-        renamed_row.id = new_id
-        renamed_row.name = new_name or new_id
-        catalog_access.merge_and_record(
-            "stellar_catalog", [renamed_row], lambda _existing_row, updated_row: updated_row
-        )
+        return bool(catalog_access.rename_star(old_id, new_id, new_name or new_id))
     except (AstrometricsError, sqlite3.Error, ValueError) as storage_error:
         logger.warning("Could not rename catalog row %s to %s: %s", old_id, new_id, storage_error)
         return False
-
-    try:
-        catalog_access.delete_by_ids("stellar_catalog", [old_id])
-    except (AstrometricsError, sqlite3.Error) as storage_error:
-        logger.warning(
-            "Renamed catalog row %s to %s but could not delete the old row: %s", old_id, new_id, storage_error
-        )
-    return True
 
 
 def _reconcile_identified_star_ids(
@@ -870,8 +992,11 @@ def _absorb_position_only_rows(
     `POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC` takes that row's data: the
     nearest such row, and each row goes to one star only. Data is only
     added (see `merge_duplicate_into_survivor`): into the named star's
-    saved row when it has one, otherwise into the new star itself. The
-    caller deletes the position-only rows once the run's stars are saved.
+    saved row when it has one. When the named star has no saved row, the
+    position-only row is renamed in place (`_move_catalog_row_to_new_id`):
+    it keeps its key, so its spectra, light curve and detections stay
+    attached, and this run's save merges the new values into it. The caller
+    deletes the folded position-only rows once the run's stars are saved.
 
     Parameters
     ----------
@@ -952,12 +1077,21 @@ def _absorb_position_only_rows(
         }
         absorbed_ids: list[str] = []
         updated_saved_rows = []
+        renamed_count = 0
         for star_index, row_id in chosen.items():
             position_only_record = position_only_records.get(row_id)
             if position_only_record is None:
                 continue
             star = named_stars[star_index]
             saved_row = saved_named.get(star.id)
+            if saved_row is None and _move_catalog_row_to_new_id(
+                catalog_access, old_id=row_id, new_id=star.id, new_name=star.name or star.id
+            ):
+                # The position-only row is now the star's own row, with its
+                # key, spectra and light curve; this run's save merges the
+                # star's new values into it. Nothing is left to delete.
+                renamed_count += 1
+                continue
             merge_duplicate_into_survivor(saved_row if saved_row is not None else star, position_only_record)
             if saved_row is not None:
                 updated_saved_rows.append(saved_row)
@@ -973,11 +1107,13 @@ def _absorb_position_only_rows(
         )
         return []
 
-    if absorbed_ids:
+    if absorbed_ids or renamed_count:
         logger.info(
-            "[%s] Folded %s saved position-only row(s) into the named star(s) within %g arcsec of them.",
+            "[%s] Folded %s saved position-only row(s) into the named star(s) and renamed %s in place, "
+            "within %g arcsec of them.",
             target_id,
             len(absorbed_ids),
+            renamed_count,
             radius_arcsec,
         )
     return absorbed_ids
@@ -1022,13 +1158,15 @@ def record_pipeline_stars(
     pipeline_name: str | None = None,
     already_dropped: bool = False,
     measured_only: bool = False,
+    local_catalog_folder: str | None = None,
 ) -> tuple[list, StarIdentificationBreakdown | None]:
     """Tag, reconcile, and save a pipeline's stars into the shared catalog.
 
     This is the block astrometry, spectroscopy, and photometry all run
     right before returning: every star gets tagged with this target's id,
-    a position-only star gets checked against the catalog in case it is
-    really one we already have under a catalog name
+    a position-only star is first looked up in the local catalogs
+    (`name_position_only_stars_locally`), then checked against the catalog in
+    case it is really one we already have under a catalog name
     (`_adopt_saved_named_ids`) or a position-only id
     (`_reconcile_position_only_star_ids`), a
     named star in case we already have it under another catalog's name
@@ -1067,6 +1205,9 @@ def record_pipeline_stars(
         `holds_measurements`), so a star this run did not measure leaves its
         saved row unchanged. Set by photometry and spectroscopy. Defaults to
         `False`, where every star goes to the merge rule.
+    local_catalog_folder : `str`, optional
+        The folder of the local catalogs (tests); the app's folder when
+        omitted.
 
     Returns
     -------
@@ -1086,6 +1227,7 @@ def record_pipeline_stars(
         if target_id not in stellar_object.target_ids:
             stellar_object.target_ids.append(target_id)
 
+    name_position_only_stars_locally(stellar_objects, folder=local_catalog_folder)
     stellar_objects = _adopt_saved_named_ids(
         stellar_objects, catalog_access=catalog_access, target_id=target_id
     )

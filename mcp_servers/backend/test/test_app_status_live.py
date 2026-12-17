@@ -66,6 +66,10 @@ def fake_backend(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
             ],
         },
         "system:health": {"resources": {"system_ram_usage_percent": 40}, "indi": {"status": "Disconnected"}},
+        "system:catalog_status": {
+            "catalogs": [{"key": "skiff", "label": "Skiff", "present": False, "path": "/x"}],
+            "hint": "Run build/linux/setup_offline_catalogs.sh",
+        },
         "guiding:broken": HardwareError("Guide camera offline."),
     }
 
@@ -216,3 +220,11 @@ def test_app_controls_offers_every_display_of_the_app() -> None:
     panels = panels[: panels.index("];")]
     displays = re.findall(r"mode: '([^']+)'", panels)
     assert displays == list(definition.APP_VIEWS)
+
+
+def test_missing_catalogs_are_a_status_with_a_hint(fake_backend: list) -> None:
+    """The catalogs section lists each catalog and the hint, with no error."""
+    answer = asyncio.run(tool_app_status(["catalogs"]))["catalogs"]
+    assert answer["catalogs"][0]["present"] is False
+    assert "setup_offline_catalogs.sh" in answer["hint"]
+    assert "error" not in answer

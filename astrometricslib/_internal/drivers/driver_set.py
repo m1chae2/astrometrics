@@ -141,9 +141,10 @@ class Drivers:
             return self.reddening
         from astrometricslib._internal.drivers.astroquery_gaia_reddening_driver import (
             AstroqueryGaiaReddeningDriver,
+            CatalogStoreDustCache,
         )
 
-        return AstroqueryGaiaReddeningDriver()
+        return AstroqueryGaiaReddeningDriver(tile_cache=CatalogStoreDustCache())
 
 
 def get_stacking_driver() -> StackingDriver:

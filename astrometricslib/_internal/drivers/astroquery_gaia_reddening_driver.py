@@ -24,11 +24,21 @@ there is, so a converted E(B-V) is an estimate. GSP-Phot values for a single
 star can also be wrong when the star is a binary or has a poorly measured
 parallax.
 
-Caching. The local catalog store (`drivers/catalog_store.py`) keeps Gaia
-positions, magnitudes and proper motions. It has no column for either
-extinction value, so it cannot hold this result. The driver therefore keeps
-the answers in memory for the life of the driver object, including the answer
-"Gaia has no reddening for this star".
+Caching. The local catalog store (`drivers/catalog_store.py`) keeps both
+extinction values beside each cached Gaia star, so a star whose tile was
+downloaded from the Gaia archive already has its dust on disk. A lookup tries
+three places in this order: the tile cache (by Gaia id, no network), the
+driver's memory (kept for the life of the driver object, including the answer
+"Gaia has no reddening for this star"), and only then the Gaia archive. The
+archive's answer for a star that is in the tile cache is saved there, so the
+next run finds it on disk; this also fills in the stars of tiles saved before
+the store kept dust, one batch at a time, without downloading a tile again.
+The tile cache is read through a small object given at construction
+(`TileDustCache`); a driver built without one never touches the disk, which is
+how the tests run. A disk error counts as a miss and never stops the run.
+`archive_request_count` and `tile_cache_hit_count` say, for the life of the
+driver, how many archive queries were sent and how many stars the tile cache
+answered.
 
 Batching. Asking Gaia once for each star is slow and unreliable: every query
 is a job on the archive, the archive allows each user only a few running jobs,
@@ -56,9 +66,10 @@ star.
 
 import logging
 import math
+import sqlite3
 import threading
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -74,6 +85,8 @@ __all__ = [
     "A_G_PER_E_B_V",
     "E_BP_RP_PER_E_B_V",
     "AstroqueryGaiaReddeningDriver",
+    "CatalogStoreDustCache",
+    "TileDustCache",
     "build_reddening_batch_query",
     "build_reddening_query",
     "estimate_from_gaia_values",
@@ -116,6 +129,76 @@ query."""
 
 _SOURCE_NOTE_BP_RP = f"Gaia DR3 GSP-Phot E(BP-RP) / {E_BP_RP_PER_E_B_V}"
 _SOURCE_NOTE_A_G = f"Gaia DR3 GSP-Phot A(G) / {A_G_PER_E_B_V}"
+
+
+class TileDustCache(Protocol):
+    """Where the driver reads and saves Gaia's dust values on disk.
+
+    The tile cache of `catalog_store` is the real one
+    (`CatalogStoreDustCache`).
+    A test passes a small fake.
+    """
+
+    def read(self, gaia_source_ids: Iterable[int]) -> dict[int, tuple[float | None, float | None]]:
+        """Read the dust of the stars whose dust is saved.
+
+        Parameters
+        ----------
+        gaia_source_ids : `Iterable` [`int`]
+            The Gaia DR3 source ids.
+
+        Returns
+        -------
+        dust : `dict` [`int`, `tuple` [`float` or `None`, `float` or `None`]]
+            ``(ebpminrp_gspphot, ag_gspphot)`` for each star whose dust was
+            asked for; both `None` means Gaia has none. Other stars are left
+            out.
+        """
+        ...
+
+    def write(self, dust: dict[int, tuple[float | None, float | None]]) -> None:
+        """Save the dust of stars the archive just answered for.
+
+        Parameters
+        ----------
+        dust : `dict` [`int`, `tuple` [`float` or `None`, `float` or `None`]]
+            ``(ebpminrp_gspphot, ag_gspphot)`` for each star. Stars that are
+            not in the tile cache are skipped.
+        """
+        ...
+
+
+class CatalogStoreDustCache:
+    """The tile cache database (`catalog_store`) as a `TileDustCache`."""
+
+    def read(self, gaia_source_ids: Iterable[int]) -> dict[int, tuple[float | None, float | None]]:
+        """Read the dust of cached stars from the tile cache.
+
+        Parameters
+        ----------
+        gaia_source_ids : `Iterable` [`int`]
+            The Gaia DR3 source ids.
+
+        Returns
+        -------
+        dust : `dict` [`int`, `tuple` [`float` or `None`, `float` or `None`]]
+            See `TileDustCache.read`.
+        """
+        from astrometricslib._internal.drivers import catalog_store
+
+        return catalog_store.dust_by_source_id(None, gaia_source_ids)
+
+    def write(self, dust: dict[int, tuple[float | None, float | None]]) -> None:
+        """Save dust values onto stars already in the tile cache.
+
+        Parameters
+        ----------
+        dust : `dict` [`int`, `tuple` [`float` or `None`, `float` or `None`]]
+            See `TileDustCache.write`.
+        """
+        from astrometricslib._internal.drivers import catalog_store
+
+        catalog_store.record_star_dust(None, dust)
 
 
 def _checked_source_id(gaia_source_id: object) -> int:
@@ -403,6 +486,18 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
     batch_timeout_seconds : `float`, optional
         How long to wait for one batch reply. Defaults to
         `GAIA_BATCH_TIMEOUT_SECONDS`.
+    tile_cache : `TileDustCache`, optional
+        The on-disk cache of Gaia stars to read first and to save archive
+        answers into. Without one, the driver uses only memory and the
+        archive. `Drivers` passes a `CatalogStoreDustCache`.
+
+    Attributes
+    ----------
+    archive_request_count : `int`
+        How many queries this driver sent to the Gaia archive (including
+        failed ones).
+    tile_cache_hit_count : `int`
+        How many stars the tile cache answered with no archive query.
     """
 
     def __init__(
@@ -410,8 +505,12 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         run_query: Callable[[str], Any] | None = None,
         timeout_seconds: float = GAIA_QUERY_TIMEOUT_SECONDS,
         batch_timeout_seconds: float = GAIA_BATCH_TIMEOUT_SECONDS,
+        tile_cache: TileDustCache | None = None,
     ) -> None:
         """Set up an empty cache."""
+        self._tile_cache = tile_cache
+        self.archive_request_count = 0
+        self.tile_cache_hit_count = 0
         self._run_query = run_query
         self._timeout_seconds = timeout_seconds
         self._batch_timeout_seconds = batch_timeout_seconds
@@ -437,12 +536,60 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                 details={"offline": True},
             )
 
+    def _read_tile_cache(self, source_ids: Iterable[int]) -> None:
+        """Move the stars the tile cache can answer into the memory cache.
+
+        A disk error is logged and treated as "the tile cache has nothing",
+        so the archive is asked instead.
+
+        Parameters
+        ----------
+        source_ids : `Iterable` [`int`]
+            Gaia DR3 source ids not yet in the memory cache.
+        """
+        if self._tile_cache is None:
+            return
+        wanted = list(source_ids)
+        if not wanted:
+            return
+        try:
+            saved = self._tile_cache.read(wanted)
+        except (sqlite3.Error, OSError) as cache_error:
+            logger.warning(
+                "The Gaia tile cache could not be read for dust (%s); asking the archive.", cache_error
+            )
+            return
+        for source_id, (colour_excess, dimming) in saved.items():
+            self._cache[source_id] = estimate_from_gaia_values(source_id, colour_excess, dimming)
+        self.tile_cache_hit_count += len(saved)
+
+    def _write_tile_cache(self, dust: dict[int, tuple[object, object]]) -> None:
+        """Save the archive's answers into the tile cache, if there is one.
+
+        Parameters
+        ----------
+        dust : `dict` [`int`, `tuple` [`object`, `object`]]
+            The two raw cells for each star the archive answered for.
+        """
+        if self._tile_cache is None or not dust:
+            return
+        cleaned = {
+            source_id: (_finite_non_negative(cells[0]), _finite_non_negative(cells[1]))
+            for source_id, cells in dust.items()
+        }
+        try:
+            self._tile_cache.write(cleaned)
+        except (sqlite3.Error, OSError) as cache_error:
+            logger.warning("The Gaia tile cache could not be updated with dust (%s).", cache_error)
+
     def prefetch_reddening(self, gaia_source_ids: Iterable[int]) -> None:
         """Ask Gaia for many stars at once and keep every answer.
 
         The ids not yet in the cache are asked for in chunks of
-        `GAIA_BATCH_SIZE`. A star that Gaia holds no row for, or no usable
-        value for, is cached as "no reddening", as a one-star query would.
+        `GAIA_BATCH_SIZE`. The tile cache is read first; only the stars it
+        does not answer go to the archive. A star that Gaia holds no row for,
+        or no usable value for, is cached as "no reddening", as a one-star
+        query would.
 
         Parameters
         ----------
@@ -459,14 +606,24 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
             without a query.
         """
         wanted = sorted({_checked_source_id(source_id) for source_id in gaia_source_ids})
-        self._refuse_when_offline()
         with self._lock:
+            self._read_tile_cache(source_id for source_id in wanted if source_id not in self._cache)
+            missing = [source_id for source_id in wanted if source_id not in self._cache]
+            # Stars the tile cache answered need no network, so an offline
+            # launch is refused only when the archive would be asked.
+            if missing:
+                self._refuse_when_offline()
             # A new prefetch is a new try, so the earlier verdict is dropped.
             self._unavailable_ids.difference_update(wanted)
-            missing = [source_id for source_id in wanted if source_id not in self._cache]
+            logger.info(
+                "Gaia dust: %d star(s) from the tile cache or memory, %d to ask the archive.",
+                len(wanted) - len(missing),
+                len(missing),
+            )
             for start in range(0, len(missing), GAIA_BATCH_SIZE):
                 chunk = missing[start : start + GAIA_BATCH_SIZE]
                 try:
+                    self.archive_request_count += 1
                     result_table = _ask_archive(
                         self._run_query, build_reddening_batch_query(chunk), self._batch_timeout_seconds
                     )
@@ -487,6 +644,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                     self._cache[source_id] = (
                         None if values is None else estimate_from_gaia_values(source_id, *values)
                     )
+                self._write_tile_cache(values_by_id)
 
     def get_reddening(self, gaia_source_id: int) -> ReddeningEstimate | None:
         """Look up the colour excess E(B-V) of one star in Gaia DR3.
@@ -501,8 +659,9 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         -------
         estimate : `ReddeningEstimate` or `None`
             E(B-V) with a note on its source, or `None` when Gaia has no
-            usable extinction for the star. The answer is kept in memory, so
-            asking again does not query Gaia.
+            usable extinction for the star. The tile cache is read first, then
+            memory, then the archive. The answer is kept in memory, so asking
+            again does not query Gaia.
 
         Raises
         ------
@@ -513,6 +672,8 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         adql_query = build_reddening_query(gaia_source_id)
         source_id = int(gaia_source_id)
         with self._lock:
+            if source_id not in self._cache:
+                self._read_tile_cache([source_id])
             if source_id in self._cache:
                 return self._cache[source_id]
             self._refuse_when_offline()
@@ -526,6 +687,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                     details={"failures": self._consecutive_failures},
                 )
             try:
+                self.archive_request_count += 1
                 result_table = _ask_archive(self._run_query, adql_query, self._timeout_seconds)
                 values = _first_row_values(result_table)
             except ExternalServiceError as failure:
@@ -537,4 +699,6 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
             self._consecutive_failures = 0
             estimate = None if values is None else estimate_from_gaia_values(source_id, *values)
             self._cache[source_id] = estimate
+            if values is not None:
+                self._write_tile_cache({source_id: values})
             return estimate

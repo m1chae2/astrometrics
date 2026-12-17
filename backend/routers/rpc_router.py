@@ -44,6 +44,7 @@ _DECLARED_METHODS = frozenset(RPC_METHODS)
 _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # System, settings and notifications
     "system:health": ("maintenance_service", "check_health"),
+    "system:catalog_status": ("stellar_service", "offline_catalog_status"),
     "system:static_mounts": ("settings_service", "get_static_mounts"),
     "system:frontend_log": log_frontend_message,
     "system:get_config": ("config_service", "get_all_config"),

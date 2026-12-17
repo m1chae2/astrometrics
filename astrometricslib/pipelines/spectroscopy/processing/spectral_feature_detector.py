@@ -154,6 +154,40 @@ KIND_BAND = "band"
 # ratio shows every Balmer line as emission in every star.
 EMISSION_TESTED_FEATURES = ("H-alpha", "H-beta")
 
+# A bump is called emission only when it stands at least this fraction of the
+# continuum above it. On a bright star the noise is tiny (0.1% of the
+# continuum on Schedar), so the spectrum's own slow ripple decides what a
+# bump means: what is left of the instrument response, blends of the star's
+# own lines and the extraction together lift parts of a smooth spectrum by a
+# few percent. The control test measures that ripple in significance, but a
+# ripple only one control in a hundred reaches still passes it, and with two
+# bump tests on each of a thousand spectra such ripples are found. Schedar (a
+# K0 giant with no emission) showed a 3.5% bump at H-alpha, 14.7 sigma with
+# p = 0.01, where no reference spectrum of a G or K star, blurred to its
+# resolution, shows any bump. Measured 2026-12-17 on 1,088 captured spectra
+# of 15 targets: of 6,822 control bumps on 157 spectra where the continuum is
+# measured to 0.5% or better (so a bump there is ripple, not noise), 2.0%
+# reach 3.5%, 1.2% reach 4%, 0.6% reach 5% (about the 99.5th percentile,
+# which is 5.3%) and 0.15% reach 6%. 5% keeps a ripple-only emission call
+# below about 1 in 100 spectra before the p-value test, and keeps every bump
+# of 6% or more the test found (gamma Cas's H-alpha is 27%, HD 345471's
+# 660%).
+MINIMUM_EMISSION_HEIGHT = TunedParameter(
+    name="spectroscopy.minimum_emission_height",
+    default=0.05,
+    unit="fraction",
+    description="A bump lower than this fraction of the continuum is never called emission.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.MEASURED,
+    measured_on=(
+        "1,088 captured spectra of 15 targets, 2026-12-17",
+        "realcheck239 library copy",
+    ),
+)
+
 # The answers this module gives for each feature.
 VERDICT_DETECTED = "detected"
 VERDICT_POSSIBLE = "possible"
@@ -1883,10 +1917,15 @@ def detect_named_features(
         # as the dip, the direction these lines are expected to point. Two
         # directions were tried, so the p-value pays for both: it is doubled
         # (at most 1), which keeps the chance of calling pure noise a finding
-        # from doubling with it.
+        # from doubling with it. A bump lower than `MINIMUM_EMISSION_HEIGHT`
+        # is the spectrum's own ripple, however significant.
         bump_magnitude = -best_bump.depth
         bump_p_value = min(1.0, 2.0 * p_bump)
-        is_emission = p_bump < p_dip and _verdict_for(bump_magnitude, bump_p_value) != VERDICT_NOT_DETECTED
+        is_emission = (
+            p_bump < p_dip
+            and bump_magnitude >= resolve(MINIMUM_EMISSION_HEIGHT).value
+            and _verdict_for(bump_magnitude, bump_p_value) != VERDICT_NOT_DETECTED
+        )
         kind = KIND_EMISSION if is_emission else (KIND_BAND if is_band else KIND_ABSORPTION)
         observed = best_bump if is_emission else best_dip
         magnitude = bump_magnitude if is_emission else observed.depth

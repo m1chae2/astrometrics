@@ -17,12 +17,14 @@ import numpy as np
 import pytest
 from scipy import stats
 
+from astrometricslib.pipelines.spectroscopy.processing import spectral_feature_detector
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     CENTER_SEARCH_TOLERANCE_ANGSTROM,
     FLAG_TOO_FEW_CONTROLS,
     INCONCLUSIVE_MINIMUM_DEPTH,
     INCONCLUSIVE_P_VALUE,
     MINIMUM_CONTROL_POSITIONS,
+    MINIMUM_EMISSION_HEIGHT,
     NAMED_FEATURES,
     POSSIBLE_P_VALUE,
     VERDICT_DETECTED,
@@ -499,6 +501,43 @@ def test_a_dip_is_still_reported_as_absorption() -> None:
         for entry in features
         if entry["verdict"] != VERDICT_NOT_COVERED
     )
+
+
+def test_a_low_bump_on_a_quiet_spectrum_is_not_emission(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A bump below the emission floor is ripple, however significant.
+
+    Schedar, a K giant with no emission, showed a 3.5% bump at H-alpha at
+    14.7 sigma because its noise is only 0.1% of the continuum. The same bump
+    here is called emission when the floor is switched off, so the floor is
+    what refuses it.
+    """
+    wavelength, intensity = _spectrum_with_hump(6563.0, 0.035, 25.0, noise_fraction=0.001)
+    assert 0.035 < MINIMUM_EMISSION_HEIGHT.default
+
+    h_alpha = _entry(detect_named_features(wavelength, intensity), "H-alpha")
+
+    assert h_alpha["kind"] == "absorption"
+    assert h_alpha["verdict"] == VERDICT_NOT_DETECTED
+    monkeypatch.setattr(
+        spectral_feature_detector,
+        "MINIMUM_EMISSION_HEIGHT",
+        MINIMUM_EMISSION_HEIGHT.model_copy(update={"default": 0.0}),
+    )
+    without_floor = _entry(detect_named_features(wavelength, intensity), "H-alpha")
+    assert without_floor["kind"] == "emission"
+    assert without_floor["verdict"] == VERDICT_DETECTED
+
+
+def test_a_bump_just_above_the_emission_floor_is_still_emission() -> None:
+    """A bump a little above the floor on a quiet spectrum is emission."""
+    height = MINIMUM_EMISSION_HEIGHT.default + 0.02
+    wavelength, intensity = _spectrum_with_hump(6563.0, height, 25.0, noise_fraction=0.001)
+
+    h_alpha = _entry(detect_named_features(wavelength, intensity), "H-alpha")
+
+    assert h_alpha["kind"] == "emission"
+    assert h_alpha["verdict"] == VERDICT_DETECTED
+    assert h_alpha["depth"] == pytest.approx(height, abs=0.01)
 
 
 def test_a_flat_spectrum_has_no_emission_either() -> None:

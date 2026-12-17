@@ -55,6 +55,7 @@ import numpy as np
 from scipy.stats import chi2, false_discovery_control
 
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.light_curve import FALSE_DISCOVERY_LEVEL, passes_candidate_rule
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -148,51 +149,12 @@ CALIBRATION_SIGMAS = TunedParameter(
     register_entry="PHO-06",
 )
 
+
 # A candidate must also have a false discovery q-value (see
 # `benjamini_hochberg`) below this level: about 1 in 100 of the stars the
 # rule accepts may be false when the errors are right and the noise is
 # independent. A design value; it is the level journals usually ask for and
 # has been measured only on the synthetic fields (see the README).
-FALSE_DISCOVERY_LEVEL = TunedParameter(
-    name="photometry.false_discovery_level",
-    default=0.01,
-    unit="probability",
-    description="Largest false discovery q-value a candidate may have.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="PHO-07",
-)
-
-
-def passes_candidate_rule(score: float, q_value: float, false_discovery_level: float | None = None) -> bool:
-    """Say whether a judged star's light curve changes by more than its noise.
-
-    This is the one place the candidate rule is written. A star passes when
-    its score is above 1 (it passes all three index thresholds) and its false
-    discovery q-value is below `FALSE_DISCOVERY_LEVEL`. The caller decides
-    whether the star was judged at all (a star with a ``not_judged_reason``
-    is never a candidate).
-
-    Parameters
-    ----------
-    score : `float`
-        The variability score (`variability_score`).
-    q_value : `float`
-        The false discovery q-value (`benjamini_hochberg`).
-    false_discovery_level : `float` or `None`, optional
-        The level already resolved, so a loop over many stars reads it once.
-        `None` resolves `FALSE_DISCOVERY_LEVEL`.
-
-    Returns
-    -------
-    passes : `bool`
-        `True` when the star is a candidate.
-    """
-    level = resolve(FALSE_DISCOVERY_LEVEL).value if false_discovery_level is None else false_discovery_level
-    return score > 1.0 and q_value < level
-
-
 @dataclass(frozen=True)
 class NoiseModel:
     """The scatter a constant star shows in this field, by brightness.

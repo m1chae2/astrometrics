@@ -28,9 +28,16 @@ from astropy.time import Time
 from astropy.timeseries import TimeSeries
 from pydantic import Field, computed_field
 
+from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.astropy_fields import AstropyRecord, QuantityField, TimeSeriesField
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.product_quality import LightCurveQuality
+from astrometricslib.models.tuned_parameter import (
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 
 # Converts a relative flux error to a magnitude error: 2.5 / ln(10) = 1.0857.
 # A flux F with error dF has a magnitude error of 2.5 / ln(10) * dF / F.
@@ -544,6 +551,46 @@ class TransitCandidate(AstropyRecord):
     unconfirmed: bool = False
 
 
+FALSE_DISCOVERY_LEVEL = TunedParameter(
+    name="photometry.false_discovery_level",
+    default=0.01,
+    unit="probability",
+    description="Largest false discovery q-value a candidate may have.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="PHO-07",
+)
+
+
+def passes_candidate_rule(score: float, q_value: float, false_discovery_level: float | None = None) -> bool:
+    """Say whether a judged star's light curve changes by more than its noise.
+
+    This is the one place the candidate rule is written. A star passes when
+    its score is above 1 (it passes all three index thresholds) and its false
+    discovery q-value is below `FALSE_DISCOVERY_LEVEL`. The caller decides
+    whether the star was judged at all (a star with a ``not_judged_reason``
+    is never a candidate).
+
+    Parameters
+    ----------
+    score : `float`
+        The variability score (`variability_score`).
+    q_value : `float`
+        The false discovery q-value (`benjamini_hochberg`).
+    false_discovery_level : `float` or `None`, optional
+        The level already resolved, so a loop over many stars reads it once.
+        `None` resolves `FALSE_DISCOVERY_LEVEL`.
+
+    Returns
+    -------
+    passes : `bool`
+        `True` when the star is a candidate.
+    """
+    level = resolve(FALSE_DISCOVERY_LEVEL).value if false_discovery_level is None else false_discovery_level
+    return score > 1.0 and q_value < level
+
+
 class Variability(AstropyRecord):
     """Whether one star's brightness changes, for one setup and filter.
 
@@ -598,7 +645,7 @@ class Variability(AstropyRecord):
         """Whether the star's brightness changes by more than the noise.
 
         Worked out from ``score`` and ``q_value`` with the photometry
-        pipeline's candidate rule, so it is not stored.
+        candidate rule (`passes_candidate_rule`), so it is not stored.
 
         Returns
         -------
@@ -607,11 +654,6 @@ class Variability(AstropyRecord):
             `False` when it was judged steady, and `None` when it was not
             judged (``reason`` is set, or a number is missing).
         """
-        # Imported here: the pipeline module imports this one.
-        from astrometricslib.pipelines.photometry.processing.variability_indices import (
-            passes_candidate_rule,
-        )
-
         if self.reason or self.score is None or self.q_value is None:
             return None
         if not (math.isfinite(self.score) and math.isfinite(self.q_value)):

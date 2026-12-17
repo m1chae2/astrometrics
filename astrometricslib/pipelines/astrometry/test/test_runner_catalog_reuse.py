@@ -4,8 +4,9 @@ An astrometry run loads the Gaia stars of the image's tiles and asks SIMBAD
 for the stars of its field. The naming step that ends the run takes that Gaia
 field as it is, and takes the SIMBAD answer when its circle holds the circle
 the names need. When the run's SIMBAD question failed, or the run's SIMBAD
-time ran out, the naming does not ask again. These tests count the Gaia loads
-and the SIMBAD queries with stand-ins, so no network is needed.
+time ran out, the naming does not ask again. The run's variability fill
+works inside one VizieR time limit. These tests count the Gaia loads and the
+SIMBAD queries with stand-ins, so no network is needed.
 """
 
 from pathlib import Path
@@ -509,3 +510,38 @@ def test_an_astrometry_run_opens_the_simbad_time_budget(monkeypatch: pytest.Monk
 
     assert seen == [simbad_matching.SIMBAD_TIME_BUDGET_SECONDS.default]
     assert outside_services.budget_seconds_left(outside_services.SIMBAD) is None
+
+
+def test_the_variability_fill_works_inside_the_vizier_time_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The run's variability fill shares one VizieR time budget.
+
+    The budget is open only while the fill runs, so the Gaia tile downloads
+    of the plate-fit check do not draw on it.
+    """
+    from astrometricslib.pipelines.astrometry import runner
+    from astrometricslib.pipelines.shared import stored_variability
+
+    seen: list[float | None] = []
+
+    def fake_fill(stars: list[Any], _simbad: Any) -> None:
+        """Record the VizieR time left and the stars handed over.
+
+        Parameters
+        ----------
+        stars : `list`
+            The stars to fill.
+        _simbad : `Any`
+            The SIMBAD driver; not used.
+        """
+        seen.append(outside_services.budget_seconds_left(outside_services.VIZIER))
+        seen.append(len(stars))
+
+    monkeypatch.setattr(runner, "fill_known_variability", fake_fill)
+    named = SimpleNamespace(catalog=object())
+    unnamed = SimpleNamespace(catalog=None)
+
+    assert outside_services.budget_seconds_left(outside_services.VIZIER) is None
+    runner._fill_variability([named, unnamed], Drivers(simbad=object()))
+
+    assert seen == [stored_variability.VIZIER_TIME_BUDGET_SECONDS.default, 1]
+    assert outside_services.budget_seconds_left(outside_services.VIZIER) is None

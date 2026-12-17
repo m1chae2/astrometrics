@@ -23,11 +23,17 @@ answers go in the star's catalog values (``catalog.variability`` and
 ``catalog.object_types``), so a star that no catalog named (``catalog`` is
 `None`) has nowhere to hold one and is skipped. The stars are changed in
 memory only; saving is the job of the backfill script and the astrometry step.
+
+An astrometry run opens `vizier_time_budget` around the fill, so all of its
+VizieR questions (VSX and Gaia variability) share one time limit,
+`VIZIER_TIME_BUDGET_SECONDS`. Past it nothing more is sent to VizieR, the
+blank answers stay blank and the run goes on, with a warning.
 """
 
+import contextlib
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +42,7 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.table import vstack
 
+from astrometricslib._internal.drivers import outside_services
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.catalog_values import CatalogVariability, VsxEntry
@@ -49,6 +56,13 @@ from astrometricslib.models.known_variability import (
     combine_known_variability,
 )
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.pipelines.shared.simbad_object_types import (
     STAR_REGION_VOTABLE_FIELDS,
     read_simbad_object_types,
@@ -66,6 +80,41 @@ from astrometricslib.pipelines.shared.variable_star_catalogs import (
 from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 
 logger = logging.getLogger(__name__)
+
+
+# The longest one astrometry run may wait on VizieR for the variability fill
+# in all: every request, its other server and its tiles count. On Navi
+# (2026-12-16) the fill spent 96 s on two failed VizieR questions: VSX got a
+# server error after 60 s, then Gaia variability failed after 36 s. A chosen
+# limit, not a measured one: about one slow field question. Past it the blank
+# answers stay blank ("unverified"), with a warning. The Gaia tile downloads
+# of the plate-fit check are not counted: they have their own time limits.
+VIZIER_TIME_BUDGET_SECONDS = TunedParameter(
+    name="astrometry.vizier_time_budget_seconds",
+    default=60.0,
+    unit="s",
+    description="The total time one astrometry run may spend waiting on VizieR for variability answers.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+
+@contextlib.contextmanager
+def vizier_time_budget() -> Generator[None]:
+    """Limit the total VizieR time of the work inside a ``with`` block.
+
+    Every VizieR request inside the block shares `VIZIER_TIME_BUDGET_SECONDS`.
+    A block inside another one shares the outer block's time.
+
+    Yields
+    ------
+    None
+    """
+    seconds = float(resolve(VIZIER_TIME_BUDGET_SECONDS).value)
+    with outside_services.service_time_budget(outside_services.VIZIER, seconds):
+        yield
 
 
 @dataclass

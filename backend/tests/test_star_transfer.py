@@ -138,6 +138,7 @@ def _star(
             band="V",
             b_minus_v=0.0,
             gaia_source_id=1234,
+            reddening_ebv=0.02,
         )
     if with_light_curve:
         fields["light_curve"] = _light_curve()
@@ -186,6 +187,15 @@ def test_an_empty_star_has_every_key_with_empty_values() -> None:
     assert sent["spectroscopy"]["wavelengthsAngstrom"] == []
     assert sent["spectroscopy"]["features"] == []
     assert sent["plotData"] == {"wavelengths": [], "intensities": []}
+
+
+def test_the_catalog_reddening_is_sent_apart_from_the_measured_one() -> None:
+    """Gaia's reddening has its own catalog key, apart from ours."""
+    sent = star_to_transfer(_star()).serialize()
+
+    assert sent["catalogReddeningEbv"] == pytest.approx(0.02)
+    assert sent["spectroscopy"]["reddeningEbv"] is None
+    assert star_to_transfer(_star(with_catalog=False)).serialize()["catalogReddeningEbv"] is None
 
 
 def test_the_dropped_values_are_no_longer_sent() -> None:

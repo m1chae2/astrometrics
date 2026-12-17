@@ -41,6 +41,10 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
     line_half_width_angstrom,
     refuse_nebula_light_lines,
 )
+from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
+    EmissionRedshift,
+    measure_emission_redshift,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     classify_spectral_type,
     reported_spectral_type,
@@ -112,6 +116,11 @@ class SpectrumAnalysis:
         is from the type in `classification` (see `spectral_line_indices`).
         `None` when the spectrum was not classified or too few line indices
         could be measured.
+    emission_redshift : `EmissionRedshift` or `None`
+        The redshift of an emission-line source (see
+        `emission_redshift.measure_emission_redshift`), with its error, or
+        the reason no number was given. `None` when the spectrum is not an
+        emission-line source, so no redshift was tried.
     """
 
     classification: dict[str, object]
@@ -126,6 +135,7 @@ class SpectrumAnalysis:
     extinction_correction: dict[str, object] | None = None
     synthetic_b_minus_v: float | None = None
     line_index_classification: LineIndexClassification | None = None
+    emission_redshift: EmissionRedshift | None = None
 
 
 # An emission line is left out of the classification over this many resolution
@@ -311,6 +321,66 @@ def _neighbor_contamination_windows(
     return windows
 
 
+def _measure_redshift(
+    zero_order_wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    intensity_errors: np.ndarray | None,
+    emission_lines: list[dict[str, object]],
+    resolution_element_angstrom: float,
+    emission_half_width_angstrom: float,
+    lower_band_level: np.ndarray | None,
+    upper_band_level: np.ndarray | None,
+) -> EmissionRedshift:
+    """Measure the redshift of an emission-line source.
+
+    Parameters
+    ----------
+    zero_order_wavelength_angstrom : `numpy.ndarray`
+        The wavelengths on the zero-order scale (no zero-point shift
+        applied), in Angstroms.
+    intensity : `numpy.ndarray`
+        The brightness the emission lines were detected on.
+    intensity_errors : `numpy.ndarray` or `None`
+        The 1-sigma error of each `intensity` value. `None` gives no
+        redshift, with a reason, because its error could not be found.
+    emission_lines : `list` [`dict`]
+        The lines `detect_emission_lines` found at rest, after the
+        nebula-light test.
+    resolution_element_angstrom : `float`
+        The instrument blur (a FWHM), in Angstroms.
+    emission_half_width_angstrom : `float`
+        The line box half-width the detector used, in Angstroms.
+    lower_band_level, upper_band_level : `numpy.ndarray` or `None`
+        The sky level beside the trail, for the nebula-light test.
+
+    Returns
+    -------
+    redshift : `EmissionRedshift`
+        The measurement, or the reason there is no number.
+    """
+    from astropy import units as u  # lazy: slow to import
+    from astropy.nddata import StdDevUncertainty
+    from specutils import Spectrum
+
+    errors = np.asarray(intensity_errors, dtype=float) if intensity_errors is not None else None
+    if errors is not None and errors.shape != intensity.shape:
+        errors = None
+    spectrum = Spectrum(
+        spectral_axis=zero_order_wavelength_angstrom * u.AA,
+        flux=intensity * u.dimensionless_unscaled,
+        uncertainty=StdDevUncertainty(errors) if errors is not None else None,
+    )
+    return measure_emission_redshift(
+        spectrum,
+        emission_lines,
+        resolution_element_angstrom,
+        emission_half_width_angstrom,
+        zero_point_err_angstrom=None,
+        lower_band_level=lower_band_level,
+        upper_band_level=upper_band_level,
+    )
+
+
 def analyze_spectrum(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -326,6 +396,7 @@ def analyze_spectrum(
     zero_point_uncertainty_angstrom: float | None = None,
     lower_band_level: np.ndarray | None = None,
     upper_band_level: np.ndarray | None = None,
+    applied_zero_point_offset_angstrom: float | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -412,6 +483,13 @@ def analyze_spectrum(
         refused as nebula light (see `refuse_nebula_light_lines`). A refused
         line is not counted as detected, so it does not make the star an
         emission-line source. `None` skips the test.
+    applied_zero_point_offset_angstrom : `float` or `None`, optional
+        The zero-point offset already removed from `wavelength_angstrom`, in
+        Angstroms (`shift_wavelengths` subtracts it). The redshift of an
+        emission-line source is measured on the scale set by the zero-order
+        position alone, so the offset is added back for that step only: the
+        zero-point fit slides the lines to rest, which would erase the
+        redshift. `None` (the default) means no offset was removed.
 
     Returns
     -------
@@ -434,7 +512,8 @@ def analyze_spectrum(
         "Unknown" result saying so, and the absorption features are left
         empty. Its emission lines are still tested and reported. This is the
         only way an object counts as extended: the spectrum's own emission
-        decides, never a catalog label.
+        decides, never a catalog label. Its redshift is measured (see
+        `SpectrumAnalysis.emission_redshift`).
     """
     wavelength_angstrom = np.asarray(wavelength_angstrom, dtype=float)
     intensity = np.asarray(intensity, dtype=float)
@@ -555,7 +634,22 @@ def analyze_spectrum(
         # cluster with nebulosity), not one star's. Matching it to a
         # single-star reference gave M 27 (a planetary nebula) G8V, which is
         # meaningless. The absorption-line tests are left empty for the same
-        # reason.
+        # reason. Its lines are known, so their shift (the redshift) is
+        # measured, on the zero-order scale with the zero-point shift undone.
+        redshift = _measure_redshift(
+            (
+                wavelength_angstrom + applied_zero_point_offset_angstrom
+                if applied_zero_point_offset_angstrom is not None
+                else wavelength_angstrom
+            ),
+            intensity,
+            intensity_errors,
+            emission_lines,
+            resolution_element_angstrom,
+            emission_half_width_angstrom,
+            lower_band_level,
+            upper_band_level,
+        )
         return SpectrumAnalysis(
             unclassified_result(
                 "glowing gas: the spectrum is made of emission lines, so a stellar type does not apply"
@@ -567,6 +661,7 @@ def analyze_spectrum(
             signal_to_noise,
             emission_lines,
             True,
+            emission_redshift=redshift,
         )
 
     # Emission is looked for first, because the classification has to leave

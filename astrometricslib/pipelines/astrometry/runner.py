@@ -52,7 +52,7 @@ from astrometricslib.pipelines.shared.star_recording import (
     merge_astrometry_stellar_object,
     record_pipeline_stars,
 )
-from astrometricslib.pipelines.shared.stored_variability import fill_known_variability
+from astrometricslib.pipelines.shared.stored_variability import fill_known_variability, vizier_time_budget
 from astrometricslib.pipelines.shared.target_center_hint import (
     resolve_known_target,
     resolve_target_center_hint,
@@ -398,6 +398,31 @@ def _write_stack_detections(
     )
 
 
+def _fill_variability(stellar_objects: list[Any], drivers: Drivers | None) -> None:
+    """Give the named stars the catalogs' variability answers.
+
+    The stars the catalogs named take the VSX and Gaia variability answers
+    from the stored sky tiles (asked live only for a tile that was never
+    stored or is past its lifetime), so the saved stars carry them for
+    photometry's comparison-star choice. All the VizieR questions of the fill
+    share one time limit (`vizier_time_budget`); past it the answers stay
+    blank, with a warning, and the run goes on. The Gaia tile downloads of
+    the plate-fit check are not counted against it.
+
+    Parameters
+    ----------
+    stellar_objects : `list` [`StellarObject`]
+        The run's stars; changed in place. Stars no catalog named are skipped.
+    drivers : `Drivers` or `None`
+        The run's drivers, whose SIMBAD driver's stored tiles are read.
+    """
+    with vizier_time_budget():
+        fill_known_variability(
+            [star for star in stellar_objects if star.catalog is not None],
+            (drivers or Drivers()).simbad_or_default(),
+        )
+
+
 def _name_stack_stars(
     path: str | None, context: Any, request: PipelineRequest, star_identifier: Any = None
 ) -> dict[str, Any]:
@@ -581,14 +606,7 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         _report_step(_OVERLAY_SHARE, "Saving the stars for the overlay, keeping close pairs")
         _save_stack_detections(path, getattr(pipeline, "star_identifier", None))
 
-        # The stars the catalogs named take the VSX and Gaia variability
-        # answers from the stored sky tiles (asked live only for a tile that
-        # was never stored or is past its lifetime), so the saved stars
-        # carry them for photometry's comparison-star choice.
-        fill_known_variability(
-            [star for star in context.stellar_objects if star.catalog is not None],
-            (request.options.get("drivers") or Drivers()).simbad_or_default(),
-        )
+        _fill_variability(context.stellar_objects, request.options.get("drivers"))
         # Stamped before the save, so the stored star names this job.
         _stamp_job_id(context.stellar_objects, request.options.get("job_id"))
         _report_step(_SAVE_SHARE, "Saving the stars")

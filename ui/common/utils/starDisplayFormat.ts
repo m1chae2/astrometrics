@@ -765,6 +765,80 @@ export function formatPeriod(periodDays: number | null | undefined): string {
 }
 
 
+/** The text shown in place of a value that was not measured. */
+export const MISSING_VALUE_TEXT = '–';
+
+/**
+ * Tells whether a value is a real number that can be shown.
+ * @param value Any value.
+ * @returns True for a finite number.
+ */
+function isShownNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+/**
+ * Formats a wavelength in ångströms (1 Å is 0.1 nm).
+ * @param wavelengthAngstrom The wavelength, or null when it was not measured.
+ * @returns For example "6563 Å", or "–" when there is no wavelength.
+ */
+export function formatWavelength(wavelengthAngstrom: number | null | undefined): string {
+    return isShownNumber(wavelengthAngstrom) ? `${wavelengthAngstrom.toFixed(0)} Å` : MISSING_VALUE_TEXT;
+}
+
+/**
+ * Formats a reddening, E(B-V): how much dust between us and the star has reddened its light, in magnitudes.
+ * @param reddening The reddening, or null when it was not measured.
+ * @param lower The low end of its 68% range, if known.
+ * @param upper The high end of its 68% range, if known.
+ * @returns For example "0.12 mag (0.08–0.17)", "0.12 mag" with no range, or "–" when there is no value.
+ */
+export function formatReddening(
+    reddening: number | null | undefined,
+    lower?: number | null,
+    upper?: number | null
+): string {
+    if (!isShownNumber(reddening)) return MISSING_VALUE_TEXT;
+    const valueText = `${reddening.toFixed(2)} mag`;
+    if (!isShownNumber(lower) || !isShownNumber(upper)) return valueText;
+    return `${valueText} (${lower.toFixed(2)}–${upper.toFixed(2)})`;
+}
+
+/**
+ * Formats a redshift: how far the lines moved toward longer wavelengths, as a fraction of their wavelength.
+ * @param redshift The redshift, or null when it was not measured.
+ * @param redshiftErr Its 1-sigma error bar, if known.
+ * @returns For example "0.0158 ± 0.0004", or null when there is no redshift.
+ */
+export function formatRedshift(redshift: number | null | undefined, redshiftErr?: number | null): string | null {
+    if (!isShownNumber(redshift)) return null;
+    return isShownNumber(redshiftErr) ? `${redshift.toFixed(4)} ± ${redshiftErr.toFixed(4)}` : redshift.toFixed(4);
+}
+
+/**
+ * Formats a catalog spectral type, such as SIMBAD's, as the catalog gives it.
+ * @param spectralType The catalog type, or "Unknown" or empty when the catalog has none.
+ * @returns The type, or "–" when the catalog has none.
+ */
+export function formatCatalogSpectralType(spectralType: string | null | undefined): string {
+    const trimmed = (spectralType ?? '').trim();
+    return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : MISSING_VALUE_TEXT;
+}
+
+/**
+ * Lists the notes of the library's comparison of the spectrum with the catalog: a color, type or
+ * giant-star difference worth knowing. The comparison is a check and does not change the type.
+ * @param catalogComparison The spectrum's catalog comparison, or null.
+ * @returns The non-empty notes, in the order color, type, giant star.
+ */
+export function catalogComparisonNotes(catalogComparison: Record<string, unknown> | null | undefined): string[] {
+    if (!catalogComparison) return [];
+    return ['colourNote', 'spectralTypeNote', 'luminosityClassNote']
+        .map((key) => catalogComparison[key])
+        .filter((note): note is string => typeof note === 'string' && note.trim() !== '');
+}
+
+
 /** How many other names the star card shows before the rest go behind "+N more". */
 export const SHOWN_ALIAS_COUNT = 3;
 

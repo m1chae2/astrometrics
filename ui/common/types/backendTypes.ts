@@ -444,6 +444,8 @@ export interface Spectrum {
   vsxMagnitudeBand?: string;
   vsxRangeChecked?: boolean;
   catalogMatchQuality?: Record<string, any> | null;
+  /** Gaia's reddening E(B-V) for the star, in magnitudes. A catalog value, shown only to compare with the reddening measured from the star's own spectrum. */
+  catalogReddeningEbv?: number | null;
   /** How much this star's brightness jumps around, on a display scale. */
   variabilityScore?: number | null;
   /** Check if this star's light spectrum has been measured. */

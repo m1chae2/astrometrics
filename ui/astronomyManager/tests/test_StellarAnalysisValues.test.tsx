@@ -1,7 +1,8 @@
 /**
  * @file test_StellarAnalysisValues.test.tsx
  * @description Unit tests for the values the Stellar Analysis panel shows from the star's new records: the measured
- * type with its 68% range and class likelihood, the table of tested lines, and the variability of each setup.
+ * type with its 68% range and class likelihood, the reason when there is no type, the redshift, the table of tested
+ * lines, the catalog values shown for comparison, and the variability of each setup.
  */
 
 import React from 'react';
@@ -81,6 +82,8 @@ describe('StellarAnalysisDetails values from the new records', () => {
 
     const row = screen.getByText('H-alpha').closest('tr') as HTMLElement;
     expect(within(row).getByText('Detected')).toBeInTheDocument();
+    expect(within(row).getByText('6563 Å')).toBeInTheDocument();
+    expect(within(row).getByText('6561 Å')).toBeInTheDocument();
     expect(within(row).getByText('20% (15–26%)')).toBeInTheDocument();
     expect(within(row).getByText('3.2 ± 0.5 Å')).toBeInTheDocument();
     expect(within(row).getByText('4.3σ')).toBeInTheDocument();
@@ -99,6 +102,93 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(screen.getByText('Not measurable')).toBeInTheDocument();
     expect(screen.getByText('Nebula light')).toBeInTheDocument();
     expect(screen.queryByText('Mg b')).toBeNull();
+  });
+
+  /** A type with no range, likelihood or reddening yet leaves those rows out. */
+  it('leaves out a range, likelihood and reddening not yet measured', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{
+          id: 'Vega',
+          spectroscopy: { selfDeterminedSpectralType: 'A1', spectralTypeRange: null, classProbability: null, features: [] },
+        }}
+      />
+    );
+
+    expect(screen.getByText('Type:')).toBeInTheDocument();
+    expect(screen.queryByText('68% range:')).toBeNull();
+    expect(screen.queryByText('Class likelihood:')).toBeNull();
+    expect(screen.queryByText('Reddening:')).toBeNull();
+    expect(screen.queryByText('Redshift:')).toBeNull();
+  });
+
+  /** A spectrum with no type says why, instead of hiding the classification. */
+  it('shows the reason when a spectrum has no type', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{
+          id: 'Faint',
+          hasSpectra: true,
+          spectroscopy: {
+            selfDeterminedSpectralType: '',
+            selfDeterminedSpectralTypeNote: 'The spectrum is too faint to classify.',
+            wavelengthsAngstrom: [4000, 5000],
+            features: [],
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByText('Stellar Classification')).toBeInTheDocument();
+    expect(screen.getByText('None')).toBeInTheDocument();
+    expect(screen.getByText('The spectrum is too faint to classify.')).toBeInTheDocument();
+  });
+
+  /** A glowing-gas source shows its redshift with its error bar. */
+  it('shows the redshift of an emission-line source', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{
+          id: 'Quasar',
+          spectroscopy: { isEmissionLineSource: true, redshift: 0.1583, redshiftErr: 0.0012, features: [] },
+        }}
+      />
+    );
+
+    expect(screen.getByText('Glowing Gas')).toBeInTheDocument();
+    expect(screen.getByText('0.1583 ± 0.0012')).toBeInTheDocument();
+  });
+
+  /** The catalog type and reddening sit beside ours, labeled as catalog values, with the comparison's notes. */
+  it('shows the catalog type and reddening beside the measured ones', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{
+          id: 'Vega',
+          spectralType: 'A0V',
+          catalogReddeningEbv: 0.02,
+          spectroscopy: {
+            selfDeterminedSpectralType: 'F2',
+            reddeningEbv: 0.05,
+            reddeningEbvLower: 0.01,
+            reddeningEbvUpper: 0.09,
+            catalogComparison: { spectralTypeNote: 'The type is 9 steps from the catalog type.', colourNote: '' },
+            features: [],
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByText('Catalog Comparison')).toBeInTheDocument();
+    const typeRow = screen.getByText('Type').closest('tr') as HTMLElement;
+    expect(within(typeRow).getByText('F')).toBeInTheDocument();
+    expect(within(typeRow).getByText('A0V')).toBeInTheDocument();
+    expect(within(typeRow).getByText('SIMBAD')).toBeInTheDocument();
+    const reddeningRow = screen.getByText('Reddening').closest('tr') as HTMLElement;
+    expect(within(reddeningRow).getByText('0.05 mag (0.01–0.09)')).toBeInTheDocument();
+    expect(within(reddeningRow).getByText('0.02 mag')).toBeInTheDocument();
+    expect(within(reddeningRow).getByText('Gaia')).toBeInTheDocument();
+    expect(screen.getByText('The type is 9 steps from the catalog type.')).toBeInTheDocument();
   });
 
   /** Each setup and filter that has a variability result gets its own row. */

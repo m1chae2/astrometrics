@@ -546,8 +546,8 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         "ebv_used",
         "mag",
         Direction.NONE,
-        "The reddening removed from the spectrum before it was classified.",
-        "The catalog E(B-V) of the star; empty when none was available.",
+        "Gaia's reddening of the star, recorded beside the measured type for comparison only.",
+        "Gaia's E(B-V); it is not removed from the spectrum. Empty when none was available.",
         "SPE-21",
     ),
     (
@@ -555,8 +555,9 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         "dereddening_type_shift_steps",
         "",
         Direction.NONE,
-        "How much dereddening moved the best spectral type, in subtype steps.",
-        "Absolute steps between the best type before and after dereddening; ten steps make one letter class.",
+        "How much dereddening moved the best spectral type, in subtype steps; always empty now.",
+        "Nothing is dereddened any more, so this has no value; it would give the steps between the best "
+        "type before and after dereddening, ten steps to a letter class.",
         "SPE-21",
     ),
     (
@@ -1004,14 +1005,14 @@ def reddening_lookup_failed_notice_spec() -> MetricSpec:
         Checkpoint.SPECTROSCOPY,
         SubjectLevel.RUN,
         "count",
-        "Whether some stars were classified without the catalog reddening because the lookup failed.",
+        "Whether some stars have no Gaia reddening to compare with because the lookup failed.",
         "The number of stars whose Gaia reddening could not be looked up (no network, a server error or "
-        "no answer in time). A star Gaia holds no reddening for is not counted. These stars are classified "
-        "on the observed spectrum, without the dust correction; their extracted spectra are unaffected.",
+        "no answer in time). A star Gaia holds no reddening for is not counted. Every star is classified "
+        "on its observed spectrum, so only the comparison with Gaia's reddening is missing for these.",
         "pipelines.spectroscopy.post_processing.record_quality.reddening_lookup_failed_notice_measurement",
         (
             "A run in which the lookup failed would otherwise look like one in which no star has a catalog "
-            "reddening, and a classification of a dusty star could be off without a sign."
+            "reddening, and the missing comparison would go unexplained."
         ),
     )
 

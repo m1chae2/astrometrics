@@ -14,11 +14,11 @@ Noise model of the generator, per star and per frame:
 
 * Photon noise of the star plus a fixed background variance (sky, read
   noise), in ADU squared per exposure. The error of the point written to
-  ``flux_errors`` is exactly this, as the CCD equation gives it (see
-  ``frame_photometry.aperture_flux_error_adu``).
+  the ``flux_err`` column of the ``light_curve`` is exactly this, as the
+  CCD equation gives it (see ``frame_photometry.aperture_flux_error_adu``).
 * A systematic term, a fraction of the star's flux, drawn independently for
   each star and frame. It stands for centroid jitter and flat-field errors.
-  It is added to the flux but NOT to ``flux_errors``, so the bright stars'
+  It is added to the flux but NOT to ``flux_err``, so the bright stars'
   scatter sits above their recorded errors, as in real data.
 * Extinction that dims every star by the same factor as the airmass rises,
   and a common transparency change per frame. Normalization against the

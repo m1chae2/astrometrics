@@ -16,7 +16,7 @@ import threading
 import time
 import types
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 import requests
@@ -856,3 +856,89 @@ def test_a_hung_request_is_stopped_when_the_budget_runs_out() -> None:
 
     assert asked == [HARVARD]
     assert host_state.pause_remaining(HARVARD) == 0
+
+
+class _RecordingVizier:
+    """A stand-in for astroquery's ``Vizier`` that records each request.
+
+    Attributes
+    ----------
+    timeouts : `list` [`float`]
+        The time limit each client was built with, one per request.
+    """
+
+    timeouts: ClassVar[list[float]] = []
+
+    def __init__(self, **options: Any) -> None:
+        """Record the time limit the client was given.
+
+        Parameters
+        ----------
+        **options : `Any`
+            The client options; only ``timeout`` is kept.
+        """
+        _RecordingVizier.timeouts.append(float(options["timeout"]))
+
+    def query_region(self, *_args: Any, **_kwargs: Any) -> list:
+        """Answer with no tables, as for an empty part of the sky.
+
+        Returns
+        -------
+        tables : `list`
+            Empty.
+        """
+        return []
+
+
+def _ask_vizier_once() -> Any:
+    """Ask the VizieR client for one VSX circle with a 120 s limit.
+
+    Returns
+    -------
+    results : `list`
+        The stand-in's empty answer.
+    """
+    from astropy.coordinates import SkyCoord
+
+    from astrometricslib._internal.drivers.outside_services import clients
+
+    return clients.vizier_query_region(
+        SkyCoord(10.0, 20.0, unit="deg"),
+        0.5,
+        catalog="B/vsx/vsx",
+        columns=["Name"],
+        column_filters=None,
+        row_limit=100,
+        timeout_seconds=120.0,
+    )
+
+
+def test_a_vizier_request_is_cut_to_the_vizier_budget_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a run's VizieR budget, a request's limit is cut to what is left.
+
+    Outside any budget the request keeps its usual limit.
+    """
+    _RecordingVizier.timeouts = []
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=_RecordingVizier))
+
+    with gateway.service_time_budget(VIZIER, 60.0):
+        _ask_vizier_once()
+    _ask_vizier_once()
+
+    assert _RecordingVizier.timeouts[0] == pytest.approx(60.0, abs=0.5)
+    assert _RecordingVizier.timeouts[1] == pytest.approx(120.0)
+
+
+def test_a_spent_vizier_budget_sends_no_vizier_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the run's VizieR time spent, no VizieR client is built or asked.
+
+    The refusal is the run's own limit: no VizieR host is paused for it.
+    """
+    _RecordingVizier.timeouts = []
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=_RecordingVizier))
+
+    with gateway.service_time_budget(VIZIER, 0.0), pytest.raises(ServiceBudgetSpentError):
+        _ask_vizier_once()
+
+    assert _RecordingVizier.timeouts == []
+    assert all(host_state.pause_remaining(host) == 0 for host in VIZIER.hosts)

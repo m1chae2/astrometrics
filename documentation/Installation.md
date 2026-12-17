@@ -62,6 +62,8 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
 
    The script installs uv in `~/.local/bin` if it is missing, then Python 3.15, and creates the `.venv` folder in the repository. Three packages depend on the computer and are optional: telescope control, a faster period search and support for an NVIDIA graphics card. A failed install of one of them is a warning, not an error. The script also creates a default configuration when none exists, and running it again is safe.
 
+   The graphics card support needs extra care on Python 3.15. No ready-made package of it exists for that Python version yet, so the script builds it from its source code. The build needs the NVIDIA CUDA toolkit with its compiler, `nvcc`, in `/usr/local/cuda` or in the folder the `CUDA_PATH` variable names. It can take up to about 20 minutes. Without the toolkit, the script prints a warning and photometry uses the processor instead of the graphics card, with the same results.
+
 5. Download Siril's star catalog, which its plate solver needs. Plate solving finds where on the sky an image points. The download is about 1.5 GB. Run the script without `sudo`.
 
    ```bash
@@ -124,6 +126,27 @@ Stop the app with `./astrometrics.sh stop`.
 
 On Windows, close the app, run `git pull` and run `build\windows\setup_windows.ps1` again.
 
+### Move the library to the new layout
+
+This version stores stars in a new layout, and the app does not open a library in the old one. Move the library once, after step 3 and before you start the app.
+
+1. Keep the app stopped. The move first copies the database and the spectrum files to the local backup folder, `~/.cache/astrometrics/backup`.
+2. Check what the move would change. Without `--apply` it lists what it would keep and drop, and changes nothing.
+
+   ```bash
+   .venv/bin/python -m astrometricslib.scripts.migrate_library_v4
+   ```
+
+3. Make the move.
+
+   ```bash
+   .venv/bin/python -m astrometricslib.scripts.migrate_library_v4 --apply
+   ```
+
+4. Start the app and run astrometry, photometry and spectroscopy again on each target. The move keeps the targets, frames, stacks and calibration frames, but it removes every star, because the old star records cannot be converted.
+
+On Windows, use `.venv-win\Scripts\python` in place of `.venv/bin/python`.
+
 ## Uninstall
 
 1. Stop the app with `./astrometrics.sh stop`.
@@ -141,6 +164,8 @@ The frames stay in the library folder set as Library Path.
 **`Virtual environment ... appears broken`.** Run `./build/linux/setup_venv.sh --force`, which rebuilds `.venv`.
 
 **`pyindi-client install failed`.** Run `install_ubuntu_deps.sh`, then `setup_venv.sh` again. Without the package, the mount shows as disconnected.
+
+**`CuPy install failed and no CUDA toolkit (nvcc) was found to build it`.** The computer has an NVIDIA card, but no ready-made graphics card support exists for Python 3.15 and the CUDA toolkit to build it is missing. Photometry uses the processor and gives the same results, only more slowly. To use the card, install NVIDIA's CUDA toolkit, set `CUDA_PATH` if it is not in `/usr/local/cuda`, and run `setup_venv.sh` again. If the build starts but fails, the warning reads `CuPy build from source failed`.
 
 **`compiling _extractor_c.c failed`.** The spectrum extraction needs this compiled module. Install `build-essential`, which `install_ubuntu_deps.sh` adds, and run `setup_venv.sh` again. On Windows, install the Visual Studio Build Tools with the "Desktop development with C++" workload.
 

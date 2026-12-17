@@ -21,6 +21,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record impo
     build_spectrum_quality,
     extra_trail_arrays,
 )
+from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import EmissionRedshift
 
 
 def _checkpoints() -> list[StageQualityCheckpoint]:
@@ -183,3 +184,65 @@ def test_the_run_record_computes_the_rms_gaps_from_its_candidates() -> None:
 
     assert record.rms_gap_to_second_best == pytest.approx(0.03)
     assert record.rms_gap_to_next_class == pytest.approx(0.15)
+
+
+def test_a_detected_redshift_is_stored_and_called_a_detection() -> None:
+    """A redshift far from zero is stored and the reason says detected."""
+    measured = EmissionRedshift(
+        redshift=0.02, redshift_err=0.003, smallest_detectable_redshift=0.006, is_detected=True
+    )
+
+    record = build_classification(
+        {"spectral_type": "Unknown", "reason": "glowing gas"},
+        is_emission_source=True,
+        emission_redshift=measured,
+    )
+
+    assert record.redshift == pytest.approx(0.02)
+    assert record.redshift_err == pytest.approx(0.003)
+    assert str(record.reason).startswith("glowing gas; redshift z = 0.0200")
+    assert "detected" in str(record.reason)
+    assert "smallest detectable here is 0.0060" in str(record.reason)
+
+
+def test_a_redshift_with_no_number_keeps_its_reason() -> None:
+    """With no number the redshift stays empty and the reason says why."""
+    measured = EmissionRedshift(reason="only one emission line was detected", notes=["a note"])
+
+    record = build_classification(
+        {"spectral_type": "Unknown", "reason": "glowing gas"},
+        is_emission_source=True,
+        emission_redshift=measured,
+    )
+
+    assert record.redshift is None
+    assert record.redshift_err is None
+    assert record.reason == "glowing gas; no redshift: only one emission line was detected; a note"
+
+
+def test_a_star_that_is_not_an_emission_source_stores_no_redshift() -> None:
+    """A redshift is stored for emission-line sources only."""
+    measured = EmissionRedshift(redshift=0.01, redshift_err=0.003)
+
+    record = build_classification(
+        {"spectral_type": "K2"}, is_emission_source=False, emission_redshift=measured
+    )
+
+    assert record.redshift is None
+    assert record.reason is None
+
+
+def test_the_extraction_errors_are_kept_as_a_private_array() -> None:
+    """The extraction errors are kept beside the extracted brightness."""
+    arrays = extra_trail_arrays(
+        3,
+        trail_centerline_px=None,
+        trail_width_px=None,
+        second_order_blue_to_red_ratio=None,
+        neighbor_wing_fraction=None,
+        extracted_flux=[1.0, 2.0, 3.0],
+        extracted_flux_err=[0.1, 0.2, 0.3],
+    )
+
+    assert list(arrays) == ["RAW_FLUX", "RAW_FLUX_ERR"]
+    assert arrays["RAW_FLUX_ERR"].tolist() == [0.1, 0.2, 0.3]

@@ -31,9 +31,12 @@ A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spec
 
    For a nebula, glowing gas can reach the star's reading box from the sky. An emission line is refused as nebula light when the sky band on either side of the trail shows the same line. A bright hydrogen line counts as emission only when a second, separate fit also finds it, and the spectral type then ends in e.
 
+   A spectrum made mostly of emission lines is glowing gas, such as a nebula, and gets no star type. For such an object the pipeline measures the redshift: how far all its lines have moved from where they sit at rest. It measures this on the wavelengths set by the zero order alone, because the zero-point step would slide the lines back to rest. The redshift is stored with its error bar. A shift too small to tell from zero is kept as an upper limit, because the uncertain zero-order position hides small shifts.
+
    :::{admonition} Tools used
    :class: tip
    - Emission feature fit: [`scipy.optimize.nnls`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.nnls.html).
+   - Redshift: [`specutils.analysis.template_correlate`](https://specutils.readthedocs.io/en/stable/api/specutils.analysis.template_correlate.html).
    :::
 7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The type is the class letter only, because that is the precision the data supports. Where the classifier measures them, the type comes with a likely range, the two types that hold the true type with 68% likelihood, and a class probability, how likely the class letter is right. Then a quality check compares the result with the catalog type and color and, when one is already stored, with the low-resolution spectrum published by the Gaia space telescope. A difference from the catalog is noted and does not change the result. Stars with spectra are saved to the star catalog.
 
@@ -71,7 +74,7 @@ Open the Image Processing view and click Analyze Target. When the target has fra
 
 ## Quality checks
 
-Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. The comparison with the catalog is a quality check: a disagreement can mean that light from a bright neighbor overlapped the spectrum trail.
+Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. The comparison with the catalog is a quality check: a disagreement can mean that light from a bright neighbor overlapped the spectrum trail. If an outside catalog cannot be reached, such as Gaia for its dust reddening or its spectra, the run carries on without it, and the job notes which catalog was missing.
 
 ## Summary
 

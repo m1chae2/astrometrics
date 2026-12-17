@@ -79,7 +79,7 @@ Learn more about error bars and the chance of noise, which is a p-value: [*Intro
 
 ## Quality checks
 
-The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary.
+The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. If a list of known variable stars cannot be reached, the run carries on without it, and the job notes which catalog was missing.
 
 ## Summary
 

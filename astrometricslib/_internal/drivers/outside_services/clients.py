@@ -285,7 +285,8 @@ def vizier_query_region(
     row_limit : `int`
         The most rows to return.
     timeout_seconds : `float`
-        How long one server may take.
+        How long one server may take. Inside a run's VizieR time budget
+        (`service_time_budget`) it is cut to the time left.
 
     Returns
     -------
@@ -295,21 +296,32 @@ def vizier_query_region(
     from astroquery.vizier import Vizier
 
     def ask(host: str) -> Any:
-        """Run the query on one VizieR host.
+        """Run the query on one VizieR host, within the run's time budget.
 
         Returns
         -------
         results : `astroquery.utils.TableList`
             The answer.
         """
-        vizier = Vizier(
-            columns=columns,
-            column_filters=column_filters or {},
-            row_limit=int(row_limit),
-            timeout=timeout_seconds,
-            vizier_server=host,
-        )
-        return vizier.query_region(center, radius=radius_degrees * u.deg, catalog=catalog)
+
+        def send(limit_seconds: float) -> Any:
+            """Send the query with the given time limit.
+
+            Returns
+            -------
+            results : `astroquery.utils.TableList`
+                The answer.
+            """
+            vizier = Vizier(
+                columns=columns,
+                column_filters=column_filters or {},
+                row_limit=int(row_limit),
+                timeout=limit_seconds,
+                vizier_server=host,
+            )
+            return vizier.query_region(center, radius=radius_degrees * u.deg, catalog=catalog)
+
+        return run_within_budget(VIZIER, timeout_seconds, send)
 
     return call_service(VIZIER, ask)
 

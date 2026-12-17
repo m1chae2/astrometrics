@@ -6,9 +6,9 @@ slope, which mixes a star's temperature with the reddening from dust and with
 small errors in the instrument response. Two records describe the checks that
 reduce that dependence:
 
-* `ReddeningRecord` says what colour excess (E(B-V)) was used to remove the
-  dust's reddening before the classification, where that number came from,
-  and how much the best type moved because of it.
+* `ReddeningRecord` keeps Gaia's colour excess (E(B-V)) and where it came
+  from, beside the type measured from the observed spectrum. It is recorded
+  for comparison only; nothing is dereddened.
 * `LineIndexClassification` says what type the strengths of a few spectral
   lines point to. A line strength is measured against the continuum right
   next to the line, so it does not depend on the slope.
@@ -23,13 +23,13 @@ __all__ = ["LineIndexClassification", "ReddeningRecord"]
 
 
 class ReddeningRecord(BaseModel):
-    """The reddening correction applied before a spectrum was classified.
+    """Gaia's reddening of a star, recorded beside its measured type.
 
     Dust between us and a star dims blue light more than red light and tilts
     the spectrum toward the red. The colour excess E(B-V) measures how much,
-    in magnitudes. When a catalog gives E(B-V) for a star, the pipeline
-    removes the tilt (see `interstellar_extinction`) and classifies both the
-    observed and the dereddened spectrum. This record keeps both results.
+    in magnitudes. The pipeline classifies the observed spectrum and does not
+    remove the tilt; when Gaia gives E(B-V) for a star, this record keeps it
+    for comparison. The dereddened type stays empty and the type shift `None`.
     """
 
     model_config = ConfigDict(populate_by_name=True)

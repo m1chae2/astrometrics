@@ -3,9 +3,10 @@
 Description: Dust between us and a star makes it look redder than it is. The
 size of the effect is the colour excess E(B-V), in magnitudes. Some star
 catalogs give an estimate of E(B-V) for each star. The spectroscopy pipeline
-uses that estimate to undo the reddening of a spectrum before it classifies
-the star. `ReddeningDriver` is the abstract base class a reddening source
-implements. `AstroqueryGaiaReddeningDriver` in
+records that estimate beside the type it measured from the observed spectrum,
+for comparison only; it does not remove it. `ReddeningDriver` is the
+abstract base class a reddening source implements.
+`AstroqueryGaiaReddeningDriver` in
 `drivers/astroquery_gaia_reddening_driver.py` is the one in use, and a test
 supplies a fake.
 """

@@ -16,6 +16,11 @@ import {
     selectLightCurveSeries,
     spectralClassLetter,
     measuredSpectralClass,
+    catalogComparisonNotes,
+    formatCatalogSpectralType,
+    formatReddening,
+    formatRedshift,
+    formatWavelength,
 } from '../utils/starDisplayFormat';
 
 describe('formatStarListLabel', () => {
@@ -563,5 +568,44 @@ describe('measuredSpectralClass', () => {
         expect(measuredSpectralClass('Unknown')).toBe('');
         expect(measuredSpectralClass(null)).toBe('');
         expect(measuredSpectralClass('')).toBe('');
+    });
+});
+
+/** The spectrum values not yet measured read as a dash (or are left out), never as "NaN". */
+describe('spectrum value formatting', () => {
+    /** A wavelength is whole ångströms, or a dash. */
+    it('formats a wavelength', () => {
+        expect(formatWavelength(6562.8)).toBe('6563 Å');
+        expect(formatWavelength(null)).toBe('–');
+        expect(formatWavelength(Number.NaN)).toBe('–');
+    });
+
+    /** A reddening gives its 68% range only when both ends are known. */
+    it('formats a reddening with and without its range', () => {
+        expect(formatReddening(0.123, 0.08, 0.17)).toBe('0.12 mag (0.08–0.17)');
+        expect(formatReddening(0.123, null, 0.17)).toBe('0.12 mag');
+        expect(formatReddening(undefined)).toBe('–');
+    });
+
+    /** A redshift is null when not measured, so the screen can leave its row out. */
+    it('formats a redshift', () => {
+        expect(formatRedshift(0.15834, 0.0012)).toBe('0.1583 ± 0.0012');
+        expect(formatRedshift(0.15834)).toBe('0.1583');
+        expect(formatRedshift(null, 0.001)).toBeNull();
+    });
+
+    /** A catalog type of "Unknown" or empty reads as a dash. */
+    it('formats a catalog spectral type', () => {
+        expect(formatCatalogSpectralType('A0V')).toBe('A0V');
+        expect(formatCatalogSpectralType('Unknown')).toBe('–');
+        expect(formatCatalogSpectralType('')).toBe('–');
+    });
+
+    /** Only the comparison notes with text are listed, color first. */
+    it('lists the catalog comparison notes', () => {
+        expect(
+            catalogComparisonNotes({ colourNote: 'Redder than the catalog.', spectralTypeNote: '', luminosityClassNote: 'A giant.' })
+        ).toEqual(['Redder than the catalog.', 'A giant.']);
+        expect(catalogComparisonNotes(null)).toEqual([]);
     });
 });

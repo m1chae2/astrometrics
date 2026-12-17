@@ -11,8 +11,15 @@ extracting anything from the images again. For each stored spectrum it:
 2. Measures the wavelength zero point again with the template shift fit (see
    `pre_processing.wavelength_zero_point`). The stored wavelengths already
    have the stored offset removed, so the script adds it back, measures
-   again and removes the new offset. A spectrum with no zero-point record is
-   left alone, since it is not known whether its wavelengths were
+   again and removes the new offset. Like the pipeline, the fit runs on the
+   extracted brightness (``RAW_FLUX``), weighted by its extraction errors.
+   A spectrum stored with its private ``RAW_FLUX_ERR`` array gives them
+   exactly, over the whole spectrum. An older spectrum has only the errors
+   of its stored flux; they are carried back by the ratio of the two
+   brightnesses (every correction multiplies a sample and its error by the
+   same factor). There a sample outside the instrument response's range has
+   no stored error, so the fit leaves it out. A spectrum with no zero-point
+   record is left alone, since it is not known whether its wavelengths were
    corrected.
 3. Starts from the brightness before any response (the spectrum's private
    ``QE_FLUX`` array, the brightness after the quantum-efficiency
@@ -25,7 +32,9 @@ extracting anything from the images again. For each stored spectrum it:
    the pipeline recorded in the spectrum's extinction record when it read
    the frame header. A spectrum with no recorded airmass skips the
    correction, and the skip is recorded.
-5. Repeats the spectral-type match and the line tests with
+5. Repeats the spectral-type match, the line tests and, for an emission-line
+   source, the redshift (with the new zero-point offset undone, and the
+   stored errors carried back to the brightness before the response) with
    `analyze_spectrum` and rebuilds the classification, the line table, the
    comparison with the catalog and the quality entries that depend on them.
    The entries it does not measure again (the headline signal-to-noise and
@@ -192,6 +201,41 @@ def _trimmed(values: np.ndarray | None, measured: np.ndarray) -> np.ndarray | No
     return np.asarray(values, dtype=float)[measured]
 
 
+def _errors_on_flux(
+    stored_errors: np.ndarray | None, stored_flux: np.ndarray, flux: np.ndarray
+) -> np.ndarray | None:
+    """Carry a stored spectrum's errors over to another brightness scale.
+
+    Every brightness correction the pipeline makes (quantum efficiency,
+    instrument response, airmass) multiplies each sample by a factor, and
+    `intensity_variance.propagate_calibration_errors` scales the error by the
+    same factor. So the error of the brightness at another stage is the
+    stored error times the ratio of the two brightnesses. A sample whose
+    ratio is not a finite number (a stored brightness of 0 or NaN, for
+    example outside the instrument response's range) has no known error and
+    gets NaN; the fits leave such samples out.
+
+    Parameters
+    ----------
+    stored_errors : `numpy.ndarray` or `None`
+        The 1-sigma errors of `stored_flux`.
+    stored_flux : `numpy.ndarray`
+        The stored brightness.
+    flux : `numpy.ndarray`
+        The brightness to give errors to, on the same samples.
+
+    Returns
+    -------
+    errors : `numpy.ndarray` or `None`
+        The 1-sigma errors of `flux`, or `None` when none were stored.
+    """
+    if stored_errors is None:
+        return None
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.abs(np.asarray(flux, dtype=float) / np.asarray(stored_flux, dtype=float))
+    return np.where(np.isfinite(ratio), stored_errors * ratio, np.nan)
+
+
 def _remeasure_zero_point(
     spectrum: StellarSpectrum,
     wavelengths: np.ndarray,
@@ -349,11 +393,21 @@ def recompute_spectrum(
         )
 
     trail_width = trimmed_extras.get("TRAIL_WIDTH")
+    # The errors every other brightness's errors are carried from: the
+    # extraction errors (``RAW_FLUX_ERR``, exact and defined everywhere) when
+    # the spectrum stored them, else the errors of the stored flux.
+    extraction_errors = trimmed_extras.get("RAW_FLUX_ERR")
+    if extraction_errors is not None:
+        source_errors, source_flux = extraction_errors, raw_flux
+    else:
+        source_errors, source_flux = errors, old_flux
+    # The pipeline fits the zero point on the extracted brightness, weighted
+    # by the extraction errors; the stored errors are carried back to it.
     wavelengths, zero_point = _remeasure_zero_point(
         spectrum,
         wavelengths,
         raw_flux,
-        errors if not was_response_corrected else None,
+        _errors_on_flux(source_errors, source_flux, raw_flux),
         trail_width,
         resolution_profile,
     )
@@ -391,6 +445,11 @@ def recompute_spectrum(
             ratio = np.abs(response_corrected_intensity / old_flux)
         corrected_errors = np.where(np.isfinite(ratio), errors * ratio, errors)
 
+    # The analysis tests the brightness before the response, so it needs that
+    # brightness's errors, as the pipeline passes them. Without them an
+    # emission-line source gets no redshift.
+    intensity_errors = _errors_on_flux(source_errors, source_flux, best_available_intensity)
+
     analysis = analyze_spectrum(
         wavelengths,
         best_available_intensity,
@@ -404,12 +463,22 @@ def recompute_spectrum(
         resolution_profile=resolution_profile,
         possible_neighbor_contamination=spectrum.extraction.possible_neighbor_contamination,
         extinction_correction=extinction_record,
-        intensity_errors=errors if not was_response_corrected else None,
+        intensity_errors=intensity_errors,
         response_corrected_intensity_errors=corrected_errors,
         valid_fraction=valid_fraction,
         zero_point_uncertainty_angstrom=(
             calibration.wavelength_zero_point.uncertainty_angstrom
             if calibration.wavelength_zero_point is not None and calibration.wavelength_zero_point.is_applied
+            else None
+        ),
+        # The offset just removed from `wavelengths` (none when the spectrum
+        # has no zero-point record), so an emission-line source's redshift is
+        # measured with it undone.
+        applied_zero_point_offset_angstrom=(
+            calibration.wavelength_zero_point.offset_angstrom
+            if calibration.wavelength_zero_point is not None
+            and calibration.wavelength_zero_point.is_applied
+            and calibration.wavelength_zero_point.offset_angstrom is not None
             else None
         ),
     )
@@ -418,7 +487,7 @@ def recompute_spectrum(
         analysis.response_corrected_intensity if is_response_corrected else raw_flux, dtype=float
     )
     new_errors = (
-        corrected_errors if is_response_corrected else (errors if not was_response_corrected else None)
+        corrected_errors if is_response_corrected else _errors_on_flux(source_errors, source_flux, raw_flux)
     )
 
     # The catalog is read only after the analysis, to compare and record.
@@ -503,7 +572,9 @@ def recompute_spectrum(
         filter=spectrum.filter,
         job_id=spectrum.job_id,
         classification=build_classification(
-            analysis.classification, is_emission_source=analysis.is_emission_line_source
+            analysis.classification,
+            is_emission_source=analysis.is_emission_line_source,
+            emission_redshift=analysis.emission_redshift,
         ),
         features=features,
         calibration=calibration,

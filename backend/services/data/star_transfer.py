@@ -345,6 +345,14 @@ class StarTransfer(BaseModel):
     vsx_magnitude_band: str = Field(default="", alias="vsxMagnitudeBand")
     vsx_range_checked: bool = Field(default=False, alias="vsxRangeChecked")
     catalog_match_quality: dict[str, Any] | None = Field(default=None, alias="catalogMatchQuality")
+    catalog_reddening_ebv: float | None = Field(
+        default=None,
+        alias="catalogReddeningEbv",
+        description=(
+            "Gaia's reddening E(B-V) for the star, in magnitudes. A catalog value, shown only to compare"
+            " with the reddening measured from the star's own spectrum."
+        ),
+    )
     variability_score: float | None = Field(
         default=None,
         alias="variabilityScore",
@@ -973,6 +981,7 @@ def _catalog_fields(star: Any) -> dict[str, Any]:
         "simbad_object_types": "|".join(catalog.object_types),
         "gaia_dr3_source_id": catalog.gaia_source_id,
         "gaia_variable_flag": "" if variability is None else variability.gaia_flag or "",
+        "catalog_reddening_ebv": catalog.reddening_ebv,
         "catalog_match_quality": (
             None
             if match is None

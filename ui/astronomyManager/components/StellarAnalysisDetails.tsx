@@ -1,22 +1,28 @@
 /**
  * @fileoverview Detailed analytical metrics component in AstronomyManager: the
  * quality statements about the star's results, a light curve summary, the spectrum's measured type and tested lines, the
- * variability of each setup, and the Lomb-Scargle periodogram and Box-fitting Least Squares (BLS) transit parameters.
+ * catalog values shown beside them for comparison, the variability of each setup, and the Lomb-Scargle periodogram and Box-fitting Least Squares (BLS) transit parameters.
  */
 
 import React from 'react';
 import '../styles/astronomyManager.css';
 import {
+    MISSING_VALUE_TEXT,
+    catalogComparisonNotes,
     describeClassification,
     describeFeatureDetail,
     describeMissingPattern,
+    formatCatalogSpectralType,
     formatEquivalentWidth,
     formatFalseAlarmProbability,
     formatFeatureDepth,
     formatFeaturePValue,
     formatFeatureSignificance,
     formatPeriod,
+    formatReddening,
+    formatRedshift,
     formatTimestampsSpan,
+    formatWavelength,
     groupFeaturesByKind,
     isSignificantVerdict,
     shortFeatureName,
@@ -60,7 +66,10 @@ const QualitySection: React.FC<{ targetId: string; objectId: string }> = ({ targ
     </div>
 );
 
-/** The columns of a table of tested lines: result, depth with its range, equivalent width, significance and p-value. */
+/**
+ * The columns of a table of tested lines: result, rest and measured wavelength, depth with its range, equivalent
+ * width, significance and p-value.
+ */
 const FeatureTable: React.FC<{
     features: StarSpectralFeatureTransfer[];
     depthLabel: string;
@@ -72,6 +81,8 @@ const FeatureTable: React.FC<{
                 <tr>
                     <th>Line</th>
                     <th>Result</th>
+                    <th title="Where the line sits in a lab, at rest.">Rest</th>
+                    <th title="Where the line was found in this spectrum.">Found at</th>
                     <th title={depthTitle}>{depthLabel}</th>
                     <th title="The width of continuum that holds the same area as the line.">Eq. width</th>
                     <th title="The depth divided by its error bar.">Sigma</th>
@@ -85,7 +96,9 @@ const FeatureTable: React.FC<{
                         <tr key={`${feature.name}|${feature.lineType}`} className={`feature-row feature-row--${feature.verdict}`}>
                             <td className="feature-name-cell">{shortFeatureName(feature.name)}</td>
                             <td title={detail.explanation}>{detail.label}</td>
-                            <td>{feature.verdict === 'detected' || feature.verdict === 'possible' ? formatFeatureDepth(feature) : '–'}</td>
+                            <td>{formatWavelength(feature.restWavelength)}</td>
+                            <td>{formatWavelength(feature.measuredWavelength)}</td>
+                            <td>{feature.verdict === 'detected' || feature.verdict === 'possible' ? formatFeatureDepth(feature) : MISSING_VALUE_TEXT}</td>
                             <td>{formatEquivalentWidth(feature)}</td>
                             <td>{formatFeatureSignificance(feature)}</td>
                             <td>{formatFeaturePValue(feature)}</td>
@@ -148,13 +161,33 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     const qualitySection =
         qualityTargetId && qualityObjectId ? <QualitySection targetId={qualityTargetId} objectId={qualityObjectId} /> : null;
     const classification = describeClassification(spectroscopy, astronomyData?.spectralType);
+    const wavelengthCount: number = spectroscopy?.wavelengthsAngstrom?.length ?? 0;
+    const hasSpectrum =
+        astronomyData?.hasSpectra === true ||
+        wavelengthCount > 0 ||
+        !!measuredSpectralType ||
+        testedFeatures.length > 0 ||
+        isGlowingGas;
+    // Why the library gave no type, for a spectrum without one.
+    const noTypeReason: string = spectroscopy?.selfDeterminedSpectralTypeNote || '';
+    const redshiftText = formatRedshift(spectroscopy?.redshift, spectroscopy?.redshiftErr);
+    const measuredReddeningText = formatReddening(
+        spectroscopy?.reddeningEbv,
+        spectroscopy?.reddeningEbvLower,
+        spectroscopy?.reddeningEbvUpper
+    );
+    const catalogTypeText = formatCatalogSpectralType(astronomyData?.spectralType);
+    const catalogReddeningText = formatReddening(astronomyData?.catalogReddeningEbv);
+    const comparisonNotes = catalogComparisonNotes(spectroscopy?.catalogComparison);
+    const hasCatalogValues =
+        catalogTypeText !== MISSING_VALUE_TEXT || catalogReddeningText !== MISSING_VALUE_TEXT || comparisonNotes.length > 0;
 
-    if (pointCount === 0 && !measuredSpectralType && testedFeatures.length === 0 && !periodogram && !transitCandidate) {
+    if (pointCount === 0 && !hasSpectrum && !periodogram && !transitCandidate) {
         return (
             <div className="stellar-analysis-details">
                 {qualitySection}
                 <div className="stellar-analysis-details__empty">
-                    <span>This star has no light curve or classified spectrum to analyze.</span>
+                    <span>This star has no light curve or spectrum to analyze.</span>
                 </div>
             </div>
         );
@@ -201,36 +234,51 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                 </div>
             )}
 
-            {measuredSpectralType && !isGlowingGas && classification && (
+            {hasSpectrum && !isGlowingGas && (
                 <div className="stellar-analysis-details__section">
                     <div className="stellar-analysis-details__section-title">
                         Stellar Classification
-                        <InfoTip text="Compares this spectrum's shape against reference stars, O (hottest) to M (coolest). The range is where the type lies with 68% likelihood. The likelihood is how sure the library is that the class letter is right. Only the class letter is reported, because this spectrograph cannot measure the number after it." />
+                        <InfoTip text="Compares this spectrum's shape against reference stars, O (hottest) to M (coolest). The range is where the type lies with 68% likelihood. The likelihood is how sure the library is that the class letter is right. Only the class letter is reported, because this spectrograph cannot measure the number after it. A value that was not measured is left out." />
                     </div>
                     <div className="stellar-analysis-details__grid">
                         <div className="analysis-row" title="The class of the reference star whose shape is closest to this spectrum.">
                             <span className="analysis-label">Type:</span>
-                            <span className="analysis-value">{classification.spectralClass}</span>
+                            <span className="analysis-value">{classification ? classification.spectralClass : 'None'}</span>
                         </div>
-                        {classification.rangeText && (
-                            <div className="analysis-row" title="The range of types that holds the true type with 68% likelihood.">
-                                <span className="analysis-label">68% range:</span>
-                                <span className="analysis-value">{classification.rangeText}</span>
+                        {classification ? (
+                            <>
+                                {classification.rangeText && (
+                                    <div className="analysis-row" title="The range of types that holds the true type with 68% likelihood.">
+                                        <span className="analysis-label">68% range:</span>
+                                        <span className="analysis-value">{classification.rangeText}</span>
+                                    </div>
+                                )}
+                                {classification.probabilityText && (
+                                    <div className="analysis-row" title="How likely it is that the class letter is right.">
+                                        <span className="analysis-label">Class likelihood:</span>
+                                        <span className="analysis-value">{classification.probabilityText}</span>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <div className="analysis-row" title="Why no type was found from this spectrum.">
+                                <span className="analysis-label">Reason:</span>
+                                <span className="analysis-value">{noTypeReason || 'No reason was given.'}</span>
                             </div>
                         )}
-                        {classification.probabilityText && (
-                            <div className="analysis-row" title="How likely it is that the class letter is right.">
-                                <span className="analysis-label">Class likelihood:</span>
-                                <span className="analysis-value">{classification.probabilityText}</span>
-                            </div>
-                        )}
-                        {classification.differsFromCatalog && (
+                        {measuredReddeningText !== MISSING_VALUE_TEXT && (
                             <div
                                 className="analysis-row"
-                                title={`The type is far from the catalog type (${astronomyData?.spectralType}).`}
+                                title="How much dust between us and the star has reddened its light, E(B-V), with its 68% range. It is given only once it has been checked across all stars."
                             >
-                                <span className="analysis-label">Catalog:</span>
-                                <span className="analysis-value analysis-value--caution">Differs from catalog</span>
+                                <span className="analysis-label">Reddening:</span>
+                                <span className="analysis-value">{measuredReddeningText}</span>
+                            </div>
+                        )}
+                        {redshiftText && (
+                            <div className="analysis-row" title="How far the lines moved toward red, as a fraction of their wavelength, with its error bar.">
+                                <span className="analysis-label">Redshift:</span>
+                                <span className="analysis-value">{redshiftText}</span>
                             </div>
                         )}
                     </div>
@@ -248,7 +296,51 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                             <span className="analysis-label">Result:</span>
                             <span className="analysis-value">Emission-line source</span>
                         </div>
+                        <div className="analysis-row" title="How far the lines moved toward red, as a fraction of their wavelength, with its error bar.">
+                            <span className="analysis-label">Redshift:</span>
+                            <span className="analysis-value">{redshiftText ?? MISSING_VALUE_TEXT}</span>
+                        </div>
                     </div>
+                </div>
+            )}
+
+            {hasSpectrum && hasCatalogValues && (
+                <div className="stellar-analysis-details__section">
+                    <div className="stellar-analysis-details__section-title">
+                        Catalog Comparison
+                        <InfoTip text="Values that star catalogs list, shown next to what this spectrum gives. They are only for comparison: they are never used to find the type, the reddening or the lines. A difference is a reason to look closer, for example at light from a neighboring star." />
+                    </div>
+                    <div className="stellar-analysis-details__table-wrapper">
+                        <table className="stellar-analysis-details__table">
+                            <thead>
+                                <tr>
+                                    <th>Value</th>
+                                    <th title="Measured from this star's own spectrum.">This spectrum</th>
+                                    <th title="Listed by the catalog, for comparison only.">Catalog</th>
+                                    <th>Catalog source</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td className="feature-name-cell">Type</td>
+                                    <td>{classification ? classification.spectralClass : MISSING_VALUE_TEXT}</td>
+                                    <td>{catalogTypeText}</td>
+                                    <td>SIMBAD</td>
+                                </tr>
+                                <tr>
+                                    <td className="feature-name-cell">Reddening</td>
+                                    <td>{measuredReddeningText}</td>
+                                    <td>{catalogReddeningText}</td>
+                                    <td>Gaia</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    {comparisonNotes.map((note) => (
+                        <div key={note} className="stellar-analysis-details__note">
+                            <span className="analysis-value--caution">{note}</span>
+                        </div>
+                    ))}
                 </div>
             )}
 

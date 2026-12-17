@@ -8,6 +8,8 @@ go into the star's catalog values (``catalog.object_types`` and
 These tests use stand-ins for the stored answers, so no network is needed.
 """
 
+import sys
+from types import SimpleNamespace
 from typing import Any
 
 import astropy.units as u
@@ -268,3 +270,76 @@ def test_an_unreachable_vsx_leaves_the_answer_unknown_and_the_fill_returns(
     assert "VSX" in report.unreached[0]
     assert star.catalog.variability.catalogs == ["Gaia DR3"]
     assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+
+class _RecordingVizier:
+    """A stand-in for astroquery's ``Vizier`` that records each client built.
+
+    Attributes
+    ----------
+    built : `int`
+        How many clients were built, one per request sent.
+    """
+
+    built = 0
+
+    def __init__(self, **_options: Any) -> None:
+        """Count the client.
+
+        Parameters
+        ----------
+        **_options : `Any`
+            The client options; not used.
+        """
+        _RecordingVizier.built += 1
+
+    def query_region(self, *_args: Any, **_kwargs: Any) -> list:
+        """Answer with no tables.
+
+        Returns
+        -------
+        tables : `list`
+            Empty.
+        """
+        return []
+
+
+def test_a_spent_vizier_budget_sends_nothing_and_the_fill_returns(
+    monkeypatch: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """With the run's VizieR time used up, the fill asks VizieR nothing.
+
+    VSX and Gaia variability are both left blank and listed as unreached, a
+    warning says why, and the fill returns so the run goes on.
+    """
+    from astrometricslib._internal.drivers import outside_services
+
+    _RecordingVizier.built = 0
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", SimpleNamespace(Vizier=_RecordingVizier))
+    star = _star(gaia_source_id=777)
+
+    with (
+        caplog.at_level("WARNING"),
+        outside_services.service_time_budget(outside_services.VIZIER, 0.0),
+        stored_variability.vizier_time_budget(),
+    ):
+        report = fill_known_variability([star])
+
+    assert _RecordingVizier.built == 0
+    assert report.filled["VSX"] == 0
+    assert report.filled["Gaia DR3"] == 0
+    assert [line.split()[0] for line in report.unreached] == ["VSX", "Gaia"]
+    assert star.catalog.variability is None
+    assert any("used up the 0 s" in record.getMessage() for record in caplog.records)
+
+
+def test_the_vizier_budget_gives_the_tuned_time() -> None:
+    """The block opens a VizieR budget of `VIZIER_TIME_BUDGET_SECONDS`."""
+    from astrometricslib._internal.drivers import outside_services
+
+    assert outside_services.budget_seconds_left(outside_services.VIZIER) is None
+    with stored_variability.vizier_time_budget():
+        assert outside_services.budget_seconds_left(outside_services.VIZIER) == pytest.approx(
+            stored_variability.VIZIER_TIME_BUDGET_SECONDS.default
+        )
+    assert outside_services.budget_seconds_left(outside_services.VIZIER) is None

@@ -221,7 +221,7 @@ A driver is the code that talks to one outside program or service. A test can sw
 - Gaia DR3's low-resolution XP spectra, which the European Space Agency's Gaia satellite measured for its third data release (built-in: through astroquery, cached on disk);
 - a source of interstellar reddening values (built-in: Gaia DR3 through astroquery).
 
-Reddening is the color excess E(B-V) that dust adds to a star's light. B and V are two standard brightness bands, blue (about 4400 Å) and visual (about 5500 Å). E(B-V) is how much bigger the star's B − V magnitude difference is than it would be without dust. The spectroscopy pipeline uses it to correct a spectrum before it classifies the star, that is, before it decides the star's spectral type.
+Reddening is the color excess E(B-V) that dust adds to a star's light. B and V are two standard brightness bands, blue (about 4400 Å) and visual (about 5500 Å). E(B-V) is how much bigger the star's B − V magnitude difference is than it would be without dust. The spectroscopy pipeline classifies the observed spectrum (decides the star's spectral type from it) and records Gaia's E(B-V) beside that type for comparison only; it does not correct the spectrum with it.
 
 A test builds the root with the helper:
 

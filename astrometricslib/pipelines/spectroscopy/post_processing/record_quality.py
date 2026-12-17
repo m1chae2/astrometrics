@@ -878,17 +878,17 @@ def reddening_lookup_failed_notice_measurement(
     Returns
     -------
     measurement : `QualityMeasurement`
-        A failed notice whose value is the number of stars. They were
-        classified as observed, without the dust correction.
+        A failed notice whose value is the number of stars. They have no
+        Gaia reddening to compare with; their classification is unchanged.
     """
     return notice_measurement(
         reddening_lookup_failed_notice_spec(),
         float(star_count),
         context,
         subject,
-        f"{star_count} star(s) have no catalog reddening because the Gaia lookup failed; they were "
-        "classified on the observed spectrum, without the dust correction",
-        action_taken="classified the stars without the catalog reddening and went on",
+        f"{star_count} star(s) have no Gaia reddening to compare with because the Gaia lookup failed; "
+        "their classification does not use it",
+        action_taken="left the Gaia reddening comparison out for those stars and went on",
     )
 
 

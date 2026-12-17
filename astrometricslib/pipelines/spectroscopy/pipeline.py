@@ -2754,6 +2754,13 @@ class SpectroscopyPipeline:
             ),
             lower_band_level=sky_band_lower_level,
             upper_band_level=sky_band_upper_level,
+            # The redshift of an emission-line source is measured with the
+            # zero-point shift undone (the fit slides lines to rest).
+            applied_zero_point_offset_angstrom=(
+                zero_point.offset_angstrom
+                if zero_point.is_applied and zero_point.offset_angstrom is not None
+                else None
+            ),
         )
         # The catalog is read only now, after the analysis: its type and
         # colour are compared with the measured ones and recorded for quality.
@@ -2947,7 +2954,9 @@ class SpectroscopyPipeline:
             filter=source.filter,
             job_id=source.job_id,
             classification=build_classification(
-                classification, is_emission_source=analysis.is_emission_line_source
+                classification,
+                is_emission_source=analysis.is_emission_line_source,
+                emission_redshift=analysis.emission_redshift,
             ),
             features=features,
             calibration=calibration,
@@ -2962,6 +2971,7 @@ class SpectroscopyPipeline:
                 neighbor_wing_fraction=result.get("neighbor_wing_fraction"),
                 extracted_flux=intensities,
                 quantum_efficiency_corrected_flux=quantum_efficiency_corrected_intensities,
+                extracted_flux_err=raw_errors,
             ),
         )
         result["analysis_signal_to_noise"] = analysis.signal_to_noise

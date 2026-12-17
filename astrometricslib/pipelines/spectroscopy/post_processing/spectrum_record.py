@@ -45,6 +45,10 @@ from astrometricslib.models.stellar_spectrum import (
     _features_table,
 )
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
+from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
+    DETECTION_SIGNIFICANCE,
+    EmissionRedshift,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
 )
@@ -155,15 +159,55 @@ class SpectrumRunRecord:
         )
 
 
+def _redshift_note(emission_redshift: EmissionRedshift) -> str:
+    """Say in words what the redshift measurement found.
+
+    Parameters
+    ----------
+    emission_redshift : `EmissionRedshift`
+        The result of `measure_emission_redshift`.
+
+    Returns
+    -------
+    note : `str`
+        Whether the redshift was detected or is only an upper bound, the
+        smallest redshift this spectrum could detect, or why there is no
+        number, followed by the measurement's own notes.
+    """
+    significance = resolve(DETECTION_SIGNIFICANCE).value
+    redshift = emission_redshift.redshift
+    redshift_err = emission_redshift.redshift_err
+    if redshift is not None and redshift_err is not None:
+        value = f"redshift z = {redshift:.4f} ± {redshift_err:.4f}"
+        if emission_redshift.is_detected:
+            text = f"{value}, detected (at least {significance:g} sigma from zero)"
+        else:
+            text = f"{value}, not different from zero at {significance:g} sigma, so an upper bound"
+        if emission_redshift.smallest_detectable_redshift is not None:
+            text += f"; the smallest detectable here is {emission_redshift.smallest_detectable_redshift:.4f}"
+    else:
+        text = f"no redshift: {emission_redshift.reason or 'not measured'}"
+    return "; ".join([text, *emission_redshift.notes])
+
+
 def build_classification(
-    classification: Mapping[str, Any], *, is_emission_source: bool
+    classification: Mapping[str, Any],
+    *,
+    is_emission_source: bool,
+    emission_redshift: EmissionRedshift | None = None,
 ) -> SpectrumClassification:
     """Map the classifier's result to the classification record.
 
     The candidates and the RMS gaps are not part of the record; the quality
     group holds the registered metrics made from them. The type range, the
-    class probability, our own reddening and the redshift are not measured by
-    the pipeline yet, so they stay `None`.
+    class probability and our own reddening are not measured by the pipeline
+    yet, so they stay `None`.
+
+    The redshift is stored for an emission-line source whenever the
+    measurement gives a number, whether or not it is far enough from zero to
+    count as detected: a small one is an upper bound. The reason says which,
+    with the smallest redshift the spectrum could detect. When there is no
+    number, the reason says why.
 
     Parameters
     ----------
@@ -171,6 +215,9 @@ def build_classification(
         The result of `classify_spectral_type` (or an ``"Unknown"`` result).
     is_emission_source : `bool`
         Whether the spectrum shows at least two emission lines.
+    emission_redshift : `EmissionRedshift`, optional
+        The redshift measurement of an emission-line source
+        (`SpectrumAnalysis.emission_redshift`). `None` means none was tried.
 
     Returns
     -------
@@ -180,8 +227,17 @@ def build_classification(
     spectral_type = str(classification.get("spectral_type") or "").strip()
     has_type = bool(spectral_type) and spectral_type.lower() != "unknown"
     reason = str(classification.get("reason") or "").strip()
+    redshift = None
+    redshift_err = None
+    if emission_redshift is not None and is_emission_source:
+        redshift = emission_redshift.redshift
+        redshift_err = emission_redshift.redshift_err if redshift is not None else None
+        note = _redshift_note(emission_redshift)
+        reason = f"{reason}; {note}" if reason else note
     return SpectrumClassification(
         spectral_type=spectral_type if has_type else None,
+        redshift=redshift,
+        redshift_err=redshift_err,
         is_emission_source=is_emission_source,
         reason=reason or None,
     )
@@ -390,6 +446,7 @@ def extra_trail_arrays(
     neighbor_wing_fraction: Sequence[float] | None,
     extracted_flux: Sequence[float] | None = None,
     quantum_efficiency_corrected_flux: Sequence[float] | None = None,
+    extracted_flux_err: Sequence[float] | None = None,
 ) -> dict[str, np.ndarray]:
     """Gather the arrays along the trail that the spectrum's FITS file keeps.
 
@@ -410,12 +467,19 @@ def extra_trail_arrays(
         The brightness after the quantum-efficiency correction and before the
         instrument response. The response tuner re-derives the response from
         it, and the stored spectrum keeps no other copy of it.
+    extracted_flux_err : `~collections.abc.Sequence`, optional
+        The 1-sigma error of each `extracted_flux` value, as extracted. The
+        stored errors belong to the corrected flux and are NaN where the
+        instrument response is not defined, so this copy lets a later
+        re-analysis weight the wavelength zero-point fit exactly as the
+        pipeline did, over the whole spectrum.
 
     Returns
     -------
     arrays : `dict` [`str`, `numpy.ndarray`]
         The arrays by their FITS column name (``TRAIL_Y``, ``TRAIL_WIDTH``,
-        ``ORDER2_RATIO``, ``WING_FRACTION``, ``RAW_FLUX`` and ``QE_FLUX``).
+        ``ORDER2_RATIO``, ``WING_FRACTION``, ``RAW_FLUX``, ``QE_FLUX`` and
+        ``RAW_FLUX_ERR``).
         All are private to the library.
     """
     named = (
@@ -425,6 +489,7 @@ def extra_trail_arrays(
         ("WING_FRACTION", neighbor_wing_fraction),
         ("RAW_FLUX", extracted_flux),
         ("QE_FLUX", quantum_efficiency_corrected_flux),
+        ("RAW_FLUX_ERR", extracted_flux_err),
     )
     return {
         name: np.asarray(values, dtype=float)

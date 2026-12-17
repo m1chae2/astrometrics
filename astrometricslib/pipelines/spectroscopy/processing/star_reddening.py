@@ -1,16 +1,15 @@
-"""Purpose: Find a star's catalog reddening for the dereddening step.
+"""Purpose: Find a star's catalog reddening, to record beside its type.
 
-Description: The spectroscopy pipeline removes interstellar reddening from a
-spectrum before it classifies the star, when a catalog gives the star's
-colour excess E(B-V). This module connects a `StellarObject` to a
-`ReddeningDriver`.
+Description: The spectroscopy pipeline classifies the observed spectrum; it
+does not remove reddening. When Gaia gives the star's colour excess E(B-V),
+the pipeline records it beside the measured type, for comparison only. This
+module connects a `StellarObject` to a `ReddeningDriver`.
 
 Only a Gaia DR3 source id can look the value up, so the module first reads
 that id from the star with `catalog_star_identity.gaia_dr3_source_id_of`. A
 star identified from SIMBAD carries the id taken from SIMBAD's list of names;
 a star identified from Gaia carries it in its id and name. A star with no
-Gaia id (the brightest stars are not in Gaia DR3) gets no reddening, and the
-classification runs on the observed spectrum.
+Gaia id (the brightest stars are not in Gaia DR3) gets no reddening record.
 """
 
 import logging

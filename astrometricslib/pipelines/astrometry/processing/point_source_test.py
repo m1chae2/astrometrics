@@ -4,8 +4,9 @@ The star finder (DAOStarFinder) looks only for a bright, round blob. A
 galaxy core, a bright knot of a spiral arm and a star all pass it. This
 module takes the list of finder detections of one image and gives each a
 probability of being a point source. It is the one place that decides it:
-`find_unique_stars` calls `score_point_sources` once and drops the detections
-whose probability is below `POINT_SOURCE_DROP_PROBABILITY`.
+`find_unique_stars` and `find_run_stars` (on its viewing list) each call
+`score_point_sources` once per search and drop the detections whose
+probability is below `POINT_SOURCE_DROP_PROBABILITY`.
 
 The method, in five steps:
 

@@ -14,10 +14,10 @@ defines none of its own. Metrics without a limit (feature counts,
 second-order risk, emission lines) are reported for measurement only,
 because no validated limit exists for them yet.
 
-Two cross-checks sit beside the classification. The dereddening step removes
-the reddening a catalog E(B-V) predicts before the classifier runs, and the
-metrics `ebv_used` and `dereddening_type_shift_steps` report what it did.
-Neither has a limit, because a type shift is expected when dust is present.
+Two cross-checks sit beside the classification. The classifier works on the
+observed spectrum; nothing is dereddened. `ebv_used` records Gaia's E(B-V)
+beside the measured type, for comparison only, and
+`dereddening_type_shift_steps` is kept but always empty. Neither has a limit.
 The line-index estimate is a second opinion on the type that does not depend
 on the continuum slope. `index_vs_template_type_steps` measures how far it is
 from the template-fit type. It uses `DIFFERS_FROM_CATALOG_SUBTYPES`, the
@@ -175,13 +175,13 @@ def _feature_metrics(features: Sequence[Mapping[str, object]]) -> list[StageQual
 def _cross_check_metrics(
     reddening: ReddeningRecord | None, line_index_classification: LineIndexClassification | None
 ) -> list[StageQualityMetric]:
-    """Build the metrics for the dereddening and line-index cross-checks.
+    """Build the metrics for the reddening record and line-index cross-check.
 
     Parameters
     ----------
     reddening : `ReddeningRecord`, optional
-        The dereddening applied before the classification, or `None` when no
-        E(B-V) was available.
+        Gaia's E(B-V), recorded beside the measured type (not removed from the
+        spectrum), or `None` when Gaia gave none.
     line_index_classification : `LineIndexClassification`, optional
         The line-index estimate, or `None` when it could not be made.
 
@@ -204,9 +204,10 @@ def _cross_check_metrics(
             None if reddening is None else reddening.ebv,
             "magnitude",
             note=(
-                f"report-only; removed from the spectrum before classifying; source: {reddening.ebv_source}"
+                "report-only; recorded for comparison, not removed from the spectrum; "
+                f"source: {reddening.ebv_source}"
                 if reddening is not None
-                else "report-only; no catalog E(B-V) was available, so the observed spectrum was classified"
+                else "report-only; no catalog E(B-V) was available; the observed spectrum was classified"
             ),
         ),
         metric(
@@ -214,8 +215,8 @@ def _cross_check_metrics(
             shift,
             "subtype steps",
             note=(
-                "report-only; steps between the best type before and after dereddening, "
-                "ten steps to a letter class"
+                "report-only; nothing is dereddened, so this has no value; it would give the steps "
+                "between the best type before and after dereddening, ten steps to a letter class"
             ),
         ),
         metric(

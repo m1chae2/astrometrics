@@ -113,11 +113,20 @@ class SpectrumClassification(BaseModel):
         The 68% range of `reddening_ebv`. Reddening cannot be below zero, so
         the range is not symmetric.
     redshift : `float` or `None`
-        How far the spectral lines are shifted to longer wavelengths (the
-        speed of the source along the line of sight divided by the speed of
-        light). Measured for emission-line objects only.
+        How far the spectral lines are shifted, defined by wavelength:
+        ``z = (observed - rest) / rest`` (OpenStax *Astronomy 2e* 5.6 and
+        26.5). Positive means shifted to longer (redder) wavelengths.
+        Measured for emission-line objects only (`is_emission_source`), from
+        the wavelength scale set by the zero-order position alone, since the
+        zero-point fit would slide the lines back to rest. It is stored
+        whenever the measurement gives a number, even one too small to tell
+        from zero; `reason` then says it is an upper bound. For a point
+        source on this instrument the smallest redshift detectable at 2
+        sigma is roughly 0.006, set by the error of the zero-order position.
+        `None` when no number was given; `reason` says why.
     redshift_err : `float` or `None`
-        The 1-sigma error bar of `redshift`.
+        The 1-sigma error bar of `redshift`, including the zero-order
+        position error.
     is_emission_source : `bool`
         True when at least two emission lines were found, so the spectrum
         looks like glowing gas and not like a star.

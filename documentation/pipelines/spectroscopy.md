@@ -38,7 +38,7 @@ A [spectrum](../basics/spectra.md) is starlight spread into its colors. The spec
    - Emission feature fit: [`scipy.optimize.nnls`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.nnls.html).
    - Redshift: [`specutils.analysis.template_correlate`](https://specutils.readthedocs.io/en/stable/api/specutils.analysis.template_correlate.html).
    :::
-7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The type is the class letter only, because that is the precision the data supports. Where the classifier measures them, the type comes with a likely range, the two types that hold the true type with 68% likelihood, and a class probability, how likely the class letter is right. Then a quality check compares the result with the catalog type and color and, when one is already stored, with the low-resolution spectrum published by the Gaia space telescope. A difference from the catalog is noted and does not change the result. Stars with spectra are saved to the star catalog.
+7. **Classify and compare.** The spectrum is matched against reference spectra of known star types. The type is the class letter only, because that is the precision the data supports. The type comes with a likely range, the span of types that probably holds the true type, and a class probability, the chance that the class letter is right. How well each reference fits sets both. They were checked against stars of known type: the range held the catalog type about as often as it claims, and a higher class probability meant the letter was right more often. The pipeline reports no reddening of its own, because the values it measured did not agree with the catalog values. Then a quality check compares the result with the catalog type and color and, when one is already stored, with the low-resolution spectrum published by the Gaia space telescope. A difference from the catalog is noted and does not change the result. Stars with spectra are saved to the star catalog.
 
    :::{admonition} Tools used
    :class: tip
@@ -52,7 +52,7 @@ Learn more about the star classes: [*Astronomy 2e*, 17.3 The Spectra of Stars (a
 ## Results
 
 - A calibrated spectrum for each star, with an error bar (1σ) on every sample.
-- A spectral type, with its likely range and class probability where they are measured.
+- A spectral type, with its likely range and class probability.
 - A table of the lines tested, with depth, equivalent width, significance, chance of noise and verdict.
 - Quality results, including the comparison with the catalog type and color.
 

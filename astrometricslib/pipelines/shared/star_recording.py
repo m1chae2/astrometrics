@@ -1094,8 +1094,9 @@ def merge_astrometry_stellar_object(existing_stellar_object: Any | None, updated
 
     Takes what astrometry measured: the star's position (``sky``,
     ``sky_err`` and ``sky_job_id``), its catalog values when this run matched
-    the star to a catalog (an update with none leaves the saved ones), its
-    target ids and its name. A new name that is more familiar replaces the
+    the star to a catalog (an update with none leaves the saved ones; a
+    saved Gaia reddening is kept when the new values have none), its target
+    ids and its name. A new name that is more familiar replaces the
     saved one, and the other names become aliases of the catalog values.
     A detected star is a star record, so a star with no saved record is
     returned as it is. The pixel positions of the stack's detections are not
@@ -1119,8 +1120,59 @@ def merge_astrometry_stellar_object(existing_stellar_object: Any | None, updated
     _combine_names(existing_stellar_object, updated_stellar_object)
     _take_sky(existing_stellar_object, updated_stellar_object)
     if updated_stellar_object.catalog is not None:
-        existing_stellar_object.catalog = updated_stellar_object.catalog
+        existing_stellar_object.catalog = _keep_saved_reddening(
+            existing_stellar_object.catalog, updated_stellar_object.catalog
+        )
     return existing_stellar_object
+
+
+def _keep_saved_reddening(saved_catalog: Any | None, new_catalog: Any) -> Any:
+    """Carry a saved Gaia reddening onto new catalog values that lack one.
+
+    Astrometry's catalog match does not ask Gaia for the reddening (the
+    spectroscopy run does), so new catalog values from astrometry would
+    otherwise drop the value a spectroscopy run saved.
+
+    Parameters
+    ----------
+    saved_catalog : `CatalogValues` or `None`
+        The catalog values the saved star has.
+    new_catalog : `CatalogValues`
+        The catalog values of this run.
+
+    Returns
+    -------
+    catalog : `CatalogValues`
+        `new_catalog`, with the saved ``reddening_ebv`` when it has none.
+    """
+    saved_reddening = getattr(saved_catalog, "reddening_ebv", None)
+    if new_catalog.reddening_ebv is not None or saved_reddening is None:
+        return new_catalog
+    return new_catalog.model_copy(update={"reddening_ebv": saved_reddening})
+
+
+def _take_new_reddening(saved_catalog: Any, new_catalog: Any | None) -> Any:
+    """Put this run's Gaia reddening on the saved catalog values.
+
+    Only ``reddening_ebv`` is taken: the other saved catalog values stay, and
+    a run that found no reddening leaves the saved one.
+
+    Parameters
+    ----------
+    saved_catalog : `CatalogValues`
+        The catalog values the saved star has.
+    new_catalog : `CatalogValues` or `None`
+        The catalog values of this run.
+
+    Returns
+    -------
+    catalog : `CatalogValues`
+        `saved_catalog`, with this run's ``reddening_ebv`` when it has one.
+    """
+    new_reddening = getattr(new_catalog, "reddening_ebv", None)
+    if new_reddening is None:
+        return saved_catalog
+    return saved_catalog.model_copy(update={"reddening_ebv": new_reddening})
 
 
 def _spectrum_key(spectrum: Any) -> tuple[str, str, str]:
@@ -1151,8 +1203,10 @@ def merge_spectroscopy_stellar_object(
     names are combined, and catalog values are taken from the update only
     when the saved star has none: a reference star read from a stack's
     identification carries a Gaia magnitude and no spectral type, and must
-    not replace what an earlier run found. The position is not touched
-    (astrometry owns it).
+    not replace what an earlier run found. The one catalog value taken from
+    the update onto saved values is Gaia's reddening (``reddening_ebv``),
+    which only the spectroscopy run looks up; an update with none leaves the
+    saved one. The position is not touched (astrometry owns it).
 
     Parameters
     ----------
@@ -1170,8 +1224,12 @@ def merge_spectroscopy_stellar_object(
         return updated_stellar_object
     _add_target_ids(existing_stellar_object, updated_stellar_object)
     _combine_names(existing_stellar_object, updated_stellar_object)
-    if existing_stellar_object.catalog is None and updated_stellar_object.catalog is not None:
+    if existing_stellar_object.catalog is None:
         existing_stellar_object.catalog = updated_stellar_object.catalog
+    else:
+        existing_stellar_object.catalog = _take_new_reddening(
+            existing_stellar_object.catalog, updated_stellar_object.catalog
+        )
     if existing_stellar_object.sky is None:
         _take_sky(existing_stellar_object, updated_stellar_object)
     spectra = list(existing_stellar_object.spectra)

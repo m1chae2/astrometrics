@@ -159,6 +159,38 @@ def test_the_classification_has_no_type_for_unknown() -> None:
     assert build_classification({"spectral_type": "K2"}, is_emission_source=True).is_emission_source is True
 
 
+def test_a_typed_spectrum_gets_its_type_range_and_class_probability_and_no_reddening() -> None:
+    """A typed result fills the range and probability, not the reddening."""
+    classification = {
+        "spectral_type": "G",
+        "ranked_types": [
+            {"spectral_type": "G0V", "rms": 0.05},
+            {"spectral_type": "G2V", "rms": 0.06},
+            {"spectral_type": "G5V", "rms": 0.10},
+        ],
+    }
+
+    record = build_classification(classification, is_emission_source=False)
+
+    assert record.spectral_type == "G"
+    assert record.spectral_type_range == ("G0", "G2")
+    assert record.class_probability == pytest.approx(1.0)
+    assert record.reddening_ebv is None
+    assert record.reddening_ebv_lower is None
+    assert record.reddening_ebv_upper is None
+
+
+def test_an_untyped_spectrum_has_no_type_range_or_class_probability() -> None:
+    """An ``Unknown`` result gives neither value, even with candidates."""
+    record = build_classification(
+        {"spectral_type": "Unknown", "ranked_types": [{"spectral_type": "G0V", "rms": 0.5}]},
+        is_emission_source=False,
+    )
+
+    assert record.spectral_type_range is None
+    assert record.class_probability is None
+
+
 def test_the_features_table_leaves_out_a_line_the_spectrum_does_not_reach() -> None:
     """A line the spectrum does not reach has no row."""
     absorption = [

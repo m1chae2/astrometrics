@@ -37,13 +37,13 @@ The strength of the lines depends mainly on the temperature of the star. Stars a
 
 Each class has a subclass from 0 to 9, such as G2. The software compares the measured spectrum with reference spectra of each class. It reports the closest match, the class letter only, because a low-resolution spectrum cannot tell neighboring subclasses apart. The type comes from the star's own spectrum and uses no catalog value. It can differ from the type that a catalog lists. The software compares the two and notes a large difference, but it does not change its own result.
 
-The type is not exact, so the software gives a likely range, the two types that hold the true type with 68% likelihood, and a class probability, how likely it is that the class letter is right.
+The type is not exact, so the software also gives a likely range and a class probability. The likely range is the span of types, from earliest to latest, that probably holds the true type. A narrow range means the spectrum fits one type well; a wide range means several types fit almost as well. The class probability is the chance that the class letter is right. Both were checked against stars whose type a catalog lists. The range held the catalog type about as often as it claims, and stars given a higher class probability had the right letter more often.
 
 Learn more: [*Astronomy 2e*, 17.3 The Spectra of Stars (and Brown Dwarfs)](https://openstax.org/books/astronomy-2e/pages/17-3-the-spectra-of-stars-and-brown-dwarfs).
 
 ## Dust reddening
 
-Dust between a star and the telescope absorbs blue light more than red light, so the star looks redder than it is. This reddening makes a hot star look cooler. It is measured as the extra B−V color, called the color excess. A catalog value of the reddening is used only to check the results across many stars.
+Dust between a star and the telescope absorbs blue light more than red light, so the star looks redder than it is. This reddening makes a hot star look cooler. It is measured as the extra B−V color, called the color excess. A catalog value of the reddening is used only to check the results across many stars. The software does not report a reddening of its own, because the values it measured did not agree with the catalog values.
 
 Learn more: [*Astronomy 2e*, 20.3 Cosmic Dust](https://openstax.org/books/astronomy-2e/pages/20-3-cosmic-dust).
 
@@ -58,7 +58,7 @@ Learn more: [*Astronomy 2e*, 5.6 The Doppler Effect](https://openstax.org/books/
 - A spectrum shows how much light a star gives at each wavelength.
 - A grating makes a spectrum for every star in the field at the same time.
 - Absorption and emission lines show which atoms are in a star or a glowing gas cloud.
-- The line pattern sorts stars into classes from O to M, and the software reports the closest match with a likely range.
+- The line pattern sorts stars into classes from O to M, and the software reports the closest match with a likely range and a class probability.
 - Dust makes a star look redder, and the software does not measure stellar speeds.
 
 ## Sections

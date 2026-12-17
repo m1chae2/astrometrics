@@ -1,13 +1,12 @@
-"""Purpose: Test the dereddening and line-index cross-checks end to end.
+"""Purpose: Test the reddening record and its checkpoint metrics end to end.
 
-Description: These tests cover the wiring around the two cross-checks. A
+Description: These tests cover the wiring around the reddening record. A
 `SpectroscopyPipeline` is built with a fake reddening driver, so no Gaia query
 leaves the machine, and it processes the counts a reddened G0V star of known
 reddening would give this instrument. The tests check which star gets a
 reddening lookup (only one with a Gaia DR3 id), what the result records, and
-that quality checkpoint 2 carries ``ebv_used``,
-``dereddening_type_shift_steps`` and ``index_vs_template_type_steps`` with the
-``slope_and_lines_disagree`` flag.
+that quality checkpoint 2 carries ``ebv_used`` and
+``dereddening_type_shift_steps``.
 """
 
 from collections.abc import Iterable
@@ -24,8 +23,8 @@ from astrometricslib._internal.drivers.interfaces.reddening_driver import Redden
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityCheckpoint, StageQualityMetric
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
-from astrometricslib.models.stellar_source import DIFFERS_FROM_CATALOG_SUBTYPES, StellarObject
+from astrometricslib.models.spectral_cross_checks import ReddeningRecord
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_source_id_of
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import load_instrument_response
@@ -355,12 +354,7 @@ def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_remov
     assert metrics["ebv_used"].limit is None
     assert metrics["dereddening_type_shift_steps"].value is None
     assert metrics["dereddening_type_shift_steps"].limit is None
-    index_metric = metrics["index_vs_template_type_steps"]
-    assert result.line_index_classification is not None
-    assert index_metric.value == pytest.approx(result.line_index_classification.steps_from_template_fit)
-    assert index_metric.limit == DIFFERS_FROM_CATALOG_SUBTYPES.default
-    assert index_metric.passed is True
-    assert "slope_and_lines_disagree" not in checkpoint.flags
+    assert "own E(B-V) is not reported" in metrics["ebv_used"].note
 
 
 def test_a_star_without_a_gaia_id_is_classified_as_observed_and_the_metrics_are_empty() -> None:
@@ -380,8 +374,6 @@ def test_a_star_without_a_gaia_id_is_classified_as_observed_and_the_metrics_are_
     assert metrics["ebv_used"].value is None
     assert "no catalog E(B-V)" in metrics["ebv_used"].note
     assert metrics["dereddening_type_shift_steps"].value is None
-    # The line indices do not depend on the tilt, so they still give a type.
-    assert metrics["index_vs_template_type_steps"].value is not None
 
 
 def test_a_gaia_star_the_catalog_has_no_value_for_is_classified_as_observed() -> None:
@@ -401,13 +393,8 @@ def test_a_gaia_star_the_catalog_has_no_value_for_is_classified_as_observed() ->
 # ------------------------------------ the metrics and flag, built directly
 
 
-def checkpoint_with_index_distance(steps: float) -> StageQualityCheckpoint:
-    """Build checkpoint 2 with a line-index type `steps` from the template fit.
-
-    Parameters
-    ----------
-    steps : `float`
-        Steps on the ladder between the two types.
+def checkpoint_with_reddening() -> StageQualityCheckpoint:
+    """Build checkpoint 2 with a reddening record.
 
     Returns
     -------
@@ -433,38 +420,12 @@ def checkpoint_with_index_distance(steps: float) -> StageQualityCheckpoint:
             dereddened_best_type="G2V",
             type_shift_steps=-6.0,
         ),
-        line_index_classification=LineIndexClassification(
-            best_type="B9V",
-            distance=0.3,
-            template_fit_type="G2V",
-            steps_from_template_fit=steps,
-        ),
     )
-
-
-def test_a_line_index_type_far_from_the_template_fit_raises_the_flag() -> None:
-    """Verify more than 20 steps fails the metric and sets the flag."""
-    checkpoint = checkpoint_with_index_distance(DIFFERS_FROM_CATALOG_SUBTYPES.default + 1.0)
-
-    metric = metrics_of(checkpoint)["index_vs_template_type_steps"]
-    assert metric.passed is False
-    assert metric.limit == DIFFERS_FROM_CATALOG_SUBTYPES.default
-    assert "slope_and_lines_disagree" in checkpoint.flags
-    assert checkpoint.has_failed_metric
-
-
-@pytest.mark.parametrize("steps", [0.0, 7.0, DIFFERS_FROM_CATALOG_SUBTYPES.default])
-def test_a_line_index_type_within_the_limit_does_not_raise_the_flag(steps: float) -> None:
-    """Verify a distance at or under the limit passes and sets no flag."""
-    checkpoint = checkpoint_with_index_distance(steps)
-
-    assert metrics_of(checkpoint)["index_vs_template_type_steps"].passed is True
-    assert "slope_and_lines_disagree" not in checkpoint.flags
 
 
 def test_the_report_only_metrics_have_no_limit_and_the_shift_is_an_absolute_distance() -> None:
     """Verify ebv_used and dereddening_type_shift_steps never pass or fail."""
-    metrics = metrics_of(checkpoint_with_index_distance(5.0))
+    metrics = metrics_of(checkpoint_with_reddening())
 
     assert metrics["ebv_used"].value == pytest.approx(0.12)
     assert metrics["ebv_used"].passed is None
@@ -474,8 +435,8 @@ def test_the_report_only_metrics_have_no_limit_and_the_shift_is_an_absolute_dist
     assert metrics["dereddening_type_shift_steps"].unit == "subtype steps"
 
 
-def test_without_either_cross_check_the_metrics_are_present_and_empty() -> None:
-    """Verify a checkpoint built without the checks lists the metrics empty."""
+def test_without_a_reddening_record_the_metrics_are_present_and_empty() -> None:
+    """Verify a checkpoint built without the record lists the metrics empty."""
     checkpoint = assess_processing_quality(
         classification={"spectral_type": "Unknown"},
         features=[],
@@ -486,10 +447,9 @@ def test_without_either_cross_check_the_metrics_are_present_and_empty() -> None:
     )
 
     metrics = metrics_of(checkpoint)
-    for name in ("ebv_used", "dereddening_type_shift_steps", "index_vs_template_type_steps"):
+    for name in ("ebv_used", "dereddening_type_shift_steps"):
         assert metrics[name].value is None
         assert metrics[name].passed is None
-    assert "slope_and_lines_disagree" not in checkpoint.flags
 
 
 def test_the_values_the_model_stores_are_plain_floats() -> None:
@@ -501,3 +461,62 @@ def test_the_values_the_model_stores_are_plain_floats() -> None:
 
     assert type(dumped["ebv"]) is float
     assert type(dumped["typeShiftSteps"]) is float
+
+
+# ------------------------------- Gaia's value on the star's catalog values
+
+
+def _star_with_catalog(reddening_ebv: float | None = None) -> StellarObject:
+    """Make a Gaia-numbered star whose catalog values may hold a reddening.
+
+    Parameters
+    ----------
+    reddening_ebv : `float`, optional
+        A reddening already stored with the catalog values.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star, with SIMBAD catalog values that carry the Gaia number.
+    """
+    catalog = _catalog_with_gaia_id(GAIA_ID).model_copy(
+        update={"spectral_type": "K0V", "b_minus_v": 0.8, "reddening_ebv": reddening_ebv}
+    )
+    return StellarObject(id="HD 172167", name="Vega", catalog=catalog)
+
+
+def test_a_run_stores_gaias_reddening_with_the_catalog_values() -> None:
+    """Verify Gaia's answer is stored in ``catalog.reddening_ebv`` only."""
+    star = _star_with_catalog()
+    pipeline = build_pipeline(FakeReddening(EBV))
+
+    apply_result(pipeline, extraction_result("G0V", EBV), _FAKE_IMAGE, star.id, stars={star.id: star})
+
+    stored = pipeline._star_records[star.id].catalog
+    assert stored is not None
+    assert stored.reddening_ebv == pytest.approx(EBV)
+    assert type(stored.reddening_ebv) is float
+    assert stored.spectral_type == "K0V"
+    assert stored.b_minus_v == pytest.approx(0.8)
+    assert stored.gaia_source_id == GAIA_ID
+
+
+def test_a_failed_lookup_leaves_the_catalog_reddening_empty_and_counts_the_star() -> None:
+    """Verify an outage stores no reddening and counts the star."""
+    star = _star_with_catalog()
+    pipeline = build_pipeline(FakeReddening(EBV, fail=True))
+
+    apply_result(pipeline, extraction_result("G0V", 0.0), _FAKE_IMAGE, star.id, stars={star.id: star})
+
+    assert pipeline._star_records[star.id].catalog.reddening_ebv is None
+    assert pipeline.last_run_reddening_lookup_failed_count == 1
+
+
+def test_a_run_without_an_answer_keeps_a_stored_catalog_reddening() -> None:
+    """Verify a failed lookup keeps a reddening stored before."""
+    star = _star_with_catalog(reddening_ebv=0.12)
+    pipeline = build_pipeline(FakeReddening(EBV, fail=True))
+
+    apply_result(pipeline, extraction_result("G0V", 0.0), _FAKE_IMAGE, star.id, stars={star.id: star})
+
+    assert pipeline._star_records[star.id].catalog.reddening_ebv == pytest.approx(0.12)

@@ -85,7 +85,7 @@ def test_types_differ_on_ladder_needs_both_types_on_the_ladder() -> None:
 def test_the_catalog_gate_needs_the_same_class_letter() -> None:
     """Any class letter difference differs; the subtype does not matter."""
     assert DIFFERS_FROM_CATALOG_LETTER_STEPS.default == pytest.approx(0.0)
-    assert DIFFERS_FROM_CATALOG_SUBTYPES.default == pytest.approx(20.0)  # the line-index limit
+    assert DIFFERS_FROM_CATALOG_SUBTYPES.default == pytest.approx(20.0)
     assert types_differ_on_ladder("K0V", "F8V") is True
     assert types_differ_on_ladder("A3V", "B9V") is True  # one letter apart
     assert types_differ_on_ladder("G", "G9V") is False

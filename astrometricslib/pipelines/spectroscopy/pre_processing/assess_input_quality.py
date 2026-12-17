@@ -122,7 +122,7 @@ def noise_metrics(
             summary.snr_at_classifying_lines,
             "per resolution element",
             note=(
-                "median, over the line-index cores that can be measured, of the signal-to-noise per "
+                "median, over the classifying lines that can be measured, of the signal-to-noise per "
                 "resolution element of the stretch around the line, on the scatter scale (the spectrum's "
                 "own scatter between neighbouring elements, as the class-gap table reads it), using the "
                 "measured line spread; reported only, no measured limit. It does not use the extractor's "

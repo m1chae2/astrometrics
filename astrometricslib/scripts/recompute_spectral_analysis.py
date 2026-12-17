@@ -509,7 +509,6 @@ def recompute_spectrum(
             emission_lines=analysis.emission_lines,
             is_emission_line_source=analysis.is_emission_line_source,
             second_order_blue_to_red_ratio=trimmed_extras.get("ORDER2_RATIO"),
-            line_index_classification=analysis.line_index_classification,
         ),
         output_quality_checkpoint(
             analysis.classification,

@@ -206,18 +206,6 @@ class SpectrumQuality(BaseModel):
     letter is uncertain.
     """
 
-    index_vs_template_type_steps: QualityEntry | None = None
-    """How far apart the line-index type and the template-fit type are, in
-    subtype steps.
-
-    Metric ``spectroscopy.index_vs_template_type_steps``, no unit. Lower is
-    better.
-
-    Steps between the two types; ten steps make one class. The limit is
-    `DIFFERS_FROM_CATALOG_SUBTYPES`; above it the flag
-    ``slope_and_lines_disagree`` is raised.
-    """
-
     synthetic_colour_measured: QualityEntry | None = None
     """Whether a B-V color could be measured from the spectrum (1) or not (0).
 

@@ -412,7 +412,7 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         "",
         Direction.HIGHER,
         "The spectrum's signal-to-noise ratio per resolution element at the classifying lines.",
-        "Median over the line-index cores that can be measured (H-beta, H-alpha, Mg b, Na D and the two TiO "
+        "Median over the classifying lines that can be measured (H-beta, H-alpha, Mg b, Na D and the two TiO "
         "bands, those clear of the atmospheric bands) of the signal-to-noise per resolution element of the "
         "stretch within 6 resolution elements of the line, on the scatter scale: the median element over "
         "the robust scatter of the second difference of the elements, the same estimator as the class-gap "
@@ -559,16 +559,6 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         "Nothing is dereddened any more, so this has no value; it would give the steps between the best "
         "type before and after dereddening, ten steps to a letter class.",
         "SPE-21",
-    ),
-    (
-        "processing",
-        "index_vs_template_type_steps",
-        "",
-        Direction.LOWER,
-        "How far the line-index type is from the template-fit type, in subtype steps.",
-        "Steps between the type the line indices point to and the template-fit type; ten steps make one "
-        "letter class.",
-        "SPE-22",
     ),
     (
         "processing",
@@ -1445,15 +1435,6 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         "How much better the best reference fits than the best reference of another spectral class.",
         "Relative RMS of the best reference of another class minus that of the best reference. The "
         "limit is `AMBIGUOUS_RMS_GAP`; below it the class letter is uncertain.",
-        _PROCESSING_CHECK,
-    ),
-    (
-        "spectroscopy.index_vs_template_type_steps",
-        "",
-        Direction.LOWER,
-        "How far apart the line-index type and the template-fit type are, in subtype steps.",
-        "Steps between the two types; ten steps make one class. The limit is "
-        "`DIFFERS_FROM_CATALOG_SUBTYPES`; above it the flag ``slope_and_lines_disagree`` is raised.",
         _PROCESSING_CHECK,
     ),
     (

@@ -17,6 +17,13 @@ has been scaled to the same overall brightness (the best-fit scale). It is
 a match score (a relative RMS, lower is closer), not a probability that the
 star has that type.
 
+`type_range_and_class_probability` turns the scores into a likely range of
+types and a chance that the class letter is right. Each reference gets a
+weight that falls off as its score rises above the best one; the weights are
+scaled so they add up to 1 and are read as probabilities. The fall-off was
+fitted so that the range holds the catalog type about 68% of the time on real
+spectra (see `TYPE_PROBABILITY_TEMPERATURE`).
+
 The scale is a best fit, not a divide-by-the-median. An earlier version
 divided both spectra by their own median and compared them. The median of
 a spectrum that falls toward the red sits at one particular wavelength, and
@@ -109,6 +116,8 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
+    HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
@@ -650,6 +659,205 @@ def reported_spectral_type(classification: dict[str, object], has_emission: bool
     gap = classification.get("rms_gap_to_second_best")
     is_decisive = is_rms_gap_ambiguous(float(gap) if isinstance(gap, int | float) else None) is False
     return f"{match.group(1)}{match.group(2) if is_decisive else ''}{'e' if has_emission else ''}"
+
+
+# The share of the probability the type range must hold: 68%, the share
+# inside one standard deviation of a normal distribution, the usual meaning of
+# a 1-sigma range.
+TYPE_RANGE_PROBABILITY = TunedParameter(
+    name="spectroscopy.type_range_probability",
+    default=0.68,
+    unit="fraction",
+    description="The share of the type probability the reported type range holds.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-44",
+)
+
+# How fast a reference's probability falls as its RMS rises above the best
+# reference's. Each main-sequence reference i gets the weight
+# exp(-(rms_i / rms_best - 1) / T), with T this value, and the weights are
+# scaled to add up to 1. A smaller T gives a narrower range.
+#
+# Measured on 2026-12-16 (issue #239, step 6): 127 classified spectra of 13
+# targets whose SIMBAD type has a subtype (153 graded spectra in all; the
+# rest were unclassified or glowing gas), from the current extraction of
+# M 13, M 27, Navi and Vega and the older stored spectra of the other nine
+# targets recomputed. T was fitted so that the 68% range holds the SIMBAD
+# type's nearest reference in 68% of the spectra, each target held out of
+# its own fit; the held-out fits gave 0.45 to 0.64, median 0.54. With each
+# target held out the range held the SIMBAD type in 65% of the spectra
+# (Wilson 95% interval 56-72%), and the class probability was calibrated:
+# predicted 0.39, 0.61, 0.81 and 0.93 in four bins against 0.38, 0.57, 0.74
+# and 0.80 observed. The types read about 2 subtypes late on average; that
+# offset is not corrected here. Not checked on data it was not tuned on
+# beyond the target hold-out.
+TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
+    name="spectroscopy.type_probability_temperature",
+    default=0.54,
+    unit="fraction of the best RMS",
+    description="How fast a reference's probability falls as its RMS rises above the best reference's.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-44",
+    status=EvidenceStatus.MEASURED,
+    measured_on=(
+        "127 classified spectra with a SIMBAD subtype, measured 2026-12-16",
+        "Albireo",
+        "Alcor",
+        "Alhena",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Sirius",
+        "Vega",
+    ),
+    allowed_range=(0.001, 30.0),
+    # A sample is a classified spectrum with a catalog subtype. Below about
+    # 30 the coverage of a 68% range is known only to about +-17 points.
+    minimum_sample=30,
+)
+
+
+def _reference_probabilities(rms_by_type: dict[str, float]) -> np.ndarray | None:
+    """Turn the references' RMS scores into probabilities along the ladder.
+
+    Parameters
+    ----------
+    rms_by_type : `dict` [`str`, `float`]
+        The relative RMS of each compared reference.
+
+    Returns
+    -------
+    probabilities : `numpy.ndarray` or `None`
+        One probability per rung of `REFERENCE_SPECTRAL_TYPES`, in ladder
+        order, adding up to 1. A rung that was not compared gets 0. `None`
+        when no rung has a finite, positive RMS.
+    """
+    costs = np.array([rms_by_type.get(label, np.inf) for label in REFERENCE_SPECTRAL_TYPES], dtype=float)
+    finite = np.isfinite(costs)
+    if not finite.any() or costs[finite].min() <= 0:
+        return None
+    # The cost is how much worse each reference fits than the best one, as a
+    # fraction of the best RMS, so the fall-off does not depend on how bright
+    # or how noisy the spectrum is.
+    relative = costs / costs[finite].min() - 1.0
+    weights = np.zeros_like(relative)
+    weights[finite] = np.exp(
+        -(relative[finite] - relative[finite].min()) / resolve(TYPE_PROBABILITY_TEMPERATURE).value
+    )
+    return weights / weights.sum()
+
+
+def _smallest_run(probabilities: np.ndarray, level: float) -> tuple[int, int]:
+    """Find the shortest run of neighboring rungs holding a share of the total.
+
+    Parameters
+    ----------
+    probabilities : `numpy.ndarray`
+        One probability per rung, in ladder order.
+    level : `float`
+        The share the run must hold, from 0 to 1.
+
+    Returns
+    -------
+    first, last : `tuple` [`int`, `int`]
+        The first and last rung of the run. Of several shortest runs, the
+        one holding the most probability is taken, and of runs that hold the
+        same, the earliest.
+    """
+    count = len(probabilities)
+    cumulative = np.concatenate([[0.0], np.cumsum(probabilities)])
+    # A rounding allowance, so a run that holds the level exactly is not
+    # rejected by the last bit of a floating-point sum.
+    tolerance = 1e-12
+    for width in range(1, count + 1):
+        best: tuple[int, int, float] | None = None
+        for start in range(count - width + 1):
+            mass = float(cumulative[start + width] - cumulative[start])
+            if mass >= level - tolerance and (best is None or mass > best[2]):
+                best = (start, start + width - 1, mass)
+        if best is not None:
+            return best[0], best[1]
+    return 0, count - 1
+
+
+def _class_and_subtype(label: str) -> str:
+    """Give a reference label without its luminosity class.
+
+    Parameters
+    ----------
+    label : `str`
+        A reference label such as ``"A0V"``.
+
+    Returns
+    -------
+    spectral_type : `str`
+        The class letter and subtype number, such as ``"A0"``.
+    """
+    match = _CLASS_AND_SUBTYPE.match(label)
+    return label if match is None else f"{match.group(1)}{match.group(2)}"
+
+
+def type_range_and_class_probability(
+    ranked_types: Iterable[dict[str, object]],
+) -> tuple[tuple[str, str] | None, float | None]:
+    """Give the likely range of types and the chance the class letter is right.
+
+    Each main-sequence reference gets a probability from how much worse it
+    fits than the best one (see `TYPE_PROBABILITY_TEMPERATURE`). The range is
+    the shortest run of neighboring references on the O-to-M ladder that
+    holds at least `TYPE_RANGE_PROBABILITY` (68%) of the probability. The
+    class probability is the sum of the probability over the references
+    that share the best reference's class letter.
+
+    Both read the observed spectrum's scores only; no catalog value enters.
+
+    Parameters
+    ----------
+    ranked_types : `~collections.abc.Iterable` [`dict`]
+        The ``"ranked_types"`` of a `classify_spectral_type` result. Entries
+        that are not on the main-sequence ladder are ignored.
+
+    Returns
+    -------
+    type_range : `tuple` [`str`, `str`] or `None`
+        The earliest and latest type of the range, as class letter and
+        subtype (such as ``("A0", "A5")``), earlier type first. `None` when
+        no reference was compared.
+    class_probability : `float` or `None`
+        The chance, from 0 to 1, that the class letter of the best reference
+        is right. `None` when no reference was compared.
+    """
+    rms_by_type: dict[str, float] = {}
+    for entry in ranked_types:
+        rms = entry.get("rms")
+        if isinstance(rms, int | float):
+            rms_by_type[str(entry.get("spectral_type", ""))] = float(rms)
+    probabilities = _reference_probabilities(rms_by_type)
+    if probabilities is None:
+        return None, None
+    first, last = _smallest_run(probabilities, resolve(TYPE_RANGE_PROBABILITY).value)
+    best_letter = REFERENCE_SPECTRAL_TYPES[int(np.argmax(probabilities))][0]
+    class_probability = float(
+        sum(
+            probability
+            for probability, label in zip(probabilities, REFERENCE_SPECTRAL_TYPES, strict=True)
+            if label[0] == best_letter
+        )
+    )
+    type_range = (
+        _class_and_subtype(REFERENCE_SPECTRAL_TYPES[first]),
+        _class_and_subtype(REFERENCE_SPECTRAL_TYPES[last]),
+    )
+    return type_range, class_probability
 
 
 def _reduced_chi_square(

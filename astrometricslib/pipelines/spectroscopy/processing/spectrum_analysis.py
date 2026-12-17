@@ -20,7 +20,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -56,9 +55,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_DETECTED,
     VERDICT_POSSIBLE,
     detect_named_features,
-)
-from astrometricslib.pipelines.spectroscopy.processing.spectral_line_indices import (
-    classify_by_line_indices,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
@@ -111,11 +107,6 @@ class SpectrumAnalysis:
         `synthetic_colour`), in magnitudes. `None` when the spectrum was not
         classified, so the colour was not tried, or when it could not be
         measured.
-    line_index_classification : `LineIndexClassification` or `None`
-        The type that the strengths of a few lines point to, and how far it
-        is from the type in `classification` (see `spectral_line_indices`).
-        `None` when the spectrum was not classified or too few line indices
-        could be measured.
     emission_redshift : `EmissionRedshift` or `None`
         The redshift of an emission-line source (see
         `emission_redshift.measure_emission_redshift`), with its error, or
@@ -134,7 +125,6 @@ class SpectrumAnalysis:
     response_corrected_intensity: list[float] | None = None
     extinction_correction: dict[str, object] | None = None
     synthetic_b_minus_v: float | None = None
-    line_index_classification: LineIndexClassification | None = None
     emission_redshift: EmissionRedshift | None = None
 
 
@@ -711,22 +701,6 @@ def analyze_spectrum(
                 else None
             )
 
-    # The line-strength estimate is a cross-check beside the template fit. It
-    # reads the same spectrum the reported type was fitted to, leaves out the
-    # same emission and neighbour windows, and is compared with that type.
-    line_index_classification = (
-        classify_by_line_indices(
-            wavelength_angstrom,
-            corrected_intensity,
-            resolution_element_angstrom=resolution_element_angstrom,
-            resolution_profile=resolution_profile,
-            excluded_windows_angstrom=excluded_windows,
-            template_fit_type=str(classification["spectral_type"]),
-        )
-        if corrected_intensity is not None and classification["spectral_type"] != "Unknown"
-        else None
-    )
-
     # The reference label stays in `ranked_types`. The reported type is the
     # class letter, with a subtype only when decisive and an "e" for emission
     # (see `reported_spectral_type`).
@@ -746,5 +720,4 @@ def analyze_spectrum(
         ),
         extinction_correction=extinction_correction.as_dict() if extinction_correction is not None else None,
         synthetic_b_minus_v=synthetic_colour,
-        line_index_classification=line_index_classification,
     )

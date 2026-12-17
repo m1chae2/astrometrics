@@ -1,25 +1,19 @@
-"""Data structures for two checks that sit beside a spectral type.
+"""Data structure for the reddening record that sits beside a spectral type.
 
 The template classifier compares the overall shape of a spectrum with
 reference spectra. At low resolution that shape is mostly the continuum
 slope, which mixes a star's temperature with the reddening from dust and with
-small errors in the instrument response. Two records describe the checks that
-reduce that dependence:
+small errors in the instrument response.
 
-* `ReddeningRecord` keeps Gaia's colour excess (E(B-V)) and where it came
-  from, beside the type measured from the observed spectrum. It is recorded
-  for comparison only; nothing is dereddened.
-* `LineIndexClassification` says what type the strengths of a few spectral
-  lines point to. A line strength is measured against the continuum right
-  next to the line, so it does not depend on the slope.
-
-Both are kept in a spectrum's quality group (see `stellar_spectrum`).
-Neither replaces the template classifier's decision.
+`ReddeningRecord` keeps Gaia's colour excess (E(B-V)) and where it came from,
+beside the type measured from the observed spectrum. It is recorded for
+comparison only; nothing is dereddened, and it never changes the classifier's
+decision.
 """
 
 from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["LineIndexClassification", "ReddeningRecord"]
+__all__ = ["ReddeningRecord"]
 
 
 class ReddeningRecord(BaseModel):
@@ -54,34 +48,3 @@ class ReddeningRecord(BaseModel):
     # the type toward hotter. `None` when either type is missing or not on
     # the ladder.
     type_shift_steps: float | None = Field(default=None, alias="typeShiftSteps")
-
-
-class LineIndexClassification(BaseModel):
-    """A spectral type estimated from line strengths alone.
-
-    Each index is the depth of one spectral line or band below the continuum
-    next to it, as a fraction of that continuum (0.1 means 10% dimmer). The
-    same indices are measured on every bundled reference spectrum after
-    blurring it to the instrument's resolution. The best type is the
-    reference whose indices are closest to the star's. It is a cross-check on
-    the template classifier, not a replacement for it.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    # The reference type whose indices are closest to this spectrum's.
-    best_type: str = Field(alias="bestType")
-    # How far the best reference is in index space: the root-mean-square of
-    # the index differences, each divided by that index's spread across the
-    # references. Unitless; 0 is an exact match.
-    distance: float = Field(alias="distance")
-    # The measured depths by index name, for the indices that could be
-    # measured (see `spectral_line_indices.LINE_INDICES`).
-    indices: dict[str, float] = Field(default_factory=dict, alias="indices")
-    # The template-fit type this was compared with (the type the pipeline
-    # reports). Empty when there was none.
-    template_fit_type: str = Field(default="", alias="templateFitType")
-    # Distance on the O-to-M ladder between `best_type` and
-    # `template_fit_type`, in subtype steps (ten per letter class). `None`
-    # when either type is missing or not on the ladder.
-    steps_from_template_fit: float | None = Field(default=None, alias="stepsFromTemplateFit")

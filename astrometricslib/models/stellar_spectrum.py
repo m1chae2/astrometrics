@@ -100,18 +100,24 @@ class SpectrumClassification(BaseModel):
         The spectral type found from this star's own spectrum, such as
         ``"K2"``. It is not the catalog's type.
     spectral_type_range : `tuple` [`str`, `str`] or `None`
-        The two types that bound the 68% range of the type (best guess
-        within one standard deviation), earlier type first.
+        The earliest and latest type of the range that holds the star's type
+        with 68% probability, as class letter and subtype (such as
+        ``("A0", "A5")``), earlier type first. On spectra of stars with a
+        known type, the range held that type about two times in three.
+        `None` when no type was found.
     class_probability : `float` or `None`
         How likely it is, from 0 to 1, that the spectral class (the letter)
-        is right.
+        is right. Checked on stars with a known type: a star given 0.8 had
+        the right letter about three times in four. `None` when no type was
+        found.
     reddening_ebv : `float` or `None`
         How much interstellar dust reddened the star, as E(B-V) in
         magnitudes, found from this spectrum. Set only after the
-        across-all-stars check passes.
+        across-all-stars check passes. That check failed on 2026-12-16 (the
+        fitted values did not follow Gaia's), so it is `None` for every star.
     reddening_ebv_lower, reddening_ebv_upper : `float` or `None`
         The 68% range of `reddening_ebv`. Reddening cannot be below zero, so
-        the range is not symmetric.
+        the range is not symmetric. `None` while `reddening_ebv` is.
     redshift : `float` or `None`
         How far the spectral lines are shifted, defined by wavelength:
         ``z = (observed - rest) / rest`` (OpenStax *Astronomy 2e* 5.6 and

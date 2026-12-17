@@ -160,13 +160,13 @@ from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality
 from astrometricslib.pipelines.spectroscopy.processing.detection_label_limits import (
     build_detection_label_limits,
 )
+from astrometricslib.pipelines.spectroscopy.processing.line_signal_to_noise import (
+    line_window_signal_to_noise,
+)
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import (
     SECOND_ORDER_MAXIMUM_PLAUSIBLE_FRACTION,
     SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS,
     compute_second_order_blue_to_red_ratio,
-)
-from astrometricslib.pipelines.spectroscopy.processing.spectral_line_indices import (
-    line_window_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
     analyze_spectrum,
@@ -2709,6 +2709,12 @@ class SpectroscopyPipeline:
         reddening = look_up_star_reddening(
             star, self.reddening_driver, on_failure=self._count_reddening_failure
         )
+        # Gaia's value is also kept with the star's catalog values, for the
+        # check across all stars. The catalog type and colour were read
+        # above, so nothing measured here reads it. A failed lookup or a
+        # missing value changes nothing: a value stored before stays.
+        if reddening is not None and star.catalog is not None:
+            star.catalog = star.catalog.model_copy(update={"reddening_ebv": float(reddening.ebv)})
 
         # How wide the blur is at each wavelength, from this spectrum's own
         # trail width. Always measured and reported at checkpoint 1; it
@@ -2860,7 +2866,6 @@ class SpectroscopyPipeline:
                 is_emission_line_source=analysis.is_emission_line_source,
                 second_order_blue_to_red_ratio=second_order_blue_to_red_ratio,
                 reddening=reddening_record,
-                line_index_classification=analysis.line_index_classification,
             ),
             output_quality_checkpoint(
                 classification,
@@ -2992,7 +2997,6 @@ class SpectroscopyPipeline:
                 catalog_comparison=catalog_comparison,
                 input_quality=input_quality,
                 reddening=reddening_record,
-                line_index_classification=analysis.line_index_classification,
             )
         )
         placement.x = float(result["target_pos"][0])

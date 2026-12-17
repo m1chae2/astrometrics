@@ -34,7 +34,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     StageQualityCheckpoint,
     StageQualityMetric,
 )
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
+from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import rms_gap_to_next_class, rms_gap_to_second_best
 from astrometricslib.models.stellar_spectrum import (
     _P_VALUE_METHOD,
@@ -48,6 +48,9 @@ from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
     DETECTION_SIGNIFICANCE,
     EmissionRedshift,
+)
+from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    type_range_and_class_probability,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
@@ -105,8 +108,6 @@ class SpectrumRunRecord:
     reddening : `ReddeningRecord` or `None`
         The catalog's reddening of the star, set beside our type for the
         later comparison.
-    line_index_classification : `LineIndexClassification` or `None`
-        The type read from line indices, a cross-check of the template type.
     """
 
     star_id: str
@@ -124,7 +125,6 @@ class SpectrumRunRecord:
     catalog_comparison: CatalogComparison | None = None
     input_quality: InputQualityAssessment | None = None
     reddening: ReddeningRecord | None = None
-    line_index_classification: LineIndexClassification | None = None
 
     @property
     def rms_gap_to_second_best(self) -> float | None:
@@ -199,9 +199,14 @@ def build_classification(
     """Map the classifier's result to the classification record.
 
     The candidates and the RMS gaps are not part of the record; the quality
-    group holds the registered metrics made from them. The type range, the
-    class probability and our own reddening are not measured by the pipeline
-    yet, so they stay `None`.
+    group holds the registered metrics made from them. The 68% type range and
+    the class probability come from the candidates' scores (see
+    `type_range_and_class_probability`); a spectrum with no type has neither.
+
+    Our own reddening (`reddening_ebv` and its range) stays `None` for every
+    star. Fitting E(B-V) together with the type failed the check across all
+    stars on 2026-12-16: against Gaia's values the fitted ones showed no
+    correlation (r = -0.01) and read 0.48 mag high.
 
     The redshift is stored for an emission-line source whenever the
     measurement gives a number, whether or not it is far enough from zero to
@@ -234,8 +239,15 @@ def build_classification(
         redshift_err = emission_redshift.redshift_err if redshift is not None else None
         note = _redshift_note(emission_redshift)
         reason = f"{reason}; {note}" if reason else note
+    type_range, class_probability = (
+        type_range_and_class_probability(classification.get("ranked_types") or [])
+        if has_type
+        else (None, None)
+    )
     return SpectrumClassification(
         spectral_type=spectral_type if has_type else None,
+        spectral_type_range=type_range,
+        class_probability=class_probability,
         redshift=redshift,
         redshift_err=redshift_err,
         is_emission_source=is_emission_source,
@@ -291,7 +303,6 @@ _CHECKPOINT_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("resolution_measured", "pre_processing", "resolution_measured"),
     ("classification_rms", "processing", "classification_rms"),
     ("rms_gap_to_next_class", "processing", "rms_gap_to_next_class"),
-    ("index_vs_template_type_steps", "processing", "index_vs_template_type_steps"),
     ("synthetic_colour_measured", "processing", "synthetic_colour_measured"),
     ("second_order_risky_fraction", "processing", "second_order_risky_fraction"),
     ("catalog_type_steps_apart", "post_processing", "catalog_type_steps_apart"),

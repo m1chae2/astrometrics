@@ -108,7 +108,6 @@ UNUSED_DECISION_METRICS = {
     "spectroscopy.resolution_measured": _STAR_PRODUCT_REASON,
     "spectroscopy.classification_rms": _STAR_PRODUCT_REASON,
     "spectroscopy.rms_gap_to_next_class": _STAR_PRODUCT_REASON,
-    "spectroscopy.index_vs_template_type_steps": _STAR_PRODUCT_REASON,
     "spectroscopy.synthetic_colour_measured": _STAR_PRODUCT_REASON,
     "spectroscopy.second_order_risky_fraction": _STAR_PRODUCT_REASON,
     "spectroscopy.catalog_type_steps_apart": _STAR_PRODUCT_REASON,

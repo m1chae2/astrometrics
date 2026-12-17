@@ -155,17 +155,6 @@ class AppliedSpectrum:
         return self.record.reddening
 
     @property
-    def line_index_classification(self) -> Any:
-        """Give the type read from line indices.
-
-        Returns
-        -------
-        classification : `LineIndexClassification` or `None`
-            The cross-check, when it was made.
-        """
-        return self.record.line_index_classification
-
-    @property
     def probable_spectral_features(self) -> list[dict[str, Any]]:
         """Give the absorption-feature test's results.
 

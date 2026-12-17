@@ -61,14 +61,14 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Term | Definition |
 | --- | --- |
 | Absorption and emission lines | Narrow dark dips and bright peaks in a spectrum, at wavelengths set by kinds of atoms. See [Absorption lines](basics/spectra.md#absorption-lines). |
-| Class probability | How likely it is, from 0% to 100%, that the class letter of a measured spectral type is right. See [Star classes](basics/spectra.md#star-classes). |
+| Class probability | How likely it is, from 0% to 100%, that the class letter of a measured spectral type is right. It was checked against catalog types, so a higher value means the letter is right more often. See [Star classes](basics/spectra.md#star-classes). |
 | Continuum | The smooth part of a spectrum that the star would show without its lines. A line depth is measured against it. See [Absorption lines](basics/spectra.md#absorption-lines). Learn more: [*Astronomy 2e*, 5.3 Spectroscopy in Astronomy](https://openstax.org/books/astronomy-2e/pages/5-3-spectroscopy-in-astronomy). |
 | Equivalent width | The width, in Å, of a fully dark band that would remove the same light as a line. It does not depend on the blur of the instrument. See [Absorption lines](basics/spectra.md#absorption-lines). |
 | Grating | A clear plate of fine parallel lines that spreads each star's light into a spectrum. See [Grating](basics/spectra.md#grating). |
 | Instrument response | The smooth tilt that the grating, optics, air and sensor put on every spectrum. It is measured once on a star of known spectrum and divided out. See [Spectroscopy](pipelines/spectroscopy.md). |
 | Reddening | The extra B−V color that dust between a star and the telescope gives the star, because dust absorbs blue light more than red. See [Dust reddening](basics/spectra.md#dust-reddening). Learn more: [*Astronomy 2e*, 20.3 Cosmic Dust](https://openstax.org/books/astronomy-2e/pages/20-3-cosmic-dust). |
 | Redshift | The change in wavelength of a line divided by its wavelength at rest. A source moving away from us shows a positive redshift. See [Redshift and velocity](basics/spectra.md#redshift-and-velocity). Learn more: [*Astronomy 2e*, 5.6 The Doppler Effect](https://openstax.org/books/astronomy-2e/pages/5-6-the-doppler-effect). |
-| Spectral type range | The two spectral types that hold the true type of a star with 68% likelihood. See [Star classes](basics/spectra.md#star-classes). |
+| Spectral type range | The earliest and latest spectral types of the span that probably holds the true type of a star. A narrow range means one type fits well. See [Star classes](basics/spectra.md#star-classes). |
 | Spectrum | The amount of light of a star at each wavelength. See [Spectrum](basics/spectra.md#spectrum). |
 | Spectrum trail | The spread-out spectrum of a star in a frame taken through the grating. See [Spectroscopy](pipelines/spectroscopy.md). |
 | Star Analyzer 200 | A grating with 200 lines per millimeter. See [Grating](basics/spectra.md#grating). |

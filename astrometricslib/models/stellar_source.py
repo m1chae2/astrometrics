@@ -222,8 +222,7 @@ O-to-M ladder, counted by class letter only (ten steps to a letter class).
 The limit is 0, so the measured type and the catalog type must have the same
 class letter (decision 2026-11-29). The measured type has no subtype to
 compare (see `reported_spectral_type`), so one letter apart, such as B to A,
-is already a disagreement. `DIFFERS_FROM_CATALOG_SUBTYPES` still limits the
-subtype-level line-index cross-check."""
+is already a disagreement."""
 
 LADDER_ORDER = "OBAFGKM"
 """Spectral classes from hottest to coolest."""

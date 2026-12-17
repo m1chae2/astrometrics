@@ -446,3 +446,90 @@ def test_an_astrometry_rerun_replaces_the_detection_rows_of_its_own_stack_only(
     stored = _stored_detections(catalog_access)
     assert stored["L"] == (12.0, 120.0, pytest.approx(1.2))
     assert stored["Star Analyzer 200"] == (50.0, 500.0, 5.0)
+
+
+# -- Gaia's reddening, stored with the catalog values ------------------------
+
+
+def _saved_reddening(catalog_access: CatalogAccess) -> float | None:
+    """Read the stored Gaia reddening of the test star.
+
+    Returns
+    -------
+    reddening_ebv : `float` or `None`
+        ``catalog.reddening_ebv`` of ``Gaia DR3 1``.
+    """
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
+    return row.catalog.reddening_ebv
+
+
+def _spectroscopy_update(reddening_ebv: float | None) -> StellarObject:
+    """Build a spectroscopy update whose catalog values carry a reddening.
+
+    Parameters
+    ----------
+    reddening_ebv : `float` or `None`
+        Gaia's reddening found by the run, or `None` when the lookup failed.
+
+    Returns
+    -------
+    star : `StellarObject`
+        ``Gaia DR3 1`` with a spectrum, and catalog values with no type.
+    """
+    update = _star("Gaia DR3 1", 36.0, spectra=[_spectrum()])
+    update.catalog = _catalog_values(None, 12.0, None).model_copy(update={"reddening_ebv": reddening_ebv})
+    return update
+
+
+def test_a_spectrum_run_stores_gaias_reddening_and_keeps_the_other_catalog_values(
+    catalog_access: CatalogAccess,
+) -> None:
+    """Verify only ``reddening_ebv`` is taken onto the saved values."""
+    saved = _star("Gaia DR3 1", 36.0)
+    saved.catalog = _catalog_values("K0", 9.0, 0.8)
+    catalog_access.merge_and_record("stellar_catalog", [saved], lambda _existing, updated: updated)
+
+    record_pipeline_stars(
+        [_spectroscopy_update(0.25)],
+        catalog_access=catalog_access,
+        target_id="M 13",
+        merge_function=merge_spectroscopy_stellar_object,
+        pipeline_name="spectroscopy",
+        measured_only=True,
+    )
+
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
+    assert row.catalog.reddening_ebv == pytest.approx(0.25)
+    assert row.catalog.spectral_type == "K0"
+    assert row.catalog.mag == pytest.approx(9.0)
+    assert row.catalog.b_minus_v == pytest.approx(0.8)
+
+
+def test_later_runs_without_the_lookup_keep_the_stored_reddening(catalog_access: CatalogAccess) -> None:
+    """Verify later runs with no reddening keep the stored one."""
+    saved = _star("Gaia DR3 1", 36.0)
+    saved.catalog = _catalog_values("K0", 9.0, 0.8).model_copy(update={"reddening_ebv": 0.25})
+    catalog_access.merge_and_record("stellar_catalog", [saved], lambda _existing, updated: updated)
+
+    record_pipeline_stars(
+        [_spectroscopy_update(None)],
+        catalog_access=catalog_access,
+        target_id="M 13",
+        merge_function=merge_spectroscopy_stellar_object,
+        pipeline_name="spectroscopy",
+        measured_only=True,
+    )
+    assert _saved_reddening(catalog_access) == pytest.approx(0.25)
+
+    astrometry_update = _star("Gaia DR3 1", 36.0)
+    astrometry_update.catalog = _catalog_values("K1", 9.1, 0.85)
+    record_pipeline_stars(
+        [astrometry_update],
+        catalog_access=catalog_access,
+        target_id="M 13",
+        merge_function=merge_astrometry_stellar_object,
+        already_dropped=True,
+    )
+    (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
+    assert row.catalog.spectral_type == "K1"
+    assert row.catalog.reddening_ebv == pytest.approx(0.25)

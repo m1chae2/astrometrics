@@ -191,15 +191,59 @@ DIFFERS_FROM_CATALOG_LETTER_STEPS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-19",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("29 stars from one night's run",),
+    status=EvidenceStatus.MEASURED,
+    measured_on=(
+        "172 typed spectra with a well-graded SIMBAD type, step 8 of #239, measured 2026-12-16: "
+        "same class 59% (Wilson 51-66%), best reference within 1 subtype 19% (14-26%), within 2 "
+        "35% (29-43%); Gaia XP not compared (no cached XP spectra)",
+        "Albireo",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Vega",
+    ),
 )
 """Catalog-disagreement limit for the run gate. Unit: subtype steps on the
 O-to-M ladder, counted by class letter only (ten steps to a letter class).
 The limit is 0, so the measured type and the catalog type must have the same
 class letter (decision 2026-11-29). The measured type has no subtype to
 compare (see `reported_spectral_type`), so one letter apart, such as B to A,
-is already a disagreement."""
+is already a disagreement.
+
+Register entry SPE-19 also records how often the measured type agrees with
+the catalog. Measured on 2026-12-16 (issue #239, step 8) on every typed
+spectrum from the stacks of the Star Analyzer targets: 581 typed spectra, of
+which 172 on 10 targets have a well-graded SIMBAD type (Albireo 23, Deneb 11,
+M 13 15, M 27 38, M 57 7, Mirach 16, Mirfak 1, Navi 27, Schedar 20, Vega
+14). "Same class" compares the reported class letter; "within 1" and "within
+2" compare the best reference subtype with the SIMBAD subtype. The best
+reference is the one closest to the spectrum, and no value was tuned on these
+stars to pick it, so each target is already held out of its own result (the
+only value fitted on them, `TYPE_PROBABILITY_TEMPERATURE`, sets the range and
+the probability, not the type). Rates with Wilson 95% intervals (a range for
+a rate that stays sensible for small samples), by signal-to-noise ratio
+(S/N):
+
+====== === =========== =========== =========== ==============
+S/N    n   within 1    within 2    same class  median offset
+====== === =========== =========== =========== ==============
+< 30     3  0% (0-56)   0% (0-56)  67% (21-94) +6 subtypes
+30-60   45  9% (4-21)  20% (11-34) 38% (25-52) +3
+60-120  57 21% (12-33) 42% (30-55) 67% (54-78) +2
+>= 120  67 25% (16-37) 42% (31-54) 66% (54-76) +2
+all    172 19% (14-26) 35% (29-43) 59% (51-66) +2.5
+====== === =========== =========== =========== ==============
+
+A positive offset means the measured type is later (cooler) than SIMBAD's.
+The 68% type range held the SIMBAD type's nearest reference in 70% (63-77%)
+of the spectra. Gaia XP: not compared. No Gaia XP spectra were cached for
+these stars (every run logged 0 stars compared), so the agreement with
+Gaia XP is not measured."""
 
 LADDER_ORDER = "OBAFGKM"
 """Spectral classes from hottest to coolest."""

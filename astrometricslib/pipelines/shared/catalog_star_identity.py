@@ -105,11 +105,21 @@ CATALOG_MATCH_RADIUS_ARCSEC = TunedParameter(
 # A star seen only by position, with no catalog identity, counts as the same
 # star as a catalog star (or as another such star) this close to it. Each
 # solve of a field puts a star a fraction of an arcsecond to a few arcseconds
-# from where the last one did, and the star stays within this radius of its
-# Gaia DR3 position for most stars.
+# from where the last one did.
+#
+# Measured on 2026-12-16 (issue #239, step 8): 3,278 placed zero-order dots
+# on 15 Star Analyzer targets, each turned into a sky position through the
+# run's own sky map and compared with the star's Gaia DR3 position moved to
+# the stack's date. The offsets were 1.49 arcsec at the median, 2.05 at the
+# 68th percentile, 3.41 at the 90th and 4.19 at the 95th. The tail is cut
+# short, because the 3 pixel centering limit drops stars that moved further,
+# so the true 99th percentile is larger. The old 3 arcsec radius held only
+# about 86% of the dots; 4 arcsec holds about 94%. The cost is the chance of
+# joining two different stars: about 1.1% of the Gaia stars with G of 15 or
+# brighter have another such star within 4 arcsec (1.5% within 5).
 POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     name="shared.position_only_same_star_radius_arcsec",
-    default=3.0,
+    default=4.0,
     unit="arcsec",
     description="Largest distance at which a star known only by position is the same as another star.",
     role=ParameterRole.MEASUREMENT,
@@ -117,7 +127,26 @@ POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC = TunedParameter(
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="AST-22",
     status=EvidenceStatus.MEASURED,
-    measured_on=("library star catalog and Gaia cache copy",),
+    measured_on=(
+        "3,278 placed dots on 15 targets against Gaia DR3, measured 2026-12-16: offsets p50 1.49, "
+        "p68 2.05, p90 3.41, p95 4.19 arcsec (tail cut by the 3 px centering limit); about 1.1% of "
+        "G<=15 Gaia stars have a distinct neighbor within 4 arcsec",
+        "Albireo",
+        "Alcor",
+        "Aldebaran",
+        "Alhena",
+        "Alnath",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mars",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Vega",
+    ),
 )
 
 # Names that beat every other catalog, best first. A name matching the

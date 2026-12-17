@@ -715,19 +715,26 @@ def _local_continuum(spectrum: Spectrum | None, wavelength: float | None) -> flo
 def _emission_row(entry: dict[str, Any], spectrum: Spectrum | None = None) -> dict[str, Any] | None:
     """Map one entry of the emission-line test to a features row.
 
-    The emission test gives an amplitude (height above the continuum, in the
-    spectrum's own units). Divided by the local continuum level it becomes
+    The emission test gives an amplitude (height above the continuum) and
+    the continuum level its fit found under the line, both on the brightness
+    scale the test was run on. The amplitude divided by that continuum is
     ``depth``, the height as a fraction of the continuum, with its 68% range
-    from the amplitude's error. The test gives no p-value, equivalent width
-    or measured wavelength, so those columns are NaN. A blend of several
-    lines uses the mean of their rest wavelengths.
+    from the amplitude's error. The two must come from the same scale: the
+    test runs on the extracted brightness, while ``spectrum`` is usually
+    corrected for the instrument response, so dividing by the continuum of
+    ``spectrum`` gave depths of hundreds or more. The test gives no p-value,
+    equivalent width or measured wavelength, so those columns are NaN. A
+    blend of several lines uses the mean of their rest wavelengths.
 
     Parameters
     ----------
     entry : `dict`
         An entry of `detect_emission_lines`.
     spectrum : `specutils.Spectrum`, optional
-        The spectrum, for the continuum level. Without it ``depth`` is NaN.
+        Used only for an entry without a ``"continuum"`` (made before the test
+        reported one): its continuum level near the line stands in, which is
+        right only when ``spectrum`` is on the test's own scale. Without
+        either, ``depth`` is NaN.
 
     Returns
     -------
@@ -746,7 +753,11 @@ def _emission_row(entry: dict[str, Any], spectrum: Spectrum | None = None) -> di
     elif entry.get("is_blend"):
         blended_with = ", ".join(members)
     rest_wavelength = float(np.mean(rest_wavelengths)) if rest_wavelengths else None
-    continuum = _local_continuum(spectrum, rest_wavelength)
+    fitted_continuum = _number_or_none(entry.get("continuum"))
+    if "continuum" in entry:
+        continuum = fitted_continuum if fitted_continuum is not None and fitted_continuum > 0 else None
+    else:
+        continuum = _local_continuum(spectrum, rest_wavelength)
     amplitude = _number_or_none(entry.get("amplitude"))
     amplitude_error = _number_or_none(entry.get("amplitude_uncertainty"))
     depth = depth_lower = depth_upper = None

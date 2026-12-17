@@ -922,6 +922,10 @@ def measure_emission_redshift(
     detected = best.detected
     if lower_band_level is not None and upper_band_level is not None:
         stretch = 1.0 + best.redshift
+        # No star brightness is passed: a glowing-gas source has almost no
+        # continuum of its own, so the strips' light cannot be read as the
+        # source's spill, and a line the strips show as strongly is shared
+        # sky glow.
         refused = refuse_nebula_light_lines(
             detected,
             prepared.wavelength_angstrom / stretch,

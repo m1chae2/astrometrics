@@ -421,11 +421,11 @@ def _position_only_star(arcseconds_east: float, **fields: Any) -> StellarObject:
     return star
 
 
-def test_a_named_star_takes_over_a_position_only_row_within_three_arcsec(
+def test_a_named_star_takes_over_a_position_only_row_within_four_arcsec(
     catalog_access: CatalogAccess,
 ) -> None:
     """Verify the FIELD_J row's light curve moves onto the new named star."""
-    field_row = _position_only_star(2.5, light_curve=_curve(5.0))
+    field_row = _position_only_star(3.5, light_curve=_curve(5.0))
     _save(catalog_access, field_row)
 
     (recorded,) = _record(catalog_access, _star("Gaia DR3 7", light_curve=None))
@@ -452,9 +452,9 @@ def test_a_position_only_row_merges_into_an_already_saved_named_row(catalog_acce
     assert list(row.light_curve["flux"].value) == [5.0]
 
 
-def test_a_position_only_row_farther_than_three_arcsec_is_kept(catalog_access: CatalogAccess) -> None:
-    """Verify a FIELD_J row 4 arcsec away is a different source and stays."""
-    field_row = _position_only_star(4.0)
+def test_a_position_only_row_farther_than_four_arcsec_is_kept(catalog_access: CatalogAccess) -> None:
+    """Verify a FIELD_J row 4.5 arcsec away is a different source and stays."""
+    field_row = _position_only_star(4.5)
     _save(catalog_access, field_row)
 
     _record(catalog_access, _star("Gaia DR3 7"))

@@ -9,10 +9,13 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
     VERDICT_DETECTED,
     VERDICT_NEBULA_LIGHT,
     VERDICT_NOT_COVERED,
+    VERDICT_NOT_SEEN,
+    VERDICT_UNCLEAR,
     _box_profile,
     detect_emission_lines,
     is_emission_line_source,
     line_half_width_angstrom,
+    refuse_lines_a_star_cannot_show,
     refuse_nebula_light_lines,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
@@ -303,3 +306,155 @@ def test_bands_with_no_usable_pixels_refuse_nothing() -> None:
     empty = np.full(WAVELENGTHS.size, np.nan)
     checked = refuse_nebula_light_lines(star_lines, WAVELENGTHS, empty, empty, HALF_WIDTH)
     assert checked == star_lines
+
+
+# Sky bands beside a bright Be star: a flat sky pedestal plus a small part of
+# the star's own light, H-alpha included, spilling out of the reading box.
+_SPILL_FRACTION = 0.002
+_PEDESTAL = 0.0005
+
+
+def _spilled_band(star: np.ndarray, seed: int, nebula_halpha: float = 0.0) -> np.ndarray:
+    """Build a band level: a pedestal, the star's spill and nebula H-alpha.
+
+    Returns
+    -------
+    band : `numpy.ndarray`
+        The band level on `BE_WAVELENGTHS`.
+    """
+    generator = np.random.default_rng(seed)
+    blur_sigma = BE_RESOLUTION_ELEMENT / 2.355
+    nebula = nebula_halpha * _box_profile(BE_WAVELENGTHS, 6563.0, BE_HALF_WIDTH, blur_sigma)
+    return _PEDESTAL + _SPILL_FRACTION * star + nebula + generator.normal(0.0, 2e-6, BE_WAVELENGTHS.size)
+
+
+def test_a_be_star_line_that_spills_into_the_bands_is_kept() -> None:
+    """H-alpha in the bands that the star's spill explains is the star's own.
+
+    Without the star's spectrum no spill is taken off, and the same band
+    bump refuses the line: the gamma Cas case before the fix.
+    """
+    star = _be_star_spectrum(halpha=0.3, hbeta=0.0, noise=0.004, seed=5)
+    star_lines = detect_emission_lines(BE_WAVELENGTHS, star, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
+    lower, upper = _spilled_band(star, 6), _spilled_band(star, 7)
+
+    kept = refuse_nebula_light_lines(
+        star_lines, BE_WAVELENGTHS, lower, upper, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT, star_intensity=star
+    )
+    refused = refuse_nebula_light_lines(
+        star_lines, BE_WAVELENGTHS, lower, upper, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT
+    )
+
+    assert _by_member(kept, "H-alpha + [N II]")["verdict"] == VERDICT_DETECTED
+    assert _by_member(refused, "H-alpha + [N II]")["verdict"] == VERDICT_NEBULA_LIGHT
+
+
+def test_nebula_light_beyond_the_spill_is_still_refused() -> None:
+    """A band whose H-alpha is far above the star's spill refuses the line."""
+    star = _be_star_spectrum(halpha=0.3, hbeta=0.0, noise=0.004, seed=8)
+    star_lines = detect_emission_lines(BE_WAVELENGTHS, star, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
+    # The spill alone puts about 0.0006 of H-alpha in a band; the nebula
+    # adds 0.01.
+    lower = _spilled_band(star, 9, nebula_halpha=0.01)
+    upper = _spilled_band(star, 10)
+
+    checked = refuse_nebula_light_lines(
+        star_lines, BE_WAVELENGTHS, lower, upper, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT, star_intensity=star
+    )
+
+    entry = _by_member(checked, "H-alpha + [N II]")
+    assert entry["verdict"] == VERDICT_NEBULA_LIGHT
+    assert entry["nebula_light_bands"] == ["lower"]
+
+
+def test_a_faint_star_behind_a_nebula_keeps_its_refusal_with_the_spill_test() -> None:
+    """A faint star spills nothing, so a band's nebula line still refuses."""
+    star = _nebula_spectrum(1.0, 11)
+    star_lines = detect_emission_lines(WAVELENGTHS, star, HALF_WIDTH)
+    checked = refuse_nebula_light_lines(
+        star_lines,
+        WAVELENGTHS,
+        _band_spectrum(15.0, 12),
+        _band_spectrum(0.0, 13),
+        HALF_WIDTH,
+        star_intensity=star,
+    )
+    assert _by_member(checked, "[O III] 4959+5007")["verdict"] == VERDICT_NEBULA_LIGHT
+
+
+def _entry(members: list[str], verdict: str) -> dict[str, object]:
+    """Make a minimal detector entry for the rule tests.
+
+    Returns
+    -------
+    entry : `dict`
+        An entry with the given members and verdict.
+    """
+    return {"line": " / ".join(members), "members": members, "verdict": verdict, "significance": 6.0}
+
+
+def test_airglow_alone_does_not_make_glowing_gas() -> None:
+    """[O I] 6300 and H-alpha are not enough; [O III] and H-alpha are."""
+    assert not is_emission_line_source([
+        _entry(["[O I] 6300"], VERDICT_DETECTED),
+        _entry(["H-alpha + [N II]"], VERDICT_DETECTED),
+    ])
+    assert is_emission_line_source([
+        _entry(["[O III] 4959+5007"], VERDICT_DETECTED),
+        _entry(["H-alpha + [N II]"], VERDICT_DETECTED),
+    ])
+    assert is_emission_line_source([
+        _entry(["[O I] 6300", "H-alpha + [N II]"], VERDICT_DETECTED),
+        _entry(["[S II] 6717+6731"], VERDICT_DETECTED),
+    ])
+
+
+def test_a_star_keeps_only_hydrogen_the_feature_test_also_found() -> None:
+    """Non-hydrogen lines and unconfirmed hydrogen are set aside on a star."""
+    lines = [
+        _entry(["H-alpha + [N II]"], VERDICT_DETECTED),
+        _entry(["H-beta"], VERDICT_UNCLEAR),
+        _entry(["He II 4686"], VERDICT_DETECTED),
+        _entry(["[S II] 6717+6731"], VERDICT_NOT_SEEN),
+        _entry(["[O III] 4959+5007"], VERDICT_NEBULA_LIGHT),
+    ]
+
+    checked = refuse_lines_a_star_cannot_show(lines, {"H-alpha"})
+
+    assert [entry["verdict"] for entry in checked] == [
+        VERDICT_DETECTED,
+        VERDICT_NOT_SEEN,
+        VERDICT_NOT_SEEN,
+        VERDICT_NOT_SEEN,
+        VERDICT_NEBULA_LIGHT,
+    ]
+    assert checked[1]["not_a_star_line"] is True
+    assert checked[2]["not_a_star_line"] is True
+    assert "not_a_star_line" not in checked[3]
+    assert checked[2]["significance"] == pytest.approx(6.0)
+
+
+def test_analysis_sets_aside_a_forbidden_line_on_a_star() -> None:
+    """A bump at [S II] on a star's spectrum is not reported as its line."""
+    blur_sigma = BE_RESOLUTION_ELEMENT / 2.355
+    star = _be_star_spectrum(halpha=0.0, hbeta=0.0, noise=0.004, seed=22)
+    star = star + 0.1 * _box_profile(BE_WAVELENGTHS, 6724.0, BE_HALF_WIDTH, blur_sigma)
+    assert _by_member(
+        detect_emission_lines(BE_WAVELENGTHS, star, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT), "[S II] 6717+6731"
+    )["verdict"] in (VERDICT_DETECTED, VERDICT_UNCLEAR)
+
+    analysis = analyze_spectrum(BE_WAVELENGTHS, star, None, extraction_box_width_px=7.0)
+
+    entry = _by_member(analysis.emission_lines, "[S II] 6717+6731")
+    assert not analysis.is_emission_line_source
+    assert entry["verdict"] == VERDICT_NOT_SEEN
+    assert entry["not_a_star_line"] is True
+
+
+def test_each_fitted_line_reports_the_continuum_under_it() -> None:
+    """The fitted continuum is on the spectrum's own scale, under the line."""
+    spectrum = _be_star_spectrum(halpha=0.3, hbeta=0.0, noise=0.004, seed=23)
+    lines = detect_emission_lines(BE_WAVELENGTHS, spectrum, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT)
+    entry = _by_member(lines, "H-alpha + [N II]")
+    expected = (6563.0 / 5500.0) ** -4.0
+    assert float(entry["continuum"]) == pytest.approx(expected, rel=0.02)  # type: ignore[arg-type]

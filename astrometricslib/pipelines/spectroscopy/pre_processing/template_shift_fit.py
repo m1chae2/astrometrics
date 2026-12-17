@@ -192,17 +192,27 @@ WELL_MEASURED_MINIMUM_CHI_SQUARE_DROP = TunedParameter(
 # noise as signal and the fraction came out at 0.06 to 0.19 for most spectra.
 # A reference that does not describe the spectrum still explains little: 0 for
 # three unrelated dips, 0.3 to 0.45 for a Be star's peaks (synthetic).
-# Measured 2026-12-16 on the #239 copy of the library: 365 stored spectra
-# (341 distinct) of Navi, M 27, Vega and M 13, refitted. Of the fits that pass
-# the edge, error and drop tests, 27 have a cross-check from the lines (the
-# independent lines, else the mean of the leave-one-out check lines), and a fit
-# agrees when the two differ by at most `METHOD_AGREEMENT_MAXIMUM_SIGMAS`
-# combined errors. Youden's J (agreeing fits passed minus disagreeing fits
-# passed) peaks at 0.5: 19 of 20 agreeing fits pass, 2 of 7 disagreeing fits
-# pass (area under the curve 0.85; the stored-error fraction gave 13 of 20 and
-# 1 of 7 at the same limit). Holding out M 13, Navi or Vega gives 0.5 again;
-# all 7 disagreeing fits are in M 27, so holding it out leaves no refusals to
-# set the limit and is no test. A small sample.
+# First measured 2026-12-16 on 27 cross-checked fits of four targets (Youden's
+# J peaked at 0.5, but every disagreeing fit was in M 27).
+#
+# Remeasured 2026-12-16 (issue #239, step 8) on all 15 Star Analyzer targets
+# that gave spectra: 840 template fits, 153 of which pass the edge, error,
+# drop and not-emission tests. 89 of those, on 13 targets, have a cross-check
+# from the lines (the independent lines, else the mean of the leave-one-out
+# check lines); a fit agrees when the two differ by at most
+# `METHOD_AGREEMENT_MAXIMUM_SIGMAS` combined errors. 76 agree and 13 disagree,
+# spread over 6 targets. The area under the curve is 0.72. Youden's J (agreeing
+# fits passed minus disagreeing fits passed) peaks at 0.39 at 0.7, against 0.22
+# at 0.5: at 0.7, 62% of agreeing and 23% of disagreeing fits pass; at 0.5,
+# 84% and 62%. With each target held out of the choice, the chosen limit is
+# 0.65 to 0.75 (0.7 for 6 targets, 0.75 for 6, 0.65 for 1), and on the held-out
+# fits 41 of 76 agreeing fits pass and 9 of 13 disagreeing fits are refused.
+# But the fraction falls as the signal-to-noise ratio rises, because at high
+# S/N the mismatch between the star and its nearest reference dominates (a
+# clean synthetic A star: 0.70 at 1% noise, 0.59 at 0.3%). A limit of 0.7
+# therefore refuses the brightest, best-measured spectra, which is most of the
+# 38% of agreeing fits it refused. The limit stays at 0.5 until the fraction
+# also allows for reference mismatch and is measured again (issue #239).
 WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL = TunedParameter(
     name="spectroscopy.template_shift_minimum_explained_signal",
     default=0.5,
@@ -211,11 +221,24 @@ WELL_MEASURED_MINIMUM_EXPLAINED_SIGNAL = TunedParameter(
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
-    # Partly measured: 27 cross-checked fits, and every disagreeing fit is in
-    # M 27, so holding M 27 out cannot test the limit. Remeasure on all 17
-    # Star Analyzer targets in the #239 step 8 run.
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("2026-12-16: Navi, M 27, Vega and M 13 (365 stored spectra, 27 with a line cross-check)",),
+    measured_on=(
+        "89 cross-checked template fits (76 agree, 13 disagree) on 13 targets, measured 2026-12-16: "
+        "AUC 0.72, Youden J 0.39 at 0.7 (0.22 at 0.5), held-out limits 0.65-0.75",
+        "Albireo",
+        "Alcor",
+        "Aldebaran",
+        "Alhena",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Vega",
+    ),
 )
 
 

@@ -50,6 +50,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import nnls
 from scipy.special import erf
+from scipy.stats import theilslopes
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
@@ -254,13 +255,17 @@ _MAXIMUM_INFLATION_FRACTION = TunedParameter(
 
 
 # A star's emission line is refused as nebula light when a sky band shows the
-# same line at least this many error bars above zero, in the same fit that
+# same line at least this many error bars above what the star's own spilled
+# light explains (see `refuse_nebula_light_lines`), in the same fit that
 # scored the star's line. 3 is `UNCLEAR_SIGNIFICANCE`: a bump the detector
 # would already call "unclear" in a sky band is enough, because a band that
 # holds nebula glow only needs to show it, not prove it, to cast doubt on the
 # star's line. It is its own parameter so it can be set apart from the
-# threshold for calling a line in the star itself. Not yet checked on any
-# data; set from the M 27 validation run of #239.
+# threshold for calling a line in the star itself. Set from the M 27
+# validation run of #239. On the copy of the library on 2026-12-16 the
+# spill correction freed gamma Cas's H-alpha (band 4.1 sigma before the
+# spill, below zero after it) and kept the refusals in the M 57 and Schedar
+# fields; the value itself was not varied.
 NEBULA_BAND_BUMP_SIGNIFICANCE = TunedParameter(
     name="spectroscopy.nebula_band_bump_significance",
     default=3.0,
@@ -677,6 +682,13 @@ def _fit_covered(
             entry["amplitude"] = amplitude
             entry["amplitude_uncertainty"] = uncertainty
             entry["significance"] = significance
+            # The fitted continuum under the blend, at its members' mean
+            # center, in the same units as the amplitude, so the two can be
+            # divided into a height relative to the continuum.
+            blend_center = float(np.mean([group[index].center_angstrom for index in blend]))
+            center_position = 2.0 * (blend_center - region_wavelengths[0]) / span - 1.0
+            continuum_row = np.vander(np.array([center_position]), continuum_term_count, increasing=True)
+            entry["continuum"] = float((continuum_row @ continuum_amounts)[0])
             entries.append(entry)
     return entries
 
@@ -735,6 +747,11 @@ def line_half_width_angstrom(wavelength_angstrom: np.ndarray, extraction_box_wid
 def is_emission_line_source(lines: list[dict[str, object]]) -> bool:
     """Say whether a spectrum looks like glowing gas rather than a star.
 
+    A line of the night sky's own glow (see `AIRGLOW_LINE_GROUPS`) does not
+    count on its own: the sky puts it into every trail, and what is left of
+    it after the sky is taken off sits on top of a star's light as easily as
+    on a nebula's. A blend that also holds another line counts.
+
     Parameters
     ----------
     lines : `list` [`dict`]
@@ -744,10 +761,23 @@ def is_emission_line_source(lines: list[dict[str, object]]) -> bool:
     -------
     is_emission_source : `bool`
         `True` when at least `MINIMUM_DETECTED_FOR_EMISSION_SOURCE` lines or
-        blends were detected.
+        blends that are not airglow alone were detected.
     """
-    detected_count = sum(1 for entry in lines if entry["verdict"] == VERDICT_DETECTED)
+    detected_count = sum(
+        1
+        for entry in lines
+        if entry["verdict"] == VERDICT_DETECTED
+        and any(str(member) not in AIRGLOW_LINE_GROUPS for member in entry["members"])  # type: ignore[attr-defined]
+    )
     return detected_count >= resolve(MINIMUM_DETECTED_FOR_EMISSION_SOURCE).value
+
+
+# The line groups the night sky itself shines in (airglow). Of the named
+# lines only [O I] 6300 is one: it is among the brightest lines of the
+# night sky, and on 2026-12-16 the copy of the library had two stars (in
+# the Mirach and Aldebaran fields) called glowing gas because of [O I] 6300
+# and H-alpha alone.
+AIRGLOW_LINE_GROUPS: frozenset[str] = frozenset({"[O I] 6300"})
 
 
 # The line groups a star's own emission falls in. A Be star (a hot star
@@ -785,6 +815,127 @@ def detects_only_hydrogen_lines(lines: list[dict[str, object]]) -> bool:
     )
 
 
+def _sky_pedestal(band_level: np.ndarray, star_intensity: np.ndarray, usable: np.ndarray) -> float | None:
+    """Estimate the part of a sky band's level that is not the star's light.
+
+    A band beside the trail holds the sky's own glow (the pedestal) plus a
+    little of the star's light that spills out of the reading box. The spill
+    rises and falls with the star's brightness along the trail and the sky
+    does not, so a straight line fitted to the band level against the
+    star's brightness crosses zero star brightness at the sky's level. The
+    fit is Theil-Sen (the median of the slopes between all pairs of
+    points), so a few nebula lines or a neighbor's trail in the band do not
+    pull it.
+
+    Parameters
+    ----------
+    band_level : `numpy.ndarray`
+        The band's level at each step along the trail.
+    star_intensity : `numpy.ndarray`
+        The star's brightness at the same steps.
+    usable : `numpy.ndarray`
+        Which steps the line fit used (inside the fitted range).
+
+    Returns
+    -------
+    pedestal : `float` or `None`
+        The band level at zero star brightness, or `None` when fewer than
+        `_MINIMUM_SPECTRUM_POINTS` steps have both numbers.
+    """
+    both = usable & np.isfinite(band_level) & np.isfinite(star_intensity)
+    if int(both.sum()) < resolve(_MINIMUM_SPECTRUM_POINTS).value:
+        return None
+    _, intercept, _, _ = theilslopes(band_level[both], star_intensity[both])
+    return float(intercept) if math.isfinite(intercept) else None
+
+
+def _spill_ratio(
+    star_entry: dict[str, object], band_entry: dict[str, object], pedestal: float | None
+) -> float:
+    """Work out how much of the star's light reaches a band, near one line.
+
+    The band's continuum above the sky pedestal is the star's spilled
+    light, so dividing it by the star's continuum at the same line gives
+    the fraction that spills (in band units per star unit). Both continua
+    come from the same line fit, so a smooth change of the camera's
+    sensitivity with wavelength cancels.
+
+    Parameters
+    ----------
+    star_entry, band_entry : `dict`
+        The fitted entries for the same line, on the star and on the band.
+    pedestal : `float` or `None`
+        The band's sky pedestal (see `_sky_pedestal`).
+
+    Returns
+    -------
+    ratio : `float`
+        The spilled fraction, 0 when there is no pedestal, the star's
+        continuum is not above zero, or the band holds no more than the sky.
+    """
+    star_continuum = float(star_entry.get("continuum", 0.0))  # type: ignore[arg-type]
+    band_continuum = float(band_entry.get("continuum", 0.0))  # type: ignore[arg-type]
+    if pedestal is None or star_continuum <= 0.0:
+        return 0.0
+    return max(band_continuum - pedestal, 0.0) / star_continuum
+
+
+def refuse_lines_a_star_cannot_show(
+    star_lines: list[dict[str, object]], balmer_lines_found_by_feature_test: set[str]
+) -> list[dict[str, object]]:
+    """Set aside the emission lines an ordinary star's spectrum cannot show.
+
+    At this resolution an ordinary star shows emission only in hydrogen (a
+    Be star's H-alpha and H-beta). The other named lines ([O III], [S II],
+    [Ar III], [O I], He I, He II) come from glowing gas. On a star's
+    spectrum their boxes sit beside the star's own dips (He I 5876 beside
+    the sodium D lines, He II 4686 between H-gamma and H-beta, [S II] beside
+    H-alpha, [Ar III] and [O I] among the bands of cool stars), and the gap
+    between two dips stands up from the smooth local continuum like a bump.
+    On the copy of the library on 2026-12-16 this rule set aside the lines
+    of 87 of 848 spectra. None was an emission-line star in SIMBAD, and of
+    the 64 stars with a SIMBAD type that is not an emission type, 9 showed a
+    line before and 2 after (both H-alpha the feature test also found). A
+    nebula's line seen through a star is caught by
+    `refuse_nebula_light_lines`, not here.
+
+    A hydrogen line is kept only when the absorption-feature test, a
+    separate test with a different continuum, also finds the bump there:
+    the same rule that gives a star its "e".
+
+    Parameters
+    ----------
+    star_lines : `list` [`dict`]
+        The entries for a spectrum that is not glowing gas (see
+        `is_emission_line_source`).
+    balmer_lines_found_by_feature_test : `set` [`str`]
+        The Balmer lines (such as ``"H-alpha"``) whose emission bump the
+        feature test found.
+
+    Returns
+    -------
+    lines : `list` [`dict`]
+        A copy of `star_lines` in the same order. A detected or unclear
+        entry with no confirmed hydrogen member has verdict
+        `VERDICT_NOT_SEEN` and the added key ``"not_a_star_line"`` set to
+        `True`; its fit numbers stay. Other entries are unchanged.
+    """
+    result: list[dict[str, object]] = []
+    for entry in star_lines:
+        copied = dict(entry)
+        if entry["verdict"] in (VERDICT_DETECTED, VERDICT_UNCLEAR):
+            is_confirmed_hydrogen = any(
+                str(member) in HYDROGEN_LINE_GROUPS and balmer_line in str(member)
+                for member in entry["members"]  # type: ignore[attr-defined]
+                for balmer_line in balmer_lines_found_by_feature_test
+            )
+            if not is_confirmed_hydrogen:
+                copied["verdict"] = VERDICT_NOT_SEEN
+                copied["not_a_star_line"] = True
+        result.append(copied)
+    return result
+
+
 def refuse_nebula_light_lines(
     star_lines: list[dict[str, object]],
     wavelength_angstrom: np.ndarray,
@@ -792,13 +943,22 @@ def refuse_nebula_light_lines(
     upper_band_level: np.ndarray,
     star_line_half_width_angstrom: float,
     resolution_element_angstrom: float | None = None,
+    star_intensity: np.ndarray | None = None,
 ) -> list[dict[str, object]]:
-    """Refuse the star's emission lines that a sky band shows too.
+    """Refuse the star's emission lines that are nebula light.
 
     A star seen through a nebula picks up the nebula's glow in its reading
     box, and the sky bands beside the trail hold that glow too. A line that
     is in the star's spectrum and also in a sky band, at the same place
     along the trail, is nebula light and not the star's own.
+
+    A bright star's own light also spills into the bands, line and all: a
+    Be star such as gamma Cas puts a little of its H-alpha emission into
+    both bands. So the band's line is first reduced by what the spill
+    explains: the star's line times the spilled fraction (see
+    `_spill_ratio`). Only a band line clearly above that, by
+    `NEBULA_BAND_BUMP_SIGNIFICANCE` error bars, is nebula light. A faint star
+    spills almost nothing, so for it the test is the same as before.
 
     Each band's spectrum is tested with `detect_emission_lines`, with the
     same line list, line model and significance as the star's own, and the
@@ -822,24 +982,37 @@ def refuse_nebula_light_lines(
         must be compared.
     resolution_element_angstrom : `float`, optional
         How much the instrument blurs one wavelength, in Angstroms.
+    star_intensity : `numpy.ndarray`, optional
+        The star's brightness on the same grid, the one `star_lines` were
+        fitted on. Without it no spill is taken off, and any band line at or
+        above `NEBULA_BAND_BUMP_SIGNIFICANCE` refuses the star's line.
 
     Returns
     -------
     lines : `list` [`dict`]
         A copy of `star_lines` in the same order. A line whose verdict was
-        detected or unclear, and that a band shows at or above
-        `NEBULA_BAND_BUMP_SIGNIFICANCE`, has verdict `VERDICT_NEBULA_LIGHT`
-        and these added keys: ``"nebula_light_bands"`` (a list of
-        ``"lower"`` and ``"upper"``) and ``"nebula_light_significance"``
-        (the larger band significance). Its star ``"significance"``
-        stays. Other entries are unchanged.
+        detected or unclear, and whose band line is above the spill by at
+        least `NEBULA_BAND_BUMP_SIGNIFICANCE` error bars in either band, has
+        verdict `VERDICT_NEBULA_LIGHT` and these added keys:
+        ``"nebula_light_bands"`` (a list of ``"lower"`` and ``"upper"``) and
+        ``"nebula_light_significance"`` (the larger band significance, after
+        the spill is taken off). Its star ``"significance"`` stays. Other
+        entries are unchanged.
     """
     bump_significance = resolve(NEBULA_BAND_BUMP_SIGNIFICANCE).value
-    band_significance: dict[str, dict[str, float]] = {}
+    wavelengths = np.asarray(wavelength_angstrom, dtype=float)
+    usable = np.isfinite(wavelengths) & (wavelengths <= resolve(MAXIMUM_FITTED_WAVELENGTH_ANGSTROM).value)
+    star_brightness = None if star_intensity is None else np.asarray(star_intensity, dtype=float)
+    band_entries: dict[str, dict[str, dict[str, object]]] = {}
+    pedestals: dict[str, float | None] = {}
     for band_name, band_level in (("lower", lower_band_level), ("upper", upper_band_level)):
+        band_values = np.asarray(band_level, dtype=float)
+        pedestals[band_name] = (
+            None if star_brightness is None else _sky_pedestal(band_values, star_brightness, usable)
+        )
         band_lines = detect_emission_lines(
-            wavelength_angstrom,
-            np.asarray(band_level, dtype=float),
+            wavelengths,
+            band_values,
             star_line_half_width_angstrom,
             resolution_element_angstrom,
         )
@@ -849,8 +1022,10 @@ def refuse_nebula_light_lines(
             # Keyed by member line, so a band whose blends were cut
             # differently (a different covered range) still matches.
             for member in entry["members"]:  # type: ignore[attr-defined]
-                by_band = band_significance.setdefault(str(member), {})
-                by_band[band_name] = max(by_band.get(band_name, -math.inf), float(entry["significance"]))  # type: ignore[arg-type]
+                by_band = band_entries.setdefault(str(member), {})
+                kept = by_band.get(band_name)
+                if kept is None or float(entry["significance"]) > float(kept["significance"]):  # type: ignore[arg-type]
+                    by_band[band_name] = entry
 
     refused_verdicts = (VERDICT_DETECTED, VERDICT_UNCLEAR)
     result: list[dict[str, object]] = []
@@ -858,8 +1033,19 @@ def refuse_nebula_light_lines(
         copied = dict(entry)
         if entry["verdict"] in refused_verdicts:
             bumped: dict[str, float] = {}
+            star_amplitude = float(entry.get("amplitude", 0.0))  # type: ignore[arg-type]
+            star_uncertainty = float(entry.get("amplitude_uncertainty", 0.0))  # type: ignore[arg-type]
             for member in entry["members"]:  # type: ignore[attr-defined]
-                for name, value in band_significance.get(str(member), {}).items():
+                for name, band_entry in band_entries.get(str(member), {}).items():
+                    ratio = _spill_ratio(entry, band_entry, pedestals[name])
+                    excess = float(band_entry["amplitude"]) - ratio * star_amplitude  # type: ignore[arg-type]
+                    excess_uncertainty = math.hypot(
+                        float(band_entry["amplitude_uncertainty"]),  # type: ignore[arg-type]
+                        ratio * star_uncertainty,
+                    )
+                    if excess_uncertainty <= 0.0:
+                        continue
+                    value = excess / excess_uncertainty
                     if value >= bump_significance:
                         bumped[name] = max(bumped.get(name, -math.inf), value)
             if bumped:

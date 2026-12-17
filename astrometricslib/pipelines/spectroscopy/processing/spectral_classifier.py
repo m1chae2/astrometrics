@@ -733,18 +733,24 @@ TYPE_RANGE_PROBABILITY = TunedParameter(
 # exp(-(rms_i / rms_best - 1) / T), with T this value, and the weights are
 # scaled to add up to 1. A smaller T gives a narrower range.
 #
-# Measured on 2026-12-16 (issue #239, step 6): 127 classified spectra of 13
-# targets whose SIMBAD type has a subtype (153 graded spectra in all; the
-# rest were unclassified or glowing gas), from the current extraction of
-# M 13, M 27, Navi and Vega and the older stored spectra of the other nine
-# targets recomputed. T was fitted so that the 68% range holds the SIMBAD
-# type's nearest reference in 68% of the spectra, each target held out of
-# its own fit; the held-out fits gave 0.45 to 0.64, median 0.54. With each
-# target held out the range held the SIMBAD type in 65% of the spectra
-# (Wilson 95% interval 56-72%), and the class probability was calibrated:
-# predicted 0.39, 0.61, 0.81 and 0.93 in four bins against 0.38, 0.57, 0.74
-# and 0.80 observed. The types read about 2 subtypes late on average; that
-# offset is not corrected here. Not checked on data it was not tuned on
+# First measured on 2026-12-16 (issue #239, step 6): 127 classified spectra
+# of 13 targets whose SIMBAD type has a subtype. T was fitted so that the 68%
+# range holds the SIMBAD type's nearest reference in 68% of the spectra, each
+# target held out of its own fit; the held-out fits gave 0.45 to 0.64, median
+# 0.54.
+#
+# Checked again on 2026-12-16 (issue #239, step 8) on new spectra from the
+# stacks: 172 typed spectra with a well-graded SIMBAD type on 10 targets. T
+# refitted with each target held out came out at 0.539 for 8 targets and
+# 0.453 when M 27 or Navi was held out (0.539 on all the data), so 0.54
+# holds. With each target held out, the 68% ranges held the SIMBAD type's
+# nearest reference in 67% of the spectra (Wilson 95% interval 60-74%); at
+# T = 0.54 they held it in 70% (63-77%). The class probability is
+# calibrated: predicted 0.35, 0.51, 0.67 and 0.81 in four bins against 0.40,
+# 0.45, 0.67 and 0.81 observed, with a Brier score (the mean squared
+# difference between the probability and the outcome) of 0.217 against 0.243
+# for a constant rate. The types read about 2 to 3 subtypes late on average;
+# that offset is not corrected here. Not checked on data it was not tuned on
 # beyond the target hold-out.
 TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
     name="spectroscopy.type_probability_temperature",
@@ -757,10 +763,10 @@ TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
     register_entry="SPE-44",
     status=EvidenceStatus.MEASURED,
     measured_on=(
-        "127 classified spectra with a SIMBAD subtype, measured 2026-12-16",
+        "172 typed spectra with a well-graded SIMBAD type, step 8 of #239, measured 2026-12-16: "
+        "held-out T 0.453-0.539, held-out range coverage 67% (60-74), class probability calibrated "
+        "(0.35/0.51/0.67/0.81 predicted, 0.40/0.45/0.67/0.81 observed, Brier 0.217 against 0.243)",
         "Albireo",
-        "Alcor",
-        "Alhena",
         "Deneb",
         "M 13",
         "M 27",
@@ -769,7 +775,6 @@ TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
         "Mirfak",
         "Navi",
         "Schedar",
-        "Sirius",
         "Vega",
     ),
     allowed_range=(0.001, 30.0),

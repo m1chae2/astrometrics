@@ -15,7 +15,8 @@ a smooth response and white noise. They check that:
 * a stretched wavelength scale shows in the scale check, not as a wrong
   offset;
 * the hydrogen lines fitted together count as one independent line;
-* the leave-one-line-out check predicts each line within a small scatter;
+* the leave-one-line-out check predicts each line within a small scatter,
+  and each line's recorded error carries the measured error floor;
 * the type found is only recorded as a nuisance parameter.
 """
 
@@ -31,6 +32,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.template_shift_fit im
     prepare_templates,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
+    LINE_CHECK_ERROR_FLOOR_ANGSTROM,
     measure_wavelength_zero_point,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import blurred_reference_spectrum
@@ -346,6 +348,19 @@ def test_each_single_line_is_predicted_within_a_small_scatter() -> None:
     hydrogen = [residual for name, residual in residuals.items() if name.startswith("H-")]
     assert len(hydrogen) >= 2
     assert all(abs(residual) < 5.0 for residual in hydrogen)
+
+
+def test_each_line_check_error_carries_the_measured_floor() -> None:
+    """Each line's recorded error is at least the leave-one-line-out floor."""
+    wavelengths, brightness, errors = make_spectrum("A2V", 12.0, 0.002, seed=9)
+
+    record = measure_wavelength_zero_point(
+        wavelengths, brightness, BLUR_ANGSTROM, PROFILE, intensity_error=errors
+    )
+
+    assert record.line_checks
+    floor = LINE_CHECK_ERROR_FLOOR_ANGSTROM.default
+    assert all(check.offset_angstrom_err > floor for check in record.line_checks)
 
 
 def test_the_template_fit_alone_applies_without_any_line() -> None:

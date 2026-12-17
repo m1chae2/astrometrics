@@ -114,7 +114,10 @@ Two checks are recorded and never applied:
   made again with that line's range left out, and its offset predicts where
   the line should sit. The line's own offset minus the prediction is the
   residual; their root mean square is the scatter. When the lines set the
-  offset, the prediction is the mean of the other independent lines.
+  offset, the prediction is the mean of the other independent lines. The
+  line's recorded error has `LINE_CHECK_ERROR_FLOOR_ANGSTROM` added in
+  quadrature: on real spectra the lines scatter about the prediction by
+  more than their fit errors allow.
 * The scale check. With three or more of those lines, a straight
   line of offset against wavelength gives the stretch of the scale of this
   spectrum, in Angstroms at each line. The scale stays one value per camera.
@@ -384,6 +387,51 @@ CHECK_MINIMUM_LINE_SIGNIFICANCE = TunedParameter(
 # reaches 3.5 sigma, which is 1.5 widths (the same figure as
 # `SIDE_BAND_GAP_WIDTHS`).
 LEFT_OUT_HALF_WIDTH_WIDTHS = 1.5
+
+# An error added in quadrature (the square root of the sum of squares) to
+# each line's error in the leave-one-line-out check. A line's fit error and
+# rest uncertainty leave out what moves one line against the others: a small
+# stretch of the scale that one offset cannot remove, and line centers pulled
+# by blends. Measured on 2026-12-16 (issue #239, step 8): 154 left-out lines
+# in 65 typed spectra with an applied zero point, on 13 targets. The
+# residuals had an RMS of 9.9 A (robust spread 7.9 A), and divided by the
+# stated errors (the line's error combined with the zero point's, median
+# 4.2 A) their RMS was 2.10, so the stated errors were about two times too
+# small. This floor brings that RMS to 1.00 (8.37 A); with each target held
+# out the floor came out at 7.7 to 8.7 A. With it, 95% of the residuals lie
+# within 2 errors and 99% within 3. The pixel is about 11 A, so the floor is
+# under one pixel.
+LINE_CHECK_ERROR_FLOOR_ANGSTROM = TunedParameter(
+    name="spectroscopy.zero_point_line_check_error_floor_angstrom",
+    default=8.4,
+    unit="Å",
+    description="An error added in quadrature to each line's error in the leave-one-line-out check.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    status=EvidenceStatus.MEASURED,
+    measured_on=(
+        "154 left-out lines in 65 spectra on 13 targets, measured 2026-12-16: residual RMS 9.9 A, "
+        "RMS of residual over stated error 2.10 without the floor, 1.00 with it",
+        "Albireo",
+        "Alcor",
+        "Aldebaran",
+        "Alhena",
+        "Deneb",
+        "M 13",
+        "M 27",
+        "M 57",
+        "Mirach",
+        "Mirfak",
+        "Navi",
+        "Schedar",
+        "Vega",
+    ),
+    allowed_range=(0.0, 30.0),
+    # A sample is a left-out line. Below about 50 the RMS of the scaled
+    # residuals is known only to about +-10%.
+    minimum_sample=50,
+)
 
 # The limit on the size of a spectrum's offset: half a resolution element at
 # 5000 A. Designed, not measured. The resolution element is about 40 A there
@@ -1078,8 +1126,10 @@ def _line_checks(
     Returns
     -------
     checks : `list` [`WavelengthZeroPointLineCheck`]
-        One per single line.
+        One per single line. Each line's error is its own error with
+        `LINE_CHECK_ERROR_FLOOR_ANGSTROM` added in quadrature.
     """
+    error_floor = resolve(LINE_CHECK_ERROR_FLOOR_ANGSTROM).value
     checks = []
     for index, line in enumerate(check_lines):
         predicted: float | None = None
@@ -1107,7 +1157,7 @@ def _line_checks(
                 name=line.name,
                 rest_wavelength_angstrom=line.rest_wavelength_angstrom,
                 offset_angstrom=line.offset_angstrom,
-                offset_angstrom_err=line.uncertainty_angstrom,
+                offset_angstrom_err=math.hypot(line.uncertainty_angstrom, error_floor),
                 left_out_offset_angstrom=predicted,
                 left_out_residual_angstrom=None if predicted is None else line.offset_angstrom - predicted,
                 scale_residual_angstrom=None if scale is None else scale[2][index],

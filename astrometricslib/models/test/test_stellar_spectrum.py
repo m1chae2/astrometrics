@@ -111,3 +111,30 @@ def test_the_quality_group_has_no_input_quality_or_label_limits() -> None:
     assert not hasattr(record.quality, "input_quality")
     assert not hasattr(record.quality, "detection_label_limits")
     assert "detection_label_limits" not in record.features.meta
+
+
+def test_an_emission_depth_uses_the_continuum_the_line_fit_found() -> None:
+    """The depth divides the amplitude by the fit's own continuum.
+
+    The spectrum passed is on another scale (response corrected), so its
+    level must not be used when the entry carries its continuum.
+    """
+    spectrum = Spectrum(
+        spectral_axis=np.linspace(6000.0, 7000.0, 50) * u.AA, flux=np.full(50, 1000.0) * u.one
+    )
+    entry = {
+        "line": "H-alpha + [N II]",
+        "members": ["H-alpha + [N II]"],
+        "rest_wavelengths_angstrom": [6563.0],
+        "is_blend": False,
+        "verdict": "unclear",
+        "amplitude": 0.3,
+        "amplitude_uncertainty": 0.1,
+        "significance": 3.0,
+        "continuum": 0.6,
+    }
+    row = _emission_row(entry, spectrum)
+    assert row is not None
+    assert row["depth"] == pytest.approx(0.5)
+    assert row["depth_lower"] == pytest.approx(0.5 - 0.1 / 0.6)
+    assert _emission_row({**entry, "continuum": -0.1}, spectrum)["depth"] is None  # type: ignore[index]

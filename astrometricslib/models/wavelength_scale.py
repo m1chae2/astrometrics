@@ -64,7 +64,10 @@ class WavelengthZeroPointLineCheck(BaseModel):
     rest_wavelength_angstrom: float = Field(alias="restWavelengthAngstrom")
     # The offset this line gave by itself (measured minus rest), in Angstroms.
     offset_angstrom: float = Field(alias="offsetAngstrom")
-    # The error of `offset_angstrom`, in Angstroms.
+    # The error of `offset_angstrom`, in Angstroms: the line's fit error and
+    # rest uncertainty, with a measured floor for the line-to-line scatter
+    # added in quadrature (see `LINE_CHECK_ERROR_FLOOR_ANGSTROM` in
+    # `wavelength_zero_point.py`).
     offset_angstrom_err: float = Field(alias="offsetAngstromErr")
     # The offset predicted for this line by a fit that left the line out,
     # in Angstroms. `None` when no offset was applied or measured, or when

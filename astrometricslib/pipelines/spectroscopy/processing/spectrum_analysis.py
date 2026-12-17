@@ -42,6 +42,7 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
     detects_only_hydrogen_lines,
     is_emission_line_source,
     line_half_width_angstrom,
+    refuse_lines_a_star_cannot_show,
     refuse_nebula_light_lines,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
@@ -262,19 +263,55 @@ def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict
     shows_emission : `bool`
         `True` when at least one emission feature counts.
     """
-    minimum_depth = resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
-    for feature in features:
-        if feature.get("kind") != KIND_EMISSION:
-            continue
-        depth = feature.get("depth")
-        found_by_feature_test = feature["verdict"] == VERDICT_DETECTED or (
-            feature["verdict"] == VERDICT_POSSIBLE
-            and isinstance(depth, int | float)
-            and depth >= minimum_depth
-        )
-        if found_by_feature_test and _emission_line_detector_confirms(feature, emission_lines):
-            return True
-    return False
+    return any(
+        _is_found_by_feature_test(feature) and _emission_line_detector_confirms(feature, emission_lines)
+        for feature in features
+    )
+
+
+def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
+    """Say whether the feature test found an emission bump.
+
+    Parameters
+    ----------
+    feature : `dict`
+        One result of `detect_named_features`.
+
+    Returns
+    -------
+    is_found : `bool`
+        `True` for an emission feature that is detected, or possible with a
+        bump at least `INCONCLUSIVE_MINIMUM_DEPTH` deep.
+    """
+    if feature.get("kind") != KIND_EMISSION:
+        return False
+    depth = feature.get("depth")
+    return feature["verdict"] == VERDICT_DETECTED or (
+        feature["verdict"] == VERDICT_POSSIBLE
+        and isinstance(depth, int | float)
+        and depth >= resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
+    )
+
+
+def _balmer_emission_found_by_feature_test(features: list[dict[str, object]]) -> set[str]:
+    """List the Balmer lines whose emission bump the feature test found.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`.
+
+    Returns
+    -------
+    balmer_lines : `set` [`str`]
+        The Balmer line names, such as ``"H-alpha"``, taken from feature
+        names like "Hydrogen Balmer series (H-alpha)".
+    """
+    return {
+        str(feature["feature"]).split("(")[-1].strip(")")
+        for feature in features
+        if _is_found_by_feature_test(feature)
+    }
 
 
 # A flagged neighbour is left out of the comparison only when its flux is at
@@ -580,6 +617,7 @@ def analyze_spectrum(
             upper_band_level,
             emission_half_width_angstrom,
             resolution_element_angstrom=resolution_element_angstrom,
+            star_intensity=intensity,
         )
     is_emission_source = is_emission_line_source(emission_lines)
     # A star bright enough to classify whose detected lines are all hydrogen
@@ -596,6 +634,15 @@ def analyze_spectrum(
         )
     ):
         is_emission_source = False
+
+    # On a spectrum that is not glowing gas, only hydrogen emission that the
+    # feature test also finds can be the star's own (see
+    # `refuse_lines_a_star_cannot_show`). The feature test has not run yet,
+    # so every line is set aside here and the confirmed hydrogen lines are
+    # put back once it has.
+    detected_emission_lines = emission_lines
+    if not is_emission_source:
+        emission_lines = refuse_lines_a_star_cannot_show(detected_emission_lines, set())
 
     # A star above the cut above but below the feature limit has a continuum,
     # yet too little signal for an absorption line to be found (see
@@ -696,6 +743,9 @@ def analyze_spectrum(
         resolution_profile=resolution_profile,
         errors=intensity_errors,
         zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
+    )
+    emission_lines = refuse_lines_a_star_cannot_show(
+        detected_emission_lines, _balmer_emission_found_by_feature_test(features)
     )
     emission_windows, emission_names = _emission_windows(features, resolution_element_angstrom)
     # Two unrelated causes can each make part of the spectrum untrustworthy

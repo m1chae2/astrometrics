@@ -30,6 +30,7 @@ from astrometricslib.drivers import (
 )
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
 from backend.services.data.deletion_archive import archive_record_before_delete
+from backend.services.data.offline_catalog_status import OfflineCatalogReport, build_offline_catalog_report
 from backend.services.data.stack_kinds import default_configuration_id, newest_stack_path
 from backend.services.data.star_transfer import (
     StarTransfer,
@@ -1226,6 +1227,19 @@ class StellarService:
         )
         status["installCommand"] = DEEP_CATALOG_INSTALL_COMMAND
         return status
+
+    def offline_catalog_status(self) -> OfflineCatalogReport:
+        """Say which offline catalogs are on this computer.
+
+        A missing catalog is a status, not an error.
+
+        Returns
+        -------
+        report : `OfflineCatalogReport`
+            Each catalog with ``present``, ``file_date`` and ``row_count``,
+            and a ``hint`` when one is missing.
+        """
+        return build_offline_catalog_report(self.astrometrics.catalogs.get_status())
 
     def list_catalog_drivers(self) -> list[dict]:
         """Return display metadata for all registered catalog drivers.

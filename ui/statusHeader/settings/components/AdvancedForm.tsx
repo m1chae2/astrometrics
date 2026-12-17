@@ -1,6 +1,7 @@
 import { PopoverSelect } from '../../../common/components/PopoverSelect';
 import { TextInput } from '../../../common/components/TextInput';
 import { ConfigData } from '../utils/configUtils';
+import { OfflineCatalogStatusLine } from './OfflineCatalogStatusLine';
 
 interface AdvancedFormProps {
     configData: ConfigData;
@@ -51,6 +52,7 @@ export const AdvancedForm: React.FC<AdvancedFormProps> = ({
 
             <div className="settings__divider">
                 <h4>Catalogs</h4>
+                <OfflineCatalogStatusLine />
                 <div className="settings__field settings__field--spaced">
                     <span className="settings__label">SIMBAD Server</span>
                     <PopoverSelect

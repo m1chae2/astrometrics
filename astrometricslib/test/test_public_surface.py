@@ -134,6 +134,7 @@ EXPECTED_MODULE_NAMES = {
         "ExposureGroupSummary",
         "FrameQualityReport",
         "LimitTier",
+        "LocalCatalogStatus",
         "MeasurementReference",
         "MeasurementStatus",
         "QualityLimit",
@@ -293,6 +294,7 @@ def test_every_public_name_actually_resolves() -> None:
 
 
 SUB_API_MEMBERS = {
+    "catalogs": {"get_status"},
     "observatories": {"configurations"},
     "observatories.configurations": {
         "create",
@@ -522,6 +524,7 @@ def test_the_root_object_only_holds_its_sub_apis() -> None:
     astrometrics = astrometrics_with_drivers(astrometricslib.AppConfiguration(), MagicMock())
     assert _public_members(astrometrics) == {
         "calibration",
+        "catalogs",
         "config",
         "jobs",
         "observatories",

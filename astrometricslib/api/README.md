@@ -57,6 +57,10 @@ Every pipeline run records a job, whoever starts it: a stack, a preview, an anal
 - `scan()` creates the configurations the settings and the frames imply and points each frame at its own. The first call of any method scans once by itself.
 - `get_default()` and `set_default(configuration)` read and save the default configuration (`default_configuration_id` in the settings): the equipment used where information is missing, and the one the screens open on. It never picks the stack of a run.
 
+### `catalogs.py`
+
+`LocalCatalogs` is `Astrometrics.catalogs`. `get_status(folder=None)` says, without downloading or changing anything, which offline catalogs are on the disk: Skiff, IAU star names, VSX, the Gaia catalog Siril reads, and the Gaia stars the app has cached. Each `LocalCatalogStatus` (in `astrometricslib.reports`) has `key`, `label`, `present`, `path`, `file_date` and `row_count`. A missing catalog is `present=False`, not an error. Owner: `pipelines/shared/catalog_status.py`.
+
 ### `targets.py` and `_target_frames.py`
 
 `TargetCatalog` creates, reads, changes and deletes targets. Each method names its owner function in `pipelines/shared/` (`target_records.py`, `target_overview.py`, `name_resolution.py`).

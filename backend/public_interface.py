@@ -86,6 +86,7 @@ __all__ = [
 RPC_METHODS: tuple[str, ...] = (
     # System, settings and notifications
     "system:health",
+    "system:catalog_status",
     "system:static_mounts",
     "system:frontend_log",
     "system:get_config",

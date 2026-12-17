@@ -328,6 +328,41 @@ def catalog_use_scope(*, refresh: bool = False) -> Generator[CatalogUseLog]:
             outer.service_events.extend(log.service_events)
 
 
+def current_catalog_use_log() -> CatalogUseLog | None:
+    """Give the log of the innermost open `catalog_use_scope`.
+
+    Returns
+    -------
+    log : `CatalogUseLog` or `None`
+        The log filled so far, or `None` outside a scope.
+    """
+    return _current_log.get()
+
+
+def describe_outside_requests(log: CatalogUseLog) -> str:
+    """Say in one line how many requests a run sent to each outside service.
+
+    Parameters
+    ----------
+    log : `CatalogUseLog`
+        The log of the run's scope.
+
+    Returns
+    -------
+    text : `str`
+        For example ``"SIMBAD 0, VizieR 1, Gaia archive 2 requests"``. The
+        counts include repeats and failed requests.
+    """
+    from astrometricslib._internal.drivers import outside_services
+
+    simbad = log.requests_sent(outside_services.SIMBAD.name)
+    vizier = log.requests_sent(outside_services.VIZIER.name)
+    gaia = log.requests_sent(outside_services.ESA_GAIA.name) + log.requests_sent(
+        outside_services.GAIA_XP.name
+    )
+    return f"SIMBAD {simbad}, VizieR {vizier}, Gaia archive {gaia} requests"
+
+
 def _note(use: CatalogUse) -> None:
     """Add one entry to the open log, if there is one.
 

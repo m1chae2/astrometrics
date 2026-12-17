@@ -1404,6 +1404,26 @@ export interface FitsHeaderEntry {
 }
 
 /**
+ * One offline catalog and whether it is on this computer.
+ */
+export interface OfflineCatalogEntry {
+  key: string;
+  label: string;
+  present: boolean;
+  path: string;
+  file_date?: string | null;
+  row_count?: number | null;
+}
+
+/**
+ * Every offline catalog, plus a hint when any is missing.
+ */
+export interface OfflineCatalogReport {
+  catalogs: OfflineCatalogEntry[];
+  hint?: string | null;
+}
+
+/**
  * Status of the connected INDI hardware driver layer.
  *
  * Only the system health report uses it, so it lives here rather than in
@@ -6823,6 +6843,7 @@ export enum DelegationState {
  */
 export const RPC_METHODS = [
   "system:health",
+  "system:catalog_status",
   "system:static_mounts",
   "system:frontend_log",
   "system:get_config",

@@ -178,8 +178,12 @@ def _cache_rows(table: Table) -> list[tuple]:
     -------
     rows : `list` [`tuple`]
         ``(source_id, ra, dec, G, designation, pmra, pmdec)`` per star, with
-        `None` for an unknown proper motion.
+        `None` for an unknown proper motion, and ``ebpminrp_gspphot`` and
+        ``ag_gspphot`` after them when the answer has both columns (the Gaia
+        archive's does, VizieR's does not; the cache saves a star without them
+        as "dust not asked").
     """
+    has_dust = all(name in table.colnames for name in ("ebpminrp_gspphot", "ag_gspphot"))
     return [
         (
             str(row["source_id"]),
@@ -189,6 +193,11 @@ def _cache_rows(table: Table) -> list[tuple]:
             str(row["designation"]),
             optional_float(row["pmra"]),
             optional_float(row["pmdec"]),
+            *(
+                (optional_float(row["ebpminrp_gspphot"]), optional_float(row["ag_gspphot"]))
+                if has_dust
+                else ()
+            ),
         )
         for row in table
     ]

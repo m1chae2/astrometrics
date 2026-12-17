@@ -37,6 +37,8 @@ settings by itself::
 - `observatories` (`Observatories`): the observatory's equipment. Its
   `configurations` child keeps every set of equipment used together (an
   `ObservatoryConfiguration`), past and present.
+- `catalogs`: say which offline catalogs are on the disk, with
+  `catalogs.get_status()`.
 
 The sub-APIs work on three core records: a `Target` (a place on the sky,
 with its frames and stacks), the `FrameRecord`s that are part of it, and a
@@ -227,6 +229,8 @@ class Astrometrics:
         list, and live checks of raw frames and stacks.
     observatories : `Observatories`
         The observatory's equipment and the configurations it was used in.
+    catalogs : `LocalCatalogs`
+        Which offline catalogs are on the disk (``get_status``).
 
     Notes
     -----
@@ -264,6 +268,7 @@ class Astrometrics:
             built-in ones.
         """
         from astrometricslib.api.calibration import CalibrationCatalog
+        from astrometricslib.api.catalogs import LocalCatalogs
         from astrometricslib.api.jobs import Jobs
         from astrometricslib.api.observatories import Observatories
         from astrometricslib.api.processing import ProcessingPipelines
@@ -298,6 +303,7 @@ class Astrometrics:
         )
         self.jobs = Jobs(self.config, self._catalog_access)
         self.observatories = Observatories(self.config, targets=self.targets)
+        self.catalogs = LocalCatalogs(self.config)
 
 
 __all__ = [

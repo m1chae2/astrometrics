@@ -1052,6 +1052,26 @@ class CatalogAccess(AbstractCatalogAccess):
         """
         return self._stars().write_light_curve_rows(star_id, columns, light_curve_meta=light_curve_meta)
 
+    def rename_star(self, old_id: str, new_id: str, new_name: str) -> bool:
+        """Rename a saved star in place, keeping its spectra and light curve.
+
+        Parameters
+        ----------
+        old_id : `str`
+            The id the star is saved under now.
+        new_id : `str`
+            The id to save it under.
+        new_name : `str`
+            The display name to save with it.
+
+        Returns
+        -------
+        renamed : `bool`
+            `True` when the row now has `new_id`; `False` when there is no
+            row under `old_id` or a row already has `new_id`.
+        """
+        return self._stars().rename(old_id, new_id, new_name)
+
     def delete_by_ids(self, dataset_type: str, ids: list[str]) -> None:
         """Delete specific records from the database using their IDs.
 

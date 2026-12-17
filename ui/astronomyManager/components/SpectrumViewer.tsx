@@ -280,20 +280,25 @@ export const SpectrumViewer: React.FC<Props> = ({
 
     const hasData = astronomyData && astronomyData.wavelength?.length > 0 && astronomyData.spectrumFlux?.length > 0;
 
-    // Say so when part of the requested spectrum could not be measured (the
-    // trail ran off the picture or past the camera's range), so a spectrum that
-    // stops early is not mistaken for a star that goes dark.
+    // Say so when part of the requested spectrum is not shown (the trail ran
+    // off the picture or past the camera's range, or the camera's response is
+    // not known there), so a spectrum that stops early is not mistaken for a
+    // star that goes dark. The range is taken from the points the plot draws:
+    // a wavelength whose brightness is missing is not shown.
     const requestedRange = astronomyData?.spectroscopy?.requestedWavelengthRangeAngstrom;
-    const measuredWavelengths = astronomyData?.spectroscopy?.wavelengthsAngstrom ?? [];
+    const plottedWavelengths = (astronomyData?.wavelength ?? []).filter(
+        (value: number, index: number) =>
+            Number.isFinite(value) && Number.isFinite(astronomyData?.spectrumFlux?.[index])
+    );
     let coverageNote = '';
-    if (requestedRange && requestedRange.length === 2 && measuredWavelengths.length > 0) {
-        const measuredLow = Math.min(...measuredWavelengths);
-        const measuredHigh = Math.max(...measuredWavelengths);
-        if (measuredHigh < requestedRange[1] - 50 || measuredLow > requestedRange[0] + 50) {
+    if (requestedRange && requestedRange.length === 2 && plottedWavelengths.length > 0) {
+        const shownLow = Math.min(...plottedWavelengths);
+        const shownHigh = Math.max(...plottedWavelengths);
+        if (shownHigh < requestedRange[1] - 50 || shownLow > requestedRange[0] + 50) {
             coverageNote =
-                `Measured ${Math.round(measuredLow).toLocaleString()}-${Math.round(measuredHigh).toLocaleString()} Å of the ` +
+                `Shown ${Math.round(shownLow).toLocaleString()}-${Math.round(shownHigh).toLocaleString()} Å of the ` +
                 `${Math.round(requestedRange[0]).toLocaleString()}-${Math.round(requestedRange[1]).toLocaleString()} Å requested; ` +
-                `the rest ran off the image or past the camera's range.`;
+                `the rest ran off the image, past the camera's range, or where the camera's response is not known.`;
         }
     }
 

@@ -6,7 +6,7 @@ The Astronomy Manager shows the light curve (brightness history) and the spectru
 
 ## Layout
 
-The view has three columns. The left column selects a star. The center column shows the star summary and two plots. The right column holds the Timeline and Stellar Analysis panels. Selecting a target opens its most useful star: one with a spectrum first, then one with photometry, then the first star.
+The view has three columns. The left column selects a star. The center column shows the star summary and two plots. The right column holds the Timeline and Stellar Analysis panels. A target lists its own star first (for a star target such as Albireo, the star itself), then stars with a spectrum, then the rest from brightest to faintest. Selecting a target opens the first star in that list that has a spectrum or photometry.
 
 ## Star selection
 

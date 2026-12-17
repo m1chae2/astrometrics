@@ -20,7 +20,7 @@ This tutorial measures the brightness of a star in every frame of a target and p
 
 The Photometry panel shows how the star changed during the observation. Most stars give points that scatter around a flat line, because most stars do not change.
 
-A Repeating Patterns section gives a Detected period or a Possible period and a Chance of noise. A lower Chance of noise is stronger evidence that the period is real. The Quality card above the analysis states how far each result can be trusted, with a chip that reads Measured, Partly measured or Tentative.
+The Variability by Setup card gives, for each telescope, camera and filter setup, a Chance of noise and a Corrected value that allows for the number of stars tested. A Repeating Patterns section gives a Detected period or a Possible period and a Chance of noise. A lower Chance of noise is stronger evidence that the period is real. The Quality card above the analysis states how far each result can be trusted, with a chip that reads Measured, Partly measured or Tentative.
 
 ## Summary
 

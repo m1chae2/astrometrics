@@ -107,13 +107,13 @@ These helpers test the comparison of a calibrated spectrum with the star's Gaia 
 
 | Field | Meaning |
 | --- | --- |
-| `stars` | `StellarObject` list with raw light curves: `fluxes` (ADU per second), `flux_errors`, `airmasses` (how much atmosphere the light passed through, 1 straight overhead), `timestamps`. |
+| `stars` | `StellarObject` list, each with a raw `light_curve` `TimeSeries` with columns `flux` (ADU per second), `flux_err`, `airmass` (how much atmosphere the light passed through, 1 straight overhead) and `time`. |
 | `true_magnitudes` | The true instrumental magnitude of each star: `-2.5 log10(flux)`, a magnitude on the camera's own uncalibrated scale, with no magnitude zero point (the offset that ties it to a catalog scale). |
 | `is_variable` | `True` for each star with an injected signal. |
 | `injected` | One `InjectedVariable` per signal: kind, amplitude in magnitudes, period in frames. |
 
 - **Brightness.** The true magnitudes are evenly spaced over `magnitude_span` (default 6) magnitudes.
-- **Noise per point.** Photon noise plus a fixed background variance, as the CCD equation (the standard noise budget for a camera measurement) gives it. That value is written to `flux_errors`. A systematic term (`systematic_fraction`, default 0.3% of the flux) is added to the flux and not to `flux_errors`, so bright stars scatter above their stated errors. `outlier_fraction` makes a share of points scatter `outlier_scale` times more.
+- **Noise per point.** Photon noise plus a fixed background variance, as the CCD equation (the standard noise budget for a camera measurement) gives it. That value is written to `flux_err`. A systematic term (`systematic_fraction`, default 0.3% of the flux) is added to the flux and not to `flux_err`, so bright stars scatter above their stated errors. `outlier_fraction` makes a share of points scatter `outlier_scale` times more.
 - **Common to all stars.** Extinction that rises with airmass, and a transparency change in each frame. Normalization removes both.
 - **Variables.** `variable_fraction` (default 5%) of the stars get a sinusoid (two thirds) or an eclipsing dip (one third). Amplitudes are log-uniform (uniform in their logarithm, so each factor of ten is equally likely) over `amplitude_range_mag` (default 0.01 to 0.3 mag) and do not depend on brightness. A sinusoid's amplitude is its semi-amplitude. An eclipse's amplitude is its depth. Periods are log-uniform from 4 frames to the length of the run.
 - **Seed.** One `numpy.random.default_rng(seed)` drives every draw, so the same arguments give the same field.

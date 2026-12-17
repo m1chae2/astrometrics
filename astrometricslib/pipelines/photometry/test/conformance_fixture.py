@@ -124,7 +124,7 @@ def photometry_fixture_metrics() -> PhotometryPipelineQualityMetrics:
         variable_candidate_count=3,
         cross_session_match_count=90,
         long_term_variable_candidate_count=1,
-        astrometry_identified_star_count=100,
+        simbad_named_star_count=100,
         catalog_matched_star_count=100,
         position_only_star_count=15,
         unresolved_star_count=5,

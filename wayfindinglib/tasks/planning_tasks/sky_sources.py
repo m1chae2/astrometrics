@@ -28,9 +28,10 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib import FilterType, StellarObject, Target
+from astrometricslib import FilterType, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
+from wayfindinglib.models.planning.star_values import star_catalog_magnitude, star_position_degrees
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,8 @@ def _library_star_sources(
         The stars that pass the magnitude limits. Single-frame photometry
         detections are never included.
     """
+    from wayfindinglib.tasks.planning_tasks import catalog_operations
+
     only_catalog_magnitudes = not include_stars_without_catalog_magnitude
     stars = sky._astrometrics.stars.query(
         ra_deg=ra_deg,
@@ -205,15 +208,20 @@ def _library_star_sources(
         magnitude_max=limiting_magnitude if only_catalog_magnitudes else None,
         has_catalog_magnitude=True if only_catalog_magnitudes else None,
     )
+    photometry_ids, spectra_ids = catalog_operations.library_star_data_ids(
+        sky._astrometrics, ra_deg, dec_deg, radius_deg
+    )
     sources = []
     for star in stars:
         # A star with either coordinate exactly zero has no position saved
         # yet, so there is nowhere to draw it.
-        if not star.right_ascension or not star.declination:
+        position = star_position_degrees(star)
+        if position is None:
             continue
+        magnitude = star_catalog_magnitude(star)
         if not _keeps_star(
-            star.magnitude,
-            star.has_catalog_magnitude,
+            magnitude,
+            magnitude is not None,
             limiting_magnitude,
             include_stars_without_catalog_magnitude,
             magnitude_min,
@@ -223,14 +231,16 @@ def _library_star_sources(
         sources.append(
             SkySource(
                 id=star.id,
-                ra=float(star.right_ascension),
-                dec=float(star.declination),
+                ra=position[0],
+                dec=position[1],
                 name=name,
                 common_name=name,
-                spectral_type=star.spectral_type,
-                magnitude=star.magnitude,
-                has_spectra=star.has_spectra,
-                has_photometry=star.has_photometry,
+                spectral_type=(star.catalog.spectral_type if star.catalog is not None else None) or "",
+                magnitude=magnitude,
+                # The query filters answered these without reading each
+                # star's light curve or spectra from the library.
+                has_spectra=star.id in spectra_ids,
+                has_photometry=star.id in photometry_ids,
                 type="star",
             )
         )
@@ -322,8 +332,8 @@ def collect_sky_sources(
         if isinstance(item, Target):
             source = target_source(item, is_global=True)
         else:
-            source = _online_star_source(item, None)
-            if source is not None and not _keeps_star(
+            source = item
+            if not _keeps_star(
                 item.magnitude,
                 item.has_catalog_magnitude,
                 limiting_magnitude,
@@ -334,37 +344,6 @@ def collect_sky_sources(
         if source is not None:
             online_sources.append(source)
     return [*targets, *stars, *online_sources]
-
-
-def _online_star_source(star: StellarObject, catalog_source: str | None) -> SkySource | None:
-    """Describe a star from an online catalog as a sky source.
-
-    Returns
-    -------
-    source : `SkySource` or `None`
-        The star, marked global, or `None` when it has no position.
-    """
-    if not star.right_ascension or not star.declination:
-        return None
-    try:
-        ra_deg = float(star.right_ascension)
-        dec_deg = float(star.declination)
-    except ValueError, TypeError:
-        logger.warning("Online catalog star %s has an unreadable position", star.id)
-        return None
-    name = star.name or star.id
-    return SkySource(
-        id=star.id,
-        ra=ra_deg,
-        dec=dec_deg,
-        name=name,
-        common_name=name,
-        spectral_type=star.spectral_type,
-        magnitude=star.magnitude if isinstance(star.magnitude, int | float) else None,
-        type="star",
-        is_global=True,
-        catalog_source=catalog_source,
-    )
 
 
 def online_catalog_sources(
@@ -408,9 +387,5 @@ def online_catalog_sources(
     tagged, truncated, failed_catalogs = resolution_operations.get_online_catalog_sources(
         sky, ra_deg, dec_deg, radius_deg, enabled_driver_names, magnitude_limit
     )
-    sources = []
-    for driver_name, star in tagged:
-        source = _online_star_source(star, driver_name)
-        if source is not None:
-            sources.append(source)
+    sources = [source.model_copy(update={"catalog_source": driver_name}) for driver_name, source in tagged]
     return sources, truncated, failed_catalogs

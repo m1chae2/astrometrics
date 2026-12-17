@@ -12,13 +12,19 @@ the saved stars), on a throwaway catalog, the same way
 
 from pathlib import Path
 
+import numpy as np
 import pytest
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib._internal.drivers.test.library_measurement_support import seed_measurement_targets
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import build_stellar_spectrum
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     build_spectral_classification_concerns,
 )
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.record_and_flag_spectroscopy_stars import (
     record_and_flag_spectroscopy_stars,
 )
@@ -40,7 +46,24 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["TestTarget"])
     return CatalogAccess(config)
+
+
+def _sky(right_ascension: float, declination: float) -> SkyCoord:
+    """Make a sky position.
+
+    Parameters
+    ----------
+    right_ascension, declination : `float`
+        The position in degrees.
+
+    Returns
+    -------
+    sky : `astropy.coordinates.SkyCoord`
+        The position.
+    """
+    return SkyCoord(right_ascension * u.deg, declination * u.deg)
 
 
 def test_an_unresolved_star_is_dropped_and_the_rest_are_saved(catalog_access: CatalogAccess) -> None:
@@ -50,12 +73,23 @@ def test_an_unresolved_star_is_dropped_and_the_rest_are_saved(catalog_access: Ca
     catalog keeps only measured stars.
     """
     unresolved = StellarObject(id="Star_1")
-    spectrum = SpectroscopyResult(wavelengths_angstrom=[4000.0, 4100.0], intensities=[1.0, 1.0])
-    identified = StellarObject(id="HD 1", right_ascension=10.0, declination=20.0, spectroscopy=spectrum)
-    without_spectrum = StellarObject(id="HD 3", right_ascension=50.0, declination=20.0)
+    spectrum = build_stellar_spectrum(
+        np.array([4000.0, 4100.0]),
+        np.array([1.0, 1.0]),
+        None,
+        target_id="TestTarget",
+        configuration_id="cam@405mm",
+        filter="Star Analyzer 200",
+        job_id="job",
+    )
+    identified = StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[spectrum])
+    without_spectrum = StellarObject(id="HD 3", sky=_sky(50.0, 20.0))
 
     saved, breakdown, _concerns = record_and_flag_spectroscopy_stars(
-        [unresolved, identified, without_spectrum], catalog_access=catalog_access, target_id="TestTarget"
+        [unresolved, identified, without_spectrum],
+        records=[],
+        catalog_access=catalog_access,
+        target_id="TestTarget",
     )
 
     assert [star.id for star in saved] == ["HD 1", "HD 3"]
@@ -78,23 +112,20 @@ def test_concerns_are_built_from_the_saved_stars_not_the_raw_input(catalog_acces
     in the concerns list either, since it never gets saved at all.
     """
     unresolved = StellarObject(id="Star_2")
-    poor_match = StellarObject(
-        id="HD 2",
-        right_ascension=30.0,
-        declination=40.0,
-        spectroscopy=SpectroscopyResult(
-            self_determined_spectral_type="O5V",
-            self_determined_spectral_type_rms=0.4,
-            self_determined_spectral_type_candidates=[
-                {"spectral_type": "O5V", "rms": 0.4, "correlation": 0.33},
-                {"spectral_type": "B0V", "rms": 0.6, "correlation": 0.32},
-            ],
-        ),
+    poor_match = StellarObject(id="HD 2", sky=_sky(30.0, 40.0))
+    record = SpectrumRunRecord(
+        star_id="HD 2",
+        self_determined_spectral_type="O5V",
+        self_determined_spectral_type_rms=0.4,
+        self_determined_spectral_type_candidates=[
+            {"spectral_type": "O5V", "rms": 0.4, "correlation": 0.33},
+            {"spectral_type": "B0V", "rms": 0.6, "correlation": 0.32},
+        ],
     )
 
-    saved, _breakdown, concerns = record_and_flag_spectroscopy_stars(
-        [unresolved, poor_match], catalog_access=catalog_access, target_id="TestTarget"
+    _saved, _breakdown, concerns = record_and_flag_spectroscopy_stars(
+        [unresolved, poor_match], records=[record], catalog_access=catalog_access, target_id="TestTarget"
     )
 
-    assert concerns == build_spectral_classification_concerns(saved)
+    assert concerns == build_spectral_classification_concerns([record])
     assert {concern["star_id"] for concern in concerns} == {"HD 2"}

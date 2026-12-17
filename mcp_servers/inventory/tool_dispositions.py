@@ -123,9 +123,6 @@ DECISIONS = {
         "withhold", "Applies an operator's decision. Needs the operator."
     ),
     # ---- Fix first ----
-    "star_get_spectrum": ToolDecision(
-        "withhold", "A script convenience. The AI reads a star's spectrum through star_get and star_query."
-    ),
     "star_measure_periodicity": ToolDecision("keep", tool_class="compute"),
     "star_record_periodicity": ToolDecision(
         "withhold",
@@ -432,7 +429,6 @@ DECISIONS = {
     **dict.fromkeys(
         (
             "calibration_frames_scan",
-            "star_create",
             "star_update",
             "target_add",
             "target_create",

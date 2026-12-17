@@ -466,7 +466,11 @@ class SourceDetector:
         return self._last_background_subtracted
 
     def detect(
-        self, data: np.ndarray, mask: np.ndarray | None = None, with_radius: bool = True
+        self,
+        data: np.ndarray,
+        mask: np.ndarray | None = None,
+        with_radius: bool = True,
+        close_pairs: bool | None = None,
     ) -> list[dict[str, Any]]:
         """Find the stars in the given picture.
 
@@ -481,6 +485,9 @@ class SourceDetector:
             If True (the default), measure each star's ``radius_px``. Pass
             False when the caller never reads it (the FWHM measurement),
             which skips one pixel-walk per star.
+        close_pairs : `bool`, optional
+            Whether to keep close pairs for this search (see
+            ``keep_close_pairs``). `None` follows ``keep_close_pairs``.
 
         Returns
         -------
@@ -560,19 +567,30 @@ class SourceDetector:
             mask=mask,
             min_separation=(
                 float(resolve(VIEWING_SEPARATION_KERNEL_WIDTHS).value) * self.fwhm
-                if self.keep_close_pairs
+                if (self.keep_close_pairs if close_pairs is None else close_pairs)
                 else None
             ),
         )
-        if not with_radius:
-            return detected
-        for source in detected:
+        if with_radius:
+            self.measure_radii(data, detected)
+        return detected
+
+    def measure_radii(self, data: np.ndarray, sources: list[dict[str, Any]]) -> None:
+        """Measure each star's ``radius_px``, as `detect` does when asked.
+
+        Parameters
+        ----------
+        data : `numpy.ndarray`
+            The picture the stars were found in (2D, background not removed).
+        sources : `list` [`dict`]
+            The stars. Each gets a ``radius_px`` entry.
+        """
+        for source in sources:
             source["radius_px"] = measure_star_radius_px(
                 data,
                 float(source.get("x_centroid", source.get("xcentroid"))),
                 float(source.get("y_centroid", source.get("ycentroid"))),
             )
-        return detected
 
     def detect_bright_wide_sources(
         self, data: np.ndarray, found: list[dict[str, Any]], with_radius: bool = True
@@ -602,6 +620,30 @@ class SourceDetector:
             The extra sources, brightest first, in the finder's format. Empty
             when `detect` has not run or the picture has no finite pixel.
         """
+        wide = self.wide_sources_away_from(self.bright_wide_candidates(data), found)
+        if with_radius and wide:
+            self.measure_radii(collapse_to_2d(data), wide)
+        return wide
+
+    def bright_wide_candidates(self, data: np.ndarray) -> list[dict[str, Any]]:
+        """Look for the bright wide sources, before comparing them with a list.
+
+        The first half of `detect_bright_wide_sources`: the second look at the
+        wider kernel, keeping the sources bright enough. A caller with two
+        lists of the same search (close pairs kept, and not) looks once and
+        compares the result with each list (`wide_sources_away_from`).
+
+        Parameters
+        ----------
+        data : `numpy.ndarray`
+            The picture `detect` searched.
+
+        Returns
+        -------
+        candidates : `list` [`dict`]
+            The bright sources the wider kernel finds, brightest first. Empty
+            when `detect` has not run or the picture has no finite pixel.
+        """
         subtracted = self._last_background_subtracted
         if subtracted is None or self.last_background_noise is None:
             return []
@@ -617,34 +659,52 @@ class SourceDetector:
             threshold_sigma=self.threshold_sigma,
             roundness_range=resolve(SOURCE_DETECTOR_ROUNDNESS_RANGE).value,
         )
-        wide = [source for source in wide if float(source["peak"]) >= peak_limit]
-        if not wide:
-            return []
-        if found:
-            from scipy.spatial import cKDTree
+        return [source for source in wide if float(source["peak"]) >= peak_limit]
 
-            known_positions = [
-                (
-                    float(s.get("x_centroid", s.get("xcentroid"))),
-                    float(s.get("y_centroid", s.get("ycentroid"))),
-                )
-                for s in found
-            ]
-            tree = cKDTree(known_positions)
-            wide = [
-                source
-                for source in wide
-                if tree.query((float(source["x_centroid"]), float(source["y_centroid"])))[0] >= wide_fwhm
-            ]
-        if with_radius:
-            for source in wide:
-                source["radius_px"] = measure_star_radius_px(
-                    data, float(source["x_centroid"]), float(source["y_centroid"])
-                )
-        return wide
+    def wide_sources_away_from(
+        self, candidates: list[dict[str, Any]], found: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Keep the wide candidates with no found source near them.
+
+        The second half of `detect_bright_wide_sources`.
+
+        Parameters
+        ----------
+        candidates : `list` [`dict`]
+            What `bright_wide_candidates` returned.
+        found : `list` [`dict`]
+            What `detect` returned.
+
+        Returns
+        -------
+        wide : `list` [`dict`]
+            Copies of the candidates with no source of ``found`` within the
+            wider kernel width, brightest first.
+        """
+        if not candidates or not found:
+            return [dict(source) for source in candidates]
+        from scipy.spatial import cKDTree
+
+        wide_fwhm = float(resolve(WIDE_SOURCE_KERNEL_FACTOR).value) * self.fwhm
+        known_positions = [
+            (
+                float(s.get("x_centroid", s.get("xcentroid"))),
+                float(s.get("y_centroid", s.get("ycentroid"))),
+            )
+            for s in found
+        ]
+        tree = cKDTree(known_positions)
+        return [
+            dict(source)
+            for source in candidates
+            if tree.query((float(source["x_centroid"]), float(source["y_centroid"])))[0] >= wide_fwhm
+        ]
 
     def deduplicate(
-        self, sources: list[dict[str, Any]], separation_px: float | None = None
+        self,
+        sources: list[dict[str, Any]],
+        separation_px: float | None = None,
+        close_pairs: bool | None = None,
     ) -> list[dict[str, Any]]:
         """Combine overlapping dots into a single star.
 
@@ -662,6 +722,10 @@ class SourceDetector:
             How close two dots need to be (in pixels) before they are assumed
             to actually just be one star. `SOURCE_DETECTOR_MERGE_KERNEL_WIDTHS`
             kernel widths if omitted.
+        close_pairs : `bool`, optional
+            Whether the list keeps close pairs, which halves the default
+            distance (see ``keep_close_pairs``). `None` follows
+            ``keep_close_pairs``.
 
         Returns
         -------
@@ -688,7 +752,7 @@ class SourceDetector:
 
         if separation_px is None:
             separation_px = float(resolve(SOURCE_DETECTOR_MERGE_KERNEL_WIDTHS).value) * self.fwhm
-            if self.keep_close_pairs:
+            if self.keep_close_pairs if close_pairs is None else close_pairs:
                 # Half the finder's closest allowed spacing, so no kept pair
                 # merges; only a star reported twice does.
                 separation_px = min(

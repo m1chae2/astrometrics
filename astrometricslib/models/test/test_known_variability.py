@@ -24,7 +24,6 @@ from astrometricslib.models.known_variability import (
     is_confirmed_constant,
     variable_object_types_in,
 )
-from astrometricslib.models.stellar_source import StellarObject
 
 
 @pytest.mark.parametrize(
@@ -114,19 +113,6 @@ def test_the_description_names_the_catalogs_that_were_consulted() -> None:
     assert unverified.startswith("Unverified") and "SIMBAD, Gaia DR3 or VSX" in unverified
 
 
-def test_a_star_with_no_recorded_types_is_unknown() -> None:
-    """A star saved before types were recorded is unknown, not "not listed"."""
-    assert StellarObject().known_variability is KnownVariability.UNKNOWN
-
-
-def test_a_star_reads_its_known_variability_from_its_stored_types() -> None:
-    """The star's property follows its stored object types."""
-    star = StellarObject(simbadObjectTypes="*|**|EB*|SB*|V*")
-
-    assert star.known_variability is KnownVariability.KNOWN_VARIABLE
-    assert "simbadObjectTypes" in star.model_dump(by_alias=True)
-
-
 def test_the_helper_lists_the_codes_that_made_a_star_variable() -> None:
     """The codes are returned in order, firm and candidate alike."""
     assert variable_object_types_in("*|**|EB*|SB*|V*|V*?") == ["EB*", "V*", "V*?"]
@@ -206,13 +192,3 @@ def test_a_confirmed_constant_needs_a_positive_statement_and_no_variable_listing
     assert is_confirmed_constant("*|IR", "CONSTANT", "EA") is False
     # An uncertain constant ("CST:") is not enough.
     assert is_confirmed_constant("*|IR", "", "CST:") is False
-
-
-def test_a_star_joins_its_three_catalog_fields() -> None:
-    """The star's property and helpers follow the stored fields."""
-    star = StellarObject(simbadObjectTypes="*|IR", gaiaVariableFlag="CONSTANT", vsxVariabilityType="CST")
-
-    assert star.known_variability is KnownVariability.NOT_LISTED
-    assert star.known_variability_catalogs == ["SIMBAD", "Gaia DR3", "VSX"]
-    assert star.is_confirmed_constant is True
-    assert StellarObject(vsxVariabilityType="EA/SD").known_variability is KnownVariability.KNOWN_VARIABLE

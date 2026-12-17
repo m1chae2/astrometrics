@@ -52,7 +52,6 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.photometry.metrics import (
-    PHOTOMETRY_ASTROMETRY_IDENTIFIED_STAR_COUNT,
     PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT,
     PHOTOMETRY_CENTROID_FALLBACK_FRACTION,
     PHOTOMETRY_COMPARISON_SCATTER_OVER_PREDICTED,
@@ -85,6 +84,7 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_SESSION_TIE_SPREAD_FRACTION,
     PHOTOMETRY_SESSIONS_TIED_COUNT,
     PHOTOMETRY_SESSIONS_UNTIED_COUNT,
+    PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT,
     PHOTOMETRY_STARS_FOUND,
     PHOTOMETRY_STARS_PROCESSED,
     PHOTOMETRY_STARS_WITH_SATURATED_POINTS_COUNT,
@@ -1249,7 +1249,7 @@ SUMMARY_COUNT_METRICS: dict[str, str] = {
     "variable_candidate_count": PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
     "cross_session_match_count": PHOTOMETRY_CROSS_SESSION_MATCH_COUNT,
     "long_term_variable_candidate_count": PHOTOMETRY_LONG_TERM_VARIABLE_CANDIDATE_COUNT,
-    "astrometry_identified_star_count": PHOTOMETRY_ASTROMETRY_IDENTIFIED_STAR_COUNT,
+    "simbad_named_star_count": PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT,
     "catalog_matched_star_count": PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT,
     "position_only_star_count": PHOTOMETRY_POSITION_ONLY_STAR_COUNT,
     "unresolved_star_count": PHOTOMETRY_UNRESOLVED_STAR_COUNT,

@@ -2,7 +2,7 @@
 
 Provides a driver interface and concrete implementations for querying online
 star catalogs (SIMBAD, GAIA DR3) plus a locally bundled Hipparcos bright-star
-extract. All drivers return transient StellarObject instances that are NEVER
+extract. All drivers return transient `SkySource` records that are NEVER
 recorded to the local astrometrics database.
 """
 

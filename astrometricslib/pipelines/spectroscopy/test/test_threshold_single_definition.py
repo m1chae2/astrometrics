@@ -22,7 +22,6 @@ from astrometricslib.models import stellar_source
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    DIFFERS_FROM_CATALOG_SUBTYPES,
     NO_GOOD_MATCH_RMS,
     UNRELIABLE_MATCH_RMS,
 )
@@ -39,7 +38,6 @@ SHARED_LIMITS: dict[str, tuple[float, str]] = {
     "UNRELIABLE_MATCH_RMS": (UNRELIABLE_MATCH_RMS.default, "relative RMS"),
     "AMBIGUOUS_RMS_GAP": (AMBIGUOUS_RMS_GAP.default, "relative RMS"),
     "DIFFERS_FROM_CATALOG_LETTER_STEPS": (DIFFERS_FROM_CATALOG_LETTER_STEPS.default, "subtype steps"),
-    "DIFFERS_FROM_CATALOG_SUBTYPES": (DIFFERS_FROM_CATALOG_SUBTYPES.default, "subtype steps"),
 }
 
 # Endings of module constant names that look like a match limit.

@@ -9,6 +9,7 @@ online catalog query can raise.
 """
 
 from astropy.units import UnitsError
+from astroquery.exceptions import RemoteServiceError
 from pyvo.dal.exceptions import DALAccessError
 
 from astrometricslib.foundation.errors import ProcessingError
@@ -44,5 +45,8 @@ class PlateSolveFailedError(ProcessingError):
 #: connections and timeouts, including every `requests` error such as an
 #: HTTP error reply. ``DALAccessError`` is the base of the errors from pyvo,
 #: the table-query library astroquery uses. ``ValueError`` comes from a
-#: reply that is empty or cannot be parsed.
-ONLINE_QUERY_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, DALAccessError)
+#: reply that is empty or cannot be parsed. ``RemoteServiceError`` is
+#: astroquery's own error for a service that is down or cannot be reached
+#: (VizieR raises it for "the database is not currently reachable"); it is
+#: not an ``OSError``.
+ONLINE_QUERY_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, DALAccessError, RemoteServiceError)

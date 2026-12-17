@@ -17,12 +17,10 @@ its own mean upward. These tests check that:
 """
 
 import math
-from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import measure_aperture_photometry
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
     MINIMUM_COMPARISON_SIGNAL_TO_NOISE,
@@ -38,9 +36,11 @@ from astrometricslib.pipelines.photometry.processing.variability_analyzer import
     flux_mean_and_coefficient_of_variation,
 )
 from astrometricslib.pipelines.photometry.processing.variability_indices import extract_series
+from astrometricslib.pipelines.photometry.test.state_helpers import make_curve, make_frame_table, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 FRAME_COUNT = 30
-START = datetime(2026, 5, 24, 3, 0, 0)
+FRAME_STARTS = make_frame_table(FRAME_COUNT, minutes=10.0).start_utc
 ERROR = 10.0
 
 
@@ -51,7 +51,7 @@ def _star(
     errors: bool = True,
     edits: dict[int, float] | None = None,
     seed: int = 0,
-) -> StellarObject:
+) -> StarRunState:
     """Build a star with a flat light curve, noise and a flux error.
 
     Parameters
@@ -69,22 +69,22 @@ def _star(
 
     Returns
     -------
-    star : `StellarObject`
-        The star, never saturated.
+    state : `StarRunState`
+        The star, never saturated, with raw fluxes and no normalized values.
     """
     rng = np.random.default_rng(seed)
     flux = signal_to_noise * ERROR + rng.normal(0.0, ERROR, FRAME_COUNT)
     for frame, value in (edits or {}).items():
         flux[frame] = value
-    star = StellarObject(id=name)
-    star.photometry = PhotometryResult(
-        timestamps=[START + timedelta(minutes=10 * k) for k in range(FRAME_COUNT)],
-        fluxes=flux.tolist(),
-        flux_errors=[ERROR] * FRAME_COUNT if errors else [],
-        is_saturated=[False] * FRAME_COUNT,
-        airmasses=[1.0] * FRAME_COUNT,
+    curve = make_curve(
+        np.full(FRAME_COUNT, np.nan),
+        minutes=10.0,
+        flux=flux,
+        flux_err=np.full(FRAME_COUNT, ERROR) if errors else None,
+        airmass=1.0,
+        detrended=False,
     )
-    return star
+    return make_state(name, curve=curve)
 
 
 def test_the_aperture_keeps_a_negative_net_flux_with_its_error() -> None:
@@ -102,10 +102,10 @@ def test_the_flux_table_keeps_a_negative_flux_and_marks_a_missing_one() -> None:
     steady = [_star(f"S{index}", 200.0, seed=index) for index in range(12)]
     faint = _star("faint", 60.0, edits={7: -4.0})
     edge = _star("edge", 200.0, seed=9)
-    edge.photometry.fluxes[3] = 0.0
-    edge.photometry.flux_errors[3] = 0.0
+    edge.curve.flux[3] = 0.0
+    edge.curve.flux_err[3] = 0.0
 
-    table = build_flux_table([*steady, faint, edge])
+    table = build_flux_table([*steady, faint, edge], FRAME_STARTS)
 
     assert table is not None
     row = table.star_ids.index("faint")
@@ -122,7 +122,7 @@ def test_a_star_with_no_errors_still_needs_a_positive_flux_in_every_frame() -> N
     unmeasured = _star("no_errors", 200.0, errors=False, seed=5, edits={7: -4.0})
     clean = _star("no_errors_positive", 200.0, errors=False, seed=6)
 
-    table = build_flux_table([*steady, unmeasured, clean])
+    table = build_flux_table([*steady, unmeasured, clean], FRAME_STARTS)
 
     assert table is not None
     assert math.isnan(table.fluxes[table.star_ids.index("no_errors"), 7])
@@ -137,7 +137,7 @@ def test_the_signal_to_noise_pool_takes_a_faint_good_star_and_turns_away_a_noisy
     faint_good = _star("faint_good", 60.0, edits={7: -3.0}, seed=21)
     noisy = _star("noisy", 10.0, seed=22)
 
-    table = build_flux_table([*steady, faint_good, noisy])
+    table = build_flux_table([*steady, faint_good, noisy], FRAME_STARTS)
 
     assert table is not None
     rules = dict(comparison_pool_rules(table))
@@ -160,10 +160,10 @@ def test_a_star_missing_from_a_few_frames_is_a_candidate_but_not_from_many() -> 
     many = _star("many_missing", 300.0, seed=32)
     for star, frames in ((few, [4]), (many, [1, 2, 3, 4, 5])):
         for frame in frames:
-            star.photometry.fluxes[frame] = 0.0
-            star.photometry.flux_errors[frame] = 0.0
+            star.curve.flux[frame] = 0.0
+            star.curve.flux_err[frame] = 0.0
 
-    table = build_flux_table([*steady, few, many])
+    table = build_flux_table([*steady, few, many], FRAME_STARTS)
 
     assert table is not None
     measured = comparison_pool_rules(table)[0][1]
@@ -174,9 +174,9 @@ def test_a_star_missing_from_a_few_frames_is_a_candidate_but_not_from_many() -> 
 def test_the_mean_and_scatter_keep_a_negative_point() -> None:
     """Dropping a point at or below zero would raise a faint star's mean."""
     values = [0.2, -0.1, 0.1, 0.3, -0.2, 0.2, 0.0, 0.4]
-    photometry = PhotometryResult(fluxes_normalized=values)
+    curve = make_curve(values)
 
-    mean, coefficient = flux_mean_and_coefficient_of_variation(photometry) or (math.nan, math.nan)
+    mean, coefficient = flux_mean_and_coefficient_of_variation(curve) or (math.nan, math.nan)
 
     assert mean == pytest.approx(np.mean(values))
     assert coefficient > 1.0
@@ -184,11 +184,15 @@ def test_the_mean_and_scatter_keep_a_negative_point() -> None:
 
 def test_the_series_keeps_a_negative_point_and_a_nonpositive_mean_gives_none() -> None:
     """A series keeps every finite point; a mean of zero or less gives none."""
-    positive_mean = StellarObject(id="faint")
-    positive_mean.photometry = PhotometryResult(
-        fluxes=[5.0, -1.0, 4.0, 6.0, 3.0, 5.0, 4.0, 5.0, 6.0, 4.0, 5.0, 4.0],
-        fluxes_normalized=[0.5, -0.1, 0.4, 0.6, 0.3, 0.5, 0.4, 0.5, 0.6, 0.4, 0.5, 0.4],
-        fluxes_normalized_errors=[0.1] * 12,
+    normalized = [0.5, -0.1, 0.4, 0.6, 0.3, 0.5, 0.4, 0.5, 0.6, 0.4, 0.5, 0.4]
+    positive_mean = make_state(
+        "faint",
+        curve=make_curve(
+            normalized,
+            flux=[5.0, -1.0, 4.0, 6.0, 3.0, 5.0, 4.0, 5.0, 6.0, 4.0, 5.0, 4.0],
+            normalized_err=[0.1] * 12,
+            detrended=False,
+        ),
     )
     series = extract_series(positive_mean)
 
@@ -198,9 +202,9 @@ def test_the_series_keeps_a_negative_point_and_a_nonpositive_mean_gives_none() -
     assert series.instrumental_magnitude is not None
     assert series.error_mag is not None
 
-    negative_mean = StellarObject(id="empty")
-    negative_mean.photometry = PhotometryResult(
-        fluxes=[-1.0] * 12, fluxes_normalized=[-0.1, 0.0] * 6, fluxes_normalized_errors=[0.1] * 12
+    negative_mean = make_state(
+        "empty",
+        curve=make_curve([-0.1, 0.0] * 6, flux=[-1.0] * 12, normalized_err=[0.1] * 12, detrended=False),
     )
     assert extract_series(negative_mean) is None
 
@@ -218,10 +222,10 @@ def test_a_session_where_no_star_is_measured_often_enough_says_why() -> None:
     stars = [_star(f"S{index}", 300.0, seed=index) for index in range(40)]
     for index, star in enumerate(stars):
         for frame in range(index % 28, index % 28 + 2):
-            star.photometry.fluxes[frame] = 0.0
-            star.photometry.flux_errors[frame] = 0.0
+            star.curve.flux[frame] = 0.0
+            star.curve.flux_err[frame] = 0.0
 
-    table = build_flux_table(stars)
+    table = build_flux_table(stars, FRAME_STARTS)
 
     assert table is not None
     selection = select_comparison_set(table)

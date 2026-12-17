@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.post_processing.record_quality import (
     stage_quality_rows,
@@ -31,6 +31,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance im
 from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality import (
     assess_processing_quality,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
     FRAME_SHAPE,
     ZERO_ORDER_XY,
@@ -54,7 +55,7 @@ NEW_PROCESSING_METRICS = (
 
 
 @pytest.fixture(scope="module")
-def pipeline_result() -> SpectroscopyResult:
+def pipeline_result() -> AppliedSpectrum:
     """Build one result from a noisy synthetic frame with the real pipeline.
 
     The trail is level (no tilt) and the grating is 33 mm from the sensor,
@@ -63,8 +64,8 @@ def pipeline_result() -> SpectroscopyResult:
 
     Returns
     -------
-    result : `SpectroscopyResult`
-        What the pipeline saved on the star.
+    result : `AppliedSpectrum`
+        The spectrum record the pipeline built.
     """
     camera = CameraConfig(
         name="ZWO ASI 533MM Pro",
@@ -90,42 +91,45 @@ def pipeline_result() -> SpectroscopyResult:
     image = _ArrayImage(frame.image, header={"AIRMASS": 1.4})
     extraction = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
     star = StellarObject(id="TestStar")
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
-    assert star.spectroscopy is not None
-    return star.spectroscopy
+    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
+    assert applied is not None
+    return applied
 
 
 # ------------------------------------------------------- the stored arrays
 
 
-def test_the_error_array_lines_up_with_the_intensities(pipeline_result: SpectroscopyResult) -> None:
+def test_the_error_array_lines_up_with_the_intensities(pipeline_result: AppliedSpectrum) -> None:
     """One positive finite error per kept sample, in the same order."""
-    errors = np.array(pipeline_result.intensity_errors)
+    errors = pipeline_result.flux_errors
 
-    assert errors.shape == (len(pipeline_result.intensities),)
+    assert errors is not None
+    assert errors.shape == pipeline_result.flux.shape
     assert errors.shape == (len(pipeline_result.wavelengths_angstrom),)
-    assert np.all(np.isfinite(errors))
-    assert np.all(errors > 0)
+    finite = np.isfinite(pipeline_result.flux)
+    assert np.all(np.isfinite(errors[finite]))
+    assert np.all(errors[finite] > 0)
     # The unusable samples were dropped from the brightness, so the arrays
     # are shorter than the request; the errors were dropped with the same mask.
-    assert pipeline_result.valid_fraction is not None and pipeline_result.valid_fraction < 1.0
+    assert pipeline_result.extraction.valid_fraction is not None
+    assert pipeline_result.extraction.valid_fraction < 1.0
 
 
-def test_the_signal_to_noise_of_a_known_frame_is_plausible(pipeline_result: SpectroscopyResult) -> None:
+def test_the_signal_to_noise_of_a_known_frame_is_plausible(pipeline_result: AppliedSpectrum) -> None:
     """The per-sample error matches the frame's photon and read noise.
 
     The trail holds 3000 ADU per column over a box of about 21 rows on a sky
     of 150 ADU per pixel. With the gain of the camera profile the signal to
-    noise is 3000 over the square root of the summed variance.
+    noise is 3000 over the square root of the summed variance. The extraction
+    result keeps the error in the camera's own units, before the corrections.
     """
-    model = pipeline_result.intensity_noise_model
-    assert model is not None
+    model = PixelNoiseModel(**pipeline_result.result["intensity_noise_model"])
     box_rows = 21
     expected_variance = (3000.0 + box_rows * 150.0) / model.gain_e_per_adu + box_rows * (
         model.read_noise_e / model.gain_e_per_adu
     ) ** 2
-    samples = np.array(pipeline_result.intensities)[:200]
-    errors = np.array(pipeline_result.intensity_errors)[:200]
+    samples = np.array(pipeline_result.result["intensities"])[:200]
+    errors = np.array(pipeline_result.result["intensity_errors"])[:200]
     on_trail = samples > 1500.0
 
     # Sky subtraction adds the sky estimate's variance, a few tens of percent
@@ -134,17 +138,15 @@ def test_the_signal_to_noise_of_a_known_frame_is_plausible(pipeline_result: Spec
     assert 1.0 < ratio < 1.6
 
 
-def test_corrected_errors_scale_with_the_brightness(pipeline_result: SpectroscopyResult) -> None:
+def test_corrected_errors_scale_with_the_brightness(pipeline_result: AppliedSpectrum) -> None:
     """The relative error is the same before and after the corrections."""
-    corrected = pipeline_result.response_corrected_intensities
-    corrected_errors = pipeline_result.response_corrected_intensity_errors
-    assert corrected is not None and corrected_errors is not None
+    corrected = pipeline_result.flux
+    corrected_errors = pipeline_result.flux_errors
+    assert corrected_errors is not None
     assert len(corrected_errors) == len(corrected)
 
-    brightness = np.array(pipeline_result.intensities)
-    errors = np.array(pipeline_result.intensity_errors)
-    corrected = np.array(corrected)
-    corrected_errors = np.array(corrected_errors)
+    brightness = np.array(pipeline_result.result["intensities"])
+    errors = np.array(pipeline_result.result["intensity_errors"])
     # The errors are NaN exactly where the brightness is NaN (outside the
     # response's range).
     assert np.array_equal(np.isnan(corrected), np.isnan(corrected_errors))
@@ -155,11 +157,10 @@ def test_corrected_errors_scale_with_the_brightness(pipeline_result: Spectroscop
     )
 
 
-def test_the_noise_model_record_is_stored(pipeline_result: SpectroscopyResult) -> None:
-    """The gain, read noise and assumptions travel with the errors."""
-    model = pipeline_result.intensity_noise_model
+def test_the_noise_model_assumptions_set_the_flags_and_the_headline(pipeline_result: AppliedSpectrum) -> None:
+    """The gain and read noise behind the errors set the flags."""
+    model = PixelNoiseModel(**pipeline_result.result["intensity_noise_model"])
 
-    assert model is not None
     assert model.gain_e_per_adu > 0
     assert model.read_noise_e >= 0
     assert model.adu_per_stored_unit == pytest.approx(1.0)
@@ -167,42 +168,24 @@ def test_the_noise_model_record_is_stored(pipeline_result: SpectroscopyResult) -
     flags = pipeline_result.stage_quality[1].flags
     assert ("gain_assumed" in flags) == model.gain_is_assumed
     assert ("read_noise_assumed" in flags) == model.read_noise_is_assumed
+    headline = pipeline_result.quality.signal_to_noise
+    assert headline is not None
+    assert (headline.status.value == "assumed") == (model.gain_is_assumed or model.read_noise_is_assumed)
 
 
-def test_the_new_fields_round_trip_through_camel_case(pipeline_result: SpectroscopyResult) -> None:
-    """The error arrays and the noise model survive a camelCase round trip."""
-    dumped = pipeline_result.model_dump(by_alias=True)
+def test_the_error_bars_are_the_spectrums_uncertainty(pipeline_result: AppliedSpectrum) -> None:
+    """The record keeps the error bars as the spectrum's own uncertainty."""
+    uncertainty = pipeline_result.spectrum.data.uncertainty
 
-    assert len(dumped["intensityErrors"]) == len(pipeline_result.intensities)
-    assert "responseCorrectedIntensityErrors" in dumped
-    assert set(dumped["intensityNoiseModel"]) == {
-        "gainEPerAdu",
-        "readNoiseE",
-        "gainIsAssumed",
-        "readNoiseIsAssumed",
-        "aduPerStoredUnit",
-        "framesAveraged",
-        "framesAreAssumed",
-        "rejectionMapUsed",
-    }
-    reloaded = SpectroscopyResult.model_validate(dumped)
-    assert reloaded.intensity_errors == pipeline_result.intensity_errors
-    assert reloaded.intensity_noise_model == pipeline_result.intensity_noise_model
-
-
-def test_a_result_saved_before_the_errors_still_loads() -> None:
-    """The new fields default to `None`."""
-    result = SpectroscopyResult.model_validate({"wavelengthsAngstrom": [5000.0], "intensities": [1.0]})
-
-    assert result.intensity_errors is None
-    assert result.response_corrected_intensity_errors is None
-    assert result.intensity_noise_model is None
+    assert uncertainty is not None
+    assert uncertainty.uncertainty_type == "std"
+    assert uncertainty.array.shape == pipeline_result.flux.shape
 
 
 # ---------------------------------------------------------- the checkpoints
 
 
-def test_checkpoint_one_carries_the_signal_to_noise_metrics(pipeline_result: SpectroscopyResult) -> None:
+def test_checkpoint_one_carries_the_signal_to_noise_metrics(pipeline_result: AppliedSpectrum) -> None:
     """The pre-processing checkpoint has three finite, unjudged metrics."""
     metrics = by_name(pipeline_result.stage_quality[1])
 
@@ -220,7 +203,7 @@ def test_checkpoint_one_carries_the_signal_to_noise_metrics(pipeline_result: Spe
 
 
 def test_checkpoint_two_carries_the_equivalent_width_and_chi_square_metrics(
-    pipeline_result: SpectroscopyResult,
+    pipeline_result: AppliedSpectrum,
 ) -> None:
     """The processing checkpoint has the new metrics, with no limits."""
     metrics = by_name(pipeline_result.stage_quality[2])
@@ -243,7 +226,7 @@ def test_checkpoint_two_carries_the_equivalent_width_and_chi_square_metrics(
     assert "depth" in hbeta  # the depth fields are kept
 
 
-def test_the_classification_candidates_carry_the_chi_square(pipeline_result: SpectroscopyResult) -> None:
+def test_the_classification_candidates_carry_the_chi_square(pipeline_result: AppliedSpectrum) -> None:
     """Every stored candidate has a reduced chi-square next to its RMS."""
     candidates = pipeline_result.self_determined_spectral_type_candidates
 
@@ -255,12 +238,9 @@ def test_the_classification_candidates_carry_the_chi_square(pipeline_result: Spe
     )
 
 
-def test_the_run_summary_takes_medians_of_the_new_metrics(pipeline_result: SpectroscopyResult) -> None:
+def test_the_run_summary_takes_medians_of_the_new_metrics(pipeline_result: AppliedSpectrum) -> None:
     """The roll-up picks the new metrics up by name, with no change to it."""
-    star = StellarObject(id="TestStar")
-    star.spectroscopy = pipeline_result
-
-    rollup = summarize_stage_quality(stage_quality_rows([star]))
+    rollup = summarize_stage_quality(stage_quality_rows([pipeline_result.record]))
 
     assert rollup is not None
     by_stage = {entry.stage: entry for entry in rollup}

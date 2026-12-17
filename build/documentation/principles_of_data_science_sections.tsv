@@ -1,0 +1,114 @@
+# Sections of OpenStax "Principles of Data Science" (CC BY 4.0), one per line: web address slug, tab, number and title.
+# Read from the book's table of contents on openstax.org on 2026-12-16. A "Learn more" link on the documentation site must name a section listed in one of the book files (test_documentation_site.py).
+preface	Preface
+1-introduction	Introduction
+1-1-what-is-data-science	1.1 What Is Data Science?
+1-2-data-science-in-practice	1.2 Data Science in Practice
+1-3-data-and-datasets	1.3 Data and Datasets
+1-4-using-technology-for-data-science	1.4 Using Technology for Data Science
+1-5-data-science-with-python	1.5 Data Science with Python
+1-key-terms	Key Terms
+1-group-project	Group Project
+1-chapter-review	Chapter Review
+1-critical-thinking	Critical Thinking
+1-quantitative-problems	Quantitative Problems
+1-references	References
+2-introduction	Introduction
+2-1-overview-of-data-collection-methods	2.1 Overview of Data Collection Methods
+2-2-survey-design-and-implementation	2.2 Survey Design and Implementation
+2-3-web-scraping-and-social-media-data-collection	2.3 Web Scraping and Social Media Data Collection
+2-4-data-cleaning-and-preprocessing	2.4 Data Cleaning and Preprocessing
+2-5-handling-large-datasets	2.5 Handling Large Datasets
+2-key-terms	Key Terms
+2-group-project	Group Project
+2-critical-thinking	Critical Thinking
+2-references	References
+3-introduction	Introduction
+3-1-measures-of-center	3.1 Measures of Center
+3-2-measures-of-variation	3.2 Measures of Variation
+3-3-measures-of-position	3.3 Measures of Position
+3-4-probability-theory	3.4 Probability Theory
+3-5-discrete-and-continuous-probability-distributions	3.5 Discrete and Continuous Probability Distributions
+3-key-terms	Key Terms
+3-group-project	Group Project
+3-quantitative-problems	Quantitative Problems
+4-introduction	Introduction
+4-1-statistical-inference-and-confidence-intervals	4.1 Statistical Inference and Confidence Intervals
+4-2-hypothesis-testing	4.2 Hypothesis Testing
+4-3-correlation-and-linear-regression-analysis	4.3 Correlation and Linear Regression Analysis
+4-4-analysis-of-variance-anova	4.4 Analysis of Variance (ANOVA)
+4-key-terms	Key Terms
+4-group-project	Group Project
+4-quantitative-problems	Quantitative Problems
+5-introduction	Introduction
+5-1-introduction-to-time-series-analysis	5.1 Introduction to Time Series Analysis
+5-2-components-of-time-series-analysis	5.2 Components of Time Series Analysis
+5-3-time-series-forecasting-methods	5.3 Time Series Forecasting Methods
+5-4-forecast-evaluation-methods	5.4 Forecast Evaluation Methods
+5-key-terms	Key Terms
+5-group-project	Group Project
+5-critical-thinking	Critical Thinking
+5-quantitative-problems	Quantitative Problems
+6-introduction	Introduction
+6-1-what-is-machine-learning	6.1 What Is Machine Learning?
+6-2-classification-using-machine-learning	6.2 Classification Using Machine Learning
+6-3-machine-learning-in-regression-analysis	6.3 Machine Learning in Regression Analysis
+6-4-decision-trees	6.4 Decision Trees
+6-5-other-machine-learning-techniques	6.5 Other Machine Learning Techniques
+6-key-terms	Key Terms
+6-group-project	Group Project
+6-chapter-review	Chapter Review
+6-critical-thinking	Critical Thinking
+6-quantitative-problems	Quantitative Problems
+6-references	References
+7-introduction	Introduction
+7-1-introduction-to-neural-networks	7.1 Introduction to Neural Networks
+7-2-backpropagation	7.2 Backpropagation
+7-3-introduction-to-deep-learning	7.3 Introduction to Deep Learning
+7-4-convolutional-neural-networks	7.4 Convolutional Neural Networks
+7-5-natural-language-processing	7.5 Natural Language Processing
+7-key-terms	Key Terms
+7-group-project	Group Project
+7-chapter-review	Chapter Review
+7-critical-thinking	Critical Thinking
+7-quantitative-problems	Quantitative Problems
+7-references	References
+8-introduction	Introduction
+8-1-ethics-in-data-collection	8.1 Ethics in Data Collection
+8-2-ethics-in-data-analysis-and-modeling	8.2 Ethics in Data Analysis and Modeling
+8-3-ethics-in-visualization-and-reporting	8.3 Ethics in Visualization and Reporting
+8-key-terms	Key Terms
+8-group-project	Group Project
+8-chapter-review	Chapter Review
+8-critical-thinking	Critical Thinking
+8-references	References
+9-introduction	Introduction
+9-1-encoding-univariate-data	9.1 Encoding Univariate Data
+9-2-encoding-data-that-change-over-time	9.2 Encoding Data That Change Over Time
+9-3-graphing-probability-distributions	9.3 Graphing Probability Distributions
+9-4-geospatial-and-heatmap-data-visualization-using-python	9.4 Geospatial and Heatmap Data Visualization Using Python
+9-5-multivariate-and-network-data-visualization-using-python	9.5 Multivariate and Network Data Visualization Using Python
+9-key-terms	Key Terms
+9-group-project	Group Project
+9-critical-thinking	Critical Thinking
+10-introduction	Introduction
+10-1-writing-an-informative-report	10.1 Writing an Informative Report
+10-2-validating-your-model	10.2 Validating Your Model
+10-3-effective-executive-summaries	10.3 Effective Executive Summaries
+10-key-terms	Key Terms
+10-group-project	Group Project
+10-chapter-review	Chapter Review
+10-critical-thinking	Critical Thinking
+10-references	References
+a-appendix-a-review-of-excel-for-data-science	Appendix A Appendix A: Review of Excel for Data Science
+b-appendix-b-review-of-r-studio-for-data-science	Appendix B Appendix B: Review of R Studio for Data Science
+c-appendix-c-review-of-python-algorithms	Appendix C Appendix C: Review of Python Algorithms
+d-appendix-d-review-of-python-functions	Appendix D Appendix D: Review of Python Functions
+chapter-1	Chapter 1
+chapter-3	Chapter 3
+chapter-5	Chapter 5
+chapter-6	Chapter 6
+chapter-7	Chapter 7
+chapter-8	Chapter 8
+chapter-10	Chapter 10
+index	Index

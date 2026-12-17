@@ -42,6 +42,7 @@ estimates. The fallback factor of 1.5 is the factor Osborn et al.
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -49,7 +50,6 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.quality_summary import SessionScintillationRecord
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -64,6 +64,7 @@ from astrometricslib.pipelines.photometry.processing.noise_budget import (
     MAGNITUDES_PER_FRACTION,
     scintillation_relative_noise,
 )
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 __all__ = [
     "SOURCE_FALLBACK",
@@ -317,7 +318,8 @@ def fit_scintillation_coefficient(
 
 
 def _young_fraction_by_timestamp(
-    stars: list[StellarObject],
+    states: Sequence[StarRunState],
+    frame_starts: Sequence[datetime],
     exposure_s: dict[datetime, float],
     aperture_diameter_mm: float,
     site_elevation_m: float,
@@ -326,8 +328,10 @@ def _young_fraction_by_timestamp(
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The session's stars; each light curve holds the frame's airmass.
+    frame_starts : `~collections.abc.Sequence` [`datetime`]
+        The exposure start of each frame, by ``frame_index``.
     exposure_s : `dict` [`datetime`, `float`]
         The exposure of each frame.
     aperture_diameter_mm : `float`
@@ -342,12 +346,12 @@ def _young_fraction_by_timestamp(
         exposure. Frames without either are left out.
     """
     airmass_by_timestamp: dict[datetime, float] = {}
-    for star in stars:
-        photometry = star.photometry
-        if photometry is None or len(photometry.airmasses) != len(photometry.timestamps):
-            continue
-        for timestamp, airmass in zip(photometry.timestamps, photometry.airmasses, strict=True):
-            airmass_by_timestamp.setdefault(timestamp, airmass)
+    for state in states:
+        curve = state.curve
+        # The first star that has a frame gives its airmass.
+        new_frames, first_position = np.unique(curve.frame_index, return_index=True)
+        for frame, airmass in zip(new_frames.tolist(), curve.airmass[first_position].tolist(), strict=True):
+            airmass_by_timestamp.setdefault(frame_starts[frame], airmass)
     young: dict[datetime, float] = {}
     for timestamp, airmass in airmass_by_timestamp.items():
         exposure = exposure_s.get(timestamp)
@@ -406,12 +410,14 @@ def _record(
 
 
 def build_scintillation_term(
-    stars: list[StellarObject],
+    states: Sequence[StarRunState],
+    frame_starts: Sequence[datetime],
     exposure_s: dict[datetime, float],
     aperture_diameter_mm: float | None,
     aperture_reason: str | None,
     site_elevation_m: float,
     maximum_comparison_stars: int | None = None,
+    listed_variable: Sequence[bool] | None = None,
 ) -> ScintillationTerm:
     """Decide the scintillation term of one session.
 
@@ -420,8 +426,10 @@ def build_scintillation_term(
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The session's stars with their raw light curves.
+    frame_starts : `~collections.abc.Sequence` [`datetime`]
+        The exposure start of each frame, by ``frame_index``.
     exposure_s : `dict` [`datetime`, `float`]
         The exposure of each frame.
     aperture_diameter_mm : `float` or `None`
@@ -435,6 +443,8 @@ def build_scintillation_term(
         it. The fallback factor does not.
     maximum_comparison_stars : `int`, optional
         The cap on the comparison set, as in `select_comparison_set`.
+    listed_variable : `~collections.abc.Sequence` [`bool`], optional
+        Whether a catalog lists each star of ``states`` as variable.
 
     Returns
     -------
@@ -444,7 +454,9 @@ def build_scintillation_term(
     if aperture_diameter_mm is None:
         reason = aperture_reason or "the telescope's aperture is not known"
         return ScintillationTerm(_record(SOURCE_NONE, reason=f"no term added: {reason}"), {})
-    young = _young_fraction_by_timestamp(stars, exposure_s, aperture_diameter_mm, site_elevation_m)
+    young = _young_fraction_by_timestamp(
+        states, frame_starts, exposure_s, aperture_diameter_mm, site_elevation_m
+    )
     if not young:
         return ScintillationTerm(
             _record(SOURCE_NONE, reason="no term added: no frame gave an airmass and an exposure"), {}
@@ -481,7 +493,7 @@ def build_scintillation_term(
         )
         return ScintillationTerm(record, {stamp: fallback_factor * value for stamp, value in young.items()})
 
-    table = build_flux_table(stars)
+    table = build_flux_table(states, frame_starts, listed_variable)
     if table is None:
         return fallback("no star has a positive flux in any frame")
     selection = select_comparison_set(table, maximum_comparison_stars)
@@ -526,36 +538,36 @@ def build_scintillation_term(
 
 
 def add_scintillation_in_quadrature(
-    stars: list[StellarObject], fraction_by_timestamp: dict[datetime, float]
+    states: Sequence[StarRunState],
+    frame_starts: Sequence[datetime],
+    fraction_by_timestamp: dict[datetime, float],
 ) -> None:
     """Add the term to every point's flux error, in place.
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
-        The session's stars. A star whose errors do not line up with its
-        timestamps keeps them as they are.
+    states : `~collections.abc.Sequence` [`StarRunState`]
+        The session's stars.
+    frame_starts : `~collections.abc.Sequence` [`datetime`]
+        The exposure start of each frame, by ``frame_index``.
     fraction_by_timestamp : `dict` [`datetime`, `float`]
         The term of each frame as a fraction of a star's flux. A frame that
         is not listed keeps its errors.
     """
-    for star in stars:
-        photometry = star.photometry
-        if photometry is None or not photometry.flux_errors:
+    fraction_by_frame = np.array(
+        [fraction_by_timestamp.get(stamp, math.nan) for stamp in frame_starts], dtype=float
+    )
+    for state in states:
+        curve = state.curve
+        if not len(curve) or not np.isfinite(curve.flux_err).any():
             continue
-        if not (len(photometry.flux_errors) == len(photometry.fluxes) == len(photometry.timestamps)):
-            continue
-        # The same sum as `_combine`, written out: the call is made for every
-        # point of every star (2.1 million times on M 27).
-        photometry.flux_errors = [
-            error
-            if (fraction := fraction_by_timestamp.get(stamp)) is None
-            or not (math.isfinite(error) and math.isfinite(flux))
-            else math.hypot(error, fraction * max(flux, 0.0))
-            for error, flux, stamp in zip(
-                photometry.flux_errors, photometry.fluxes, photometry.timestamps, strict=True
-            )
-        ]
+        fractions = fraction_by_frame[curve.frame_index]
+        applies = np.isfinite(fractions) & np.isfinite(curve.flux_err) & np.isfinite(curve.flux)
+        curve.flux_err = np.where(
+            applies,
+            np.hypot(curve.flux_err, np.where(applies, fractions, 0.0) * np.maximum(curve.flux, 0.0)),
+            curve.flux_err,
+        )
 
 
 def _combine(error: float, flux: float, fraction: float | None) -> float:

@@ -67,13 +67,13 @@ the limits.
 
 import math
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
 import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -81,9 +81,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
-    is_listed_as_variable,
-)
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # The fewest comparison stars a session may end with. Below this, the
@@ -466,7 +464,11 @@ class EnsembleSignal:
     member_level_errors: np.ndarray | None
 
 
-def build_flux_table(stars: list[StellarObject]) -> FluxTable | None:
+def build_flux_table(
+    states: Sequence[StarRunState],
+    frame_starts: Sequence[datetime],
+    listed_variable: Sequence[bool] | None = None,
+) -> FluxTable | None:
     """Lay out every star's flux, error and saturation flags as a table.
 
     A frame is usable when at least `MINIMUM_USABLE_FRAME_FRACTION` of the
@@ -478,8 +480,14 @@ def build_flux_table(stars: list[StellarObject]) -> FluxTable | None:
 
     Parameters
     ----------
-    stars : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The session's stars with their raw light curves.
+    frame_starts : `~collections.abc.Sequence` [`datetime.datetime`]
+        The exposure start of each frame of the session, in the order of the
+        frame table (the ``frame_index`` of a point is a position in it).
+    listed_variable : `~collections.abc.Sequence` [`bool`], optional
+        For each star of ``states``, whether a catalog lists it as variable
+        (``catalog.variability``). Left out, no star is listed.
 
     Returns
     -------
@@ -488,48 +496,43 @@ def build_flux_table(stars: list[StellarObject]) -> FluxTable | None:
         positive flux.
     """
     minimum_usable_frame_fraction = resolve(MINIMUM_USABLE_FRAME_FRACTION).value
-    tracked = [star for star in stars if star.photometry is not None and star.photometry.fluxes]
-    stamps = sorted({stamp for star in tracked for stamp in star.photometry.timestamps})
-    if not stamps:
+    tracked_rows = [row for row, state in enumerate(states) if len(state.curve)]
+    present_frames = np.unique(
+        np.concatenate([states[row].curve.frame_index for row in tracked_rows])
+        if tracked_rows
+        else np.zeros(0, dtype=np.int64)
+    )
+    if present_frames.size == 0:
         return None
-    column = {stamp: index for index, stamp in enumerate(stamps)}
-    row_count, frame_count = len(tracked), len(stamps)
+    # The frames are numbered in the order of their exposure start.
+    stamps = [frame_starts[index] for index in present_frames.tolist()]
+    row_count, frame_count = len(tracked_rows), len(stamps)
     fluxes = np.full((row_count, frame_count), np.nan)
     errors = np.full((row_count, frame_count), np.nan)
     ever_saturated = np.zeros(row_count, dtype=bool)
     saturation_trusted = np.ones(row_count, dtype=bool)
-    listed_variable = np.zeros(row_count, dtype=bool)
+    listed = np.zeros(row_count, dtype=bool)
     crowded = np.zeros(row_count, dtype=bool)
-    for row, star in enumerate(tracked):
-        light_curve = star.photometry
-        count = min(len(light_curve.timestamps), len(light_curve.fluxes))
-        flags = light_curve.is_saturated
-        if flags and len(flags) != len(light_curve.timestamps):
-            saturation_trusted[row] = False
-        elif flags:
-            ever_saturated[row] = any(flags[:count])
-        errors_line_up = bool(light_curve.flux_errors) and len(light_curve.flux_errors) == len(
-            light_curve.timestamps
-        )
-        # One star's points are placed with array operations, because the
-        # table holds tens of thousands of stars. A point counts when its flux
-        # is finite. With an error, the measured flux counts even when it is
-        # zero or below, and a zero error means the star was not measured (it
-        # was too close to the frame edge). Without errors, the flux must be
-        # above zero.
-        star_fluxes = np.array(light_curve.fluxes[:count], dtype=float)
-        counted = np.isfinite(star_fluxes)
-        if errors_line_up:
-            star_errors = np.array(light_curve.flux_errors[:count], dtype=float)
-            counted &= np.isfinite(star_errors) & (star_errors > 0)
+    for table_row, state_row in enumerate(tracked_rows):
+        curve = states[state_row].curve
+        ever_saturated[table_row] = bool(curve.saturated.any())
+        # A point counts when its flux is finite. With an error, the measured
+        # flux counts even when it is zero or below, and a zero error means
+        # the star was not measured (it was too close to the frame edge).
+        # Without errors, the flux must be above zero.
+        counted = np.isfinite(curve.flux)
+        has_errors = bool(np.isfinite(curve.flux_err).any())
+        if has_errors:
+            counted &= np.isfinite(curve.flux_err) & (curve.flux_err > 0)
         else:
-            counted &= star_fluxes > 0
-        columns = np.array([column[stamp] for stamp in light_curve.timestamps[:count]], dtype=int)[counted]
-        fluxes[row, columns] = star_fluxes[counted]
-        if errors_line_up:
-            errors[row, columns] = star_errors[counted]
-        listed_variable[row] = is_listed_as_variable(star)
-        crowded[row] = bool(light_curve.crowded)
+            counted &= curve.flux > 0
+        columns = np.searchsorted(present_frames, curve.frame_index[counted])
+        fluxes[table_row, columns] = curve.flux[counted]
+        if has_errors:
+            errors[table_row, columns] = curve.flux_err[counted]
+        if listed_variable is not None:
+            listed[table_row] = bool(listed_variable[state_row])
+        crowded[table_row] = bool(states[state_row].crowded)
 
     positive = fluxes > 0
     measured_per_frame = np.sum(positive, axis=0)
@@ -538,17 +541,17 @@ def build_flux_table(stars: list[StellarObject]) -> FluxTable | None:
         return None
     usable = measured_per_frame >= minimum_usable_frame_fraction * typical
     return FluxTable(
-        star_ids=tuple(star.id for star in tracked),
+        star_ids=tuple(states[row].star_id for row in tracked_rows),
         timestamps=tuple(stamp for stamp, keep in zip(stamps, usable, strict=True) if keep),
         fluxes=fluxes[:, usable],
         errors=errors[:, usable],
         ever_saturated=ever_saturated,
         saturation_trusted=saturation_trusted,
-        listed_variable=listed_variable,
+        listed_variable=listed,
         unusable_timestamps=tuple(stamp for stamp, keep in zip(stamps, usable, strict=True) if not keep),
         unusable_fluxes=np.where(positive[:, ~usable], fluxes[:, ~usable], np.nan),
         unusable_errors=np.where(positive[:, ~usable], errors[:, ~usable], np.nan),
-        crowded=crowded if any(star.photometry.crowded is not None for star in tracked) else None,
+        crowded=crowded if any(states[row].crowded is not None for row in tracked_rows) else None,
     )
 
 

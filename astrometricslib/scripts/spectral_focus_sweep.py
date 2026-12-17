@@ -314,15 +314,12 @@ def measure_frame(
     if star_position is None:
         # Imported here: placement is only needed when no position is given.
         from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
-            build_zero_order_context,
+            build_zero_order_placements,
         )
 
-        context = build_zero_order_context(image, pipeline.config)
-        star = select_standard_star(context.stellar_objects, context.image.data.shape)
-        star_position = (
-            float(star.star_data.get("x_centroid", star.star_data.get("xcentroid"))),
-            float(star.star_data.get("y_centroid", star.star_data.get("ycentroid"))),
-        )
+        placements = build_zero_order_placements(image, pipeline.config)
+        star = select_standard_star(placements, image.data.shape)
+        star_position = (float(star.x), float(star.y))
     results = pipeline.process_image(image, target_stars=[star_position])
     if not results:
         raise ProcessingError(f"No spectrum could be extracted from {path} at {star_position}.")

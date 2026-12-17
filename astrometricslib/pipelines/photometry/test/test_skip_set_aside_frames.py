@@ -21,6 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from astropy.table import Table
 
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.photometry import runner
@@ -81,9 +82,19 @@ def no_frames_set_aside(monkeypatch: pytest.MonkeyPatch) -> None:
 def a_current_stack(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give the run a stack whose astrometry result is current."""
     monkeypatch.setattr(runner, "newest_stack_path", lambda *_arguments, **_keywords: "/stack.fits")
-    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: object())
+    detections = Table({"star_id": ["Gaia DR3 1"]})
+    monkeypatch.setattr(
+        runner, "stack_entry_for_path", lambda *_arguments: SimpleNamespace(detections=detections)
+    )
     monkeypatch.setattr(runner, "read_stack_orientation", lambda *_arguments: object())
-    monkeypatch.setattr(runner, "read_header", lambda *_arguments, **_keywords: {})
+    monkeypatch.setattr(
+        runner, "read_header", lambda *_arguments, **_keywords: {"NAXIS1": 100, "NAXIS2": 100}
+    )
+    monkeypatch.setattr(
+        runner,
+        "predict_gaia_depth_from_header",
+        lambda *_arguments, **_keywords: SimpleNamespace(query_depth=18.0),
+    )
 
 
 def set_aside(monkeypatch: pytest.MonkeyPatch, frames: list[FrameRecord], indexes: set[int]) -> None:
@@ -194,12 +205,12 @@ def test_a_night_where_every_frame_is_set_aside_is_left_out_with_a_warning(
     assert len(result.payload["input_logged_warnings"]) == 1
 
 
-def test_a_stack_with_no_current_identification_leaves_nothing_to_measure(
+def test_a_stack_with_no_detections_leaves_nothing_to_measure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Without the stack's identification the run has no star list."""
+    """Without the stack's detections the run has no star list."""
     monkeypatch.setattr(runner, "newest_stack_path", lambda *_arguments, **_keywords: "/stack.fits")
-    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: None)
+    monkeypatch.setattr(runner, "stack_entry_for_path", lambda *_arguments: SimpleNamespace(detections=None))
     request = PipelineRequest(target=Target(id="M 99", frames=make_frames()), catalog_access=None, options={})
 
     result = runner.PhotometryPipelineAdapter().process_input(request)

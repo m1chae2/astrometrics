@@ -9,14 +9,21 @@ low signal-to-noise, a saturated star is exempt, a saturated extended core is
 tested, the fallback ladder (3 by 3 grid, one shape, no test) works, a
 failure keeps every detection with a warning, and the saved detection list
 (file version 5) keeps the dropped detections. A crowded field is checked on
-its own: the local background keeps a star that sits in a broad glow, and a
-neighbor that is not in the list is fitted along with the star but not
-returned.
+its own: the local background keeps a star that sits in a broad glow, a
+listed neighbor is fitted with the star, and the fit is one round that adds no
+source of its own, so a bright star with a slightly different shape still
+scores as a star. The work in worker processes is checked last: the cut into
+blocks gives the numbers of one worker, and one set of processes serves every
+test of a `point_source_worker_pool` block and stops at its end. A detection
+below the fit's signal-to-noise floor is not fitted and keeps the prior. The
+astrometry run's single search carries the close-pair list's scores to its
+solving list.
 """
 
 import functools
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +34,7 @@ from scipy.signal import fftconvolve
 
 from astrometricslib import Astrometrics
 from astrometricslib.models.quality.image_measurements import FoundStars
+from astrometricslib.models.tuned_parameter import EvidenceStatus
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
 from astrometricslib.pipelines.astrometry.processing import detections as detections_module
 from astrometricslib.pipelines.astrometry.processing import point_source_test as point_source_module
@@ -42,9 +50,11 @@ from astrometricslib.pipelines.astrometry.processing.point_source_test import (
     STATUS_UNTESTED,
     clear_point_source_cache,
     measure_star_width,
+    point_source_settings,
+    point_source_worker_pool,
     score_point_sources,
 )
-from astrometricslib.pipelines.astrometry.processing.star_detection import find_unique_stars
+from astrometricslib.pipelines.astrometry.processing.star_detection import find_run_stars, find_unique_stars
 
 FWHM = 3.0
 SIZE = 450
@@ -53,15 +63,15 @@ SATURATION_LEVEL = 3000.0
 SKY = 100.0
 
 
-def _moffat(shape: tuple[int, int], x: float, y: float) -> np.ndarray:
-    """Make a Moffat star (beta 3, FWHM 3 pixels) that sums to 1.
+def _moffat(shape: tuple[int, int], x: float, y: float, fwhm: float = FWHM) -> np.ndarray:
+    """Make a Moffat star (beta 3, FWHM 3 pixels unless given) that sums to 1.
 
     Returns
     -------
     star : `numpy.ndarray`
         The star on an image of the given shape.
     """
-    alpha = FWHM / (2.0 * np.sqrt(2.0 ** (1.0 / 3.0) - 1.0))
+    alpha = fwhm / (2.0 * np.sqrt(2.0 ** (1.0 / 3.0) - 1.0))
     rows, columns = np.mgrid[0 : shape[0], 0 : shape[1]]
     profile = (1.0 + ((columns - x) ** 2 + (rows - y) ** 2) / alpha**2) ** -3.0
     return profile / profile.sum()
@@ -296,7 +306,7 @@ def test_disks_are_dropped_and_stars_are_kept_above_a_signal_to_noise_of_ten(sco
     stars = _probabilities(scored, "star", 12.0)
     clean = _probabilities(scored, "clean")
     # Of the 12 disks, a barely extended one (half-light radius near 0.35 star
-    # widths) can be fitted as a star plus a residual source, so a few stay.
+    # widths) fits almost as well as a star, so a few stay.
     assert np.mean(disks < threshold) >= 0.8
     assert np.mean(stars >= threshold) >= 0.95
     assert np.mean(clean >= threshold) >= 0.98
@@ -305,11 +315,60 @@ def test_disks_are_dropped_and_stars_are_kept_above_a_signal_to_noise_of_ten(sco
 
 
 def test_probabilities_stay_near_one_half_at_very_low_signal_to_noise(scored: dict) -> None:
-    """With no signal-to-noise floor, faint objects stay near the prior."""
+    """Faint objects stay near the prior, fitted or not."""
     threshold = float(point_source_module.POINT_SOURCE_DROP_PROBABILITY.default)
     faint = np.concatenate([_probabilities(scored, "faint_star"), _probabilities(scored, "faint_disk")])
     assert np.all(faint >= threshold)
     assert 0.25 < float(np.median(faint)) < 0.85
+
+
+def test_a_detection_below_the_fit_floor_is_not_fitted_and_keeps_the_prior(scored: dict) -> None:
+    """Below the floor a detection is untested at the prior; above, fitted."""
+    scores = scored["scores"]
+    floor = float(point_source_module.POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE.default)
+    prior = float(point_source_module.POINT_SOURCE_PRIOR.default)
+    # The saturated objects have their own rules (see the tests below).
+    unsaturated = np.array([not item["kind"].startswith("saturated") for item in scored["truth"]])
+    below = np.flatnonzero(unsaturated & np.isfinite(scores.snr) & (scores.snr < floor))
+    assert below.size > 0
+    assert np.all(scores.probability[below] == prior)
+    assert np.all(np.isnan(scores.qfit[below])) and np.all(np.isnan(scores.cfit[below]))
+    assert {scores.status[index] for index in below} == {STATUS_UNTESTED}
+    faint_above = [
+        index
+        for index, item in enumerate(scored["truth"])
+        if item["kind"].startswith("faint") and scores.snr[index] >= floor
+    ]
+    assert faint_above
+    assert all(scores.status[index] == STATUS_TESTED for index in faint_above)
+
+
+def test_a_detection_below_the_fit_floor_is_fitted_when_the_floor_is_lowered(
+    scored: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The floor alone keeps the faint detections from the fit."""
+    parameter = point_source_module.POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE
+    floor = float(parameter.default)
+    monkeypatch.setattr(
+        point_source_module,
+        "POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE",
+        parameter.model_copy(update={"default": 0.0}),
+    )
+    image, truth = scored["image"], scored["truth"]
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM, saturation_level=SATURATION_LEVEL)
+    unsaturated = np.array([not item["kind"].startswith("saturated") for item in truth])
+    below = np.flatnonzero(unsaturated & np.isfinite(scores.snr) & (scores.snr > 0) & (scores.snr < floor))
+    assert below.size > 0
+    assert all(scores.status[index] == STATUS_TESTED for index in below)
+    assert np.all(np.isfinite(scores.qfit[below]))
+
+
+def test_the_fit_floor_is_a_measured_setting_of_the_test() -> None:
+    """The floor records where it was measured and is part of the settings."""
+    parameter = point_source_module.POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE
+    assert parameter.status is EvidenceStatus.MEASURED
+    assert parameter.measured_on == ("M 27",)
+    assert point_source_settings()[parameter.name] == parameter.default
 
 
 def test_each_score_has_the_fit_numbers_and_a_status(scored: dict) -> None:
@@ -440,13 +499,55 @@ def test_the_local_background_keeps_a_star_in_a_crowd_s_glow(crowd: dict) -> Non
     assert in_glow < 8.0
 
 
-def test_a_neighbor_that_is_not_listed_is_fitted_but_not_returned(crowd: dict) -> None:
-    """The residual pass takes an unlisted neighbor out of the star's qfit."""
+def test_each_detection_is_fitted_in_one_round_without_a_residual_search(crowd: dict) -> None:
+    """The fit finds no new source; an unlisted neighbor stays in qfit."""
     value, count = _crowd_qfit_times_snr(crowd, glow=True, neighbor_flux_snr=60.0)
 
-    # Without the residual pass the same star reads about 63 here.
-    assert value < 12.0
+    # A second round that searched the residual would fit the neighbor and
+    # read below 12 here. One round leaves its light in the star's qfit.
+    assert value > 30.0
     assert count == 1
+
+
+def test_a_listed_neighbor_is_fitted_together_with_the_star(crowd: dict) -> None:
+    """Two listed detections 4.5 pixels apart are fitted as one group."""
+    image = crowd["image"] + crowd["glow"]
+    image = image + 100 * _aperture_noise() * _moffat(image.shape, 150.0, 150.0)
+    image = image + 60.0 * _aperture_noise() * _moffat(image.shape, 154.5, 150.0)
+    positions = np.array([[150.0, 150.0], [154.5, 150.0]])
+    snr, _, _ = point_source_module._ring_statistics(image, positions, FWHM, 1.0)
+    qfit, _ = point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(1)
+    )
+
+    assert len(qfit) == 2
+    assert float(qfit[0] * snr[0]) < 12.0
+
+
+def test_a_bright_isolated_star_with_a_slightly_different_shape_is_a_point_source(
+    scored: dict,
+) -> None:
+    """A bright star 3% wider than the image's star shape scores as a star.
+
+    The image's clean stars set the star shape. A real star never matches it
+    exactly, and on a bright star even a small mismatch is far above the
+    noise. Fitted in one round, the star keeps its probability; a search of
+    the residual would find false sources inside the star's own profile.
+    """
+    image, truth = scored["image"].copy(), scored["truth"]
+    taken = np.array([(item["x"], item["y"]) for item in truth])
+    grid = np.array([(x, y) for x in range(40, SIZE - 40, 3) for y in range(40, SIZE - 40, 3)], dtype=float)
+    distance = np.min(np.hypot(*(grid[:, None, :] - taken[None, :, :]).transpose(2, 0, 1)), axis=1)
+    x, y = grid[int(np.argmax(distance))] + 0.3
+    assert distance.max() > 15.0
+    image += 1000.0 * _aperture_noise() * _moffat(image.shape, x, y, fwhm=1.03 * FWHM)
+    sources = [*_sources(truth), {"x_centroid": x, "y_centroid": y, "flux": 1.0}]
+
+    scores = score_point_sources(image, sources, 1.0, FWHM, saturation_level=SATURATION_LEVEL)
+
+    assert scores.status[-1] == STATUS_TESTED
+    assert scores.snr[-1] > 300.0
+    assert scores.probability[-1] > 0.5
 
 
 def test_a_failure_keeps_every_detection_with_a_warning(
@@ -564,6 +665,64 @@ def test_the_finder_drops_disks_and_keeps_stars_with_their_scores(stack: dict) -
     assert len(kept_stars) >= 0.95 * len(bright_stars)
     assert all(source["point_source"]["status"] == "dropped" for source in report.dropped)
     assert all("extended" in source["drop_reason"] for source in report.dropped)
+
+
+def test_the_single_search_carries_the_viewing_scores_to_the_solving_list(stack: dict) -> None:
+    """The run's one search gives the viewing list and scores its solving list.
+
+    The viewing list is the close-pair finder's list, with the same scores.
+    Each solving detection takes the score of the viewing detection at its
+    position, and is dropped when that detection is.
+    """
+    detector = SourceDetector()
+    found = find_run_stars(detector, stack["raw"])
+    viewing = found.viewing
+    assert [(s["x_centroid"], s["y_centroid"]) for s in viewing.sources] == [
+        (s["x_centroid"], s["y_centroid"]) for s in stack["kept"]
+    ]
+    assert [s["point_source"] for s in viewing.sources] == [s["point_source"] for s in stack["kept"]]
+    assert len(viewing.report.dropped) == len(stack["report"].dropped)
+
+    by_position = {
+        (s["x_centroid"], s["y_centroid"]): s["point_source"]
+        for s in viewing.sources + viewing.report.dropped
+    }
+    for source in found.unique_sources:
+        entry = by_position[source["x_centroid"], source["y_centroid"]]
+        assert source["point_source"]["probability"] == entry["probability"]
+    report = detector.last_point_source_report
+    assert report.method == "grid"
+    assert report.dropped
+    for source in report.dropped:
+        assert by_position[source["x_centroid"], source["y_centroid"]]["status"] == "dropped"
+    _, solving = find_unique_stars(SourceDetector(), stack["raw"], test_point_sources=False)
+    assert len(found.unique_sources) + len(report.dropped) == len(solving)
+
+
+def test_the_run_saves_the_viewing_list_it_found_without_searching_again(
+    stack: dict, private_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saving the run's viewing list writes what a new search would write."""
+    found = find_run_stars(SourceDetector(), stack["raw"])
+
+    def no_search(*_args: object, **_keywords: object) -> None:
+        """Fail: the stars must not be searched for again.
+
+        Raises
+        ------
+        AssertionError
+            Always.
+        """
+        raise AssertionError("searched again")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(detections_module, "find_unique_stars", no_search)
+        assert save_run_detections(str(stack["path"]), found.viewing)
+    sidecar = stack["path"].with_name("Scene_Stacked_detections.json")
+    record = json.loads(sidecar.read_text(encoding="utf-8"))
+    measurement, dropped = detections_module._find_detections(str(stack["path"]))
+    assert record["measurement"] == json.loads(measurement.model_dump_json())
+    assert record["dropped"] == dropped
 
 
 def test_the_raw_finder_keeps_everything_and_adds_no_scores(stack: dict) -> None:
@@ -754,6 +913,56 @@ def test_the_numbers_do_not_depend_on_the_worker_count(
     assert parallel.status == serial.status
 
 
+def test_a_short_clean_star_list_in_small_blocks_gives_one_set_of_numbers(
+    crowd: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Small blocks spread a short list over the workers, same numbers.
+
+    The 63 clean stars of the crowd are about the size of a clean-star list
+    cut by `_CLEAN_SOURCES_PER_BLOCK`: blocks of 20 make 3 blocks, and the
+    numbers of one worker and of three are the same.
+    """
+    image = crowd["image"]
+    positions = np.array(
+        [(40 + 30 * i, 40 + 30 * j) for i in range(8) for j in range(8) if (i, j) != (3, 3)], float
+    )
+    task_counts: list[int] = []
+
+    class CountingExecutor(_InProcessExecutor):
+        """A stand-in pool that records how many tasks (blocks) it gets."""
+
+        def map(self, function: object, tasks: list) -> Iterator:
+            """Record the task count and run each task here.
+
+            Returns
+            -------
+            results : `Iterator`
+                The results in task order.
+            """
+            task_counts.append(len(tasks))
+            return super().map(function, tasks)
+
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", CountingExecutor)
+    serial = point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(1), sources_per_block=20
+    )
+    parallel = point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(3), sources_per_block=20
+    )
+    assert task_counts == [len(positions) // 20]
+    assert np.array_equal(parallel[0], serial[0], equal_nan=True)
+    assert np.array_equal(parallel[1], serial[1], equal_nan=True)
+
+    # The block count follows the block size: blocks of 10 make 6 blocks, and
+    # the default size (150) fits the whole short list as one.
+    task_counts.clear()
+    point_source_module._fit(
+        image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(3), sources_per_block=10
+    )
+    point_source_module._fit(image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(3))
+    assert task_counts == [len(positions) // 10]
+
+
 @pytest.mark.spawns_processes
 def test_real_worker_processes_give_the_numbers_of_one_worker(
     serial_run: dict, monkeypatch: pytest.MonkeyPatch
@@ -841,3 +1050,115 @@ def test_the_worker_setting_never_nests(
     assert asked == [("1", "auto")]
     monkeypatch.setattr(point_source_module.multiprocessing, "parent_process", lambda: object())
     assert point_source_module._worker_count() == 1
+
+
+class _CountingExecutor(_InProcessExecutor):
+    """The in-process stand-in that also counts warm-up tasks and stops."""
+
+    submitted = 0
+    stopped = 0
+
+    def submit(self, function: Callable[[], object]) -> Future:
+        """Run a warm-up task here and count it.
+
+        Returns
+        -------
+        future : `concurrent.futures.Future`
+            Holding the task's result.
+        """
+        type(self).submitted += 1
+        future: Future = Future()
+        future.set_result(function())
+        return future
+
+    def shutdown(self, **kwargs: object) -> None:
+        """Count one stop."""
+        type(self).stopped += 1
+
+
+@pytest.fixture
+def counting_pool(monkeypatch: pytest.MonkeyPatch) -> type[_CountingExecutor]:
+    """Use the counting stand-in for 3 workers, with fresh counts.
+
+    Returns
+    -------
+    executor : `type`
+        The stand-in class, whose counts the test reads.
+    """
+    monkeypatch.setattr(point_source_module, "_worker_count", lambda: 3)
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", _CountingExecutor)
+    _CountingExecutor.started = _CountingExecutor.submitted = _CountingExecutor.stopped = 0
+    return _CountingExecutor
+
+
+def _record_pools(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Replace the scoring work with a stand-in that notes the pool it gets.
+
+    Returns
+    -------
+    pools : `list`
+        One `_WorkerPool` per `score_point_sources` call.
+    """
+    pools: list = []
+
+    def fake_score(image: object, sources: list, *args: object) -> object:
+        """Note the pool, and give every detection the untested scores.
+
+        Returns
+        -------
+        scores : `PointSourceScores`
+            Untested scores.
+        """
+        pools.append(args[-1])
+        return point_source_module._untested(len(sources), None)
+
+    monkeypatch.setattr(point_source_module, "_score", fake_score)
+    return pools
+
+
+def test_one_pool_serves_every_test_of_a_block_and_stops_at_its_end(
+    counting_pool: type[_CountingExecutor], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The block starts its processes early, shares them, and stops them."""
+    pools = _record_pools(monkeypatch)
+    sources = [{"x_centroid": 5.0, "y_centroid": 5.0}]
+    with point_source_worker_pool():
+        assert counting_pool.started == 1 and counting_pool.submitted == 3
+        score_point_sources(np.zeros((10, 10)), sources, 1.0, FWHM)
+        with point_source_worker_pool():
+            score_point_sources(np.zeros((10, 10)), sources, 1.0, FWHM)
+        assert counting_pool.stopped == 0
+    assert counting_pool.started == 1 and counting_pool.stopped == 1
+    assert pools[0] is pools[1]
+    assert pools[0]._executor is None
+
+    score_point_sources(np.zeros((10, 10)), sources, 1.0, FWHM)
+    assert pools[2] is not pools[0]
+
+
+def test_the_pool_of_a_block_stops_when_the_block_fails(
+    counting_pool: type[_CountingExecutor], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error inside the block still stops the processes.
+
+    Raises
+    ------
+    RuntimeError
+        Inside the block, as a failing run does; the test expects it.
+    """
+    pools = _record_pools(monkeypatch)
+    with pytest.raises(RuntimeError), point_source_worker_pool():
+        score_point_sources(np.zeros((10, 10)), [{"x_centroid": 5.0, "y_centroid": 5.0}], 1.0, FWHM)
+        raise RuntimeError("the run failed")
+    assert counting_pool.stopped == 1
+    assert pools[0]._executor is None
+    assert point_source_module._shared_pool.get() is None
+
+
+def test_a_block_with_one_worker_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With one worker the block starts no process at all."""
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", _CountingExecutor)
+    _CountingExecutor.started = 0
+    with point_source_worker_pool():
+        pass
+    assert _CountingExecutor.started == 0

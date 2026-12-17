@@ -257,6 +257,7 @@ def test_the_single_image_runner_writes_one_row_per_metric_and_a_repeat_writes_n
 
     store = _use_temporary_store(tmp_path, monkeypatch)
     spectroscopy = SimpleNamespace(
+        last_run_records=[make_star(), make_star("K0V")],
         last_run_zero_order_saturation_fractions=[0.0],
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
@@ -266,7 +267,7 @@ def test_the_single_image_runner_writes_one_row_per_metric_and_a_repeat_writes_n
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
-        stellar_objects=[make_star(), make_star("K0V")],
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=2, position_only=0, unresolved=0
@@ -301,6 +302,7 @@ def test_a_run_without_a_time_stores_nothing(tmp_path: Path, monkeypatch: pytest
 
     store = _use_temporary_store(tmp_path, monkeypatch)
     spectroscopy = SimpleNamespace(
+        last_run_records=[make_star()],
         last_run_zero_order_saturation_fractions=[],
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
@@ -310,7 +312,7 @@ def test_a_run_without_a_time_stores_nothing(tmp_path: Path, monkeypatch: pytest
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
-        stellar_objects=[make_star()],
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=1, position_only=0, unresolved=0
@@ -343,6 +345,7 @@ def test_a_storage_failure_does_not_fail_the_run(
         side_effect=StorageError("disk full"),
     )
     spectroscopy = SimpleNamespace(
+        last_run_records=[make_star()],
         last_run_zero_order_saturation_fractions=[],
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
@@ -352,7 +355,7 @@ def test_a_storage_failure_does_not_fail_the_run(
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
-        stellar_objects=[make_star()],
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=1, position_only=0, unresolved=0

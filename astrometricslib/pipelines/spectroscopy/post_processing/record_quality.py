@@ -117,7 +117,10 @@ from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale imp
     WAVELENGTH_SCALE_GATE_NAME,
     wavelength_scale_gate,
 )
-from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import VERDICT_INCONCLUSIVE
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    VERDICT_INCONCLUSIVE,
+    VERDICT_NOT_MEASURABLE,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
 )
@@ -167,13 +170,13 @@ FACT_NAMES = (
 _UNCLASSIFIED_TYPES = ("", "Unknown")
 
 
-def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
+def spectrum_facts(records: Iterable[Any]) -> dict[str, int]:
     """Count what the run's spectra offer to each check.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        Stars carrying a ``spectroscopy`` result (or `None`).
+    records : `Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra (see `post_processing.spectrum_record`).
 
     Returns
     -------
@@ -181,10 +184,7 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
         One count for each name in `FACT_NAMES`.
     """
     facts = dict.fromkeys(FACT_NAMES, 0)
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        if spectroscopy is None:
-            continue
+    for spectroscopy in records:
         facts["spectra"] += 1
         spectral_type = spectroscopy.self_determined_spectral_type
         if spectral_type and spectral_type not in _UNCLASSIFIED_TYPES:
@@ -193,15 +193,19 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
                 facts["subtype_ambiguous"] += 1
         # The two types are compared on the O-to-M ladder; `None` means one
         # of them is missing, so there was nothing to compare.
-        differs_from_catalog = types_differ_on_ladder(spectral_type, getattr(star, "spectral_type", None))
+        differs_from_catalog = types_differ_on_ladder(spectral_type, spectroscopy.catalog_spectral_type)
         if differs_from_catalog is not None:
             facts["catalog_compared"] += 1
             if differs_from_catalog:
                 facts["catalog_disagree"] += 1
         features = spectroscopy.probable_spectral_features or []
-        # A named feature with no verdict carries a reason and no p-value.
+        # A named feature with no verdict is `not_measurable` and carries no
+        # p-value. A row stored before that verdict existed marked such a
+        # feature "inconclusive" with a `reason`, and still counts.
         has_no_verdict = any(
-            feature.get("verdict") == VERDICT_INCONCLUSIVE and feature.get("reason") for feature in features
+            (feature.get("verdict") == VERDICT_NOT_MEASURABLE and feature.get("p_value") is None)
+            or (feature.get("verdict") == VERDICT_INCONCLUSIVE and feature.get("reason"))
+            for feature in features
         )
         if has_no_verdict or any(feature.get("p_value_method") for feature in features):
             facts["feature_stars_tested"] += 1
@@ -225,13 +229,13 @@ def spectrum_facts(stellar_objects: Iterable[Any]) -> dict[str, int]:
     return facts
 
 
-def stage_quality_rows(stellar_objects: Iterable[Any]) -> list[list[dict[str, Any]]]:
+def stage_quality_rows(records: Iterable[Any]) -> list[list[dict[str, Any]]]:
     """Collect each spectrum's quality checkpoints as plain dictionaries.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        Stars carrying a ``spectroscopy`` result (or `None`).
+    records : `Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra.
 
     Returns
     -------
@@ -240,21 +244,19 @@ def stage_quality_rows(stellar_objects: Iterable[Any]) -> list[list[dict[str, An
         spectrum's checkpoints in stage order.
     """
     rows = []
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        checkpoints = getattr(spectroscopy, "stage_quality", None) if spectroscopy is not None else None
-        if checkpoints:
-            rows.append([checkpoint.model_dump() for checkpoint in checkpoints])
+    for record in records:
+        if record.stage_quality:
+            rows.append([checkpoint.model_dump() for checkpoint in record.stage_quality])
     return rows
 
 
-def stage_quality_labels(stellar_objects: Iterable[Any]) -> list[str]:
+def stage_quality_labels(records: Iterable[Any]) -> list[str]:
     """Name each spectrum that `stage_quality_rows` gives a row to.
 
     Parameters
     ----------
-    stellar_objects : `Iterable`
-        The same stars passed to `stage_quality_rows`.
+    records : `Iterable` [`SpectrumRunRecord`]
+        The same records passed to `stage_quality_rows`.
 
     Returns
     -------
@@ -263,10 +265,9 @@ def stage_quality_labels(stellar_objects: Iterable[Any]) -> list[str]:
         it has no name.
     """
     labels = []
-    for star in stellar_objects:
-        spectroscopy = getattr(star, "spectroscopy", None)
-        if getattr(spectroscopy, "stage_quality", None):
-            labels.append(str(getattr(star, "name", "") or getattr(star, "id", "") or "unnamed star"))
+    for record in records:
+        if record.stage_quality:
+            labels.append(str(record.name or record.star_id or "unnamed star"))
     return labels
 
 
@@ -877,17 +878,17 @@ def reddening_lookup_failed_notice_measurement(
     Returns
     -------
     measurement : `QualityMeasurement`
-        A failed notice whose value is the number of stars. They were
-        classified as observed, without the dust correction.
+        A failed notice whose value is the number of stars. They have no
+        Gaia reddening to compare with; their classification is unchanged.
     """
     return notice_measurement(
         reddening_lookup_failed_notice_spec(),
         float(star_count),
         context,
         subject,
-        f"{star_count} star(s) have no catalog reddening because the Gaia lookup failed; they were "
-        "classified on the observed spectrum, without the dust correction",
-        action_taken="classified the stars without the catalog reddening and went on",
+        f"{star_count} star(s) have no Gaia reddening to compare with because the Gaia lookup failed; "
+        "their classification does not use it",
+        action_taken="left the Gaia reddening comparison out for those stars and went on",
     )
 
 

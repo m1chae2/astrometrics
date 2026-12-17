@@ -2,7 +2,7 @@
 
 Description: The extractor records how it read the sky and how wide its box
 was, and the analysis records whether the airmass correction was applied.
-These tests check that both reach the star's saved `SpectroscopyResult`
+These tests check that both reach the star's saved spectrum
 when the pipeline builds it from a synthetic spectral frame, that the
 diagnostics summary uses plain Python values, and that each new model
 survives a round trip through its camelCase form.
@@ -12,17 +12,14 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
-from astrometricslib.models.stellar_source import (
-    ExtinctionCorrectionRecord,
-    SpectralExtractionDiagnostics,
-    SpectroscopyResult,
-    StellarObject,
-)
+from astrometricslib.models.spectrum_records import ExtinctionCorrectionRecord, SpectralExtractionDiagnostics
+from astrometricslib.models.stellar_spectrum import SpectrumCalibration, SpectrumExtraction
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import (
     ExtractionDiagnostics,
     SpectrumExtractor,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.test.synthetic import make_spectral_frame
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
@@ -86,7 +83,7 @@ def _build_pipeline(extraction_method: str) -> SpectroscopyPipeline:
     return SpectroscopyPipeline(config=config)
 
 
-def _build_result(extraction_method: str) -> SpectroscopyResult:
+def _build_result(extraction_method: str) -> AppliedSpectrum:
     """Extract a synthetic star and build its saved result.
 
     Parameters
@@ -96,8 +93,8 @@ def _build_result(extraction_method: str) -> SpectroscopyResult:
 
     Returns
     -------
-    result : `SpectroscopyResult`
-        What the pipeline saved on the star.
+    result : `AppliedSpectrum`
+        The spectrum record the pipeline built.
     """
     frame = make_spectral_frame(
         zero_order_xy=ZERO_ORDER_XY, angle_deg=2.0, lines=(), shape=FRAME_SHAPE, add_noise=False
@@ -105,10 +102,7 @@ def _build_result(extraction_method: str) -> SpectroscopyResult:
     image = _ArrayImage(frame.image, header={"AIRMASS": TARGET_AIRMASS})
     pipeline = _build_pipeline(extraction_method)
     extraction = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
-    star = StellarObject(id="TestStar")
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
-    assert star.spectroscopy is not None
-    return star.spectroscopy
+    return apply_result(pipeline, extraction, image)
 
 
 @pytest.mark.parametrize("extraction_method", ["traced", "fixed"])
@@ -116,12 +110,12 @@ def test_a_pipeline_built_result_carries_both_records(extraction_method: str) ->
     """The saved result holds the diagnostics and the extinction record."""
     result = _build_result(extraction_method)
 
-    diagnostics = result.extraction_diagnostics
+    diagnostics = result.extraction.extraction_diagnostics
     assert diagnostics is not None
     assert diagnostics.dominant_sky_mode is not None
     assert sum(diagnostics.sky_mode_counts.values()) > 0
     assert 0.0 <= diagnostics.contaminated_sky_fraction <= 1.0
-    extinction = result.extinction_correction
+    extinction = result.calibration.extinction_correction
     assert extinction is not None
     assert extinction.is_applied is True
     assert extinction.target_airmass == pytest.approx(TARGET_AIRMASS)
@@ -131,7 +125,7 @@ def test_a_pipeline_built_result_carries_both_records(extraction_method: str) ->
 
 def test_a_traced_extraction_reports_the_box_half_width() -> None:
     """A traced extraction records the median and spread of the half-width."""
-    diagnostics = _build_result("traced").extraction_diagnostics
+    diagnostics = _build_result("traced").extraction.extraction_diagnostics
 
     assert diagnostics is not None
     assert diagnostics.aperture_half_width_median_px is not None
@@ -196,30 +190,28 @@ def test_the_new_models_round_trip_through_camel_case() -> None:
     assert ExtinctionCorrectionRecord.model_validate(dumped_extinction) == extinction
 
 
-def test_a_result_round_trips_with_both_fields() -> None:
-    """A `SpectroscopyResult` keeps both fields through its camelCase form."""
-    result = SpectroscopyResult(
-        extraction_diagnostics=SpectralExtractionDiagnostics(dominant_sky_mode="both_bands"),
+def test_the_records_round_trip_through_their_dumped_form() -> None:
+    """The extraction and calibration groups survive a dump and a reload."""
+    extraction = SpectrumExtraction(
+        extraction_diagnostics=SpectralExtractionDiagnostics(dominant_sky_mode="both_bands")
+    )
+    calibration = SpectrumCalibration(
         extinction_correction=ExtinctionCorrectionRecord(
             is_applied=True, target_airmass=1.4, reference_airmass=1.15, curve_name="paranal"
-        ),
+        )
     )
 
-    dumped = result.model_dump(by_alias=True)
-    restored = SpectroscopyResult.model_validate(dumped)
+    restored_extraction = SpectrumExtraction.model_validate(extraction.model_dump(mode="json"))
+    restored_calibration = SpectrumCalibration.model_validate(calibration.model_dump(mode="json"))
 
-    assert dumped["extractionDiagnostics"]["dominantSkyMode"] == "both_bands"
-    assert dumped["extinctionCorrection"]["targetAirmass"] == pytest.approx(1.4)
-    assert restored.extraction_diagnostics == result.extraction_diagnostics
-    assert restored.extinction_correction == result.extinction_correction
+    assert restored_extraction == extraction
+    assert restored_calibration == calibration
 
 
-def test_a_result_without_the_fields_loads_with_none() -> None:
-    """A spectrum saved before the fields existed leaves both as `None`."""
-    result = SpectroscopyResult.model_validate({})
-
-    assert result.extraction_diagnostics is None
-    assert result.extinction_correction is None
+def test_a_spectrum_without_the_records_holds_none() -> None:
+    """A spectrum built with no diagnostics leaves both fields as `None`."""
+    assert SpectrumExtraction().extraction_diagnostics is None
+    assert SpectrumCalibration().extinction_correction is None
 
 
 def test_the_extinction_record_matches_the_pipeline_dictionary() -> None:

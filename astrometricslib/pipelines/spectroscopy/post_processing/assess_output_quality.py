@@ -53,7 +53,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog i
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import gaia_xp_metrics
 
 if TYPE_CHECKING:
-    from astrometricslib.models.stellar_source import StellarObject
+    from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
 
 def is_classification_poor_match(classification_rms: float | None) -> bool:
@@ -101,13 +101,18 @@ def is_classification_class_ambiguous(ranked_types: Iterable[dict[str, object]])
 
 
 def build_spectral_classification_concerns(
-    stellar_objects: Iterable[StellarObject],
+    records: Iterable[SpectrumRunRecord],
 ) -> list[dict[str, object]]:
     """Flag classified stars whose spectral type shouldn't be trusted as-is.
 
     Skips stars that were never classified in the first place (an empty
-    or ``"Unknown"`` `self_determined_spectral_type`) -- there's nothing
-    to doubt about a type that was never guessed.
+    or ``"Unknown"`` type) -- there's nothing to doubt about a type that was
+    never guessed.
+
+    Parameters
+    ----------
+    records : `~collections.abc.Iterable` [`SpectrumRunRecord`]
+        The run's finished spectra.
 
     Returns
     -------
@@ -119,24 +124,23 @@ def build_spectral_classification_concerns(
         is ambiguous only at the subtype level is not a concern.
     """
     concerns: list[dict[str, object]] = []
-    for star in stellar_objects:
-        spectroscopy = star.spectroscopy
-        if spectroscopy is None or spectroscopy.self_determined_spectral_type in ("", "Unknown"):
+    for record in records:
+        if record.self_determined_spectral_type in ("", "Unknown"):
             continue
 
         reasons = []
-        if is_classification_poor_match(spectroscopy.self_determined_spectral_type_rms):
+        if is_classification_poor_match(record.self_determined_spectral_type_rms):
             reasons.append("poor_match")
-        if is_classification_class_ambiguous(spectroscopy.self_determined_spectral_type_candidates):
+        if is_classification_class_ambiguous(record.self_determined_spectral_type_candidates):
             reasons.append("class_ambiguous")
 
         if reasons:
             concerns.append({
-                "star_id": star.id,
+                "star_id": record.star_id,
                 "reason": ",".join(reasons),
-                "spectral_type": spectroscopy.self_determined_spectral_type,
-                "classification_rms": spectroscopy.self_determined_spectral_type_rms,
-                "rms_gap_to_next_class": spectroscopy.rms_gap_to_next_class,
+                "spectral_type": record.self_determined_spectral_type,
+                "classification_rms": record.self_determined_spectral_type_rms,
+                "rms_gap_to_next_class": record.rms_gap_to_next_class,
             })
     return concerns
 

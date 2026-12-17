@@ -124,7 +124,6 @@ def _no_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     module = "astrometricslib.pipelines.shared.provenance_recording"
     monkeypatch.setattr(f"{module}.record_pipeline_run", lambda **kwargs: None)
-    monkeypatch.setattr(f"{module}.stamp_generated_by_job_id", lambda *args, **kwargs: None)
 
 
 def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -> None:

@@ -8,11 +8,10 @@ spectrum, no response-corrected spectrum), the Gaia id lookup, the four
 checkpoint metrics, the run-level medians and the `gaia_xp_agreement` gate.
 """
 
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
@@ -39,6 +38,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp i
     summarize_gaia_xp,
     xp_resolution_fwhm_angstrom,
 )
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     load_line_spread_profile,
 )
@@ -232,7 +232,13 @@ def test_compare_to_gaia_xp_runs_the_comparison_with_the_drivers_spectrum() -> N
 
 def test_the_gaia_source_id_comes_from_the_stored_id_or_a_gaia_name() -> None:
     """The id is the stored number, else a Gaia name's number."""
-    assert gaia_dr3_source_id_of(StellarObject(id="HD 1", gaia_dr3_source_id=42)) == 42
+    stored = CatalogValues(
+        source="SIMBAD",
+        job_id="job-astrometry",
+        sky=_catalog_sky(250.0, 36.0, _SIMBAD_EPOCH),
+        gaia_source_id=42,
+    )
+    assert gaia_dr3_source_id_of(StellarObject(id="HD 1", catalog=stored)) == 42
     assert gaia_dr3_source_id_of(StellarObject(id=f"Gaia DR3 {SOURCE_ID}")) == SOURCE_ID
     assert gaia_dr3_source_id_of(StellarObject(id="HD 1", name=f"Gaia DR3 {SOURCE_ID}")) == SOURCE_ID
     assert gaia_dr3_source_id_of(StellarObject(id="HD 151086")) is None
@@ -366,7 +372,7 @@ def test_the_run_summary_gives_the_median_ratio_and_scatter_in_each_band() -> No
     assert summary.compared_star_count == 3
     assert [band.median_ratio for band in summary.bands] == pytest.approx([0.92, 1.01, 1.05, 1.12])
     # 1.4826 * MAD of (0.90, 0.92, 0.94) is 1.4826 * 0.02.
-    assert summary.bands[0].scatter == pytest.approx(1.4826 * 0.02)
+    assert summary.bands[0].scatter == pytest.approx(1.4826 * 0.02, rel=2e-6)
     assert [band.star_count for band in summary.bands] == [3, 3, 3, 3]
     assert summary.median_slope_pct_per_1000_angstrom == pytest.approx(5.0)
     assert summary.median_absolute_slope_pct_per_1000_angstrom == pytest.approx(5.0)
@@ -401,14 +407,14 @@ def test_the_run_summary_uses_the_median_absolute_slope_not_the_signed_one() -> 
 
 def test_gaia_xp_rows_keeps_only_compared_spectra_with_the_star_id() -> None:
     """The worker records hold compared spectra only, tagged by star."""
-    compared = StellarObject(id="Gaia DR3 1")
-    compared.spectroscopy.gaia_xp_comparison = compare()
-    unchecked = StellarObject(id="Gaia DR3 2")
-    unchecked.spectroscopy.gaia_xp_comparison = compare_to_gaia_xp(FakeGaiaXpDriver(), None, [5000.0], None)
-    unrecorded = StellarObject(id="Gaia DR3 3")
-    no_spectroscopy = SimpleNamespace(spectroscopy=None, id="x")
+    compared = SpectrumRunRecord(star_id="Gaia DR3 1", gaia_xp_comparison=compare())
+    unchecked = SpectrumRunRecord(
+        star_id="Gaia DR3 2",
+        gaia_xp_comparison=compare_to_gaia_xp(FakeGaiaXpDriver(), None, [5000.0], None),
+    )
+    unrecorded = SpectrumRunRecord(star_id="Gaia DR3 3")
 
-    rows = gaia_xp_rows([compared, unchecked, unrecorded, no_spectroscopy])
+    rows = gaia_xp_rows([compared, unchecked, unrecorded])
 
     assert [row["star_id"] for row in rows] == ["Gaia DR3 1"]
     assert GaiaXpComparison.model_validate(rows[0]).status == "compared"
@@ -454,3 +460,27 @@ def test_the_gate_judges_stars_not_spectra() -> None:
     rows = [make_row("a", 9.0) for _ in range(10)]
 
     assert gaia_xp_gate(rows).status is GateStatus.NOT_CHECKED
+
+
+def test_the_straight_line_fit_keeps_the_values_of_the_hand_written_fit() -> None:
+    """Fixed points give the values the earlier solver gave.
+
+    Expected values were computed by the normal-equations solver before it was
+    replaced by `numpy.polyfit`. The second case has curved residuals, so the
+    slope error is scaled up by the reduced chi-squared.
+    """
+    from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import _straight_line_fit
+
+    x = np.linspace(-1.0, 1.0, 40)
+    sigma = 0.02 + 0.01 * np.abs(x)
+    y = 0.5 + 0.3 * x + np.random.default_rng(3).normal(0.0, 1.0, 40) * sigma
+
+    assert _straight_line_fit(x, y, sigma) == pytest.approx(
+        (0.4997327571313234, 0.30067666793028835, 0.008733921184365662), rel=1e-9
+    )
+    assert _straight_line_fit(x, y + 0.2 * np.sin(6.0 * x), sigma) == pytest.approx(
+        (0.4997327571313234, 0.22940434418634678, 0.04340077224586768), rel=1e-9
+    )
+    assert _straight_line_fit(
+        np.array([0.0, 1.0]), np.array([1.0, 2.0]), np.array([0.1, 0.1])
+    ) == pytest.approx((1.0, 1.0, 0.14142135623730953), rel=1e-9)

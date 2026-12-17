@@ -9,13 +9,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 from pytest_mock import MockerFixture
 
 from astrometricslib import StellarObject, Target
 from astrometricslib._internal.drivers import AbstractCatalogAccess, CatalogAccess
 from astrometricslib._internal.drivers.catalog_access import holds_measurements
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    seed_measurement_targets,
+    seeded_light_curve,
+    star_with_measurements,
+)
 from astrometricslib._internal.testing import astrometrics_with_drivers
-from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult
 
 
 class MockCatalogAccess(AbstractCatalogAccess):
@@ -67,7 +73,7 @@ class MockCatalogAccess(AbstractCatalogAccess):
         """
         return "/mock/path"
 
-    def list_star_summaries(self, target_id=None, limit=None) -> list:  # ruff: ignore[missing-type-function-argument]
+    def list_star_summaries(self, target_id: str | None = None, limit: int | None = None) -> list:
         """Return no summaries; this mock keeps no indexed columns.
 
         Returns
@@ -77,7 +83,7 @@ class MockCatalogAccess(AbstractCatalogAccess):
         """
         return []
 
-    def list_stars_in_region(self, ra_degrees, dec_degrees, radius_degrees) -> list:  # ruff: ignore[missing-type-function-argument]
+    def list_stars_in_region(self, ra_degrees: float, dec_degrees: float, radius_degrees: float) -> list:
         """Return no stars; this mock keeps no indexed columns.
 
         Returns
@@ -87,7 +93,7 @@ class MockCatalogAccess(AbstractCatalogAccess):
         """
         return []
 
-    def list_position_only_stars(self, target_id=None) -> list:  # ruff: ignore[missing-type-function-argument]
+    def list_position_only_stars(self, target_id: str | None = None) -> list:
         """Return no positions; this mock keeps no indexed columns.
 
         Returns
@@ -180,12 +186,14 @@ def test_dataset_version_increments_on_put_merge_and_delete(tmp_path: Path) -> N
     catalog_access = _build_catalog_access_with_stars(tmp_path, [])
     other_program = CatalogAccess(config=catalog_access.config)
     starting_version = catalog_access.get_dataset_version("stellar_catalog")
+    # The library holds the seeded target the measured star needs.
+    starting_target_version = catalog_access.get_dataset_version("target_catalog")
 
     catalog_access.put([StellarObject(id="Star1")], "stellar_catalog", {})
     assert catalog_access.get_dataset_version("stellar_catalog") == starting_version + 1
 
     # Only a measured star is saved, so Star2 carries a light curve.
-    measured = StellarObject(id="Star2", photometry=PhotometryResult(fluxes=[1.0]))
+    measured = star_with_measurements("Star2", point_count=1)
     catalog_access.merge_and_record("stellar_catalog", [measured], lambda _old, new: new)
     assert other_program.get_dataset_version("stellar_catalog") == starting_version + 2
 
@@ -193,13 +201,13 @@ def test_dataset_version_increments_on_put_merge_and_delete(tmp_path: Path) -> N
     assert catalog_access.get_dataset_version("stellar_catalog") == starting_version + 3
 
     # A different dataset is counted on its own.
-    assert catalog_access.get_dataset_version("target_catalog") == 0
+    assert catalog_access.get_dataset_version("target_catalog") == starting_target_version
     catalog_access.put([], "target_catalog", {})
-    assert catalog_access.get_dataset_version("target_catalog") == 1
+    assert catalog_access.get_dataset_version("target_catalog") == starting_target_version + 1
     assert catalog_access.get_dataset_version("stellar_catalog") == starting_version + 3
 
 
-def _build_catalog_access_with_stars(tmp_path: Path, stars) -> CatalogAccess:  # ruff: ignore[missing-type-function-argument]
+def _build_catalog_access_with_stars(tmp_path: Path, stars: list[StellarObject]) -> CatalogAccess:
     """Build a `CatalogAccess` over a temporary library holding `stars`.
 
     Returns
@@ -214,6 +222,7 @@ def _build_catalog_access_with_stars(tmp_path: Path, stars) -> CatalogAccess:  #
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(str(library_path / "astrometrics.db"), ["M 13"])
     catalog_access = CatalogAccess(config=config)
     catalog_access.put(stars, "stellar_catalog", {})
     return catalog_access
@@ -322,21 +331,18 @@ def test_catalog_access_list_position_only_stars_filters_by_prefix_and_target(tm
     catalog_access = CatalogAccess(config=config)
 
     wanted = StellarObject(id="FIELD_J1000-2600", name="FIELD_J1000-2600")
-    wanted.right_ascension = 100.0
-    wanted.declination = -26.0
+    wanted.sky = SkyCoord(100.0 * u.deg, -26.0 * u.deg)
     wanted.target_ids = ["M 1"]
 
     # Same target, but a named star -- not a candidate for position
     # matching, since it already has a catalog identity.
     named = StellarObject(id="HD 12345", name="HD 12345")
-    named.right_ascension = 100.0
-    named.declination = -26.0
+    named.sky = SkyCoord(100.0 * u.deg, -26.0 * u.deg)
     named.target_ids = ["M 1"]
 
     # Position-only, but "M 13" only looks like "M 1" to a LIKE.
     other_target = StellarObject(id="FIELD_J2000+3000", name="FIELD_J2000+3000")
-    other_target.right_ascension = 200.0
-    other_target.declination = 30.0
+    other_target.sky = SkyCoord(200.0 * u.deg, 30.0 * u.deg)
     other_target.target_ids = ["M 13"]
 
     catalog_access.put([wanted, named, other_target], "stellar_catalog", {})
@@ -395,20 +401,31 @@ def _make_catalog_access_in(tmp_path: Path) -> CatalogAccess:
     return CatalogAccess(config=config)
 
 
-def _make_star(star_id: str, ra: float, dec: float, magnitude=None, spectral_type="") -> StellarObject:  # ruff: ignore[missing-type-function-argument]
+def _make_star(star_id: str, ra: float, dec: float, magnitude: float | None = None) -> StellarObject:
     """Build a star at a sky position for the region tests.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+    ra, dec : `float`
+        The position we measured, in degrees.
+    magnitude : `float`, optional
+        The catalog magnitude. Catalog values exist only when it is given.
 
     Returns
     -------
     star : `StellarObject`
-        A star with just the fields the region read uses.
+        A star with just the records the region read uses.
     """
-    star = StellarObject(id=star_id, name=star_id)
-    star.right_ascension = ra
-    star.declination = dec
-    star.magnitude = magnitude
-    star.spectral_type = spectral_type
+    from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
+
+    star = StellarObject(id=star_id, name=star_id, sky=SkyCoord(ra * u.deg, dec * u.deg))
     star.target_ids = ["NGC 7023"]
+    if magnitude is not None:
+        star.catalog = CatalogValues(
+            source="SIMBAD", job_id="job", sky=_catalog_sky(ra, dec, _SIMBAD_EPOCH), mag=magnitude, band="V"
+        )
     return star
 
 
@@ -431,8 +448,8 @@ def _ids_inside_circle_by_the_slow_route(
 
     center = SkyCoord(ra=ra * u.deg, dec=dec * u.deg)
     star_positions = SkyCoord(
-        ra=[star.right_ascension for star in stars] * u.deg,
-        dec=[star.declination for star in stars] * u.deg,
+        ra=[star.sky.ra.deg for star in stars] * u.deg,
+        dec=[star.sky.dec.deg for star in stars] * u.deg,
     )
     separations_degrees = center.separation(star_positions).deg
     return {
@@ -480,15 +497,13 @@ def test_list_stars_in_region_matches_the_old_load_everything_answer(tmp_path: P
 def test_list_stars_in_region_carries_magnitude_spectral_type_and_data_flags(tmp_path: Path) -> None:
     """Verify the summary has everything the sky map draws from a star."""
     catalog_access = _make_catalog_access_in(tmp_path)
-    catalog_access.put(
-        [_make_star("HD 1", 315.0, 68.0, magnitude=8.09, spectral_type="B3V")], "stellar_catalog", {}
-    )
+    catalog_access.put([_make_star("HD 1", 315.0, 68.0, magnitude=8.09)], "stellar_catalog", {})
 
     (summary,) = catalog_access.list_stars_in_region(315.0, 68.0, 1.0)
 
     assert summary.id == "HD 1"
     assert summary.magnitude == 8.09  # ruff: ignore[float-equality-comparison]
-    assert summary.spectral_type == "B3V"
+    assert summary.spectral_type == ""
     assert summary.target_ids == ["NGC 7023"]
     assert summary.has_photometry is False
     assert summary.has_spectra is False
@@ -501,9 +516,7 @@ def test_list_stars_in_region_leaves_out_stars_with_no_position(tmp_path: Path) 
     the circle asked about happens to contain that point.
     """
     catalog_access = _make_catalog_access_in(tmp_path)
-    no_position = StellarObject(id="NoPosition", name="NoPosition")
-    no_position.right_ascension = 0.0
-    no_position.declination = 0.0
+    no_position = _make_star("NoPosition", 0.0, 0.0)
     catalog_access.put([no_position, _make_star("Near", 1.0, 1.0)], "stellar_catalog", {})
 
     found_ids = [star.id for star in catalog_access.list_stars_in_region(0.0, 0.0, 5.0)]
@@ -577,56 +590,31 @@ def test_dataset_version_is_none_when_the_counters_cannot_be_read(
     assert catalog_access.get_dataset_version("no_such_dataset") == 0
 
 
-def _light_curve() -> PhotometryResult:
-    """Build a one-point light curve.
-
-    Returns
-    -------
-    photometry : `PhotometryResult`
-        A light curve with one flux.
-    """
-    return PhotometryResult(timestamps=["2026-01-01T00:00:00"], fluxes=[1.0])
-
-
-def _spectrum() -> SpectroscopyResult:
-    """Build a short measured spectrum.
-
-    Returns
-    -------
-    spectroscopy : `SpectroscopyResult`
-        A spectrum with two points.
-    """
-    return SpectroscopyResult(wavelengths_angstrom=[4000.0, 4100.0], intensities=[1.0, 1.0])
-
-
-def test_only_a_star_with_a_light_curve_or_a_spectrum_is_saved(tmp_path: Path) -> None:
-    """Verify the save step drops a star that was only detected and named."""
+def test_every_detected_star_is_saved_and_a_merge_may_leave_a_row_alone(tmp_path: Path) -> None:
+    """Verify a detected star is saved and a `None` merge leaves a row."""
     catalog_access = _build_catalog_access_with_stars(tmp_path, [])
     named_only = StellarObject(id="Gaia DR3 1", name="Gaia DR3 1")
-    measured = StellarObject(id="Gaia DR3 2", photometry=_light_curve())
-    with_spectrum = StellarObject(id="Gaia DR3 3", spectroscopy=_spectrum())
-    empty_curve = StellarObject(id="Gaia DR3 4", photometry=PhotometryResult(mean_flux=None))
+    measured = star_with_measurements("Gaia DR3 2", point_count=1)
 
-    catalog_access.merge_and_record(
-        "stellar_catalog", [named_only, measured, with_spectrum, empty_curve], lambda _old, new: new
-    )
+    catalog_access.merge_and_record("stellar_catalog", [named_only, measured], lambda _old, new: new)
+    catalog_access.merge_and_record("stellar_catalog", [measured], lambda _old, _new: None)
 
-    assert sorted(catalog_access.list_star_ids()) == ["Gaia DR3 2", "Gaia DR3 3"]
+    assert sorted(catalog_access.list_star_ids()) == ["Gaia DR3 1", "Gaia DR3 2"]
+    assert holds_measurements(measured)
     assert not holds_measurements(named_only)
     assert not holds_measurements(None)
 
 
-def test_a_merge_that_leaves_no_measurement_keeps_the_saved_row(tmp_path: Path) -> None:
-    """Verify a merge that would empty a saved star does not write it."""
+def test_light_curve_rows_are_written_through_the_catalog_access(tmp_path: Path) -> None:
+    """Verify `write_light_curve_rows` stores rows of a saved star."""
     catalog_access = _build_catalog_access_with_stars(tmp_path, [])
     catalog_access.merge_and_record(
-        "stellar_catalog", [StellarObject(id="Vega", photometry=_light_curve())], lambda _old, new: new
+        "stellar_catalog", [star_with_measurements("Vega")], lambda _old, new: new
     )
+    light_curve = seeded_light_curve("M 13", 3)
 
-    catalog_access.merge_and_record(
-        "stellar_catalog", [StellarObject(id="Vega", name="alf Lyr")], lambda _old, new: new
-    )
+    count = catalog_access.write_light_curve_rows("Vega", light_curve)
 
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Vega"])
-    assert row.has_photometry
-    assert row.name != "alf Lyr"
+    assert count == 3
+    assert len(row.light_curve) == 3

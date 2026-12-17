@@ -58,7 +58,7 @@ def test_a_half_empty_frame_is_kept_apart_and_the_pool_keeps_every_other_star() 
     """The frame leaves the fit table and the other stars stay candidates."""
     session = _session_with_half_empty_frame()
 
-    table = build_flux_table(session.stars)
+    table = build_flux_table(session.stars, session.timestamps, session.listed_variable)
 
     assert table is not None
     assert len(table.timestamps) == FRAME_COUNT - 1
@@ -84,14 +84,14 @@ def test_a_half_empty_frame_stays_in_the_light_curves_and_is_named_in_a_warning(
     assert any("Comparison pool:" in message and "never saturated" in message for message in infos)
     assert analyzer.comparison_set is not None
     assert stamp in analyzer.frame_reference_flux
-    measured_star = next(star for star in analyzer.stellar_objects if star.id == "Star_1")
-    assert len(measured_star.photometry.timestamps) == FRAME_COUNT
+    measured_star = next(state for state in analyzer.states if state.star_id == "Star_1")
+    assert len(measured_star.curve) == FRAME_COUNT
 
 
 def test_the_pool_description_counts_each_rule() -> None:
     """The counts run from the stars measured everywhere to the vetted set."""
     session = simulate_session(star_count=STAR_COUNT)
-    table = build_flux_table(session.stars)
+    table = build_flux_table(session.stars, session.timestamps, session.listed_variable)
     assert table is not None
 
     text = describe_comparison_pool(table, select_comparison_set(table))

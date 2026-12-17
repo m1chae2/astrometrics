@@ -15,11 +15,14 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+import astropy.units as u
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import PlateSolveHeader
+from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.shared import session_identification
@@ -173,10 +176,9 @@ def _identify_marking(matched_count: int) -> Callable[..., Any]:
         """
         # The real identifier gives every star a sky position.
         for index, star in enumerate(stellar_objects):
-            star.right_ascension = 10.0 + index * 0.01
-            star.declination = 41.0
+            star.sky = SkyCoord((10.0 + index * 0.01) * u.deg, 41.0 * u.deg)
         for star in stellar_objects[:matched_count]:
-            star.is_catalog_identified = True
+            star.catalog = CatalogValues(source="SIMBAD", job_id="", sky=SkyCoord(10.0 * u.deg, 41.0 * u.deg))
         return stellar_objects
 
     return _identify

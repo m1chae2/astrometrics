@@ -1,4 +1,4 @@
-"""A spectrum's own measured line spread, stored on its `SpectroscopyResult`.
+"""A spectrum's own measured line spread, stored in its `StellarSpectrum`.
 
 A slitless spectrum is blurred. The blur can change along the spectrum, for
 example when the red end is out of focus. This record holds how wide the blur

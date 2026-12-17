@@ -32,6 +32,8 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     read_simbad_field,
     resolve_simbad_radec,
 )
+from wayfindinglib.models.planning.sky_source import SkySource
+from wayfindinglib.models.planning.star_values import star_position_degrees
 
 if TYPE_CHECKING:
     from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
@@ -240,6 +242,35 @@ def _targets_within_radius(astrometrics: Astrometrics, center: SkyCoord, radius_
     return [target for target in matched if target is not None]
 
 
+def library_star_data_ids(
+    astrometrics: Astrometrics, ra_deg: float, dec_deg: float, radius_deg: float
+) -> tuple[set[str], set[str]]:
+    """Find which library stars in a region hold a light curve or a spectrum.
+
+    Asking each star for its light curve or spectra would read them from the
+    library one star at a time. The library's own query filters answer from
+    its index instead.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library handle.
+    ra_deg, dec_deg, radius_deg : `float`
+        The region's center and radius, in degrees.
+
+    Returns
+    -------
+    photometry_ids : `set` [`str`]
+        Ids of the stars in the region that have a light curve.
+    spectra_ids : `set` [`str`]
+        Ids of the stars in the region that have a spectrum.
+    """
+    region = {"ra_deg": ra_deg, "dec_deg": dec_deg, "radius_deg": radius_deg}
+    photometry_ids = {star.id for star in astrometrics.stars.query(has_photometry=True, **region)}
+    spectra_ids = {star.id for star in astrometrics.stars.query(has_spectra=True, **region)}
+    return photometry_ids, spectra_ids
+
+
 def astrometrics_catalog(
     sky: SkyEngine,
     ra_deg: float,
@@ -297,13 +328,11 @@ def astrometrics_catalog(
     candidate_star_ra: list[Any] = []
     candidate_star_dec: list[Any] = []
     for star in stars:
-        # Skip uninitialized or empty coordinates to prevent massive overhead
-        ra_degrees_value = star.right_ascension
-        dec_degrees_value = star.declination
-        if ra_degrees_value in (None, "", "None", 0.0, 0) and dec_degrees_value in (None, "", "None", 0.0, 0):
+        # Skip stars with no position to prevent massive overhead
+        position = star_position_degrees(star)
+        if position is None:
             continue
-        if ra_degrees_value in (None, "", "None") or dec_degrees_value in (None, "", "None"):
-            continue
+        ra_degrees_value, dec_degrees_value = position
         candidate_stars.append(star)
         candidate_star_ra.append(ra_degrees_value)
         candidate_star_dec.append(dec_degrees_value)
@@ -343,7 +372,7 @@ def astrometrics_catalog(
 
 def global_catalog(
     sky: SkyEngine, ra_deg: float, dec_deg: float, radius_deg: float
-) -> list[Target | StellarObject]:
+) -> list[Target | SkySource]:
     """Query the online SIMBAD catalog for objects in a region.
 
     Handles network connection issues and timeouts gracefully by logging
@@ -363,10 +392,10 @@ def global_catalog(
 
     Returns
     -------
-    List[Union[Target, StellarObject]]
-        List of mapped Target and StellarObject instances from SIMBAD.
+    List[Union[Target, SkySource]]
+        List of mapped `Target` and `SkySource` records from SIMBAD.
     """
-    results: list[Target | StellarObject] = []
+    results: list[Target | SkySource] = []
 
     if network_is_offline():
         logger.debug("The SIMBAD region search was skipped: this launch sends nothing off the computer.")
@@ -401,13 +430,18 @@ def global_catalog(
 
             if is_star:
                 results.append(
-                    StellarObject(
+                    SkySource(
                         id=main_id,
                         name=main_id,
+                        common_name=main_id,
                         ra=ra_degrees_value,
                         dec=dec_degrees_value,
                         magnitude=magnitude,
-                        spectralType=sp_type or "",
+                        spectral_type=sp_type or "",
+                        object_type=otype or None,
+                        type="star",
+                        is_global=True,
+                        catalog_source="simbad",
                     )
                 )
             else:
@@ -451,7 +485,7 @@ def query_online_catalogs(
     radius_degrees: float,
     enabled_driver_names: list[str],
     magnitude_limit: float | None = None,
-) -> tuple[list[tuple[str, StellarObject]], bool, list[str]]:
+) -> tuple[list[tuple[str, SkySource]], bool, list[str]]:
     """Query one or more registered online catalog drivers in parallel.
 
     Each driver runs concurrently via a thread pool. Failures in individual
@@ -477,8 +511,8 @@ def query_online_catalogs(
 
     Returns
     -------
-    tagged : `list` [`tuple` [`str`, `StellarObject`]]
-        Tagged (driver_name, StellarObject) pairs, deduplicated by source ID.
+    tagged : `list` [`tuple` [`str`, `SkySource`]]
+        Tagged (driver_name, SkySource) pairs, deduplicated by source ID.
         Results are transient and must never be recorded to the database.
     truncated : `bool`
         True when any driver left stars out of its answer (for example the
@@ -497,12 +531,12 @@ def query_online_catalogs(
     if not active_drivers:
         return [], False, []
 
-    tagged_results: list[tuple[str, StellarObject]] = []
+    tagged_results: list[tuple[str, SkySource]] = []
     seen_ids: set = set()
     truncated_by_any_driver = False
     failed_driver_names: set[str] = set()
 
-    def _query_driver(driver: CatalogDriver) -> tuple[list[tuple[str, StellarObject]], bool, bool]:
+    def _query_driver(driver: CatalogDriver) -> tuple[list[tuple[str, SkySource]], bool, bool]:
         effective_radius = min(radius_degrees, driver.maximum_query_radius_deg)
         try:
             objects, truncated = driver.query_region_with_status(
@@ -527,10 +561,10 @@ def query_online_catalogs(
                 if driver_failed:
                     failed_driver_names.add(futures[future])
                 truncated_by_any_driver = truncated_by_any_driver or driver_truncated
-                for driver_name, stellar_object in driver_results:
-                    if stellar_object.id not in seen_ids:
-                        seen_ids.add(stellar_object.id)
-                        tagged_results.append((driver_name, stellar_object))
+                for driver_name, online_source in driver_results:
+                    if online_source.id not in seen_ids:
+                        seen_ids.add(online_source.id)
+                        tagged_results.append((driver_name, online_source))
             except Exception:
                 # Each driver runs in its own worker thread, and its known
                 # failures are already handled in `_query_driver`. Anything

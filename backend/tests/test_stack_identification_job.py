@@ -137,9 +137,11 @@ def _record(star_id: str, name: str = "", aliases: list[str] | None = None, gaia
     Returns
     -------
     record : `SimpleNamespace`
-        ``id``, ``name``, ``aliases`` and ``gaia_dr3_source_id``.
+        ``id``, ``name`` and a ``catalog`` with ``aliases`` and
+        ``gaia_source_id``.
     """
-    return SimpleNamespace(id=star_id, name=name, aliases=aliases or [], gaia_dr3_source_id=gaia)
+    catalog = SimpleNamespace(aliases=aliases or [], gaia_source_id=gaia)
+    return SimpleNamespace(id=star_id, name=name, catalog=catalog)
 
 
 def _orchestrator(

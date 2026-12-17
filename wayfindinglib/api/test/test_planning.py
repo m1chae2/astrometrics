@@ -29,6 +29,7 @@ from wayfindinglib.models.planning.observation_package import (
     ObservationPackage,
 )
 from wayfindinglib.models.planning.sequence_summary import SequenceSummary
+from wayfindinglib.models.planning.star_values import sky_from_degrees
 from wayfindinglib.models.planning.target_report import TargetDatasetReport
 from wayfindinglib.models.session.observation_session import (
     ChecklistItem,
@@ -339,7 +340,7 @@ def _point(ra_deg: float = 10.0, dec_deg: float = 20.0) -> StellarObject:
     point : `StellarObject`
         A star named ``P`` at that position.
     """
-    return StellarObject(id="P", name="P", ra=ra_deg, dec=dec_deg)
+    return StellarObject(id="P", name="P", sky=sky_from_degrees(ra_deg, dec_deg))
 
 
 def test_a_package_is_recorded_for_a_library_target(isolated_butler: DiskButler) -> None:

@@ -6,7 +6,8 @@ coefficient of variation (CV: scatter divided by mean brightness) is above
 multiplier was chosen so that "roughly the top 3%" are flagged, and nothing
 checked it. This script checks it against the catalogs.
 
-For each target it takes the stored CV of every star with a light curve, builds
+For each star field (a target, one setup and one filter) it takes the stored CV
+of every star with a variability result, builds
 the cutoff for each multiplier, and counts how many stars of each catalog
 status land above it:
 
@@ -21,17 +22,15 @@ It reads the catalog database and writes nothing.
 
     python -m astrometricslib.scripts.measure_variability_cutoff
 
-Limits: the stored CV of a star is a within-session scatter (the
-cross-session merge does not recompute it), while the pipeline builds a
-cutoff per session, so the cutoff here is built per target; targets with
-fewer than ``--minimum-stars`` stars are left out because a median and MAD of
-a handful of stars mean little; and a star is counted under the target it is
-saved against.
+Limits: the catalog status is the verdict stored with the star's catalog
+values (SIMBAD, Gaia DR3 and VSX, whichever were asked); fields with fewer
+than ``--minimum-stars`` stars are left out because a median and MAD of a
+handful of stars mean little; and a star is counted in the field of its
+targets, setup and filter.
 """
 
 import argparse
 import json
-import sqlite3
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
@@ -40,9 +39,10 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from astrometricslib import Astrometrics
-from astrometricslib._internal.drivers.library_tables import open_library_database
+from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.known_variability import KnownVariability, combine_known_variability
+from astrometricslib.models.known_variability import KnownVariability
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import area_under_curve
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
     DEFAULT_VARIABILITY_SIGMA_THRESHOLD,
@@ -58,24 +58,9 @@ DEFAULT_MINIMUM_STARS = 100
 # says little about variability.
 DEFAULT_MINIMUM_POINTS = 8
 
-# The light-curve points live in their own table; the star's row counts them.
-# Bit 4 of ``light_curve_lists`` says the normalized fluxes are stored, and
-# ``_lightCurveListLengths`` holds each list's length only when the lists of
-# one star differ in length (see ``library_tables.LIGHT_CURVE_FIELDS``).
-_QUERY = """
-    SELECT id, target_id,
-           json_extract(data_json, '$.photometry.coefficientOfVariation'),
-           CASE WHEN light_curve_lists & 4 THEN COALESCE(
-               json_extract(data_json, '$._lightCurveListLengths.fluxesNormalized'), light_curve_points
-           ) END,
-           json_extract(data_json, '$.photometry.meanFlux'),
-           json_extract(data_json, '$.simbadObjectTypes'),
-           json_extract(data_json, '$.gaiaVariableFlag'),
-           json_extract(data_json, '$.vsxVariabilityType')
-    FROM stellar_objects
-    WHERE has_photometry = 1
-      AND json_extract(data_json, '$.photometry.coefficientOfVariation') IS NOT NULL
-"""
+# The stars are read this many at a time, so the whole library is never held
+# in memory at once.
+_READ_CHUNK = 500
 
 
 @dataclass(frozen=True)
@@ -84,10 +69,12 @@ class LightCurveStar:
 
     Attributes
     ----------
-    target_id : `str`
-        The target the star is saved against.
+    field_id : `str`
+        The star field the CV is compared within: the star's targets with
+        the setup and filter of the light curve. The cutoff is made on the
+        stars of one such field, as in the pipeline.
     coefficient_of_variation : `float`
-        The star's stored CV.
+        The CV stored with the star's variability result for that setup.
     points : `int`
         The number of points in its light curve.
     mean_flux : `float` or `None`
@@ -97,7 +84,7 @@ class LightCurveStar:
         What the catalogs say.
     """
 
-    target_id: str
+    field_id: str
     coefficient_of_variation: float
     points: int
     mean_flux: float | None
@@ -166,30 +153,6 @@ class MultiplierResult:
         return known / (known + listed_not) if known + listed_not else None
 
 
-def classify_row(row: Sequence) -> LightCurveStar:
-    """Turn a database row into a `LightCurveStar`.
-
-    Parameters
-    ----------
-    row : `Sequence`
-        ``id``, ``target_id``, CV, point count, mean flux, SIMBAD types, Gaia
-        flag, VSX type, as selected by the query.
-
-    Returns
-    -------
-    star : `LightCurveStar`
-        The star with its catalog status.
-    """
-    _star_id, target_id, cv, points, mean_flux, simbad_types, gaia_flag, vsx_type = row
-    return LightCurveStar(
-        target_id=str(target_id),
-        coefficient_of_variation=float(cv),
-        points=int(points or 0),
-        mean_flux=float(mean_flux) if mean_flux else None,
-        status=combine_known_variability(simbad_types or "", gaia_flag or "", vsx_type or ""),
-    )
-
-
 def evaluate(
     stars: Iterable[LightCurveStar],
     multipliers: Sequence[float] = MULTIPLIERS,
@@ -218,7 +181,7 @@ def evaluate(
     by_target: dict[str, list[LightCurveStar]] = defaultdict(list)
     for star in stars:
         if star.points >= minimum_points:
-            by_target[star.target_id].append(star)
+            by_target[star.field_id].append(star)
     usable = {target: members for target, members in by_target.items() if len(members) >= minimum_stars}
     results = [MultiplierResult(multiplier) for multiplier in multipliers]
     for members in usable.values():
@@ -287,7 +250,7 @@ def measure_separation(
     by_target: dict[str, list[LightCurveStar]] = defaultdict(list)
     for star in stars:
         if star.points >= minimum_points and star.mean_flux:
-            by_target[star.target_id].append(star)
+            by_target[star.field_id].append(star)
     all_known: list[float] = []
     all_unlisted: list[float] = []
     weighted_sum = 0.0
@@ -407,20 +370,69 @@ def format_report(
     return "\n".join(lines)
 
 
-def load_stars(connection: sqlite3.Connection) -> list[LightCurveStar]:
-    """Read every star with a stored CV from the catalog database.
+def stars_of(star: StellarObject) -> list[LightCurveStar]:
+    """Turn one stored star into one `LightCurveStar` for each setup.
 
     Parameters
     ----------
-    connection : `sqlite3.Connection`
-        An open connection to the catalog database.
+    star : `StellarObject`
+        A star read from the library, with its catalog values, photometry
+        summary and variability results.
+
+    Returns
+    -------
+    stars : `list` [`LightCurveStar`]
+        One for each variability result that has a CV. The catalog status is
+        the verdict stored with the star's catalog values, or "unknown" when
+        no catalog was asked.
+    """
+    verdict = KnownVariability.UNKNOWN
+    if star.catalog is not None and star.catalog.variability is not None:
+        verdict = star.catalog.variability.verdict
+    mean_flux = star.photometry.mean_flux if star.photometry is not None else None
+    targets = ",".join(sorted(star.target_ids))
+    return [
+        LightCurveStar(
+            field_id=f"{targets}|{result.configuration_id}|{result.filter}",
+            coefficient_of_variation=float(result.coefficient_of_variation),
+            points=int(result.point_count or 0),
+            mean_flux=float(mean_flux.value) if mean_flux is not None else None,
+            status=verdict,
+        )
+        for result in star.variability
+        if result.coefficient_of_variation is not None
+    ]
+
+
+def load_stars(database_path: str, stacks_path: str | None = None) -> list[LightCurveStar]:
+    """Read every star with a stored variability result from the library.
+
+    Parameters
+    ----------
+    database_path : `str`
+        The library database file.
+    stacks_path : `str`, optional
+        The stacks folder, where spectrum files live. The light curves are
+        not loaded, so it is not needed here.
 
     Returns
     -------
     stars : `list` [`LightCurveStar`]
         The stars, with their catalog status.
     """
-    return [classify_row(row) for row in connection.execute(_QUERY)]
+    connection = open_library_database(database_path, read_only=True)
+    try:
+        ids = [
+            row[0] for row in connection.execute("SELECT id FROM stellar_objects WHERE has_photometry = 1")
+        ]
+        store = StarStore(database_path, stacks_path)
+        loaded: list[LightCurveStar] = []
+        for start in range(0, len(ids), _READ_CHUNK):
+            for star in store.read_with(connection, ids[start : start + _READ_CHUNK]):
+                loaded.extend(stars_of(star))
+        return loaded
+    finally:
+        connection.close()
 
 
 def _build_argument_parser() -> argparse.ArgumentParser:
@@ -461,11 +473,7 @@ def main(argv: list[str] | None = None) -> int:
     if not os.path.exists(database):
         print(f"No catalog database at {database}.")
         return 1
-    connection = open_library_database(database, read_only=True)
-    try:
-        stars = load_stars(connection)
-    finally:
-        connection.close()
+    stars = load_stars(database)
     results, targets_used, stars_used = evaluate(
         stars, minimum_stars=arguments.minimum_stars, minimum_points=arguments.minimum_points
     )

@@ -801,6 +801,8 @@ def _channel_median_and_spread(measured: _ChannelStatistics, full_scale: float) 
         fractions of full scale. The spread is Siril's guard value when the
         MAD is exactly 0.
     """
+    # The MAD arrives already measured (by Siril), so only the shared scale
+    # factor is applied.
     spread = measured.median_absolute_deviation / full_scale * MAD_TO_SIGMA
     if not spread > 0.0:
         spread = resolve(_AUTOSTRETCH_ZERO_SPREAD_GUARD).value

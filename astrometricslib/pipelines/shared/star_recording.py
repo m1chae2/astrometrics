@@ -4,19 +4,19 @@ Astrometry, spectroscopy, and photometry each find their own stars, but
 once a star is found, saving it works the same way for all three:
 
 1. Throw away any star we could never name at all (`drop_unresolved_stars`).
-2. Check whether it is actually a star we already know about, just with
-   a position that shifted slightly since last time
-   (`_reconcile_position_only_star_ids`), or just under a different
-   catalog's name for it (`_reconcile_identified_star_ids`).
+2. Check whether it is actually a star we already know about: a star
+   with no catalog name that sits where a named star is saved
+   (`_adopt_saved_named_ids`), a star with a position that shifted
+   slightly since last time (`_reconcile_position_only_star_ids`), or a
+   star under a different catalog's name (`_reconcile_identified_star_ids`).
 3. Merge it into the catalog rather than overwriting it, since a star can
    carry data from more than one target and more than one pipeline
    (`merge_astrometry_stellar_object` and its two siblings).
 
-`record_pipeline_stars` does all three in order. Only a star that holds a
-measurement (a light curve or a spectrum) is saved: photometry saves the
-stars it measured, spectroscopy the stars with a spectrum, and astrometry
-only updates the names and position of stars already saved (see
-`catalog_access.holds_measurements`, which the save step also checks).
+`record_pipeline_stars` does all three in order. A measurement
+is not required: every detected star is a star record. Photometry
+and spectroscopy pass `measured_only=True` to save just the stars they
+measured (see `catalog_access.holds_measurements`).
 
 Astrometry is the one
 exception: it needs the drop step's counts *before* it can finish
@@ -40,13 +40,16 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC,
     SAME_STAR_POSITION_TOLERANCE_ARCSEC,
     SAME_STAR_TOLERANCE_WITHOUT_GAIA_NUMBER_ARCSEC,
+    aliases_of,
     catalog_family,
     display_name_rank,
     gaia_dr3_source_id_from_names,
     identity_rank,
     merge_cluster,
     merge_duplicate_into_survivor,
+    merge_light_curves,
     order_names_by_familiarity,
+    set_aliases,
 )
 
 logger = logging.getLogger(__name__)
@@ -74,6 +77,42 @@ class StarIdentificationBreakdown(NamedTuple):
     catalog_matched: int
     position_only: int
     unresolved: int
+
+
+def _position_degrees(stellar_object: Any) -> tuple[float, float] | None:
+    """Give the position of a star: where we measured it (``sky``).
+
+    Parameters
+    ----------
+    stellar_object : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    position : `tuple` [`float`, `float`] or `None`
+        ``(right ascension, declination)`` in ICRS degrees, `None` when the
+        star has no position.
+    """
+    if stellar_object.sky is None:
+        return None
+    icrs = stellar_object.sky.icrs
+    return float(icrs.ra.deg), float(icrs.dec.deg)
+
+
+def _is_catalog_matched(stellar_object: Any) -> bool:
+    """Say whether a catalog named the star.
+
+    Parameters
+    ----------
+    stellar_object : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    is_matched : `bool`
+        `True` when the star has catalog values.
+    """
+    return stellar_object.catalog is not None
 
 
 def is_unresolved_star(stellar_object: Any) -> bool:
@@ -146,7 +185,7 @@ def drop_unresolved_stars(
         if is_unresolved_star(stellar_object):
             unresolved += 1
             continue
-        if stellar_object.is_catalog_identified:
+        if _is_catalog_matched(stellar_object):
             catalog_matched += 1
         else:
             position_only += 1
@@ -183,9 +222,7 @@ def _reconcile_position_only_star_ids(
     `CATALOG_MATCH_RADIUS_ARCSEC`), it merges them. This ensures we update
     the existing star instead of creating a duplicate.
 
-    Note: This handles active pipeline outputs; legacy catalog
-    deduplication is addressed separately via
-    `scripts/reconcile_position_only_star_catalog.py`.
+    Note: This handles the stars of the current run only.
 
     Parameters
     ----------
@@ -219,8 +256,7 @@ def _reconcile_position_only_star_ids(
         stellar_object
         for stellar_object in stellar_objects
         if stellar_object.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
-        and stellar_object.right_ascension is not None
-        and stellar_object.declination is not None
+        and _position_degrees(stellar_object) is not None
     ]
     if not position_only_stars:
         return stellar_objects
@@ -248,9 +284,8 @@ def _reconcile_position_only_star_ids(
     reused_count = 0
     match_radius_arcsec = resolve(CATALOG_MATCH_RADIUS_ARCSEC).value
     for stellar_object in position_only_stars:
-        star_coord = SkyCoord(
-            ra=stellar_object.right_ascension * u.deg, dec=stellar_object.declination * u.deg
-        )
+        own_ra, own_dec = _position_degrees(stellar_object) or (0.0, 0.0)
+        star_coord = SkyCoord(ra=own_ra * u.deg, dec=own_dec * u.deg)
         idx, d2d, _ = star_coord.match_to_catalog_sky(existing_coords)
         if d2d >= match_radius_arcsec * u.arcsec:
             continue
@@ -283,6 +318,115 @@ def _reconcile_position_only_star_ids(
     return stellar_objects
 
 
+def _adopt_saved_named_ids(
+    stellar_objects: list,
+    *,
+    catalog_access: Any,
+    target_id: str,
+) -> list:
+    """Give a position-only star the id of the named star saved at its spot.
+
+    A run that finds a star but cannot name it gives it a ``FIELD_J...``
+    id. When an earlier run already saved that star under a catalog name
+    (for example ``Gaia DR3 ...``), saving the new id would store the star
+    twice. Each position-only star of this run that has a saved named row
+    within `POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC` takes that row's id and
+    name instead, so the save merges into the named row. The pairing is the
+    one `_absorb_position_only_rows` uses for the opposite case: closest
+    pairs first, each star takes one row and each row goes to one star. A
+    named row that a star of this same run already carries is skipped,
+    because the run saw two separate stars there.
+
+    Parameters
+    ----------
+    stellar_objects : `list`
+        Candidate stars about to be recorded, changed in place (a matched
+        star's ``id`` and ``name`` become those of the saved named row).
+    catalog_access : `Any`
+        Provides `list_stars_in_region`.
+    target_id : `str`
+        The target, for the log line only. Like the named-star step, this
+        is not limited to the target's own rows: a star imaged for two
+        targets is one star.
+
+    Returns
+    -------
+    stellar_objects : `list`
+        The same list, for chaining with the other reconcile steps.
+    """
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord, search_around_sky
+
+    position_only_stars = [
+        stellar_object
+        for stellar_object in stellar_objects
+        if stellar_object.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
+        and _position_degrees(stellar_object) is not None
+    ]
+    if not position_only_stars:
+        return stellar_objects
+    run_ids = {stellar_object.id for stellar_object in stellar_objects}
+    radius_arcsec = resolve(POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC).value
+    star_positions = [_position_degrees(star) or (0.0, 0.0) for star in position_only_stars]
+    star_coordinates = SkyCoord(
+        ra=[position[0] for position in star_positions] * u.deg,
+        dec=[position[1] for position in star_positions] * u.deg,
+    )
+    center_right_ascension, center_declination, search_radius_degrees = _search_circle(
+        star_coordinates, radius_arcsec
+    )
+    try:
+        named_rows = [
+            row
+            for row in catalog_access.list_stars_in_region(
+                center_right_ascension, center_declination, search_radius_degrees
+            )
+            if not row.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
+            and not _UNRESOLVED_STAR_ID_PATTERN.match(row.id)
+            and row.id not in run_ids
+        ]
+    except (AstrometricsError, sqlite3.Error) as lookup_error:
+        # Same reasoning as the other steps: a failed lookup must not stop
+        # a run's own stars being saved.
+        logger.debug("[%s] Could not read named rows for position-only stars: %s", target_id, lookup_error)
+        return stellar_objects
+    if not named_rows:
+        return stellar_objects
+
+    row_coordinates = SkyCoord(
+        ra=[row.right_ascension for row in named_rows] * u.deg,
+        dec=[row.declination for row in named_rows] * u.deg,
+    )
+    star_indices, row_indices, separations, _ = search_around_sky(
+        star_coordinates, row_coordinates, radius_arcsec * u.arcsec
+    )
+    # Closest pairs first, so each star takes the row nearest it.
+    pairs = sorted(
+        zip(separations.arcsec, star_indices, row_indices, strict=True), key=lambda pair: float(pair[0])
+    )
+    matched_stars: set[int] = set()
+    claimed_row_ids: set[str] = set()
+    for _, star_index, row_index in pairs:
+        row = named_rows[int(row_index)]
+        if int(star_index) in matched_stars or row.id in claimed_row_ids:
+            continue
+        stellar_object = position_only_stars[int(star_index)]
+        stellar_object.id = row.id
+        stellar_object.name = row.name or row.id
+        matched_stars.add(int(star_index))
+        claimed_row_ids.add(row.id)
+
+    if matched_stars:
+        logger.info(
+            "[%s] Saved %s position-only star(s) under the named star saved within %g arcsec of each, "
+            "instead of adding a second row.",
+            target_id,
+            len(matched_stars),
+            radius_arcsec,
+        )
+    return stellar_objects
+
+
 def _move_catalog_row_to_new_id(
     catalog_access: Any,
     *,
@@ -294,7 +438,7 @@ def _move_catalog_row_to_new_id(
 
     The row is written under its new id first and only then is the old
     one deleted, so a failure half way leaves a duplicate row (which
-    `scripts/merge_duplicate_catalog_stars.py` can clean up) rather than
+    a later run merges) rather than
     losing the star's spectra and light curve.
 
     Parameters
@@ -411,9 +555,10 @@ def _reconcile_identified_star_ids(
     if not named_stars:
         return stellar_objects
 
+    star_positions = [_position_degrees(star) or (0.0, 0.0) for star in named_stars]
     star_coordinates = SkyCoord(
-        ra=[star.right_ascension for star in named_stars] * u.deg,
-        dec=[star.declination for star in named_stars] * u.deg,
+        ra=[position[0] for position in star_positions] * u.deg,
+        dec=[position[1] for position in star_positions] * u.deg,
     )
     gaia_tolerance_arcsec = resolve(SAME_STAR_POSITION_TOLERANCE_ARCSEC).value
     widest_tolerance_arcsec = max(
@@ -479,7 +624,7 @@ def _reconcile_identified_star_ids(
             continue
         if len(rows_here) > 1:
             logger.debug(
-                "[%s] %s has %d saved rows within %g arcsec; leaving it for the cleanup script.",
+                "[%s] %s has %d saved rows within %g arcsec; leaving it for a later run.",
                 target_id,
                 stellar_object.id,
                 len(rows_here),
@@ -499,7 +644,7 @@ def _reconcile_identified_star_ids(
             saved_name,
             stellar_object.id,
             saved_row.id,
-            *stellar_object.aliases,
+            *aliases_of(stellar_object),
         ])
         if identity_rank(stellar_object.id) < identity_rank(saved_row.id):
             kept_id = stellar_object.id
@@ -516,7 +661,7 @@ def _reconcile_identified_star_ids(
             stellar_object.id = kept_id
             reused_count += 1
         stellar_object.name = names[0]
-        stellar_object.aliases = [name for name in names if name not in (kept_id, names[0])]
+        set_aliases(stellar_object, [name for name in names if name not in (kept_id, names[0])])
         claimed_row_ids.add(saved_row.id)
 
     if reused_count or renamed_count or repaired_count:
@@ -547,7 +692,8 @@ def _gaia_number(record: Any) -> int | None:
     number : `int` or `None`
         The Gaia DR3 source number, or `None` when none is known.
     """
-    stored = getattr(record, "gaia_dr3_source_id", None)
+    catalog = getattr(record, "catalog", None)
+    stored = catalog.gaia_source_id if catalog is not None else None
     if stored:
         return int(stored)
     return gaia_dr3_source_id_from_names(str(text or "") for text in (record.id, record.name))
@@ -656,7 +802,7 @@ def _merge_saved_pair(catalog_access: Any, stellar_object: Any, other_id: str, *
     stellar_object.id = survivor.id
     _combine_names(survivor, stellar_object)
     stellar_object.name = survivor.name
-    stellar_object.aliases = list(survivor.aliases)
+    set_aliases(stellar_object, aliases_of(survivor))
     return True
 
 
@@ -704,8 +850,7 @@ def _is_named_star(stellar_object: Any) -> bool:
         stellar_object.id
         and not stellar_object.id.startswith(_POSITION_ONLY_STAR_ID_PREFIX)
         and not _UNRESOLVED_STAR_ID_PATTERN.match(stellar_object.id)
-        and stellar_object.right_ascension is not None
-        and stellar_object.declination is not None
+        and _position_degrees(stellar_object) is not None
     )
 
 
@@ -752,9 +897,10 @@ def _absorb_position_only_rows(
     if not named_stars:
         return []
     radius_arcsec = resolve(POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC).value
+    star_positions = [_position_degrees(star) or (0.0, 0.0) for star in named_stars]
     star_coordinates = SkyCoord(
-        ra=[star.right_ascension for star in named_stars] * u.deg,
-        dec=[star.declination for star in named_stars] * u.deg,
+        ra=[position[0] for position in star_positions] * u.deg,
+        dec=[position[1] for position in star_positions] * u.deg,
     )
     center_right_ascension, center_declination, search_radius_degrees = _search_circle(
         star_coordinates, radius_arcsec
@@ -840,6 +986,9 @@ def _absorb_position_only_rows(
 def _combine_names(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
     """Keep the more familiar of two names of one star; the rest are aliases.
 
+    The aliases live in the star's ``catalog`` values, so a star with none
+    keeps no aliases.
+
     Parameters
     ----------
     existing_stellar_object : `StellarObject`
@@ -850,17 +999,18 @@ def _combine_names(existing_stellar_object: Any, updated_stellar_object: Any) ->
     names = order_names_by_familiarity([
         existing_stellar_object.name,
         updated_stellar_object.name,
-        *existing_stellar_object.aliases,
-        *updated_stellar_object.aliases,
+        *aliases_of(existing_stellar_object),
+        *aliases_of(updated_stellar_object),
     ])
     names = [name for name in names if not name.startswith(_POSITION_ONLY_STAR_ID_PREFIX)]
     if names and display_name_rank(names[0]) < display_name_rank(
         existing_stellar_object.name or existing_stellar_object.id
     ):
         existing_stellar_object.name = names[0]
-    existing_stellar_object.aliases = [
-        name for name in names if name not in (existing_stellar_object.id, existing_stellar_object.name)
-    ]
+    set_aliases(
+        existing_stellar_object,
+        [name for name in names if name not in (existing_stellar_object.id, existing_stellar_object.name)],
+    )
 
 
 def record_pipeline_stars(
@@ -878,7 +1028,9 @@ def record_pipeline_stars(
     This is the block astrometry, spectroscopy, and photometry all run
     right before returning: every star gets tagged with this target's id,
     a position-only star gets checked against the catalog in case it is
-    really one we already have (`_reconcile_position_only_star_ids`), a
+    really one we already have under a catalog name
+    (`_adopt_saved_named_ids`) or a position-only id
+    (`_reconcile_position_only_star_ids`), a
     named star in case we already have it under another catalog's name
     (`_reconcile_identified_star_ids`), and the result is merged into
     `stellar_catalog` rather than overwritten, since one star can carry
@@ -914,8 +1066,7 @@ def record_pipeline_stars(
         Save only the stars that hold a measurement of this run (see
         `holds_measurements`), so a star this run did not measure leaves its
         saved row unchanged. Set by photometry and spectroscopy. Defaults to
-        `False`, where every star goes to the merge rule; a merged record
-        with no measurement is still not saved.
+        `False`, where every star goes to the merge rule.
 
     Returns
     -------
@@ -935,6 +1086,9 @@ def record_pipeline_stars(
         if target_id not in stellar_object.target_ids:
             stellar_object.target_ids.append(target_id)
 
+    stellar_objects = _adopt_saved_named_ids(
+        stellar_objects, catalog_access=catalog_access, target_id=target_id
+    )
     stellar_objects = _reconcile_position_only_star_ids(
         stellar_objects, catalog_access=catalog_access, target_id=target_id
     )
@@ -955,7 +1109,7 @@ def record_pipeline_stars(
             catalog_access.delete_by_ids("stellar_catalog", absorbed_ids)
         except (AstrometricsError, sqlite3.Error) as storage_error:
             # The data is saved on the named rows already; a row left behind
-            # is only a duplicate the cleanup script can remove.
+            # is only a duplicate a later run merges.
             logger.warning("[%s] Could not delete folded position-only rows: %s", target_id, storage_error)
 
     return stellar_objects, breakdown
@@ -968,7 +1122,8 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
     take their new light curve (the merge rule replaces the old one whole).
     This clears the rest: a star the run did not measure again, a star that
     fell below the signal-to-noise floor, and a star that an earlier run named
-    wrongly. Only database rows change; no image file is touched.
+    wrongly. Only database rows change; no image file is touched. A star
+    saved with no photometry loses all its light-curve rows.
 
     A star that belongs to another target as well is left as it is, because
     its one light curve may be that target's. A star that holds a spectrum
@@ -998,12 +1153,14 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
     if not stale_ids:
         return 0
     stale_stars = catalog_access.get_by_ids("stellar_catalog", stale_ids)
-    with_spectra = [star for star in stale_stars if star.has_spectra]
+    with_spectra = [star for star in stale_stars if star._holds_part("spectra")]
     for star in with_spectra:
+        star.light_curve = None
         star.photometry = None
+        star.variability = []
     if with_spectra:
         catalog_access.merge_and_record("stellar_catalog", with_spectra, lambda _existing, updated: updated)
-    without_spectra = [star.id for star in stale_stars if not star.has_spectra]
+    without_spectra = [star.id for star in stale_stars if not star._holds_part("spectra")]
     if without_spectra:
         catalog_access.delete_by_ids("stellar_catalog", without_spectra)
     logger.info(
@@ -1012,16 +1169,11 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
     return len(stale_stars)
 
 
-def _take_position(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
-    """Copy the update's sky position, unless that loses a catalog position.
+def _take_sky(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
+    """Copy the position we measured in the update onto the saved star.
 
-    A catalog-identified star's position came from its catalog (SIMBAD or
-    Gaia). A run that only measured the star, such as a photometry run on a
-    field star, has a centroid that can be off by several arcseconds (a
-    saturated star's most of all), so it must not replace the catalog
-    position. An update that is itself catalog-identified carries a catalog
-    position and does replace it. A star with no catalog position takes the
-    measured one. An update with no position changes nothing.
+    The position is always ours: the plate solution's sky position of the
+    star and its error and job. An update with no position changes nothing.
 
     Parameters
     ----------
@@ -1030,26 +1182,40 @@ def _take_position(existing_stellar_object: Any, updated_stellar_object: Any) ->
     updated_stellar_object : `StellarObject`
         The star as this run found it.
     """
-    if updated_stellar_object.right_ascension is None or updated_stellar_object.declination is None:
+    if updated_stellar_object.sky is None:
         return
-    if existing_stellar_object.is_catalog_identified and not updated_stellar_object.is_catalog_identified:
-        return
-    existing_stellar_object.right_ascension = updated_stellar_object.right_ascension
-    existing_stellar_object.declination = updated_stellar_object.declination
+    existing_stellar_object.sky = updated_stellar_object.sky
+    existing_stellar_object.sky_err = updated_stellar_object.sky_err
+    existing_stellar_object.sky_job_id = updated_stellar_object.sky_job_id
 
 
-def merge_astrometry_stellar_object(
-    existing_stellar_object: Any | None, updated_stellar_object: Any
-) -> Any | None:
+def _add_target_ids(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
+    """Add the update's targets to the saved star's.
+
+    Parameters
+    ----------
+    existing_stellar_object : `StellarObject`
+        The saved record. Changed in place.
+    updated_stellar_object : `StellarObject`
+        The star as this run found it.
+    """
+    for target_id in updated_stellar_object.target_ids:
+        if target_id not in existing_stellar_object.target_ids:
+            existing_stellar_object.target_ids.append(target_id)
+
+
+def merge_astrometry_stellar_object(existing_stellar_object: Any | None, updated_stellar_object: Any) -> Any:
     """Merge rule for astrometry updates to a star.
 
-    Keeps any old target names but adds new ones. It also updates
-    things we just solved (like identity or position, see
-    `_take_position`) without throwing
-    away data from other targets that might be attached to this star.
-    Astrometry measures no light curve or spectrum, so it never adds a
-    star: a star with no saved record is saved only when it took a
-    measurement from a position-only row it replaced.
+    Takes what astrometry measured: the star's position (``sky``,
+    ``sky_err`` and ``sky_job_id``), its catalog values when this run matched
+    the star to a catalog (an update with none leaves the saved ones; a
+    saved Gaia reddening is kept when the new values have none), its target
+    ids and its name. A new name that is more familiar replaces the
+    saved one, and the other names become aliases of the catalog values.
+    A detected star is a star record, so a star with no saved record is
+    returned as it is. The pixel positions of the stack's detections are not
+    part of the star; astrometry writes them once per stack.
 
     Parameters
     ----------
@@ -1060,29 +1226,84 @@ def merge_astrometry_stellar_object(
 
     Returns
     -------
-    merged_object : `StellarObject` or `None`
-        The combined star record, or `None` (save nothing) for a star with
-        no saved record and no measurement.
+    merged_object : `StellarObject`
+        The combined star record, or the update when nothing is saved.
     """
     if existing_stellar_object is None:
-        return updated_stellar_object if holds_measurements(updated_stellar_object) else None
-    for target_id in updated_stellar_object.target_ids:
-        if target_id not in existing_stellar_object.target_ids:
-            existing_stellar_object.target_ids.append(target_id)
+        return updated_stellar_object
+    _add_target_ids(existing_stellar_object, updated_stellar_object)
     _combine_names(existing_stellar_object, updated_stellar_object)
-    _take_position(existing_stellar_object, updated_stellar_object)
-    existing_stellar_object.magnitude = updated_stellar_object.magnitude
-    existing_stellar_object.b_minus_v = updated_stellar_object.b_minus_v
-    existing_stellar_object.spectral_type = updated_stellar_object.spectral_type
-    existing_stellar_object.stellar_spectral_type = updated_stellar_object.stellar_spectral_type
-    # A run that did not reach SIMBAD (or matched through Gaia) has an empty
-    # type; it must not erase one an earlier run found.
-    if updated_stellar_object.simbad_object_types:
-        existing_stellar_object.simbad_object_types = updated_stellar_object.simbad_object_types
-    # Likewise for the Gaia DR3 source number: keep one an earlier run found.
-    if updated_stellar_object.gaia_dr3_source_id is not None:
-        existing_stellar_object.gaia_dr3_source_id = updated_stellar_object.gaia_dr3_source_id
+    _take_sky(existing_stellar_object, updated_stellar_object)
+    if updated_stellar_object.catalog is not None:
+        existing_stellar_object.catalog = _keep_saved_reddening(
+            existing_stellar_object.catalog, updated_stellar_object.catalog
+        )
     return existing_stellar_object
+
+
+def _keep_saved_reddening(saved_catalog: Any | None, new_catalog: Any) -> Any:
+    """Carry a saved Gaia reddening onto new catalog values that lack one.
+
+    Astrometry's catalog match does not ask Gaia for the reddening (the
+    spectroscopy run does), so new catalog values from astrometry would
+    otherwise drop the value a spectroscopy run saved.
+
+    Parameters
+    ----------
+    saved_catalog : `CatalogValues` or `None`
+        The catalog values the saved star has.
+    new_catalog : `CatalogValues`
+        The catalog values of this run.
+
+    Returns
+    -------
+    catalog : `CatalogValues`
+        `new_catalog`, with the saved ``reddening_ebv`` when it has none.
+    """
+    saved_reddening = getattr(saved_catalog, "reddening_ebv", None)
+    if new_catalog.reddening_ebv is not None or saved_reddening is None:
+        return new_catalog
+    return new_catalog.model_copy(update={"reddening_ebv": saved_reddening})
+
+
+def _take_new_reddening(saved_catalog: Any, new_catalog: Any | None) -> Any:
+    """Put this run's Gaia reddening on the saved catalog values.
+
+    Only ``reddening_ebv`` is taken: the other saved catalog values stay, and
+    a run that found no reddening leaves the saved one.
+
+    Parameters
+    ----------
+    saved_catalog : `CatalogValues`
+        The catalog values the saved star has.
+    new_catalog : `CatalogValues` or `None`
+        The catalog values of this run.
+
+    Returns
+    -------
+    catalog : `CatalogValues`
+        `saved_catalog`, with this run's ``reddening_ebv`` when it has one.
+    """
+    new_reddening = getattr(new_catalog, "reddening_ebv", None)
+    if new_reddening is None:
+        return saved_catalog
+    return saved_catalog.model_copy(update={"reddening_ebv": new_reddening})
+
+
+def _spectrum_key(spectrum: Any) -> tuple[str, str, str]:
+    """Name the stack a spectrum came from.
+
+    Parameters
+    ----------
+    spectrum : `StellarSpectrum`
+        The spectrum.
+
+    Returns
+    -------
+    key : `tuple` [`str`, `str`, `str`]
+        ``(target_id, configuration_id, filter)``.
+    """
+    return spectrum.target_id, spectrum.configuration_id, spectrum.filter
 
 
 def merge_spectroscopy_stellar_object(
@@ -1090,17 +1311,17 @@ def merge_spectroscopy_stellar_object(
 ) -> Any:
     """Merge rule for spectroscopy updates to a star.
 
-    Adds new target names to the list and updates the light spectrum
-    data and dispersion angle. The catalog facts (magnitude, spectral type
-    and color) are replaced only by a value the update holds: a reference star
-    read from a stack's identification carries a Gaia magnitude and no
-    spectral type, and must not erase the type an earlier run saved.
-
-    The star's `star_data` position is left as it was: it is a pixel
-    position in the normal (astrometry) image, while the spectroscopy
-    update's `star_data` is a position in the spectroscopy image, a
-    different pixel grid. The spectroscopy position travels in
-    `spectroscopy.star_position_px` instead.
+    Adds the update's target ids and spectra. The library keeps one spectrum
+    for each star and stack: a spectrum of the update replaces the saved one
+    with the same ``(target_id, configuration_id, filter)`` and is appended
+    when there is none, and the spectra of other stacks stay. The star's
+    names are combined, and catalog values are taken from the update only
+    when the saved star has none: a reference star read from a stack's
+    identification carries a Gaia magnitude and no spectral type, and must
+    not replace what an earlier run found. The one catalog value taken from
+    the update onto saved values is Gaia's reddening (``reddening_ebv``),
+    which only the spectroscopy run looks up; an update with none leaves the
+    saved one. The position is not touched (astrometry owns it).
 
     Parameters
     ----------
@@ -1116,28 +1337,62 @@ def merge_spectroscopy_stellar_object(
     """
     if existing_stellar_object is None:
         return updated_stellar_object
-    for target_id in updated_stellar_object.target_ids:
-        if target_id not in existing_stellar_object.target_ids:
-            existing_stellar_object.target_ids.append(target_id)
-    existing_stellar_object.name = updated_stellar_object.name
+    _add_target_ids(existing_stellar_object, updated_stellar_object)
     _combine_names(existing_stellar_object, updated_stellar_object)
-    _take_position(existing_stellar_object, updated_stellar_object)
-    for catalog_fact in ("spectral_type", "stellar_spectral_type", "magnitude", "b_minus_v"):
-        if getattr(updated_stellar_object, catalog_fact) not in (None, ""):
-            setattr(existing_stellar_object, catalog_fact, getattr(updated_stellar_object, catalog_fact))
-    existing_stellar_object.is_catalog_identified = updated_stellar_object.is_catalog_identified
-    # Carries the trail geometry (rectangle, dispersion_angle, etc.)
-    # along for free -- it lives on SpectroscopyResult now, so a full
-    # replace here covers it without copying each field separately.
-    existing_stellar_object.spectroscopy = updated_stellar_object.spectroscopy
+    if existing_stellar_object.catalog is None:
+        existing_stellar_object.catalog = updated_stellar_object.catalog
+    else:
+        existing_stellar_object.catalog = _take_new_reddening(
+            existing_stellar_object.catalog, updated_stellar_object.catalog
+        )
+    if existing_stellar_object.sky is None:
+        _take_sky(existing_stellar_object, updated_stellar_object)
+    spectra = list(existing_stellar_object.spectra)
+    positions = {_spectrum_key(spectrum): index for index, spectrum in enumerate(spectra)}
+    for spectrum in updated_stellar_object.spectra:
+        key = _spectrum_key(spectrum)
+        if key in positions:
+            spectra[positions[key]] = spectrum
+        else:
+            positions[key] = len(spectra)
+            spectra.append(spectrum)
+    existing_stellar_object.spectra = spectra
     return existing_stellar_object
+
+
+def _variability_key(record: Any) -> tuple[str | None, str | None]:
+    """Name the setup and filter a variability record belongs to.
+
+    Parameters
+    ----------
+    record : `Variability`
+        The record.
+
+    Returns
+    -------
+    key : `tuple` [`str` or `None`, `str` or `None`]
+        ``(configuration_id, filter)``.
+    """
+    return record.configuration_id, record.filter
 
 
 def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated_stellar_object: Any) -> Any:
     """Merge rule for photometry updates to a star.
 
-    Adds new target names, updates cross-session identity data,
-    and brings in new brightness variation (variability) metrics.
+    Adds the update's target ids. The library keeps one light-curve row for
+    each star and frame: the update's rows replace the saved rows of the
+    frames this run measured, and the rows of other frames stay. The photometry
+    summary is the update's (an update with none leaves the saved one). The
+    variability list keeps the saved entries of setups and filters this run
+    did not measure and takes the update's entries for those it did. The
+    position is not touched (astrometry owns it).
+
+    Parameters
+    ----------
+    existing_stellar_object : `StellarObject` or `None`
+        The saved record, or `None` when the star has none.
+    updated_stellar_object : `StellarObject`
+        The star as this run measured it.
 
     Returns
     -------
@@ -1146,44 +1401,17 @@ def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated
     """
     if existing_stellar_object is None:
         return updated_stellar_object
-    updated_photometry = updated_stellar_object.photometry
-    existing_photometry = existing_stellar_object.photometry
-    # A repeat run that couldn't recompute mean_flux/coefficient_of_variation
-    # this time (too few usable flux points this session) keeps the
-    # star's last known values instead of wiping them to None; every
-    # other photometry field still comes fully from this run.
-    # A star whose saturated points were removed is the exception: the earlier
-    # values came from a light curve that still held those points, so keeping
-    # them would put the removed points back into the star's statistics.
-    if (
-        updated_photometry is not None
-        and updated_photometry.mean_flux is None
-        and updated_photometry.saturated_points_removed == 0
-        and existing_photometry is not None
-        and existing_photometry.mean_flux is not None
-    ):
-        updated_photometry.mean_flux = existing_photometry.mean_flux
-        updated_photometry.coefficient_of_variation = existing_photometry.coefficient_of_variation
-        # The variability indices go with the CV: they describe the same
-        # earlier light curve.
-        for index_name in (
-            "instrumental_mag",
-            "rms_mag",
-            "excess_scatter",
-            "reduced_chi_square",
-            "stetson_j",
-            "variability_score",
-            "false_alarm_probability",
-            "false_discovery_q_value",
-        ):
-            setattr(updated_photometry, index_name, getattr(existing_photometry, index_name))
-    existing_stellar_object.photometry = updated_photometry
-    # Cross-session matching (see _match_and_merge_across_sessions)
-    # recomputes both fresh each run, so a full replace keeps a repeat
-    # run's result authoritative rather than accumulating stale matches.
-    existing_stellar_object.session_matches = updated_stellar_object.session_matches
-    _take_position(existing_stellar_object, updated_stellar_object)
-    for target_id in updated_stellar_object.target_ids:
-        if target_id not in existing_stellar_object.target_ids:
-            existing_stellar_object.target_ids.append(target_id)
+    # The update comes first, so its row wins for a frame both have.
+    existing_stellar_object.light_curve = merge_light_curves(
+        updated_stellar_object.light_curve, existing_stellar_object.light_curve
+    )
+    if updated_stellar_object.photometry is not None:
+        existing_stellar_object.photometry = updated_stellar_object.photometry
+    measured = {_variability_key(record) for record in updated_stellar_object.variability}
+    existing_stellar_object.variability = [
+        record for record in existing_stellar_object.variability if _variability_key(record) not in measured
+    ] + list(updated_stellar_object.variability)
+    if existing_stellar_object.sky is None:
+        _take_sky(existing_stellar_object, updated_stellar_object)
+    _add_target_ids(existing_stellar_object, updated_stellar_object)
     return existing_stellar_object

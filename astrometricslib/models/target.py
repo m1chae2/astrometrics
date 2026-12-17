@@ -7,14 +7,19 @@ happens elsewhere to keep the code organized and avoid import errors.
 """
 
 import os
+from collections.abc import Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
+import astropy.units as u
+import numpy as np
+from astropy.table import QTable
 from pydantic import (
     AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     computed_field,
     field_validator,
 )
@@ -268,6 +273,68 @@ class StackQualitySummaries(BaseModel):
     photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
 
 
+STACK_DETECTION_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("star_id", "", "The id of the star found at this position."),
+    ("xcentroid", "pix", "Where the star's center is across the stack, counted from 0."),
+    ("ycentroid", "pix", "Where the star's center is up the stack, counted from 0."),
+    ("flux", "adu", "The star's summed brightness in the stack, in camera counts."),
+    ("fwhm", "pix", "How wide the star looks, as its full width at half maximum."),
+)
+"""The columns of a stack's ``detections`` table: ``(name, unit, meaning)``."""
+
+
+def _detection_table(
+    star_ids: list[str],
+    xcentroid: list[float | None],
+    ycentroid: list[float | None],
+    flux: list[float | None],
+    fwhm: list[float | None],
+) -> QTable:
+    """Write the stars found on a stack as a table.
+
+    Parameters
+    ----------
+    star_ids : `list` [`str`]
+        The ids of the stars.
+    xcentroid, ycentroid : `list` [`float` or `None`]
+        The pixel position of each star (0-based). `None` is stored as NaN.
+    flux : `list` [`float` or `None`]
+        The summed brightness of each star in the stack.
+    fwhm : `list` [`float` or `None`]
+        The full width at half maximum of each star in pixels.
+
+    Returns
+    -------
+    detections : `astropy.table.QTable`
+        One row per star, with the columns of `STACK_DETECTION_COLUMNS`.
+    """
+
+    def column(values: list[float | None], unit: u.UnitBase) -> u.Quantity:
+        """Make one numeric column, with NaN where a value is missing.
+
+        Parameters
+        ----------
+        values : `list` [`float` or `None`]
+            The values.
+        unit : `astropy.units.UnitBase`
+            The column's unit.
+
+        Returns
+        -------
+        quantity : `astropy.units.Quantity`
+            The column.
+        """
+        return u.Quantity([np.nan if value is None else value for value in values], unit, dtype=float)
+
+    return QTable({
+        "star_id": np.array(star_ids, dtype=str),
+        "xcentroid": column(xcentroid, u.pix),
+        "ycentroid": column(ycentroid, u.pix),
+        "flux": column(flux, u.adu),
+        "fwhm": column(fwhm, u.pix),
+    })
+
+
 class StackConfigurationResult(BaseModel):
     """The final stacked image for a specific telescope/camera setup.
 
@@ -295,6 +362,38 @@ class StackConfigurationResult(BaseModel):
     # The summaries of the runs made on this stack. Empty on a record saved
     # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
+    # Reads the stars found on this stack from the library, the first time
+    # `detections` is used. Set by the library when it reads the target, or
+    # when it first saves the stack.
+    _detection_reader: Callable[[], QTable] | None = PrivateAttr(default=None)
+    # The table `_detection_reader` gave, kept after the first read.
+    _detections: QTable | None = PrivateAttr(default=None)
+
+    # The columns of `detections`, for the reference pages.
+    table_columns: ClassVar[dict[str, tuple[tuple[str, str, str], ...]]] = {
+        "detections": STACK_DETECTION_COLUMNS
+    }
+
+    @property
+    def detections(self) -> QTable:
+        """Read the stars the star finder detected on this stack.
+
+        The table comes from the library's detection rows the first time it
+        is used and is then kept. This is a plain property, not a field: it
+        is not saved or serialized. The columns are listed in
+        ``table_columns["detections"]``: ``star_id``, ``xcentroid``,
+        ``ycentroid``, ``flux`` and ``fwhm``, with units.
+
+        Returns
+        -------
+        detections : `astropy.table.QTable`
+            One row per star, in star id order. Empty when the stack was not
+            read from a library or no star was detected on it.
+        """
+        if self._detections is None:
+            reader = self._detection_reader
+            self._detections = reader() if reader is not None else _detection_table([], [], [], [], [])
+        return self._detections
 
     @property
     def pictures(self) -> list[str]:

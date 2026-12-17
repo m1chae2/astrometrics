@@ -20,7 +20,7 @@ The per-target counts of `StellarCatalog.count_by_target` are
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.catalog_queries import OverlayStar
-from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 
 __all__ = ["PeriodicitySearch", "SpectralClassCount", "StarCatalogStatistics", "StarOverlay"]
 
@@ -82,7 +82,7 @@ class PeriodicitySearch(BaseModel):
     ----------
     star_id : `str`
         The star that was searched.
-    periodogram : `PeriodogramResult` or `None`
+    periodogram : `Periodogram` or `None`
         The Lomb-Scargle period search, or `None` when the light curve has
         fewer than 5 points.
     transit_candidate : `TransitCandidate` or `None`
@@ -95,7 +95,7 @@ class PeriodicitySearch(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     star_id: str
-    periodogram: PeriodogramResult | None = None
+    periodogram: Periodogram | None = None
     transit_candidate: TransitCandidate | None = None
     warnings: tuple[str, ...] = ()
 

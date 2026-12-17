@@ -8,7 +8,6 @@ their upstream input, and per-star `generated_by_job_id` stamping.
 
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -20,7 +19,6 @@ from astrometricslib.pipelines.shared.provenance_recording import (
     note_stacked_image_upstream,
     record_pipeline_run,
     stacked_image_entity_id,
-    stamp_generated_by_job_id,
 )
 
 
@@ -139,30 +137,3 @@ def test_note_stacked_image_upstream_does_nothing_with_no_stacked_image() -> Non
     options: dict = {}
     note_stacked_image_upstream(options, "M13", None, "input_image")
     assert options == {}
-
-
-def test_stamp_generated_by_job_id_marks_the_matching_nested_result() -> None:
-    """Check photometry stamps `.photometry`; astrometry only real matches."""
-    photometry_star = SimpleNamespace(photometry=SimpleNamespace(generated_by_job_id=None))
-    stamp_generated_by_job_id("photometry", [photometry_star], "job-1")
-    assert photometry_star.photometry.generated_by_job_id == "job-1"
-
-    matched_star = SimpleNamespace(catalog_match_quality=SimpleNamespace(generated_by_job_id=None))
-    unmatched_star = SimpleNamespace(catalog_match_quality=None)
-    stamp_generated_by_job_id("astrometry", [matched_star, unmatched_star], "job-2")
-    assert matched_star.catalog_match_quality.generated_by_job_id == "job-2"
-    assert unmatched_star.catalog_match_quality is None
-
-
-def test_stamp_generated_by_job_id_does_nothing_with_no_job_id() -> None:
-    """Check a run with no job leaves every star's provenance untouched."""
-    star = SimpleNamespace(photometry=SimpleNamespace(generated_by_job_id="already-set"))
-    stamp_generated_by_job_id("photometry", [star], None)
-    assert star.photometry.generated_by_job_id == "already-set"
-
-
-def test_stamp_generated_by_job_id_does_nothing_for_an_unrecognised_pipeline() -> None:
-    """Check asteroid detection, with no nested per-star result, is a no-op."""
-    candidate = SimpleNamespace()
-    stamp_generated_by_job_id("asteroid_detection", [candidate], "job-1")
-    assert not hasattr(candidate, "generated_by_job_id")

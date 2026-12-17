@@ -57,7 +57,6 @@ from astrometricslib.foundation.tuning import (
     register_tuner_package,
     tune,
 )
-from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -74,11 +73,9 @@ from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
 )
 
 __all__ = [
-    "AMBIGUOUS_RMS_GAP",
     "DEFAULT_DARK_TEMPERATURE_TOLERANCE_C",
     "LOW_STAR_FRACTION",
     "MOUNT_PERIODIC_ERROR_PERIOD_SECONDS",
-    "NO_GOOD_MATCH_RMS",
     "STRETCHED_STAR_WARNING_ELONGATION",
     "TYPICAL_GUIDE_CYCLE_SECONDS",
     "ChangeNotice",

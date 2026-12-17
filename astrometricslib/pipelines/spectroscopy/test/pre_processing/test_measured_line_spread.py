@@ -40,6 +40,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     MINIMUM_RESOLUTION_ELEMENT_PIXELS,
     ResolutionProfile,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
     CAMERA_NAME,
     FRAME_SHAPE,
@@ -371,10 +372,10 @@ def test_the_defocus_ratio_follows_the_injected_widths_and_flags_a_defocused_red
     extraction, image = extract(frame, pipeline)
     star = StellarObject(id="Defocused")
 
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
+    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
 
-    assert star.spectroscopy is not None
-    checkpoint = star.spectroscopy.stage_quality[1]
+    assert applied is not None
+    checkpoint = applied.stage_quality[1]
     assert checkpoint.stage == "pre_processing"
     metrics = {entry.name: entry for entry in checkpoint.metrics}
     wavelengths = np.array(extraction["wavelengths"]) * 10.0
@@ -421,10 +422,10 @@ def test_the_flag_follows_the_ratio_on_extracted_frames(
     extraction, image = extract(frame, pipeline)
     star = StellarObject(id="Frame")
 
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
+    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
 
-    assert star.spectroscopy is not None
-    checkpoint = star.spectroscopy.stage_quality[1]
+    assert applied is not None
+    checkpoint = applied.stage_quality[1]
     ratio = next(entry for entry in checkpoint.metrics if entry.name == "chromatic_defocus_ratio")
     assert ("chromatic_defocus" in checkpoint.flags) is should_flag
     assert ratio.passed is (not should_flag)
@@ -492,15 +493,15 @@ def test_without_a_trail_width_every_new_metric_is_empty_and_nothing_is_flagged(
 
 
 def test_the_pipeline_stores_the_measured_profile_on_the_result() -> None:
-    """The result holds the profile in plain floats; it survives JSON."""
+    """The extraction record holds the profile in plain floats."""
     frame = make_trail_frame(GROWING_SIGMA)
     pipeline = build_line_spread_pipeline()
     extraction, image = extract(frame, pipeline)
     star = StellarObject(id="Stored")
 
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
+    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
 
-    result = star.spectroscopy
+    result = applied
     assert result is not None
     assert result.measured_line_spread is not None
     assert all(type(value) is float for value in result.measured_line_spread.fwhm_px)
@@ -508,7 +509,7 @@ def test_the_pipeline_stores_the_measured_profile_on_the_result() -> None:
         result.measured_line_spread.model_dump_json(by_alias=True)
     )
     assert restored == result.measured_line_spread
-    assert "measuredLineSpread" in result.model_dump(by_alias=True)
+    assert result.spectrum.extraction.measured_line_spread == result.measured_line_spread
 
 
 def test_the_option_to_use_the_measured_profile_is_off_by_default() -> None:
@@ -542,14 +543,14 @@ def test_the_option_changes_only_the_profile_handed_to_the_analysis(
     monkeypatch.setattr(pipeline_module, "analyze_spectrum", spy)
     star = StellarObject(id="Option")
 
-    pipeline._apply_result_to_stellar_object(star, extraction, image)
+    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
 
-    assert star.spectroscopy is not None
+    assert applied is not None
     assert len(seen) == 1
     profile = seen[0]
     assert profile is not None
     if use_measured:
-        measured = star.spectroscopy.measured_line_spread
+        measured = applied.measured_line_spread
         assert measured is not None
         assert profile.wavelength_angstrom.tolist() == measured.wavelength_angstrom
         assert profile.resolution_element_angstrom.tolist() == pytest.approx(measured.fwhm_angstrom)

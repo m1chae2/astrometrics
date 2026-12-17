@@ -2,9 +2,11 @@
 
 Description: Photometry used to find and name the stars again for every
 observing session. The stack's astrometry run has already done this work once:
-its identification file lists every star the stack's finder detected, named
-from the catalogs. This module reads that file and makes one list of stars for
-the whole run, so every session measures the same stars under the same names.
+its ``detections`` table lists every star the stack's finder found, and each
+star's library record holds its measured sky position, its name and what the
+catalogs say about it. This module joins the two and makes one list of stars
+for the whole run, so every session measures the same stars under the same
+names.
 
 The list holds the stack's matched stars and, on top of them, the Gaia stars
 that lie on some frame but outside the area the stack kept (the stack is
@@ -16,12 +18,12 @@ and may be turned a quarter turn from the frames.
 
 Two choices decide which stars enter the list:
 
-* Only the stack's `matched` stars are used. A `catalog_only` star is a Gaia
-  star that the stack's finder did not detect: it is fainter than the stack's
-  detection limit, and the stack is deeper than any single frame, so the
-  frames cannot measure it. The file also caps that part of the list at 3,000
-  stars for display, so it is not complete. An `unmatched` detection has no
-  name, and the identification file does not say whether it is a star.
+* Only the detections that a catalog named are used (the library gives an
+  unnamed detection an id that starts with ``Star_``). The table holds only
+  stars the stack's finder found, so a catalog star fainter than the
+  stack's detection limit is not in it: the stack is deeper than any single
+  frame, so the frames could not measure it anyway. An unnamed detection has
+  no catalog values, and nothing says it is a star.
 * Two Gaia sources closer than the aperture radius are one measurement. The
   brightest is kept and marked blended; its flux holds the light of both.
 
@@ -32,7 +34,7 @@ night of each frame, so its position is moved to each frame's `DATE-OBS`.
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -46,8 +48,7 @@ from astropy.wcs.utils import proj_plane_pixel_scales
 
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.stack_identification import StackIdentification
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -67,6 +68,7 @@ __all__ = [
     "OUTSIDE_STAR_DEPTH_PERCENTILE",
     "RunStarList",
     "SeedProperMotion",
+    "SeedStars",
     "add_stars_outside_the_stack",
     "merge_blended_stars",
     "read_run_star_list",
@@ -107,6 +109,9 @@ OUTSIDE_STAR_EDGE_MARGIN_PX = TunedParameter(
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="PHO-D40",
 )
+
+_UNNAMED_PREFIX = "Star_"
+"""The start of the id of a detection that no catalog named."""
 
 _NO_GAIA_MAGNITUDE = -99.0
 """The sort key of a star with no Gaia magnitude. The brightest stars are
@@ -184,6 +189,23 @@ class RunStarList:
         frames were not in the local cache (stars there are not listed).
     simbad_named_count : `int`
         How many of the stack's stars SIMBAD named.
+    catalog_mag : `numpy.ndarray`
+        The catalog magnitude of each star (``catalog.mag``), NaN when it has
+        none. Taken from the star's stored catalog values.
+    catalog_band : `list` [`str` or `None`]
+        The band of that magnitude (``catalog.band``).
+    b_minus_v : `numpy.ndarray`
+        The catalog color (``catalog.b_minus_v``), NaN when unknown.
+    ambiguous : `numpy.ndarray`
+        Whether the catalog match was flagged ambiguous.
+    listed_variable : `numpy.ndarray`
+        Whether a catalog lists the star as variable or suspected variable.
+    catalog : `list` [`CatalogValues` or `None`]
+        The stored catalog values of each star, `None` for a star that holds
+        none (an outside star, or a star the library does not hold).
+    outside_gaia_rows : `dict` [`str`, `Any`]
+        The Gaia row of each outside star, by id. The catalog values of an
+        outside star that is saved are built from it.
     """
 
     library_ids: list[str] = field(default_factory=list)
@@ -200,6 +222,13 @@ class RunStarList:
     stars_outside_count: int = 0
     missing_gaia_tile_count: int = 0
     simbad_named_count: int = 0
+    catalog_mag: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    catalog_band: list[str | None] = field(default_factory=list)
+    b_minus_v: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    ambiguous: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
+    listed_variable: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
+    catalog: list[Any] = field(default_factory=list)
+    outside_gaia_rows: dict[str, Any] = field(default_factory=dict)
 
     def __len__(self) -> int:
         """Count the stars.
@@ -232,45 +261,104 @@ class RunStarList:
         )
 
 
-def read_run_star_list(identification: StackIdentification) -> RunStarList:
-    """Make the run's star list from the stack's identification.
+def read_run_star_list(detections: Any, catalog_access: Any, chunk_size: int = 2000) -> RunStarList:
+    """Make the run's star list from the stack's detections.
+
+    Each named detection is joined with the library's record of the star,
+    which holds the star's measured sky position (for the date of the stack),
+    its name and its catalog values (magnitude, band, color, whether the match
+    is ambiguous, and what SIMBAD, VSX and Gaia DR3 say about variability). A
+    star that a catalog lists as variable must not serve as a comparison star,
+    so the answers are read before the comparison stars are chosen. A star the
+    library does not hold, or holds without a position, is left out. A star
+    with no catalog values counts as not listed (the answer is unknown, and
+    the constancy check of the comparison set still tests it).
 
     Parameters
     ----------
-    identification : `StackIdentification`
-        The stack's saved identification (see `read_stack_identification`).
+    detections : `astropy.table.QTable`
+        The stack's ``detections`` table (its ``star_id`` column is used).
+    catalog_access : `Any`
+        Loads the library's stored stars (``get_by_ids``).
+    chunk_size : `int`, optional
+        How many stars are loaded in one request.
 
     Returns
     -------
     star_list : `RunStarList`
-        The matched stars that have a library id, brightest first (a star with
+        The named stars that the library holds, brightest first (a star with
         no Gaia magnitude comes first). The list has no outside stars yet.
     """
-    matched = [star for star in identification.stars if star.kind == "matched" and star.library_id]
-    g_mag = np.array([np.nan if star.g_mag is None else float(star.g_mag) for star in matched], dtype=float)
+    identifiers = list(
+        dict.fromkeys(
+            str(star_id) for star_id in detections["star_id"] if not str(star_id).startswith(_UNNAMED_PREFIX)
+        )
+    )
+    stored: dict[str, Any] = {}
+    for start in range(0, len(identifiers), chunk_size):
+        for record in catalog_access.get_by_ids("stellar_catalog", identifiers[start : start + chunk_size]):
+            if record.sky is not None:
+                stored[record.id] = record
+    stars = [stored[identifier] for identifier in identifiers if identifier in stored]
+    count = len(stars)
+    catalogs = [star.catalog for star in stars]
+    g_mag = np.array(
+        [
+            values.mag if values is not None and values.band == "G" and values.mag is not None else np.nan
+            for values in catalogs
+        ],
+        dtype=float,
+    )
     order = np.argsort(np.where(np.isfinite(g_mag), g_mag, _NO_GAIA_MAGNITUDE), kind="stable")
-    ordered = [matched[index] for index in order]
-    count = len(ordered)
+    ordered = [stars[index] for index in order]
+    ordered_catalogs = [catalogs[index] for index in order]
+    catalog_mag = np.full(count, np.nan)
+    catalog_band: list[str | None] = [None] * count
+    b_minus_v = np.full(count, np.nan)
+    ambiguous = np.zeros(count, dtype=bool)
+    listed_variable = np.zeros(count, dtype=bool)
+    listed = (KnownVariability.KNOWN_VARIABLE, KnownVariability.SUSPECTED_VARIABLE)
+    for row, values in enumerate(ordered_catalogs):
+        if values is None:
+            continue
+        if values.mag is not None and math.isfinite(values.mag):
+            catalog_mag[row] = values.mag
+            catalog_band[row] = values.band
+        if values.b_minus_v is not None:
+            b_minus_v[row] = values.b_minus_v
+        ambiguous[row] = bool(values.quality is not None and values.quality.is_ambiguous)
+        listed_variable[row] = bool(values.variability is not None and values.variability.verdict in listed)
     return RunStarList(
-        library_ids=[str(star.library_id) for star in ordered],
-        names=[star.name for star in ordered],
-        aliases=[list(star.aliases) for star in ordered],
-        gaia_source_ids=[int(star.gaia_source_id) if star.gaia_source_id else None for star in ordered],
+        library_ids=[str(star.id) for star in ordered],
+        names=[star.name or str(star.id) for star in ordered],
+        aliases=[[] if values is None else list(values.aliases) for values in ordered_catalogs],
+        gaia_source_ids=[None if values is None else values.gaia_source_id for values in ordered_catalogs],
         g_mag=g_mag[order],
-        ra_deg=np.array([star.ra_deg for star in ordered], dtype=float),
-        dec_deg=np.array([star.dec_deg for star in ordered], dtype=float),
+        ra_deg=np.array([float(star.sky.ra.deg) for star in ordered], dtype=float),
+        dec_deg=np.array([float(star.sky.dec.deg) for star in ordered], dtype=float),
         outside_stack=np.zeros(count, dtype=bool),
         pmra_mas_per_year=np.full(count, np.nan),
         pmdec_mas_per_year=np.full(count, np.nan),
         blended=np.zeros(count, dtype=bool),
-        simbad_named_count=sum(1 for star in ordered if star.name_source == "simbad"),
+        simbad_named_count=sum(
+            1
+            for values in ordered_catalogs
+            if values is not None and values.source.upper().startswith("SIMBAD")
+        ),
+        catalog_mag=catalog_mag,
+        catalog_band=catalog_band,
+        b_minus_v=b_minus_v,
+        ambiguous=ambiguous,
+        listed_variable=listed_variable,
+        catalog=ordered_catalogs,
     )
 
 
 def add_stars_outside_the_stack(
     star_list: RunStarList,
-    identification: StackIdentification,
     stack_path: str,
+    stack_shape: tuple[int, int],
+    gaia_depth: float,
     frame_maps: Mapping[str, tuple[WCS, int, int]],
 ) -> None:
     """Add the Gaia stars that lie on a frame but outside the stack's area.
@@ -283,11 +371,13 @@ def add_stars_outside_the_stack(
     ----------
     star_list : `RunStarList`
         The list to extend, in place. Its stars stay first, in their order.
-    identification : `StackIdentification`
-        The stack's identification: the size of the stack and the depth the
-        Gaia tiles were read to.
     stack_path : `str`
         The stack, whose own sky map says what lies inside it.
+    stack_shape : `tuple` [`int`, `int`]
+        The stack's width and height in pixels.
+    gaia_depth : `float`
+        The Gaia G magnitude the tiles were read to (the depth astrometry
+        predicted for the stack).
     frame_maps : `Mapping` [`str`, `tuple`]
         Each frame's sky map, width and height, keyed by path.
     """
@@ -301,7 +391,7 @@ def add_stars_outside_the_stack(
     tiles = sorted({
         tile for wcs, width, height in frame_maps.values() for tile in tiles_under_image(wcs, width, height)
     })
-    gaia = load_field_gaia_stars(get_configuration(), tiles, float(identification.gaia_depth), None)
+    gaia = load_field_gaia_stars(get_configuration(), tiles, float(gaia_depth), None)
     star_list.missing_gaia_tile_count = len(gaia.missing_tiles)
     if gaia.table is None:
         return
@@ -311,10 +401,7 @@ def add_stars_outside_the_stack(
     magnitude = np.asarray(table["phot_g_mean_mag"], dtype=float)
     stack_x, stack_y = stack_wcs.all_world2pix(ra, dec, 0)
     inside_stack = (
-        (stack_x >= 0)
-        & (stack_x <= identification.width - 1)
-        & (stack_y >= 0)
-        & (stack_y <= identification.height - 1)
+        (stack_x >= 0) & (stack_x <= stack_shape[0] - 1) & (stack_y >= 0) & (stack_y <= stack_shape[1] - 1)
     )
     margin = float(resolve(OUTSIDE_STAR_EDGE_MARGIN_PX).value)
     # Only a star outside the stack and bright enough can be chosen, so the
@@ -356,6 +443,16 @@ def add_stars_outside_the_stack(
     star_list.pmra_mas_per_year = np.concatenate([star_list.pmra_mas_per_year, pm_ra[chosen]])
     star_list.pmdec_mas_per_year = np.concatenate([star_list.pmdec_mas_per_year, pm_dec[chosen]])
     star_list.blended = np.concatenate([star_list.blended, np.zeros(chosen.size, dtype=bool)])
+    # An outside star has no stored catalog values yet: Gaia's G magnitude
+    # and nothing else (no recorded match, so no zero-point band).
+    star_list.catalog_mag = np.concatenate([star_list.catalog_mag, magnitude[chosen]])
+    star_list.catalog_band.extend([None] * chosen.size)
+    star_list.b_minus_v = np.concatenate([star_list.b_minus_v, np.full(chosen.size, np.nan)])
+    star_list.ambiguous = np.concatenate([star_list.ambiguous, np.zeros(chosen.size, dtype=bool)])
+    star_list.listed_variable = np.concatenate([star_list.listed_variable, np.zeros(chosen.size, dtype=bool)])
+    star_list.catalog.extend([None] * chosen.size)
+    for index in chosen.tolist():
+        star_list.outside_gaia_rows[gaia_record_id(source_ids[index])] = table[index]
     star_list.stars_outside_count = int(chosen.size)
 
 
@@ -420,7 +517,13 @@ def _keep_only(star_list: RunStarList, keep: np.ndarray) -> None:
     star_list.names = [star_list.names[index] for index in positions]
     star_list.aliases = [star_list.aliases[index] for index in positions]
     star_list.gaia_source_ids = [star_list.gaia_source_ids[index] for index in positions]
+    star_list.catalog_band = [star_list.catalog_band[index] for index in positions]
+    star_list.catalog = [star_list.catalog[index] for index in positions]
     for name in (
+        "catalog_mag",
+        "b_minus_v",
+        "ambiguous",
+        "listed_variable",
         "g_mag",
         "ra_deg",
         "dec_deg",
@@ -432,36 +535,62 @@ def _keep_only(star_list: RunStarList, keep: np.ndarray) -> None:
         setattr(star_list, name, getattr(star_list, name)[positions])
 
 
-def seed_stars_for_session(
-    star_list: RunStarList,
-    catalog_prototypes: Sequence[StellarObject] | None = None,
-    reference_time: datetime | None = None,
-) -> list[StellarObject]:
-    """Make fresh star records for one session, in the list's order.
+@dataclass
+class SeedStars:
+    """The stars one session tracks, as arrays in the order of the run's list.
 
-    Each session gets its own records, because a session's measurements are
-    kept on them. An outside star's position is moved to the date of the
-    session's reference frame.
+    Attributes
+    ----------
+    ids, names : `list` [`str`]
+        The id and name of each star.
+    aliases : `list` [`list` [`str`]]
+        The other names of each star.
+    ra_deg, dec_deg : `numpy.ndarray`
+        The sky position of each star on the date of the session's reference
+        frame, in degrees. NaN when a star has none.
+    catalog_mag, b_minus_v : `numpy.ndarray`
+        The catalog magnitude and color (NaN when unknown).
+    catalog_band : `list` [`str` or `None`]
+        The band of the catalog magnitude.
+    ambiguous, listed_variable : `numpy.ndarray`
+        Whether the catalog match is ambiguous, and whether a catalog lists
+        the star as variable.
+    catalog : `list` [`CatalogValues` or `None`]
+        The stored catalog values of each star.
+    """
+
+    ids: list[str]
+    names: list[str]
+    aliases: list[list[str]]
+    ra_deg: np.ndarray
+    dec_deg: np.ndarray
+    catalog_mag: np.ndarray
+    catalog_band: list[str | None]
+    b_minus_v: np.ndarray
+    ambiguous: np.ndarray
+    listed_variable: np.ndarray
+    catalog: list[Any]
+
+
+def seed_stars_for_session(star_list: RunStarList, reference_time: datetime | None = None) -> SeedStars:
+    """Make the stars one session tracks, in the list's order.
+
+    An outside star's position is moved to the date of the session's
+    reference frame. Nothing is copied but the positions: the other columns
+    are the list's own arrays.
 
     Parameters
     ----------
     star_list : `RunStarList`
         The run's star list.
-    catalog_prototypes : `Sequence` [`StellarObject`], optional
-        The run's records after the catalog's variability answers were read
-        into them once (see `batch.fill_catalog_variability`). Each new record
-        copies the answers of the prototype at the same place. Left out, the
-        new records have no answers (the call that makes the prototypes).
     reference_time : `datetime`, optional
         When the session's reference frame was taken (UTC). Without it an
         outside star stays at its 2016.0 position.
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
-        One record per star: id, name, aliases, sky position, Gaia number and
-        magnitude, with `is_catalog_identified` set. They hold no
-        measurement yet.
+    stars : `SeedStars`
+        The ids, names, positions and catalog columns of the list's stars.
     """
     ra = star_list.ra_deg.copy()
     dec = star_list.dec_deg.copy()
@@ -470,32 +599,19 @@ def seed_stars_for_session(
         moved_ra, moved_dec = motion.positions_at(Time(reference_time, scale="utc"))
         ra[motion.indices] = moved_ra
         dec[motion.indices] = moved_dec
-    # Every field goes into the constructor in one call: setting a field on
-    # the finished record runs the model's checks again, which costs more than
-    # making the record (the list holds tens of thousands of stars).
-    right_ascensions = ra.tolist()
-    declinations = dec.tolist()
-    magnitudes = star_list.g_mag.tolist()
-    stars = []
-    for index in range(len(star_list)):
-        fields: dict[str, Any] = {
-            "id": star_list.library_ids[index],
-            "name": star_list.names[index],
-            "aliases": list(star_list.aliases[index]),
-            "right_ascension": right_ascensions[index],
-            "declination": declinations[index],
-            "is_catalog_identified": True,
-            "gaia_dr3_source_id": star_list.gaia_source_ids[index],
-        }
-        if math.isfinite(magnitudes[index]):
-            fields["magnitude"] = magnitudes[index]
-        if catalog_prototypes is not None:
-            prototype = catalog_prototypes[index]
-            fields["simbad_object_types"] = prototype.simbad_object_types
-            fields["vsx_variability_type"] = prototype.vsx_variability_type
-            fields["gaia_variable_flag"] = prototype.gaia_variable_flag
-        stars.append(StellarObject(**fields))
-    return stars
+    return SeedStars(
+        ids=list(star_list.library_ids),
+        names=list(star_list.names),
+        aliases=star_list.aliases,
+        ra_deg=ra,
+        dec_deg=dec,
+        catalog_mag=star_list.catalog_mag,
+        catalog_band=star_list.catalog_band,
+        b_minus_v=star_list.b_minus_v,
+        ambiguous=star_list.ambiguous,
+        listed_variable=star_list.listed_variable,
+        catalog=star_list.catalog,
+    )
 
 
 def log_star_list(star_list: RunStarList, merged_count: int, target_id: str) -> None:

@@ -18,11 +18,11 @@ library, holds what that needs, in one place:
 * the way to cut the evidence lists of statements;
 * ``fit_reply_to_budget``, which picks the shrinking steps for the three
   quality reports;
-* `HEAVY_LISTS`, the one table of heavy lists (a model's field and how many
-  items it keeps), and ``shape_reply``, the entry point the tool registry
-  calls: it fits the quality reports, then cuts the heavy lists until the
-  reply fits, and gives back a note for each list it cut that says what was
-  left out and how to ask for it.
+* `HEAVY_LISTS`, the one table of heavy lists (a model's field, a list or a
+  table, and how many items or rows it keeps), and ``shape_reply``, the
+  entry point the tool registry calls: it fits the quality reports, then
+  cuts the heavy lists until the reply fits, and gives back a note for each
+  list it cut that says what was left out and how to ask for it.
 
 When cutting evidence is not enough, the last step of a target report or a
 night review empties the plain message of every statement. The technical
@@ -45,6 +45,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from astropy.table import Table
 from pydantic import BaseModel
 
 TARGET_REPORT_FIELDS = frozenset({"statements", "context", "context_omitted_reason"})
@@ -459,6 +460,11 @@ class HeavyList:
     fields : `tuple` [`str`, ...]
         The list fields, cut together to the same length. Several fields
         are parallel lists of one series (a light curve's times and fluxes).
+        A field may also hold an astropy table (a `QTable` or `TimeSeries`):
+        its rows are cut the same way, and the columns, units and metadata
+        stay, so a cut table still says what it holds. A field may hold a
+        specutils spectrum too: it is cut to its first samples, and never
+        below one, because a spectrum cannot be empty.
     keep : `int`
         How many items the first cut keeps. Each later cut halves it. 0
         drops the list at once: a part of a spectrum or light curve would
@@ -476,27 +482,6 @@ class HeavyList:
     how_to_ask: str
 
 
-_LIGHT_CURVE_FIELDS = (
-    "timestamps",
-    "fluxes",
-    "fluxes_normalized",
-    "fluxes_detrended",
-    "airmasses",
-    "magnitudes",
-    "is_saturated",
-    "flux_errors",
-    "fluxes_normalized_errors",
-    "fluxes_detrended_errors",
-    "time_bjd_tdb",
-)
-_SPECTRUM_FIELDS = (
-    "wavelengths_angstrom",
-    "intensities",
-    "intensity_errors",
-    "quantum_efficiency_corrected_intensities",
-    "response_corrected_intensities",
-    "response_corrected_intensity_errors",
-)
 _NIGHT_SAMPLES_NOTE = "Ask about one night with the review tools, which summarize the samples."
 _PAGE_NOTE = "Ask for the rest with offset= (and a smaller limit=), or narrow the query's filters."
 
@@ -509,12 +494,9 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
         "List a target's frames with target_frames_query (night=, filter_name=, since=, until=, limit=).",
     ),
     HeavyList("Page", ("items",), 50, "items", _PAGE_NOTE),
-    HeavyList(
-        "PhotometryResult", _LIGHT_CURVE_FIELDS, 0, "light curve points", "Read one star with star_get."
-    ),
-    HeavyList(
-        "SpectroscopyResult", _SPECTRUM_FIELDS, 0, "spectrum points", "Read it with star_get_spectrum."
-    ),
+    HeavyList("StellarObject", ("light_curve",), 0, "light curve points", "Read one star with star_get."),
+    HeavyList("StellarSpectrum", ("data",), 0, "spectrum points", "Read one star with star_get."),
+    HeavyList("StellarSpectrum", ("features",), 50, "spectral lines", "Read one star with star_get."),
     HeavyList("ObservationSession", ("guiding_samples",), 0, "guiding samples", _NIGHT_SAMPLES_NOTE),
     HeavyList("ObservationSession", ("weather_samples",), 0, "weather samples", _NIGHT_SAMPLES_NOTE),
     HeavyList("LiveGuidingStatus", ("history",), 50, "guiding samples", "The newest samples are first."),
@@ -562,6 +544,25 @@ def _model_name(model: BaseModel) -> str:
     return (origin or type(model)).__name__
 
 
+def _is_spectrum(value: Any) -> bool:
+    """Say whether a value is a specutils spectrum.
+
+    specutils is slow to import (issue #246), so the value is recognized by
+    what it holds, not by its class.
+
+    Parameters
+    ----------
+    value : `Any`
+        Any value.
+
+    Returns
+    -------
+    is_spectrum : `bool`
+        `True` for an object with a spectral axis and a flux.
+    """
+    return hasattr(value, "spectral_axis") and hasattr(value, "flux")
+
+
 def _cut_heavy_lists(value: Any, halvings: int, cut: dict[HeavyList, list[int]]) -> Any:
     """Copy a reply with each heavy list cut, recursively.
 
@@ -589,15 +590,23 @@ def _cut_heavy_lists(value: Any, halvings: int, cut: dict[HeavyList, list[int]])
         updates: dict[str, Any] = {}
         counted: set[HeavyList] = set()
         for field_name in type(value).model_fields:
-            item = getattr(value, field_name)
+            # A part the record has not loaded yet (a star's light curve and
+            # spectra load on first use) is not in the reply either, so it is
+            # not loaded here.
+            if field_name not in value.__dict__:
+                continue
+            item = value.__dict__[field_name]
             entry = heavy.get(field_name)
-            if entry is not None and isinstance(item, list | tuple):
-                keep = entry.keep >> halvings
-                if len(item) > keep:
+            if entry is not None and (isinstance(item, list | tuple | Table) or _is_spectrum(item)):
+                is_spectrum = _is_spectrum(item)
+                # A spectrum cannot be empty, so it keeps at least one sample.
+                keep = max(entry.keep >> halvings, 1 if is_spectrum else 0)
+                length = len(item.flux) if is_spectrum else len(item)
+                if length > keep:
                     if entry not in counted:
                         totals = cut.setdefault(entry, [0, 0])
-                        totals[0] += len(item) - keep
-                        totals[1] += len(item)
+                        totals[0] += length - keep
+                        totals[1] += length
                         counted.add(entry)
                     item = item[:keep]
                     updates[field_name] = item

@@ -385,3 +385,118 @@ def test_sky_band_settings_are_sensible() -> None:
     """The bands must have room for the minimum sample count on one side."""
     assert SKY_BAND_GAP_PX.reference_value >= 1
     assert SKY_BAND_WIDTH_PX.default >= SKY_BAND_MINIMUM_SAMPLE_COUNT.default
+
+
+def _extract_traced_with_bands(
+    data: np.ndarray,
+) -> tuple[np.ndarray, SpectrumExtractor]:
+    """Read the horizontal trail with the traced method and keep the extractor.
+
+    Parameters
+    ----------
+    data : `numpy.ndarray`
+        The synthetic image.
+
+    Returns
+    -------
+    profile : `numpy.ndarray`
+        The brightness at each step along the trail.
+    extractor : `SpectrumExtractor`
+        The extractor, whose diagnostics hold the sky band readings.
+    """
+    extractor = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX + 5)
+    profile, _, _ = extractor.extract_line_traced(
+        MockAstrometricsImage(data),
+        (float(FIRST_TRAIL_COLUMN), float(TRAIL_CENTER_Y_PX)),
+        np.array([1.0, 0.0]),
+        LAST_TRAIL_COLUMN - FIRST_TRAIL_COLUMN,
+        centerline_polynomial_degree=2,
+    )
+    return profile, extractor
+
+
+def test_each_sky_band_is_kept_per_step_on_the_spectrum_grid() -> None:
+    """Both bands give a level and variance per step."""
+    star_plus_sky = _build_star_only_image() + SKY_PEDESTAL
+    profile, extractor = _extract_traced_with_bands(star_plus_sky)
+
+    readings = np.array(extractor.last_diagnostics._sky_band_readings)
+    assert readings.shape == (profile.size, 4)
+    np.testing.assert_allclose(readings[:, 0], SKY_PEDESTAL, rtol=1e-6)
+    np.testing.assert_allclose(readings[:, 2], SKY_PEDESTAL, rtol=1e-6)
+    assert np.all(readings[:, [1, 3]] >= 0.0)
+
+
+def test_a_line_in_one_sky_band_shows_in_that_band_only() -> None:
+    """A line in the upper band raises only the upper reading."""
+    star_only = _build_star_only_image()
+    star_plus_sky = star_only + SKY_PEDESTAL
+    nearest_edge = EXTRACTION_RADIUS_PX + 5 + SKY_BAND_GAP_PX.reference_value
+    upper_rows = slice(TRAIL_CENTER_Y_PX + nearest_edge, TRAIL_CENTER_Y_PX + nearest_edge + 12)
+    star_plus_sky[upper_rows, 100:110] += 500.0
+
+    _, extractor = _extract_traced_with_bands(star_plus_sky)
+    readings = np.array(extractor.last_diagnostics._sky_band_readings)
+
+    inside = slice(100 - FIRST_TRAIL_COLUMN + 1, 110 - FIRST_TRAIL_COLUMN - 1)
+    assert np.all(readings[inside, 2] > SKY_PEDESTAL + 100.0)
+    np.testing.assert_allclose(readings[:, 0], SKY_PEDESTAL, rtol=1e-6)
+
+
+def test_keeping_the_bands_does_not_change_the_star_spectrum() -> None:
+    """The star spectrum is unchanged and the bands are read."""
+    star_only = _build_star_only_image()
+    sky = np.full_like(star_only, SKY_PEDESTAL)
+    sky[:, 100] += 3000.0
+    star_alone_profile = _extract_traced(star_only, subtract_sky_background=False)
+
+    profile, extractor = _extract_traced_with_bands(star_only + sky)
+
+    np.testing.assert_allclose(profile, star_alone_profile, rtol=1e-4)
+    readings = np.array(extractor.last_diagnostics._sky_band_readings)
+    assert readings.shape[0] == profile.size
+    step = 100 - FIRST_TRAIL_COLUMN
+    assert readings[step, 0] == pytest.approx(SKY_PEDESTAL + 3000.0)
+    assert readings[step, 2] == pytest.approx(SKY_PEDESTAL + 3000.0)
+
+
+def test_band_readings_line_up_with_the_profile_in_every_extraction_method() -> None:
+    """Each extraction method keeps one reading per step."""
+    star_plus_sky = _build_star_only_image() + SKY_PEDESTAL
+    start = (float(FIRST_TRAIL_COLUMN), float(TRAIL_CENTER_Y_PX))
+
+    fixed = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX)
+    fixed_profile = fixed.extract_line(
+        MockAstrometricsImage(star_plus_sky), start, np.array([1.0, 0.0]), IMAGE_WIDTH_PX
+    )
+    assert len(fixed.last_diagnostics._sky_band_readings) == fixed_profile.size
+    off_image = np.array(fixed.last_diagnostics._sky_band_readings)[np.isnan(fixed_profile)]
+    assert off_image.size > 0
+    assert np.all(np.isnan(off_image))
+
+    flare = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX)
+    flare_profile, _, _ = flare.extract_with_flare_mask(
+        MockAstrometricsImage(star_plus_sky),
+        (float(ZERO_ORDER_X_PX), float(TRAIL_CENTER_Y_PX)),
+        20.0,
+        140.0,
+        EXTRACTION_RADIUS_PX,
+        orientation="horizontal",
+    )
+    assert len(flare.last_diagnostics._sky_band_readings) == flare_profile.size
+
+
+def test_without_sky_subtraction_no_band_is_measured() -> None:
+    """Turning subtraction off leaves every band reading empty."""
+    star_plus_sky = _build_star_only_image() + SKY_PEDESTAL
+    extractor = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX + 5, subtract_sky_background=False)
+    profile, _, _ = extractor.extract_line_traced(
+        MockAstrometricsImage(star_plus_sky),
+        (float(FIRST_TRAIL_COLUMN), float(TRAIL_CENTER_Y_PX)),
+        np.array([1.0, 0.0]),
+        LAST_TRAIL_COLUMN - FIRST_TRAIL_COLUMN,
+        centerline_polynomial_degree=2,
+    )
+    readings = np.array(extractor.last_diagnostics._sky_band_readings)
+    assert readings.shape == (profile.size, 4)
+    assert np.all(np.isnan(readings))

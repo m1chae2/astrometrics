@@ -189,12 +189,22 @@ def seed(sandbox: Path) -> dict[str, int]:
         How many targets, frames, calibration frames and guiding samples
         were written.
     """
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astropy.time import Time
+
     from astrometricslib import Astrometrics, FrameRecord, StellarObject, Target
     from astrometricslib.foundation.config import AppConfiguration
+    from astrometricslib.models.light_curve import build_light_curve
+    from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
     from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.utilities.stack_preview_path import preview_path_for, processed_fits_path_for
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
 
+    # SIMBAD gives positions for epoch J2000.0. Each star's catalog values are
+    # passed as a plain dict, which StellarObject checks and turns into its
+    # catalog record, so the seed needs no private model class.
+    simbad_epoch = Time(2000.0, format="jyear")
     config = AppConfiguration()
     require_inside(config.get_library_path(), sandbox, "image library")
     require_inside(config.get_frames_path(), sandbox, "frames folder")
@@ -220,6 +230,7 @@ def seed(sandbox: Path) -> dict[str, int]:
         for copy in range(1, scale)
         for number in range(1, len(TARGETS) + 1)
     )
+    frames_by_target: dict[str, list] = {}
     for target_id, right_ascension, declination in TARGETS + extra_targets:
         records = []
         for index in range(FRAMES_PER_TARGET * scale):
@@ -275,6 +286,9 @@ def seed(sandbox: Path) -> dict[str, int]:
             )
         ]
         astrometrics.targets.add(target)
+        frames_by_target[target_id] = records
+
+    first_target_records = next(iter(frames_by_target.values()))
 
     calibration_total = 0
     for kind, exposure in (("darks", 30.0), ("flats", 0.5), ("bias", 0.0)):
@@ -286,47 +300,111 @@ def seed(sandbox: Path) -> dict[str, int]:
     star_id = "Vega"
     wavelengths = np.linspace(4000.0, 7500.0, 300)
     intensities = np.exp(-(((wavelengths - 5500.0) / 1800.0) ** 2)) + rng.normal(0, 0.01, wavelengths.size)
-    start_time = night_start.astimezone(UTC)
-    # The result models are private, so take the empty ones a blank star
-    # record holds and fill their fields.
-    blank_star = StellarObject()
-    photometry = blank_star.photometry
-    photometry.timestamps = [start_time + timedelta(minutes=2 * index) for index in range(120)]
-    photometry.fluxes = [
-        float(1.0e5 * (1 + 0.02 * np.sin(index / 6.0) + rng.normal(0, 0.003))) for index in range(120)
-    ]
-    photometry.magnitudes = [float(0.03 + 0.02 * np.sin(index / 6.0)) for index in range(120)]
-    spectroscopy = blank_star.spectroscopy
-    spectroscopy.wavelengths_angstrom = wavelengths.tolist()
-    spectroscopy.intensities = intensities.tolist()
-    spectroscopy.self_determined_spectral_type = "A0V"
-    astrometrics.stars.create(
-        star_id,
-        ra_deg=279.2333,
-        dec_deg=38.7836,
-        photometry=photometry,
-        spectroscopy=spectroscopy,
-        spectral_type="A0V",
-        magnitude=0.03,
-        b_minus_v=0.0,
-        target_ids=["M 13"],
+
+    def seed_spectrum(spectral_type: str, scale: float) -> object:
+        """Build one star's spectrum from the approved records.
+
+        Parameters
+        ----------
+        spectral_type : `str`
+            The type the classification holds.
+        scale : `float`
+            Multiplies the brightness of the shared spectrum.
+
+        Returns
+        -------
+        spectrum : `StellarSpectrum`
+            The spectrum, on the stack of the first target.
+        """
+        return build_stellar_spectrum(
+            wavelengths,
+            intensities * scale,
+            np.full(wavelengths.size, 0.01),
+            target_id="M 13",
+            configuration_id=CAMERA,
+            filter="Star Analyzer 200",
+            job_id="seed",
+            classification=SpectrumClassification(spectral_type=spectral_type, class_probability=0.9),
+        )
+
+    # The light curve has one row for each light frame of the first target.
+    light_frame_paths = [frame.path for frame in first_target_records]
+    point_count = len(light_frame_paths)
+    flux = np.array([1.0e5 * (1 + 0.02 * np.sin(index / 6.0)) for index in range(point_count)])
+    frame_columns = {
+        "exposure_s": [30.0] * point_count,
+        "nonlinear": [False] * point_count,
+        "frame_path": light_frame_paths,
+        "target_id": ["M 13"] * point_count,
+        "session_id": [NIGHT_DATE] * point_count,
+        "configuration_id": [CAMERA] * point_count,
+        "filter": ["L"] * point_count,
+        "channel": [""] * point_count,
+        "job_id": ["seed"] * point_count,
+    }
+    light_curve = build_light_curve(
+        Time([night_start.timestamp() + 60.0 * index for index in range(point_count)], format="unix").tdb,
+        {
+            "time_basis": "BJD_TDB",
+            "time_site": "seed",
+            "saturation_level_adu": 65535.0,
+            "nonlinear_level_adu": 60000.0,
+        },
+        frame_columns,
+        flux=flux,
+        flux_err=np.full(point_count, 300.0),
+        normalized_flux=flux / flux.mean(),
+        normalized_flux_err=np.full(point_count, 0.003),
+        detrended_flux=flux / flux.mean(),
+        detrended_flux_err=np.full(point_count, 0.003),
+        airmass=np.full(point_count, 1.2),
+        saturated=np.zeros(point_count, dtype=bool),
+    )
+    seeded_stars = []
+    seeded_stars.append(
+        StellarObject(
+            id=star_id,
+            name=star_id,
+            sky=SkyCoord(279.2333 * u.deg, 38.7836 * u.deg),
+            light_curve=light_curve,
+            spectra=[seed_spectrum("A0", 1.0)],
+            catalog={
+                "source": "SIMBAD",
+                "job_id": "seed",
+                "sky": SkyCoord(279.2333 * u.deg, 38.7836 * u.deg, obstime=simbad_epoch),
+                "spectral_type": "A0V",
+                "mag": 0.03,
+                "band": "V",
+                "b_minus_v": 0.0,
+            },
+            target_ids=["M 13"],
+        )
     )
 
     # A second star, so a display's star list has an unselected row.
-    second_spectroscopy = StellarObject().spectroscopy
-    second_spectroscopy.wavelengths_angstrom = wavelengths.tolist()
-    second_spectroscopy.intensities = (intensities * 0.8).tolist()
-    second_spectroscopy.self_determined_spectral_type = "A7V"
-    astrometrics.stars.create(
-        "Altair",
-        ra_deg=297.6958,
-        dec_deg=8.8683,
-        spectroscopy=second_spectroscopy,
-        spectral_type="A7V",
-        magnitude=0.76,
-        b_minus_v=0.22,
-        target_ids=["M 13"],
+    seeded_stars.append(
+        StellarObject(
+            id="Altair",
+            name="Altair",
+            sky=SkyCoord(297.6958 * u.deg, 8.8683 * u.deg),
+            spectra=[seed_spectrum("A7", 0.8)],
+            catalog={
+                "source": "SIMBAD",
+                "job_id": "seed",
+                "sky": SkyCoord(297.6958 * u.deg, 8.8683 * u.deg, obstime=simbad_epoch),
+                "spectral_type": "A7V",
+                "mag": 0.76,
+                "band": "V",
+                "b_minus_v": 0.22,
+            },
+            target_ids=["M 13"],
+        )
     )
+
+    # Star records come only from detections, so the seed saves them
+    # through the library's private catalog access (build/ is outside the
+    # import-linter contracts).
+    astrometrics.stars._catalog_access.put(seeded_stars, "stellar_catalog", {})
 
     # One observing night with guiding samples, and the run that holds them.
     store = ControlRecordStore(str(wayfinding_dir / "wayfinding.db"))

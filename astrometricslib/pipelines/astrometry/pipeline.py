@@ -88,7 +88,7 @@ class AstrometryPipeline:
         """
         image = self._load_image(image_or_path)
         logger.info("Detecting stars...")
-        stellar_objects = self.star_identifier.find_stars_in_image(image)
+        stellar_objects, _detections = self.star_identifier.find_stars_in_image(image)
         return self._build_context(image, stellar_objects, None, target_ra, target_dec, known_target)
 
     def process(
@@ -128,7 +128,7 @@ class AstrometryPipeline:
 
         ra_hint, dec_hint = self._resolve_coordinate_hint(image, target_ra, target_dec)
 
-        stellar_objects, wcs = self.star_identifier.process_image(
+        stellar_objects, wcs, _detections = self.star_identifier.process_image(
             image,
             center_ra=ra_hint,
             center_dec=dec_hint,
@@ -231,7 +231,7 @@ class AstrometryPipeline:
         # `PlateSolveFailedError` from the solver passes through.
         image = self._load_image(image_or_path)
         ra_hint, dec_hint = self._resolve_coordinate_hint(image, target_ra, target_dec)
-        _, wcs = self.star_identifier.process_image(
+        _, wcs, _detections = self.star_identifier.process_image(
             image,
             center_ra=ra_hint,
             center_dec=dec_hint,

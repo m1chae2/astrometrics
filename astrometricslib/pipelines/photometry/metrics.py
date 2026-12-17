@@ -30,6 +30,13 @@ results (a star's CV, its variability score, its periods and its two period
 checks) stay on the star records. The noise-model curve stays in the quality
 summary because it is a list of points, not a number.
 
+The two metrics in `PHOTOMETRY_PRODUCT_METRICS` are judgements about one
+star's light curve, not about a run. They are the fields of the light curve's
+``quality`` group: frame coverage (its headline) and the margin of the
+variability call. The numbers behind them (how many frames were measured, the
+saturated share, the alignment drift, the star's own CV) are measurements and
+stay with the light curve and the star's results.
+
 Names follow ``<checkpoint>.<snake_case>``. A gate's metric is its name
 joined to the prefix ``gate_``, or a name that says what the stored value is
 (``photometry.gate_registration_corner_displacement``).
@@ -44,6 +51,7 @@ from astrometricslib.models.quality.metric_spec import (
     Direction,
     MetricPurpose,
     MetricSpec,
+    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.models.tuned_parameter import (
@@ -64,7 +72,7 @@ PHOTOMETRY_FRAMES_PROCESSED = "photometry.frames_processed_count"
 PHOTOMETRY_VARIABLE_CANDIDATE_COUNT = "photometry.variable_candidate_count"
 PHOTOMETRY_CROSS_SESSION_MATCH_COUNT = "photometry.cross_session_match_count"
 PHOTOMETRY_LONG_TERM_VARIABLE_CANDIDATE_COUNT = "photometry.long_term_variable_candidate_count"
-PHOTOMETRY_ASTROMETRY_IDENTIFIED_STAR_COUNT = "photometry.astrometry_identified_star_count"
+PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT = "photometry.simbad_named_star_count"
 PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT = "photometry.catalog_matched_star_count"
 PHOTOMETRY_POSITION_ONLY_STAR_COUNT = "photometry.position_only_star_count"
 PHOTOMETRY_UNRESOLVED_STAR_COUNT = "photometry.unresolved_star_count"
@@ -895,11 +903,11 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "These are the variables a single night cannot show, kept next to the single-night count.",
     ),
     _count_metric(
-        PHOTOMETRY_ASTROMETRY_IDENTIFIED_STAR_COUNT,
-        "How many stars were named by solving the field's coordinates.",
-        "Sum, over the sessions the run plate-solved, of the stars the solve matched to SIMBAD.",
-        "The stars of the sessions that were plate-solved by the run.",
-        "It shows how much of the naming rests on the run's own plate solution.",
+        PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT,
+        "How many of the stack's stars SIMBAD gives a name to.",
+        "Count of the stars in the stack star list whose catalog values come from SIMBAD.",
+        "The stars of the stack star list.",
+        "It shows how much of the star naming comes from SIMBAD rather than from Gaia alone.",
     ),
     _count_metric(
         PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT,
@@ -1302,5 +1310,68 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
             "A warning that is only in the log is easy to miss, so the job lists it with the run's "
             "failed checks."
         ),
+    ),
+)
+
+
+PHOTOMETRY_FRAME_COVERAGE_FRACTION = "photometry.frame_coverage_fraction"
+PHOTOMETRY_VARIABILITY_CALL_MARGIN = "photometry.variability_call_margin"
+
+_LIGHT_CURVE_ONLY = (SubjectLevel.LIGHT_CURVE,)
+_LIGHT_CURVE_PURPOSE_REASON = (
+    "A reader decides from it how far to trust this star's light curve and its variability call."
+)
+
+# The judgements about one star's light curve. They are fields of the light
+# curve's ``quality`` group, and the record step does not emit them yet, so
+# they are kept apart from `PHOTOMETRY_METRICS`.
+PHOTOMETRY_PRODUCT_METRICS: tuple[MetricSpec, ...] = (
+    MetricSpec(
+        name=PHOTOMETRY_FRAME_COVERAGE_FRACTION,
+        definition_version=1,
+        unit="fraction",
+        checkpoint=Checkpoint.PHOTOMETRY,
+        levels=_LIGHT_CURVE_ONLY,
+        better=Direction.HIGHER,
+        meaning="The share of the session's frames in which the star has a usable flux point.",
+        decisions=("trust in the light curve", "comparison star choice"),
+        estimator=(
+            "Frames with a usable (unrejected) flux point divided by the frames of the session the star "
+            "was measured across. A star missing from many frames has a short, gappy light curve, so a "
+            "period or a variability call made from it is weak."
+        ),
+        sample_definition="One star's light curve in one session.",
+        band="The band of the star's light curve.",
+        computed_by="pipelines.photometry.pre_processing.assess_input_quality.assess_input_quality",
+        uncertainty_kind=UncertaintyKind.NONE,
+        uncertainty_method="No uncertainty is reported.",
+        purpose=MetricPurpose.DECISION,
+        purpose_reason=_LIGHT_CURVE_PURPOSE_REASON,
+        product=QualityProduct.LIGHT_CURVE,
+        is_headline=True,
+    ),
+    MetricSpec(
+        name=PHOTOMETRY_VARIABILITY_CALL_MARGIN,
+        definition_version=1,
+        unit="",
+        checkpoint=Checkpoint.PHOTOMETRY,
+        levels=_LIGHT_CURVE_ONLY,
+        better=Direction.NONE,
+        meaning="How far the star's scatter sits from the cutoff that makes it a variable candidate.",
+        decisions=("trust in the variability call",),
+        estimator=(
+            "The star's coefficient of variation minus the run's adaptive cutoff, divided by the median "
+            "absolute deviation of the run's coefficients of variation. Positive means the star is "
+            "flagged variable. A value near zero means the call could go either way. The cutoff is the "
+            "entry's limit."
+        ),
+        sample_definition="One star's light curve, against all the stars of the run.",
+        band="The band of the star's light curve.",
+        computed_by="pipelines.photometry.post_processing.assess_output_quality.assess_output_quality",
+        uncertainty_kind=UncertaintyKind.NONE,
+        uncertainty_method="No uncertainty is reported.",
+        purpose=MetricPurpose.DECISION,
+        purpose_reason=_LIGHT_CURVE_PURPOSE_REASON,
+        product=QualityProduct.LIGHT_CURVE,
     ),
 )

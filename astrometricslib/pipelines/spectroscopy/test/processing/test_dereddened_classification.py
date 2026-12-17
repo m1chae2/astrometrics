@@ -7,16 +7,19 @@ line spread, redden it with the Cardelli, Clayton and Mathis law, and classify
 it with and without the reddening removed. The truth is the template's own
 type, so no catalog value is involved.
 
-They also check the result `analyze_spectrum` records when it is given a
-catalog E(B-V): the E(B-V) and its source, both best types, the signed type
-shift and the note, and that a star with no E(B-V) is classified unchanged.
+They also check that `analyze_spectrum` classifies the observed spectrum only
+(it takes no reddening), and the record of Gaia's E(B-V) that
+`record_gaia_reddening` makes beside the measured type, for comparison.
 """
+
+import inspect
 
 import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningEstimate
 from astrometricslib.models.stellar_source import ladder_position, ladder_steps_between
+from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import record_gaia_reddening
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     FALLBACK_RESOLUTION_ELEMENT_ANGSTROM,
     ResolutionProfile,
@@ -179,116 +182,70 @@ def test_a_modest_error_in_the_colour_excess_still_helps(line_spread: Resolution
     assert partly_corrected < uncorrected
 
 
-def analyze(
-    wavelength: np.ndarray, flux: np.ndarray, profile: ResolutionProfile, reddening: ReddeningEstimate | None
-) -> object:
-    """Run `analyze_spectrum` on a response-corrected test spectrum.
+def test_analyze_spectrum_classifies_the_observed_spectrum_and_takes_no_reddening(
+    line_spread: ResolutionProfile,
+) -> None:
+    """Verify the analysis reads the spectrum as observed.
 
-    Parameters
-    ----------
-    wavelength : `np.ndarray`
-        Wavelengths in Angstroms.
-    flux : `np.ndarray`
-        The response-corrected spectrum.
-    profile : `ResolutionProfile`
-        The instrument's blur along the spectrum.
-    reddening : `ReddeningEstimate`, optional
-        The catalog colour excess to pass.
-
-    Returns
-    -------
-    analysis : `SpectrumAnalysis`
-        The analysis.
+    The reported type is the observed best type, and the analysis has no
+    reddening input or record: Gaia's colour excess is only recorded
+    afterward (see `record_gaia_reddening`).
     """
-    return analyze_spectrum(
-        wavelength,
-        flux,
-        flux,
-        resolution_profile=profile,
-        reddening=reddening,
-    )
-
-
-def test_analyze_spectrum_reports_the_dereddened_type_and_records_both(
-    line_spread: ResolutionProfile,
-) -> None:
-    """Verify the reported type is the dereddened one; the record has both."""
-    wavelength, flux = blurred_template("G0V", line_spread)
-    reddened = redden_spectrum(wavelength, flux, EBV)
-    estimate = ReddeningEstimate(ebv=EBV, source="Gaia DR3 GSP-Phot E(BP-RP) / 1.339", gaia_source_id=42)
-
-    analysis = analyze(wavelength, reddened, line_spread, estimate)
-
-    assert analysis.classification["spectral_type"] == "G0"
-    record = analysis.reddening
-    assert record is not None
-    assert record.ebv == pytest.approx(EBV)
-    assert record.ebv_source == "Gaia DR3 GSP-Phot E(BP-RP) / 1.339"
-    assert record.gaia_source_id == "42"
-    assert record.dereddened_best_type == "G0V"
-    assert record.observed_best_type != "G0V"
-    # Dereddening gave a hotter type, so the signed shift is negative.
-    assert record.type_shift_steps is not None
-    assert record.type_shift_steps <= -3
-    assert record.type_shift_steps == pytest.approx(
-        ladder_steps_between(record.observed_best_type, record.dereddened_best_type)
-    )
-    note = str(analysis.classification["reason"])
-    assert "dereddened with E(B-V) = 0.30" in note
-    assert "Gaia DR3 GSP-Phot" in note
-
-
-def test_analyze_spectrum_without_a_colour_excess_classifies_the_observed_spectrum(
-    line_spread: ResolutionProfile,
-) -> None:
-    """Verify no E(B-V) leaves the classification as it was."""
     wavelength, flux = blurred_template("G0V", line_spread)
     reddened = redden_spectrum(wavelength, flux, EBV)
 
-    analysis = analyze(wavelength, reddened, line_spread, None)
+    analysis = analyze_spectrum(wavelength, reddened, reddened, resolution_profile=line_spread)
 
-    assert analysis.reddening is None
-    assert analysis.classification["spectral_type"] != "G0V"
+    assert "reddening" not in inspect.signature(analyze_spectrum).parameters
+    assert not hasattr(analysis, "reddening")
+    assert analysis.classification["spectral_type"] != "G0"
     assert "dereddened" not in str(analysis.classification["reason"] or "")
+    observed = classify_spectral_type(
+        wavelength, reddened, FALLBACK_RESOLUTION_ELEMENT_ANGSTROM.default, resolution_profile=line_spread
+    )
+    assert (
+        analysis.classification["ranked_types"][0]["spectral_type"]
+        == observed["ranked_types"][0]["spectral_type"]
+    )
 
 
-def test_a_zero_colour_excess_leaves_the_type_unchanged(line_spread: ResolutionProfile) -> None:
-    """Verify E(B-V) = 0 gives the same type before and after."""
-    wavelength, flux = blurred_template("A0V", line_spread)
-
-    analysis = analyze(wavelength, flux, line_spread, ReddeningEstimate(ebv=0.0, source="test"))
-
-    assert analysis.reddening is not None
-    assert analysis.reddening.type_shift_steps == pytest.approx(0.0)
-    assert analysis.reddening.observed_best_type == analysis.reddening.dereddened_best_type == "A0V"
-
-
-def test_the_dereddened_classification_carries_a_chi_square_from_scaled_errors(
+def test_the_observed_classification_carries_a_chi_square_from_the_errors(
     line_spread: ResolutionProfile,
 ) -> None:
-    """Verify the reported (dereddened) type keeps its reduced chi-square.
+    """Verify the reported type keeps its reduced chi-square.
 
-    Dereddening multiplies each sample by a fixed factor, so the sample
-    errors are scaled by the same factor before the classifier uses them.
-    With 1% errors on a noiseless reddened G0V, the dereddened fit must give
-    a finite chi-square. Without errors it would have none.
+    With 1% errors on a noiseless spectrum the fit gives a finite chi-square.
+    Without errors it would have none.
     """
     wavelength, flux = blurred_template("G0V", line_spread)
-    reddened = redden_spectrum(wavelength, flux, EBV)
-    errors = 0.01 * np.abs(reddened)
+    errors = 0.01 * np.abs(flux)
 
     analysis = analyze_spectrum(
         wavelength,
-        reddened,
-        reddened,
+        flux,
+        flux,
         resolution_profile=line_spread,
-        reddening=ReddeningEstimate(ebv=EBV, source="test", gaia_source_id=1),
         intensity_errors=errors,
         response_corrected_intensity_errors=errors,
     )
 
     chi_square = analysis.classification.get("reduced_chi_square")
-    assert analysis.reddening is not None
-    assert analysis.reddening.dereddened_best_type
     assert isinstance(chi_square, float)
     assert np.isfinite(chi_square)
+
+
+def test_gaia_reddening_is_recorded_beside_the_measured_type_and_removes_nothing() -> None:
+    """Verify the record holds Gaia's E(B-V) and the measured type."""
+    estimate = ReddeningEstimate(ebv=EBV, source="Gaia DR3 GSP-Phot E(BP-RP) / 1.339", gaia_source_id=42)
+
+    record = record_gaia_reddening(estimate, "K")
+
+    assert record is not None
+    assert record.ebv == pytest.approx(EBV)
+    assert record.ebv_source == "Gaia DR3 GSP-Phot E(BP-RP) / 1.339"
+    assert record.gaia_source_id == "42"
+    assert record.observed_best_type == "K"
+    assert record.dereddened_best_type == ""
+    assert record.type_shift_steps is None
+    assert record_gaia_reddening(estimate, "Unknown").observed_best_type == ""  # type: ignore[union-attr]
+    assert record_gaia_reddening(None, "K") is None

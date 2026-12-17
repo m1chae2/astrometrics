@@ -10,14 +10,47 @@ from types import SimpleNamespace
 
 import pytest
 
-from astrometricslib import StellarObject, Target
-from astrometricslib._internal.results import PhotometryResult, SpectroscopyResult
+from astrometricslib import Target
 from astrometricslib.exceptions import NotFoundError
 from wayfindinglib.models.quality.statements import StatementKind
 from wayfindinglib.tasks.planning_tasks.result_judgment_tasks import judge_star_result
 
 
-def _library(*stars: StellarObject) -> SimpleNamespace:
+def _star(
+    star_id: str = "s1",
+    target_ids: list[str] | None = None,
+    spectra: list | None = None,
+    variability: list | None = None,
+) -> SimpleNamespace:
+    """Build a stand-in star record.
+
+    Parameters
+    ----------
+    star_id : `str`, optional
+        The star's id.
+    target_ids : `list` [`str`], optional
+        The targets the star is recorded for.
+    spectra : `list`, optional
+        Stand-in spectra; the first is the star's best spectrum.
+    variability : `list`, optional
+        Stand-in variability results.
+
+    Returns
+    -------
+    star : `types.SimpleNamespace`
+        Has the fields `judge_star_result` reads.
+    """
+    spectra = spectra or []
+    return SimpleNamespace(
+        id=star_id,
+        target_ids=target_ids or [],
+        spectrum=spectra[0] if spectra else None,
+        variability=variability or [],
+        photometry=None,
+    )
+
+
+def _library(*stars: SimpleNamespace) -> SimpleNamespace:
     """Build a stand-in science library holding some stars.
 
     Returns
@@ -33,28 +66,38 @@ TARGET = Target(id="T", name="T")
 """The target the test stars belong to."""
 
 
-def _poor_spectrum_star() -> StellarObject:
-    """Build a star with a poorly matched spectrum and a period search.
+def _poor_spectrum_star() -> SimpleNamespace:
+    """Build a star with an uncertain subtype and a period search.
 
     Returns
     -------
-    star : `StellarObject`
+    star : `types.SimpleNamespace`
         The star, recorded for target ``T``.
     """
-    spectrum = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0, 5000.0],
-        intensities=[1.0, 2.0],
-        self_determined_spectral_type="K2V",
-        self_determined_spectral_type_rms=0.4,
-        self_determined_spectral_type_candidates=[
-            {"spectral_type": "K2V", "rms": 0.4},
-            {"spectral_type": "M0V", "rms": 0.6},
-        ],
+    spectrum = SimpleNamespace(
+        job_id="job-1",
+        classification=SimpleNamespace(
+            spectral_type="K2",
+            spectral_type_range=("K0", "K5"),
+            class_probability=0.7,
+            reason=None,
+        ),
     )
-    light_curve = PhotometryResult(
-        periodogram={"best_period_days": 1.5, "verdict": "possible", "false_alarm_probability": 0.03},
+    variability = SimpleNamespace(
+        point_count=20,
+        periodogram=SimpleNamespace(
+            best_period_days=1.5,
+            verdict="possible",
+            false_alarm_probability=0.03,
+            family_wise_false_alarm_probability=None,
+            cycles_observed=None,
+            unconfirmed=False,
+            verdict_checks=[],
+            notes=[],
+        ),
+        transit_candidate=None,
     )
-    return StellarObject(id="s1", target_ids=["T"], spectroscopy=spectrum, photometry=light_curve)
+    return _star("s1", ["T"], [spectrum], [variability])
 
 
 def test_statements_come_back_in_priority_order() -> None:
@@ -74,7 +117,7 @@ def test_statements_come_back_in_priority_order() -> None:
 
 def test_a_star_with_no_results_says_what_is_missing() -> None:
     """A star with no spectrum and no search gets one missing-data note."""
-    star = StellarObject(id="s2", target_ids=["T"], spectroscopy=None, photometry=None)
+    star = _star("s2", ["T"])
 
     (statement,) = judge_star_result(star, astrometrics=_library(star), target=TARGET)
 
@@ -85,13 +128,13 @@ def test_a_star_with_no_results_says_what_is_missing() -> None:
 def test_an_unknown_star_is_not_found() -> None:
     """A star that is not in the catalog raises `NotFoundError`."""
     with pytest.raises(NotFoundError):
-        judge_star_result(StellarObject(id="nope"), astrometrics=_library(), target=TARGET)
+        judge_star_result(_star("nope"), astrometrics=_library(), target=TARGET)
 
 
 def test_a_star_of_other_targets_is_not_found() -> None:
     """A star recorded only for other targets is refused for this one."""
     with pytest.raises(NotFoundError) as caught:
-        other = StellarObject(id="s1", target_ids=["Other"])
+        other = _star("s1", ["Other"])
         judge_star_result(other, astrometrics=_library(other), target=TARGET)
 
     assert caught.value.details["target_id"] == "T"
@@ -99,7 +142,7 @@ def test_a_star_of_other_targets_is_not_found() -> None:
 
 def test_a_star_with_no_recorded_targets_is_judged() -> None:
     """A star that lists no targets is not refused."""
-    star = StellarObject(id="s3")
+    star = _star("s3")
 
     (statement,) = judge_star_result(star, astrometrics=_library(star))
 

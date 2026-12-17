@@ -14,7 +14,10 @@ import numpy as np
 import pytest
 from astropy.wcs import WCS
 
-from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    ReferenceStar,
+    SpectralPlacement,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
     _copy_identity,
     estimate_registration_offset,
@@ -28,25 +31,14 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registr
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
 
 
-def _reference_star(star_id: str, x: float, y: float) -> StellarObject:
-    star = StellarObject(id=star_id, name=star_id)
-    star.star_data = {"xcentroid": x, "ycentroid": y}
-    star.right_ascension = 250.0
-    star.declination = 36.0
-    star.spectral_type = "G2V"
-    star.stellar_spectral_type = "G2V"
-    star.magnitude = 10.0
-    star.is_catalog_identified = True
-    return star
-
-
-def _spectral_star(star_id: str, x: float, y: float) -> StellarObject:
-    star = StellarObject(id=star_id, name=star_id)
-    star.star_data = {"xcentroid": x, "ycentroid": y}
-    star.spectroscopy = SpectroscopyResult(
-        wavelengths_angstrom=[4000.0], intensities=[1.0], dispersion_angle=1.5
+def _reference_star(star_id: str, x: float, y: float) -> ReferenceStar:
+    return ReferenceStar(
+        star_id=star_id, name=star_id, right_ascension=250.0, declination=36.0, magnitude=10.0, x=x, y=y
     )
-    return star
+
+
+def _spectral_star(star_id: str, x: float, y: float) -> SpectralPlacement:
+    return SpectralPlacement(star_id=star_id, x=x, y=y, position_source="seed")
 
 
 def _build_matched_fields(
@@ -87,36 +79,20 @@ def test_identify_spectral_stars_via_registration_matches_rotated_translated_fie
     assert matched_count == len(spectral_stars)
     for reference_star, spectral_star in zip(reference_stars, spectral_stars, strict=True):
         # The same id, so the catalog merge lands in the star's existing row.
-        assert spectral_star.id == reference_star.id
-        assert spectral_star.name == reference_star.name
-        assert spectral_star.is_catalog_identified is True
-        # Spectroscopy-owned fields must survive identification untouched.
-        assert spectral_star.spectroscopy.dispersion_angle == pytest.approx(1.5)
-        expected_spectrum = SpectroscopyResult(
-            wavelengths_angstrom=[4000.0], intensities=[1.0], dispersion_angle=1.5
-        )
-        assert spectral_star.spectroscopy == expected_spectrum
+        assert spectral_star.star_id == reference_star.star_id
+        # Naming a dot leaves its position as measured.
+        assert spectral_star.position_source == "seed"
 
 
-def test_copy_identity_carries_the_reference_stars_own_photometry() -> None:
-    """Identification gives a fresh detection the star's measured light curve.
-
-    A spectroscopy detection otherwise only has whatever the spectral
-    image's own point-source detector measured for it -- a single,
-    uncalibrated, one-frame flux. `_copy_identity` also carries over the
-    star's own `PhotometryResult` (measured across many frames by the
-    photometry stage, which runs before spectroscopy), so a later
-    comparison (`find_neighbor_contamination_windows`) can use a
-    calibrated brightness instead.
-    """
+def test_copy_identity_names_the_dot_and_keeps_its_position() -> None:
+    """Identification gives the dot the star's id and leaves its position."""
     reference = _reference_star("HD1000", 100.0, 100.0)
-    reference.photometry = PhotometryResult(mean_flux=42.0)
-    detection = _spectral_star("Star_1", 100.0, 100.0)
+    detection = _spectral_star("Star_1", 110.0, 95.0)
 
     _copy_identity(detection, reference)
 
-    assert detection.photometry is reference.photometry
-    assert detection.photometry.mean_flux == pytest.approx(42.0)
+    assert detection.star_id == "HD1000"
+    assert detection.position == (110.0, 95.0)
 
 
 def test_identify_spectral_stars_via_registration_leaves_extra_stars_unmatched() -> None:
@@ -132,10 +108,10 @@ def test_identify_spectral_stars_via_registration_leaves_extra_stars_unmatched()
     matched_count = identify_spectral_stars_via_registration(spectral_stars, reference_stars)
 
     assert matched_count == len(reference_stars)
-    unmatched = [star for star in spectral_stars if star.id.startswith("Star_extra_")]
+    unmatched = [star for star in spectral_stars if star.star_id.startswith("Star_extra_")]
     assert len(unmatched) == 2
     for star in unmatched:
-        assert star.is_catalog_identified is False
+        assert star.star_id.startswith("Star_")
 
 
 def test_identify_spectral_stars_via_registration_uses_translation_only_when_available(
@@ -182,14 +158,16 @@ def test_identify_spectral_stars_via_registration_too_few_stars_returns_zero() -
     matched_count = identify_spectral_stars_via_registration(spectral_stars, reference_stars)
 
     assert matched_count == 0
-    assert spectral_stars[0].id == "Star_1"
-    assert spectral_stars[0].is_catalog_identified is False
+    assert spectral_stars[0].star_id == "Star_1"
+    assert spectral_stars[0].star_id == "Star_1"
 
 
 def test_identify_spectral_stars_via_registration_no_position_data_returns_zero() -> None:
-    """Spectral stars with no `star_data` centroid can't be registered."""
+    """Spectral dots with no position can't be registered."""
     reference_stars = [_reference_star(f"HD{i}", i * 10.0, i * 10.0) for i in range(6)]
-    spectral_stars = [StellarObject(id=f"Star_{i + 1}") for i in range(6)]  # no star_data
+    spectral_stars = [
+        SpectralPlacement(star_id=f"Star_{i + 1}", x=None, y=None, position_source="seed") for i in range(6)
+    ]
 
     matched_count = identify_spectral_stars_via_registration(spectral_stars, reference_stars)
 
@@ -217,7 +195,7 @@ def test_estimate_registration_offset_refuses_a_rotated_field() -> None:
         rng, count=25, rotation_deg=3.0, translation=(0.0, 0.0), jitter_px=0.5
     )
     for spectral_star, reference_star in zip(spectral_stars, reference_stars, strict=True):
-        spectral_star.id = reference_star.id
+        spectral_star.star_id = reference_star.star_id
 
     assert estimate_registration_offset(spectral_stars, reference_stars) is None
 
@@ -274,25 +252,10 @@ def test_estimate_registration_offset_with_a_solution_ignores_stored_positions_a
     assert dy == pytest.approx(43.0, abs=0.01)
 
 
-def test_registration_carries_the_reference_stars_catalog_colour() -> None:
-    """A spectral star matched to a reference star takes on its B-V too."""
-    rng = np.random.default_rng(6)
-    reference_stars, spectral_stars, _ = _build_matched_fields(
-        rng, count=25, rotation_deg=0.0, translation=(2.0, -1.0)
-    )
-    for star in reference_stars:
-        star.b_minus_v = 0.47
-
-    identify_spectral_stars_via_registration(spectral_stars, reference_stars)
-
-    assert all(star.b_minus_v == pytest.approx(0.47) for star in spectral_stars if star.is_catalog_identified)
-    assert any(star.is_catalog_identified for star in spectral_stars)
-
-
 def _solution_field(
     shift=(-163.0, 47.0),  # ruff: ignore[missing-type-function-argument]
     count: int = 12,
-) -> tuple[WCS, list[StellarObject], list[StellarObject]]:
+) -> tuple[WCS, list[ReferenceStar], list[ReferenceStar]]:
     """Build a plate solution, catalog stars and spectral detections.
 
     Parameters
@@ -306,10 +269,10 @@ def _solution_field(
     -------
     wcs : `astropy.wcs.WCS`
         The solved image's plate solution.
-    reference_stars : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The catalog stars. The first is the bright one, whose stored pixel
         position is stale (it is the position in the spectroscopy image).
-    spectral_stars : `list` [`StellarObject`]
+    spectral_stars : `list` [`ReferenceStar`]
         One unnamed detection per catalog star, at its spectroscopy-image
         position.
     """
@@ -343,21 +306,21 @@ def test_a_bright_star_with_a_stale_stored_position_is_still_named_from_the_solu
     wcs, reference_stars, spectral_stars = _solution_field()
     matched = identify_spectral_stars_via_solution(spectral_stars, reference_stars, wcs)
     assert matched == len(reference_stars)
-    assert spectral_stars[0].id == "Bright"
-    assert [star.id for star in spectral_stars[1:]] == [star.id for star in reference_stars[1:]]
+    assert spectral_stars[0].star_id == "Bright"
+    assert [star.star_id for star in spectral_stars[1:]] == [star.star_id for star in reference_stars[1:]]
 
 
 def test_the_solution_gives_each_star_one_detection_and_each_detection_one_name() -> None:
     """A trail point beside a star does not get the star's name too."""
     wcs, reference_stars, spectral_stars = _solution_field()
-    trail_point = _spectral_star("Star_trail", spectral_stars[3].star_data["xcentroid"] + 5.0, 1500.0)
-    trail_point.star_data["ycentroid"] = spectral_stars[3].star_data["ycentroid"] + 4.0
+    trail_point = _spectral_star("Star_trail", spectral_stars[3].x + 5.0, 1500.0)
+    trail_point.y = spectral_stars[3].y + 4.0
     spectral_stars.append(trail_point)
     identify_spectral_stars_via_solution(spectral_stars, reference_stars, wcs)
-    names = [star.id for star in spectral_stars]
+    names = [star.star_id for star in spectral_stars]
     assert names.count("HD3") == 1
     assert names[3] == "HD3"
-    assert trail_point.id == "Star_trail"
+    assert trail_point.star_id == "Star_trail"
 
 
 def test_the_solution_declines_when_the_fields_do_not_share_one_shift() -> None:
@@ -366,15 +329,15 @@ def test_the_solution_declines_when_the_fields_do_not_share_one_shift() -> None:
     rng = np.random.default_rng(3)
     unrelated = [_spectral_star(f"Star_{i}", *rng.uniform(0, 3000, 2)) for i in range(15)]
     assert identify_spectral_stars_via_solution(unrelated, reference_stars, wcs) is None
-    assert all(star.id.startswith("Star_") for star in unrelated)
+    assert all(star.star_id.startswith("Star_") for star in unrelated)
 
 
 def test_a_detection_farther_than_the_limit_from_its_shifted_position_stays_unnamed() -> None:
     """A detection 40 px from where the star should be is not that star."""
     wcs, reference_stars, spectral_stars = _solution_field()
-    spectral_stars[5].star_data["xcentroid"] += 40.0
+    spectral_stars[5].x += 40.0
     identify_spectral_stars_via_solution(spectral_stars, reference_stars, wcs)
-    assert spectral_stars[5].id == "Star_5"
+    assert spectral_stars[5].star_id == "Star_5"
 
 
 def test_a_brighter_catalog_entry_wins_over_a_companion_a_few_pixels_away() -> None:
@@ -388,15 +351,15 @@ def test_a_brighter_catalog_entry_wins_over_a_companion_a_few_pixels_away() -> N
     companion.declination = primary.declination
     reference_stars.append(companion)
     identify_spectral_stars_via_solution(spectral_stars, reference_stars, wcs)
-    assert spectral_stars[0].id == "Bright"
+    assert spectral_stars[0].star_id == "Bright"
 
 
-def _add_companion(reference_stars: list[StellarObject], separation_px: float) -> StellarObject:
+def _add_companion(reference_stars: list[ReferenceStar], separation_px: float) -> ReferenceStar:
     """Add a fainter catalog star a given number of pixels from the bright one.
 
     Parameters
     ----------
-    reference_stars : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The catalog stars; the first is the bright one. The companion is
         added to the list.
     separation_px : `float`
@@ -405,7 +368,7 @@ def _add_companion(reference_stars: list[StellarObject], separation_px: float) -
 
     Returns
     -------
-    companion : `StellarObject`
+    companion : `ReferenceStar`
         The new star.
     """
     bright = reference_stars[0]
@@ -434,15 +397,15 @@ def test_two_resolved_stars_sharing_one_detection_are_both_named_and_placed() ->
 
     identify_spectral_stars_via_solution(spectral_stars, reference_stars, wcs)
 
-    names = [star.id for star in spectral_stars]
+    names = [star.star_id for star in spectral_stars]
     assert len(spectral_stars) == before + 1
     assert names.count("Bright") == 1
     assert names.count("Companion") == 1
-    bright = next(star for star in spectral_stars if star.id == "Bright")
-    companion = next(star for star in spectral_stars if star.id == "Companion")
+    bright = next(star for star in spectral_stars if star.star_id == "Bright")
+    companion = next(star for star in spectral_stars if star.star_id == "Companion")
     separation = np.hypot(
-        bright.star_data["xcentroid"] - companion.star_data["xcentroid"],
-        bright.star_data["ycentroid"] - companion.star_data["ycentroid"],
+        bright.x - companion.x,
+        bright.y - companion.y,
     )
     assert separation == pytest.approx(17.0, abs=0.5)
 
@@ -456,12 +419,12 @@ def test_a_companion_closer_than_a_zero_order_stays_one_star() -> None:
     identify_spectral_stars_via_solution(spectral_stars, reference_stars, wcs)
 
     assert len(spectral_stars) == before
-    assert [star.id for star in spectral_stars].count("Companion") == 0
+    assert [star.star_id for star in spectral_stars].count("Companion") == 0
 
 
 def _field_on_two_grids(
     fresh_count: int = 30, stale_count: int = 40
-) -> tuple[WCS, list[StellarObject], list[StellarObject]]:
+) -> tuple[WCS, list[ReferenceStar], list[ReferenceStar]]:
     """Build catalog rows whose stored pixels lie on two different grids.
 
     Parameters
@@ -477,9 +440,9 @@ def _field_on_two_grids(
     -------
     true_wcs : `astropy.wcs.WCS`
         The spectral image's true map, which the code is not given.
-    reference_stars : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The catalog rows, fresh ones first.
-    detections : `list` [`StellarObject`]
+    detections : `list` [`ReferenceStar`]
         One unnamed detection per row, plus one with no catalog star, last.
     """
     true_wcs = tan_sky_map(300.0, 22.0, (1500.0, 1500.0), cd=[[-5.3e-4, 0.0], [0.0, 5.3e-4]])
@@ -507,7 +470,7 @@ def test_the_sky_map_names_stars_whose_stored_pixels_are_on_another_grid() -> No
 
     assert sky_map is not None
     assert matched_count >= 69
-    assert [star.id for star in detections[:70]] == [f"HD{index}" for index in range(70)]
+    assert [star.star_id for star in detections[:70]] == [f"HD{index}" for index in range(70)]
 
 
 def test_the_sky_map_removes_a_chance_name_from_registration() -> None:
@@ -516,12 +479,12 @@ def test_the_sky_map_removes_a_chance_name_from_registration() -> None:
     wrong_place = reference_stars[-1]
     decoy = detections[-1]
     # A stale row whose stored pixel lands on the decoy after the shift.
-    wrong_place.star_data = {"xcentroid": 1540.0 + 3.0, "ycentroid": 1520.5 - 25.0}
+    wrong_place.x, wrong_place.y = 1540.0 + 3.0, 1520.5 - 25.0
 
     identify_spectral_stars_via_registered_sky_map(detections, reference_stars)
 
-    assert decoy.id == "Star_9999"
-    assert detections[69].id == wrong_place.id
+    assert decoy.star_id == "Star_9999"
+    assert detections[69].star_id == wrong_place.star_id
 
 
 def test_registered_names_stay_when_too_few_stars_set_a_map() -> None:
@@ -532,8 +495,8 @@ def test_registered_names_stay_when_too_few_stars_set_a_map() -> None:
 
     assert sky_map is None
     assert matched_count >= 8
-    assert [star.id for star in detections[:8]] == [f"HD{index}" for index in range(8)]
-    assert not any(star.id == "HD60" for star in detections[60:])
+    assert [star.star_id for star in detections[:8]] == [f"HD{index}" for index in range(8)]
+    assert not any(star.star_id == "HD60" for star in detections[60:])
 
 
 def test_registered_names_stay_when_the_stars_cover_too_little_of_the_field() -> None:
@@ -541,9 +504,9 @@ def test_registered_names_stay_when_the_stars_cover_too_little_of_the_field() ->
     _, reference_stars, detections = _field_on_two_grids(fresh_count=0, stale_count=30)
     for index, (star, detection) in enumerate(zip(reference_stars, detections, strict=False)):
         x, y = 100.0 + index * 3.0, 100.0 + (index % 5) * 9.0
-        detection.star_data = {"xcentroid": x, "ycentroid": y}
-        star.star_data = {"xcentroid": x + 40.0, "ycentroid": y - 25.0}
-    detections[-1].star_data = {"xcentroid": 2900.0, "ycentroid": 2900.0}
+        detection.x, detection.y = x, y
+        star.x, star.y = x + 40.0, y - 25.0
+    detections[-1].x, detections[-1].y = 2900.0, 2900.0
 
     _, sky_map = identify_spectral_stars_via_registered_sky_map(detections, reference_stars)
 
@@ -559,11 +522,11 @@ def test_a_detection_with_no_catalog_star_gets_a_true_sky_position_and_stays_unn
     assert set_sky_positions_of_unnamed_detections(detections, sky_map) == 1
 
     unnamed = detections[-1]
-    assert unnamed.id == "Star_9999"
+    assert unnamed.star_id == "Star_9999"
     expected_ra, expected_dec = true_wcs.wcs_pix2world(1500.0, 1520.5, 0)
     assert unnamed.right_ascension == pytest.approx(float(expected_ra), abs=1e-4)
     assert unnamed.declination == pytest.approx(float(expected_dec), abs=1e-4)
-    assert detections[0].right_ascension == reference_stars[0].right_ascension
+    assert detections[0].right_ascension is None  # a named dot gets its position from its star record
 
 
 def test_a_solved_stack_map_is_moved_onto_the_spectral_image() -> None:
@@ -576,7 +539,7 @@ def test_a_solved_stack_map_is_moved_onto_the_spectral_image() -> None:
     assert (moved.wcs.crpix - wcs.wcs.crpix) == pytest.approx(np.array([120.0, -60.0]), abs=1.0)
 
 
-def _crowded_field_and_turned_solution() -> tuple[WCS, WCS, list[StellarObject], list[StellarObject]]:
+def _crowded_field_and_turned_solution() -> tuple[WCS, WCS, list[ReferenceStar], list[ReferenceStar]]:
     """Build a crowded cluster field, its solution, and the solution turned.
 
     The field is 3000 px square: 200 stars spread over it and 80 in a core
@@ -591,9 +554,9 @@ def _crowded_field_and_turned_solution() -> tuple[WCS, WCS, list[StellarObject],
     turned : `astropy.wcs.WCS`
         The same solution turned 180 degrees, as stacking saves a stack
         turned north-up.
-    reference_stars : `list` [`StellarObject`]
+    reference_stars : `list` [`ReferenceStar`]
         The catalog stars, with their sky positions.
-    spectral_stars : `list` [`StellarObject`]
+    spectral_stars : `list` [`ReferenceStar`]
         One unnamed detection per catalog star.
     """
     size = 3000

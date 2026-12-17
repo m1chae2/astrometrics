@@ -18,6 +18,7 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_photometry_fits
 
 FRAME_SHAPE = (300, 300)
@@ -91,6 +92,24 @@ def _write_frame(path: Path, date_obs: str | None, seed: int) -> str:
     return str(path)
 
 
+def _exposure_starts(analyzer: VariabilityAnalyzer, state: StarRunState) -> set[datetime]:
+    """Give the exposure starts of the points of a star's light curve.
+
+    Parameters
+    ----------
+    analyzer : `VariabilityAnalyzer`
+        The analyzer that holds the frame table.
+    state : `StarRunState`
+        The star.
+
+    Returns
+    -------
+    starts : `set` [`datetime.datetime`]
+        The exposure start of each point's frame.
+    """
+    return {analyzer.frame_table.start_utc[index] for index in state.curve.frame_index.tolist()}
+
+
 def test_frames_without_a_readable_date_obs_are_rejected_with_reasons(tmp_path: Path) -> None:
     """Missing and malformed DATE-OBS frames are recorded and not measured.
 
@@ -109,10 +128,10 @@ def test_frames_without_a_readable_date_obs_are_rejected_with_reasons(tmp_path: 
     assert set(reasons) == {"f2.fits", "f4.fits"}
     assert "missing" in reasons["f2.fits"]
     assert "not a date" in reasons["f4.fits"]
-    assert len(analyzer.stellar_objects) >= 10
+    assert len(analyzer.states) >= 10
     expected = {datetime.fromisoformat(date) for date in GOOD_DATES[:6]}
-    for star in analyzer.stellar_objects:
-        assert set(star.photometry.timestamps) == expected
+    for state in analyzer.states:
+        assert _exposure_starts(analyzer, state) == expected
 
 
 def test_a_bad_reference_frame_stops_the_session_and_says_why(tmp_path: Path) -> None:
@@ -125,7 +144,7 @@ def test_a_bad_reference_frame_stops_the_session_and_says_why(tmp_path: Path) ->
 
     analyzer.process(paths, _solves(paths), max_workers=1)
 
-    assert analyzer.stellar_objects == []
+    assert analyzer.states == []
     assert [Path(frame.path).name for frame in analyzer.frames_without_usable_date_obs] == ["ref.fits"]
     assert "missing" in analyzer.frames_without_usable_date_obs[0].reason
 
@@ -188,7 +207,7 @@ def test_stars_whose_centroid_is_refused_are_counted_per_star(
     analyzer.process(paths, _solves(paths), max_workers=1)
 
     assert list(analyzer.centroid_fallback_counts.values()) == [3]
-    assert list(analyzer.centroid_fallback_counts) == [analyzer.stellar_objects[0].id]
+    assert list(analyzer.centroid_fallback_counts) == [analyzer.states[0].star_id]
 
 
 def test_the_analyzer_summarizes_the_per_star_centroid_offsets(
@@ -210,7 +229,7 @@ def test_the_analyzer_summarizes_the_per_star_centroid_offsets(
 
     assert summary is not None
     assert summary.frame_count == 3
-    tracked_stars = len(analyzer.stellar_objects)
+    tracked_stars = len(analyzer.states)
     assert summary.measurement_count == 3 * tracked_stars
     assert summary.fallback_count == 3
     assert summary.fallback_fraction == pytest.approx(3 / (3 * tracked_stars))
@@ -252,8 +271,8 @@ def test_light_curves_hold_only_dates_written_in_the_files(tmp_path: Path, bad_d
 
     expected = {datetime.fromisoformat(GOOD_DATES[0]), datetime.fromisoformat(GOOD_DATES[2])}
     assert len(analyzer.frames_without_usable_date_obs) == 1
-    for star in analyzer.stellar_objects:
-        assert set(star.photometry.timestamps) == expected
+    for state in analyzer.states:
+        assert _exposure_starts(analyzer, state) == expected
 
 
 def test_a_frame_with_no_plate_solution_is_left_out_with_the_reason(
@@ -277,9 +296,9 @@ def test_a_frame_with_no_plate_solution_is_left_out_with_the_reason(
     assert "Siril found no solution" in analyzer.frames_without_solution[0].reason
     assert any("left out of photometry" in record.getMessage() for record in caplog.records)
     expected = {datetime.fromisoformat(GOOD_DATES[index]) for index in (0, 1, 3)}
-    assert len(analyzer.stellar_objects) >= 10
-    for star in analyzer.stellar_objects:
-        assert set(star.photometry.timestamps) == expected
+    assert len(analyzer.states) >= 10
+    for state in analyzer.states:
+        assert _exposure_starts(analyzer, state) == expected
 
 
 def test_a_reference_frame_with_no_plate_solution_stops_the_session(tmp_path: Path) -> None:
@@ -291,7 +310,7 @@ def test_a_reference_frame_with_no_plate_solution_stops_the_session(tmp_path: Pa
 
     analyzer.process(paths, solves, max_workers=1)
 
-    assert analyzer.stellar_objects == []
+    assert analyzer.states == []
     assert [Path(frame.path).name for frame in analyzer.frames_without_solution] == ["f0.fits"]
 
 

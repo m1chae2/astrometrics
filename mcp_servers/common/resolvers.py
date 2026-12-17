@@ -185,12 +185,11 @@ def _find_sky_object(api_root: Any, name: str) -> Any:
 
     Returns
     -------
-    sky_object : `Target`, `StellarObject` or `None`
+    sky_object : `Target`, `StellarObject`, `dict` or `None`
         The library target or star; for a name only SIMBAD knows, a point
-        with that name at SIMBAD's position; `None` when nobody knows it.
+        (``id``, ``name``, ``ra_deg``, ``dec_deg``) with that name at
+        SIMBAD's position; `None` when nobody knows it.
     """
-    from astrometricslib import StellarObject
-
     resolution = _astrometrics(api_root).targets.resolve(name)
     if resolution is None:
         return None
@@ -198,7 +197,7 @@ def _find_sky_object(api_root: Any, name: str) -> Any:
         return resolution.target
     if resolution.star is not None:
         return resolution.star
-    return StellarObject(id=name, name=resolution.name, ra=resolution.ra_deg, dec=resolution.dec_deg)
+    return {"id": name, "name": resolution.name, "ra_deg": resolution.ra_deg, "dec_deg": resolution.dec_deg}
 
 
 def _sky_point(value: dict[str, Any]) -> Any:
@@ -211,24 +210,25 @@ def _sky_point(value: dict[str, Any]) -> Any:
 
     Returns
     -------
-    point : `StellarObject`
-        A star-shaped point at that position.
+    point : `dict` [`str`, `Any`]
+        ``id``, ``name``, ``ra_deg`` and ``dec_deg``, the form the planning
+        library takes for a bare point (the library's own stars are only
+        stars detected in our images).
 
     Raises
     ------
     InvalidArgumentError
         If a key is missing or a position is not a number.
     """
-    from astrometricslib import StellarObject
     from astrometricslib.exceptions import InvalidArgumentError
 
     try:
-        return StellarObject(
-            id=str(value["id"]),
-            name=str(value.get("name", value["id"])),
-            ra=float(value["ra_deg"]),
-            dec=float(value["dec_deg"]),
-        )
+        return {
+            "id": str(value["id"]),
+            "name": str(value.get("name", value["id"])),
+            "ra_deg": float(value["ra_deg"]),
+            "dec_deg": float(value["dec_deg"]),
+        }
     except (KeyError, TypeError, ValueError) as error:
         raise InvalidArgumentError(
             'A point on the sky needs {"id": ..., "ra_deg": ..., "dec_deg": ...}.', details={"point": value}

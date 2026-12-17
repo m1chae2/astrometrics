@@ -16,14 +16,24 @@ the library's stored catalog answers (see ``drivers/catalog_cache.py``):
   that names the stars is what asks SIMBAD.
 
 A catalog that cannot be reached and has nothing stored leaves the star's
-answer blank, which stays "unverified" and never counts as "not listed". The
-stars are changed in memory only; saving is the job of the backfill script and
-the astrometry step.
+answer blank, which stays "unverified" and never counts as "not listed". An
+unreachable catalog is a status, not an error: the fill logs a warning, lists
+the catalog in the report and returns, so the run goes on. The
+answers go in the star's catalog values (``catalog.variability`` and
+``catalog.object_types``), so a star that no catalog named (``catalog`` is
+`None`) has nowhere to hold one and is skipped. The stars are changed in
+memory only; saving is the job of the backfill script and the astrometry step.
+
+An astrometry run opens `vizier_time_budget` around the fill, so all of its
+VizieR questions (VSX and Gaia variability) share one time limit,
+`VIZIER_TIME_BUDGET_SECONDS`. Past it nothing more is sent to VizieR, the
+blank answers stay blank and the run goes on, with a warning.
 """
 
+import contextlib
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,16 +42,27 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.table import vstack
 
+from astrometricslib._internal.drivers import outside_services
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.catalog_values import CatalogVariability, VsxEntry
 from astrometricslib.models.known_variability import (
+    NOT_IN_VSX,
     KnownVariability,
+    catalogs_consulted,
     classify_gaia_variable_flag,
     classify_simbad_object_types,
     classify_vsx_type,
+    combine_known_variability,
 )
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_source_id_of
+from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.pipelines.shared.simbad_object_types import (
     STAR_REGION_VOTABLE_FIELDS,
     read_simbad_object_types,
@@ -56,8 +77,44 @@ from astrometricslib.pipelines.shared.variable_star_catalogs import (
     look_up_vsx,
     vsx_types_from_matches,
 )
+from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 
 logger = logging.getLogger(__name__)
+
+
+# The longest one astrometry run may wait on VizieR for the variability fill
+# in all: every request, its other server and its tiles count. On Navi
+# (2026-12-16) the fill spent 96 s on two failed VizieR questions: VSX got a
+# server error after 60 s, then Gaia variability failed after 36 s. A chosen
+# limit, not a measured one: about one slow field question. Past it the blank
+# answers stay blank ("unverified"), with a warning. The Gaia tile downloads
+# of the plate-fit check are not counted: they have their own time limits.
+VIZIER_TIME_BUDGET_SECONDS = TunedParameter(
+    name="astrometry.vizier_time_budget_seconds",
+    default=60.0,
+    unit="s",
+    description="The total time one astrometry run may spend waiting on VizieR for variability answers.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+
+@contextlib.contextmanager
+def vizier_time_budget() -> Generator[None]:
+    """Limit the total VizieR time of the work inside a ``with`` block.
+
+    Every VizieR request inside the block shares `VIZIER_TIME_BUDGET_SECONDS`.
+    A block inside another one shares the outer block's time.
+
+    Yields
+    ------
+    None
+    """
+    seconds = float(resolve(VIZIER_TIME_BUDGET_SECONDS).value)
+    with outside_services.service_time_budget(outside_services.VIZIER, seconds):
+        yield
 
 
 @dataclass
@@ -78,13 +135,124 @@ class VariabilityFillReport:
     unreached: list[str] = field(default_factory=list)
 
 
+def catalog_variability_from_answers(
+    object_types: Sequence[str],
+    gaia_flag: str | None,
+    vsx: VsxEntry | None,
+    *,
+    vsx_asked: bool = False,
+) -> CatalogVariability | None:
+    """Join what the catalogs said about a star into one record.
+
+    Parameters
+    ----------
+    object_types : `~collections.abc.Sequence` [`str`]
+        The SIMBAD object type codes of the star. Empty when SIMBAD gave none
+        (so it was not asked, or has no record).
+    gaia_flag : `str` or `None`
+        Gaia DR3's ``phot_variable_flag`` (or ``NO_GAIA_MATCH``). `None` when
+        Gaia was never asked.
+    vsx : `VsxEntry` or `None`
+        The star's VSX entry. `None` when VSX was never asked or lists no
+        such star (see ``vsx_asked``).
+    vsx_asked : `bool`, optional
+        `True` when VSX was asked and `vsx` is `None` because it lists no
+        such star. Ignored when ``vsx`` is given.
+
+    Returns
+    -------
+    variability : `CatalogVariability` or `None`
+        The combined verdict, the catalogs that were asked and their own
+        answers. `None` when no catalog was asked, so there is nothing to say.
+    """
+    simbad_text = "|".join(object_types)
+    gaia_text = gaia_flag or ""
+    vsx_text = vsx.type if vsx is not None else (NOT_IN_VSX if vsx_asked else "")
+    verdict = combine_known_variability(simbad_text, gaia_text, vsx_text)
+    if verdict is KnownVariability.UNKNOWN:
+        return None
+    return CatalogVariability(
+        verdict=verdict,
+        catalogs=catalogs_consulted(simbad_text, gaia_text, vsx_text),
+        gaia_flag=gaia_flag or None,
+        vsx=vsx,
+    )
+
+
+def _answers_of(star: StellarObject) -> tuple[list[str], str | None, VsxEntry | None, bool]:
+    """Read the catalog answers a star already holds.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        A star with catalog values.
+
+    Returns
+    -------
+    object_types : `list` [`str`]
+        The SIMBAD object types.
+    gaia_flag : `str` or `None`
+        Gaia's flag, `None` when Gaia was never asked.
+    vsx : `VsxEntry` or `None`
+        The VSX entry, if there is one.
+    vsx_asked : `bool`
+        Whether VSX was asked (it may list no such star).
+    """
+    catalog = star.catalog
+    variability = catalog.variability
+    if variability is None:
+        return list(catalog.object_types), None, None, False
+    return (
+        list(catalog.object_types),
+        variability.gaia_flag,
+        variability.vsx,
+        "VSX" in variability.catalogs,
+    )
+
+
+def _store_answers(
+    star: StellarObject,
+    *,
+    object_types: Sequence[str] | None = None,
+    gaia_flag: str | None = None,
+    vsx: VsxEntry | None = None,
+    vsx_asked: bool | None = None,
+) -> None:
+    """Put new catalog answers on a star, keeping the ones it has.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        A star with catalog values. Changed in place.
+    object_types : `~collections.abc.Sequence` [`str`], optional
+        New SIMBAD object types, when SIMBAD's answer was found.
+    gaia_flag : `str`, optional
+        New Gaia flag, when Gaia's answer was found.
+    vsx : `VsxEntry`, optional
+        New VSX entry, when VSX lists the star.
+    vsx_asked : `bool`, optional
+        Set to `True` when VSX was asked (with or without an entry).
+    """
+    old_types, old_flag, old_vsx, old_asked = _answers_of(star)
+    types = list(object_types) if object_types is not None else old_types
+    flag = gaia_flag if gaia_flag is not None else old_flag
+    entry = vsx if vsx is not None else old_vsx
+    asked = old_asked if vsx_asked is None else (vsx_asked or old_asked)
+    star.catalog = star.catalog.model_copy(
+        update={
+            "object_types": types,
+            "variability": catalog_variability_from_answers(types, flag, entry, vsx_asked=asked),
+        }
+    )
+
+
 def count_listed_by_source(stars: Iterable[StellarObject]) -> dict[str, int]:
     """Count the stars each catalog lists as variable or suspected variable.
 
     Parameters
     ----------
     stars : `Iterable` [`StellarObject`]
-        The stars to count.
+        The stars to count. A star with no catalog values is listed by none.
 
     Returns
     -------
@@ -96,10 +264,13 @@ def count_listed_by_source(stars: Iterable[StellarObject]) -> dict[str, int]:
     listed = (KnownVariability.KNOWN_VARIABLE, KnownVariability.SUSPECTED_VARIABLE)
     counts = {"SIMBAD": 0, "VSX": 0, "Gaia DR3": 0, "any": 0}
     for star in stars:
+        if star.catalog is None:
+            continue
+        object_types, gaia_flag, vsx, _ = _answers_of(star)
         by_source = {
-            "SIMBAD": classify_simbad_object_types(star.simbad_object_types) in listed,
-            "VSX": classify_vsx_type(star.vsx_variability_type) in listed,
-            "Gaia DR3": classify_gaia_variable_flag(star.gaia_variable_flag) in listed,
+            "SIMBAD": classify_simbad_object_types("|".join(object_types)) in listed,
+            "VSX": classify_vsx_type(vsx.type if vsx is not None else "") in listed,
+            "Gaia DR3": classify_gaia_variable_flag(gaia_flag) in listed,
         }
         for name, is_listed in by_source.items():
             counts[name] += int(is_listed)
@@ -113,16 +284,14 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
     Parameters
     ----------
     stars : `Sequence` [`StellarObject`]
-        The stars; changed in place.
+        The stars; changed in place. A star with no catalog values is
+        skipped.
     report : `VariabilityFillReport`
         Receives the counts and any catalog that could not be read.
     """
-    need_vsx = [s for s in stars if not s.vsx_variability_type and stored_position_degrees(s) is not None]
-    need_gaia = [
-        s
-        for s in stars
-        if not s.gaia_variable_flag and stored_position_degrees(s) is not None and gaia_dr3_source_id_of(s)
-    ]
+    named = [s for s in stars if s.catalog is not None and stored_position_degrees(s) is not None]
+    need_vsx = [s for s in named if not _answers_of(s)[3]]
+    need_gaia = [s for s in named if _answers_of(s)[1] is None and s.catalog.gaia_source_id]
     for name, needing in (("VSX", need_vsx), ("Gaia DR3", need_gaia)):
         if not needing:
             continue
@@ -137,7 +306,7 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
                         matched.append(matches)
                 else:
                     classes.update(look_up_gaia_classes(table[group]))
-        except ExternalServiceError as unreached:
+        except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as unreached:
             logger.warning("%s", unreached)
             report.unreached.append(f"{name} listings could not be read: {unreached}")
             continue
@@ -146,11 +315,14 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
                 [s.id for s in needing], vstack(matched, metadata_conflicts="silent") if matched else None
             )
             for star in needing:
-                star.vsx_variability_type = types[star.id]
+                vsx_type = types[star.id]
+                entry = None if vsx_type in ("", NOT_IN_VSX) else VsxEntry(type=vsx_type)
+                _store_answers(star, vsx=entry, vsx_asked=bool(vsx_type))
         else:
-            flags = gaia_flags_from_classes({s.id: gaia_dr3_source_id_of(s) for s in needing}, classes)
+            flags = gaia_flags_from_classes({s.id: s.catalog.gaia_source_id for s in needing}, classes)
             for star in needing:
-                star.gaia_variable_flag = flags.get(star.id, "")
+                if flags.get(star.id):
+                    _store_answers(star, gaia_flag=flags[star.id])
         report.filled[name] += len(needing)
 
 
@@ -160,7 +332,8 @@ def _fill_simbad(stars: Sequence[StellarObject], simbad: Any, report: Variabilit
     Parameters
     ----------
     stars : `Sequence` [`StellarObject`]
-        The stars; changed in place.
+        The stars; changed in place. A star with no catalog values is
+        skipped.
     simbad : `Any`
         A SIMBAD driver. Only one with a ``stored_region`` method (the cached
         driver) can be read without a network call; any other is skipped.
@@ -168,7 +341,11 @@ def _fill_simbad(stars: Sequence[StellarObject], simbad: Any, report: Variabilit
         Receives the counts and a note when the field is not stored.
     """
     reader = getattr(simbad, "stored_region", None)
-    needing = [s for s in stars if not s.simbad_object_types and stored_position_degrees(s) is not None]
+    needing = [
+        s
+        for s in stars
+        if s.catalog is not None and not s.catalog.object_types and stored_position_degrees(s) is not None
+    ]
     if reader is None or not needing:
         return
     positions = np.array([stored_position_degrees(s) for s in needing], dtype=float)
@@ -177,7 +354,7 @@ def _fill_simbad(stars: Sequence[StellarObject], simbad: Any, report: Variabilit
     radius = float(center.separation(sky).deg.max()) + 0.05
     try:
         table = reader(center, f"{radius:.4f}d", votable_fields=STAR_REGION_VOTABLE_FIELDS, row_limit=5000)
-    except ExternalServiceError as unreached:
+    except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as unreached:
         logger.warning("%s", unreached)
         report.unreached.append(f"SIMBAD types could not be read: {unreached}")
         return
@@ -197,14 +374,18 @@ def _fill_simbad(stars: Sequence[StellarObject], simbad: Any, report: Variabilit
     match_radius_arcsec = float(resolve(MATCH_RADIUS_ARCSEC).value)
     for star, entry_index, distance in zip(needing, index, separation.arcsec, strict=True):
         if distance <= match_radius_arcsec:
-            types = read_simbad_object_types(table[int(entry_index)])
+            types = [code for code in read_simbad_object_types(table[int(entry_index)]).split("|") if code]
             if types:
-                star.simbad_object_types = types
+                _store_answers(star, object_types=types)
                 report.filled["SIMBAD"] += 1
 
 
 def fill_known_variability(stars: Sequence[StellarObject], simbad: Any = None) -> VariabilityFillReport:
     """Fill each star's blank catalog answers from the stored catalog answers.
+
+    The answers go in each star's ``catalog.variability`` (and the SIMBAD
+    object types in ``catalog.object_types``). A star with no catalog values
+    cannot hold them and is skipped.
 
     Parameters
     ----------

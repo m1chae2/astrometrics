@@ -54,7 +54,7 @@ def test_a_dip_made_of_the_first_measurement_alone_is_counted_not_a_crash() -> N
     assert candidate.transit_count == 1
     assert candidate.points_in_transit == 1
     assert candidate.verdict == VERDICT_NOT_DETECTED
-    assert "only once" in candidate.note
+    assert "only once" in " ".join(candidate.notes)
 
 
 def test_the_box_search_does_not_depend_on_the_sine_fit_of_compute_stats(
@@ -94,7 +94,7 @@ def test_a_period_range_too_narrow_for_two_frequencies_says_insufficient_data() 
 
     assert search.describe_frequency_grid(time_days) is None
     assert result.verdict == VERDICT_INSUFFICIENT_DATA
-    assert "too short" in result.note
+    assert "too short" in " ".join(result.notes)
 
 
 def test_a_brightness_that_never_changes_is_not_a_cycle() -> None:
@@ -104,7 +104,7 @@ def test_a_brightness_that_never_changes_is_not_a_cycle() -> None:
     result = lomb_scargle_search(time_days, np.ones(40), shuffle_count=20)
 
     assert result.verdict == VERDICT_INSUFFICIENT_DATA
-    assert "same in every measurement" in result.note
+    assert "same in every measurement" in " ".join(result.notes)
     assert not result.best_period_days
 
 
@@ -137,7 +137,7 @@ def test_a_light_curve_with_nothing_usable_says_insufficient_data() -> None:
 
     assert cycle.verdict == VERDICT_INSUFFICIENT_DATA
     assert dip.verdict == VERDICT_INSUFFICIENT_DATA
-    assert "no usable measurements" in cycle.note
+    assert "no usable measurements" in " ".join(cycle.notes)
 
 
 def test_clean_light_curve_keeps_the_errors_of_the_kept_points() -> None:

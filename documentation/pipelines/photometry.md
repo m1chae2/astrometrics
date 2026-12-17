@@ -18,7 +18,7 @@ Photometry measures how bright stars are. A star that changes in brightness may 
    - Star positions in each frame: [`photutils.centroids.centroid_sources`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_sources.html) with the [`photutils.centroids.centroid_com`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_com.html) method.
    - Pixel-to-sky fit: [`astropy.wcs.utils.fit_wcs_from_points`](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html).
    :::
-3. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate. Saturated points are flagged.
+3. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate. A point where the star reached the saturation level of the camera is kept and flagged, and later steps leave it out. The magnitude of a point is instrumental: it comes from the star's own light and is not tied to a catalog scale.
 
    :::{admonition} Tools used
    :class: tip
@@ -36,13 +36,13 @@ Photometry measures how bright stars are. A star that changes in brightness may 
    :class: tip
    - Outlier frames: [`astropy.stats.sigma_clip`](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
    :::
-6. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. A star that changes more than noise explains becomes a candidate.
+6. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. This is done separately for each setup (telescope, camera and filter), because setups differ in noise. Each test gives a chance of noise, and a second value that corrects it for the many stars tested in the field, the false-discovery value. A star that changes more than noise explains, by both values, becomes a candidate.
 
    :::{admonition} Tools used
    :class: tip
    - Chance of scatter by noise: [`scipy.stats.chi2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2.html).
    :::
-7. **Search for periods and join sessions.** For the target star and the brightest other stars, the pipeline searches for a repeating rise and fall and for a repeating dip. It then scales the sessions onto one another, so that slow changes can be seen.
+7. **Join sessions and search for periods.** The pipeline scales the sessions of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The offsets between different setups are not measured yet, so the setups stay separate.
 
    :::{admonition} Tools used
    :class: tip
@@ -56,32 +56,36 @@ Photometry measures how bright stars are. A star that changes in brightness may 
    - {py:meth}`astrometrics.stars.measure_periodicity(star) <astrometricslib.StellarCatalog.measure_periodicity>` repeats the period search on one star and does not save the result.
    :::
 
-A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. A rerun replaces earlier light curves.
+A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, session, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces the earlier points of its target.
 
 ## Results
 
-- A light curve for each saved star, giving its brightness relative to the comparison stars, with variability measures and period search results. It shows how a star changes, not its catalog magnitude.
+- A light curve for each saved star, with one point for each frame. A point holds the flux, the flux relative to the comparison stars, the instrumental magnitude, the airmass (how much air the light crossed) and a saturation flag. Each value has an error bar (1σ).
+- A variability result for each setup and filter, with the chance of noise, the false-discovery value and the period search results. It shows how a star changes, not its catalog magnitude.
 
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`astrometrics.stars.get(star_id, include=["light_curves"]) <astrometricslib.StellarCatalog.get>` returns a star with its light curve.
+- {py:meth}`astrometrics.stars.get(star_id) <astrometricslib.StellarCatalog.get>` returns a star with its light curve. `star.light_curve["time"]` and `star.light_curve["flux"]` are columns of the table, and `star.variability` lists the results of the setups.
 - {py:meth}`astrometrics.visualization.plot_photometry(target, star=star) <astrometricslib.Visualization.plot_photometry>` plots the light curve.
 - The [light curve notebook](../notebooks/astrometrics/user_guide/04_variable_star_light_curve.ipynb) runs these calls on sample data.
 :::
 
 ## In the desktop app
 
-Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. For a star with no period search, click Run period analysis in the Period Search section of the Stellar Analysis panel. The Repeating Patterns section then gives the period and the chance that noise alone produced it.
+Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. The Variability by Setup card lists, for each setup, the number of points, the chance of noise and the corrected value. For a star with no period search, click Run period analysis in the Period Search section of the Stellar Analysis panel. The Repeating Patterns section then gives the period and the chance that noise alone produced it.
+
+Learn more about error bars and the chance of noise, which is a p-value: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses). Learn more about a time-ordered series of measurements: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis).
 
 ## Quality checks
 
-The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary.
+The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. If a list of known variable stars cannot be reached, the run carries on without it, and the job notes which catalog was missing.
 
 ## Summary
 
 - Photometry measures the brightness of every star in each frame and builds a light curve for each star that is bright enough.
 - The pipeline removes whole-frame changes such as cloud and flags stars that change more than noise explains.
+- Variability is tested for each setup, and both the variability test and the period searches are corrected for the number of stars tested.
 - Period searches look for repeating rises, falls and dips in the light curves.
 
 ## Sections

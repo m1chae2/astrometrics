@@ -440,32 +440,42 @@ def blur_to_resolution_profile(
     widths between the profile's narrowest and widest, and each sample takes
     a mix of the two blurred copies either side of its own width.
 
+    Several spectra on the same wavelength grid can be blurred at once: give
+    `flux` one row per spectrum. Each row is blurred with the same kernels
+    and mixed with the same weights, so it comes out exactly as it would
+    alone.
+
     Parameters
     ----------
     wavelength_angstrom : `numpy.ndarray`
         The spectrum's wavelengths, in Angstroms, evenly spaced.
     flux : `numpy.ndarray`
-        The spectrum's brightness at each wavelength.
+        The spectrum's brightness at each wavelength, or one row of
+        brightness per spectrum.
     profile : `ResolutionProfile`
         The resolution element to blur to at each wavelength.
 
     Returns
     -------
     blurred : `numpy.ndarray`
-        The blurred brightness, the same length as `flux`.
+        The blurred brightness, the same shape as `flux`.
     """
     sample_spacing = float(np.median(np.diff(wavelength_angstrom)))
     widths = profile.at(wavelength_angstrom)
     narrowest, widest = float(widths.min()), float(widths.max())
     if widest - narrowest < 1e-6:
-        return gaussian_filter1d(flux, blur_sigma_in_samples(narrowest, sample_spacing))
+        return gaussian_filter1d(flux, blur_sigma_in_samples(narrowest, sample_spacing), axis=-1)
     levels = np.linspace(narrowest, widest, PROFILE_BLUR_LEVELS)
-    copies = np.array([gaussian_filter1d(flux, blur_sigma_in_samples(w, sample_spacing)) for w in levels])
+    copies = np.array([
+        gaussian_filter1d(flux, blur_sigma_in_samples(w, sample_spacing), axis=-1) for w in levels
+    ])
     position = np.interp(widths, levels, np.arange(PROFILE_BLUR_LEVELS))
     lower = np.clip(np.floor(position).astype(int), 0, PROFILE_BLUR_LEVELS - 2)
     fraction = position - lower
-    samples = np.arange(flux.size)
-    return (1.0 - fraction) * copies[lower, samples] + fraction * copies[lower + 1, samples]
+    samples = np.arange(flux.shape[-1])
+    # `copies` holds one blurred copy per level; each sample takes its own
+    # two levels, for every row at once.
+    return (1.0 - fraction) * copies[lower, ..., samples].T + fraction * copies[lower + 1, ..., samples].T
 
 
 def load_line_spread_profile(camera_name: str) -> ResolutionProfile | None:

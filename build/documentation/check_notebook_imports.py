@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 NOTEBOOKS_DIR = REPO_ROOT / "documentation" / "notebooks"
 LIBRARIES = ("astrometricslib", "wayfindinglib")
 HELPER_PREFIX = "documentation.notebooks"
-THIRD_PARTY_ALLOWED = ("matplotlib",)
+THIRD_PARTY_ALLOWED = ("astropy", "matplotlib", "numpy", "pandas", "specutils")
 PUBLIC_MODULES = frozenset({
     "astrometricslib.arguments",
     "astrometricslib.drivers",

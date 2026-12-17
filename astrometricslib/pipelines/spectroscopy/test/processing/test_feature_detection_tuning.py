@@ -23,7 +23,9 @@ from astrometricslib.pipelines.spectroscopy.processing.feature_detection_tuning 
     spectrum_point_limit,
     tune_feature_continuum_bands,
 )
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import NAMED_FEATURES
 from astrometricslib.pipelines.spectroscopy.tuning_data import StoredSpectrum
+from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 
 def test_band_depth_recovers_a_known_dip() -> None:
@@ -58,7 +60,7 @@ def test_control_scatter() -> None:
     few.
     """
     assert control_scatter([0.0, 0.0, 0.0, 0.1]) == pytest.approx(0.0)
-    assert control_scatter([1.0, 2.0, 3.0]) == pytest.approx(1.4826)
+    assert control_scatter([1.0, 2.0, 3.0]) == pytest.approx(MAD_TO_SIGMA)
     assert control_scatter([1.0, 2.0]) is None
 
 
@@ -87,7 +89,7 @@ def test_sample_counts_and_spectrum_limit() -> None:
     wavelength = np.arange(3000.0, 9000.0, 11.0)
     spectrum = StoredSpectrum("A", "T", wavelength, np.ones(wavelength.size), 50.0, None, False)
     counts = sample_counts(spectrum, 50.0, 1.5, 3.0)
-    assert len(counts) == 8
+    assert len(counts) == len(NAMED_FEATURES)
     assert all(core in (3, 4, 5) for core, _ in counts[:1] + counts[2:3])
     assert all(shoulder > 8 for _, shoulder in counts)
     assert spectrum_point_limit([30.0, 40.0, 50.0], 1.0) == 50

@@ -134,6 +134,10 @@ def _pre_processing_values(
 def _correlation(first: list[float], second: list[float]) -> float | None:
     """Give the Pearson correlation of two lists, if it is defined.
 
+    This is a diagnostic, not a test. With three pairs (the smallest number
+    allowed) a correlation is near +1 or -1 by chance about a third of the
+    time, and no significance is attached to it.
+
     Parameters
     ----------
     first : `list` [`float`]

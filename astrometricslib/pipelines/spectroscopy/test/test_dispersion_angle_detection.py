@@ -33,7 +33,6 @@ import numpy as np
 import pytest
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import (
     DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES,
     DISPERSION_ANGLE_ROI_HALF_WIDTH_PX,
@@ -46,7 +45,7 @@ from astrometricslib.pipelines.spectroscopy.pipeline import (
     _star_brightness_for_comparison,
     find_neighbor_contamination_windows,
 )
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import EXTENDED_TARGET_SPECTRAL_TYPE
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 
@@ -523,8 +522,8 @@ def test_the_extended_target_never_re_detects_the_tilt_on_the_nebula(monkeypatch
         return 5.0, 50.0
 
     monkeypatch.setattr(SpectroscopyPipeline, "measure_dispersion_trail", record_measurement)
-    nebula = _star(700.0, 700.0)
-    nebula.stellar_spectral_type = EXTENDED_TARGET_SPECTRAL_TYPE
+    nebula = SpectralPlacement(star_id="Nebula", x=700.0, y=700.0, position_source="target")
+    pipeline._extended_radii = {nebula.star_id: 60}
     star = _star(400.0, 400.0)
     image = MockAstrometricsImage(np.zeros((900, 900)))
 
@@ -591,23 +590,22 @@ def test_pure_noise_scores_low_contrast_even_with_a_narrow_strip() -> None:
     assert contrast_sigma < 5.0
 
 
-def _star(x: float, y: float, sharpness: float | None = None, flux: float | None = None) -> StellarObject:
-    """Build a minimal `StellarObject` carrying a position, sharpness, flux.
+def _star(x: float, y: float, sharpness: float | None = None, flux: float | None = None) -> dict[str, float]:
+    """Build a detection row carrying a position, sharpness and flux.
 
     Returns
     -------
-    star : `StellarObject`
+    star : `dict`
         A stand-in for a detected source, as `_drop_spurious_trail_detections`,
         `_is_inside_dispersion_trail` and `find_neighbor_contamination_windows`
         read it.
     """
-    star = StellarObject()
-    star.star_data = {"xcentroid": x, "ycentroid": y}
+    row = {"xcentroid": x, "ycentroid": y}
     if sharpness is not None:
-        star.star_data["sharpness"] = sharpness
+        row["sharpness"] = sharpness
     if flux is not None:
-        star.star_data["flux"] = flux
-    return star
+        row["flux"] = flux
+    return row
 
 
 def test_is_inside_dispersion_trail_true_for_a_point_on_the_trail() -> None:
@@ -911,8 +909,9 @@ def test_star_brightness_for_comparison_prefers_calibrated_photometry() -> None:
     single-frame detection flux should compare on the calibrated,
     multi-frame value -- the more reliable one.
     """
-    star = _star(100.0, 100.0, flux=999.0)
-    star.photometry = PhotometryResult(mean_flux=42.0)
+    star = SpectralPlacement(
+        star_id="HD 1", x=100.0, y=100.0, position_source="placed", flux=999.0, brightness=42.0
+    )
 
     assert _star_brightness_for_comparison(star) == pytest.approx(42.0)
 

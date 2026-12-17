@@ -20,6 +20,10 @@ from mcp_servers.common.tool_registry import MAXIMUM_REPLY_BYTES, result_content
 from mcp_servers.wayfinding_core import definition as wayfinding_definition
 from wayfindinglib import Wayfinder
 
+_CUT_KINDS = ("list[", "tuple[", "QTable", "_timeseries_from_json", "_spectrum_from_json")
+"""Text of the field kinds the shaper cuts: a list, an astropy table (a
+`QTable` or a `TimeSeries` field) or a specutils spectrum field."""
+
 
 def _models_in(hint: Any, found: dict[str, type[BaseModel]]) -> None:
     """Collect every model class a type hint can hold, by class name.
@@ -80,9 +84,9 @@ def test_every_heavy_list_is_a_list_field_of_a_returned_model() -> None:
         model_fields = models[entry.model].model_fields
         for field_name in entry.fields:
             assert field_name in model_fields, f"{entry.model} has no field {field_name}"
-            annotation = str(model_fields[field_name].annotation)
-            assert "list[" in annotation or "tuple[" in annotation, (
-                f"{entry.model}.{field_name} is not a list"
+            field_text = str(model_fields[field_name].annotation) + repr(model_fields[field_name])
+            assert any(kind in field_text for kind in _CUT_KINDS), (
+                f"{entry.model}.{field_name} is not a list, a table or a spectrum"
             )
         assert entry.keep >= 0 and entry.how_to_ask
 

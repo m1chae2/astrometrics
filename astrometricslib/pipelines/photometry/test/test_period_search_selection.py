@@ -7,67 +7,71 @@ chosen, that results are saved without disturbing the rest of the row, and
 that one star's failed search does not stop the others.
 """
 
-from datetime import UTC, datetime, timedelta
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
+import astropy.units as u
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    frame_path,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
-from astrometricslib.models.stellar_source import (
-    MINIMUM_POINTS_FOR_PERIOD_SEARCH,
-    PhotometryResult,
-    StellarObject,
-)
+from astrometricslib.models.catalog_values import CatalogValues
+from astrometricslib.models.stellar_source import MINIMUM_POINTS_FOR_PERIOD_SEARCH
 from astrometricslib.pipelines.photometry import batch
 from astrometricslib.pipelines.photometry.batch import (
     MAXIMUM_BRIGHTEST_STARS_FOR_PERIOD_SEARCH,
+    build_stars_to_store,
     search_periods_and_save,
     select_period_search_stars,
 )
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.test.state_helpers import make_frame_table, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import FrameTable, StarRunState
 
 _CENTER_RA = 250.4225
 _CENTER_DEC = 36.4603
 # The same spot written the way a target stores it.
 _TARGET = SimpleNamespace(id="M 13", ra="16h 41m 41.4s", dec="+36° 27′ 37″")
-_START = datetime(2026, 1, 1, tzinfo=UTC)
+_POINTS = 12
 
 
 def _star(
     star_id: str,
     mean_flux: float,
-    points: int = 12,
+    points: int = _POINTS,
     arcseconds_from_center: float = 600.0,
     identified: bool = True,
-) -> StellarObject:
+) -> StarRunState:
     """Build a star with a short, flat light curve.
 
     Returns
     -------
-    star : `StellarObject`
+    state : `StarRunState`
         A star `arcseconds_from_center` north of the test target.
     """
-    random_generator = np.random.default_rng(abs(hash(star_id)) % 2**32)
-    fluxes = list(1.0 + random_generator.normal(0.0, 0.01, points))
-    return StellarObject(
-        id=star_id,
-        name=star_id,
-        right_ascension=_CENTER_RA,
-        declination=_CENTER_DEC + arcseconds_from_center / 3600.0,
-        magnitude=10.0,
-        is_catalog_identified=identified,
-        target_ids=["M 13"],
-        photometry=PhotometryResult(
-            timestamps=[_START + timedelta(minutes=index) for index in range(points)],
-            fluxes_normalized=fluxes,
-            fluxes_detrended=fluxes,
-            mean_flux=mean_flux,
-        ),
+    random_generator = np.random.default_rng(zlib.crc32(star_id.encode()))
+    fluxes = 1.0 + random_generator.normal(0.0, 0.01, points)
+    state = make_state(
+        star_id,
+        fluxes,
+        minutes=1.0,
+        ra_deg=_CENTER_RA,
+        dec_deg=_CENTER_DEC + arcseconds_from_center / 3600.0,
     )
+    state.is_catalog_identified = identified
+    state.mean_flux = mean_flux
+    state.catalog = CatalogValues(
+        source="Gaia DR3", job_id="job-1", sky=SkyCoord(_CENTER_RA * u.deg, _CENTER_DEC * u.deg), mag=10.0
+    )
+    return state
 
 
 def test_the_targets_own_star_comes_first_then_the_brightest() -> None:
@@ -81,7 +85,7 @@ def test_the_targets_own_star_comes_first_then_the_brightest() -> None:
 
     chosen = select_period_search_stars(stars, _CENTER_RA, _CENTER_DEC, limit=2)
 
-    assert [star.id for star in chosen] == ["HD 2", "HD 3", "HD 1"]
+    assert [state.star_id for state in chosen] == ["HD 2", "HD 3", "HD 1"]
 
 
 def test_only_stars_with_enough_measurements_are_chosen() -> None:
@@ -94,7 +98,7 @@ def test_only_stars_with_enough_measurements_are_chosen() -> None:
 
     chosen = select_period_search_stars(stars, _CENTER_RA, _CENTER_DEC)
 
-    assert [star.id for star in chosen] == ["HD 2"]
+    assert [state.star_id for state in chosen] == ["HD 2"]
 
 
 def test_a_position_only_star_is_never_the_targets_star() -> None:
@@ -108,7 +112,7 @@ def test_a_position_only_star_is_never_the_targets_star() -> None:
 
     # HD 2 is the target's star (the only identified one). The position-only
     # star can still be chosen, but only as one of the bright stars.
-    assert [star.id for star in chosen] == ["HD 2", "FIELD_J250.4225+36.4604"]
+    assert [state.star_id for state in chosen] == ["HD 2", "FIELD_J250.4225+36.4604"]
 
 
 def test_without_target_coordinates_only_the_brightest_are_chosen() -> None:
@@ -118,7 +122,7 @@ def test_without_target_coordinates_only_the_brightest_are_chosen() -> None:
     chosen = select_period_search_stars(stars, None, None)
 
     assert len(chosen) == MAXIMUM_BRIGHTEST_STARS_FOR_PERIOD_SEARCH.default
-    assert [star.id for star in chosen[:2]] == ["HD 15", "HD 14"]
+    assert [state.star_id for state in chosen[:2]] == ["HD 15", "HD 14"]
 
 
 @pytest.fixture
@@ -135,28 +139,70 @@ def catalog_access(tmp_path: Path) -> CatalogAccess:
     (library_path / "frames").mkdir(parents=True)
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
-    return CatalogAccess(config)
+    access = CatalogAccess(config)
+    # The light curves' points are on frames of the target M 13.
+    seed_measurement_targets(access._database_path(), ["M 13"])
+    return access
+
+
+def _frames() -> FrameTable:
+    """Build the run's frame table, with the seeded frames of target M 13.
+
+    Returns
+    -------
+    frames : `FrameTable`
+        `_POINTS` frames, one minute apart, named like the frames of the
+        library's seeded target.
+    """
+    frames = make_frame_table(_POINTS, minutes=1.0, session_id="night-1")
+    frames.path = [frame_path("M 13", index) for index in range(_POINTS)]
+    return frames
+
+
+def _save_stars(catalog_access: CatalogAccess, states: list[StarRunState]) -> FrameTable:
+    """Save the stars' light curves as the run does, and give the frame table.
+
+    Parameters
+    ----------
+    catalog_access : `CatalogAccess`
+        The catalog to save to.
+    states : `list` [`StarRunState`]
+        The stars.
+
+    Returns
+    -------
+    frames : `FrameTable`
+        The run's frame table, which the period search needs.
+    """
+    frames = _frames()
+    stars = build_stars_to_store(
+        states, frames=frames, meta={}, star_list=None, job_id="job-1", target_id="M 13"
+    )
+    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    return frames
 
 
 def test_results_are_saved_without_disturbing_the_rest_of_the_row(catalog_access: CatalogAccess) -> None:
     """Verify the search adds a periodogram and changes nothing else."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    frames = _save_stars(catalog_access, stars)
 
-    searched_count = search_periods_and_save(stars, _TARGET, catalog_access)
+    searched_count = search_periods_and_save(stars, _TARGET, catalog_access, frames)
 
     assert searched_count == 2
     for row in catalog_access.get_by_ids("stellar_catalog", ["HD 1", "HD 2"]):
-        assert row.photometry.periodogram is not None
-        assert row.photometry.periodogram.verdict in (
+        (variability,) = row.variability
+        assert variability.periodogram is not None
+        assert variability.periodogram.verdict in (
             "detected",
             "possible",
             "not_detected",
             "insufficient_data",
         )
-        assert len(row.photometry.timestamps) == 12
-        assert row.magnitude == pytest.approx(10.0)
-        assert row.target_ids == ["M 13"]
+        assert len(row.light_curve) == _POINTS
+        assert set(row.light_curve["target_id"]) == {"M 13"}
+        assert row.catalog.mag == pytest.approx(10.0)
+        assert row.photometry.mean_flux is not None
 
 
 def test_one_stars_failed_search_does_not_stop_the_others(
@@ -164,30 +210,47 @@ def test_one_stars_failed_search_does_not_stop_the_others(
 ) -> None:
     """Verify a search that raises is skipped and the rest are saved."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    frames = _save_stars(catalog_access, stars)
     real_search = VariabilityAnalyzer.run_lomb_scargle_periodogram
 
-    def flaky_search(self: VariabilityAnalyzer, star: StellarObject) -> object:
-        if star.id == "HD 1":
+    def flaky_search(self: VariabilityAnalyzer, state: StarRunState) -> object:
+        """Fail for the first star, search the others as usual.
+
+        Parameters
+        ----------
+        state : `StarRunState`
+            The star to search.
+
+        Returns
+        -------
+        periodogram : `Periodogram` or `None`
+            The search result.
+
+        Raises
+        ------
+        ValueError
+            For the star "HD 1".
+        """
+        if state.star_id == "HD 1":
             raise ValueError("the search broke")
-        return real_search(self, star)
+        return real_search(self, state)
 
     monkeypatch.setattr(VariabilityAnalyzer, "run_lomb_scargle_periodogram", flaky_search)
 
-    searched_count = search_periods_and_save(stars, _TARGET, catalog_access)
+    searched_count = search_periods_and_save(stars, _TARGET, catalog_access, frames)
 
     assert searched_count == 1
     (broken,) = catalog_access.get_by_ids("stellar_catalog", ["HD 1"])
     (working,) = catalog_access.get_by_ids("stellar_catalog", ["HD 2"])
-    assert broken.photometry.periodogram is None
-    assert working.photometry.periodogram is not None
+    assert all(record.periodogram is None for record in broken.variability)
+    assert working.variability[0].periodogram is not None
 
 
 def test_nothing_is_saved_when_no_star_can_be_searched(catalog_access: CatalogAccess) -> None:
     """Verify a run with no usable light curves does nothing."""
     stars = [_star("HD 1", mean_flux=50.0, points=2)]
 
-    assert search_periods_and_save(stars, _TARGET, catalog_access) == 0
+    assert search_periods_and_save(stars, _TARGET, catalog_access, _frames()) == 0
 
 
 @pytest.mark.parametrize("points_left", [0, 1, 2])
@@ -198,14 +261,12 @@ def test_a_star_cut_short_by_saturation_is_skipped_and_the_slot_goes_on(points_l
     must not be searched, and the next-brightest star takes its place.
     """
     short = _star("HD 1", mean_flux=100.0, points=12)
-    short.photometry.timestamps = short.photometry.timestamps[:points_left]
-    short.photometry.fluxes_normalized = short.photometry.fluxes_normalized[:points_left]
-    short.photometry.fluxes_detrended = short.photometry.fluxes_detrended[:points_left]
+    short.curve = short.curve.keep(np.arange(points_left))
     stars = [short, _star("HD 2", mean_flux=50.0), _star("HD 3", mean_flux=10.0)]
 
     chosen = select_period_search_stars(stars, None, None, limit=2)
 
-    assert [star.id for star in chosen] == ["HD 2", "HD 3"]
+    assert [state.star_id for state in chosen] == ["HD 2", "HD 3"]
     analyzer = VariabilityAnalyzer()
     assert analyzer.run_lomb_scargle_periodogram(short) is None
     assert analyzer.run_bls_transit_search(short) is None
@@ -238,11 +299,11 @@ def test_each_star_is_reported_to_the_running_job(
 ) -> None:
     """Verify the job hears the star count, each finish, then a final count."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    frames = _save_stars(catalog_access, stars)
     job = _RecordingJob()
     monkeypatch.setattr(batch, "get_current_job", lambda: job)
 
-    search_periods_and_save(stars, _TARGET, catalog_access)
+    search_periods_and_save(stars, _TARGET, catalog_access, frames)
 
     assert [(done, total) for done, total, _ in job.reports[:2]] == [(0, 2), (1, 2)]
     assert "Searching 2 stars for repeating patterns" in job.reports[0][2]
@@ -257,7 +318,7 @@ def test_a_cancelled_job_stops_the_period_searches(
 ) -> None:
     """Verify a cancel is not swallowed as one star's failed search."""
     stars = [_star("HD 1", mean_flux=50.0, arcseconds_from_center=2.0), _star("HD 2", mean_flux=40.0)]
-    catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
+    frames = _save_stars(catalog_access, stars)
     checks: list[int] = []
 
     def cancel_on_second_check() -> None:
@@ -275,10 +336,11 @@ def test_a_cancelled_job_stops_the_period_searches(
     monkeypatch.setattr(batch, "raise_if_abandoned", cancel_on_second_check)
 
     with pytest.raises(RunAbandonedError):
-        search_periods_and_save(stars, _TARGET, catalog_access)
+        search_periods_and_save(stars, _TARGET, catalog_access, frames)
 
     (first,) = catalog_access.get_by_ids("stellar_catalog", ["HD 1"])
-    assert first.photometry.periodogram is None  # nothing was saved after the cancel
+    # Nothing was saved after the cancel.
+    assert all(record.periodogram is None for record in first.variability)
 
 
 @pytest.mark.parametrize(
@@ -289,22 +351,18 @@ def test_a_star_with_too_few_finite_points_gets_a_reason_not_silence(
     search_name: str, points_needed: int
 ) -> None:
     """Verify non-finite points are left out and the note counts the rest."""
-    star = _star("HD 1", mean_flux=50.0, points=12)
+    state = _star("HD 1", mean_flux=50.0, points=12)
     usable = points_needed - 1
-    for index in range(usable, 12):
-        star.photometry.fluxes_detrended[index] = float("nan")
+    state.curve.detrended[usable:] = np.nan
 
-    result = getattr(VariabilityAnalyzer(), search_name)(star)
+    result = getattr(VariabilityAnalyzer(), search_name)(state)
 
+    note = " ".join(result.notes)
     assert result.verdict == "insufficient_data"
-    assert f"only {usable} usable measurements" in result.note
-    assert f"{12 - usable} left out" in result.note
-    assert f"{points_needed} are needed" in result.note
-    saved = (
-        star.photometry.periodogram
-        if search_name == "run_lomb_scargle_periodogram"
-        else (star.photometry.transit_candidate)
-    )
+    assert f"only {usable} usable measurements" in note
+    assert f"{12 - usable} left out" in note
+    assert f"{points_needed} are needed" in note
+    saved = state.periodogram if search_name == "run_lomb_scargle_periodogram" else state.transit_candidate
     assert saved is result
 
 

@@ -20,9 +20,14 @@ from .layers import (
     SpectrumOverlay,
     StarOverlay,
     StarSelectionOverlay,
-    resolve_star_radius,
 )
-from .spectroscopy_field_access import get_spectroscopy_field as _get_spectroscopy_field
+from .star_values import (
+    StarPixels,
+    dispersion_values,
+    light_curve_values,
+    spectral_type_label,
+    spectrum_values,
+)
 from .visualization_config import VisualizationConfig
 
 logger = logging.getLogger(__name__)
@@ -36,7 +41,7 @@ class _AnalysisView:
     context : `AnalysisContext`
         Context containing FITS image data.
     enriched_objects : `list[StellarObject]`
-        List of stellar objects or coordinate objects.
+        The stars to show.
     fig : `Figure`, optional
         Matplotlib figure.
     ax_image : `Axes`, optional
@@ -46,6 +51,10 @@ class _AnalysisView:
     mode : `str`, optional
         Analysis mode: `"spectroscopy"` or `"photometry"`, default
         `"spectroscopy"`.
+    pixels : `StarPixels`, optional
+        The pixel center and circle size of each star on the image (from
+        the stack's detections). A star with no center is not drawn. Left
+        out, no star has one.
     """
 
     def __init__(
@@ -56,9 +65,11 @@ class _AnalysisView:
         ax_image=None,  # ruff: ignore[missing-type-function-argument]
         ax_spectrum=None,  # ruff: ignore[missing-type-function-argument]
         mode: str = "spectroscopy",
+        pixels: StarPixels | None = None,
     ) -> None:
         self.context = context
         self.stellar_objects = enriched_objects
+        self.pixels = pixels if pixels is not None else StarPixels(None)
         self.config = VisualizationConfig()
         self.mode = mode
         self.active_star_index = 0
@@ -118,7 +129,9 @@ class _AnalysisView:
         self.layer_image.render(self.context.image.data, self.config.default_percentile, title=title)
 
         # 2. Render Star & Dispersion Overlays
-        self.star_patches = self.layer_stars.render(self.stellar_objects, self.active_star_index, limit=limit)
+        self.star_patches = self.layer_stars.render(
+            self.stellar_objects, self.pixels, self.active_star_index, limit=limit
+        )
 
         if self.mode == "spectroscopy":
             self.rectangle_patches = self.layer_dispersion.render(
@@ -150,32 +163,23 @@ class _AnalysisView:
             return
         obj = self.stellar_objects[self.active_star_index]
         if self.mode == "spectroscopy":
+            values = spectrum_values(obj)
             self.renderer_spectrum.render_spectrum(
                 self.active_star_index,
-                getattr(obj, "name", ""),
-                getattr(obj, "stellar_spectral_type", ""),
-                _get_spectroscopy_field(obj, "wavelengths_angstrom"),
-                _get_spectroscopy_field(obj, "intensities"),
-                quantum_efficiency_corrected_intensities=_get_spectroscopy_field(
-                    obj, "quantum_efficiency_corrected_intensities"
-                ),
-                response_corrected_intensities=_get_spectroscopy_field(obj, "response_corrected_intensities"),
+                obj.name,
+                spectral_type_label(obj),
+                values.get("wavelengths_angstrom"),
+                values.get("intensities"),
+                quantum_efficiency_corrected_intensities=None,
+                response_corrected_intensities=values.get("response_corrected_intensities"),
             )
         else:
-            photometry = getattr(obj, "photometry", None)
-            timestamps = photometry.timestamps if photometry else None
-            flux = (
-                (photometry.fluxes_detrended if photometry.fluxes_detrended else photometry.fluxes_normalized)
-                if photometry
-                else None
-            )
-            is_var = getattr(obj, "is_variable_candidate", False)
+            timestamps, flux = light_curve_values(obj)
             self.layer_photometry.render_light_curve(
                 self.active_star_index,
-                getattr(obj, "name", f"Star {self.active_star_index + 1}"),
+                obj.name or f"Star {self.active_star_index + 1}",
                 timestamps,
                 flux,
-                is_variable_candidate=is_var,
             )
 
     def _update_selection(self, index: int) -> None:
@@ -214,12 +218,8 @@ class _AnalysisView:
         if not self.stellar_objects or index is None:
             return
         obj = self.stellar_objects[index]
-        if hasattr(obj, "star_data"):
-            obj.star_data["xcentroid"] = new_x
-            obj.star_data["ycentroid"] = new_y
-        else:
-            obj["xcentroid"] = new_x
-            obj["ycentroid"] = new_y
+        # The new center is written through to the stack's detections.
+        self.pixels.move(obj.id, new_x, new_y)
 
         cp = self.star_patches[index]
         if cp is not None:
@@ -237,27 +237,18 @@ class _AnalysisView:
             Index of the star under event coordinates, or None.
         """
         for i, obj in enumerate(self.stellar_objects):
-            is_obj = hasattr(obj, "star_data")
-            x = (
-                obj.star_data.get("xcentroid", obj.star_data.get("x_centroid"))
-                if is_obj
-                else obj.get("xcentroid", obj.get("x_centroid", 0.0))
-            )
-            y = (
-                obj.star_data.get("ycentroid", obj.star_data.get("y_centroid"))
-                if is_obj
-                else obj.get("ycentroid", obj.get("y_centroid", 0.0))
-            )
-
-            radius = resolve_star_radius(obj, self.config.fixed_radius)
+            center = self.pixels.center(obj.id)
+            if center is None:
+                continue
+            x, y = center
+            radius = self.pixels.radius(obj.id, self.config.fixed_radius)
             dx = event_x - x
             dy = event_y - y
             if (dx * dx + dy * dy) <= radius * radius:
                 return i
 
             if self.mode == "spectroscopy":
-                rect = _get_spectroscopy_field(obj, "rectangle")
-                angle = _get_spectroscopy_field(obj, "dispersion_angle", 0.0)
+                angle, rect = dispersion_values(obj)
                 if rect is not None and hit_test_rectangle(event_x, event_y, *rect, angle):
                     return i
         return None
@@ -282,8 +273,7 @@ class _AnalysisView:
         obj = self.stellar_objects[self.active_star_index]
         if self.mode != "spectroscopy":
             return
-        rect = _get_spectroscopy_field(obj, "rectangle")
-        angle = _get_spectroscopy_field(obj, "dispersion_angle", 0.0)
+        angle, rect = dispersion_values(obj)
         if rect is None:
             return
         rect_center_x, rect_center_y, _rect_width, _rect_height = rect
@@ -291,21 +281,15 @@ class _AnalysisView:
         if panel == "image":
             pt_x, pt_y = x, y
         else:
-            x0 = (
-                obj.star_data.get("xcentroid", obj.star_data.get("x_centroid"))
-                if hasattr(obj, "star_data")
-                else obj.get("xcentroid", obj.get("x_centroid", 0.0))
-            )
-            y0 = (
-                obj.star_data.get("ycentroid", obj.star_data.get("y_centroid"))
-                if hasattr(obj, "star_data")
-                else obj.get("ycentroid", obj.get("y_centroid", 0.0))
-            )
+            center = self.pixels.center(obj.id)
+            if center is None:
+                return
+            x0, y0 = center
             xr, yr = rotate_point(x, 0.0, angle)
             pt_x = x0 + xr
             pt_y = y0 + yr
 
-        wavelengths = _get_spectroscopy_field(obj, "wavelengths_angstrom")
+        wavelengths = spectrum_values(obj).get("wavelengths_angstrom")
         if wavelengths is not None and len(wavelengths) > 0:
             rel_x = map_point_to_relative_x(pt_x, pt_y, rect_center_x, rect_center_y, angle)
             idx = max(0, min(int(rel_x), len(wavelengths) - 1))

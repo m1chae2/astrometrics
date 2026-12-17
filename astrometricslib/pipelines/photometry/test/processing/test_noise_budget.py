@@ -7,13 +7,10 @@ and the way a missing input is reported.
 """
 
 import math
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult
 from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import aperture_flux_error_adu
 from astrometricslib.pipelines.photometry.processing.noise_budget import (
@@ -27,6 +24,7 @@ from astrometricslib.pipelines.photometry.processing.noise_budget import (
     noise_variances_at_magnitude,
     scintillation_relative_noise,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import frame_starts, make_state
 
 GAIN = 0.783
 READ_NOISE = 3.8
@@ -221,22 +219,23 @@ def test_session_inputs_are_gathered_from_light_curves_and_exposures() -> None:
     noise = DetectorNoise(
         gain_e_per_adu=GAIN, read_noise_e=READ_NOISE, gain_is_assumed=False, read_noise_is_assumed=False
     )
-    start = datetime(2026, 10, 3, 4, 0, tzinfo=UTC).replace(tzinfo=None)
-    stamps = [start + timedelta(seconds=20 * index) for index in range(6)]
+    stamps = frame_starts(6, minutes=20.0 / 60.0)
     exposures = dict.fromkeys(stamps, 10.0)
     ring_pixels = 298.0
     stars = []
-    for net_adu in (2.0e3, 3.0e4):
+    for index, net_adu in enumerate((2.0e3, 3.0e4)):
         errors = [aperture_flux_error_adu(net_adu, 250.0, CIRCLE_PIXELS, ring_pixels, noise) / 10.0] * 6
         stars.append(
-            SimpleNamespace(
-                photometry=PhotometryResult(
-                    timestamps=stamps, fluxes=[net_adu / 10.0] * 6, flux_errors=errors
-                )
+            make_state(
+                f"star_{index}",
+                [1.0] * 6,
+                flux=[net_adu / 10.0] * 6,
+                flux_err=errors,
+                minutes=20.0 / 60.0,
             )
         )
-    stars.append(SimpleNamespace(photometry=None))
-    inputs = SessionNoiseInputs.from_analyzer_results("night", stars, exposures, noise)
+    stars.append(make_state("empty"))
+    inputs = SessionNoiseInputs.from_analyzer_results("night", stars, stamps, exposures, noise)
     expected = (CIRCLE_PIXELS + CIRCLE_PIXELS**2 / ring_pixels) * (250.0 * GAIN + READ_NOISE**2)
     assert inputs.background_variance_e2 == pytest.approx(expected, rel=1e-9)
     assert inputs.point_count == 12
@@ -245,16 +244,15 @@ def test_session_inputs_are_gathered_from_light_curves_and_exposures() -> None:
     assert not inputs.gain_is_assumed
 
 
-def test_session_inputs_skip_a_star_whose_arrays_disagree_in_length() -> None:
-    """A light curve with mismatched errors and times is left out."""
+def test_session_inputs_skip_a_star_whose_errors_are_all_unknown() -> None:
+    """A light curve with no flux error (all NaN) is left out."""
     noise = DetectorNoise(
         gain_e_per_adu=GAIN, read_noise_e=READ_NOISE, gain_is_assumed=False, read_noise_is_assumed=False
     )
-    start = datetime(2026, 10, 3, 4, 0)
-    stamps = [start + timedelta(seconds=20 * index) for index in range(3)]
-    star = SimpleNamespace(
-        photometry=PhotometryResult(timestamps=stamps, fluxes=[1.0, 2.0, 3.0], flux_errors=[0.1])
+    stamps = frame_starts(3, minutes=20.0 / 60.0)
+    star = make_state("no_errors", [1.0, 1.0, 1.0], flux=[1.0, 2.0, 3.0], minutes=20.0 / 60.0)
+    inputs = SessionNoiseInputs.from_analyzer_results(
+        "night", [star], stamps, dict.fromkeys(stamps, 10.0), noise
     )
-    inputs = SessionNoiseInputs.from_analyzer_results("night", [star], dict.fromkeys(stamps, 10.0), noise)
     assert inputs.background_variance_e2 is None
     assert inputs.point_count == 0

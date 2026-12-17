@@ -9,23 +9,21 @@ correction may lower, and that it can only lower them.
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 from astrometricslib.pipelines.photometry.processing import family_wise_correction as fwc
 from astrometricslib.pipelines.photometry.processing import periodicity_search as search
 
 
-def cycle(
-    false_alarm: float, verdict: str = search.VERDICT_DETECTED, shuffles: int = 300
-) -> PeriodogramResult:
+def cycle(false_alarm: float, verdict: str = search.VERDICT_DETECTED, shuffles: int = 300) -> Periodogram:
     """Build a cycle-search result.
 
     Returns
     -------
-    result : `PeriodogramResult`
+    result : `Periodogram`
         A result seen over five cycles.
     """
-    return PeriodogramResult(
-        falseAlarmProbability=false_alarm, verdict=verdict, cyclesObserved=5.0, shuffleCount=shuffles
+    return Periodogram(
+        false_alarm_probability=false_alarm, verdict=verdict, cycles_observed=5.0, shuffle_count=shuffles
     )
 
 
@@ -38,11 +36,11 @@ def dip(false_alarm: float, verdict: str = search.VERDICT_DETECTED, shuffles: in
         A result with five dips and plenty of points in them.
     """
     return TransitCandidate(
-        falseAlarmProbability=false_alarm,
+        false_alarm_probability=false_alarm,
         verdict=verdict,
-        transitCount=5,
-        pointsInTransit=30,
-        shuffleCount=shuffles,
+        transit_count=5,
+        points_in_transit=30,
+        shuffle_count=shuffles,
     )
 
 
@@ -117,16 +115,17 @@ def test_nothing_that_failed_is_repeated() -> None:
 
 
 def test_a_marginal_detection_falls_when_judged_against_the_family() -> None:
-    """A cycle that passed alone at 0.5% fails at the 22-search level."""
+    """A cycle that passed alone at 0.5% has a q-value of 11% in 22."""
     result = cycle(0.005)
 
     fwc.apply_family_wise_correction([result], 22)
 
     assert result.uncorrected_verdict == search.VERDICT_DETECTED
-    assert result.family_wise_false_alarm_probability == pytest.approx(1 - 0.995**22)
+    assert result.q_value == pytest.approx(0.005 * 22)
     assert result.verdict == search.VERDICT_NOT_DETECTED
     assert result.searches_in_family == 22
-    assert "all 22 searches" in result.note
+    assert "all 22 searches" in " ".join(result.notes)
+    assert "false discovery rate" in " ".join(result.notes)
 
 
 def test_a_strong_detection_survives_the_family_correction() -> None:
@@ -136,7 +135,7 @@ def test_a_strong_detection_survives_the_family_correction() -> None:
     fwc.apply_family_wise_correction([result], 22)
 
     assert result.verdict == search.VERDICT_DETECTED
-    assert result.note == ""
+    assert result.notes == []
 
 
 def test_a_dip_is_judged_by_the_same_rule() -> None:
@@ -158,5 +157,36 @@ def test_the_correction_only_ever_lowers_a_verdict() -> None:
     fwc.apply_family_wise_correction([not_detected, insufficient, None], 22)
 
     assert not_detected.verdict == search.VERDICT_NOT_DETECTED
-    assert not_detected.family_wise_false_alarm_probability is None
+    assert not_detected.q_value is None
     assert insufficient.verdict == search.VERDICT_INSUFFICIENT_DATA
+
+
+def test_a_pure_noise_field_of_500_stars_gives_far_fewer_false_detections() -> None:
+    """Judging a noise-only field on q-values removes nearly every false call.
+
+    Every star gets a cycle search and a dip search whose false-alarm
+    probabilities are uniform (pure noise). At the 1% limit about 10 of the
+    1000 searches are called "detected" alone; after the false discovery
+    correction the count is far smaller (a q-value of 1% or less needs the
+    smallest probabilities to be about 1e-5).
+    """
+    generator = np.random.default_rng(239)
+    results = [cycle(float(p), shuffles=100_000) for p in generator.uniform(size=1000)]
+    for result in results:
+        result.verdict = search.verdict_from_false_alarm(result.false_alarm_probability, 5.0)
+    called_before = sum(result.verdict == search.VERDICT_DETECTED for result in results)
+
+    fwc.apply_family_wise_correction(results, fwc.count_family(results))
+    called_after = sum(result.verdict == search.VERDICT_DETECTED for result in results)
+
+    assert called_before >= 3
+    assert called_after == 0
+
+
+def test_the_false_discovery_limit_counts_only_results_that_can_still_pass() -> None:
+    """With one strong result in 11 searches the limit is 5% / 11."""
+    results = [cycle(0.5, search.VERDICT_NOT_DETECTED) for _ in range(10)] + [cycle(1 / 301)]
+
+    limit = fwc.false_discovery_search_limit(results, 11)
+
+    assert limit == pytest.approx(search.FALSE_ALARM_FOR_POSSIBLE / 11)

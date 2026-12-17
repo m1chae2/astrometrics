@@ -13,7 +13,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA, robust_sigma
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 
 def smallest_passing_value(
@@ -161,7 +161,7 @@ def window_variance_spread(
     median_variance = float(np.median(variances))
     if median_variance <= 0.0:
         return None
-    deviation = MAD_TO_SIGMA * float(np.median(np.abs(np.asarray(variances) - median_variance)))
+    deviation = float(robust_sigma(variances))
     return deviation / median_variance
 
 

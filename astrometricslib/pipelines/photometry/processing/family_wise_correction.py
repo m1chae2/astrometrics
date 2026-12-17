@@ -4,14 +4,19 @@ Each search reports the chance that noise alone would look this strong. That
 chance is right for one search. A photometry run searches the target's own
 star and ten bright stars, each twice (a smooth cycle, and a repeating dip),
 so 22 chances are taken to see a pattern that is not there. At a 1% limit per
-search, the chance that at least one of 22 passes by luck is about 20%.
+search, the chance that at least one of 22 passes by luck is about 20%. A run
+over a whole field of hundreds of stars has the same problem on a larger
+scale: 1% of pure-noise stars would pass.
 
-The fix is the Sidak correction: the chance that at least one of ``m``
-independent searches reaches probability ``p`` by luck is ``1 - (1 - p)^m``.
-Judging each verdict on that number keeps the chance of a false "detected"
-anywhere in the run at the stated 1% (or 5% for "possible"). Where the
+The fix is the one the variability test uses (`variability_indices`): the
+Benjamini and Hochberg (1995) false discovery rate. The q-value of a search
+is the smallest share of false detections, among all the searches the run
+accepts, at which this search is still accepted. Judging each verdict on its
+q-value keeps the expected share of false "detected" results at the stated 1%
+(or 5% for "possible"). The q-value is stored in the result's
+`q_value`, next to the one-search probability. Where the
 searches are not independent (the cycle and dip searches of one star share
-data), the correction is a little too strict, which is the safe side.
+data), the rule is still sound for positively related searches.
 
 A correction only ever lowers a verdict. It also exposes a limit of the
 search itself: with 300 noise-only versions the smallest probability
@@ -24,7 +29,7 @@ the caller repeats only the searches that need it.
 import math
 from collections.abc import Iterable, Sequence
 
-from astrometricslib.models.stellar_source import PeriodogramResult, TransitCandidate
+from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 from astrometricslib.pipelines.photometry.processing.periodicity_search import (
     FALSE_ALARM_FOR_DETECTION,
     FALSE_ALARM_FOR_POSSIBLE,
@@ -33,13 +38,14 @@ from astrometricslib.pipelines.photometry.processing.periodicity_search import (
     VERDICT_POSSIBLE,
     verdict_from_false_alarm,
 )
+from astrometricslib.pipelines.photometry.processing.variability_indices import benjamini_hochberg
 
 # The most noise-only versions a repeated search may use. Each version costs
 # a full search, so this bounds the cost of the repeat; 5000 versions report
 # a probability as small as 0.0002, enough for a family of about 50 searches.
 MAXIMUM_REPEAT_SHUFFLES = 5000
 
-SearchResult = PeriodogramResult | TransitCandidate
+SearchResult = Periodogram | TransitCandidate
 
 
 def family_wise_false_alarm(false_alarm: float, family_size: int) -> float:
@@ -85,12 +91,47 @@ def single_search_limit(family_size: int) -> float:
     return float(-math.expm1(math.log1p(-FALSE_ALARM_FOR_POSSIBLE) / size))
 
 
+def false_discovery_search_limit(results: Iterable[SearchResult | None], family_size: int) -> float:
+    """Give the one-search probability above which a result cannot pass.
+
+    A result is "possible" or better only when its q-value is at most
+    `FALSE_ALARM_FOR_POSSIBLE`. The q-value of the result at rank ``k`` among
+    the ``family_size`` searches is at least ``p * family_size / k``, so a
+    result can pass only when
+    ``p <= FALSE_ALARM_FOR_POSSIBLE * k / family_size``.
+    The largest rank any result can reach is the number of results whose
+    probability is already at or below `FALSE_ALARM_FOR_POSSIBLE`. A repeated
+    search that is certain to end above this limit can stop at once.
+
+    Parameters
+    ----------
+    results : `Iterable` [`Periodogram`, `TransitCandidate` or `None`]
+        Every search result of the run.
+    family_size : `int`
+        How many searches were made in all (at least 1).
+
+    Returns
+    -------
+    limit : `float`
+        The largest one-search false-alarm probability that can still pass.
+    """
+    size = max(1, int(family_size))
+    passing = sum(
+        1
+        for result in results
+        if result is not None
+        and result.verdict != VERDICT_INSUFFICIENT_DATA
+        and result.false_alarm_probability <= FALSE_ALARM_FOR_POSSIBLE
+    )
+    return float(min(1.0, FALSE_ALARM_FOR_POSSIBLE * max(1, passing) / size))
+
+
 def count_family(results: Iterable[SearchResult | None]) -> int:
     """Count the searches that were actually made.
 
     Parameters
     ----------
-    results : `Iterable` [`PeriodogramResult`, `TransitCandidate` or `None`]
+    results : `Iterable` [`Periodogram`, `TransitCandidate` or `None`]
         Every search result of the run.
 
     Returns
@@ -128,7 +169,7 @@ def is_at_the_floor(result: SearchResult) -> bool:
 
     Parameters
     ----------
-    result : `PeriodogramResult` or `TransitCandidate`
+    result : `Periodogram` or `TransitCandidate`
         A search result.
 
     Returns
@@ -147,7 +188,7 @@ def needs_repeat(result: SearchResult | None, family_size: int) -> bool:
 
     Parameters
     ----------
-    result : `PeriodogramResult`, `TransitCandidate` or `None`
+    result : `Periodogram`, `TransitCandidate` or `None`
         A search result.
     family_size : `int`
         How many searches were made.
@@ -164,26 +205,35 @@ def needs_repeat(result: SearchResult | None, family_size: int) -> bool:
 
 
 def apply_family_wise_correction(results: Sequence[SearchResult | None], family_size: int) -> None:
-    """Judge every result on its family-wise probability, in place.
+    """Judge every result on its false discovery q-value, in place.
 
-    A "detected" or "possible" result gets its family-wise probability and
+    The q-values (Benjamini and Hochberg) are computed over the probabilities
+    of every search that ran, with one more probability of 1 for each search
+    of the family not in ``results`` (so a short list judged against a larger
+    family is as strict as the whole family). A "detected" or "possible"
+    result gets its q-value (in `q_value`) and
     searches-in-family recorded, and its verdict recomputed with the same
-    rules on that probability. The verdict can only fall. Results that were
-    "not detected" or "insufficient data" are left as they were.
+    rules on that q-value. The verdict can only fall, because a q-value is
+    never below its probability. Results that were "not detected" or
+    "insufficient data" are left as they were.
 
     Parameters
     ----------
-    results : `Sequence` [`PeriodogramResult`, `TransitCandidate` or `None`]
+    results : `Sequence` [`Periodogram`, `TransitCandidate` or `None`]
         The run's search results.
     family_size : `int`
         How many searches were made (see `count_family`).
     """
-    for result in results:
-        if result is None or result.verdict not in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+    ran = [result for result in results if result is not None and result.verdict != VERDICT_INSUFFICIENT_DATA]
+    unlisted = max(0, int(family_size) - len(ran))
+    probabilities = [result.false_alarm_probability for result in ran] + [1.0] * unlisted
+    q_values = benjamini_hochberg(probabilities)[: len(ran)]
+    for result, q_value in zip(ran, q_values, strict=True):
+        if result.verdict not in (VERDICT_DETECTED, VERDICT_POSSIBLE):
             continue
-        adjusted = family_wise_false_alarm(result.false_alarm_probability, family_size)
+        adjusted = float(q_value)
         result.uncorrected_verdict = result.verdict
-        result.family_wise_false_alarm_probability = adjusted
+        result.q_value = adjusted
         result.searches_in_family = family_size
         if isinstance(result, TransitCandidate):
             corrected = verdict_from_false_alarm(
@@ -194,7 +244,7 @@ def apply_family_wise_correction(results: Sequence[SearchResult | None], family_
         result.verdict = corrected
         if corrected != result.uncorrected_verdict:
             sentence = (
-                f"Judged against all {family_size} searches made on this target, the chance of a "
-                f"pattern this strong by luck is {adjusted:.1%}, not {result.false_alarm_probability:.1%}."
+                f"Judged against all {family_size} searches made on this field, the false discovery rate "
+                f"of a pattern this strong is {adjusted:.1%}, not {result.false_alarm_probability:.1%}."
             )
-            result.note = f"{result.note} {sentence}".strip()
+            result.notes = [*result.notes, sentence]

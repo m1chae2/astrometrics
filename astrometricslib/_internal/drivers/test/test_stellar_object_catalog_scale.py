@@ -8,11 +8,19 @@ only the specific summary columns it needs directly from the database.
 This is much faster.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+    star_with_measurements,
+)
 from astrometricslib.foundation.config import AppConfiguration
 
 
@@ -31,6 +39,9 @@ def _make_isolated_config(tmp_path: Path) -> AppConfiguration:
 
     config = AppConfiguration()
     config.update_config({"Image Library": {"path": str(library_path)}})
+    seed_measurement_targets(
+        str(library_path / "astrometrics.db"), ["Lyra Field", "Orion Field", "M 13", "M 81", "M 1"]
+    )
     return config
 
 
@@ -47,29 +58,39 @@ def _rows(catalog: Any, target_id: str | None = None) -> list[dict[str, Any]]:
     return star_summary_rows(catalog._catalog_access, StarFilters(target_id=target_id))
 
 
-def test_star_summaries_reports_the_expected_fields(tmp_path: Path) -> None:
+def test_star_summaries_reports_the_expected_fields(
+    tmp_path: Path, make_spectrum: Callable[..., Any]
+) -> None:
     """Verify summaries carry id/name/targetIds/hasSpectra/hasPhotometry.
 
     Exercises `star_summary_rows` (the short rows behind
     `StellarCatalog.query`) end-to-end through a
     real CatalogAccess -- has_spectra/has_photometry are real columns
-    populated by drivers.catalog_access._stellar_extra_columns at write
-    time (via StellarObject's own computed properties), not derived
+    populated by the library when a star's rows are written, not derived
     from the JSON at read time the way the code this superseded did.
     """
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
     from astrometricslib.api.stars import StellarCatalog
-    from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+    from astrometricslib.models.stellar_source import StellarObject
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
 
-    vega = StellarObject(id="Vega", name="Vega", target_ids=["Lyra Field"], ra=279.2347, dec=38.7837)
-    vega.spectroscopy = SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0])
-    betelgeuse = StellarObject(id="Betelgeuse", name="Betelgeuse", target_ids=["Orion Field"])
-    betelgeuse.photometry = {"timestamps": ["2026-01-01T00:00:00Z"], "magnitudes": [0.5]}
+    vega = StellarObject(
+        id="Vega",
+        name="Vega",
+        target_ids=["Lyra Field"],
+        sky=SkyCoord(279.2347 * u.deg, 38.7837 * u.deg),
+        spectra=[
+            make_spectrum(
+                target_id="Lyra Field", configuration_id="cam@405mm", filter_name="Star Analyzer 200"
+            )
+        ],
+    )
+    betelgeuse = star_with_measurements("Betelgeuse", "Orion Field", point_count=2)
+    betelgeuse.name = "Betelgeuse"
     empty_star = StellarObject(id="EmptyStar", name="EmptyStar", target_ids=[])
-    catalog._catalog_access.put([vega, betelgeuse, empty_star], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [vega, betelgeuse, empty_star])
 
     summaries = {s["id"]: s for s in _rows(catalog)}
 
@@ -100,7 +121,7 @@ def test_star_summaries_filters_by_target_id(tmp_path: Path) -> None:
 
     in_field = StellarObject(id="InField", name="InField", target_ids=["M 13"])
     out_of_field = StellarObject(id="OutOfField", name="OutOfField", target_ids=["M 81"])
-    catalog._catalog_access.put([in_field, out_of_field], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [in_field, out_of_field])
 
     summaries = _rows(catalog, target_id="M 13")
 
@@ -127,7 +148,7 @@ def test_star_summaries_target_id_substring_collision_is_still_exact(tmp_path: P
     in_m1 = StellarObject(id="InM1", name="InM1", target_ids=["M 1"])
     in_m13_only = StellarObject(id="InM13Only", name="InM13Only", target_ids=["M 13"])
     in_both = StellarObject(id="InBoth", name="InBoth", target_ids=["M 1", "M 13"])
-    catalog._catalog_access.put([in_m1, in_m13_only, in_both], "stellar_catalog", {})
+    put_stars(catalog._catalog_access, [in_m1, in_m13_only, in_both])
 
     summaries = _rows(catalog, target_id="M 1")
 
@@ -146,9 +167,7 @@ def test_a_query_without_a_limit_returns_every_star_and_a_limit_pages(tmp_path: 
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    catalog._catalog_access.put(
-        [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)], "stellar_catalog", {}
-    )
+    put_stars(catalog._catalog_access, [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)])
 
     assert len(catalog.query()) == 60
     answer = catalog.query(limit=50)
@@ -166,9 +185,7 @@ def test_star_summaries_explicit_limit_overrides_the_default(tmp_path: Path) -> 
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    catalog._catalog_access.put(
-        [StellarObject(id=f"Star{i}", name=f"Star{i}") for i in range(10)], "stellar_catalog", {}
-    )
+    put_stars(catalog._catalog_access, [StellarObject(id=f"Star{i}", name=f"Star{i}") for i in range(10)])
 
     assert len(catalog.query(limit=7)) == 7
 
@@ -186,176 +203,118 @@ def test_star_summaries_without_a_limit_return_every_row(tmp_path: Path) -> None
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    catalog._catalog_access.put(
-        [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)], "stellar_catalog", {}
-    )
+    put_stars(catalog._catalog_access, [StellarObject(id=f"Star{i:03d}", name=f"Star{i}") for i in range(60)])
 
     assert len(_rows(catalog)) == 60
 
 
-def test_star_summaries_matches_the_model_computed_properties(tmp_path: Path) -> None:
-    """Verify the recorded columns agree with StellarObject's own properties.
+def test_star_summaries_flags_agree_with_the_stored_parts(
+    tmp_path: Path, make_spectrum: Callable[..., Any]
+) -> None:
+    """Verify the recorded columns agree with what the star holds.
 
-    has_spectra/has_photometry are computed once at write time (see
-    drivers.catalog_access._stellar_extra_columns) by calling
-    StellarObject's own computed properties directly, so there is no
-    separate logic to drift out of sync with the model -- this checks
-    that wiring, not a reimplementation of the model's rules.
+    ``hasSpectra`` and ``hasPhotometry`` are set once, when the library
+    writes the star's rows, from the rows it wrote.
     """
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
     from astrometricslib.api.stars import StellarCatalog
-    from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
 
-    vega = StellarObject(id="Vega", name="Vega", target_ids=["Lyra Field"])
-    vega.spectroscopy = SpectroscopyResult(wavelengths_angstrom=[5000], intensities=[1.0])
-    vega.photometry = {"timestamps": ["2026-01-01T00:00:00Z"], "fluxes": [1.0]}
-    catalog._catalog_access.put([vega], "stellar_catalog", {})
+    vega = star_with_measurements("Vega", "Lyra Field", point_count=3)
+    vega.spectra = [
+        make_spectrum(target_id="Lyra Field", configuration_id="cam@405mm", filter_name="Star Analyzer 200")
+    ]
+    put_stars(catalog._catalog_access, [vega])
 
     (summary,) = _rows(catalog)
 
-    assert summary["hasSpectra"] == vega.has_spectra
-    assert summary["hasPhotometry"] == vega.has_photometry
+    assert summary["hasSpectra"] is True
+    assert summary["hasPhotometry"] is True
+    (stored,) = catalog.query(text="Vega").items
+    assert stored._holds_part("spectra") == summary["hasSpectra"]
+    assert stored._holds_part("light_curve") == summary["hasPhotometry"]
 
 
-def test_stars_read_without_light_curves_keep_their_lengths(tmp_path: Path) -> None:
-    """The database takes the light-curve points out and counts them.
+def _star_with_rows(star_id: str, count: int) -> Any:
+    """Build a star with a light curve of ``count`` rows on target M 13.
 
-    A star read this way cannot be saved back, since that would erase the
-    stored points; an unsafe record path is refused.
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+    count : `int`
+        The number of light-curve rows.
+
+    Returns
+    -------
+    star : `StellarObject`
+        The star.
     """
+    import astropy.units as u
+    import numpy as np
+    from astropy.coordinates import SkyCoord
+    from astropy.time import Time
+
+    from astrometricslib._internal.drivers.test.library_measurement_support import frame_path
+    from astrometricslib.models.light_curve import build_light_curve
+    from astrometricslib.models.stellar_source import StellarObject
+
+    frames = {
+        "frame_path": [frame_path("M 13", index) for index in range(count)],
+        "target_id": ["M 13"] * count,
+    }
+    series = build_light_curve(
+        Time(2460000.5 + np.arange(count), format="jd", scale="tdb"),
+        {"time_basis": "BJD_TDB"},
+        frames,
+        flux=np.full(count, 10.0),
+        flux_err=np.full(count, 1.0),
+        normalized_flux=np.ones(count),
+        normalized_flux_err=np.full(count, 0.1),
+        detrended_flux=np.ones(count),
+        detrended_flux_err=np.full(count, 0.1),
+        airmass=np.full(count, 1.2),
+        saturated=np.zeros(count, dtype=bool),
+    )
+    return StellarObject(
+        id=star_id, target_ids=["M 13"], sky=SkyCoord(10 * u.deg, 20 * u.deg), light_curve=series
+    )
+
+
+def test_a_star_read_loads_its_light_curve_only_when_used(tmp_path: Path) -> None:
+    """A read star knows it has a light curve without reading its rows."""
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-    from astrometricslib.foundation.errors import InvalidArgumentError
-    from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 
     storage = CatalogAccess(_make_isolated_config(tmp_path))
-    star = StellarObject(
-        id="Vega", photometry=PhotometryResult(timestamps=["2026-01-01T00:00:00Z"] * 6, fluxes=[1.0] * 6)
-    )
-    storage.put([star], "stellar_catalog", {})
+    put_stars(storage, [_star_with_rows("Vega", 6)])
 
-    (light,) = storage.get_stars_without_light_curves(["Vega"])
+    (star,) = storage.get_by_ids("stellar_catalog", ["Vega"])
 
-    assert light.photometry.timestamps == []
-    assert light.has_photometry
-    assert light.can_run_period_search
-    assert not light.light_curves_included
-    with pytest.raises(InvalidArgumentError, match="light curve"):
-        storage.merge_and_record("stellar_catalog", [light], lambda _current, updated: updated)
-    assert len(storage.get_by_ids("stellar_catalog", ["Vega"])[0].photometry.timestamps) == 6
+    assert star._holds_part("light_curve")
+    assert "light_curve" not in star.__dict__
+    assert len(star.light_curve) == 6
+    storage.merge_and_record("stellar_catalog", [star], lambda _current, updated: updated)
+    assert len(storage.get_by_ids("stellar_catalog", ["Vega"])[0].light_curve) == 6
 
 
-def test_a_light_read_counts_only_the_lengths_it_keeps(tmp_path: Path) -> None:
-    """A star read without its points keeps the stored lengths of its lists."""
-    from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-    from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
-
-    storage = CatalogAccess(_make_isolated_config(tmp_path))
-    star = StellarObject(
-        id="Vega",
-        photometry=PhotometryResult(
-            timestamps=["2026-01-01T00:00:00Z"] * 4, magnitudes=[1.0] * 4, airmasses=[1.1] * 4
-        ),
-    )
-    storage.put([star], "stellar_catalog", {})
-
-    (record,) = storage.get_stars_without_light_curves(["Vega"])
-
-    assert record._left_out_light_curve_lengths == {"timestamps": 4, "magnitudes": 4, "fluxes": 0}
-    assert record.photometry.timestamps == []
-    assert record.photometry.airmasses == []
-
-
-def test_a_light_read_keeps_nan_and_infinity_in_a_star_record(tmp_path: Path) -> None:
-    """A star whose record holds NaN still reads without its light curve.
-
-    ``NaN`` and infinity in the spectrum survive (they are kept in the
-    spectrum's FITS file), and the stored list lengths are still known. A star
-    without ``NaN`` goes the usual way beside it, through both the driver
-    and `StellarCatalog.query`.
-    """
-    import math
-
+def test_query_lists_real_star_records_with_lazy_parts(tmp_path: Path) -> None:
+    """`StellarCatalog.query` gives stars whose heavy parts load on use."""
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
     from astrometricslib.api.stars import StellarCatalog
-    from astrometricslib.models.stellar_source import PhotometryResult, SpectroscopyResult, StellarObject
-
-    config = _make_isolated_config(tmp_path)
-    storage = CatalogAccess(config)
-    with_nan = StellarObject(
-        id="Albireo",
-        photometry=PhotometryResult(
-            timestamps=["2026-01-01T00:00:00Z"] * 5, fluxes=[1.0, 2.0, 3.0, 4.0, 5.0]
-        ),
-        spectroscopy=SpectroscopyResult(
-            response_corrected_intensities=[1.0, float("nan"), float("inf"), float("-inf")],
-            response_corrected_intensity_errors=[0.1, float("nan"), 0.1, 0.1],
-        ),
-    )
-    plain = StellarObject(
-        id="Vega", photometry=PhotometryResult(timestamps=["2026-01-01T00:00:00Z"] * 3, fluxes=[1.0] * 3)
-    )
-    storage.put([with_nan, plain], "stellar_catalog", {})
-
-    stars = {star.id: star for star in storage.get_stars_without_light_curves(["Albireo", "Vega"])}
-    (queried,) = [star for star in StellarCatalog(config, storage).query().items if star.id == "Albireo"]
-
-    for light in (stars["Albireo"], queried):
-        intensities = light.spectroscopy.response_corrected_intensities
-        assert math.isnan(intensities[1])
-        assert intensities[2:] == [math.inf, -math.inf]
-        assert math.isnan(light.spectroscopy.response_corrected_intensity_errors[1])
-        assert light.photometry.timestamps == []
-        assert light.photometry.fluxes == []
-        assert light.has_photometry
-        assert not light.light_curves_included
-    assert stars["Albireo"]._left_out_light_curve_lengths["fluxes"] == 5
-    assert stars["Vega"]._left_out_light_curve_lengths["timestamps"] == 3
-    assert stars["Vega"].photometry.timestamps == []
-    assert stars["Vega"].has_photometry
-
-
-def test_query_lists_real_star_records_without_their_points(tmp_path: Path) -> None:
-    """`StellarCatalog.query` returns star records with real nested models.
-
-    Without ``include`` the light-curve points are left out, but each star
-    is a `StellarObject` whose nested results are model objects, not dicts,
-    and whose computed properties still describe the stored star. With
-    ``include=["light_curves"]`` the star equals the one that was saved.
-    """
-    from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-    from astrometricslib.api.stars import StellarCatalog
-    from astrometricslib.models.stellar_source import (
-        PhotometryResult,
-        SpectroscopyResult,
-        StellarObject,
-        StellarSessionMatch,
-    )
+    from astrometricslib.models.stellar_source import StellarObject
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
-    saved = StellarObject(
-        id="Vega",
-        name="Vega",
-        target_ids=["Lyra Field"],
-        photometry=PhotometryResult(timestamps=["2026-01-01T00:00:00Z"] * 3, fluxes=[1.0, 2.0, 3.0]),
-        session_matches=[
-            StellarSessionMatch(session_id="Lyra Field:2026-01-01", angular_separation_arcsec=0.4)
-        ],
-    )
-    catalog._catalog_access.put([saved], "stellar_catalog", {})
+    saved = _star_with_rows("Vega", 3)
+    put_stars(catalog._catalog_access, [saved])
 
     (light,) = catalog.query().items
-    (full,) = catalog.query(include=["light_curves"]).items
 
     assert isinstance(light, StellarObject)
-    assert isinstance(light.photometry, PhotometryResult)
-    assert isinstance(light.spectroscopy, SpectroscopyResult)
-    assert isinstance(light.session_matches[0], StellarSessionMatch)
-    assert light.photometry.fluxes == []
-    assert light.has_photometry
-    assert not light.light_curves_included
-    assert full.light_curves_included
-    assert full == saved
+    assert light._holds_part("light_curve")
+    assert light.sky == saved.sky
+    # The frame's exposure, filter and setup fill what the table left empty.
+    assert len(light.light_curve) == 3
+    assert light.light_curve["exposure"][0].value == pytest.approx(60.0)

@@ -26,7 +26,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import StackConfigurationResult, Target, _detection_table
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_of,
@@ -41,15 +41,16 @@ _GRATING = "Star Analyzer 200"
 
 
 @pytest.fixture(autouse=True)
-def the_stacks_identification_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give every stack a current star identification file.
+def the_stacks_have_detections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every stack one detected star.
 
-    Photometry reads the identification of the stack it names. These tests
-    write stand-in stacks, so the reader is replaced.
+    Photometry and spectroscopy read the detections of the stack they name.
+    These tests write stand-in stacks, so the table is replaced.
     """
     monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.processing.stack_identification.read_stack_identification",
-        lambda _path: object(),
+        StackConfigurationResult,
+        "detections",
+        property(lambda _stack: _detection_table(["HD 1"], [1.0], [2.0], [3.0], [4.0])),
     )
 
 

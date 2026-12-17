@@ -25,19 +25,21 @@ change and a reader can judge whether it is real.
 import contextvars
 import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+import astropy.units as u
+import numpy as np
+
 from astrometricslib._internal.drivers.catalog_access import POSITION_ONLY_STAR_ID_PREFIX
-from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.jobs.runner import get_current_job
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import RunAbandonedError, raise_if_abandoned
 from astrometricslib.foundation.run_bases import RunBasis, factor_for
-from astrometricslib.models.stack_identification import StackIdentification
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.light_curve import SessionPhotometry
+from astrometricslib.models.stellar_source import MINIMUM_POINTS_FOR_PERIOD_SEARCH, StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -45,6 +47,9 @@ from astrometricslib.models.tuned_parameter import (
     ParameterRole,
     ParameterSource,
     TunedParameter,
+)
+from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
+    count_listed_by_catalog,
 )
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     TIME_BASIS_BJD_TDB_GEOCENTRIC,
@@ -65,6 +70,17 @@ from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import 
     merge_blended_stars,
     read_run_star_list,
     seed_stars_for_session,
+)
+from astrometricslib.pipelines.photometry.working_light_curve import (
+    FrameTable,
+    StarRunState,
+    WorkingLightCurve,
+    build_photometry_summary,
+    build_time_series,
+    build_variability_records,
+    concatenate_frame_tables,
+    light_curve_columns,
+    split_by_setup,
 )
 from astrometricslib.pipelines.shared.frame_orientation import StackOrientation
 from astrometricslib.pipelines.shared.target_center_hint import resolve_target_center_hint
@@ -150,23 +166,43 @@ def _field_position_deg(target: Target | None, reference_wcs: Any | None) -> tup
     return None
 
 
+def _filter_name(filter_type: Any) -> str:
+    """Give the text of a frame's filter, empty when it has none.
+
+    Parameters
+    ----------
+    filter_type : `Any`
+        The frame's filter (a `FilterType` or its text).
+
+    Returns
+    -------
+    name : `str`
+        The filter's name, or an empty string for no filter.
+    """
+    name = str(getattr(filter_type, "value", filter_type) or "")
+    return "" if name.lower() == "none" else name
+
+
 def measure_run(
     sessions: Sequence[Any],
     *,
     target: Target,
     stack_path: str,
-    identification: StackIdentification,
+    detections: Any,
+    stack_shape: tuple[int, int],
+    gaia_depth: float,
     orientation: StackOrientation,
     id_prefix_enabled: bool,
     apertures: Sequence[tuple[float | None, str | None]],
     max_workers: int,
-    drivers: Drivers | None = None,
+    catalog_access: Any,
 ) -> tuple[list[Any], RunStarList]:
     """Make the run's star list and sky maps, then measure every session.
 
-    The star list comes from the stack's identification, the frames' sky maps
-    from the stack's registration, and the catalogs' variability answers are
-    read once for the target. Then `measure_sessions` measures the frames.
+    The star list comes from the stack's detections, the frames' sky maps
+    from the stack's registration, and what the catalogs say about the stars
+    (magnitude, color, variability) is read once from the stars the library
+    holds. Then `measure_sessions` measures the frames.
 
     Parameters
     ----------
@@ -176,8 +212,12 @@ def measure_run(
         The target.
     stack_path : `str`
         The stack whose astrometry the run reads.
-    identification : `StackIdentification`
-        The stack's saved identification.
+    detections : `astropy.table.QTable`
+        The stack's ``detections`` table.
+    stack_shape : `tuple` [`int`, `int`]
+        The stack's width and height in pixels.
+    gaia_depth : `float`
+        The Gaia G magnitude the stack's tiles were read to.
     orientation : `StackOrientation`
         The stack's registration-grid sky map and registration record.
     id_prefix_enabled : `bool`
@@ -189,9 +229,9 @@ def measure_run(
         The number of worker processes the pools may start: the frame maps
         use one, and so do the frame measurements when no graphics card
         measures them.
-    drivers : `Drivers`, optional
-        The SIMBAD driver whose stored answers are read; the built-in one when
-        left out.
+    catalog_access : `Any`
+        Loads the library's stored stars (``get_by_ids``), whose position,
+        name and catalog values are read.
 
     Returns
     -------
@@ -199,22 +239,23 @@ def measure_run(
         One analyzer per session (light curves built, not yet normalized),
         and the run's star list.
     """
-    star_list = read_run_star_list(identification)
+    star_list = read_run_star_list(detections, catalog_access)
     frame_maps = build_frame_maps(
         [path for session in sessions for path in session.frame_paths], orientation, star_list, max_workers
     )
-    add_stars_outside_the_stack(star_list, identification, stack_path, frame_maps.wcs_tuples())
+    add_stars_outside_the_stack(star_list, stack_path, stack_shape, gaia_depth, frame_maps.wcs_tuples())
     merged_source_count = merge_blended_stars(star_list, stack_path)
     log_star_list(star_list, merged_source_count, target.id)
-    # The catalogs' variability answers are read once for the target.
-    catalog_prototypes = seed_stars_for_session(star_list)
-    fill_catalog_variability(catalog_prototypes, (drivers or Drivers()).simbad_or_default())
+    log_listed_variables(star_list)
+    frame_setups = {
+        frame.path: (frame.configuration_id or "", _filter_name(frame.filter), "") for frame in target.frames
+    }
     analyzers = measure_sessions(
         sessions,
         target=target,
         star_list=star_list,
         frame_maps=frame_maps,
-        catalog_prototypes=catalog_prototypes,
+        frame_setups=frame_setups,
         id_prefix_enabled=id_prefix_enabled,
         apertures=apertures,
         max_workers=max_workers,
@@ -228,10 +269,10 @@ def measure_sessions(
     target: Target,
     star_list: RunStarList,
     frame_maps: FrameMaps,
-    catalog_prototypes: Sequence[StellarObject],
     id_prefix_enabled: bool,
     apertures: Sequence[tuple[float | None, str | None]],
     max_workers: int,
+    frame_setups: Mapping[str, tuple[str, str, str]] | None = None,
 ) -> list[Any]:
     """Measure the stars of every session's frames, with one pool of workers.
 
@@ -264,10 +305,6 @@ def measure_sessions(
         The run's star list.
     frame_maps : `FrameMaps`
         Each frame's sky map, or why it has none.
-    catalog_prototypes : `Sequence` [`StellarObject`]
-        One record per star of `star_list`, with the catalog answers read once
-        for the run (see `fill_catalog_variability`). Each session's stars
-        copy the answers.
     id_prefix_enabled : `bool`
         Whether stars found by a finder (none, in a run with a star list) take
         a session prefix.
@@ -276,6 +313,9 @@ def measure_sessions(
         (or `None`) and the reason it is unknown (or `None`).
     max_workers : `int`
         The number of worker processes the pool may start.
+    frame_setups : `Mapping` [`str`, `tuple`], optional
+        The setup, filter and channel of each frame path, kept in the light
+        curves' frame table.
 
     Returns
     -------
@@ -300,6 +340,8 @@ def measure_sessions(
     plans: list[Any] = []
     for index, session in enumerate(sessions):
         analyzer = VariabilityAnalyzer()
+        analyzer.session_id = session.id
+        analyzer.frame_setups = dict(frame_setups or {})
         analyzer.aperture_diameter_mm, analyzer.aperture_reason = apertures[index]
         analyzer.site_elevation_m = float(site.elevation_m) if site is not None else 0.0
         analyzers.append(analyzer)
@@ -315,7 +357,7 @@ def measure_sessions(
         ordered = [mapped[0], *(path for path in paths if path != mapped[0] and path in frame_maps.maps)]
         frame_solves = {path: FrameSolve(frame_maps.maps[path].wcs.to_header(relax=True)) for path in ordered}
         reference_map = frame_maps.maps[mapped[0]]
-        seeds = seed_stars_for_session(star_list, catalog_prototypes, observation_datetime(reference_map))
+        seeds = seed_stars_for_session(star_list, observation_datetime(reference_map))
         plans.append(
             analyzer.prepare_measurement(
                 ordered,
@@ -350,9 +392,9 @@ def measure_sessions(
         if plan is None:
             continue
         analyzer.finish_measurement(plan, _field_position_deg(target, analyzer.reference_wcs), site)
-        for star in analyzer.stellar_objects:
-            if star.id in blended_ids and star.photometry is not None:
-                star.photometry.crowded = True
+        for state in analyzer.states:
+            if state.star_id in blended_ids:
+                state.crowded = True
     for analyzer in analyzers:
         analyzer.not_recentered_star_ids = uncentered_ids
     return analyzers
@@ -386,95 +428,77 @@ def analyze_session(analyzer: Any) -> list[Any]:
     analyzer : `VariabilityAnalyzer`
         The session's analyzer, with its light curves measured.
 
+    A point with no BJD_TDB time is then dropped (see
+    `VariabilityAnalyzer.drop_points_without_time`), which the store needs.
+
     Returns
     -------
-    candidates : `list` [`StellarObject`]
+    candidates : `list` [`StarRunState`]
         Stars that might be changing brightness (variable stars).
     """
     analyzer.normalize_light_curves()
     analyzer.detrend_light_curves_airmass()
-    return analyzer.identify_variable_stars()
+    candidates = analyzer.identify_variable_stars()
+    # The light curves are final here: drop a point that has no BJD_TDB time.
+    analyzer.drop_points_without_time()
+    return candidates
 
 
-def fill_catalog_variability(stellar_objects: list[Any], simbad: Any) -> None:
-    """Fill blank catalog answers once for the run.
-
-    This runs before the comparison stars are chosen.
+def log_listed_variables(star_list: RunStarList) -> None:
+    """Say in the log how many of the run's stars a catalog lists as variable.
 
     A star that SIMBAD, VSX or Gaia DR3 lists as variable is kept out of the
-    comparison set. The answers come from the library's stored catalog answers
-    (see `pipelines/shared/stored_variability.py`), so a catalog that is down
-    does not let a known variable through. The log says how many stars each
-    catalog lists. The answers are read once for the target, from the run's
-    star list, and each session's stars copy them (`seed_stars_for_session`).
+    comparison set. The answers come from the stars the library holds (see
+    `read_run_star_list`), so a catalog that is down does not let a
+    known variable through that was stored as one.
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
-        The run's stars; changed in memory only.
-    simbad : `SimbadDriver` or `None`
-        The SIMBAD driver whose stored answers are read.
+    star_list : `RunStarList`
+        The run's star list, with its catalog columns read.
     """
-    from astrometricslib.pipelines.shared.stored_variability import (
-        count_listed_by_source,
-        fill_known_variability,
-    )
-
-    try:
-        report = fill_known_variability(stellar_objects, simbad)
-    except (AstrometricsError, *DATA_ERRORS) as fill_error:
-        logger.warning("Catalog variability answers could not be read: %s", fill_error)
-        return
-    counts = count_listed_by_source(stellar_objects)
+    counts = count_listed_by_catalog(star_list.catalog)
     logger.info(
-        "  Listed as variable: SIMBAD %s, VSX %s, Gaia DR3 %s (%s stars in all; answers added: %s).",
+        "  Listed as variable: SIMBAD %s, VSX %s, Gaia DR3 %s (%s stars in all).",
         counts["SIMBAD"],
         counts["VSX"],
         counts["Gaia DR3"],
         counts["any"],
-        dict(report.filled) or "none",
     )
 
 
-def _stars_to_sky(stellar_objects: list[Any], wcs: Any) -> list[Any]:
-    """Convert star pixel locations into real sky coordinates (RA/Dec).
+def join_session_frames(analyzers: Sequence[Any]) -> FrameTable:
+    """Make the run's frame table and renumber every point's frame to it.
 
-    Updates the input stars with their new right ascension and declination.
+    Each session's points name their frames by a row of the session's own
+    frame table. The run keeps one table for all the sessions, so the rows of
+    a later session start after those of the earlier ones. The points of every
+    star (and its saturated points) are renumbered in place.
+
+    Parameters
+    ----------
+    analyzers : `~collections.abc.Sequence` [`VariabilityAnalyzer`]
+        One analyzer per session, in order.
 
     Returns
     -------
-    stars_with_position : `list`
-        Only the stars that successfully got sky coordinates.
+    frames : `FrameTable`
+        The run's frame table.
     """
-    import numpy as np
-
-    x_positions = []
-    y_positions = []
-    stars_with_position = []
-    for star in stellar_objects:
-        star_data = star.star_data
-        if not isinstance(star_data, dict):
+    frames, offsets = concatenate_frame_tables([analyzer.frame_table for analyzer in analyzers])
+    for analyzer, offset in zip(analyzers, offsets, strict=True):
+        if offset == 0:
             continue
-        x = star_data.get("xcentroid", star_data.get("x_centroid"))
-        y = star_data.get("ycentroid", star_data.get("y_centroid"))
-        if x is None or y is None:
-            continue
-        x_positions.append(x)
-        y_positions.append(y)
-        stars_with_position.append(star)
-
-    if not stars_with_position:
-        return []
-
-    ra_array, dec_array = wcs.wcs_pix2world(np.array(x_positions), np.array(y_positions), 0)
-    for star, ra, dec in zip(stars_with_position, ra_array, dec_array, strict=True):
-        star.right_ascension = float(ra)
-        star.declination = float(dec)
-
-    return stars_with_position
+        for state in analyzer.states:
+            state.curve = state.curve.shifted_frames(offset)
+            if state.saturated_points is not None:
+                state.saturated_points = state.saturated_points.shifted_frames(offset)
+    return frames
 
 
-def _normalized_flux_statistics(light_curves: Sequence[Any]) -> list[tuple[int, float | None, float | None]]:
+def _normalized_flux_statistics(
+    curves: Sequence[WorkingLightCurve],
+) -> list[tuple[int, float | None, float | None]]:
     """Measure the normalized fluxes of many light curves.
 
     Only the finite values count (a faint star's point at or below zero is a
@@ -487,7 +511,7 @@ def _normalized_flux_statistics(light_curves: Sequence[Any]) -> list[tuple[int, 
 
     Parameters
     ----------
-    light_curves : `Sequence` [`PhotometryResult`]
+    curves : `~collections.abc.Sequence` [`WorkingLightCurve`]
         The light curves.
 
     Returns
@@ -497,14 +521,16 @@ def _normalized_flux_statistics(light_curves: Sequence[Any]) -> list[tuple[int, 
         for no point) and their robust scatter (`None` for fewer than two
         points).
     """
-    import numpy as np
-
-    statistics: list[tuple[int, float | None, float | None]] = [(0, None, None)] * len(light_curves)
+    statistics: list[tuple[int, float | None, float | None]] = [(0, None, None)] * len(curves)
     curves_by_length: dict[int, list[int]] = {}
-    for index, light_curve in enumerate(light_curves):
-        curves_by_length.setdefault(len(light_curve.fluxes_normalized), []).append(index)
-    for indices in curves_by_length.values():
-        matrix = np.array([light_curves[index].fluxes_normalized for index in indices], dtype=float)
+    for index, curve in enumerate(curves):
+        curves_by_length.setdefault(len(curve), []).append(index)
+    for length, indices in curves_by_length.items():
+        matrix = (
+            np.stack([curves[index].normalized for index in indices])
+            if length
+            else np.zeros((len(indices), 0))
+        )
         all_finite = np.isfinite(matrix).all(axis=1)
         if matrix.shape[1] and all_finite.any():
             finite_matrix = matrix[all_finite]
@@ -527,8 +553,8 @@ def _normalized_flux_statistics(light_curves: Sequence[Any]) -> list[tuple[int, 
 
 
 def _summarize_session_for_stars(
-    session_id: str, analyzer: Any, light_curves: Sequence[Any], tie: Any | None = None
-) -> list[Any]:
+    session_id: str, analyzer: Any, curves: Sequence[WorkingLightCurve], tie: Any | None = None
+) -> list[SessionPhotometry]:
     """Record what one session contributed to each of many stars' light curves.
 
     Each session normalizes against its own comparison stars, so the
@@ -553,7 +579,7 @@ def _summarize_session_for_stars(
         supplies the comparison star ids, their scatter and the rejected
         count. Any may be absent on a stand-in object; the matching
         fields are then empty or `None`.
-    light_curves : `Sequence` [`PhotometryResult`]
+    curves : `~collections.abc.Sequence` [`WorkingLightCurve`]
         The stars' light curves from this session, before any merge and
         after the session was tied to the field (see `session_tie`), so the
         median and the scatter are on the field's scale.
@@ -563,14 +589,9 @@ def _summarize_session_for_stars(
 
     Returns
     -------
-    summaries : `list` [`SessionPhotometrySummary`]
-        The record for each star and this session, in the order of
-        `light_curves`.
+    summaries : `list` [`SessionPhotometry`]
+        The record for each star and this session, in the order of `curves`.
     """
-    import numpy as np
-
-    from astrometricslib.models.stellar_source import SessionPhotometrySummary
-
     ensemble_sizes = [
         composition.ensemble_size
         for composition in getattr(analyzer, "frame_ensemble_composition", None) or []
@@ -582,27 +603,27 @@ def _summarize_session_for_stars(
     comparison_star_count = int(np.median(ensemble_sizes)) if ensemble_sizes else None
     ensemble_median_flux = float(np.median(ensemble_fluxes)) if ensemble_fluxes else None
     return [
-        SessionPhotometrySummary(
+        SessionPhotometry(
             session_id=session_id,
             point_count=point_count,
             median_normalized_flux=median_level,
             normalized_flux_scatter=scatter,
             comparison_star_count=comparison_star_count,
-            ensemble_median_flux=ensemble_median_flux,
+            ensemble_median_flux=None if ensemble_median_flux is None else ensemble_median_flux * u.adu / u.s,
             comparison_star_ids=list(comparison_set.star_ids) if comparison_set is not None else [],
             comparison_scatter_mag=comparison_set.scatter_mag if comparison_set is not None else None,
             comparison_rejected_count=comparison_set.rejected_count if comparison_set is not None else None,
             tie_status=None if tie is None else tie.status,
             tie_factor=None if tie is None else tie.factor,
-            tie_uncertainty=None if tie is None else tie.uncertainty,
+            tie_err=None if tie is None else tie.uncertainty,
         )
-        for point_count, median_level, scatter in _normalized_flux_statistics(light_curves)
+        for point_count, median_level, scatter in _normalized_flux_statistics(curves)
     ]
 
 
 def _summarize_session_for_star(
-    session_id: str, analyzer: Any, light_curve: Any, tie: Any | None = None
-) -> Any:
+    session_id: str, analyzer: Any, curve: WorkingLightCurve, tie: Any | None = None
+) -> SessionPhotometry:
     """Record what one session contributed to a star's light curve.
 
     This is `_summarize_session_for_stars` for one star.
@@ -613,20 +634,20 @@ def _summarize_session_for_star(
         The session the light curve came from.
     analyzer : `VariabilityAnalyzer`
         The analyzer that normalized the session.
-    light_curve : `PhotometryResult`
+    curve : `WorkingLightCurve`
         The star's light curve from this session.
     tie : `SessionTieRecord`, optional
         How the session was tied.
 
     Returns
     -------
-    summary : `SessionPhotometrySummary`
+    summary : `SessionPhotometry`
         The record for this star and session.
     """
-    return _summarize_session_for_stars(session_id, analyzer, [light_curve], tie)[0]
+    return _summarize_session_for_stars(session_id, analyzer, [curve], tie)[0]
 
 
-def _merged_crowding(canonical: Any, new: Any) -> dict[str, Any]:
+def _merged_crowding(canonical: StarRunState, new: StarRunState) -> dict[str, Any]:
     """Combine the crowding fields of two segments of one star's light curve.
 
     Each session measures crowding on its own reference frame, so the
@@ -645,7 +666,7 @@ def _merged_crowding(canonical: Any, new: Any) -> dict[str, Any]:
 
     Parameters
     ----------
-    canonical, new : `PhotometryResult`
+    canonical, new : `StarRunState`
         The two segments.
 
     Returns
@@ -687,10 +708,10 @@ def _joined_reasons(first: str | None, second: str | None) -> str | None:
     return "; ".join(dict.fromkeys(reasons)) or None
 
 
-def _merge_light_curve_segments(canonical: Any, new: Any) -> Any:
+def _merge_light_curve_segments(canonical: StarRunState, new: StarRunState) -> StarRunState:
     """Merge a star's brightness data from two different nights.
 
-    The two segments are concatenated and sorted by timestamp. This
+    The two segments are concatenated and sorted by exposure start. This
     function rescales nothing. Each session's normalized flux is the star's
     flux divided by that session's comparison ensemble, and the sessions
     were put on one scale before this call by the tie to the field
@@ -699,135 +720,85 @@ def _merge_light_curve_segments(canonical: Any, new: Any) -> Any:
     star's median instead would remove exactly the between-night brightness
     change that `identify_long_term_variable_candidates` looks for.
 
-    `fluxes_detrended` is concatenated the same way. The airmass detrend
-    runs on one session at a time and keeps the session's mean level, so
-    the merged values keep each session's trend removal and each
-    session's (tied) level. A session left untied keeps its own level, and
-    the pooled statistics of a star seen in it include the difference.
+    Every array of the light curve is joined and sorted the same way, so the
+    merged points keep their errors, their times and their frames. The
+    airmass detrend runs on one session at a time and keeps the session's
+    mean level, so the merged detrended values keep each session's trend
+    removal and each session's (tied) level. A session left untied keeps its
+    own level, and the pooled statistics of a star seen in it include the
+    difference.
 
-    `session_summaries` from both segments are joined, in that order, so
-    a later reader can see how each session's comparison ensemble looked.
-    The per-measurement uncertainties (`flux_errors`,
-    `fluxes_normalized_errors`, `fluxes_detrended_errors`) and the
-    mid-exposure `time_bjd_tdb` times are joined and sorted the same way. A
-    merged array is kept only when it has one value per point of the array it
-    belongs to, so it is dropped when only one of the two segments has it. The
-    flags saying the errors assumed unit gain or zero read noise are `True`
-    when either segment's errors assumed it. The merged `time_basis` is the
-    shared one, or the less exact geocentric one when the segments differ.
-    `magnitudes` (always empty today) is carried over untouched.
-    `saturated_points_removed` is the sum of the two segments' counts, so
-    the merged curve still says how many saturated points were taken out.
-    When neither segment has a point left, the merged curve keeps the
-    reason the star has no light curve.
-    The crowding fields keep the worst case of the two segments (see
-    `_merged_crowding`), so a star crowded on any night stays crowded.
-    `periodogram`, `transit_candidate` and the between-session fields are
-    single computed results, not per-timestamp arrays, and are dropped
-    instead of carrying a stale value onto the merged curve.
+    The per-session summaries of both segments are joined, in that order,
+    so a later reader can see how each session's comparison ensemble looked.
+    The flags saying the errors assumed unit gain or zero read noise are
+    `True` when either segment's errors assumed it. The merged ``time_basis``
+    is the shared one, or the less exact geocentric one when the segments
+    differ. The saturated points of both segments are kept, and
+    `saturated_removed` is the sum of the two counts. When neither segment has
+    a point left, the merged star keeps the reason it has no light curve. The
+    crowding fields keep the worst case of the two segments (see
+    `_merged_crowding`), so a star crowded on any night stays crowded. The
+    period and dip results and the between-session fields are single
+    computed results, not per-point arrays, and are dropped instead of
+    carrying a stale value onto the merged curve.
+
+    Parameters
+    ----------
+    canonical, new : `StarRunState`
+        The star that keeps the merged curve and the star that joins it. The
+        canonical star is changed in place.
 
     Returns
     -------
-    merged : `PhotometryResult`
-        A new `PhotometryResult` combining both segments, sorted by timestamp.
+    merged : `StarRunState`
+        The canonical star, with both segments.
     """
-    from astrometricslib.models.stellar_source import PhotometryResult
-
-    combined_timestamps = canonical.timestamps + new.timestamps
-    combined_fluxes = canonical.fluxes + new.fluxes
-    combined_fluxes_normalized = canonical.fluxes_normalized + new.fluxes_normalized
-    combined_fluxes_detrended = canonical.fluxes_detrended + new.fluxes_detrended
-    combined_airmasses = canonical.airmasses + new.airmasses
-    combined_is_saturated = canonical.is_saturated + new.is_saturated
-    combined_flux_errors = canonical.flux_errors + new.flux_errors
-    combined_normalized_errors = canonical.fluxes_normalized_errors + new.fluxes_normalized_errors
-    combined_detrended_errors = canonical.fluxes_detrended_errors + new.fluxes_detrended_errors
-    combined_bjd_times = canonical.time_bjd_tdb + new.time_bjd_tdb
-
-    sort_order = sorted(range(len(combined_timestamps)), key=lambda i: combined_timestamps[i])
-
-    def _reordered(values: list[Any]) -> list[Any]:
-        """Put per-frame values in timestamp order.
-
-        Returns
-        -------
-        ordered : `list`
-            The values reordered, or a plain copy when the array is not
-            one value per frame (an empty or truncated array stays as it is).
-        """
-        return [values[i] for i in sort_order] if len(values) == len(sort_order) else list(values)
-
-    def _reordered_if_complete(values: list[Any], companion: list[Any]) -> list[Any]:
-        """Put an uncertainty or time array in order, or drop it if incomplete.
-
-        Parameters
-        ----------
-        values : `list`
-            The joined array.
-        companion : `list`
-            The joined array it belongs to, which has one entry per point.
-
-        Returns
-        -------
-        ordered : `list`
-            The values in timestamp order, or an empty list when `values`
-            does not have one entry per point of `companion`.
-        """
-        if not values or len(values) != len(companion) or len(companion) != len(sort_order):
-            return []
-        return [values[i] for i in sort_order]
-
-    merged_flux_errors = _reordered_if_complete(combined_flux_errors, combined_fluxes)
-    merged_normalized_errors = _reordered_if_complete(combined_normalized_errors, combined_fluxes_normalized)
-    merged_detrended_errors = _reordered_if_complete(combined_detrended_errors, combined_fluxes_detrended)
-    merged_bjd_times = _reordered_if_complete(combined_bjd_times, combined_timestamps)
-    segments_with_errors = [light_curve for light_curve in (canonical, new) if light_curve.flux_errors]
-    errors_kept = bool(merged_flux_errors or merged_normalized_errors or merged_detrended_errors)
-    shared_bases = {light_curve.time_basis for light_curve in (canonical, new) if light_curve.time_basis}
-    if not merged_bjd_times or not shared_bases:
+    shared_bases = {segment.time_basis for segment in (canonical, new) if segment.time_basis}
+    if (
+        not shared_bases
+        or not np.isfinite(np.concatenate([canonical.curve.time_bjd, new.curve.time_bjd])).any()
+    ):
         merged_basis = None
     elif len(shared_bases) == 1 and canonical.time_basis and new.time_basis:
         merged_basis = canonical.time_basis
     else:
         merged_basis = TIME_BASIS_BJD_TDB_GEOCENTRIC
-
-    merged = PhotometryResult(
-        timestamps=_reordered(combined_timestamps),
-        fluxes=_reordered(combined_fluxes),
-        fluxes_normalized=_reordered(combined_fluxes_normalized),
-        fluxes_detrended=_reordered(combined_fluxes_detrended),
-        airmasses=_reordered(combined_airmasses),
-        is_saturated=_reordered(combined_is_saturated),
-        saturated_points_removed=canonical.saturated_points_removed + new.saturated_points_removed,
-        light_curve_withheld_reason=None
-        if combined_timestamps
-        else (canonical.light_curve_withheld_reason or new.light_curve_withheld_reason),
-        not_judged_reason=_joined_reasons(canonical.not_judged_reason, new.not_judged_reason),
-        flux_errors=merged_flux_errors,
-        fluxes_normalized_errors=merged_normalized_errors,
-        fluxes_detrended_errors=merged_detrended_errors,
-        errors_assume_unit_gain=(
-            any(light_curve.errors_assume_unit_gain for light_curve in segments_with_errors)
-            if errors_kept
-            else None
-        ),
-        errors_assume_zero_read_noise=(
-            any(light_curve.errors_assume_zero_read_noise for light_curve in segments_with_errors)
-            if errors_kept
-            else None
-        ),
-        time_bjd_tdb=merged_bjd_times,
-        time_basis=merged_basis,
-        magnitudes=canonical.magnitudes,
-        periodogram=None,
-        transit_candidate=None,
-        session_summaries=list(canonical.session_summaries) + list(new.session_summaries),
-        **_merged_crowding(canonical, new),
+    crowding = _merged_crowding(canonical, new)
+    has_points = len(canonical.curve) + len(new.curve) > 0
+    segments_with_errors = [
+        segment for segment in (canonical, new) if np.isfinite(segment.curve.flux_err).any()
+    ]
+    stashes = [
+        segment.saturated_points for segment in (canonical, new) if segment.saturated_points is not None
+    ]
+    canonical.curve = WorkingLightCurve.concatenate([canonical.curve, new.curve])
+    canonical.saturated_points = WorkingLightCurve.concatenate(stashes) if stashes else None
+    canonical.saturated_removed = canonical.saturated_removed + new.saturated_removed
+    canonical.reason = None if has_points else (canonical.reason or new.reason)
+    canonical.not_judged_reason = _joined_reasons(canonical.not_judged_reason, new.not_judged_reason)
+    canonical.errors_assume_unit_gain = (
+        any(segment.errors_assume_unit_gain for segment in segments_with_errors)
+        if segments_with_errors
+        else None
     )
-    return merged
+    canonical.errors_assume_zero_read_noise = (
+        any(segment.errors_assume_zero_read_noise for segment in segments_with_errors)
+        if segments_with_errors
+        else None
+    )
+    canonical.time_basis = merged_basis
+    canonical.sessions = [*canonical.sessions, *new.sessions]
+    canonical.notes = [*canonical.notes, *(note for note in new.notes if note not in canonical.notes)]
+    canonical.periodogram = None
+    canonical.transit_candidate = None
+    canonical.between_session_amplitude_mag = None
+    canonical.between_session_significance = None
+    for name, value in crowding.items():
+        setattr(canonical, name, value)
+    return canonical
 
 
-def _record_merged_statistics(merged_curves: Sequence[Any]) -> None:
+def _record_merged_statistics(merged_states: Sequence[StarRunState]) -> None:
     """Give each merged light curve its own mean and scatter.
 
     The merged curve has its own mean and scatter, measured the same way as
@@ -839,22 +810,39 @@ def _record_merged_statistics(merged_curves: Sequence[Any]) -> None:
 
     Parameters
     ----------
-    merged_curves : `Sequence` [`PhotometryResult`]
-        The merged light curves. Their `mean_flux` and
-        `coefficient_of_variation` are set in place.
+    merged_states : `~collections.abc.Sequence` [`StarRunState`]
+        The merged stars. Their `mean_flux` and `coefficient_of_variation`
+        are set in place.
     """
     from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
         flux_means_and_coefficients_of_variation,
     )
 
     for merged, statistics in zip(
-        merged_curves, flux_means_and_coefficients_of_variation(list(merged_curves)), strict=True
+        merged_states,
+        flux_means_and_coefficients_of_variation([state.curve for state in merged_states]),
+        strict=True,
     ):
         if statistics is not None:
             merged.mean_flux, merged.coefficient_of_variation = statistics
 
 
-def _merge_light_curves(canonical: Any, new: Any) -> Any:
+def stamp_job_on_frames(frames: FrameTable, job_id: str | None) -> None:
+    """Name the job that measured each frame of the run.
+
+    Parameters
+    ----------
+    frames : `FrameTable`
+        The run's frame table, changed in place.
+    job_id : `str` or `None`
+        The run's job id. Nothing changes when `None`.
+    """
+    if job_id is None:
+        return
+    frames.job_id = [job_id] * len(frames)
+
+
+def _merge_light_curves(canonical: StarRunState, new: StarRunState) -> StarRunState:
     """Merge a star's brightness data from two different nights.
 
     This is `_merge_light_curve_segments` followed by the merged curve's own
@@ -862,8 +850,8 @@ def _merge_light_curves(canonical: Any, new: Any) -> Any:
 
     Returns
     -------
-    merged : `PhotometryResult`
-        A new `PhotometryResult` combining both segments, sorted by timestamp.
+    merged : `StarRunState`
+        The canonical star, with both segments, sorted by exposure start.
     """
     merged = _merge_light_curve_segments(canonical, new)
     _record_merged_statistics([merged])
@@ -934,7 +922,9 @@ def _pair_stars_by_position(
     return pairs
 
 
-def _tie_levels(stars: Sequence[Any], minimum_points: int) -> list[float | None]:
+def _tie_levels(
+    states: Sequence[StarRunState], listed_variable: Sequence[bool], minimum_points: int
+) -> list[float | None]:
     """Give the median levels of many stars that can be tie stars.
 
     The stars whose normalized fluxes are all finite and that have the same
@@ -943,8 +933,10 @@ def _tie_levels(stars: Sequence[Any], minimum_points: int) -> list[float | None]
 
     Parameters
     ----------
-    stars : `Sequence` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars as one session measured them.
+    listed_variable : `~collections.abc.Sequence` [`bool`]
+        Whether a catalog lists each star as variable.
     minimum_points : `int`
         The fewest normalized points the median needs.
 
@@ -956,23 +948,16 @@ def _tie_levels(stars: Sequence[Any], minimum_points: int) -> list[float | None]
         saturated point, or a catalog lists it as variable (it cannot be
         assumed constant).
     """
-    import numpy as np
-
-    from astrometricslib.pipelines.photometry.post_processing.known_variability_labels import (
-        is_listed_as_variable,
-    )
-
-    levels: list[float | None] = [None] * len(stars)
+    levels: list[float | None] = [None] * len(states)
     stars_by_length: dict[int, list[int]] = {}
-    for index, star in enumerate(stars):
-        photometry = star.photometry
-        if photometry is None or photometry.saturated_points_removed > 0 or is_listed_as_variable(star):
+    for index, state in enumerate(states):
+        if state.saturated_removed > 0 or listed_variable[index]:
             continue
-        stars_by_length.setdefault(len(photometry.fluxes_normalized), []).append(index)
+        stars_by_length.setdefault(len(state.curve), []).append(index)
     for length, indices in stars_by_length.items():
         if length < max(minimum_points, 1):
             continue  # fewer points than the median needs, whatever their values
-        matrix = np.array([stars[index].photometry.fluxes_normalized for index in indices], dtype=float)
+        matrix = np.stack([states[index].curve.normalized for index in indices])
         all_finite = np.isfinite(matrix).all(axis=1)
         medians = np.zeros(len(indices))
         if all_finite.any():
@@ -992,8 +977,8 @@ def _tie_levels(stars: Sequence[Any], minimum_points: int) -> list[float | None]
 
 def _tie_sessions_to_the_field(
     photometry_sessions: Sequence[Any],
-    per_session_results: Sequence[tuple[Any, list[Any]]],
-    sky_stars_by_session: Sequence[list[Any] | None],
+    per_session_results: Sequence[tuple[Any, list[StarRunState]]],
+    sky_states_by_session: Sequence[list[StarRunState] | None],
     tolerance_arcsec: float,
     target_id: str,
     tie_star_ids_by_session: Sequence[set[str]] | None = None,
@@ -1027,19 +1012,20 @@ def _tie_sessions_to_the_field(
 
     Parameters
     ----------
-    photometry_sessions : `Sequence`
+    photometry_sessions : `~collections.abc.Sequence`
         The sessions, in chronological order.
-    per_session_results : `Sequence` [`tuple`]
+    per_session_results : `~collections.abc.Sequence` [`tuple`]
         The analyzer and the variable-star candidates of each session, in the
         same order.
-    sky_stars_by_session : `Sequence` [`list` or `None`]
+    sky_states_by_session : `~collections.abc.Sequence` [`list` or `None`]
         Each session's stars that have a sky position, or `None` for a
         session with no plate solution.
     tolerance_arcsec : `float`
         The matching radius of the cross-session match.
     target_id : `str`
         The target, named in warnings.
-    tie_star_ids_by_session : `Sequence` [`set` [`str`]], optional
+    tie_star_ids_by_session : `~collections.abc.Sequence`, optional
+        One set of star ids (`str`) per session.
         For each session, in the same order, the ids of the stars that may
         serve as tie stars. By default every star may.
 
@@ -1063,23 +1049,26 @@ def _tie_sessions_to_the_field(
         warn_about_untied_session,
     )
 
-    solved_indices = [index for index, stars in enumerate(sky_stars_by_session) if stars]
+    solved_indices = [index for index, stars in enumerate(sky_states_by_session) if stars]
     if len(solved_indices) < 2:
         return []
     minimum_points = int(resolve(MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH).value)
 
     levels_by_session: dict[int, list[float | None]] = {}
     for index in solved_indices:
-        levels_by_session[index] = _tie_levels(sky_stars_by_session[index] or [], minimum_points)
+        analyzer = per_session_results[index][0]
+        session_states = sky_states_by_session[index] or []
+        listed = [bool(analyzer.listed_variable[state.row]) for state in session_states]
+        levels_by_session[index] = _tie_levels(session_states, listed, minimum_points)
     # `max` returns the first of equal values, so a tie goes to the
     # earliest session.
     reference_index = max(
         solved_indices, key=lambda index: sum(level is not None for level in levels_by_session[index])
     )
     reference_id = photometry_sessions[reference_index].id
-    reference_stars = sky_stars_by_session[reference_index] or []
+    reference_stars = sky_states_by_session[reference_index] or []
     flagged_by_session = {
-        index: {candidate.id for candidate in per_session_results[index][1]} for index in solved_indices
+        index: {candidate.star_id for candidate in per_session_results[index][1]} for index in solved_indices
     }
 
     records: list[Any] = []
@@ -1107,10 +1096,10 @@ def _tie_sessions_to_the_field(
             warn_about_untied_session(record, target_id)
             records.append(record)
             continue
-        session_stars = sky_stars_by_session[index] or []
+        session_stars = sky_states_by_session[index] or []
         pairs = _pair_stars_by_position(
-            [(star.right_ascension, star.declination) for star in reference_stars],
-            [(star.right_ascension, star.declination) for star in session_stars],
+            [(star.ra_deg, star.dec_deg) for star in reference_stars],
+            [(star.ra_deg, star.dec_deg) for star in session_stars],
             tolerance_arcsec,
         )
         reference_levels: list[float] = []
@@ -1121,20 +1110,20 @@ def _tie_sessions_to_the_field(
             if reference_level is None or session_level is None:
                 continue
             if tie_star_ids_by_session is not None and (
-                reference_stars[reference_star_index].id not in tie_star_ids_by_session[reference_index]
-                or session_stars[session_star_index].id not in tie_star_ids_by_session[index]
+                reference_stars[reference_star_index].star_id not in tie_star_ids_by_session[reference_index]
+                or session_stars[session_star_index].star_id not in tie_star_ids_by_session[index]
             ):
                 continue
             if (
-                reference_stars[reference_star_index].id in flagged_by_session[reference_index]
-                or session_stars[session_star_index].id in flagged_by_session[index]
+                reference_stars[reference_star_index].star_id in flagged_by_session[reference_index]
+                or session_stars[session_star_index].star_id in flagged_by_session[index]
             ):
                 continue
             reference_levels.append(reference_level)
             session_levels.append(session_level)
         record = measure_session_tie(session.id, reference_id, reference_levels, session_levels)
         if record.factor is not None:
-            scale_session_stars(per_session_results[index][0].stellar_objects, record.factor)
+            scale_session_stars(per_session_results[index][0].states, record.factor)
             log_tied_session(record, target_id)
         else:
             warn_about_untied_session(record, target_id)
@@ -1144,13 +1133,13 @@ def _tie_sessions_to_the_field(
 
 def _match_and_merge_across_sessions(
     photometry_sessions: list[Any],
-    per_session_results: list[tuple[Any, list[Any]]],
+    per_session_results: list[tuple[Any, list[StarRunState]]],
     target: Target,
     tolerance_arcsec: float | None = None,
     session_wcs_map: dict[str, Any] | None = None,
     session_tie_records: list[Any] | None = None,
     tie_star_ids_by_session: Sequence[set[str]] | None = None,
-) -> tuple[list[Any], list[str], int]:
+) -> tuple[list[StarRunState], list[str], int]:
     """Find the same real star in different sessions and combine its data.
 
     This takes the sky coordinates for stars in each session and pairs
@@ -1158,7 +1147,7 @@ def _match_and_merge_across_sessions(
     Before the light curves are joined, every session is put on one
     brightness scale (`_tie_sessions_to_the_field`), because each session's
     comparison ensemble sets its own level. If stars match, their light
-    curves are merged into a single star record. If a star only appears
+    curves are merged into a single star. If a star only appears
     once, or if we don't have sky coordinates for that session, it stays as
     its own separate record.
 
@@ -1182,21 +1171,20 @@ def _match_and_merge_across_sessions(
         A list the function fills with one record per session: the factor
         that tied it to the reference session, or why it was left untied.
         Left empty when fewer than two sessions have sky positions.
-    tie_star_ids_by_session : `Sequence` [`set` [`str`]], optional
+    tie_star_ids_by_session : `~collections.abc.Sequence`, optional
+        One set of star ids (`str`) per session.
         For each session, the ids of the stars that may serve as tie stars
         (see `_tie_sessions_to_the_field`). By default every star may.
 
     Returns
     -------
-    merged_stellar_objects : list
+    merged_states : list
         The final list of stars, with matching ones combined.
     sessions_missing_wcs : list of str
         Names of sessions where we couldn't figure out the coordinates.
     match_count : int
         The total number of times we merged a star into another one.
     """
-    from astrometricslib.models.stellar_source import StellarSessionMatch
-
     if tolerance_arcsec is None:
         tolerance_arcsec = float(resolve(CROSS_SESSION_MATCH_RADIUS_ARCSEC).value)
     sessions_missing_wcs: list[str] = []
@@ -1207,24 +1195,32 @@ def _match_and_merge_across_sessions(
     # per session below -- vectorized, KD-tree-backed matching instead
     # of a per-pair Python loop, which does not scale to the thousands
     # of stars a dense field like M 81 detects per session.
-    canonical_registry: list[tuple[Any, float, float]] = []
-    merged_stellar_objects: list[Any] = []
-    merged_canonical_stars: dict[int, Any] = {}
+    canonical_registry: list[tuple[StarRunState, float, float]] = []
+    merged_states: list[StarRunState] = []
+    merged_canonical_stars: dict[int, StarRunState] = {}
 
     # First give every session its stars' sky positions. The tie needs all
     # sessions at once, so it cannot wait for the one-at-a-time merge below.
-    sky_stars_by_session: list[list[Any] | None] = []
+    sky_states_by_session: list[list[StarRunState] | None] = []
     for session, (analyzer, _session_candidates) in zip(
         photometry_sessions, per_session_results, strict=True
     ):
-        wcs = (session_wcs_map or {}).get(session.id)
-        session_stars_with_sky = [] if wcs is None else _stars_to_sky(analyzer.stellar_objects, wcs)
-        sky_stars_by_session.append(session_stars_with_sky or None)
+        has_map = (session_wcs_map or {}).get(session.id) is not None
+        placed = (
+            []
+            if not has_map
+            else [
+                state
+                for state in analyzer.states
+                if math.isfinite(state.ra_deg) and math.isfinite(state.dec_deg)
+            ]
+        )
+        sky_states_by_session.append(placed or None)
 
     tie_records = _tie_sessions_to_the_field(
         photometry_sessions,
         per_session_results,
-        sky_stars_by_session,
+        sky_states_by_session,
         tolerance_arcsec,
         target.id,
         tie_star_ids_by_session,
@@ -1233,66 +1229,58 @@ def _match_and_merge_across_sessions(
         session_tie_records.extend(tie_records)
     tie_by_session_id = {record.session_id: record for record in tie_records}
 
-    for session, (analyzer, _session_candidates), session_stars_with_sky in zip(
-        photometry_sessions, per_session_results, sky_stars_by_session, strict=True
+    for session, (analyzer, _session_candidates), session_states_with_sky in zip(
+        photometry_sessions, per_session_results, sky_states_by_session, strict=True
     ):
-        if session_stars_with_sky is None:
+        if session_states_with_sky is None:
             sessions_missing_wcs.append(session.id)
-            merged_stellar_objects.extend(analyzer.stellar_objects)
+            merged_states.extend(analyzer.states)
             continue
 
-        measured_stars = [star for star in session_stars_with_sky if star.photometry is not None]
-        for star, summary in zip(
-            measured_stars,
+        for state, summary in zip(
+            session_states_with_sky,
             _summarize_session_for_stars(
                 session.id,
                 analyzer,
-                [star.photometry for star in measured_stars],
+                [state.curve for state in session_states_with_sky],
                 tie_by_session_id.get(session.id),
             ),
             strict=True,
         ):
-            star.photometry.session_summaries = [summary]
+            state.sessions = [summary]
 
-        stars_with_sky_ids = {id(star) for star in session_stars_with_sky}
-        merged_stellar_objects.extend(
-            star for star in analyzer.stellar_objects if id(star) not in stars_with_sky_ids
-        )
+        stars_with_sky_ids = {id(state) for state in session_states_with_sky}
+        merged_states.extend(state for state in analyzer.states if id(state) not in stars_with_sky_ids)
 
         if not canonical_registry:
-            for star in session_stars_with_sky:
-                canonical_registry.append((star, star.right_ascension, star.declination))
-                merged_stellar_objects.append(star)
+            for state in session_states_with_sky:
+                canonical_registry.append((state, state.ra_deg, state.dec_deg))
+                merged_states.append(state)
             continue
 
         pairs = _pair_stars_by_position(
             [(entry[1], entry[2]) for entry in canonical_registry],
-            [(star.right_ascension, star.declination) for star in session_stars_with_sky],
+            [(state.ra_deg, state.dec_deg) for state in session_states_with_sky],
             tolerance_arcsec,
         )
         claimed_session_star_indices: set[int] = set()
-        for canonical_index, session_star_index, separation_arcsec in pairs:
+        for canonical_index, session_star_index, _separation_arcsec in pairs:
             claimed_session_star_indices.add(session_star_index)
-            canonical_star, _canonical_ra, _canonical_dec = canonical_registry[canonical_index]
-            new_star = session_stars_with_sky[session_star_index]
-            canonical_star.photometry = _merge_light_curve_segments(
-                canonical_star.photometry, new_star.photometry
-            )
-            merged_canonical_stars[id(canonical_star)] = canonical_star
-            canonical_star.session_matches.append(
-                StellarSessionMatch(session_id=session.id, angular_separation_arcsec=separation_arcsec)
-            )
+            canonical_state, _canonical_ra, _canonical_dec = canonical_registry[canonical_index]
+            new_state = session_states_with_sky[session_star_index]
+            _merge_light_curve_segments(canonical_state, new_state)
+            merged_canonical_stars[id(canonical_state)] = canonical_state
             match_count += 1
 
-        for session_star_index, star in enumerate(session_stars_with_sky):
+        for session_star_index, state in enumerate(session_states_with_sky):
             if session_star_index in claimed_session_star_indices:
                 continue
-            canonical_registry.append((star, star.right_ascension, star.declination))
-            merged_stellar_objects.append(star)
+            canonical_registry.append((state, state.ra_deg, state.dec_deg))
+            merged_states.append(state)
 
     # A star merged in two sessions is measured once, on its final curve.
-    _record_merged_statistics([star.photometry for star in merged_canonical_stars.values()])
-    return merged_stellar_objects, sessions_missing_wcs, match_count
+    _record_merged_statistics(list(merged_canonical_stars.values()))
+    return merged_states, sessions_missing_wcs, match_count
 
 
 def _separation_degrees(
@@ -1325,8 +1313,8 @@ def _separation_degrees(
 
 
 def find_target_star(
-    stellar_objects: list[StellarObject], center_ra: float | None, center_dec: float | None
-) -> StellarObject | None:
+    states: Sequence[StarRunState], center_ra: float | None, center_dec: float | None
+) -> StarRunState | None:
     """Find the target's own star: the identified star nearest its position.
 
     Stars known only by their position (ids starting with ``FIELD_J``) are
@@ -1334,7 +1322,7 @@ def find_target_star(
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to choose from.
     center_ra : `float` or `None`
         The target's right ascension in degrees, if known.
@@ -1343,7 +1331,7 @@ def find_target_star(
 
     Returns
     -------
-    target_star : `StellarObject` or `None`
+    target_star : `StarRunState` or `None`
         The nearest identified star, or `None` when the target's position is
         unknown or no star is identified. The star may lie far from the
         target; the caller judges the distance (see `separation_arcsec`).
@@ -1351,20 +1339,18 @@ def find_target_star(
     if center_ra is None or center_dec is None:
         return None
     identified = [
-        star
-        for star in stellar_objects
-        if star.is_catalog_identified
-        and not star.id.startswith(POSITION_ONLY_STAR_ID_PREFIX)
-        and star.right_ascension not in (None, "")
-        and star.declination not in (None, "")
+        state
+        for state in states
+        if state.is_catalog_identified
+        and not state.star_id.startswith(POSITION_ONLY_STAR_ID_PREFIX)
+        and math.isfinite(state.ra_deg)
+        and math.isfinite(state.dec_deg)
     ]
     if not identified:
         return None
     return min(
         identified,
-        key=lambda star: _separation_degrees(
-            float(star.right_ascension), float(star.declination), center_ra, center_dec
-        ),
+        key=lambda state: _separation_degrees(state.ra_deg, state.dec_deg, center_ra, center_dec),
     )
 
 
@@ -1383,16 +1369,14 @@ def _normalized_name(name: str) -> str:
         ``* ``) removed and every run of spaces and underscores turned into
         one space.
     """
-    key = " ".join(name.replace("_", " ").replace("\u00a0", " ").split()).casefold()
+    key = " ".join(name.replace("_", " ").replace(" ", " ").split()).casefold()
     for prefix in ("name ", "* "):
         if key.startswith(prefix):
             key = key[len(prefix) :]
     return key
 
 
-def find_star_named(
-    stellar_objects: list[StellarObject], target_names: Sequence[str]
-) -> StellarObject | None:
+def find_star_named(states: Sequence[StarRunState], target_names: Sequence[str]) -> StarRunState | None:
     """Find the catalog-identified star that carries a target's name.
 
     A target that is a star is matched by its catalog identity, not by how
@@ -1405,38 +1389,38 @@ def find_star_named(
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to choose from.
-    target_names : `Sequence` [`str`]
+    target_names : `~collections.abc.Sequence` [`str`]
         The names the target is known by: its id and common name.
 
     Returns
     -------
-    star : `StellarObject` or `None`
+    star : `StarRunState` or `None`
         The first star whose id or name equals one of the names, or `None`.
     """
     wanted = {_normalized_name(name) for name in target_names if name}
     if not wanted:
         return None
-    for star in stellar_objects:
-        if not star.is_catalog_identified or star.id.startswith(POSITION_ONLY_STAR_ID_PREFIX):
+    for state in states:
+        if not state.is_catalog_identified or state.star_id.startswith(POSITION_ONLY_STAR_ID_PREFIX):
             continue
         if {
-            _normalized_name(star.id),
-            _normalized_name(star.name),
-            *map(_normalized_name, star.aliases),
+            _normalized_name(state.star_id),
+            _normalized_name(state.name),
+            *map(_normalized_name, state.aliases),
         } & wanted:
-            return star
+            return state
     return None
 
 
-def separation_arcsec(star: StellarObject, center_ra: float, center_dec: float) -> float:
+def separation_arcsec(state: StarRunState, center_ra: float, center_dec: float) -> float:
     """Find how far a star lies from a position on the sky.
 
     Parameters
     ----------
-    star : `StellarObject`
-        A star with a right ascension and a declination, in degrees.
+    state : `StarRunState`
+        A star with a position, in degrees.
     center_ra, center_dec : `float`
         The position, in degrees.
 
@@ -1445,17 +1429,15 @@ def separation_arcsec(star: StellarObject, center_ra: float, center_dec: float) 
     separation : `float`
         The angular distance, in arcseconds.
     """
-    return 3600.0 * _separation_degrees(
-        float(star.right_ascension), float(star.declination), center_ra, center_dec
-    )
+    return 3600.0 * _separation_degrees(state.ra_deg, state.dec_deg, center_ra, center_dec)
 
 
 def select_period_search_stars(
-    stellar_objects: list[StellarObject],
+    states: Sequence[StarRunState],
     center_ra: float | None,
     center_dec: float | None,
     limit: int | None = None,
-) -> list[StellarObject]:
+) -> list[StarRunState]:
     """Choose the stars that get a period search automatically.
 
     A period search takes several seconds per star, so a target's tens of
@@ -1472,7 +1454,7 @@ def select_period_search_stars(
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
+    states : `~collections.abc.Sequence` [`StarRunState`]
         The stars found by the photometry run.
     center_ra : `float` or `None`
         The target's right ascension in degrees, if known.
@@ -1483,18 +1465,19 @@ def select_period_search_stars(
 
     Returns
     -------
-    chosen : `list` [`StellarObject`]
+    chosen : `list` [`StarRunState`]
         The target's star first (when it can be found), then up to `limit`
         stars from brightest to faintest.
     """
     if limit is None:
         limit = resolve(MAXIMUM_BRIGHTEST_STARS_FOR_PERIOD_SEARCH).value
-    searchable = [star for star in stellar_objects if star.can_run_period_search]
+    minimum_points = int(resolve(MINIMUM_POINTS_FOR_PERIOD_SEARCH).value)
+    searchable = [state for state in states if len(state.curve) >= minimum_points]
     target_star = find_target_star(searchable, center_ra, center_dec)
 
     brightest = sorted(
-        (star for star in searchable if star is not target_star and (star.photometry.mean_flux or 0.0) > 0.0),
-        key=lambda star: star.photometry.mean_flux,
+        (state for state in searchable if state is not target_star and (state.mean_flux or 0.0) > 0.0),
+        key=lambda state: state.mean_flux,
         reverse=True,
     )[:limit]
     return ([target_star] if target_star is not None else []) + brightest
@@ -1502,30 +1485,37 @@ def select_period_search_stars(
 
 def _add_period_results_to_saved_star(
     existing_star: StellarObject | None, updated_star: StellarObject
-) -> StellarObject:
+) -> StellarObject | None:
     """Copy a star's new period-search results onto its saved row.
 
-    Nothing else on the saved row is touched, so the search cannot undo
-    anything the photometry save just wrote.
+    Only the period and dip results of the variability entries change, so
+    the search cannot undo anything the photometry save just wrote. An
+    update entry for a setup and filter the saved star does not list is
+    added.
 
     Parameters
     ----------
     existing_star : `StellarObject` or `None`
         The saved row, or `None` if there is none.
     updated_star : `StellarObject`
-        The star carrying the new results.
+        The star carrying the new results in its ``variability`` entries.
 
     Returns
     -------
-    star : `StellarObject`
-        The row to save.
+    star : `StellarObject` or `None`
+        The row to save, or `None` when the star is not saved (nothing to
+        update).
     """
     if existing_star is None:
-        return updated_star
-    if existing_star.photometry is None or updated_star.photometry is None:
-        return existing_star
-    existing_star.photometry.periodogram = updated_star.photometry.periodogram
-    existing_star.photometry.transit_candidate = updated_star.photometry.transit_candidate
+        return None
+    saved = {(record.configuration_id, record.filter): record for record in existing_star.variability}
+    for update in updated_star.variability:
+        record = saved.get((update.configuration_id, update.filter))
+        if record is None:
+            existing_star.variability.append(update)
+            continue
+        record.periodogram = update.periodogram
+        record.transit_candidate = update.transit_candidate
     return existing_star
 
 
@@ -1578,20 +1568,20 @@ def _run_in_threads(
     return results
 
 
-def _correct_for_the_number_of_searches(analyzer: Any, searched: list[StellarObject], target_id: str) -> None:
+def _correct_for_the_number_of_searches(analyzer: Any, searched: list[StarRunState], target_id: str) -> None:
     """Judge the run's period-search verdicts against every search made.
 
     Each search's false-alarm probability holds for one search; the run made
     one cycle search and one dip search per star. A "detected" or "possible"
     result at the floor of its noise comparison is repeated with enough
     noise-only versions to be resolved, then every verdict is recomputed on
-    its family-wise probability (see `family_wise_correction`).
+    its false-discovery q-value (see `family_wise_correction`).
 
     Parameters
     ----------
     analyzer : `VariabilityAnalyzer`
         Runs the repeated searches.
-    searched : `list` [`StellarObject`]
+    searched : `list` [`StarRunState`]
         The stars that were searched; their results are corrected in place.
     target_id : `str`
         The target, for the log.
@@ -1608,11 +1598,9 @@ def _correct_for_the_number_of_searches(analyzer: Any, searched: list[StellarObj
             Every non-empty result, two at most per star.
         """
         collected = []
-        for star in searched:
+        for state in searched:
             collected.extend(
-                result
-                for result in (star.photometry.periodogram, star.photometry.transit_candidate)
-                if result
+                result for result in (state.periodogram, state.transit_candidate) if result is not None
             )
         return collected
 
@@ -1621,14 +1609,14 @@ def _correct_for_the_number_of_searches(analyzer: Any, searched: list[StellarObj
         _repeat_and_correct_family(analyzer, searched, family_size, target_id, all_results)
     # The held-out and alias checks apply to every "detected" or "possible"
     # result, whether or not the run searched several stars.
-    for star in searched:
-        time_days, fluxes = analyzer.light_curve_arrays(star)
-        apply_verdict_checks(star.photometry.periodogram, time_days, fluxes)
-        apply_verdict_checks(star.photometry.transit_candidate, time_days, fluxes)
+    for state in searched:
+        time_days, fluxes = analyzer.light_curve_arrays(state)
+        apply_verdict_checks(state.periodogram, time_days, fluxes)
+        apply_verdict_checks(state.transit_candidate, time_days, fluxes)
 
 
 def _repeat_and_correct_family(
-    analyzer: Any, searched: list[StellarObject], family_size: int, target_id: str, all_results: Any
+    analyzer: Any, searched: list[StarRunState], family_size: int, target_id: str, all_results: Any
 ) -> None:
     """Repeat searches that need it, then judge every verdict on the family.
 
@@ -1636,7 +1624,7 @@ def _repeat_and_correct_family(
     ----------
     analyzer : `VariabilityAnalyzer`
         Runs the repeated searches.
-    searched : `list` [`StellarObject`]
+    searched : `list` [`StarRunState`]
         The stars that were searched.
     family_size : `int`
         How many searches the run made.
@@ -1652,29 +1640,28 @@ def _repeat_and_correct_family(
     """
     from astrometricslib.pipelines.photometry.processing.family_wise_correction import (
         apply_family_wise_correction,
+        false_discovery_search_limit,
         needs_repeat,
         shuffles_needed,
-        single_search_limit,
     )
 
     shuffles = shuffles_needed(family_size)
     # A repeated search whose probability is certain to end above this limit
-    # can only be "not detected" once it is judged on the family, so it stops
-    # there instead of searching every one of its many versions.
-    stop_above = single_search_limit(family_size)
+    # can only be "not detected" once it is judged on the family's q-values,
+    # so it stops there instead of searching every one of its many versions.
+    stop_above = false_discovery_search_limit(all_results(), family_size)
     to_repeat = [
-        star
-        for star in searched
-        if needs_repeat(star.photometry.periodogram, family_size)
-        or needs_repeat(star.photometry.transit_candidate, family_size)
+        state
+        for state in searched
+        if needs_repeat(state.periodogram, family_size) or needs_repeat(state.transit_candidate, family_size)
     ]
 
-    def repeat(star: StellarObject) -> Exception | None:
+    def repeat(state: StarRunState) -> Exception | None:
         """Repeat the searches of one star that need it.
 
         Parameters
         ----------
-        star : `StellarObject`
+        state : `StarRunState`
             The star.
 
         Returns
@@ -1688,10 +1675,10 @@ def _repeat_and_correct_family(
             If the job was cancelled.
         """
         try:
-            if needs_repeat(star.photometry.periodogram, family_size):
-                analyzer.run_lomb_scargle_periodogram(star, shuffle_count=shuffles, stop_above=stop_above)
-            if needs_repeat(star.photometry.transit_candidate, family_size):
-                analyzer.run_bls_transit_search(star, shuffle_count=shuffles, stop_above=stop_above)
+            if needs_repeat(state.periodogram, family_size):
+                analyzer.run_lomb_scargle_periodogram(state, shuffle_count=shuffles, stop_above=stop_above)
+            if needs_repeat(state.transit_candidate, family_size):
+                analyzer.run_bls_transit_search(state, shuffle_count=shuffles, stop_above=stop_above)
         except RunAbandonedError:
             raise
         except (AstrometricsError, *DATA_ERRORS) as search_error:
@@ -1709,9 +1696,11 @@ def _repeat_and_correct_family(
             f"Repeating the strongest searches ({finished} of {len(to_repeat)} stars done)",
         ),
     )
-    for star, search_error in zip(to_repeat, errors, strict=True):
+    for state, search_error in zip(to_repeat, errors, strict=True):
         if search_error is not None:
-            logger.warning("[%s] Repeating the search for %s failed: %s", target_id, star.id, search_error)
+            logger.warning(
+                "[%s] Repeating the search for %s failed: %s", target_id, state.star_id, search_error
+            )
     apply_family_wise_correction(all_results(), family_size)
     logger.info("[%s] Judged %s period searches together.", target_id, family_size)
 
@@ -1744,26 +1733,103 @@ def _report_search_progress(target_id: str, done: int, total: int, message: str)
         job.report_count(done, total, text)
 
 
+def assess_each_setup(
+    states: Sequence[StarRunState],
+    frames: FrameTable,
+    *,
+    sigma_threshold: float | None = None,
+    long_term_floor_mag: float | None = None,
+    not_compared_star_ids: Collection[str] = (),
+) -> int:
+    """Measure the variability of every star on each setup and filter alone.
+
+    The run judged each session on its own, and a star seen in several
+    sessions was then merged, so the indices on a merged star describe one
+    session, not the points of a setup. This redoes the test for each setup
+    and filter: every star's points of that setup go in as a view
+    (`split_by_setup`), and the field's noise model, the indices, the p-value
+    and the field-wide q-value (Benjamini and Hochberg false discovery) are
+    measured over the views of that setup only. A star seen with one setup is
+    measured as it is. The result of a setup is read by
+    `build_variability_records`.
+
+    Parameters
+    ----------
+    states : `~collections.abc.Sequence` [`StarRunState`]
+        Every star the run measured, merged across sessions. The whole field
+        is needed, however faint, for the noise model of each setup.
+    frames : `FrameTable`
+        The run's frame table.
+    sigma_threshold : `float`, optional
+        The MAD multiplier of the CV cutoff (see `flag_variable_stars`).
+    long_term_floor_mag : `float`, optional
+        The smallest change between sessions to flag, in magnitudes. When
+        given, the between-session change is measured on each setup's
+        sessions too.
+    not_compared_star_ids : `~collections.abc.Collection` [`str`], optional
+        Stars the between-session change leaves out.
+
+    Returns
+    -------
+    setup_count : `int`
+        How many setups and filters were assessed.
+    """
+    from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
+        DEFAULT_VARIABILITY_SIGMA_THRESHOLD,
+        flag_variable_stars,
+        identify_long_term_variable_candidates,
+    )
+
+    if sigma_threshold is None:
+        sigma_threshold = resolve(DEFAULT_VARIABILITY_SIGMA_THRESHOLD).value
+    groups: dict[tuple[str, str], list[StarRunState]] = {}
+    copies: dict[tuple[str, str], list[StarRunState]] = {}
+    for state in states:
+        state.setup_states = {}
+        for setup, view in split_by_setup(state, frames).items():
+            groups.setdefault(setup, []).append(view)
+            if view is not state:
+                state.setup_states[setup] = view
+                copies.setdefault(setup, []).append(view)
+    for setup, views in groups.items():
+        _, assessment = flag_variable_stars(views, sigma_threshold)
+        for view in views:
+            view.q_family = assessment.q_family or None
+        # A star of one setup is its own view: the run measured its change
+        # between sessions already. Only the copies need it.
+        if long_term_floor_mag is not None and copies.get(setup):
+            identify_long_term_variable_candidates(
+                copies[setup],
+                minimum_amplitude_mag=long_term_floor_mag,
+                not_compared_star_ids=not_compared_star_ids,
+            )
+    return len(groups)
+
+
 def search_periods_and_save(
-    stellar_objects: list[StellarObject],
+    states: list[StarRunState],
     target: Target,
     catalog_access: Any,
+    frames: FrameTable,
     limit: int | None = None,
 ) -> int:
     """Search the main and brightest stars for repeating patterns, and save.
 
     Runs after the photometry itself has been saved, so a slow or failing
     search never delays or loses the light curves. A star whose search
-    fails is skipped with a warning and the rest carry on.
+    fails is skipped with a warning and the rest carry on. The results go on
+    the saved star's variability entries (one per setup and filter).
 
     Parameters
     ----------
-    stellar_objects : `list` [`StellarObject`]
-        The stars the photometry run found and saved.
+    states : `list` [`StarRunState`]
+        The stars the photometry run measured, with the light curves it saved.
     target : `Target`
         The target that was analyzed; its coordinates pick the main star.
     catalog_access : `Any`
         Provides `merge_and_record` to save the results.
+    frames : `FrameTable`
+        The run's frame table, which names the setup and filter of each point.
     limit : `int`, optional
         How many bright stars to search after the target's own star.
 
@@ -1782,19 +1848,26 @@ def search_periods_and_save(
     from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
 
     center_ra, center_dec = resolve_target_center_hint(target)
-    chosen = select_period_search_stars(stellar_objects, center_ra, center_dec, limit)
+    chosen = select_period_search_stars(states, center_ra, center_dec, limit)
     if not chosen:
         return 0
 
     analyzer = VariabilityAnalyzer()
+    # Each setup and filter is searched on its own points. A star seen with
+    # one setup is searched as it is.
+    views = [
+        (state, setup, view)
+        for state in chosen
+        for setup, view in (state.setup_states or split_by_setup(state, frames)).items()
+    ]
 
-    def search(star: StellarObject) -> tuple[Any, Any, Exception | None]:
-        """Search one star for a cycle and for a box-shaped dip.
+    def search(item: tuple[StarRunState, tuple[str, str], StarRunState]) -> tuple[Any, Any, Exception | None]:
+        """Search one star's points of one setup for a cycle and for a dip.
 
         Parameters
         ----------
-        star : `StellarObject`
-            The star.
+        item : `tuple`
+            The star, the setup and filter, and the star's view of that setup.
 
         Returns
         -------
@@ -1807,39 +1880,265 @@ def search_periods_and_save(
         RunAbandonedError
             If the job was cancelled.
         """
+        view = item[2]
         try:
-            return analyzer.run_lomb_scargle_periodogram(star), analyzer.run_bls_transit_search(star), None
+            return analyzer.run_lomb_scargle_periodogram(view), analyzer.run_bls_transit_search(view), None
         except RunAbandonedError:
             raise
         except (AstrometricsError, *DATA_ERRORS) as search_error:
             return None, None, search_error
 
-    _report_search_progress(
-        target.id, 0, len(chosen), f"Searching {len(chosen)} stars for repeating patterns"
-    )
+    _report_search_progress(target.id, 0, len(views), f"Searching {len(chosen)} stars for repeating patterns")
     outcomes = _run_in_threads(
         search,
-        chosen,
+        views,
         lambda finished: _report_search_progress(
             target.id,
             finished,
-            len(chosen),
-            f"Searching stars for repeating patterns ({finished} of {len(chosen)} done)",
+            len(views),
+            f"Searching stars for repeating patterns ({finished} of {len(views)} done)",
         ),
     )
-    searched: list[StellarObject] = []
-    for star, (periodogram, transit_candidate, search_error) in zip(chosen, outcomes, strict=True):
+    searched_by_setup: dict[tuple[str, str], list[StarRunState]] = {}
+    searched_ids: set[str] = set()
+    for (state, setup, view), (periodogram, transit_candidate, search_error) in zip(
+        views, outcomes, strict=True
+    ):
         if search_error is not None:
-            logger.warning("[%s] Period search failed for %s: %s", target.id, star.id, search_error)
+            logger.warning("[%s] Period search failed for %s: %s", target.id, state.star_id, search_error)
             continue
         if periodogram is not None or transit_candidate is not None:
-            searched.append(star)
+            searched_by_setup.setdefault(setup, []).append(view)
+            searched_ids.add(state.star_id)
+            if view is not state:
+                state.setup_states[setup] = view
 
-    _correct_for_the_number_of_searches(analyzer, searched, target.id)
+    # The false-discovery correction runs over the searches of one setup and
+    # filter, as the variability test does.
+    for views_of_setup in searched_by_setup.values():
+        _correct_for_the_number_of_searches(analyzer, views_of_setup, target.id)
 
-    if searched:
-        catalog_access.merge_and_record("stellar_catalog", searched, _add_period_results_to_saved_star)
+    if searched_ids:
+        updates = [
+            StellarObject(id=state.star_id, variability=build_variability_records(state, frames))
+            for state in chosen
+            if state.star_id in searched_ids
+        ]
+        catalog_access.merge_and_record("stellar_catalog", updates, _add_period_results_to_saved_star)
     _report_search_progress(
-        target.id, len(chosen), len(chosen), f"Searched {len(searched)} star(s) for repeating patterns"
+        target.id, len(views), len(views), f"Searched {len(searched_ids)} star(s) for repeating patterns"
     )
-    return len(searched)
+    return len(searched_ids)
+
+
+def states_with_points(states: Sequence[StarRunState]) -> list[StarRunState]:
+    """Pick the stars `build_stars_to_store` makes a record of.
+
+    Parameters
+    ----------
+    states : `~collections.abc.Sequence` [`StarRunState`]
+        The stars a run saves.
+
+    Returns
+    -------
+    kept : `list` [`StarRunState`]
+        The stars with at least one point (saturated points count), in the
+        order given: the states of the records, one for one.
+    """
+    return [
+        state
+        for state in states
+        if len(state.curve) + (0 if state.saturated_points is None else len(state.saturated_points)) > 0
+    ]
+
+
+def save_light_curve_rows(
+    stars: Sequence[StellarObject],
+    states: Sequence[StarRunState],
+    *,
+    catalog_access: Any,
+    frames: FrameTable,
+    meta: Mapping[str, object],
+    target_id: str,
+) -> int:
+    """Write the light-curve rows of saved stars from the run's arrays.
+
+    The stars must already be saved (see `record_pipeline_stars`). Each star's
+    rows go through `CatalogAccess.write_light_curve_rows` as plain columns,
+    so no `TimeSeries` is built per star to save. A star left without its
+    light curve then gets a loader, so `StellarObject.light_curve` builds the
+    table from the same arrays the first time a caller reads it.
+
+    Parameters
+    ----------
+    stars : `~collections.abc.Sequence` [`StellarObject`]
+        The saved stars, built with ``with_light_curve=False``.
+    states : `~collections.abc.Sequence` [`StarRunState`]
+        The state each star was built from, one for one
+        (`states_with_points`).
+    catalog_access : `Any`
+        Provides `write_light_curve_rows`.
+    frames : `FrameTable`
+        The run's frame table.
+    meta : `~collections.abc.Mapping`
+        The table meta of the light curves.
+    target_id : `str`
+        The target that holds the frames.
+
+    Returns
+    -------
+    written_count : `int`
+        How many stars had their rows written.
+    """
+    written = 0
+    for star, state in zip(stars, states, strict=True):
+        columns = light_curve_columns(
+            state.curve, frames, saturated_points=state.saturated_points, target_id=target_id
+        )
+        catalog_access.write_light_curve_rows(star.id, columns, light_curve_meta=dict(meta))
+        star.__dict__.pop("light_curve", None)
+        star._stored_parts = {"light_curve": True, "spectra": bool(star.__dict__.get("spectra"))}
+        star._parts_loader = _LightCurveLoader(state, frames, dict(meta), target_id)
+        written += 1
+    return written
+
+
+class _LightCurveLoader:
+    """Builds a saved star's light curve when a caller first reads it."""
+
+    def __init__(
+        self, state: StarRunState, frames: FrameTable, meta: dict[str, object], target_id: str
+    ) -> None:
+        """Keep what the table is built from.
+
+        Parameters
+        ----------
+        state : `StarRunState`
+            The star's state.
+        frames : `FrameTable`
+            The run's frame table.
+        meta : `dict`
+            The table meta.
+        target_id : `str`
+            The target that holds the frames.
+        """
+        self._state = state
+        self._frames = frames
+        self._meta = meta
+        self._target_id = target_id
+
+    def __call__(self) -> dict[str, Any]:
+        """Build the light curve.
+
+        Returns
+        -------
+        parts : `dict` [`str`, `Any`]
+            ``{"light_curve": TimeSeries}``, the part the star lacks.
+        """
+        return {
+            "light_curve": build_time_series(
+                self._state.curve,
+                self._frames,
+                dict(self._meta),
+                saturated_points=self._state.saturated_points,
+                target_id=self._target_id,
+            )
+        }
+
+
+def build_stars_to_store(
+    states: Sequence[StarRunState],
+    *,
+    frames: FrameTable,
+    meta: Mapping[str, object],
+    star_list: RunStarList | None,
+    job_id: str,
+    target_id: str,
+    q_family: int | None = None,
+    with_light_curve: bool = True,
+) -> list[StellarObject]:
+    """Build the approved star records of the stars a run saves.
+
+    This is the boundary where the run's arrays become records: the
+    light-curve `TimeSeries` (with the saturated points put back, flagged),
+    the photometry summary and one variability record for each setup and
+    filter. The star's position is the place the run measured it at, with the
+    time of its first measurement as its ``obstime``.
+
+    A run that saves its rows itself (`save_light_curve_rows`) passes
+    ``with_light_curve=False``, so no `TimeSeries` is built for the save.
+
+    Parameters
+    ----------
+    states : `~collections.abc.Sequence` [`StarRunState`]
+        The stars to save. A star with no point at all is left out.
+    frames : `FrameTable`
+        The run's frame table.
+    meta : `~collections.abc.Mapping`
+        The table meta of the light curves (see `build_time_series`).
+    star_list : `RunStarList` or `None`
+        The run's star list, whose Gaia rows give the catalog values of an
+        outside star that no stored record covers.
+    job_id : `str`
+        The job that made the measurements.
+    target_id : `str`
+        The target that holds the frames.
+    q_family : `int`, optional
+        How many stars the false-discovery correction ran over (used for a
+        star with no view of its own setups, see `StarRunState.setup_states`).
+    with_light_curve : `bool`, optional
+        Whether each star carries its light curve. `False` leaves
+        ``light_curve`` empty; `save_light_curve_rows` then writes the rows
+        and gives the star its light curve back on first use.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        One record per star that has points, in the order given (see
+        `states_with_points` for the states they come from).
+    """
+    from astropy.coordinates import SkyCoord
+    from astropy.time import Time
+
+    from astrometricslib.pipelines.shared.catalog_values_from_rows import catalog_values_from_gaia
+
+    outside_rows = {} if star_list is None else star_list.outside_gaia_rows
+    stars: list[StellarObject] = []
+    for state in states:
+        whole = state.curve.concatenated_with_saturated(state.saturated_points)
+        if len(whole) == 0:
+            continue
+        catalog = state.catalog
+        if catalog is None and state.star_id in outside_rows:
+            catalog = catalog_values_from_gaia(
+                outside_rows[state.star_id], job_id, ra_deg=state.ra_deg, dec_deg=state.dec_deg
+            )
+        sky = SkyCoord(
+            ra=state.ra_deg * u.deg,
+            dec=state.dec_deg * u.deg,
+            frame="icrs",
+            obstime=Time(float(whole.time_utc[0]), format="unix", scale="utc"),
+        )
+        stars.append(
+            StellarObject(
+                id=state.star_id,
+                name=state.name or state.star_id,
+                sky=sky,
+                sky_job_id=job_id,
+                catalog=catalog,
+                light_curve=(
+                    build_time_series(
+                        state.curve,
+                        frames,
+                        dict(meta),
+                        saturated_points=state.saturated_points,
+                        target_id=target_id,
+                    )
+                    if with_light_curve
+                    else None
+                ),
+                photometry=build_photometry_summary(state, job_id),
+                variability=build_variability_records(state, frames, q_family),
+            )
+        )
+    return stars

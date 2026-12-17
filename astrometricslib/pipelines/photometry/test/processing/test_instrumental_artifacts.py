@@ -5,12 +5,9 @@ whose shift against the first frame jumps at frames 8, 18, 28 and 38, with
 four stars that dim by several percent exactly across the jump at frame 28.
 """
 
-from datetime import UTC, datetime, timedelta
-
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.processing.instrumental_artifacts import (
     coverage_reason,
     edge_reason,
@@ -22,9 +19,12 @@ from astrometricslib.pipelines.photometry.processing.variability_analyzer import
     VariabilityAnalyzer,
     flag_variable_stars,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import make_frame_table, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 FRAME_COUNT = 42
 STEP_FRAMES = (8, 18, 28, 38)
+FRAME_SPACING_S = 130.0
 
 
 def stepping_shifts(seed: int = 1) -> list[tuple[float, float]]:
@@ -143,9 +143,7 @@ def test_edge_distance_is_the_sky_ring_plus_the_largest_shift() -> None:
     assert edge_reason(1500.0, 3000.0, shape, 7.0) is not None
 
 
-def make_analyzer_star(
-    star_id: str, values: np.ndarray, timestamps: list[datetime], saturated_removed: int = 0
-) -> StellarObject:
+def make_analyzer_star(star_id: str, values: np.ndarray, saturated_removed: int = 0) -> StarRunState:
     """Build a star with a finished light curve for the analyzer.
 
     Parameters
@@ -153,67 +151,60 @@ def make_analyzer_star(
     star_id : `str`
         The star's id.
     values : `numpy.ndarray`
-        The detrended brightness at each timestamp.
-    timestamps : `list` [`datetime.datetime`]
-        The frame times.
+        The detrended brightness at each frame.
     saturated_removed : `int`, optional
         How many saturated points were removed from the star.
 
     Returns
     -------
-    star : `StellarObject`
+    state : `StarRunState`
         The star, in the middle of a 3008 by 3008 frame.
     """
-    star = StellarObject(id=star_id)
-    star.star_data = {"x_centroid": 1500.0, "y_centroid": 1500.0}
-    star.photometry = PhotometryResult(
-        timestamps=list(timestamps),
-        fluxes=[1000.0] * len(timestamps),
-        fluxes_normalized=list(values),
-        fluxes_detrended=list(values),
-        is_saturated=[False] * len(timestamps),
-        saturated_points_removed=saturated_removed,
-    )
-    return star
+    state = make_state(star_id, values, minutes=FRAME_SPACING_S / 60.0, flux=[1000.0] * len(values))
+    state.x_px = 1500.0
+    state.y_px = 1500.0
+    state.saturated_removed = saturated_removed
+    return state
 
 
 def test_the_analyzer_marks_the_stars_it_cannot_judge_and_keeps_their_curves() -> None:
     """Each failing star gets a reason, the clean one none; no curve is cut."""
-    start = datetime(2026, 10, 3, 4, 20, tzinfo=UTC)
-    timestamps = [start + timedelta(seconds=130 * i) for i in range(FRAME_COUNT)]
     analyzer = VariabilityAnalyzer()
     analyzer.reference_frame_shape = (3008, 3008)
-    analyzer.frame_registration_drift = dict(zip(timestamps, stepping_shifts(), strict=True))
+    analyzer.frame_table = make_frame_table(FRAME_COUNT, minutes=FRAME_SPACING_S / 60.0)
+    drift_times = analyzer.frame_table.start_utc
+    analyzer.frame_registration_drift = dict(zip(drift_times, stepping_shifts(), strict=True))
     stepped = noisy_curve(7)
     stepped[28:38] -= 0.07
-    clean = make_analyzer_star("clean", noisy_curve(8), timestamps)
-    stepping = make_analyzer_star("stepping", stepped, timestamps)
-    saturating = make_analyzer_star("saturating", noisy_curve(9), timestamps, saturated_removed=20)
-    edge = make_analyzer_star("edge", noisy_curve(10), timestamps)
-    edge.star_data = {"x_centroid": 12.0, "y_centroid": 1500.0}
-    analyzer.stellar_objects = [clean, stepping, saturating, edge]
+    clean = make_analyzer_star("clean", noisy_curve(8))
+    stepping = make_analyzer_star("stepping", stepped)
+    saturating = make_analyzer_star("saturating", noisy_curve(9), saturated_removed=20)
+    edge = make_analyzer_star("edge", noisy_curve(10))
+    edge.x_px = 12.0
+    edge.y_px = 1500.0
+    analyzer.states = [clean, stepping, saturating, edge]
+    for row, state in enumerate(analyzer.states):
+        state.row = row
 
     analyzer._judge_light_curves()
 
-    assert clean.photometry.not_judged_reason is None
-    assert "registration steps" in (stepping.photometry.not_judged_reason or "")
-    assert "saturated" in (saturating.photometry.not_judged_reason or "")
-    assert "frame edge" in (edge.photometry.not_judged_reason or "")
-    assert all(len(star.photometry.fluxes_detrended) == FRAME_COUNT for star in analyzer.stellar_objects)
+    assert clean.not_judged_reason is None
+    assert "registration steps" in (stepping.not_judged_reason or "")
+    assert "saturated" in (saturating.not_judged_reason or "")
+    assert "frame edge" in (edge.not_judged_reason or "")
+    assert all(len(state.curve.detrended) == FRAME_COUNT for state in analyzer.states)
 
 
 def test_a_star_that_is_not_judged_is_never_a_candidate() -> None:
     """On a small field, the CV rule skips a not-judged star."""
-    start = datetime(2026, 10, 3, 4, 20, tzinfo=UTC)
-    timestamps = [start + timedelta(seconds=130 * i) for i in range(FRAME_COUNT)]
-    stars = [make_analyzer_star(f"constant-{i}", noisy_curve(20 + i, 0.004), timestamps) for i in range(8)]
-    varying = make_analyzer_star("varying", 1.0 + 0.2 * np.sin(np.arange(FRAME_COUNT) / 3.0), timestamps)
+    stars = [make_analyzer_star(f"constant-{i}", noisy_curve(20 + i, 0.004)) for i in range(8)]
+    varying = make_analyzer_star("varying", 1.0 + 0.2 * np.sin(np.arange(FRAME_COUNT) / 3.0))
     for star in [*stars, varying]:
-        values = np.asarray(star.photometry.fluxes_detrended)
-        star.photometry.coefficient_of_variation = float(values.std() / values.mean())
+        values = star.curve.detrended
+        star.coefficient_of_variation = float(values.std() / values.mean())
     flagged, _ = flag_variable_stars([*stars, varying], 5.0)
     assert varying in flagged
-    varying.photometry.not_judged_reason = "Not judged for variability: test"
+    varying.not_judged_reason = "Not judged for variability: test"
     flagged, _ = flag_variable_stars([*stars, varying], 5.0)
     assert varying not in flagged
 

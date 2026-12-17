@@ -8,6 +8,7 @@ UI can only name methods and routes the backend serves.
 """
 
 import os
+import re
 import sys
 from datetime import date, datetime
 from enum import Enum
@@ -22,6 +23,7 @@ from astrometricslib import FilterType, Telescope
 from astrometricslib.exceptions import ErrorInfo
 from astrometricslib.foundation.jobs.models import ProcessingJob, ProcessStatus
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
+from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shape_name
 from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
 from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
 from astrometricslib.models.catalog_queries import OverlayStar, TargetStarCount
@@ -71,6 +73,7 @@ from astrometricslib.models.quality.metric_spec import (
     MetricPurpose,
     MetricSpec,
     MetricSummary,
+    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.models.quality.photometry_quality import OutputQualityAssessment
@@ -112,25 +115,18 @@ from astrometricslib.models.quality.star_profile import (
     StarProfileMeasurement,
 )
 from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
+from astrometricslib.models.spectrum_records import (
+    DifferentialRefractionRecord,
+    ExtinctionCorrectionRecord,
+    SpectralExtractionDiagnostics,
+)
 from astrometricslib.models.stellar_source import (
     AnalysisResult,
     CalibrationGroupMatch,
-    DifferentialRefractionRecord,
-    ExtinctionCorrectionRecord,
     FileItem,
     GroupedFrameStat,
-    PeriodogramResult,
-    PhotometryResult,
     PlotData,
-    SessionPhotometrySummary,
-    SpectralExtractionDiagnostics,
-    SpectralNoiseModelRecord,
-    SpectroscopyResult,
     StackConfigurationRef,
-    StellarObject,
-    StellarSessionMatch,
-    TransitCandidate,
     VariableCandidate,
 )
 from astrometricslib.models.target import (
@@ -148,10 +144,12 @@ from astrometricslib.models.target import (
 from astrometricslib.models.wavelength_scale import (
     WavelengthScaleSummary,
     WavelengthZeroPointLine,
+    WavelengthZeroPointLineCheck,
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.image_service import TargetPicture, ViewerImage
+from backend.services.data.star_transfer import StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
@@ -241,6 +239,32 @@ def _array_of(item_type: str) -> str:
     return f"{item_type}[]"
 
 
+USED_ASTROPY_SHAPES: set[str] = set()
+"""Names of the astropy JSON shapes (``SkyCoordJson``, ...) the fields written
+so far use. `render_astropy_shapes` writes an interface for each."""
+
+
+def render_astropy_shapes() -> list[str]:
+    """Write the TypeScript interface of each astropy JSON shape in use.
+
+    Returns
+    -------
+    blocks : `list` [`str`]
+        One ``export type`` block per shape named by a field written so far,
+        in name order. Empty when no field uses an astropy type.
+    """
+    # A shape can name another shape (`SkyCoordJson` holds `TimeJson`), so
+    # add what the used shapes mention until nothing new appears.
+    pending = sorted(USED_ASTROPY_SHAPES)
+    while pending:
+        text = ASTROPY_JSON_SHAPES[pending.pop()]
+        for other_name in ASTROPY_JSON_SHAPES:
+            if other_name not in USED_ASTROPY_SHAPES and re.search(rf"\b{other_name}\b", text):
+                USED_ASTROPY_SHAPES.add(other_name)
+                pending.append(other_name)
+    return [f"export type {name} = {ASTROPY_JSON_SHAPES[name]};" for name in sorted(USED_ASTROPY_SHAPES)]
+
+
 def get_ts_type(py_type: Any) -> str:
     """Map a Python type to its equivalent TypeScript type.
 
@@ -279,6 +303,12 @@ def get_ts_type(py_type: Any) -> str:
     args = get_args(py_type)
 
     if origin is Annotated:
+        # An astropy field type (`SkyCoordField`, `QTableField`, ...) names the
+        # JSON shape it is written as.
+        shape_name = json_shape_name(py_type)
+        if shape_name is not None:
+            USED_ASTROPY_SHAPES.add(shape_name)
+            return shape_name
         # A field type with a validator attached, such as `SettingNumber`:
         # the type it holds is what the JSON carries.
         return get_ts_type(args[0])
@@ -379,7 +409,7 @@ warnings. The replies carry those records, and the UI wants their types.
 """
 
 
-def generate_interface(model: type[BaseModel], name: str) -> str:
+def generate_interface(model: type[BaseModel], name: str, doc: str | None = None) -> str:
     """Generate a TypeScript interface definition from a Pydantic model.
 
     Parameters
@@ -388,6 +418,10 @@ def generate_interface(model: type[BaseModel], name: str) -> str:
         The Pydantic model to parse.
     name : `str`
         The name of the output interface.
+    doc : `str`, optional
+        The comment to write above the interface, when it is not the model's
+        own docstring (the star's transfer models keep the library records'
+        comments).
 
     Returns
     -------
@@ -395,7 +429,7 @@ def generate_interface(model: type[BaseModel], name: str) -> str:
         The complete TypeScript interface definition.
     """
     lines = []
-    doc = model.__doc__ or ""
+    doc = (model.__doc__ or "") if doc is None else doc
     if doc:
         lines.append("/**")
         for line in doc.strip().split("\n"):
@@ -453,6 +487,34 @@ def referenced_types(py_type: Any) -> list[type]:
     for argument in get_args(py_type):
         found.extend(referenced_types(argument))
     return found
+
+
+def nested_types(model: type[BaseModel], overrides: dict[str, Any] | None = None) -> list[type]:
+    """List the enums and models the fields of a model name.
+
+    Parameters
+    ----------
+    model : `type` [`BaseModel`]
+        A model written by hand under another name, so `generate_closure`
+        cannot start from it.
+    overrides : `dict` [`str`, `Any`], optional
+        Field types to use in place of the model's own annotations (see
+        `FIELD_TYPE_OVERRIDES`).
+
+    Returns
+    -------
+    found : `list` [`type`]
+        The enums and models its fields and computed fields use, at any depth
+        of the annotation, without the model itself.
+    """
+    hints = get_type_hints(model, include_extras=True)
+    hints.update(overrides or {})
+    found: list[type] = []
+    for field_name in model.model_fields:
+        found.extend(referenced_types(hints[field_name]))
+    for computed_info in model.model_computed_fields.values():
+        found.extend(referenced_types(computed_info.return_type))
+    return [item for item in found if item is not model]
 
 
 def generate_closure(roots: list[type], already_named: set[str]) -> list[str]:
@@ -559,10 +621,12 @@ def render_types() -> str:
  */
 """
 
+    USED_ASTROPY_SHAPES.clear()
     interfaces = [
         generate_enum(FilterType, "FilterType"),
         generate_enum(ImageType, "ImageType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
+        generate_enum(QualityProduct, "QualityProduct"),
         generate_interface(ErrorInfo, "ErrorInfo"),
         generate_interface(FrameMeasurements, "FrameMeasurements"),
         generate_interface(FrameRecord, "FrameRecord"),
@@ -579,18 +643,13 @@ def render_types() -> str:
         generate_interface(CalibrationGroupMatch, "CalibrationGroupMatch"),
         generate_interface(GroupedFrameStat, "GroupedFrameStat"),
         generate_interface(PlotData, "PlotData"),
-        generate_interface(StellarObject, "Spectrum"),
-        generate_interface(StellarSessionMatch, "StellarSessionMatch"),
+        generate_interface(StarTransfer, "Spectrum"),
         generate_interface(CatalogMatchQuality, "CatalogMatchQuality"),
         generate_interface(OverlayStar, "OverlayStar"),
         generate_interface(TargetStarCount, "TargetStarCount"),
-        generate_interface(SpectroscopyResult, "SpectroscopyResult"),
         generate_interface(SpectralExtractionDiagnostics, "SpectralExtractionDiagnostics"),
         generate_interface(DifferentialRefractionRecord, "DifferentialRefractionRecord"),
         generate_interface(MeasuredLineSpread, "MeasuredLineSpread"),
-        generate_interface(SpectralNoiseModelRecord, "SpectralNoiseModelRecord"),
-        generate_interface(ReddeningRecord, "ReddeningRecord"),
-        generate_interface(LineIndexClassification, "LineIndexClassification"),
         generate_interface(GaiaXpBandResidual, "GaiaXpBandResidual"),
         generate_interface(GaiaXpComparison, "GaiaXpComparison"),
         generate_interface(GaiaXpBandSummary, "GaiaXpBandSummary"),
@@ -607,12 +666,9 @@ def render_types() -> str:
         generate_interface(StageQualityCheckpoint, "StageQualityCheckpoint"),
         generate_interface(StageQualityRollup, "StageQualityRollup"),
         generate_interface(WavelengthZeroPointLine, "WavelengthZeroPointLine"),
+        generate_interface(WavelengthZeroPointLineCheck, "WavelengthZeroPointLineCheck"),
         generate_interface(WavelengthZeroPointRecord, "WavelengthZeroPointRecord"),
         generate_interface(WavelengthScaleSummary, "WavelengthScaleSummary"),
-        generate_interface(PeriodogramResult, "PeriodogramResult"),
-        generate_interface(TransitCandidate, "TransitCandidate"),
-        generate_interface(SessionPhotometrySummary, "SessionPhotometrySummary"),
-        generate_interface(PhotometryResult, "PhotometryResult"),
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
@@ -764,10 +820,14 @@ def render_types() -> str:
                 BlinkPair,
                 StackReviewStart,
                 StackQualityReport,
+                # `StarTransfer` is written above as `Spectrum`; the transfer
+                # models and enums its fields name follow here.
+                *nested_types(StarTransfer),
             ],
             written,
         )
     )
+    interfaces.extend(render_astropy_shapes())
     interfaces.append(generate_public_interface())
 
     content = header + "\n" + "\n\n".join(interfaces) + "\n"

@@ -21,16 +21,16 @@ Every star ends up with a brightness value, its uncertainty, a timestamp, and a 
 
 ## Star list
 
-`stack_star_list.py` makes the one list of stars that every session of the run measures. The stack's astrometry run has already found the stars on the stacked image and named them from the catalogs (its identification file, `read_stack_identification`). The list holds:
+`stack_star_list.py` makes the one list of stars that every session of the run measures. The stack's astrometry run has already found the stars on the stacked image and named them from the catalogs (its `detections` table, joined with the library's record of each star). The list holds:
 
-- the stack's `matched` stars, each with its library id and name, brightest first;
+- the stack's detected stars that a catalog named, each with its library id, name and measured sky position, brightest first;
 - the Gaia stars that lie on some frame but outside the area the stack kept. The stack is trimmed to the part every frame shares, so the stars near the edge of a single frame are not in its list. These stars come from the local Gaia cache only, with no download, down to the 90th percentile of the stack stars' G magnitudes, and at least 20 px from a frame's edge (design estimate).
 
-A `catalog_only` star (a Gaia star the stack's finder did not detect) is not used: it is fainter than the stack's limit, which is deeper than any single frame. An unmatched detection has no name and is not used.
+A Gaia star the stack's finder did not detect is not in the table: it is fainter than the stack's limit, which is deeper than any single frame. An unnamed detection has no catalog values and is not used.
 
 A Gaia position is for the year 2016. The code moves each outside star by its proper motion (its steady drift across the sky) to the date of each frame. Two sources that lie closer together than the aperture radius become one star: the brighter one is kept and marked as blended, and its flux holds the light of both.
 
-The code places every star from its sky position (`ra_deg`, `dec_deg`) through a frame's map. It never uses the stack's pixel numbers, which count from 1 and may be turned a quarter turn from the frames. The list holds tens of thousands of stars (34,647 stack stars and 23,129 outside stars on M 27), because the stack's identification is not capped by `maximum_identified_stars` (design estimate). Every session measures this list, so a star has the same id in every session (partly measured).
+The code places every star from its sky position (`ra_deg`, `dec_deg`) through a frame's map. It never uses the stack's pixel numbers, which count from 1 and may be turned a quarter turn from the frames. The list holds tens of thousands of stars (34,647 stack stars and 23,129 outside stars on M 27), because the stack's detections are not capped by `maximum_identified_stars` (design estimate). Every session measures this list, so a star has the same id in every session (partly measured).
 
 ## Frame maps
 
@@ -154,7 +154,7 @@ A reviewer can use these values to tell a thin, gap-filled or poorly tracked bri
 
 ## Files
 
-- `stack_star_list.py` makes the run's one star list from the stack's identification.
+- `stack_star_list.py` makes the run's one star list from the stack's detections.
 - `stack_frame_maps.py` gives each frame a sky map from the stack's registration, or from a star-match fit.
 - `frame_mapping.py` reads each frame's map and maps the reference frame's positions onto it.
 - `frame_photometry.py` re-centers stars and measures aperture flux and its error for one star.

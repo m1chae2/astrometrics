@@ -106,12 +106,14 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
 from astrometricslib.pipelines.astrometry.processing.gaia_tile_queries import (
     make_gaia_tile_fetcher,
 )
-from astrometricslib.pipelines.astrometry.processing.simbad_matching import naming_circle
+from astrometricslib.pipelines.astrometry.processing.simbad_matching import naming_circle, simbad_time_budget
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
     SimbadStarNames,
+    aliases_of,
     name_simbad_star,
+    set_aliases,
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.session_identification import (
@@ -486,7 +488,9 @@ def _simbad_names(
     """Ask SIMBAD for the stars of the field and name each one.
 
     The run's own answer is used when its circle holds the circle needed
-    here (`StarIdentifier._simbad_region_for`); otherwise SIMBAD is asked once.
+    here (`StarIdentifier._simbad_region_for`). When the run's own question
+    failed, or its SIMBAD time ran out, SIMBAD is not asked again; otherwise
+    it is asked once.
 
     SIMBAD can return more than one row for one star. Rows with the same
     Gaia DR3 number are joined into one star that holds every identifier of
@@ -558,9 +562,10 @@ def _record_simbad_aliases(
     """Add the SIMBAD names of the named stars to their saved star records.
 
     Only a star whose Gaia number SIMBAD lists, and that the library already
-    has a record for (saved as ``Gaia DR3 <number>``), is touched. Only names
-    the record does not already have are added, to its aliases. No record is
-    created, and no id, name or other field is changed.
+    has a record for (saved as ``Gaia DR3 <number>``) with catalog values, is
+    touched. Only names the record does not already have are added, to the
+    aliases of its catalog values. No record is created, and no id, name or
+    other field is changed.
 
     Parameters
     ----------
@@ -589,10 +594,16 @@ def _record_simbad_aliases(
         return 0
     try:
         catalog_access = CatalogAccess(config)
-        records = catalog_access.get_by_ids("stellar_catalog", sorted(wanted))
+        records = [
+            record
+            for record in catalog_access.get_by_ids("stellar_catalog", sorted(wanted))
+            if record.catalog is not None
+        ]
         gained: dict[str, list[str]] = {}
         for record in records:
-            known = {without_name_prefix(name) for name in (record.id, record.name, *record.aliases) if name}
+            known = {
+                without_name_prefix(name) for name in (record.id, record.name, *aliases_of(record)) if name
+            }
             missing = [name for name in wanted[record.id] if name not in known]
             if missing:
                 gained[record.id] = list(dict.fromkeys(missing))
@@ -615,8 +626,13 @@ def _record_simbad_aliases(
                 The saved record with the new aliases.
             """
             target = existing if existing is not None else updated
-            have = {without_name_prefix(name) for name in (target.id, target.name, *target.aliases) if name}
-            target.aliases = [*target.aliases, *(name for name in gained[updated.id] if name not in have)]
+            have = {
+                without_name_prefix(name) for name in (target.id, target.name, *aliases_of(target)) if name
+            }
+            set_aliases(
+                target,
+                [*aliases_of(target), *(name for name in gained[updated.id] if name not in have)],
+            )
             return target
 
         catalog_access.merge_and_record(
@@ -1272,11 +1288,13 @@ def identify_stack(stack_path: str, *, config: Any = None, drivers: Any = None) 
         raise_if_abandoned()
         return False
 
-    return identify_stack_stars(
-        stack_path,
-        config=config,
-        drivers=drivers,
-        progress=report,
-        should_stop=stopped,
-        job_id=current_job_id(),
-    )
+    # The run's SIMBAD questions share one time limit, as in an astrometry run.
+    with simbad_time_budget():
+        return identify_stack_stars(
+            stack_path,
+            config=config,
+            drivers=drivers,
+            progress=report,
+            should_stop=stopped,
+            job_id=current_job_id(),
+        )

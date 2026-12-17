@@ -1,6 +1,6 @@
 # Using the libraries
 
-Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains running the code, targets, images, stacking, plate solving, light curves, spectra, night planning, results and the reference.
+Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains running the code, targets, images, stacking, plate solving, light curves and stars, spectra, night planning, results, errors and the reference.
 
 ## Running the code
 
@@ -21,7 +21,7 @@ print(page.total, [target.name for target in page.items])
 target = astrometrics.targets.get("M 13")
 ```
 
-A query returns a page with the fields `items` and `total`. The call `targets.get` returns `None` when the target does not exist. Create the target first with `astrometrics.targets.create("M 13")`.
+A query returns a page with the fields `items` and `total`. A page holds at most `limit` items, so `len(page.items)` is the length of the page, and `page.total` is the number of matches in all. When a page is cut short, `page.next_offset` is the `offset` that gives the next page. The call `targets.get` returns `None` when the target does not exist. Create the target first with `astrometrics.targets.create("M 13")`.
 
 ## Images
 
@@ -74,12 +74,22 @@ astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.photometry.run(target, stack)
 astrometrics.targets.update(target)
 
-stars = astrometrics.stars.query(target=target, include=["light_curves"])
-star = stars.items[0]
+star = astrometrics.stars.query(target=target).items[0]
 figure = astrometrics.visualization.plot_photometry(target, star=star)
 ```
 
-Without `include=["light_curves"]`, a star carries its summaries but no light curve points. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
+A star keeps what the app measured apart from what a catalog says. The parts are `star.sky` (the measured position, an Astropy `SkyCoord` with its date), `star.catalog` (the catalog values, or `None`), `star.light_curve`, `star.photometry`, `star.variability` and `star.spectra`.
+
+```python
+print(star.sky.ra.deg, star.sky.dec.deg)
+if star.catalog is not None:
+    print(star.catalog.spectral_type, star.catalog.mag, star.catalog.band)
+print(star.light_curve["time"], star.light_curve["flux"])
+for result in star.variability:
+    print(result.configuration_id, result.p_value, result.q_value)
+```
+
+The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. The light curve and spectra of a star from `stars.query` load the first time they are read, and `stars.get` reads every part at once. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
 
 ## Spectra
 
@@ -93,11 +103,15 @@ astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.spectroscopy.run(target, stack)
 astrometrics.targets.update(target)
 
-spectrum = astrometrics.stars.get_spectrum(star)
+star = astrometrics.stars.get("Vega", required=True)
+spectrum = star.spectrum
+print(spectrum.classification.spectral_type, spectrum.classification.class_probability)
+print(spectrum.data.wavelength[:3], spectrum.data.flux[:3])
+print(spectrum.features["name", "verdict"])
 figure = astrometrics.visualization.plot_spectroscopy(target)
 ```
 
-A target with no spectral data is skipped, not reported as an error.
+`star.spectrum` is the spectrum of the star with the highest signal-to-noise ratio, and `star.spectra` lists every spectrum. The `data` of a spectrum is a specutils `Spectrum`: `data.wavelength` holds the wavelengths in air, in Å, `data.flux` the relative brightness and `data.uncertainty` the 1σ error bar. The type of the spectrum is the one measured from it, and the catalog type is `star.catalog.spectral_type`. A target with no spectral data is skipped, not reported as an error.
 
 ## Night planning and visibility
 
@@ -116,22 +130,31 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 ## Results
 
-A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported.
+A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. A pipeline run returns a result whose `results` field is a dictionary with one entry for each stage. Read it with `get`, which gives `None` when the stage did not run, instead of an index, which raises an error.
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)
+outcome = astrometrics.processing.spectroscopy.run(target, stack)
+print(outcome.results.get("spectroscopy"))
 ```
 
-A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs and reads the log of one. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`.
+A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs and reads the log of one. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. Pass `required=True` to raise `NotFoundError` instead.
 
 ```python
-from astrometricslib.exceptions import PlateSolveFailedError
+from astrometricslib.exceptions import NotFoundError, PlateSolveFailedError
 
 try:
     astrometrics.processing.astrometry.solve("/path/to/image.fits")
 except PlateSolveFailedError:
     print("The star pattern did not match.")
+
+try:
+    star = astrometrics.stars.get("No such star", required=True)
+except NotFoundError:
+    print("The library has no such star.")
 ```
+
+Learn more: [*Introduction to Python Programming*, 14.4 Handling exceptions](https://openstax.org/books/introduction-python-programming/pages/14-4-handling-exceptions).
 
 ## Reference
 
@@ -139,7 +162,8 @@ A call that is not listed in the reference is private and can change without not
 
 ## Summary
 
-- The `Astrometrics` object works with targets, images and the pipelines that process them.
+- The `Astrometrics` object works with targets, images, stars and the pipelines that process them.
+- A star keeps its measured values and its catalog values apart, and its light curve and spectra are Astropy tables and specutils spectra.
 - The `Wayfinder` object plans observations and controls the telescope.
 - A call that builds an answer returns a result object, and every pipeline run records a job.
 - The generated reference lists the public names.

@@ -277,18 +277,17 @@ def test_the_astrometry_stage_uses_the_injected_solver_and_simbad(
     assert names == {f"Fake Star {index}" for index in range(len(STAR_PIXELS))}
 
 
-def test_the_photometry_stage_solves_nothing_and_reads_catalog_answers_through_the_injected_simbad(
+def test_the_photometry_stage_solves_nothing_and_asks_no_online_catalog(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Photometry plate-solves no frame, and reads SIMBAD through the fake.
+    """Photometry plate-solves no frame and asks no online catalog.
 
     The fixture `real_drivers_are_forbidden` makes any built-in plate solver
     or SIMBAD call fail, so the run passes only if photometry used the fakes.
-    The run takes its stars and sky maps from the stack's astrometry, so the
-    fake solver is never asked. The catalogs' variability answers are read once
-    for the run through the injected SIMBAD driver.
+    The run takes its stars, catalog values and sky maps from the stack's
+    astrometry and the library, so the fake solver and the fake SIMBAD are
+    never asked.
     """
-    from astrometricslib.pipelines.photometry import batch
     from astrometricslib.pipelines.test.test_pipeline_tasks import _use_a_synthetic_stack
 
     frame_paths = []
@@ -324,10 +323,6 @@ def test_the_photometry_stage_solves_nothing_and_reads_catalog_answers_through_t
     monkeypatch.setattr("astrometricslib.pipelines.photometry.runner.clear_stale_light_curves", lambda *_a: 0)
     stars = [(f"Fake Star {index}", f"Fake Star {index}", pixel) for index, pixel in enumerate(STAR_PIXELS)]
     _use_a_synthetic_stack(monkeypatch, frame_paths, stars)
-    simbad_drivers_used: list[object] = []
-    monkeypatch.setattr(
-        batch, "fill_catalog_variability", lambda _stars, driver: simbad_drivers_used.append(driver)
-    )
     astrometrics = astrometrics_with_drivers(
         AppConfiguration(), MagicMock(), plate_solve_driver=solver, simbad_driver=simbad
     )
@@ -340,7 +335,7 @@ def test_the_photometry_stage_solves_nothing_and_reads_catalog_answers_through_t
     assert "photometry" in result.results
     assert result.results["photometry"]["starsFound"] == len(STAR_PIXELS)
     assert solver.calls == []
-    assert simbad_drivers_used == [simbad]
+    assert simbad.region_calls == []
 
 
 def test_plate_solve_on_the_star_catalog_uses_the_injected_solver(field_image: str) -> None:

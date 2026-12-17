@@ -20,9 +20,7 @@ from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATI
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality as rg
-from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _TOO_FEW_CONTROLS_REASON,
-)
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
@@ -36,8 +34,8 @@ def make_star(
     resolution: float | None = 12.0,
     processing_failed: bool = False,
     inconclusive_features: int = 0,
-) -> SimpleNamespace:
-    """Build a stand-in star with the spectrum fields the gates read.
+) -> SpectrumRunRecord:
+    """Build a stand-in run record with the spectrum fields the gates read.
 
     Parameters
     ----------
@@ -53,38 +51,32 @@ def make_star(
     processing_failed : `bool`, optional
         Whether the star's processing checkpoint has a failed metric.
     inconclusive_features : `int`, optional
-        How many named features have no verdict (too few control positions).
+        How many named features have no verdict (not measurable: too few
+        control positions, so no p-value).
 
     Returns
     -------
-    star : `SimpleNamespace`
-        A star whose ``spectroscopy`` carries those fields.
+    record : `SpectrumRunRecord`
+        A record that carries those fields.
     """
     # The catalog type is the same as the measured one when they agree, and
     # three classes away when they do not.
     catalog_type = None if agrees is None else (spectral_type if agrees else "B0V")
-    return SimpleNamespace(
-        spectral_type=catalog_type,
-        spectroscopy=SimpleNamespace(
-            self_determined_spectral_type=spectral_type,
-            rms_gap_to_second_best=None,
-            probable_spectral_features=[{"p_value_method": method} for method in methods]
-            + [
-                {"verdict": "inconclusive", "reason": _TOO_FEW_CONTROLS_REASON}
-                for _ in range(inconclusive_features)
-            ],
-            resolution_element_angstrom=resolution,
-            dispersion_angle=0.0,
-            trail_width_px=[3.0, 3.2],
-            stage_quality=[
-                StageQualityCheckpoint(
-                    stage="processing",
-                    metrics=[
-                        metric("classification_rms", 0.3 if processing_failed else 0.05, "", 0.15, False)
-                    ],
-                )
-            ],
-        ),
+    return SpectrumRunRecord(
+        star_id="S",
+        catalog_spectral_type=catalog_type,
+        self_determined_spectral_type=spectral_type,
+        probable_spectral_features=[{"p_value_method": method} for method in methods]
+        + [
+            {"verdict": "not_measurable", "flags": ["too_few_controls"]} for _ in range(inconclusive_features)
+        ],
+        resolution_element_angstrom=resolution,
+        stage_quality=[
+            StageQualityCheckpoint(
+                stage="processing",
+                metrics=[metric("classification_rms", 0.3 if processing_failed else 0.05, "", 0.15, False)],
+            )
+        ],
     )
 
 
@@ -169,34 +161,27 @@ def test_classification_gate_fails_for_each_reason_the_limits_define() -> None:
     as the star's own fields. A subtype-only tie is reported in the gate's
     detail but leaves it passed, and a clear match passes too.
     """
-    from astrometricslib.models.stellar_source import (
-        AMBIGUOUS_RMS_GAP,
-        NO_GOOD_MATCH_RMS,
-        SpectroscopyResult,
-        StellarObject,
-    )
+    from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
     from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
         build_spectral_classification_concerns,
     )
 
-    def star(best: float, second: float, second_type: str = "M0V") -> StellarObject:
-        """Build a classified K5V star with the given best and second RMS.
+    def star(best: float, second: float, second_type: str = "M0V") -> SpectrumRunRecord:
+        """Build a classified K5V record with the given best and second RMS.
 
         Returns
         -------
-        star : `StellarObject`
-            The star.
+        record : `SpectrumRunRecord`
+            The record.
         """
-        return StellarObject(
-            id="S",
-            spectroscopy=SpectroscopyResult(
-                self_determined_spectral_type="K5V",
-                self_determined_spectral_type_rms=best,
-                self_determined_spectral_type_candidates=[
-                    {"spectral_type": "K5V", "rms": best},
-                    {"spectral_type": second_type, "rms": second},
-                ],
-            ),
+        return SpectrumRunRecord(
+            star_id="S",
+            self_determined_spectral_type="K5V",
+            self_determined_spectral_type_rms=best,
+            self_determined_spectral_type_candidates=[
+                {"spectral_type": "K5V", "rms": best},
+                {"spectral_type": second_type, "rms": second},
+            ],
         )
 
     poor_star = star(NO_GOOD_MATCH_RMS.default + 0.05, 0.5)
@@ -244,6 +229,27 @@ def test_feature_gate_warns_when_a_named_feature_has_no_verdict() -> None:
     assert unchecked.status is GateStatus.NOT_CHECKED
 
 
+def test_a_not_measurable_feature_with_a_p_value_is_not_a_feature_without_a_verdict() -> None:
+    """A noise-limited detection was still tested, so it has a p-value."""
+    star = make_star(methods=())
+    star.probable_spectral_features = [
+        {"verdict": "not_measurable", "p_value": 0.003, "p_value_method": "control_windows"}
+    ]
+
+    facts = rg.spectrum_facts([star])
+
+    assert facts["feature_stars_tested"] == 1
+    assert facts["feature_stars_inconclusive"] == 0
+
+
+def test_a_row_stored_before_the_not_measurable_verdict_still_counts() -> None:
+    """An old "inconclusive" feature with a reason has no verdict."""
+    star = make_star(methods=())
+    star.probable_spectral_features = [{"verdict": "inconclusive", "reason": "too few control positions"}]
+
+    assert rg.spectrum_facts([star])["feature_stars_inconclusive"] == 1
+
+
 def test_spectrum_facts_counts_stars_with_an_inconclusive_feature_once() -> None:
     """Two inconclusive features on one star count that star once."""
     facts = rg.spectrum_facts([make_star(inconclusive_features=2), make_star()])
@@ -284,9 +290,9 @@ def test_resolution_gate_names_how_many_spectra_were_measured() -> None:
     assert "1 of 2" in gate.detail
 
 
-def test_stars_without_a_spectrum_are_not_counted() -> None:
-    """A star that has no spectroscopy result adds nothing."""
-    facts = rg.spectrum_facts([SimpleNamespace(spectroscopy=None), make_star()])
+def test_each_finished_spectrum_is_counted_once() -> None:
+    """Each finished spectrum adds one to the count."""
+    facts = rg.spectrum_facts([make_star()])
 
     assert facts["spectra"] == 1
 
@@ -295,6 +301,7 @@ def test_the_real_validate_output_records_the_gates() -> None:
     """The runner puts the gates on the summary and flags what failed."""
     stars = [make_star(agrees=False)]
     spectroscopy = SimpleNamespace(
+        last_run_records=stars,
         last_run_zero_order_saturation_fractions=[0.02],
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
@@ -304,7 +311,7 @@ def test_the_real_validate_output_records_the_gates() -> None:
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
-        stellar_objects=stars,
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=1, position_only=0, unresolved=0
@@ -373,7 +380,7 @@ def test_processing_quality_gate_is_not_checked_without_a_classified_spectrum() 
     no_spectra = run_gates([])[rg.PROCESSING_QUALITY_GATE_NAME]
     unclassified = run_gates([make_star("Unknown", processing_failed=True)])[rg.PROCESSING_QUALITY_GATE_NAME]
     old_star = make_star()
-    del old_star.spectroscopy.stage_quality
+    old_star.stage_quality = []
     without_checkpoint = run_gates([old_star])[rg.PROCESSING_QUALITY_GATE_NAME]
 
     assert no_spectra.status is GateStatus.NOT_CHECKED
@@ -390,6 +397,7 @@ def test_the_real_validate_output_records_the_stage_quality_summary() -> None:
     """The runner puts the per-stage roll-up on the summary's metrics."""
     stars = [make_star(processing_failed=True), make_star()]
     spectroscopy = SimpleNamespace(
+        last_run_records=stars,
         last_run_zero_order_saturation_fractions=[0.0],
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
@@ -399,7 +407,7 @@ def test_the_real_validate_output_records_the_stage_quality_summary() -> None:
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
-        stellar_objects=stars,
+        stellar_objects=[],
         payload={
             "star_id_breakdown": StarIdentificationBreakdown(
                 catalog_matched=2, position_only=0, unresolved=0

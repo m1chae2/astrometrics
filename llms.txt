@@ -7,15 +7,15 @@ Paths are relative to the repository root. The documentation site has seven grou
 ## Introduction
 
 - [Overview](documentation/introduction/overview.md): what the app produces, the organization of data by target, the pipelines and the documentation sections.
-- [Stored data](documentation/introduction/stored_data.md): targets, frames, stacks, equipment and the other data the app stores.
+- [Stored data](documentation/introduction/stored_data.md): targets, frames, stacks, equipment, and the star record that keeps measured values (position, light curve, variability, spectra) apart from catalog values.
 - [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/analytics/result_quality/.
 
 ## Astronomy basics
 
 - [Images and calibration](documentation/basics/images_and_calibration.md): light frames, noise, and dark, flat and bias frames.
-- [Sky positions](documentation/basics/sky_positions.md): sky coordinates, plate solving and star catalogs.
-- [Brightness and variable stars](documentation/basics/brightness.md): magnitudes, comparison stars and light curves.
-- [Spectra](documentation/basics/spectra.md): gratings, absorption lines and star classes.
+- [Sky positions](documentation/basics/sky_positions.md): sky coordinates, star catalogs, measured and catalog positions, and plate solving.
+- [Brightness and variable stars](documentation/basics/brightness.md): magnitudes, comparison stars, airmass and barycentric time, error bars, chance of noise and light curves.
+- [Spectra](documentation/basics/spectra.md): gratings, absorption and emission lines, star classes and their likely range, dust reddening and redshift.
 - [Moving objects](documentation/basics/moving_objects.md): asteroids and objects that look similar.
 
 ## Pipelines

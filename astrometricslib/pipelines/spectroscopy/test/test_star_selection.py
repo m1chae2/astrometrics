@@ -14,20 +14,23 @@ from typing import Any
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.shared.catalog_star_identity import gaia_dr3_source_id_of
-from astrometricslib.pipelines.shared.star_recording import is_unresolved_star
 from astrometricslib.pipelines.spectroscopy.pipeline import (
     SpectroscopyPipeline,
     count_trail_samples_on_frame,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import compare_to_catalog
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import gaia_xp_precheck
+from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
     STATUS_NOT_NEEDED,
     correct_neighbor_wings,
 )
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import EXTENDED_TARGET_SPECTRAL_TYPE
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    SpectralPlacement,
+    is_unnamed_placement,
+)
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
 )
@@ -65,15 +68,15 @@ def _build_pipeline() -> SpectroscopyPipeline:
     return SpectroscopyPipeline(config=config)
 
 
-def _star(name: str, x: float, y: float) -> StellarObject:
-    """Build a detected star with a given id.
+def _star(name: str, x: float, y: float) -> SpectralPlacement:
+    """Build the dot of a star with a given id.
 
     Returns
     -------
-    star : `StellarObject`
-        A star at the pixel position.
+    star : `SpectralPlacement`
+        A dot at the pixel position.
     """
-    return StellarObject(id=name, star_data={"xcentroid": x, "ycentroid": y})
+    return SpectralPlacement(star_id=name, x=x, y=y, position_source="placed")
 
 
 def _ids(stars: list) -> list[str]:
@@ -84,7 +87,7 @@ def _ids(stars: list) -> list[str]:
     ids : `list` [`str`]
         The ids, in order.
     """
-    return [star.id for star in stars]
+    return [star.star_id for star in stars]
 
 
 def test_a_trail_that_starts_off_the_image_has_no_samples() -> None:
@@ -172,14 +175,10 @@ def test_a_position_only_star_is_analyzed() -> None:
 
 
 def test_the_extended_target_is_never_left_out_for_its_name() -> None:
-    """A nebula or cluster is kept even with a placeholder-looking id."""
+    """A dot measured as extended is kept with a placeholder id."""
     pipeline = _build_pipeline()
-    nebula = StellarObject(
-        id="Star_9",
-        stellar_spectral_type=EXTENDED_TARGET_SPECTRAL_TYPE,
-        star_data={"xcentroid": 400.0, "ycentroid": 100.0},
-        spectroscopy=SpectroscopyResult(extraction_radius=60),
-    )
+    nebula = _star("Star_9", 400.0, 100.0)
+    pipeline._extended_radii = {"Star_9": 60}
 
     selection = pipeline.select_stars_for_spectra(IMAGE, [nebula, _star("GAIA_A", 100, 100)], 1)
 
@@ -216,19 +215,14 @@ def test_process_records_the_counts_and_hands_the_neighbors_on(monkeypatch: pyte
         return []
 
     monkeypatch.setattr(SpectroscopyPipeline, "process_image", fake_process_image)
-    context = SimpleNamespace(
-        image=IMAGE,
-        extended_target=None,
-        extended_source_hint=None,
-        stellar_objects=[
-            _star("GAIA_A", 100, 100),
-            _star("Star_1", 105, 100),
-            _star("GAIA_B", 200, 850),
-            _star("GAIA_C", 300, 100),
-        ],
-    )
+    placements = [
+        _star("GAIA_A", 100, 100),
+        _star("Star_1", 105, 100),
+        _star("GAIA_B", 200, 850),
+        _star("GAIA_C", 300, 100),
+    ]
 
-    assert pipeline.process(context, limit=2) == []
+    assert pipeline.process(IMAGE, placements, limit=2) == []
 
     assert pipeline.last_run_skipped_no_trail_count == 1
     assert pipeline.last_run_skipped_unidentified_count == 1
@@ -257,13 +251,13 @@ def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch:
         """Record the results the wing step receives."""
         wing_inputs.append(list(results))
 
-    def fake_apply(self: SpectroscopyPipeline, star: Any, result: Any, image: Any) -> None:
+    def fake_apply(self: SpectroscopyPipeline, placement: Any, result: Any, image: Any) -> None:
         """Record which stars were analyzed."""
-        applied.append(star.id)
+        applied.append(placement.star_id)
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", fake_single_star)
     monkeypatch.setattr(SpectroscopyPipeline, "_subtract_neighbor_wings", fake_wings)
-    monkeypatch.setattr(SpectroscopyPipeline, "_apply_result_to_stellar_object", fake_apply)
+    monkeypatch.setattr(SpectroscopyPipeline, "_build_spectrum_record", fake_apply)
     monkeypatch.setattr(SpectroscopyPipeline, "_is_below_feature_limit", lambda *_arguments: False)
     neighbor = _star("Star_1", 105, 100)
     analyzed = _star("GAIA_A", 100, 100)
@@ -272,7 +266,7 @@ def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch:
         IMAGE, target_stars=[analyzed, neighbor], auto_detect_angle=False, neighbor_only_stars=[neighbor]
     )
 
-    assert [result["star_source"].id for result in results] == ["GAIA_A"]
+    assert [result["star_source"].star_id for result in results] == ["GAIA_A"]
     assert applied == ["GAIA_A"]
     assert [result.get("is_neighbor_only") for result in wing_inputs[0]] == [None, True]
 
@@ -289,7 +283,7 @@ def test_the_wing_step_corrects_no_neighbor_only_star() -> None:
 
 def _run_with_neighbor(
     monkeypatch: pytest.MonkeyPatch,
-    neighbor: StellarObject,
+    neighbor: SpectralPlacement,
     signal_to_noise: float | None,
 ) -> list[dict]:
     """Process one identified star and one neighbor-only star.
@@ -298,8 +292,8 @@ def _run_with_neighbor(
     ----------
     monkeypatch : `pytest.MonkeyPatch`
         Replaces the extraction and the analysis.
-    neighbor : `StellarObject`
-        The neighbor-only star.
+    neighbor : `SpectralPlacement`
+        The neighbor-only dot.
     signal_to_noise : `float` or `None`
         What the fake analysis measures.
 
@@ -323,14 +317,15 @@ def _run_with_neighbor(
         extractions.append(pos)
         return {"zero_order_saturated_pixel_fraction": 0.0, "target_pos": pos}
 
-    def fake_apply(self: SpectroscopyPipeline, star: Any, result: Any, image: Any) -> None:
+    def fake_apply(self: SpectroscopyPipeline, placement: Any, result: Any, image: Any) -> None:
         """Give the star a spectrum with the chosen signal to noise."""
-        star.spectroscopy = SpectroscopyResult(wavelengths_angstrom=[5000.0], intensities=[1.0])
-        star.spectroscopy.input_quality = SimpleNamespace(signal_to_noise=signal_to_noise)
-        star.star_data["xcentroid"] = -1.0
+        result["spectrum"] = object()
+        result["analysis_signal_to_noise"] = signal_to_noise
+        self.last_run_records.append(SpectrumRunRecord(star_id=placement.star_id))
+        placement.x = -1.0
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", fake_single_star)
-    monkeypatch.setattr(SpectroscopyPipeline, "_apply_result_to_stellar_object", fake_apply)
+    monkeypatch.setattr(SpectroscopyPipeline, "_build_spectrum_record", fake_apply)
     monkeypatch.setattr(SpectroscopyPipeline, "_is_below_feature_limit", lambda *_arguments: False)
     analyzed = _star("GAIA_A", 100, 100)
     results = pipeline.process_image(
@@ -347,12 +342,10 @@ def test_a_strong_unidentified_star_is_kept_under_a_position_id(monkeypatch: pyt
 
     results = _run_with_neighbor(monkeypatch, neighbor, MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default)
 
-    assert [result["star_source"].id for result in results] == ["GAIA_A", "FIELD_J299.7668+22.6288"]
-    assert neighbor.name == neighbor.id
-    assert neighbor.is_catalog_identified is False
+    assert [result["star_source"].star_id for result in results] == ["GAIA_A", "FIELD_J299.7668+22.6288"]
     assert results[1].get("possible_neighbor_contamination") is None
     assert results[1]["neighbor_wing_status"].startswith("skipped:")
-    assert not is_unresolved_star(neighbor)
+    assert not is_unnamed_placement(neighbor)
 
 
 @pytest.mark.parametrize("signal_to_noise", [MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default - 0.01, None])
@@ -362,15 +355,13 @@ def test_a_weak_unidentified_star_is_left_as_it_was(
     """Below the limit, or unmeasured, stays a placeholder to be dropped."""
     neighbor = _star("Star_1", 105, 100)
     neighbor.right_ascension, neighbor.declination = 299.7668, 22.6288
-    earlier_spectroscopy = neighbor.spectroscopy
 
     results = _run_with_neighbor(monkeypatch, neighbor, signal_to_noise)
 
-    assert [result["star_source"].id for result in results] == ["GAIA_A"]
-    assert neighbor.id == "Star_1"
-    assert neighbor.spectroscopy is earlier_spectroscopy
-    assert neighbor.star_data["xcentroid"] == 105
-    assert is_unresolved_star(neighbor)
+    assert [result["star_source"].star_id for result in results] == ["GAIA_A"]
+    assert neighbor.star_id == "Star_1"
+    assert neighbor.x == 105
+    assert is_unnamed_placement(neighbor)
 
 
 def test_a_strong_star_with_no_sky_position_is_not_stored(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -379,8 +370,8 @@ def test_a_strong_star_with_no_sky_position_is_not_stored(monkeypatch: pytest.Mo
 
     results = _run_with_neighbor(monkeypatch, neighbor, 50.0)
 
-    assert [result["star_source"].id for result in results] == ["GAIA_A"]
-    assert neighbor.id == "Star_1"
+    assert [result["star_source"].star_id for result in results] == ["GAIA_A"]
+    assert neighbor.star_id == "Star_1"
 
 
 def test_a_position_only_star_uses_nothing_that_needs_a_catalog_identity() -> None:
@@ -389,7 +380,7 @@ def test_a_position_only_star_uses_nothing_that_needs_a_catalog_identity() -> No
 
     assert gaia_dr3_source_id_of(star) is None
     assert gaia_xp_precheck(None, np.ones(5)) is not None
-    comparison = compare_to_catalog(star.spectral_type, "G2V", None, star.b_minus_v, 0.6)
+    comparison = compare_to_catalog(None, "G2V", None, None, 0.6)
     assert comparison.spectral_type_note == ""
     assert comparison.b_minus_v_difference_mag is None
     assert comparison.colour_note == ""

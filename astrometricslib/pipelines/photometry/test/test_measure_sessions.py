@@ -27,15 +27,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.photometry import batch
 from astrometricslib.pipelines.photometry.pre_processing import run_frame_measurement
 from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import wcs_from_solved_header
 from astrometricslib.pipelines.photometry.pre_processing.stack_frame_maps import FrameMap, FrameMaps
-from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import (
-    RunStarList,
-    seed_stars_for_session,
-)
+from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import RunStarList
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_photometry_fits
 
 FRAME_SHAPE = (200, 200)
@@ -81,8 +78,8 @@ def _write_session(
     return paths
 
 
-def _run_inputs(paths: list[str]) -> tuple[RunStarList, FrameMaps, list[StellarObject]]:
-    """Build the run's star list, sky maps and catalog records.
+def _run_inputs(paths: list[str]) -> tuple[RunStarList, FrameMaps]:
+    """Build the run's star list and sky maps.
 
     Parameters
     ----------
@@ -91,9 +88,9 @@ def _run_inputs(paths: list[str]) -> tuple[RunStarList, FrameMaps, list[StellarO
 
     Returns
     -------
-    star_list, frame_maps, prototypes : `tuple`
-        The list of the five stars, a map for each frame, and the records the
-        catalog answers would be read into.
+    star_list, frame_maps : `tuple`
+        The list of the five stars (with no catalog values), and a map for
+        each frame.
     """
     wcs = wcs_from_solved_header(drifted_frame_solves(paths, FRAME_SHAPE, (0.0, 0.0))[paths[0]].header)
     pixels = np.array([*BRIGHT_PIXELS, FAINT_PIXEL])
@@ -111,11 +108,17 @@ def _run_inputs(paths: list[str]) -> tuple[RunStarList, FrameMaps, list[StellarO
         pmra_mas_per_year=np.full(count, np.nan),
         pmdec_mas_per_year=np.full(count, np.nan),
         blended=np.zeros(count, dtype=bool),
+        catalog_mag=np.full(count, np.nan),
+        catalog_band=[None] * count,
+        b_minus_v=np.full(count, np.nan),
+        ambiguous=np.zeros(count, dtype=bool),
+        listed_variable=np.zeros(count, dtype=bool),
+        catalog=[None] * count,
     )
     frame_maps = FrameMaps(
         maps={path: FrameMap(wcs, FRAME_SHAPE[1], FRAME_SHAPE[0], "composed", None) for path in paths}
     )
-    return star_list, frame_maps, seed_stars_for_session(star_list)
+    return star_list, frame_maps
 
 
 def _measure(paths_by_session: list[list[str]], max_workers: int) -> list:
@@ -134,7 +137,7 @@ def _measure(paths_by_session: list[list[str]], max_workers: int) -> list:
         One analyzer per session.
     """
     every_path = [path for paths in paths_by_session for path in paths]
-    star_list, frame_maps, prototypes = _run_inputs(every_path)
+    star_list, frame_maps = _run_inputs(every_path)
     sessions = [
         SimpleNamespace(id=f"night-{index}", frame_paths=paths)
         for index, paths in enumerate(paths_by_session)
@@ -144,7 +147,6 @@ def _measure(paths_by_session: list[list[str]], max_workers: int) -> list:
         target=SimpleNamespace(id="M 99", ra=None, dec=None),
         star_list=star_list,
         frame_maps=frame_maps,
-        catalog_prototypes=prototypes,
         id_prefix_enabled=len(sessions) > 1,
         apertures=[(75.0, None)] * len(sessions),
         max_workers=max_workers,
@@ -183,15 +185,14 @@ def test_all_sessions_share_one_pool_and_it_gives_the_in_process_answers(
     # through one pool.
     assert pool_starts == [5]
     for in_process_analyzer, pooled_analyzer in zip(in_process, pooled, strict=True):
-        assert [star.id for star in pooled_analyzer.stellar_objects] == [
-            star.id for star in in_process_analyzer.stellar_objects
+        assert [state.star_id for state in pooled_analyzer.states] == [
+            state.star_id for state in in_process_analyzer.states
         ]
-        for expected, found in zip(
-            in_process_analyzer.stellar_objects, pooled_analyzer.stellar_objects, strict=True
-        ):
-            assert found.photometry.fluxes == pytest.approx(expected.photometry.fluxes, rel=1e-12)
-            assert found.photometry.flux_errors == pytest.approx(expected.photometry.flux_errors, rel=1e-12)
-            assert found.photometry.timestamps == expected.photometry.timestamps
+        for expected, found in zip(in_process_analyzer.states, pooled_analyzer.states, strict=True):
+            assert found.curve.flux == pytest.approx(expected.curve.flux, rel=1e-12)
+            assert found.curve.flux_err == pytest.approx(expected.curve.flux_err, rel=1e-12)
+            np.testing.assert_array_equal(found.curve.time_utc, expected.curve.time_utc)
+            np.testing.assert_array_equal(found.curve.frame_index, expected.curve.frame_index)
 
 
 def test_with_a_graphics_card_the_frames_are_measured_here_and_no_pool_starts(
@@ -233,7 +234,7 @@ def test_with_a_graphics_card_the_frames_are_measured_here_and_no_pool_starts(
 
     # Two passes on the reference frame and one for each of the three others.
     assert len(card_calls) == 5
-    assert len(analyzer.stellar_objects[0].photometry.fluxes) == 4
+    assert len(analyzer.states[0].curve) == 4
 
 
 def test_light_curves_hold_the_runs_stars_in_time_order(tmp_path: Path) -> None:
@@ -242,11 +243,11 @@ def test_light_curves_hold_the_runs_stars_in_time_order(tmp_path: Path) -> None:
 
     (analyzer,) = _measure([session], max_workers=1)
 
-    assert [star.id for star in analyzer.stellar_objects[:4]] == [f"Gaia DR3 {index}" for index in range(4)]
-    for star in analyzer.stellar_objects:
-        assert star.photometry.timestamps == sorted(star.photometry.timestamps)
-        assert len(star.photometry.timestamps) == 4
-        assert len(star.photometry.flux_errors) == 4
+    assert [state.star_id for state in analyzer.states[:4]] == [f"Gaia DR3 {index}" for index in range(4)]
+    for state in analyzer.states:
+        assert np.all(np.diff(state.curve.time_utc) >= 0)
+        assert len(state.curve.time_utc) == 4
+        assert len(state.curve.flux_err) == 4
     assert analyzer.frame_paths_in_order == session
     assert analyzer.reference_wcs is not None
     assert analyzer.reference_map_problem is None
@@ -258,11 +259,13 @@ def test_the_light_curve_signal_to_noise_follows_its_definition(tmp_path: Path) 
 
     (analyzer,) = _measure([session], max_workers=1)
 
-    bright, faint = analyzer.stellar_objects[0], analyzer.stellar_objects[-1]
-    ratios = np.array(bright.photometry.fluxes) / np.array(bright.photometry.flux_errors)
-    assert analyzer.light_curve_signal_to_noise[bright.id] == pytest.approx(float(np.median(ratios)) * 2.0)
-    assert analyzer.light_curve_signal_to_noise[bright.id] > 250.0
-    assert analyzer.light_curve_signal_to_noise[faint.id] < 250.0
+    bright, faint = analyzer.states[0], analyzer.states[-1]
+    ratios = bright.curve.flux / bright.curve.flux_err
+    assert analyzer.light_curve_signal_to_noise[bright.star_id] == pytest.approx(
+        float(np.median(ratios)) * 2.0
+    )
+    assert analyzer.light_curve_signal_to_noise[bright.star_id] > 250.0
+    assert analyzer.light_curve_signal_to_noise[faint.star_id] < 250.0
 
 
 def test_the_best_exposure_group_sets_a_stars_signal_to_noise(tmp_path: Path) -> None:
@@ -272,18 +275,18 @@ def test_the_best_exposure_group_sets_a_stars_signal_to_noise(tmp_path: Path) ->
 
     (analyzer,) = _measure([long_exposures + short_exposures], max_workers=1)
 
-    faint = analyzer.stellar_objects[-1]
+    faint = analyzer.states[-1]
     only_long = _snr_of_group(faint, [0, 1, 2])
     only_short = _snr_of_group(faint, [3, 4, 5])
-    assert analyzer.light_curve_signal_to_noise[faint.id] == pytest.approx(max(only_long, only_short))
+    assert analyzer.light_curve_signal_to_noise[faint.star_id] == pytest.approx(max(only_long, only_short))
 
 
-def _snr_of_group(star: StellarObject, rows: list[int]) -> float:
+def _snr_of_group(star: StarRunState, rows: list[int]) -> float:
     """Work out one exposure group's light-curve signal-to-noise of a star.
 
     Parameters
     ----------
-    star : `StellarObject`
+    star : `StarRunState`
         The star, with its measured light curve.
     rows : `list` [`int`]
         The star's points that belong to the group.
@@ -293,8 +296,8 @@ def _snr_of_group(star: StellarObject, rows: list[int]) -> float:
     value : `float`
         The median of flux over error times the square root of the points.
     """
-    flux = np.array(star.photometry.fluxes)[rows]
-    error = np.array(star.photometry.flux_errors)[rows]
+    flux = star.curve.flux[rows]
+    error = star.curve.flux_err[rows]
     return float(np.median(flux / error) * np.sqrt(len(rows)))
 
 
@@ -317,7 +320,7 @@ def test_a_stars_own_centroid_is_decided_once_from_the_reference_frame(tmp_path:
     reference frame put it.
     """
     session = _write_session(tmp_path, "a", 0, 4, 30.0)
-    star_list, frame_maps, _prototypes = _run_inputs(session)
+    star_list, frame_maps = _run_inputs(session)
     wcs = wcs_from_solved_header(drifted_frame_solves(session, FRAME_SHAPE, (0.0, 0.0))[session[0]].header)
     shifted = np.array([
         [BRIGHT_PIXELS[0][0] + 1.2, BRIGHT_PIXELS[0][1]],
@@ -331,16 +334,14 @@ def test_a_stars_own_centroid_is_decided_once_from_the_reference_frame(tmp_path:
         target=SimpleNamespace(id="M 99", ra=None, dec=None),
         star_list=star_list,
         frame_maps=frame_maps,
-        catalog_prototypes=seed_stars_for_session(star_list),
         id_prefix_enabled=False,
         apertures=[(75.0, None)],
         max_workers=1,
     )
 
-    accepted = analyzer.stellar_objects[0].star_data
-    refused = analyzer.stellar_objects[1].star_data
-    assert accepted["xcentroid"] == pytest.approx(BRIGHT_PIXELS[0][0], abs=0.3)
-    assert refused["xcentroid"] == pytest.approx(BRIGHT_PIXELS[1][0] + 6.0, abs=0.01)
+    accepted, refused = analyzer.states[0], analyzer.states[1]
+    assert accepted.x_px == pytest.approx(BRIGHT_PIXELS[0][0], abs=0.3)
+    assert refused.x_px == pytest.approx(BRIGHT_PIXELS[1][0] + 6.0, abs=0.01)
 
 
 def test_a_drifting_star_keeps_its_reference_centroid_offset() -> None:
@@ -380,7 +381,7 @@ def test_a_stars_decision_is_made_once_for_the_run(tmp_path: Path) -> None:
             path, stars, date_obs=moment.isoformat(), exptime_s=30.0, shape=FRAME_SHAPE, seed=index
         )
         second.append(str(path))
-    star_list, frame_maps, _prototypes = _run_inputs(first + second)
+    star_list, frame_maps = _run_inputs(first + second)
     wcs = wcs_from_solved_header(
         drifted_frame_solves(first + second, FRAME_SHAPE, (0.0, 0.0))[first[0]].header
     )
@@ -397,12 +398,11 @@ def test_a_stars_decision_is_made_once_for_the_run(tmp_path: Path) -> None:
         target=SimpleNamespace(id="M 99", ra=None, dec=None),
         star_list=star_list,
         frame_maps=frame_maps,
-        catalog_prototypes=seed_stars_for_session(star_list),
         id_prefix_enabled=True,
         apertures=[(75.0, None)] * 2,
         max_workers=1,
     )
 
-    positions = [analyzer.stellar_objects[1].star_data["xcentroid"] for analyzer in analyzers]
+    positions = [analyzer.states[1].x_px for analyzer in analyzers]
     assert positions[0] == pytest.approx(BRIGHT_PIXELS[1][0] + 6.0, abs=0.01)
     assert positions[1] == pytest.approx(BRIGHT_PIXELS[1][0] + 6.0, abs=0.01)

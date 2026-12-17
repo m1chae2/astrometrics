@@ -102,7 +102,7 @@ A star that Gaia DR3 lists is saved under its Gaia number, such as `Gaia DR3 202
 
 ## SIMBAD object types
 
-When a detected star is matched to SIMBAD, the star keeps every object type SIMBAD lists for it (`simbad_object_types`, such as `*|**|EB*|SB*|V*`). `StellarObject.known_variability` reads them (see `models/known_variability.py`). The codes mean:
+When a detected star is matched to SIMBAD, the star keeps every object type SIMBAD lists for it (`catalog.object_types`, such as `*`, `**`, `EB*`, `SB*` and `V*`). `catalog.variability` is made from them (see `models/known_variability.py`). The codes mean:
 
 - `EB*`: an eclipsing binary, a pair of stars whose orbit makes them pass in front of each other and dim.
 - `SB*`: a spectroscopic binary, a pair seen as one star whose spectrum shows the orbit.

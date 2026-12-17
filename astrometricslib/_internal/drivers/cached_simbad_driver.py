@@ -12,7 +12,10 @@ The three kinds of question are stored differently:
 - ``query_region`` (the stars and objects around a point) is cut into sky
   tiles, so two images of the same field share one stored answer. Each tile is
   asked for as the circle that holds it, and the rows inside the wanted circle
-  are returned.
+  are returned. A tile with no stored answer of its own is read from the
+  stored answer of the next coarser tile level that holds it, when that is
+  fresh, so answers stored before the tile level changed still serve, even
+  offline. One info line per question says how many tiles were asked live.
 - ``query_object`` (one name) is stored under the name, in lower case, with the
   columns asked for.
 - ``query_tap`` (a free ADQL question, as the Enhance object list asks) is
@@ -34,6 +37,7 @@ from astrometricslib._internal.drivers.astroquery_simbad_driver import Astroquer
 from astrometricslib._internal.drivers.catalog_cache import (
     SIMBAD_ANSWER_LIFETIME_DAYS,
     SIMBAD_ANSWER_TILE_LEVEL,
+    SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,
     answer_for_cone,
     answer_through_cache,
 )
@@ -152,6 +156,10 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
             fetch_circle=fetch_circle,
             key_columns=_ROW_KEY_COLUMNS,
             allow_live=allow_live,
+            coarser_level=SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,
+            rows_inside_circle=lambda table, ra, dec, circle_radius: self._inside_cone(
+                table, SkyCoord(ra * u.deg, dec * u.deg), circle_radius
+            ),
         )
         if tiles is None:
             return None

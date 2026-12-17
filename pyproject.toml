@@ -64,6 +64,11 @@ dependencies = [
     "scikit-image>=0.27.0rc1; python_version >= '3.15'",
     "pydantic>=1.10",
     "scipy",
+    # 2.0 or newer: the spectrum class is `Spectrum` (it was `Spectrum1D`). It
+    # carries each star's spectrum with its 1-sigma uncertainty (#239).
+    "specutils>=2.0",
+    # The CCM89 interstellar extinction law (#239), in place of our own copy.
+    "dust-extinction>=1.7",
     "tomlkit", # format-preserving TOML read/write for astrometrics.config.toml
     "uvicorn",
     "websockets", # uvicorn's WebSocket support (/ws/events, /ws/rpc, /ws/terminal)
@@ -328,6 +333,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "build/linux/record_performance.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"astrometricslib/models/test/test_astropy_fields.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # runs a fresh Python to check that importing astrometricslib does not import specutils
 "backend/tests/test_observatory_source.py" = ["suspicious-subprocess-import", "start-process-with-partial-path"] # starts a `sleep` to check that a restart ends child processes
 "build/tpm/preflight.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form pgrep, read only
 "build/tpm/cold_cache.py" = ["suspicious-subprocess-import"] # list-form fincore and vmtouch, read only
@@ -405,6 +411,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "conftest.py" = ["banned-api"] # and the root test configuration
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library
+"build/agent_tools/benchmark_star_query.py" = ["banned-api"] # saves made-up star records through the private catalog access; star records come only from detections
 "build/agent_tools/validate_plate_solution_check.py" = ["banned-api"] # runs the private plate-solution check on shifted solutions of a library copy; no public call takes a shifted map
 "build/agent_tools/plate_solver_study/judge.py" = ["banned-api"] # measures saved plate solutions with the private detector, refit and Gaia cache reader, as the study records; no public call takes an outside solution
 "build/agent_tools/plate_solver_study/corner_check.py" = ["banned-api"] # reads the private Gaia cache copy, as judge.py does

@@ -24,6 +24,42 @@ from astrometricslib.pipelines.shared.session_identification import (
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
 
 
+def _place(star: Any, index: int) -> None:
+    """Give a star a measured sky position, as the identifier does.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star. Changed in place.
+    index : `int`
+        Its place in the list; it sets the right ascension.
+    """
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
+    star.sky = SkyCoord((10.0 + index * 0.01) * u.deg, 41.0 * u.deg)
+
+
+def _name(star: Any, spectral_type: str | None = None) -> None:
+    """Give a star catalog values, as a catalog match does.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star. Changed in place.
+    spectral_type : `str`, optional
+        The catalog spectral type.
+    """
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
+    from astrometricslib.models.catalog_values import CatalogValues
+
+    star.catalog = CatalogValues(
+        source="SIMBAD", job_id="", sky=SkyCoord(10.0 * u.deg, 41.0 * u.deg), spectral_type=spectral_type
+    )
+
+
 def _make_star_identifier() -> StarIdentifier:
     config = MagicMock()
     config.get_value.return_value = None
@@ -254,7 +290,7 @@ class TestIdentifySessionStars:
         identifier.detector.deduplicate = MagicMock(return_value=sources)
 
         def _fake_identify(stellar_objects, wcs, width, height):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
-            stellar_objects[0].spectral_type = "A0Va"
+            _name(stellar_objects[0], "A0Va")
             return stellar_objects
 
         monkeypatch.setattr(identifier, "identify_stars_with_wcs", MagicMock(side_effect=_fake_identify))
@@ -290,10 +326,9 @@ class TestReusedHeaderWcsVerification:
             # The real identifier gives every star a sky position: a
             # catalog star's, or the projected one for a position-only star.
             for index, star in enumerate(stellar_objects):
-                star.right_ascension = 10.0 + index * 0.01
-                star.declination = 41.0
+                _place(star, index)
             for star in stellar_objects[:matched_count]:
-                star.is_catalog_identified = True
+                _name(star)
             return stellar_objects
 
         return _identify
@@ -351,7 +386,7 @@ class TestReusedHeaderWcsVerification:
         assert result.reused_existing_header_wcs is False
         assert result.header_wcs_replaced_after_verification is True
         assert result.solve_attempted is True
-        assert sum(1 for s in result.stellar_objects if s.is_catalog_identified) == 25
+        assert sum(1 for s in result.stellar_objects if s.catalog is not None) == 25
         write_back_spy.assert_called_once()
 
     def test_keeps_header_wcs_when_resolve_is_not_better(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -479,16 +514,15 @@ def _stars_at_distances(distances_arcsec: list[float], match_radius_arcsec: floa
     stars : `list` [`StellarObject`]
         One star per distance, each with a sky position.
     """
-    from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
     from astrometricslib.models.stellar_source import StellarObject
 
     stars = []
     for index, distance in enumerate(distances_arcsec):
-        star = StellarObject(id=f"FIELD_J{index}", right_ascension=10.0 + index * 0.01, declination=41.0)
+        star = StellarObject(id=f"FIELD_J{index}")
+        _place(star, index)
         if distance <= match_radius_arcsec:
             star.id = f"Gaia DR3 {index + 1}"
-            star.is_catalog_identified = True
-            star.catalog_match_quality = CatalogMatchQuality(matched_via="gaia", separation_arcsec=distance)
+            _name(star)
         stars.append(star)
     return stars
 
@@ -842,9 +876,9 @@ def _identify_with_distances(identifier: StarIdentifier, distances: list[float])
         """
         identifier._nearest_catalog_by_star = {}
         for index, (star, distance) in enumerate(zip(stellar_objects, distances, strict=True)):
-            star.right_ascension = 10.0 + index * 0.01
-            star.declination = 41.0
-            star.is_catalog_identified = distance <= 10.0
+            _place(star, index)
+            if distance <= 10.0:
+                _name(star)
             identifier._nearest_catalog_by_star[id(star)] = distance
         return stellar_objects
 

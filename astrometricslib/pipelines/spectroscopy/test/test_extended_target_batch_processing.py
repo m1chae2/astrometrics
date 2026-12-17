@@ -17,9 +17,8 @@ import numpy as np
 import pytest
 
 from astrometricslib.foundation.errors import ProcessingError
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import EXTENDED_TARGET_SPECTRAL_TYPE
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 
@@ -50,33 +49,30 @@ def _build_pipeline() -> SpectroscopyPipeline:
     return SpectroscopyPipeline(config=config)
 
 
-def _extended_target(x: float, y: float, extraction_radius: int = 60) -> StellarObject:
-    """Build a placeholder `StellarObject` like the pipeline itself would.
+def _extended_target(
+    pipeline: SpectroscopyPipeline, x: float, y: float, radius: int = 60
+) -> SpectralPlacement:
+    """Build the dot of an extended object and mark it as measured wide.
 
     Returns
     -------
-    star : `StellarObject`
-        Carries the `EXTENDED_TARGET_SPECTRAL_TYPE` marker and a wide
-        configured `spectroscopy.extraction_radius`.
+    star : `SpectralPlacement`
+        A dot whose trail the pipeline has measured as much wider than the
+        other stars' (see `extended_trail`), with a reading-box radius.
     """
-    star = StellarObject(
-        id="Nebula_Cluster",
-        stellar_spectral_type=EXTENDED_TARGET_SPECTRAL_TYPE,
-        star_data={"xcentroid": x, "ycentroid": y},
-        spectroscopy=SpectroscopyResult(extraction_radius=extraction_radius),
-    )
-    return star
+    pipeline._extended_radii = {"Nebula": radius}
+    return SpectralPlacement(star_id="Nebula", x=x, y=y, position_source="target")
 
 
-def _ordinary_star(x: float, y: float) -> StellarObject:
-    """Build a plain `StellarObject` standing in for a real, detected star.
+def _ordinary_star(x: float, y: float) -> SpectralPlacement:
+    """Build a plain dot standing in for a real, detected star.
 
     Returns
     -------
-    star : `StellarObject`
-        Carries only a pixel position, no spectroscopy result yet.
+    star : `SpectralPlacement`
+        Carries only a pixel position.
     """
-    return StellarObject(id=f"Star_{x:.0f}_{y:.0f}", star_data={"xcentroid": x, "ycentroid": y})
+    return SpectralPlacement(star_id=f"Star_{x:.0f}_{y:.0f}", x=x, y=y, position_source="placed")
 
 
 def test_the_extended_targets_aperture_is_never_shrunk_by_a_nearby_star(
@@ -112,7 +108,7 @@ def test_the_extended_targets_aperture_is_never_shrunk_by_a_nearby_star(
         raise ProcessingError("not extracted -- this test only checks how extraction was requested")
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", record_call)
-    nebula = _extended_target(700.0, 700.0, extraction_radius=60)
+    nebula = _extended_target(pipeline, 700.0, 700.0, radius=60)
     close_neighbor = _ordinary_star(705.0, 700.0)  # 5 px away -- would cap an ordinary star hard
 
     pipeline._process_target_stars(
@@ -141,7 +137,7 @@ def test_the_extended_target_is_excluded_from_neighbor_wing_deblending() -> None
     diffuse, wide-aperture target does not have.
     """
     pipeline = _build_pipeline()
-    nebula = _extended_target(700.0, 700.0)
+    nebula = _extended_target(pipeline, 700.0, 700.0)
     star = _ordinary_star(400.0, 400.0)
     nebula_result: dict = {
         "star_source": nebula,

@@ -16,7 +16,8 @@ from matplotlib.patches import Circle
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_of, newest_stack_path
+from astrometricslib.pipelines.shared.star_overlay import is_cluster_label
 
 from .interaction_handler import InteractionHandler
 from .layers import (
@@ -25,39 +26,16 @@ from .layers import (
     PhotometryOverlay,
     SpectrumOverlay,
     StarOverlay,
-    resolve_star_radius,
 )
-from .spectroscopy_field_access import get_spectroscopy_field
 from .star_field_visualization import _AnalysisView
+from .star_values import (
+    StarPixels,
+    dispersion_values,
+    light_curve_values,
+    spectral_type_label,
+    spectrum_values,
+)
 from .visualization_config import VisualizationConfig
-
-
-def _extract_spectrum_data(star: Any) -> dict[str, Any]:
-    """Pull a star's raw spectrum values out of whatever shape `star` is.
-
-    Accepts a real `StellarObject` (reads its `spectroscopy` result), a
-    dict shaped like one (a nested `"spectroscopy"` key), or a bare
-    dict that already IS the spectrum data.
-
-    Returns
-    -------
-    spectrum_data : `dict`
-        With `"wavelengths_angstrom"`, `"intensities"`,
-        `"quantum_efficiency_corrected_intensities"` and
-        `"response_corrected_intensities"` if any were found, or empty if
-        this star has no spectrum yet.
-    """
-    spectroscopy = getattr(star, "spectroscopy", None)
-    if spectroscopy is not None and spectroscopy.wavelengths_angstrom:
-        return {
-            "wavelengths_angstrom": spectroscopy.wavelengths_angstrom,
-            "intensities": spectroscopy.intensities,
-            "quantum_efficiency_corrected_intensities": spectroscopy.quantum_efficiency_corrected_intensities,
-            "response_corrected_intensities": spectroscopy.response_corrected_intensities,
-        }
-    if isinstance(star, dict):
-        return star.get("spectroscopy") or star
-    return {}
 
 
 def plot_fits_star_field(
@@ -71,6 +49,7 @@ def plot_fits_star_field(
     limit: int | None = None,
     fits_path: str | None = None,
     target: Any | None = None,
+    pixels: StarPixels | None = None,
 ) -> plt.Axes:
     """Render a 2D FITS image with star selection circles and text labels.
 
@@ -78,8 +57,8 @@ def plot_fits_star_field(
     ----------
     image_data : `np.ndarray`, optional
         2D pixel array of the FITS image.
-    stellar_objects : `list`, optional
-        List of stellar objects or coordinate dicts.
+    stellar_objects : `list` [`StellarObject`], optional
+        The stars to draw.
     ax : `plt.Axes`, optional
         Matplotlib axis to render into. Creates figure if `None`.
     active_index : `int`, optional
@@ -98,7 +77,11 @@ def plot_fits_star_field(
         Path to FITS file to load image data from if `image_data` is `None`.
     target : `Target`, optional
         Target instance to load `stacked_image` FITS file from if
-        `image_data` is `None`.
+        `image_data` is `None`. Its newest imaging stack also gives the
+        stars' pixel centers when `pixels` is `None`.
+    pixels : `StarPixels`, optional
+        The pixel center of each star on the image. By default the
+        detections of the target's newest imaging stack.
 
     Returns
     -------
@@ -124,8 +107,11 @@ def plot_fits_star_field(
     layer_image = ImageOverlay(ax, config)
     layer_stars = StarOverlay(ax, config)
 
+    if pixels is None:
+        pixels = StarPixels.from_stack(None if target is None else newest_stack_of(target, spectral=False))
+
     layer_image.render(image_data, percentile, title=title)
-    layer_stars.render(stellar_objects, active_index=active_index, limit=limit)
+    layer_stars.render(stellar_objects, pixels, active_index=active_index, limit=limit)
 
     if draw_dispersion_rectangles:
         layer_dispersion = DispersionOverlay(ax, config)
@@ -133,6 +119,24 @@ def plot_fits_star_field(
 
     plt.show()
     return ax
+
+
+def _pixels_of(arguments: dict[str, Any]) -> StarPixels:
+    """Pick the pixel centers of the stars from a call's keyword arguments.
+
+    Parameters
+    ----------
+    arguments : `dict`
+        The keyword arguments. ``pixels`` is used as it is; otherwise the
+        detections of ``stack`` are read; otherwise no star has a center.
+
+    Returns
+    -------
+    pixels : `StarPixels`
+        The stars' pixel centers.
+    """
+    pixels = arguments.get("pixels")
+    return pixels if pixels is not None else StarPixels.from_stack(arguments.get("stack"))
 
 
 def plot_spectroscopy_analysis(
@@ -161,7 +165,8 @@ def plot_spectroscopy_analysis(
         displays all.
     **kwargs
         Flexible keyword arguments for context, stellar_object, image_data,
-        or fits_path.
+        fits_path, and ``pixels`` (a `StarPixels`) or ``stack`` (the stack
+        whose detections give the stars' pixel centers).
 
     Returns
     -------
@@ -197,6 +202,7 @@ def plot_spectroscopy_analysis(
         ax_image=ax_image,
         ax_spectrum=ax_spectrum,
         mode="spectroscopy",
+        pixels=_pixels_of(kwargs),
     )
     if show_balmer_lines and hasattr(visualization, "renderer_spectrum"):
         visualization.renderer_spectrum.balmer_lines_visible = True
@@ -229,7 +235,9 @@ def plot_photometry_analysis(
         Maximum number of stars to display overlays for. If `None`,
         displays all.
     **kwargs
-        Flexible keyword arguments for context or stellar_objects.
+        Flexible keyword arguments for context, stellar_objects, and
+        ``pixels`` (a `StarPixels`) or ``stack`` (the stack whose
+        detections give the stars' pixel centers).
 
     Returns
     -------
@@ -249,13 +257,7 @@ def plot_photometry_analysis(
         or (context.stellar_objects if context and getattr(context, "stellar_objects", None) else [])
     )
     # Prioritize stars that have populated light curve timestamps
-    lc_objects = [
-        obj
-        for obj in raw_objects
-        if getattr(obj, "photometry", None) is not None
-        and getattr(obj.photometry, "timestamps", None)
-        and len(obj.photometry.timestamps) > 0
-    ]
+    lc_objects = [obj for obj in raw_objects if obj._holds_part("light_curve")]
     stellar_objects = lc_objects if lc_objects else raw_objects
 
     plt.close("all")
@@ -272,6 +274,7 @@ def plot_photometry_analysis(
         ax_image=ax_image,
         ax_spectrum=ax_spectrum,
         mode="photometry",
+        pixels=_pixels_of(kwargs),
     )
 
     visualization.plot(block=False, add_buttons=False, limit=limit)
@@ -289,8 +292,8 @@ def plot_stellar_photometry(
 
     Parameters
     ----------
-    star : `Any`
-        Stellar object containing a `.photometry` attribute.
+    star : `StellarObject`
+        The star, with its `light_curve`.
     ax : `plt.Axes`, optional
         Existing Matplotlib axis to render into. Creates figure if `None`.
     figsize : `tuple[int, int]`, optional
@@ -304,10 +307,10 @@ def plot_stellar_photometry(
     Raises
     ------
     InvalidArgumentError
-        If the star has no photometry attribute or data.
+        If the star has no light curve.
     """
-    photometry = getattr(star, "photometry", None)
-    if photometry is None:
+    timestamps, fluxes = light_curve_values(star)
+    if timestamps is None:
         raise InvalidArgumentError("Provided stellar object has no photometry attribute or data.")
 
     if ax is None:
@@ -319,18 +322,7 @@ def plot_stellar_photometry(
     config = VisualizationConfig()
     photometry_layer = PhotometryOverlay(ax, fig, config)
 
-    timestamps = getattr(photometry, "timestamps", None)
-    fluxes = getattr(photometry, "fluxes_detrended", None) or getattr(photometry, "fluxes_normalized", None)
-    star_name = getattr(star, "name", "Star")
-    is_var = getattr(star, "is_variable_candidate", False)
-
-    photometry_layer.render_light_curve(
-        0,
-        star_name,
-        timestamps,
-        fluxes,
-        is_variable_candidate=is_var,
-    )
+    photometry_layer.render_light_curve(0, star.name or "Star", timestamps, fluxes)
     return fig
 
 
@@ -343,8 +335,8 @@ def plot_stellar_spectroscopy(
 
     Parameters
     ----------
-    star : `Any`
-        Stellar object containing spectrum data.
+    star : `StellarObject`
+        The star, with a spectrum in `spectra`.
     ax : `plt.Axes`, optional
         Existing Matplotlib axis to render into. Creates figure if `None`.
     figsize : `tuple[int, int]`, optional
@@ -360,7 +352,7 @@ def plot_stellar_spectroscopy(
     InvalidArgumentError
         If the star has no processed spectrum data.
     """
-    spectrum_data = _extract_spectrum_data(star)
+    spectrum_data = spectrum_values(star)
     wavelengths = spectrum_data.get("wavelengths_angstrom")
     intensities = spectrum_data.get("intensities")
 
@@ -376,17 +368,12 @@ def plot_stellar_spectroscopy(
     config = VisualizationConfig()
     spectrum_layer = SpectrumOverlay(ax, fig, config)
 
-    star_name = getattr(star, "name", "Star")
-    spectral_type = getattr(star, "stellar_spectral_type", "")
-    qe_intensities = spectrum_data.get("quantum_efficiency_corrected_intensities")
-
     spectrum_layer.render_spectrum(
         0,
-        star_name,
-        spectral_type,
+        star.name or "Star",
+        spectral_type_label(star),
         wavelengths,
         intensities,
-        quantum_efficiency_corrected_intensities=qe_intensities,
         response_corrected_intensities=spectrum_data.get("response_corrected_intensities"),
     )
     return fig
@@ -401,10 +388,10 @@ def plot_stellar_analysis(
 
     Parameters
     ----------
-    star : `Any`
-        Stellar object containing light curve and/or spectrum data.
-    spectral_star : `Any`, optional
-        Separate spectroscopy star object if spectroscopy is stored separately.
+    star : `StellarObject`
+        The star, with a light curve and/or spectra.
+    spectral_star : `StellarObject`, optional
+        Another star record to take the spectrum from.
     figsize : `tuple[int, int]`, optional
         Figure dimensions, default `(9, 8)`.
 
@@ -418,10 +405,10 @@ def plot_stellar_analysis(
     InvalidArgumentError
         If neither light curve nor spectrum data is available.
     """
-    has_photo = getattr(star, "photometry", None) is not None
+    has_photo = light_curve_values(star)[0] is not None
 
     target_spec_star = spectral_star or star
-    spec_data = _extract_spectrum_data(target_spec_star)
+    spec_data = spectrum_values(target_spec_star)
     has_spec = spec_data.get("wavelengths_angstrom") is not None and spec_data.get("intensities") is not None
 
     if not has_photo and not has_spec:
@@ -447,7 +434,7 @@ plot_stellar_analyses = plot_stellar_analysis
 
 
 def _magnitude_sort_key(obj: Any) -> float:
-    """Sort key for visually brightest star first, robust to bad magnitudes.
+    """Sort key for visually brightest star first, by catalog magnitude.
 
     Parameters
     ----------
@@ -457,17 +444,15 @@ def _magnitude_sort_key(obj: Any) -> float:
     Returns
     -------
     key : `float`
-        Magnitude value or float('inf').
+        The catalog magnitude, or infinity when the catalog gave none.
     """
-    magnitude = getattr(obj, "magnitude", None)
-    if magnitude in (None, "") or float(magnitude) <= 0:
-        return float("inf")
-    return float(magnitude)
+    magnitude = None if obj.catalog is None else obj.catalog.mag
+    return float("inf") if magnitude is None else float(magnitude)
 
 
 def _load_target_stars(
     target: Any, storage: Any, limit: int, spectral: bool = False
-) -> tuple[list, list, dict]:
+) -> tuple[list, list, dict, StarPixels]:
     """Fetch astrometry-identified and spectroscopy-extracted stars for target.
 
     Parameters
@@ -487,16 +472,20 @@ def _load_target_stars(
     Returns
     -------
     astrometry_stars : `list`
-        Astrometry catalog stars.
+        The target's stars the newest imaging stack detected, brightest
+        catalog magnitude first.
     spectral_stars : `list`
-        Spectroscopy extracted stars.
+        Stars that have a spectrum with an extraction angle.
     spectral_by_id : `dict`
         Mapping from star ID to spectroscopy star object.
+    pixels : `StarPixels`
+        The pixel center and circle size of each astrometry star on the
+        newest imaging stack.
 
     Raises
     ------
     InvalidArgumentError
-        If the required stacked image or the catalog stars are missing.
+        If the required stacked image or the stars are missing.
     """
     if not newest_stack_path(target, spectral=spectral):
         raise InvalidArgumentError(f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_image.")
@@ -509,29 +498,36 @@ def _load_target_stars(
 
     all_objects = list(query_stars(storage, StarFilters(target_id=target_id), include=["light_curves"]))
 
+    # A star is drawn where the newest imaging stack detected it, so a star
+    # the stack has no detection of is left out.
+    stack = newest_stack_of(target, spectral=False)
+    centers = StarPixels.from_stack(stack)
     astrometry_stars = sorted(
         (
             obj
             for obj in all_objects
-            if target_id in getattr(obj, "target_ids", [])
-            and getattr(obj, "stellar_spectral_type", "") != "Cluster"
-            and not getattr(obj, "id", "").startswith("Star_")
+            if target_id in obj.target_ids
+            and not is_cluster_label(obj)
+            and not obj.id.startswith("Star_")
+            and centers.center(obj.id) is not None
         ),
         key=_magnitude_sort_key,
     )[:limit]
+    pixels = StarPixels.from_stack(stack, storage, [obj.id for obj in astrometry_stars])
 
     if not astrometry_stars and not spectral_only:
-        raise InvalidArgumentError(f"No catalog-identified stars found for target {target_id!r}.")
+        raise InvalidArgumentError(f"No detected stars found for target {target_id!r}.")
 
     spectral_stars = [
         obj
         for obj in all_objects
-        if target_id in getattr(obj, "target_ids", [])
-        and getattr(obj.spectroscopy, "dispersion_angle", None) is not None
+        if target_id in obj.target_ids
+        and obj.spectrum is not None
+        and obj.spectrum.extraction.dispersion_angle_deg is not None
     ]
-    spectral_by_id = {getattr(star, "id", ""): star for star in spectral_stars}
+    spectral_by_id = {star.id: star for star in spectral_stars}
 
-    return astrometry_stars, spectral_stars, spectral_by_id
+    return astrometry_stars, spectral_stars, spectral_by_id, pixels
 
 
 def _selected_index(stars: list, selected_star: Any | None) -> int:
@@ -567,22 +563,24 @@ def _selected_index(stars: list, selected_star: Any | None) -> int:
     return 0
 
 
-def _find_star_index(astrometry_stars: list, x: float, y: float, config: VisualizationConfig) -> int | None:
+def _find_star_index(
+    astrometry_stars: list, pixels: StarPixels, x: float, y: float, config: VisualizationConfig
+) -> int | None:
     """Locate the star nearest a clicked point, within the marker radius.
 
     Parameters
     ----------
     astrometry_stars : `list`
         Stars to search, in the same order as their drawn patches.
+    pixels : `StarPixels`
+        The pixel center and circle size of each star.
     x : `float`
-        Click x coordinate, in the same data space as each star's
-        `star_data` centroid.
+        Click x coordinate, in the same data space as the star centers.
     y : `float`
-        Click y coordinate, in the same data space as each star's
-        `star_data` centroid.
+        Click y coordinate, in the same data space as the star centers.
     config : `VisualizationConfig`
         Supplies the fallback hit-test radius (`fixed_radius`) for stars
-        with no `radius_px`, matching what `StarOverlay` draws.
+        with no measured radius, matching what `StarOverlay` draws.
 
     Returns
     -------
@@ -592,12 +590,11 @@ def _find_star_index(astrometry_stars: list, x: float, y: float, config: Visuali
     best_idx = None
     best_dist = float("inf")
     for i, obj in enumerate(astrometry_stars):
-        star_data = getattr(obj, "star_data", {})
-        star_x = star_data.get("xcentroid", star_data.get("x_centroid"))
-        star_y = star_data.get("ycentroid", star_data.get("y_centroid"))
-        if star_x is None or star_y is None:
+        center = pixels.center(obj.id)
+        if center is None:
             continue
-        radius = resolve_star_radius(obj, config.fixed_radius)
+        star_x, star_y = center
+        radius = pixels.radius(obj.id, config.fixed_radius)
         hit_radius = max(radius * 2.5, 30.0)
         dist = ((x - star_x) ** 2 + (y - star_y) ** 2) ** 0.5
         if dist <= hit_radius and dist < best_dist:
@@ -630,6 +627,7 @@ def _wire_star_click_selection(
     fig: plt.Figure,
     ax_astrometry: plt.Axes,
     astrometry_stars: list,
+    pixels: StarPixels,
     star_patches: list,
     config: VisualizationConfig,
     on_select: Callable[[int], None],
@@ -653,6 +651,8 @@ def _wire_star_click_selection(
         The axis showing the star field; clicks outside it are ignored.
     astrometry_stars : `list`
         Stars in the same order as `star_patches`.
+    pixels : `StarPixels`
+        The pixel center and circle size of each star.
     star_patches : `list`
         The Circle patches drawn by `StarOverlay.render`, one per star.
     config : `VisualizationConfig`
@@ -662,7 +662,7 @@ def _wire_star_click_selection(
         is highlighted, so the caller can re-render its own panel(s).
     """
     interaction = InteractionHandler(fig, ax_astrometry, None, config)
-    interaction.on_find_star = lambda x, y: _find_star_index(astrometry_stars, x, y, config)
+    interaction.on_find_star = lambda x, y: _find_star_index(astrometry_stars, pixels, x, y, config)
 
     def _on_star_select(index: int) -> None:
         _highlight_active_star(star_patches, index, config)
@@ -702,7 +702,7 @@ def plot_astrometry(
     fig : `plt.Figure`
         Matplotlib figure instance.
     """
-    astrometry_stars, _, _ = _load_target_stars(target, storage, limit)
+    astrometry_stars, _, _, pixels = _load_target_stars(target, storage, limit)
 
     # Close any figures left open by a previous call (e.g. from a
     # long-running scripting console) before creating this one, so repeated
@@ -721,7 +721,7 @@ def plot_astrometry(
         config.default_percentile,
         title=f"{target.id} - Astrometry Solved Star Field",
     )
-    star_layer.render(astrometry_stars, active_index=0)
+    star_layer.render(astrometry_stars, pixels, active_index=0)
 
     return fig
 
@@ -807,7 +807,7 @@ def plot_target_photometry(
     fig : `plt.Figure`
         Matplotlib figure instance.
     """
-    astrometry_stars, _, _ = _load_target_stars(target, storage, limit)
+    astrometry_stars, _, _, pixels = _load_target_stars(target, storage, limit)
     active_index = _selected_index(astrometry_stars, selected_star)
 
     # Close any figures left open by a previous call before creating this
@@ -833,28 +833,16 @@ def plot_target_photometry(
         config.default_percentile,
         title=f"{target.id} - Astrometry Solved Star Field",
     )
-    star_patches = star_layer.render(astrometry_stars, active_index=active_index)
+    star_patches = star_layer.render(astrometry_stars, pixels, active_index=active_index)
 
     def render_photometry_panel(index: int) -> None:
         """Render photometry panel for star at given index."""
         star = astrometry_stars[index]
-        photometry = getattr(star, "photometry", None)
-        timestamps = photometry.timestamps if photometry else None
-        flux = (
-            (photometry.fluxes_detrended if photometry.fluxes_detrended else photometry.fluxes_normalized)
-            if photometry
-            else None
-        )
-        photometry_layer.render_light_curve(
-            index,
-            getattr(star, "name", ""),
-            timestamps,
-            flux,
-            is_variable_candidate=getattr(star, "is_variable_candidate", False),
-        )
+        timestamps, flux = light_curve_values(star)
+        photometry_layer.render_light_curve(index, star.name, timestamps, flux)
 
     _wire_star_click_selection(
-        fig, ax_astrometry, astrometry_stars, star_patches, config, render_photometry_panel
+        fig, ax_astrometry, astrometry_stars, pixels, star_patches, config, render_photometry_panel
     )
     render_photometry_panel(active_index)
     return fig
@@ -898,11 +886,11 @@ def plot_target_spectroscopy(
             f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_spectral_target."
         )
 
-    _, spectral_stars, _ = _load_target_stars(target, storage, limit, spectral=True)
+    _, spectral_stars, _, _ = _load_target_stars(target, storage, limit, spectral=True)
     # The extraction boxes live in the spectral stack's pixel grid, so only
     # stars that actually have a box can be drawn on it.
     spectral_stars = sorted(
-        (s for s in spectral_stars if get_spectroscopy_field(s, "rectangle") is not None),
+        (s for s in spectral_stars if dispersion_values(s)[1] is not None),
         key=_magnitude_sort_key,
     )[:limit]
     if not spectral_stars:
@@ -934,23 +922,22 @@ def plot_target_spectroscopy(
     )
     active_index = _selected_index(spectral_stars, selected_star)
     box_patches = dispersion_layer.render(spectral_stars, active_index=active_index)
-    # Circle radius is the size source detection measured for each star
-    # (`radius_px`); the box sizes were already set by the extraction pipeline.
+    # Circle radius is the size source detection measured for each star; the
+    # box sizes were already set by the extraction pipeline.
+    radii = storage.read_star_radii([star.id for star in spectral_stars])
     star_circles = []
     star_positions = []
     for star in spectral_stars:
-        center_x, center_y = (
-            get_spectroscopy_field(star, "star_position_px") or get_spectroscopy_field(star, "rectangle")[:2]
-        )
+        center_x, center_y = star.spectrum.extraction.star_position_px or dispersion_values(star)[1][:2]
         star_positions.append((center_x, center_y))
-        radius = resolve_star_radius(star, config.fixed_radius)
+        radius = float(radii.get(star.id) or config.fixed_radius)
         circle = Circle((center_x, center_y), radius, edgecolor=config.inactive_color, facecolor="none", lw=2)
         ax_image.add_patch(circle)
         star_circles.append(circle)
         ax_image.text(
             center_x + radius + 5,
             center_y,
-            getattr(star, "name", ""),
+            star.name,
             color=config.rectangle_color,
             fontsize=7,
             verticalalignment="center",
@@ -959,14 +946,13 @@ def plot_target_spectroscopy(
     def render_spectrum_panel(index: int) -> None:
         """Render the extracted spectrum for the star at the given index."""
         star = spectral_stars[index]
-        data = _extract_spectrum_data(star)
+        data = spectrum_values(star)
         spectrum_layer.render_spectrum(
             index,
-            getattr(star, "name", ""),
-            getattr(star, "stellar_spectral_type", ""),
+            star.name,
+            spectral_type_label(star),
             data.get("wavelengths_angstrom"),
             data.get("intensities"),
-            quantum_efficiency_corrected_intensities=data.get("quantum_efficiency_corrected_intensities"),
             response_corrected_intensities=data.get("response_corrected_intensities"),
         )
 
@@ -1012,7 +998,7 @@ def plot_target_spectroscopy(
         best_idx = None
         best_dist = float("inf")
         for i, (star, (cx, cy)) in enumerate(zip(spectral_stars, star_positions, strict=True)):
-            radius = resolve_star_radius(star, config.fixed_radius)
+            radius = float(radii.get(star.id) or config.fixed_radius)
             hit_radius = max(radius * 2.5, 35.0)
             dist = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
             if dist <= hit_radius and dist < best_dist:
@@ -1073,9 +1059,9 @@ def plot_target_dashboard(
     fig : `plt.Figure`
         Matplotlib figure instance.
     """
-    astrometry_stars, spectral_stars, spectral_by_id = _load_target_stars(target, storage, limit)
+    astrometry_stars, spectral_stars, spectral_by_id, pixels = _load_target_stars(target, storage, limit)
 
-    has_photometry = any(getattr(s, "photometry", None) is not None for s in astrometry_stars)
+    has_photometry = any(s._holds_part("light_curve") for s in astrometry_stars)
     has_spectroscopy = len(spectral_stars) > 0
 
     active_index = _selected_index(astrometry_stars, selected_star)
@@ -1121,7 +1107,7 @@ def plot_target_dashboard(
         config.default_percentile,
         title=f"{target.id} - Astrometry Solved Star Field",
     )
-    star_patches = star_layer.render(astrometry_stars, active_index=active_index)
+    star_patches = star_layer.render(astrometry_stars, pixels, active_index=active_index)
 
     asteroid_candidates = getattr(getattr(target, "asteroid_detection", None), "candidates", None)
     if isinstance(asteroid_candidates, list) and asteroid_candidates and stacked_image.wcs is not None:
@@ -1134,36 +1120,19 @@ def plot_target_dashboard(
         star = astrometry_stars[index]
 
         if photometry_layer is not None:
-            photometry = getattr(star, "photometry", None)
-            timestamps = photometry.timestamps if photometry else None
-            flux = None
-            if photometry:
-                flux = (
-                    photometry.fluxes_detrended
-                    if photometry.fluxes_detrended
-                    else photometry.fluxes_normalized
-                )
-            photometry_layer.render_light_curve(
-                index,
-                getattr(star, "name", ""),
-                timestamps,
-                flux,
-                is_variable_candidate=getattr(star, "is_variable_candidate", False),
-            )
+            timestamps, flux = light_curve_values(star)
+            photometry_layer.render_light_curve(index, star.name, timestamps, flux)
 
         if spectrum_layer is not None:
-            spectral_star = spectral_by_id.get(getattr(star, "id", ""))
+            spectral_star = spectral_by_id.get(star.id)
             if spectral_star is not None:
-                data = _extract_spectrum_data(spectral_star)
+                data = spectrum_values(spectral_star)
                 spectrum_layer.render_spectrum(
                     index,
-                    getattr(spectral_star, "name", ""),
-                    getattr(spectral_star, "stellar_spectral_type", ""),
+                    spectral_star.name,
+                    spectral_type_label(spectral_star),
                     data.get("wavelengths_angstrom"),
                     data.get("intensities"),
-                    quantum_efficiency_corrected_intensities=data.get(
-                        "quantum_efficiency_corrected_intensities"
-                    ),
                     response_corrected_intensities=data.get("response_corrected_intensities"),
                 )
             else:
@@ -1173,6 +1142,8 @@ def plot_target_dashboard(
                 )
                 ax_spectrum.set_title("Spectrum Not Available")
 
-    _wire_star_click_selection(fig, ax_astrometry, astrometry_stars, star_patches, config, render_side_panels)
+    _wire_star_click_selection(
+        fig, ax_astrometry, astrometry_stars, pixels, star_patches, config, render_side_panels
+    )
     render_side_panels(active_index)
     return fig

@@ -1,0 +1,182 @@
+# Sections of OpenStax "University Physics Volume 3" (CC BY 4.0), one per line: web address slug, tab, number and title.
+# Read from the book's table of contents on openstax.org on 2026-12-16. A "Learn more" link on the documentation site must name a section listed in one of the book files (test_documentation_site.py).
+preface	Preface
+1-introduction	Introduction
+1-1-the-propagation-of-light	1.1 The Propagation of Light
+1-2-the-law-of-reflection	1.2 The Law of Reflection
+1-3-refraction	1.3 Refraction
+1-4-total-internal-reflection	1.4 Total Internal Reflection
+1-5-dispersion	1.5 Dispersion
+1-6-huygenss-principle	1.6 Huygens’s Principle
+1-7-polarization	1.7 Polarization
+1-key-terms	Key Terms
+1-key-equations	Key Equations
+1-summary	Summary
+1-conceptual-questions	Conceptual Questions
+1-problems	Problems
+1-additional-problems	Additional Problems
+1-challenge-problems	Challenge Problems
+2-introduction	Introduction
+2-1-images-formed-by-plane-mirrors	2.1 Images Formed by Plane Mirrors
+2-2-spherical-mirrors	2.2 Spherical Mirrors
+2-3-images-formed-by-refraction	2.3 Images Formed by Refraction
+2-4-thin-lenses	2.4 Thin Lenses
+2-5-the-eye	2.5 The Eye
+2-6-the-camera	2.6 The Camera
+2-7-the-simple-magnifier	2.7 The Simple Magnifier
+2-8-microscopes-and-telescopes	2.8 Microscopes and Telescopes
+2-key-terms	Key Terms
+2-key-equations	Key Equations
+2-summary	Summary
+2-conceptual-questions	Conceptual Questions
+2-problems	Problems
+2-additional-problems	Additional Problems
+3-introduction	Introduction
+3-1-youngs-double-slit-interference	3.1 Young's Double-Slit Interference
+3-2-mathematics-of-interference	3.2 Mathematics of Interference
+3-3-multiple-slit-interference	3.3 Multiple-Slit Interference
+3-4-interference-in-thin-films	3.4 Interference in Thin Films
+3-5-the-michelson-interferometer	3.5 The Michelson Interferometer
+3-key-terms	Key Terms
+3-key-equations	Key Equations
+3-summary	Summary
+3-conceptual-questions	Conceptual Questions
+3-problems	Problems
+3-additional-problems	Additional Problems
+3-challenge-problems	Challenge Problems
+4-introduction	Introduction
+4-1-single-slit-diffraction	4.1 Single-Slit Diffraction
+4-2-intensity-in-single-slit-diffraction	4.2 Intensity in Single-Slit Diffraction
+4-3-double-slit-diffraction	4.3 Double-Slit Diffraction
+4-4-diffraction-gratings	4.4 Diffraction Gratings
+4-5-circular-apertures-and-resolution	4.5 Circular Apertures and Resolution
+4-6-x-ray-diffraction	4.6 X-Ray Diffraction
+4-7-holography	4.7 Holography
+4-key-terms	Key Terms
+4-key-equations	Key Equations
+4-summary	Summary
+4-conceptual-questions	Conceptual Questions
+4-problems	Problems
+4-additional-problems	Additional Problems
+4-challenge-problems	Challenge Problems
+5-introduction	Introduction
+5-1-invariance-of-physical-laws	5.1 Invariance of Physical Laws
+5-2-relativity-of-simultaneity	5.2 Relativity of Simultaneity
+5-3-time-dilation	5.3 Time Dilation
+5-4-length-contraction	5.4 Length Contraction
+5-5-the-lorentz-transformation	5.5 The Lorentz Transformation
+5-6-relativistic-velocity-transformation	5.6 Relativistic Velocity Transformation
+5-7-doppler-effect-for-light	5.7 Doppler Effect for Light
+5-8-relativistic-momentum	5.8 Relativistic Momentum
+5-9-relativistic-energy	5.9 Relativistic Energy
+5-key-terms	Key Terms
+5-key-equations	Key Equations
+5-summary	Summary
+5-conceptual-questions	Conceptual Questions
+5-problems	Problems
+5-additional-problems	Additional Problems
+6-introduction	Introduction
+6-1-blackbody-radiation	6.1 Blackbody Radiation
+6-2-photoelectric-effect	6.2 Photoelectric Effect
+6-3-the-compton-effect	6.3 The Compton Effect
+6-4-bohrs-model-of-the-hydrogen-atom	6.4 Bohr’s Model of the Hydrogen Atom
+6-5-de-broglies-matter-waves	6.5 De Broglie’s Matter Waves
+6-6-wave-particle-duality	6.6 Wave-Particle Duality
+6-key-terms	Key Terms
+6-key-equations	Key Equations
+6-summary	Summary
+6-conceptual-questions	Conceptual Questions
+6-problems	Problems
+6-additional-problems	Additional Problems
+7-introduction	Introduction
+7-1-wave-functions	7.1 Wave Functions
+7-2-the-heisenberg-uncertainty-principle	7.2 The Heisenberg Uncertainty Principle
+7-3-the-schrodinger-equation	7.3 The Schrӧdinger Equation
+7-4-the-quantum-particle-in-a-box	7.4 The Quantum Particle in a Box
+7-5-the-quantum-harmonic-oscillator	7.5 The Quantum Harmonic Oscillator
+7-6-the-quantum-tunneling-of-particles-through-potential-barriers	7.6 The Quantum Tunneling of Particles through Potential Barriers
+7-key-terms	Key Terms
+7-key-equations	Key Equations
+7-summary	Summary
+7-conceptual-questions	Conceptual Questions
+7-problems	Problems
+7-additional-problems	Additional Problems
+7-challenge-problems	Challenge Problems
+8-introduction	Introduction
+8-1-the-hydrogen-atom	8.1 The Hydrogen Atom
+8-2-orbital-magnetic-dipole-moment-of-the-electron	8.2 Orbital Magnetic Dipole Moment of the Electron
+8-3-electron-spin	8.3 Electron Spin
+8-4-the-exclusion-principle-and-the-periodic-table	8.4 The Exclusion Principle and the Periodic Table
+8-5-atomic-spectra-and-x-rays	8.5 Atomic Spectra and X-rays
+8-6-lasers	8.6 Lasers
+8-key-terms	Key Terms
+8-key-equations	Key Equations
+8-summary	Summary
+8-conceptual-questions	Conceptual Questions
+8-problems	Problems
+8-additional-problems	Additional Problems
+9-introduction	Introduction
+9-1-types-of-molecular-bonds	9.1 Types of Molecular Bonds
+9-2-molecular-spectra	9.2 Molecular Spectra
+9-3-bonding-in-crystalline-solids	9.3 Bonding in Crystalline Solids
+9-4-free-electron-model-of-metals	9.4 Free Electron Model of Metals
+9-5-band-theory-of-solids	9.5 Band Theory of Solids
+9-6-semiconductors-and-doping	9.6 Semiconductors and Doping
+9-7-semiconductor-devices	9.7 Semiconductor Devices
+9-8-superconductivity	9.8 Superconductivity
+9-key-terms	Key Terms
+9-key-equations	Key Equations
+9-summary	Summary
+9-conceptual-questions	Conceptual Questions
+9-problems	Problems
+9-additional-problems	Additional Problems
+9-challenge-problems	Challenge Problems
+10-introduction	Introduction
+10-1-properties-of-nuclei	10.1 Properties of Nuclei
+10-2-nuclear-binding-energy	10.2 Nuclear Binding Energy
+10-3-radioactive-decay	10.3 Radioactive Decay
+10-4-nuclear-reactions	10.4 Nuclear Reactions
+10-5-fission	10.5 Fission
+10-6-nuclear-fusion	10.6 Nuclear Fusion
+10-7-medical-applications-and-biological-effects-of-nuclear-radiation	10.7 Medical Applications and Biological Effects of Nuclear Radiation
+10-key-terms	Key Terms
+10-key-equations	Key Equations
+10-summary	Summary
+10-conceptual-questions	Conceptual Questions
+10-problems	Problems
+10-additional-problems	Additional Problems
+10-challenge-problems	Challenge Problems
+11-introduction	Introduction
+11-1-introduction-to-particle-physics	11.1 Introduction to Particle Physics
+11-2-particle-conservation-laws	11.2 Particle Conservation Laws
+11-3-quarks	11.3 Quarks
+11-4-particle-accelerators-and-detectors	11.4 Particle Accelerators and Detectors
+11-5-the-standard-model	11.5 The Standard Model
+11-6-the-big-bang	11.6 The Big Bang
+11-7-evolution-of-the-early-universe	11.7 Evolution of the Early Universe
+11-key-terms	Key Terms
+11-key-equations	Key Equations
+11-summary	Summary
+11-conceptual-questions	Conceptual Questions
+11-problems	Problems
+11-additional-problems	Additional Problems
+11-challenge-problems	Challenge Problems
+a-units	Appendix A Units
+b-conversion-factors	Appendix B Conversion Factors
+c-fundamental-constants	Appendix C Fundamental Constants
+d-astronomical-data	Appendix D Astronomical Data
+e-mathematical-formulas	Appendix E Mathematical Formulas
+f-chemistry	Appendix F Chemistry
+g-the-greek-alphabet	Appendix G The Greek Alphabet
+chapter-1	Chapter 1
+chapter-2	Chapter 2
+chapter-3	Chapter 3
+chapter-4	Chapter 4
+chapter-5	Chapter 5
+chapter-6	Chapter 6
+chapter-7	Chapter 7
+chapter-8	Chapter 8
+chapter-9	Chapter 9
+chapter-10	Chapter 10
+chapter-11	Chapter 11
+index	Index

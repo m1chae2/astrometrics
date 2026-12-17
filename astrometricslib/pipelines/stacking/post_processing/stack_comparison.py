@@ -350,6 +350,8 @@ def measure_stack_array(data: np.ndarray, path: str = "") -> StackMeasurements:
     sky = sky_level_of_plane(image)
     if sky is None:
         raise ProcessingError("The stack has no measurable sky.")
+    # The spread about the stack sky level (not about the median of the
+    # pixels), so not `robust_sigma`.
     sky_sigma = MAD_TO_SIGMA * float(np.median(np.abs(image[usable] - sky)))
     if sky_sigma <= 0:
         raise ProcessingError("The stack has no measurable sky.")
@@ -396,7 +398,7 @@ def measure_stack_array(data: np.ndarray, path: str = "") -> StackMeasurements:
             )
         else:
             centre = float(np.median(block_medians))
-            spread = MAD_TO_SIGMA * float(np.median(np.abs(block_medians - centre)))
+            spread = float(robust_sigma(block_medians))
             kept = block_medians[
                 block_medians - centre < resolve(FLATNESS_BLOCK_OUTLIER_SIGMA).value * spread
             ]

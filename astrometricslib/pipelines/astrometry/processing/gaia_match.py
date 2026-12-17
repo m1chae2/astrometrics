@@ -43,7 +43,7 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
+from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # The fewest matched stars for the RMS distance to mean anything. The RMS over
 # fewer stars is dominated by one or two wrong matches. A design value, not
@@ -150,7 +150,7 @@ def _clip(separations_arcsec: np.ndarray, clip_sigmas: float) -> np.ndarray:
         standard deviations of the median.
     """
     median = np.median(separations_arcsec)
-    spread = MAD_TO_SIGMA * np.median(np.abs(separations_arcsec - median))
+    spread = float(robust_sigma(separations_arcsec))
     if spread <= 0:
         return np.ones(separations_arcsec.size, dtype=bool)
     return np.abs(separations_arcsec - median) <= clip_sigmas * spread

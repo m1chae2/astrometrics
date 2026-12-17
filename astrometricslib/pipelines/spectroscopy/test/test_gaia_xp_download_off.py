@@ -15,6 +15,7 @@ from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
     REASON_XP_DOWNLOAD_OFF,
 )
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_gaia_xp_wiring import (
     _FAKE_IMAGE,
     build_pipeline,
@@ -74,11 +75,13 @@ def test_cached_star_is_compared_and_uncached_star_is_not_checked() -> None:
     cached_star = StellarObject(id=f"Gaia DR3 {CACHED_SOURCE_ID}")
     uncached_star = StellarObject(id=f"Gaia DR3 {UNCACHED_SOURCE_ID}")
 
-    for star in (cached_star, uncached_star):
-        pipeline._apply_result_to_stellar_object(star, extraction_result("G2V"), _FAKE_IMAGE)
+    cached_applied, uncached_applied = (
+        apply_result(pipeline, extraction_result("G2V"), _FAKE_IMAGE, star.id, stars={star.id: star})
+        for star in (cached_star, uncached_star)
+    )
 
-    assert cached_star.spectroscopy.gaia_xp_comparison.status == "compared"
-    uncached = uncached_star.spectroscopy.gaia_xp_comparison
+    assert cached_applied.gaia_xp_comparison.status == "compared"
+    uncached = uncached_applied.gaia_xp_comparison
     assert uncached.status == "not_checked"
     assert uncached.not_checked_reason == REASON_XP_DOWNLOAD_OFF
     assert uncached.gaia_source_id == UNCACHED_SOURCE_ID

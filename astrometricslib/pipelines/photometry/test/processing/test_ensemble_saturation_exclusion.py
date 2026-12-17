@@ -8,14 +8,21 @@ records the same set size in every frame, that the brightest 2 percent of the
 candidates are skipped, and that the set size cap can be changed.
 """
 
-from datetime import datetime, timedelta
 from typing import Any
 
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
+import numpy as np
+
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
     DEFAULT_MAXIMUM_COMPARISON_STARS,
 )
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import VariabilityAnalyzer
+from astrometricslib.pipelines.photometry.test.state_helpers import (
+    analyzer_around_states,
+    make_curve,
+    make_frame_table,
+    make_state,
+)
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 
 # More stars than the set can hold, so the selection has to choose.
 _STAR_COUNT = 130
@@ -29,7 +36,7 @@ _SKIPPED_BRIGHTEST_COUNT = 2
 _STAR_INDEX_IN_BAND = 10
 
 
-def _build_stars(saturated_star_index: int, first_timestamp: datetime) -> tuple[list[StellarObject], list]:
+def _build_stars(saturated_star_index: int) -> list[StarRunState]:
     """Build stars of falling brightness, one saturated on a single frame.
 
     Parameters
@@ -37,54 +44,54 @@ def _build_stars(saturated_star_index: int, first_timestamp: datetime) -> tuple[
     saturated_star_index : `int`
         The star flagged saturated in the first frame. A negative value
         flags none.
-    first_timestamp : `datetime.datetime`
-        The exposure start of the first frame.
 
     Returns
     -------
-    stars_and_timestamps : `tuple` [`list` [`StellarObject`], `list`]
+    states : `list` [`StarRunState`]
         Stars ``Star_0`` (brightest) to ``Star_129`` (faintest), each
-        constant in time, and the frame timestamps.
+        constant in time, measured in `_FRAME_COUNT` frames.
     """
-    timestamps = [first_timestamp + timedelta(minutes=5 * i) for i in range(_FRAME_COUNT)]
-    stars = []
-    for i in range(_STAR_COUNT):
-        star = StellarObject(id=f"Star_{i}")
-        star.flux = float(_STAR_COUNT - i) * 100.0
-        is_saturated_per_frame = [False] * _FRAME_COUNT
-        if i == saturated_star_index:
+    states = []
+    for index in range(_STAR_COUNT):
+        flux = float(_STAR_COUNT - index) * 100.0
+        is_saturated_per_frame = np.zeros(_FRAME_COUNT, dtype=bool)
+        if index == saturated_star_index:
             is_saturated_per_frame[0] = True
-        star.photometry = PhotometryResult(
-            timestamps=list(timestamps),
-            fluxes=[star.flux] * _FRAME_COUNT,
-            is_saturated=is_saturated_per_frame,
+        curve = make_curve(
+            np.full(_FRAME_COUNT, np.nan),
+            flux=np.full(_FRAME_COUNT, flux),
+            saturated=is_saturated_per_frame,
+            detrended=False,
         )
-        stars.append(star)
-    return stars, timestamps
+        states.append(make_state(f"Star_{index}", curve=curve))
+    return states
 
 
-def _run_analyzer(stars: list[StellarObject], timestamps: list, **options: Any) -> VariabilityAnalyzer:
+def _run_analyzer(states: list[StarRunState], **options: Any) -> VariabilityAnalyzer:
     """Normalize the given stars with a fresh analyzer.
+
+    Parameters
+    ----------
+    states : `list` [`StarRunState`]
+        The stars, measured in `_FRAME_COUNT` frames.
+    **options
+        Passed to `VariabilityAnalyzer`.
 
     Returns
     -------
     analyzer : `VariabilityAnalyzer`
         The analyzer after `normalize_light_curves` has run.
     """
-    analyzer = VariabilityAnalyzer(**options)
-    analyzer.stellar_objects = stars
-    analyzer.timestamp_to_path = {
-        timestamp: f"frame_{index:03d}.fits" for index, timestamp in enumerate(timestamps)
-    }
+    analyzer = analyzer_around_states(states, make_frame_table(_FRAME_COUNT), **options)
     analyzer.normalize_light_curves()
     return analyzer
 
 
 def test_a_star_saturated_in_one_frame_is_left_out_of_the_set_for_every_frame() -> None:
     """Verify one saturated frame removes the star from the whole session."""
-    stars, timestamps = _build_stars(_STAR_INDEX_IN_BAND, datetime(2026, 7, 20, 22, 0))
+    states = _build_stars(_STAR_INDEX_IN_BAND)
 
-    analyzer = _run_analyzer(stars, timestamps)
+    analyzer = _run_analyzer(states)
 
     saturated_id = f"Star_{_STAR_INDEX_IN_BAND}"
     assert analyzer.comparison_set is not None
@@ -95,9 +102,9 @@ def test_a_star_saturated_in_one_frame_is_left_out_of_the_set_for_every_frame() 
 
 def test_every_frame_records_the_same_comparison_set_size() -> None:
     """Verify the per-frame composition shows a set that does not change."""
-    stars, timestamps = _build_stars(_STAR_INDEX_IN_BAND, datetime(2026, 7, 20, 22, 0))
+    states = _build_stars(_STAR_INDEX_IN_BAND)
 
-    analyzer = _run_analyzer(stars, timestamps)
+    analyzer = _run_analyzer(states)
 
     sizes = {composition.ensemble_size for composition in analyzer.frame_ensemble_composition}
     assert sizes == {DEFAULT_MAXIMUM_COMPARISON_STARS.default}
@@ -115,9 +122,9 @@ def test_the_set_skips_the_brightest_two_percent_and_takes_the_next_brightest() 
     The brightest stars come closest to saturation and to the camera's
     non-linear range, so they are not used as comparison stars.
     """
-    stars, timestamps = _build_stars(-1, datetime(2026, 7, 20, 22, 0))
+    states = _build_stars(-1)
 
-    analyzer = _run_analyzer(stars, timestamps)
+    analyzer = _run_analyzer(states)
 
     assert analyzer.comparison_set is not None
     chosen = set(analyzer.comparison_set.star_ids)
@@ -132,23 +139,23 @@ def test_a_persistently_saturated_star_is_kept_out_of_the_set() -> None:
     A star saturated in every frame has no usable flux scale. It is also
     not counted as a rejected candidate, because it never was one.
     """
-    stars, timestamps = _build_stars(-1, datetime(2026, 7, 20, 22, 0))
-    always_saturated = stars[_SKIPPED_BRIGHTEST_COUNT]
-    always_saturated.photometry.is_saturated = [True] * _FRAME_COUNT
+    states = _build_stars(-1)
+    always_saturated = states[_SKIPPED_BRIGHTEST_COUNT]
+    always_saturated.curve.saturated[:] = True
 
-    analyzer = _run_analyzer(stars, timestamps)
+    analyzer = _run_analyzer(states)
 
     assert analyzer.comparison_set is not None
-    assert always_saturated.id not in analyzer.comparison_set.star_ids
-    assert always_saturated.id not in analyzer.comparison_set.rejected_ids
+    assert always_saturated.star_id not in analyzer.comparison_set.star_ids
+    assert always_saturated.star_id not in analyzer.comparison_set.rejected_ids
     assert len(analyzer.comparison_set.star_ids) == DEFAULT_MAXIMUM_COMPARISON_STARS.default
 
 
 def test_the_set_size_cap_can_be_changed() -> None:
     """Verify the analyzer's cap sets the number of comparison stars."""
-    stars, timestamps = _build_stars(-1, datetime(2026, 7, 20, 22, 0))
+    states = _build_stars(-1)
 
-    analyzer = _run_analyzer(stars, timestamps, maximum_comparison_stars=8)
+    analyzer = _run_analyzer(states, maximum_comparison_stars=8)
 
     assert analyzer.comparison_set is not None
     assert len(analyzer.comparison_set.star_ids) == 8

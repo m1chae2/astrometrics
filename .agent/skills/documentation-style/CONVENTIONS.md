@@ -105,13 +105,21 @@ Separator row `| --- |`.
 
 Relative links with anchors to other documents and sections, not quoted section names or bare paths.
 
-### 6.5 Astronomy references
+### 6.5 Textbook references
 
-A general astronomy fact, one that the software does not decide, agrees with the free textbook *Astronomy 2e* by OpenStax. A topic on an astronomy page ends with a line that points the reader to the section that teaches it, for example:
+A general fact, one that the software does not decide, agrees with a free OpenStax textbook:
+
+- A general astronomy fact agrees with *Astronomy 2e*.
+- A general statistics fact agrees with *Introductory Statistics 2e*, a college textbook that gives readers more detail than our pages do. Examples are error bars, the normal distribution, p-values, chi-square, regression and outliers.
+- How a method is checked agrees with *Principles of Data Science*. Examples are validation, classification and time series.
+- A physics fact agrees with *University Physics Volume 3*. Examples are diffraction gratings, the Doppler effect for light, and atomic and molecular spectra.
+- Python basics on notebook and tutorial pages point to *Introduction to Python Programming*.
+
+A topic ends with a line that points the reader to the section that teaches it, for example:
 
 > Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars).
 
-The link text gives the section number and title exactly, so a reader can also find the section in a printed or downloaded copy. `build/documentation/astronomy2e_sections.tsv` lists the sections. A fact about what the software does is checked in the code, not in the book. Text and figures from the book are not copied without the attribution that its CC BY 4.0 license requires.
+The link text names the book, then gives the section number and title exactly, so a reader can also find the section in a printed or downloaded copy. These files in `build/documentation/` list the sections: `astronomy2e_sections.tsv`, `introductory_statistics_2e_sections.tsv`, `principles_of_data_science_sections.tsv`, `university_physics_volume_3_sections.tsv` and `introduction_to_python_programming_sections.tsv`. A fact about what the software does is checked in the code, not in a book. Text and figures from a book are not copied without the attribution that its CC BY 4.0 license requires.
 
 ### 6.6 The glossary line
 
@@ -129,7 +137,7 @@ Near the top of every README:
 
 | Rule | Enforced by |
 | --- | --- |
-| Section structure, one place and one name per page; links in `llms.txt` resolve; *Astronomy 2e* links name a real section | `astrometricslib/test/test_documentation_site.py` |
+| Section structure, one place and one name per page; links in `llms.txt` resolve; textbook links name a real section | `astrometricslib/test/test_documentation_site.py` |
 | README layout, glossary line, relative links and anchors, matching `.claude` and `.agent` skill copies | `astrometricslib/test/test_documentation_style.py` |
 | Spelling, terms, units, voice | Vale (`.vale.ini`, `build/documentation/vale/`) |
 | Markdown mechanics | markdownlint (`.markdownlint-cli2.jsonc`) |

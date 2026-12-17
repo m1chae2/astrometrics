@@ -109,6 +109,9 @@ def window_statistics(samples: Sequence[Mapping[str, Any]], exposure_s: float) -
     """
     if not samples:
         return {"guide_samples": 0}
+    # Unlike the robust spread in the guiding review, these "rms" values are
+    # true root mean squares about zero (the guide star's target position), so
+    # a steady offset counts as error.
     ra_errors = [float(row["dra"]) for row in samples]
     dec_errors = [float(row["ddec"]) for row in samples]
     total_errors = [(ra**2 + dec**2) ** 0.5 for ra, dec in zip(ra_errors, dec_errors, strict=True)]

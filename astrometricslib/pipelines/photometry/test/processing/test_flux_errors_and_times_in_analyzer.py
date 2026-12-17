@@ -4,13 +4,14 @@ Description: Review items S8 and S9 add parallel per-frame arrays to every
 light curve: the flux errors, the normalized and detrended errors, and the
 mid-exposure BJD_TDB times. Every step that drops a frame (the frame-level
 rejection and the per-star clipping) must drop the same entries from every
-array. These tests run the real analyzer on small synthetic star fields
-written to FITS files and check the arrays line up, that the errors follow
-the propagation formula, that the errors match the scatter of the
-fluxes, and that the period searches use the BJD_TDB times and errors when
-they exist.
+array of a star's `WorkingLightCurve`. These tests run the real analyzer on
+small synthetic star fields written to FITS files and check the arrays line
+up, that the errors follow the propagation formula, that the errors match the
+scatter of the fluxes, and that the period searches use the BJD_TDB times and
+errors when they exist.
 """
 
+from dataclasses import fields
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -18,7 +19,6 @@ import numpy as np
 import pytest
 
 from astrometricslib.foundation.observatory_site import ObservatorySite
-from astrometricslib.models.stellar_source import PhotometryResult, StellarObject
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     TIME_BASIS_BJD_TDB,
     TIME_BASIS_BJD_TDB_GEOCENTRIC,
@@ -29,6 +29,8 @@ from astrometricslib.pipelines.photometry.processing.variability_analyzer import
     VariabilityAnalyzer,
     median_flux_error_mag,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import make_curve, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.test.synthetic import SyntheticStar, drifted_frame_solves, make_photometry_fits
 
 # The field has 121 stars, enough for the comparison ensemble.
@@ -118,54 +120,40 @@ def _analyze(paths: list[str], **process_options: object) -> VariabilityAnalyzer
     return analyzer
 
 
-def _per_frame_arrays(light_curve: PhotometryResult) -> dict[str, list]:
-    """Collect the per-frame arrays that must share one length.
+def _frame_starts(analyzer: VariabilityAnalyzer, state: StarRunState) -> list[datetime]:
+    """Give the exposure start of the frame of each point of a star.
+
+    Parameters
+    ----------
+    analyzer : `VariabilityAnalyzer`
+        The analyzer that holds the frame table.
+    state : `StarRunState`
+        The star.
 
     Returns
     -------
-    arrays : `dict` [`str`, `list`]
-        The arrays that hold one entry per kept frame, by field name.
+    starts : `list` [`datetime.datetime`]
+        One exposure start per point.
     """
-    return {
-        "timestamps": light_curve.timestamps,
-        "fluxes": light_curve.fluxes,
-        "flux_errors": light_curve.flux_errors,
-        "is_saturated": light_curve.is_saturated,
-        "airmasses": light_curve.airmasses,
-        "time_bjd_tdb": light_curve.time_bjd_tdb,
-        "fluxes_normalized": light_curve.fluxes_normalized,
-        "fluxes_normalized_errors": light_curve.fluxes_normalized_errors,
-        "fluxes_detrended": light_curve.fluxes_detrended,
-        "fluxes_detrended_errors": light_curve.fluxes_detrended_errors,
-    }
+    return [analyzer.frame_table.start_utc[index] for index in state.curve.frame_index.tolist()]
 
 
-def _star_near(analyzer: VariabilityAnalyzer, x: float, y: float) -> StellarObject:
+def _star_near(analyzer: VariabilityAnalyzer, x: float, y: float) -> StarRunState:
     """Find the tracked star closest to a position in the reference frame.
 
+    Parameters
+    ----------
+    analyzer : `VariabilityAnalyzer`
+        The analyzer that tracks the stars.
+    x, y : `float`
+        The position, in pixels of the reference frame.
+
     Returns
     -------
-    star : `StellarObject`
+    state : `StarRunState`
         The star whose detected position is nearest ``(x, y)``.
     """
-
-    def distance(star: StellarObject) -> float:
-        """Measure how far a star was detected from the wanted position.
-
-        Returns
-        -------
-        distance : `float`
-            Distance in pixels.
-        """
-        data = star.star_data
-        return float(
-            np.hypot(
-                data.get("xcentroid", data.get("x_centroid")) - x,
-                data.get("ycentroid", data.get("y_centroid")) - y,
-            )
-        )
-
-    return min(analyzer.stellar_objects, key=distance)
+    return min(analyzer.states, key=lambda state: float(np.hypot(state.x_px - x, state.y_px - y)))
 
 
 @pytest.fixture(scope="module")
@@ -221,10 +209,10 @@ def test_every_per_frame_array_has_the_same_length_after_all_the_rejection_steps
     first_star = _star_field()[0]
     spiked = _star_near(analyzer_with_a_spike, first_star.x, first_star.y)
 
-    assert len(spiked.photometry.timestamps) == FRAME_COUNT - 1
-    for star in analyzer_with_a_spike.stellar_objects:
-        lengths = {name: len(values) for name, values in _per_frame_arrays(star.photometry).items()}
-        assert set(lengths.values()) == {len(star.photometry.timestamps)}, lengths
+    assert len(spiked.curve) == FRAME_COUNT - 1
+    for state in analyzer_with_a_spike.states:
+        lengths = {field.name: len(getattr(state.curve, field.name)) for field in fields(state.curve)}
+        assert set(lengths.values()) == {len(state.curve)}, lengths
 
 
 def test_the_clipped_measurement_takes_its_error_and_time_with_it(
@@ -232,17 +220,16 @@ def test_the_clipped_measurement_takes_its_error_and_time_with_it(
 ) -> None:
     """The kept entries still describe the same frames after clipping.
 
-    The BJD_TDB value of each kept timestamp must equal an independent
-    conversion of that timestamp. A one-position slip in any filter would
-    pair a time with another frame's timestamp.
+    The BJD_TDB value of each kept point must equal an independent
+    conversion of that point's exposure start. A one-position slip in any
+    filter would pair a time with another frame's start.
     """
     first_star = _star_field()[0]
-    spiked = _star_near(analyzer_with_a_spike, first_star.x, first_star.y).photometry
-    expected = barycentric_julian_dates(
-        spiked.timestamps, [EXPOSURE_S] * len(spiked.timestamps), *TARGET_POSITION_DEG, SITE
-    )
+    spiked = _star_near(analyzer_with_a_spike, first_star.x, first_star.y)
+    starts = _frame_starts(analyzer_with_a_spike, spiked)
+    expected = barycentric_julian_dates(starts, [EXPOSURE_S] * len(starts), *TARGET_POSITION_DEG, SITE)
 
-    assert np.array(spiked.time_bjd_tdb) == pytest.approx(expected, abs=1e-9)
+    assert spiked.curve.time_bjd == pytest.approx(expected, abs=1e-9)
     assert spiked.time_basis == TIME_BASIS_BJD_TDB
 
 
@@ -262,21 +249,21 @@ def test_the_normalized_error_follows_the_propagation_formula(
     assert analyzer.comparison_set is not None
     assert len(analyzer.comparison_set.star_ids) >= 5
     outsiders = [
-        star
-        for star in analyzer.stellar_objects
-        if star.id not in analyzer.comparison_set.star_ids and len(star.photometry.timestamps) == FRAME_COUNT
+        state
+        for state in analyzer.states
+        if state.star_id not in analyzer.comparison_set.star_ids and len(state.curve) == FRAME_COUNT
     ]
-    star = outsiders[-1]
+    state = outsiders[-1]
     index = FRAME_COUNT // 2
-    timestamp = star.photometry.timestamps[index]
+    timestamp = _frame_starts(analyzer, state)[index]
     level = analyzer.frame_reference_flux[timestamp]
     level_error = analyzer.frame_reference_flux_error[timestamp]
-    flux, flux_error = star.photometry.fluxes[index], star.photometry.flux_errors[index]
+    flux, flux_error = state.curve.flux[index], state.curve.flux_err[index]
 
     expected = np.hypot(flux_error / level, flux * level_error / level**2)
 
-    assert star.photometry.fluxes_normalized_errors[index] == pytest.approx(expected)
-    assert star.photometry.fluxes_normalized[index] == pytest.approx(flux / level)
+    assert state.curve.normalized_err[index] == pytest.approx(expected)
+    assert state.curve.normalized[index] == pytest.approx(flux / level)
 
 
 def test_detrending_leaves_the_normalized_light_curve_and_its_errors_unchanged() -> None:
@@ -289,25 +276,20 @@ def test_detrending_leaves_the_normalized_light_curve_and_its_errors_unchanged()
     detrended values and errors equal the normalized ones.
     """
     count = 20
-    start = datetime(2026, 5, 24, 4, 0, 0)
     airmass = np.linspace(1.1, 1.9, count)
     normalized = 1.0 - 0.1 * (airmass - 1.0) + 0.002 * np.sin(np.arange(count))
-    light_curve = PhotometryResult(
-        timestamps=[start + timedelta(minutes=minute) for minute in range(count)],
-        fluxes=list(normalized),
-        fluxes_normalized=list(normalized),
-        fluxes_normalized_errors=list(np.full(count, 0.01)),
-        airmasses=list(airmass),
+    curve = make_curve(
+        normalized, flux=normalized, normalized_err=np.full(count, 0.01), airmass=1.0, detrended=False
     )
-    star = StellarObject(id="Star_1")
-    star.photometry = light_curve
+    curve.airmass = airmass
+    state = make_state("Star_1", curve=curve)
     analyzer = VariabilityAnalyzer()
-    analyzer.stellar_objects = [star]
+    analyzer.states = [state]
 
     analyzer.detrend_light_curves_airmass()
 
-    assert light_curve.fluxes_detrended == pytest.approx(list(normalized), rel=1e-12)
-    assert light_curve.fluxes_detrended_errors == pytest.approx([0.01] * count, rel=1e-12)
+    assert curve.detrended == pytest.approx(normalized, rel=1e-12)
+    assert curve.detrended_err == pytest.approx(np.full(count, 0.01), rel=1e-12)
 
 
 @pytest.fixture(scope="module")
@@ -322,16 +304,21 @@ def geocentric_analyzer(quiet_frame_paths: list[str]) -> VariabilityAnalyzer:
     return _analyze(quiet_frame_paths, target_position_deg=TARGET_POSITION_DEG)
 
 
-def _bright_stars(analyzer: VariabilityAnalyzer) -> list[StellarObject]:
+def _bright_stars(analyzer: VariabilityAnalyzer) -> list[StarRunState]:
     """Pick the tracked stars that are real stars, not noise detections.
+
+    Parameters
+    ----------
+    analyzer : `VariabilityAnalyzer`
+        The analyzer that tracks the stars.
 
     Returns
     -------
-    stars : `list` [`StellarObject`]
+    states : `list` [`StarRunState`]
         Stars whose reference-frame flux is above 300 ADU per second (the
         injected stars measure about 650).
     """
-    return [star for star in analyzer.stellar_objects if star.flux > 300.0]
+    return [state for state in analyzer.states if (state.reference_flux or 0.0) > 300.0]
 
 
 def test_the_predicted_errors_match_the_scatter_of_the_fluxes(plain_analyzer: VariabilityAnalyzer) -> None:
@@ -342,111 +329,106 @@ def test_the_predicted_errors_match_the_scatter_of_the_fluxes(plain_analyzer: Va
     stars' fluxes is compared with the root-mean-square predicted error
     (both in ADU per second).
     """
-    stars = _bright_stars(plain_analyzer)
-    variances = [np.var(star.photometry.fluxes, ddof=1) for star in stars]
-    predicted = [np.mean(np.square(star.photometry.flux_errors)) for star in stars]
+    states = _bright_stars(plain_analyzer)
+    variances = [np.var(state.curve.flux, ddof=1) for state in states]
+    predicted = [np.mean(np.square(state.curve.flux_err)) for state in states]
 
-    assert len(stars) == GRID_SIZE * GRID_SIZE
+    assert len(states) == GRID_SIZE * GRID_SIZE
     assert float(np.sqrt(np.mean(variances) / np.mean(predicted))) == pytest.approx(1.0, rel=0.10)
 
 
 def test_a_run_without_a_camera_gain_says_the_errors_assume_unit_gain(
     plain_analyzer: VariabilityAnalyzer,
 ) -> None:
-    """With no gain known, the light curve records the unit-gain assumption."""
-    light_curve = _bright_stars(plain_analyzer)[0].photometry
+    """With no gain known, the star records the unit-gain assumption."""
+    state = _bright_stars(plain_analyzer)[0]
 
-    assert light_curve.errors_assume_unit_gain is True
-    assert light_curve.errors_assume_zero_read_noise is True
-    assert median_flux_error_mag(plain_analyzer.stellar_objects) > 0
+    assert state.errors_assume_unit_gain is True
+    assert state.errors_assume_zero_read_noise is True
+    assert median_flux_error_mag(plain_analyzer.states) > 0
 
 
 def test_without_a_target_position_only_the_utc_start_times_are_kept(
     plain_analyzer: VariabilityAnalyzer,
 ) -> None:
     """No BJD_TDB times are written when the target's direction is unknown."""
-    light_curve = _bright_stars(plain_analyzer)[0].photometry
+    state = _bright_stars(plain_analyzer)[0]
 
-    assert light_curve.time_bjd_tdb == []
-    assert light_curve.time_basis is None
-    assert len(light_curve.timestamps) >= FRAME_COUNT - 2
+    assert np.isnan(state.curve.time_bjd).all()
+    assert np.isfinite(state.curve.time_utc).all()
+    assert state.time_basis is None
+    assert len(state.curve) >= FRAME_COUNT - 2
 
 
 def test_without_a_site_the_times_are_marked_as_taken_from_earths_center(
     geocentric_analyzer: VariabilityAnalyzer,
 ) -> None:
-    """No site means a geocentric correction, and the light curve says so."""
-    light_curve = _bright_stars(geocentric_analyzer)[0].photometry
+    """No site means a geocentric correction, and the star says so."""
+    state = _bright_stars(geocentric_analyzer)[0]
 
-    assert len(light_curve.time_bjd_tdb) == len(light_curve.timestamps) >= FRAME_COUNT - 2
-    assert light_curve.time_basis == TIME_BASIS_BJD_TDB_GEOCENTRIC
+    assert np.isfinite(state.curve.time_bjd).all()
+    assert len(state.curve) >= FRAME_COUNT - 2
+    assert state.time_basis == TIME_BASIS_BJD_TDB_GEOCENTRIC
 
 
-def _light_curve_with_times(offsets_s: list[float]) -> StellarObject:
+def _state_with_times(offsets_s: list[float]) -> StarRunState:
     """Build a star whose BJD_TDB times differ from its UTC times.
 
     Parameters
     ----------
     offsets_s : `list` [`float`]
-        Seconds added to each frame's BJD_TDB time, on top of the UTC
-        timestamp's own Julian Date.
+        Seconds added to each frame's BJD_TDB time, on top of the exposure
+        start's own Julian Date.
 
     Returns
     -------
-    star : `StellarObject`
-        A star with ten frames a minute apart and normalized fluxes.
+    state : `StarRunState`
+        A star with frames a minute apart and normalized fluxes of 1.
     """
     count = len(offsets_s)
-    start = datetime(2026, 5, 24, 4, 0, 0)
-    stamps = [start + timedelta(minutes=minute) for minute in range(count)]
-    julian_dates = [2461000.5 + minute / 1440.0 + offsets_s[minute] / 86400.0 for minute in range(count)]
-    star = StellarObject(id="Star_1")
-    star.photometry = PhotometryResult(
-        timestamps=stamps,
-        fluxes_normalized=[1.0] * count,
-        time_bjd_tdb=julian_dates,
-    )
-    return star
+    curve = make_curve(np.ones(count), minutes=1.0, detrended=False)
+    curve.time_bjd = curve.time_bjd + np.array(offsets_s) / 86400.0
+    return make_state("Star_1", curve=curve)
 
 
 def test_the_searches_take_their_time_axis_from_the_bjd_times() -> None:
-    """With BJD_TDB times present, the days come from them, not the stamps."""
-    star = _light_curve_with_times([0.0, 0.0, 600.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    """With BJD_TDB times present, the days come from them, not the starts."""
+    state = _state_with_times([0.0, 0.0, 600.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
-    time_days, _ = VariabilityAnalyzer.light_curve_arrays(star)
+    time_days, _ = VariabilityAnalyzer.light_curve_arrays(state)
 
     assert time_days[2] == pytest.approx(2.0 / 1440.0 + 600.0 / 86400.0)
     assert time_days[3] == pytest.approx(3.0 / 1440.0)
 
 
 def test_the_searches_fall_back_to_the_utc_stamps_without_usable_bjd_times() -> None:
-    """A short BJD_TDB list gives the old days-from-timestamps axis."""
-    star = _light_curve_with_times([0.0] * 8)
-    star.photometry.time_bjd_tdb = star.photometry.time_bjd_tdb[:5]
+    """A point with no BJD_TDB time gives the days-from-exposure-start axis."""
+    state = _state_with_times([0.0] * 8)
+    state.curve.time_bjd[5:] = np.nan
 
-    time_days, _ = VariabilityAnalyzer.light_curve_arrays(star)
+    time_days, _ = VariabilityAnalyzer.light_curve_arrays(state)
 
     assert time_days == pytest.approx(np.arange(8) / 1440.0)
 
 
 def test_the_light_curve_errors_come_back_only_when_they_can_be_used() -> None:
     """Errors come back for a complete, positive list, else `None`."""
-    star = _light_curve_with_times([0.0] * 8)
-    photometry = star.photometry
+    state = _state_with_times([0.0] * 8)
+    curve = state.curve
 
-    assert VariabilityAnalyzer.light_curve_errors(star) is None
+    assert VariabilityAnalyzer.light_curve_errors(state) is None
 
-    photometry.fluxes_normalized_errors = [0.01] * 8
-    assert VariabilityAnalyzer.light_curve_errors(star) == pytest.approx(np.full(8, 0.01))
+    curve.normalized_err = np.full(8, 0.01)
+    assert VariabilityAnalyzer.light_curve_errors(state) == pytest.approx(np.full(8, 0.01))
 
-    photometry.fluxes_detrended = [1.0] * 8
-    assert VariabilityAnalyzer.light_curve_errors(star) is None  # no detrended errors
+    curve.detrended = np.ones(8)
+    assert VariabilityAnalyzer.light_curve_errors(state) is None  # no detrended errors
 
-    photometry.fluxes_detrended_errors = [0.02] * 8
-    assert VariabilityAnalyzer.light_curve_errors(star) == pytest.approx(np.full(8, 0.02))
+    curve.detrended_err = np.full(8, 0.02)
+    assert VariabilityAnalyzer.light_curve_errors(state) == pytest.approx(np.full(8, 0.02))
 
-    photometry.fluxes_detrended_errors = [0.02] * 7 + [0.0]
-    assert VariabilityAnalyzer.light_curve_errors(star) is None
+    curve.detrended_err = np.array([0.02] * 7 + [0.0])
+    assert VariabilityAnalyzer.light_curve_errors(state) is None
 
 
 # The errors given to each Lomb-Scargle model built during a test.
@@ -472,29 +454,32 @@ class _RecordingLombScargle(periodicity_search.LombScargle):
         super().__init__(t, y, dy, **options)
 
 
-def _sinusoid_star(count: int = 60, with_errors: bool = True) -> StellarObject:
-    """Build a star with a clean 0.05 day cycle.
+def _sinusoid_star(count: int = 60, with_errors: bool = True) -> StarRunState:
+    """Build a star with a clean 0.35 day cycle.
+
+    Parameters
+    ----------
+    count : `int`, optional
+        The number of points.
+    with_errors : `bool`, optional
+        Whether the star has detrended errors.
 
     Returns
     -------
-    star : `StellarObject`
-        Detrended fluxes, 60 minutes apart in 20 minute steps, with or
-        without detrended errors.
+    state : `StarRunState`
+        Detrended fluxes, 20 minutes apart, with or without detrended
+        errors, and no BJD_TDB times (the UTC exposure starts are used).
     """
-    start = datetime(2026, 5, 24, 4, 0, 0)
-    stamps = [start + timedelta(minutes=20 * index) for index in range(count)]
     days = np.arange(count) * 20.0 / 1440.0
     rng = np.random.default_rng(3)
     fluxes = 1.0 + 0.05 * np.sin(2 * np.pi * days / 0.35) + rng.normal(0.0, 0.01, count)
-    star = StellarObject(id="Star_1")
-    star.photometry = PhotometryResult(
-        timestamps=stamps,
-        fluxes=list(fluxes),
-        fluxes_normalized=list(fluxes),
-        fluxes_detrended=list(fluxes),
-        fluxes_detrended_errors=list(np.full(count, 0.01)) if with_errors else [],
+    return make_state(
+        "Star_1",
+        fluxes,
+        minutes=20.0,
+        normalized_err=np.full(count, 0.01) if with_errors else None,
+        bjd=False,
     )
-    return star
 
 
 def test_the_errors_reach_lomb_scargle_and_each_shuffle_keeps_its_own_error(
@@ -508,7 +493,7 @@ def test_the_errors_reach_lomb_scargle_and_each_shuffle_keeps_its_own_error(
     monkeypatch.setattr(periodicity_search, "HAS_NIFTY_LS", False)
     monkeypatch.setattr(periodicity_search, "LombScargle", _RecordingLombScargle)
     star = _sinusoid_star()
-    star.photometry.fluxes_detrended_errors = list(np.linspace(0.008, 0.02, 60))
+    star.curve.detrended_err = np.linspace(0.008, 0.02, 60)
 
     VariabilityAnalyzer().run_lomb_scargle_periodogram(star, shuffle_count=5, stop_above=None)
 
@@ -567,13 +552,13 @@ def test_the_errors_reach_the_box_search_scaled_by_the_median_flux(
 
     monkeypatch.setattr(periodicity_search, "BoxLeastSquares", Spy)
     star = _sinusoid_star()
-    star.photometry.fluxes_detrended = [100.0 * value for value in star.photometry.fluxes_detrended]
-    star.photometry.fluxes_detrended_errors = [1.0] * 60
+    star.curve.detrended = 100.0 * star.curve.detrended
+    star.curve.detrended_err = np.full(60, 1.0)
 
     VariabilityAnalyzer().run_bls_transit_search(star, shuffle_count=3, stop_above=None)
 
     assert len(seen) == 1 + 3
-    assert seen[0] == pytest.approx(np.full(60, 1.0) / np.median(star.photometry.fluxes_detrended))
+    assert seen[0] == pytest.approx(np.full(60, 1.0) / np.median(star.curve.detrended))
     assert seen[0].mean() == pytest.approx(0.01, rel=0.1)
 
 
@@ -605,7 +590,7 @@ def test_a_box_search_with_unusable_errors_uses_the_neighbour_scatter(
 
     monkeypatch.setattr(periodicity_search, "BoxLeastSquares", Spy)
     star = _sinusoid_star()
-    star.photometry.fluxes_detrended_errors = [0.0] * 60
+    star.curve.detrended_err = np.zeros(60)
 
     VariabilityAnalyzer().run_bls_transit_search(star, shuffle_count=1, stop_above=None)
 

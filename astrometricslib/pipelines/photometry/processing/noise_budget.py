@@ -313,7 +313,8 @@ class SessionNoiseInputs:
     def from_analyzer_results(
         cls,
         session_id: str,
-        stellar_objects: Sequence[Any],
+        states: Sequence[Any],
+        frame_starts: Sequence[datetime],
         frame_exposure_s: dict[datetime, float],
         detector_noise: Any,
         scintillation_fraction_by_frame: dict[datetime, float] | None = None,
@@ -324,8 +325,10 @@ class SessionNoiseInputs:
         ----------
         session_id : `str`
             The session's id.
-        stellar_objects : `Sequence` [`StellarObject`]
+        states : `Sequence` [`StarRunState`]
             The session's stars, with their raw light curves.
+        frame_starts : `Sequence` [`datetime`]
+            The exposure start of each frame, by ``frame_index``.
         frame_exposure_s : `dict` [`datetime`, `float`]
             The exposure of each frame, keyed by its exposure start.
         detector_noise : `DetectorNoise`
@@ -345,23 +348,23 @@ class SessionNoiseInputs:
         flux_parts: list[np.ndarray] = []
         error_parts: list[np.ndarray] = []
         exposure_parts: list[np.ndarray] = []
-        for star in stellar_objects:
-            photometry = getattr(star, "photometry", None)
-            if photometry is None or not photometry.flux_errors:
+        exposure_by_frame = np.array([frame_exposure_s.get(stamp, math.nan) for stamp in frame_starts])
+        fraction_by_frame = np.array([
+            (scintillation_fraction_by_frame or {}).get(stamp, math.nan) for stamp in frame_starts
+        ])
+        for state in states:
+            curve = state.curve
+            if not len(curve) or not np.isfinite(curve.flux_err).any():
                 continue
-            if not (len(photometry.fluxes) == len(photometry.flux_errors) == len(photometry.timestamps)):
-                continue
-            exposures = [frame_exposure_s.get(timestamp, math.nan) for timestamp in photometry.timestamps]
-            fluxes = np.asarray(photometry.fluxes, dtype=float)
-            errors = np.asarray(photometry.flux_errors, dtype=float)
+            fluxes = curve.flux
+            errors = curve.flux_err
             if scintillation_fraction_by_frame:
-                fractions = np.array([
-                    scintillation_fraction_by_frame.get(stamp, math.nan) for stamp in photometry.timestamps
-                ])
-                errors = remove_scintillation_in_quadrature(errors, fluxes, fractions)
+                errors = remove_scintillation_in_quadrature(
+                    errors, fluxes, fraction_by_frame[curve.frame_index]
+                )
             flux_parts.append(fluxes)
             error_parts.append(errors)
-            exposure_parts.append(np.asarray(exposures, dtype=float))
+            exposure_parts.append(exposure_by_frame[curve.frame_index])
         background, point_count = (None, 0)
         if flux_parts:
             background, point_count = background_variance_e2(

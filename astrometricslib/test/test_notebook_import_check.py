@@ -25,6 +25,7 @@ _spec.loader.exec_module(checker)
         "from documentation.notebooks.astrometrics.scripts.sample_data_staging import stage_m13_sample_data",
         "import json\nfrom pathlib import Path",
         "%matplotlib inline\nfrom wayfindinglib import Wayfinder",
+        "import numpy as np\nimport pandas as pd",
     ],
 )
 def test_allowed_imports_pass(source: str) -> None:
@@ -39,7 +40,7 @@ def test_allowed_imports_pass(source: str) -> None:
         "import wayfindinglib._internal.x",
         "from astrometricslib.api import Targets",
         "from astrometricslib import _private",
-        "import numpy",
+        "import requests",
         "from . import sibling",
     ],
 )

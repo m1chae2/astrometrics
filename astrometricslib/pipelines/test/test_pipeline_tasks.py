@@ -12,18 +12,27 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Never
 
+import astropy.units as u
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.modeling.models import Gaussian2D
+from astropy.table import Table
 from pytest_mock import MockerFixture
 
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess, StarPosition
+from astrometricslib._internal.drivers.test.library_measurement_support import (
+    put_stars,
+    seed_measurement_targets,
+)
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ConflictError
+from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.moving_object import CascadeStage
-from astrometricslib.models.stellar_source import SpectroscopyResult, StellarObject
+from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.stellar_spectrum import StellarSpectrum, build_stellar_spectrum
 from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.frame_grouping import add_frame
@@ -60,11 +69,15 @@ def test_drop_unresolved_stars_separates_catalog_position_and_dropped(
     """
     import logging
 
-    catalog_star = StellarObject(id="* alf Lyr", name="Vega")
-    catalog_star.is_catalog_identified = True
+    catalog_star = StellarObject(
+        id="* alf Lyr",
+        name="Vega",
+        catalog=CatalogValues(
+            source="SIMBAD", job_id="job", sky=_catalog_sky(279.234735, 38.783689, _SIMBAD_EPOCH)
+        ),
+    )
 
     position_only_star = StellarObject(id="FIELD_J083344.3-263740")
-    position_only_star.is_catalog_identified = False
 
     bare_placeholder = StellarObject(id="Star_3")
     prefixed_placeholder = StellarObject(id="sess1:Star_7")
@@ -105,11 +118,7 @@ def _position_only_star(id_: str, ra: float, dec: float) -> StellarObject:
         A star with a FIELD_J-style id and a real position, but no
         catalog match.
     """
-    star = StellarObject(id=id_, name=id_)
-    star.right_ascension = ra
-    star.declination = dec
-    star.is_catalog_identified = False
-    return star
+    return StellarObject(id=id_, name=id_, sky=SkyCoord(ra * u.deg, dec * u.deg))
 
 
 class _StubCatalogAccess:
@@ -256,10 +265,14 @@ def test_reconcile_position_only_star_ids_skips_catalog_matched_stars() -> None:
     Only FIELD_J-prefixed ids are ever position-derived; a real catalog
     id must never be overwritten by a positional match.
     """
-    catalog_star = StellarObject(id="* alf Lyr", name="Vega")
-    catalog_star.right_ascension = 279.234735
-    catalog_star.declination = 38.783689
-    catalog_star.is_catalog_identified = True
+    catalog_star = StellarObject(
+        id="* alf Lyr",
+        name="Vega",
+        sky=SkyCoord(279.234735 * u.deg, 38.783689 * u.deg),
+        catalog=CatalogValues(
+            source="SIMBAD", job_id="job", sky=_catalog_sky(279.234735, 38.783689, _SIMBAD_EPOCH)
+        ),
+    )
     stub_catalog_access = _StubCatalogAccess([
         StarPosition(
             id="FIELD_J184257.9364+384701.2804",
@@ -412,10 +425,47 @@ def test_target_add_frame_validation(tmp_path: Path) -> None:
     assert len(target.frames) == 2
 
 
+def _spectral_stack() -> StackConfigurationResult:
+    """Make the spectral stack that a saved spectrum of the target belongs to.
+
+    Returns
+    -------
+    stack : `StackConfigurationResult`
+        A Star Analyzer stack entry.
+    """
+    return StackConfigurationResult(
+        configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/library/spectrum.fits"
+    )
+
+
+def _spectrum(target_id: str) -> StellarSpectrum:
+    """Make a short spectrum of the spectral stack of a target.
+
+    Parameters
+    ----------
+    target_id : `str`
+        The target that holds the stack.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        The spectrum, of the stack made by `_spectral_stack`.
+    """
+    return build_stellar_spectrum(
+        np.array([4000.0, 4100.0]),
+        np.array([1.0, 1.0]),
+        np.array([0.1, 0.1]),
+        target_id=target_id,
+        configuration_id="cam@405mm",
+        filter="Star Analyzer 200",
+        job_id="job-spec",
+    )
+
+
 def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture) -> None:
     """Tests analyze_frame_spectroscopy.
 
-    coordinates execution, target ID mapping, and database index saving.
+    coordinates execution and target ID mapping, and stores nothing.
     """
     from astrometricslib.foundation import config as config_loader
 
@@ -450,15 +500,12 @@ def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture
         mocker.patch(
             "astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline.process",
             # Only a star with a spectrum is saved.
-            return_value=[
-                StellarObject(
-                    id="Vega_Star",
-                    spectroscopy=SpectroscopyResult(wavelengths_angstrom=[4000.0], intensities=[1.0]),
-                )
-            ],
+            return_value=[StellarObject(id="Vega_Star", spectra=[_spectrum("Vega")])],
         )
 
-        target = Target(id="Vega")
+        target = Target(id="Vega", stacks=[_spectral_stack()])
+        # The saved spectrum belongs to a stack of the library's target.
+        CatalogAccess(config).put([target], "target_catalog", {})
         _context, objs = analyze_frame_spectroscopy(target, str(fit_path))
 
         assert len(objs) == 1
@@ -466,13 +513,8 @@ def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture
         assert "Vega" in objs[0].target_ids
         assert len(target.frames) == 1
 
-        # Verify recording
-        from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-
-        loaded = CatalogAccess(config).get("stellar_catalog", {})
-        assert len(loaded) == 1
-        assert loaded[0].id == "Vega_Star"
-        assert "Vega" in loaded[0].target_ids
+        # A single frame is no stack, so its spectrum is not stored.
+        assert CatalogAccess(config).get("stellar_catalog", {}) == []
     finally:
         config.update_config({"Image Library": {"path": original_path}})
         config_loader._instance = original_instance
@@ -481,7 +523,7 @@ def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture
 def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns(
     tmp_path: Path, mocker: MockerFixture
 ) -> None:
-    """Verify an unrelated star's has_spectra survives the write.
+    """Verify an unrelated star's has_spectra column survives the write.
 
     Regression test: analyze_frame_spectroscopy used to load every
     stellar object, merge this frame's stars in, and write the whole
@@ -505,13 +547,10 @@ def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns
         from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 
         catalog_access = CatalogAccess(config)
-        other_star = StellarObject(id="Unrelated_Star", name="Unrelated_Star")
-        other_star.spectroscopy = SpectroscopyResult(
-            wavelengths_angstrom=[4000.0, 5000.0],
-            intensities=[1.0, 2.0],
-        )
-        assert other_star.has_spectra
-        catalog_access.put([other_star], "stellar_catalog", {})
+        other_star = StellarObject(id="Unrelated_Star", name="Unrelated_Star", spectra=[_spectrum("M 13")])
+        # The spectrum belongs to a spectral stack of a library target.
+        seed_measurement_targets(catalog_access._database_path(), ["M 13"])
+        put_stars(catalog_access, [other_star])
 
         fit_path = tmp_path / "vega_spec.fits"
         arr = np.zeros((10, 10), dtype=np.float32)
@@ -534,20 +573,16 @@ def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns
         mocker.patch(
             "astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline.process",
             # Only a star with a spectrum is saved.
-            return_value=[
-                StellarObject(
-                    id="Vega_Star",
-                    spectroscopy=SpectroscopyResult(wavelengths_angstrom=[4000.0], intensities=[1.0]),
-                )
-            ],
+            return_value=[StellarObject(id="Vega_Star", spectra=[_spectrum("Vega")])],
         )
 
-        target = Target(id="Vega")
+        target = Target(id="Vega", stacks=[_spectral_stack()])
+        catalog_access.put([target], "target_catalog", {})
         analyze_frame_spectroscopy(target, str(fit_path))
 
         summaries = {s.id: s for s in catalog_access.list_star_summaries()}
         assert summaries["Unrelated_Star"].has_spectra is True
-        assert "Vega_Star" in summaries
+        assert "Vega_Star" not in summaries
     finally:
         config.update_config({"Image Library": {"path": original_path}})
         config_loader._instance = original_instance
@@ -721,9 +756,9 @@ def _use_a_synthetic_stack(
 ) -> None:
     """Give the photometry run a stack star list and a sky map for every frame.
 
-    The run takes its star list from the stack's identification and every
+    The run takes its star list from the stack's detections and every
     frame's sky map from the stack's registration. This test has neither, so
-    the readers are replaced: the stack has a current identification, every
+    the readers are replaced: the stack has detections, every
     frame has the same exact sky map (these frames never move), and the star
     list holds the given stars at the sky positions their pixels have in that
     map. No Siril and no catalog is used.
@@ -764,18 +799,39 @@ def _use_a_synthetic_stack(
         pmdec_mas_per_year=np.full(len(stars), np.nan),
         blended=np.zeros(len(stars), dtype=bool),
         simbad_named_count=simbad_named_count,
+        catalog_mag=np.full(len(stars), np.nan),
+        catalog_band=[None] * len(stars),
+        b_minus_v=np.full(len(stars), np.nan),
+        ambiguous=np.zeros(len(stars), dtype=bool),
+        listed_variable=np.zeros(len(stars), dtype=bool),
+        catalog=[
+            CatalogValues(source="SIMBAD", job_id="job", sky=_catalog_sky(ra, dec, _SIMBAD_EPOCH))
+            for ra, dec in sky
+        ],
     )
     frame_maps = FrameMaps(
         maps={path: FrameMap(wcs, 256, 256, "composed", None) for path in frame_paths},
     )
-    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: object())
+    monkeypatch.setattr(
+        runner,
+        "stack_entry_for_path",
+        lambda *_arguments: SimpleNamespace(
+            detections=Table({"star_id": [star_id for star_id, _, _ in stars]})
+        ),
+    )
     monkeypatch.setattr(runner, "read_stack_orientation", lambda *_arguments: object())
-    monkeypatch.setattr(runner, "read_header", lambda *_arguments, **_keywords: {})
-    monkeypatch.setattr(batch, "read_run_star_list", lambda _identification: star_list)
+    monkeypatch.setattr(
+        runner, "read_header", lambda *_arguments, **_keywords: {"NAXIS1": 256, "NAXIS2": 256}
+    )
+    monkeypatch.setattr(
+        runner,
+        "predict_gaia_depth_from_header",
+        lambda *_arguments, **_keywords: SimpleNamespace(query_depth=18.0),
+    )
+    monkeypatch.setattr(batch, "read_run_star_list", lambda *_arguments: star_list)
     monkeypatch.setattr(batch, "build_frame_maps", lambda *_arguments: frame_maps)
     monkeypatch.setattr(batch, "add_stars_outside_the_stack", lambda *_arguments: None)
     monkeypatch.setattr(batch, "merge_blended_stars", lambda *_arguments: 0)
-    monkeypatch.setattr(batch, "fill_catalog_variability", lambda *_arguments: None)
 
 
 def _photometry_stack() -> StackConfigurationResult:
@@ -841,6 +897,8 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     _use_a_synthetic_stack(monkeypatch, [frame.path for frame in frames], stars)
 
     target = Target(id="PhotometrySessionSplitTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
@@ -900,6 +958,8 @@ def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
     )
 
     target = Target(id="PhotometryAstrometrySeedTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
@@ -914,7 +974,7 @@ def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
 
     summary = target.stacks[0].quality.photometry
     assert summary is not None
-    assert summary.photometry_metrics.astrometry_identified_star_count == 1
+    assert summary.photometry_metrics.simbad_named_star_count == 1
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == summary.target_session_ids
     assert summary.photometry_metrics.catalog_matched_star_count == 1
     assert summary.photometry_metrics.position_only_star_count == 0
@@ -953,6 +1013,8 @@ def test_target_analyze_target_photometry_measures_all_stars_but_saves_only_thos
         [("Bright", "Bright", (60.0, 60.0)), ("Faint", "Faint", (150.0, 150.0))],
     )
     target = Target(id="PhotometryFloorTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     result = tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
 
@@ -989,6 +1051,8 @@ def test_a_rerun_of_photometry_replaces_the_targets_earlier_light_curves(
         frames.append(FrameRecord(path=str(frame_path), role="LIGHT", timestamp=moment.timestamp()))
     paths = [frame.path for frame in frames]
     target = Target(id="PhotometryRerunTestTarget", frames=frames, stacks=[_photometry_stack()])
+    # The light curves go on frames of the library, so save the target.
+    catalog_access.put([target], "target_catalog", {})
 
     _use_a_synthetic_stack(monkeypatch, paths, [("One", "One", positions[0]), ("Two", "Two", positions[1])])
     tasks.analyze_target(target, pipeline_type="photometry", catalog_access=catalog_access)
@@ -999,15 +1063,15 @@ def test_a_rerun_of_photometry_replaces_the_targets_earlier_light_curves(
 
     remaining = {star.id: star for star in catalog_access.get("stellar_catalog", {}) or []}
     assert set(remaining) == {"One"}
-    assert len(remaining["One"].photometry.timestamps) == 3
+    assert len(remaining["One"].light_curve) == 3
 
 
-def test_target_analyze_target_photometry_without_a_current_identification_measures_nothing(
+def test_target_analyze_target_photometry_without_detections_measures_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify a stack with no current star identification has no work.
+    """Verify a stack with no detections has no work.
 
-    Photometry has no star list to measure without the stack's identification,
+    Photometry has no star list to measure without the stack's detections,
     and finds none by itself. The run saves nothing and says why.
     """
     from astrometricslib.pipelines.photometry import runner
@@ -1023,7 +1087,7 @@ def test_target_analyze_target_photometry_without_a_current_identification_measu
     frame_path = tmp_path / "frame0.fits"
     _write_photometry_frame_fits(frame_path, _grid_star_positions(5), frame_datetime.isoformat())
     frames = [FrameRecord(path=str(frame_path), role="LIGHT", timestamp=frame_datetime.timestamp())]
-    monkeypatch.setattr(runner, "read_stack_identification", lambda _path: None)
+    monkeypatch.setattr(runner, "stack_entry_for_path", lambda *_arguments: SimpleNamespace(detections=None))
 
     target = Target(id="PhotometryNoIdentificationTestTarget", frames=frames, stacks=[_photometry_stack()])
 
@@ -1034,246 +1098,6 @@ def test_target_analyze_target_photometry_without_a_current_identification_measu
     assert result["starsProcessed"] == 0
     assert result["starsFound"] == 0
     summary = target.stacks[0].quality.photometry
-    assert summary.photometry_metrics.astrometry_identified_star_count == 0
+    assert summary.photometry_metrics.simbad_named_star_count == 0
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == []
     assert (catalog_access.get("stellar_catalog", {}) or []) == []
-
-
-class _FakeLinearWcs:
-    """A trivial linear pixel->world stand-in for a real plate solve.
-
-    ra = ra_offset + x*scale_deg_per_px; dec = dec_offset + y*scale_deg_per_px
-    Precise enough for unit tests that only need controllable, known sky
-    positions -- not a real WCS, just duck-types `wcs_pix2world` the way
-    `dispatch._stars_to_sky` calls it.
-    """
-
-    def __init__(self, ra_offset: float, dec_offset: float, scale_deg_per_px: float = 0.0001) -> None:
-        self.ra_offset = ra_offset
-        self.dec_offset = dec_offset
-        self.scale_deg_per_px = scale_deg_per_px
-
-    def wcs_pix2world(self, x_array, y_array, _origin):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
-        ra = self.ra_offset + np.array(x_array) * self.scale_deg_per_px
-        dec = self.dec_offset + np.array(y_array) * self.scale_deg_per_px
-        return ra, dec
-
-
-def _make_matching_test_star(star_id: str, pixel_x: float, pixel_y: float) -> StellarObject:
-    """Build a minimal StellarObject with a pixel position and light curve.
-
-    Enough for `_match_and_merge_across_sessions`/
-    `_merge_light_curves` to operate on without needing a
-    real VariabilityAnalyzer run.
-
-    Returns
-    -------
-    star : `StellarObject`
-        The constructed test star.
-    """
-    from datetime import datetime, timedelta
-
-    from astrometricslib.models.stellar_source import PhotometryResult
-
-    t0 = datetime(2026, 1, 1)
-    timestamps = [t0 + timedelta(minutes=5 * i) for i in range(5)]
-    fluxes = [100.0, 101.0, 99.0, 100.0, 102.0]
-    star = StellarObject(id=star_id)
-    star.star_data = {"xcentroid": pixel_x, "ycentroid": pixel_y}
-    star.photometry = PhotometryResult(
-        timestamps=timestamps,
-        fluxes=fluxes,
-        fluxes_normalized=fluxes,
-        fluxes_detrended=fluxes,
-        airmasses=[1.1] * 5,
-        is_saturated=[False] * 5,
-    )
-    return star
-
-
-def _make_test_session(session_index: int) -> object:
-    from datetime import date as date_cls
-
-    from astrometricslib.pipelines.shared.target_sessions import TargetSession
-
-    return TargetSession(
-        id=f"MatchTestTarget:session{session_index}",
-        target_id="MatchTestTarget",
-        night_date=date_cls(2026, 1, 1 + session_index),
-        gain="800",
-        offset="0",
-        frame_paths=[f"session{session_index}_frame0.fits"],
-    )
-
-
-def test_match_and_merge_across_sessions_merges_matching_stars(mocker: MockerFixture) -> None:
-    """Verify a star detected in two sessions merges into one canonical entry.
-
-    Session A's star at pixel (10, 10) and session B's star at pixel
-    (30, 30) are given WCS solutions that place them at the identical
-    sky position -- they must merge into one canonical StellarObject
-    (keeping session A's id, since it's chronologically first),
-    recording a `StellarSessionMatch` for the contributing session.
-    Session A's second star and session B's second star sit far from
-    everything and must remain standalone.
-    """
-    session_a = _make_test_session(0)
-    session_b = _make_test_session(1)
-
-    star_a1 = _make_matching_test_star(f"{session_a.id}:Star_1", 10.0, 10.0)
-    star_a2 = _make_matching_test_star(f"{session_a.id}:Star_2", 500.0, 500.0)
-    star_b1 = _make_matching_test_star(f"{session_b.id}:Star_1", 30.0, 30.0)
-    star_b2 = _make_matching_test_star(f"{session_b.id}:Star_2", 900.0, 900.0)
-
-    # session B's WCS is chosen so its star at (30, 30) lands exactly on
-    # session A's star-1 sky position, while both sessions' second stars
-    # land far away from anything.
-    wcs_a = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0)
-    wcs_b = _FakeLinearWcs(
-        ra_offset=100.0 + 10 * 0.0001 - 30 * 0.0001, dec_offset=20.0 + 10 * 0.0001 - 30 * 0.0001
-    )
-
-    from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
-
-    target = Target(id="MatchTestTarget")
-    per_session_results = [
-        (SimpleNamespace(stellar_objects=[star_a1, star_a2]), []),
-        (SimpleNamespace(stellar_objects=[star_b1, star_b2]), []),
-    ]
-
-    merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
-        [session_a, session_b],
-        per_session_results,
-        target,
-        session_wcs_map={session_a.id: wcs_a, session_b.id: wcs_b},
-    )
-
-    assert sessions_missing_wcs == []
-    assert match_count == 1
-    assert len(merged) == 3
-
-    merged_by_id = {star.id: star for star in merged}
-    assert star_a1.id in merged_by_id
-    assert star_b1.id not in merged_by_id  # folded into star_a1, not recorded separately
-    assert star_a2.id in merged_by_id
-    assert star_b2.id in merged_by_id
-
-    merged_star = merged_by_id[star_a1.id]
-    assert len(merged_star.session_matches) == 1
-    assert merged_star.session_matches[0].session_id == session_b.id
-    assert len(merged_star.photometry.timestamps) == 10  # 5 from each session
-
-
-def test_match_and_merge_across_sessions_leaves_a_session_without_a_map_separate() -> None:
-    """A session with no entry in `session_wcs_map` has no sky positions.
-
-    Its stars stay separate records, and the session is listed as missing a
-    sky map. Nothing is plate-solved to give it one.
-    """
-    session_a = _make_test_session(0)
-    star_a1 = _make_matching_test_star(f"{session_a.id}:Star_1", 10.0, 10.0)
-
-    from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
-
-    target = Target(id="MatchTestTarget")
-    per_session_results = [(SimpleNamespace(stellar_objects=[star_a1]), [])]
-
-    merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
-        [session_a], per_session_results, target, session_wcs_map={}
-    )
-
-    assert sessions_missing_wcs == [session_a.id]
-    assert match_count == 0
-    assert merged == [star_a1]
-
-
-def test_match_and_merge_across_sessions_avoids_double_assignment_when_ambiguous(
-    mocker: MockerFixture,
-) -> None:
-    """Verify a canonical star only absorbs its nearest session-star match.
-
-    One canonical star (from session A) and two session-B stars both
-    fall within the matching tolerance of it -- a naive "first match
-    within tolerance wins" per-star loop could merge both B stars into
-    the same canonical entry, corrupting its light curve with two
-    unrelated stars' data. The nearer B star must win; the farther one
-    must become its own standalone canonical entry instead.
-    """
-    session_a = _make_test_session(0)
-    session_b = _make_test_session(1)
-
-    star_a1 = _make_matching_test_star(f"{session_a.id}:Star_1", 0.0, 0.0)
-    # Both B stars project to within 5" of star_a1 at dec=20 with this
-    # scale, but star_b1 (closer) must win over star_b2 (farther).
-    star_b1 = _make_matching_test_star(f"{session_b.id}:Star_1", 1.0, 0.0)
-    star_b2 = _make_matching_test_star(f"{session_b.id}:Star_2", 2.0, 0.0)
-
-    wcs_a = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0, scale_deg_per_px=0.0000003)
-    wcs_b = _FakeLinearWcs(ra_offset=100.0, dec_offset=20.0, scale_deg_per_px=0.0000003)
-
-    from astrometricslib.pipelines.photometry.batch import _match_and_merge_across_sessions
-
-    target = Target(id="MatchTestTarget")
-    per_session_results = [
-        (SimpleNamespace(stellar_objects=[star_a1]), []),
-        (SimpleNamespace(stellar_objects=[star_b1, star_b2]), []),
-    ]
-
-    merged, sessions_missing_wcs, match_count = _match_and_merge_across_sessions(
-        [session_a, session_b],
-        per_session_results,
-        target,
-        tolerance_arcsec=5.0,
-        session_wcs_map={session_a.id: wcs_a, session_b.id: wcs_b},
-    )
-
-    assert sessions_missing_wcs == []
-    assert match_count == 1
-    assert len(merged) == 2  # star_a1 (absorbed star_b1) + star_b2 standalone
-
-    merged_star_a1 = next(star for star in merged if star.id == star_a1.id)
-    assert len(merged_star_a1.session_matches) == 1
-    assert len(merged_star_a1.photometry.timestamps) == 10  # merged with star_b1, not star_b2
-
-    assert any(star.id == star_b2.id for star in merged)
-
-
-def test_merge_light_curves_keeps_inter_session_level_difference() -> None:
-    """Verify merging keeps each session's own normalized level.
-
-    Each session is normalized against its own comparison stars, so its
-    level is the between-night comparison of the star. Rescaling the
-    incoming segment to the canonical segment's median would remove a real
-    brightness change between nights. The merge must concatenate both
-    segments unchanged and sort them by time.
-    """
-    from datetime import datetime, timedelta
-
-    from astrometricslib.models.stellar_source import PhotometryResult
-    from astrometricslib.pipelines.photometry.batch import _merge_light_curves
-
-    t0 = datetime(2026, 1, 1)
-    canonical = PhotometryResult(
-        timestamps=[t0 + timedelta(minutes=i) for i in range(5)],
-        fluxes=[100.0] * 5,
-        fluxes_normalized=[1.0, 1.01, 0.99, 1.0, 1.02],
-        fluxes_detrended=[1.0, 1.01, 0.99, 1.0, 1.02],
-        airmasses=[1.1] * 5,
-        is_saturated=[False] * 5,
-    )
-    # A different session, same star, at about 5x the canonical level.
-    new_segment = PhotometryResult(
-        timestamps=[t0 + timedelta(days=10, minutes=i) for i in range(5)],
-        fluxes=[500.0] * 5,
-        fluxes_normalized=[5.0, 5.05, 4.95, 5.0, 5.1],
-        fluxes_detrended=[5.0, 5.05, 4.95, 5.0, 5.1],
-        airmasses=[1.2] * 5,
-        is_saturated=[False] * 5,
-    )
-
-    merged = _merge_light_curves(canonical, new_segment)
-
-    assert len(merged.timestamps) == 10
-    assert merged.timestamps == sorted(merged.timestamps)
-    assert merged.fluxes_normalized == canonical.fluxes_normalized + new_segment.fluxes_normalized
-    assert merged.fluxes_detrended == canonical.fluxes_detrended + new_segment.fluxes_detrended

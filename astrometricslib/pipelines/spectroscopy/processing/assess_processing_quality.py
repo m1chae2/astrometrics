@@ -14,16 +14,12 @@ defines none of its own. Metrics without a limit (feature counts,
 second-order risk, emission lines) are reported for measurement only,
 because no validated limit exists for them yet.
 
-Two cross-checks sit beside the classification. The dereddening step removes
-the reddening a catalog E(B-V) predicts before the classifier runs, and the
-metrics `ebv_used` and `dereddening_type_shift_steps` report what it did.
-Neither has a limit, because a type shift is expected when dust is present.
-The line-index estimate is a second opinion on the type that does not depend
-on the continuum slope. `index_vs_template_type_steps` measures how far it is
-from the template-fit type. It uses `DIFFERS_FROM_CATALOG_SUBTYPES`, the
-limit this repository already uses for two types that disagree, and the
-checkpoint raises the `slope_and_lines_disagree` flag when the distance
-passes it.
+The reddening record sits beside the classification. The classifier works on
+the observed spectrum; nothing is dereddened. `ebv_used` records Gaia's E(B-V)
+beside the measured type, for comparison only, and
+`dereddening_type_shift_steps` is kept but always empty. Neither has a limit.
+The spectrum's own E(B-V) is not reported: fitting it with the type failed
+the check across all stars on 2026-12-16.
 
 The metrics built from propagated errors are also reported only: the median
 relative error of the equivalent widths, the equivalent widths of H-beta and
@@ -42,10 +38,9 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     StageQualityMetric,
     metric,
 )
-from astrometricslib.models.spectral_cross_checks import LineIndexClassification, ReddeningRecord
+from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
-    DIFFERS_FROM_CATALOG_SUBTYPES,
     NO_GOOD_MATCH_RMS,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
@@ -53,10 +48,10 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
 )
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import is_second_order_risky
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _CONTINUUM_NOT_MEASURABLE_REASON,
-    _TOO_FEW_CONTROLS_REASON,
+    FLAG_CONTINUUM_NOT_MEASURABLE,
+    FLAG_TOO_FEW_CONTROLS,
     VERDICT_DETECTED,
-    VERDICT_INCONCLUSIVE,
+    VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
     count_shared_dips_once,
 )
@@ -104,11 +99,15 @@ def _inconclusive_feature_metric(features: Sequence[Mapping[str, object]]) -> St
     """
     if not features:
         return metric("inconclusive_feature_count", None, "features")
-    reasons = [
-        feature.get("reason") for feature in features if feature.get("verdict") == VERDICT_INCONCLUSIVE
+    # A feature with no verdict is not measurable and has no p-value; one that
+    # was measured but is not trusted (noise limited) keeps its p-value.
+    flags = [
+        list(feature.get("flags") or [])  # type: ignore[call-overload]
+        for feature in features
+        if feature.get("verdict") == VERDICT_NOT_MEASURABLE and feature.get("p_value") is None
     ]
-    too_few_controls = sum(reason == _TOO_FEW_CONTROLS_REASON for reason in reasons)
-    continuum_not_measurable = sum(reason == _CONTINUUM_NOT_MEASURABLE_REASON for reason in reasons)
+    too_few_controls = sum(FLAG_TOO_FEW_CONTROLS in entry for entry in flags)
+    continuum_not_measurable = sum(FLAG_CONTINUUM_NOT_MEASURABLE in entry for entry in flags)
     return metric(
         "inconclusive_feature_count",
         float(too_few_controls + continuum_not_measurable),
@@ -168,31 +167,31 @@ def _feature_metrics(features: Sequence[Mapping[str, object]]) -> list[StageQual
     ]
 
 
-def _cross_check_metrics(
-    reddening: ReddeningRecord | None, line_index_classification: LineIndexClassification | None
-) -> list[StageQualityMetric]:
-    """Build the metrics for the dereddening and line-index cross-checks.
+# Why the spectrum's own reddening is not reported, added to the note of
+# ``ebv_used``.
+_OWN_REDDENING_NOTE = (
+    "the spectrum's own E(B-V) is not reported: fitted with the type, it failed the check across all "
+    "stars on 2026-12-16 (no correlation with Gaia's values, r = -0.01, and 0.48 mag high)"
+)
+
+
+def _reddening_metrics(reddening: ReddeningRecord | None) -> list[StageQualityMetric]:
+    """Build the metrics for the reddening record.
 
     Parameters
     ----------
     reddening : `ReddeningRecord`, optional
-        The dereddening applied before the classification, or `None` when no
-        E(B-V) was available.
-    line_index_classification : `LineIndexClassification`, optional
-        The line-index estimate, or `None` when it could not be made.
+        Gaia's E(B-V), recorded beside the measured type (not removed from the
+        spectrum), or `None` when Gaia gave none.
 
     Returns
     -------
     metrics : `list` [`StageQualityMetric`]
-        ``ebv_used``, ``dereddening_type_shift_steps`` and
-        ``index_vs_template_type_steps``. A metric is `None`-valued when its
-        input is missing.
+        ``ebv_used`` and ``dereddening_type_shift_steps``. A metric is
+        `None`-valued when its input is missing.
     """
     shift = (
         None if reddening is None or reddening.type_shift_steps is None else abs(reddening.type_shift_steps)
-    )
-    index_steps = (
-        None if line_index_classification is None else line_index_classification.steps_from_template_fit
     )
     return [
         metric(
@@ -200,9 +199,11 @@ def _cross_check_metrics(
             None if reddening is None else reddening.ebv,
             "magnitude",
             note=(
-                f"report-only; removed from the spectrum before classifying; source: {reddening.ebv_source}"
+                "report-only; recorded for comparison, not removed from the spectrum; "
+                f"source: {reddening.ebv_source}; {_OWN_REDDENING_NOTE}"
                 if reddening is not None
-                else "report-only; no catalog E(B-V) was available, so the observed spectrum was classified"
+                else "report-only; no catalog E(B-V) was available; the observed spectrum was classified; "
+                + _OWN_REDDENING_NOTE
             ),
         ),
         metric(
@@ -210,19 +211,8 @@ def _cross_check_metrics(
             shift,
             "subtype steps",
             note=(
-                "report-only; steps between the best type before and after dereddening, "
-                "ten steps to a letter class"
-            ),
-        ),
-        metric(
-            "index_vs_template_type_steps",
-            index_steps,
-            "subtype steps",
-            limit=resolve(DIFFERS_FROM_CATALOG_SUBTYPES).value,
-            higher_is_better=False,
-            note=(
-                "limit is DIFFERS_FROM_CATALOG_SUBTYPES; steps between the type the line indices "
-                "point to and the template-fit type, ten steps to a letter class"
+                "report-only; nothing is dereddened, so this has no value; it would give the steps "
+                "between the best type before and after dereddening, ten steps to a letter class"
             ),
         ),
     ]
@@ -319,7 +309,6 @@ def assess_processing_quality(
     is_emission_line_source: bool,
     second_order_blue_to_red_ratio: Sequence[float] | np.ndarray | None,
     reddening: ReddeningRecord | None = None,
-    line_index_classification: LineIndexClassification | None = None,
 ) -> StageQualityCheckpoint:
     """Build quality checkpoint 2 for one spectrum's processing result.
 
@@ -340,11 +329,8 @@ def assess_processing_quality(
     second_order_blue_to_red_ratio : `Sequence` [`float`], optional
         The per-sample ratio from `compute_second_order_blue_to_red_ratio`.
     reddening : `ReddeningRecord`, optional
-        The dereddening applied before the classification (see
-        `analyze_spectrum`). Leave out when none was applied.
-    line_index_classification : `LineIndexClassification`, optional
-        The line-index estimate of the type, compared with the reported
-        template-fit type (see `classify_by_line_indices`).
+        Gaia's E(B-V), recorded beside the measured type for comparison
+        only. Leave out when Gaia gave none.
 
     Returns
     -------
@@ -437,8 +423,7 @@ def assess_processing_quality(
             note="named emission lines or blends with a detected verdict",
         )
     )
-    cross_check_metrics = _cross_check_metrics(reddening, line_index_classification)
-    metrics.extend(cross_check_metrics)
+    metrics.extend(_reddening_metrics(reddening))
 
     flags = []
     if not is_classified:
@@ -447,9 +432,4 @@ def assess_processing_quality(
         flags.append("emission_line_source")
     if risky_fraction:
         flags.append("second_order_risk")
-    if any(
-        entry.name == "index_vs_template_type_steps" and entry.passed is False
-        for entry in cross_check_metrics
-    ):
-        flags.append("slope_and_lines_disagree")
     return StageQualityCheckpoint(stage=STAGE, metrics=metrics, flags=flags)

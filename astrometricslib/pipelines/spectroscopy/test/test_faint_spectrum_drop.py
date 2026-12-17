@@ -12,10 +12,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, _CorrectedSpectrum
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import EXTENDED_TARGET_SPECTRAL_TYPE
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
     estimate_spectrum_signal_to_noise,
@@ -101,9 +100,9 @@ def test_the_target_star_and_other_exempt_stars_are_never_dropped(
     if exemption == "target":
         pipeline.target_star_ids = frozenset({"GAIA_A"})
     elif exemption == "central":
-        star.star_data["position_source"] = "central"
+        star.position_source = "central"
     elif exemption == "extended":
-        star.stellar_spectral_type = EXTENDED_TARGET_SPECTRAL_TYPE
+        pipeline._extended_radii = {"GAIA_A": 30}
     else:
         pipeline.drops_faint_spectra = False
 
@@ -135,16 +134,16 @@ def test_dropped_spectra_are_counted_not_stored_and_not_analyzed(monkeypatch: py
         """
         return {**results_by_position[float(pos[0]), float(pos[1])], "target_pos": pos}
 
-    def fake_apply(self: SpectroscopyPipeline, star: Any, result: Any, image: Any) -> None:
+    def fake_apply(self: SpectroscopyPipeline, placement: Any, result: Any, image: Any) -> None:
         """Record which stars were analyzed."""
-        applied.append(star.id)
+        applied.append(placement.star_id)
 
     def fake_prefetch(stars: Any, driver: Any) -> None:
         """Record which stars the one Gaia reddening query covers."""
         reddening_requests.append([star.id for star in stars])
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", fake_single_star)
-    monkeypatch.setattr(SpectroscopyPipeline, "_apply_result_to_stellar_object", fake_apply)
+    monkeypatch.setattr(SpectroscopyPipeline, "_build_spectrum_record", fake_apply)
     monkeypatch.setattr(pipeline_module, "prefetch_star_reddening", fake_prefetch)
     stars = [
         _star("STRONG", 100, 100),
@@ -155,8 +154,8 @@ def test_dropped_spectra_are_counted_not_stored_and_not_analyzed(monkeypatch: py
 
     results = pipeline.process_image(IMAGE, target_stars=stars, auto_detect_angle=False)
 
-    assert [result["star_source"].id for result in results] == ["STRONG", "TARGET"]
+    assert [result["star_source"].star_id for result in results] == ["STRONG", "TARGET"]
     assert applied == ["STRONG", "TARGET"]
     assert pipeline.last_run_below_feature_limit_count == 2
     assert reddening_requests == [["STRONG", "TARGET"]]
-    assert all(isinstance(result["star_source"], StellarObject) for result in results)
+    assert all(isinstance(result["star_source"], SpectralPlacement) for result in results)

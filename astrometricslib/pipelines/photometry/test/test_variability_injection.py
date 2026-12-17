@@ -39,6 +39,8 @@ from astrometricslib.pipelines.photometry.processing.variability_indices import 
     extract_series,
     reduced_chi_square,
 )
+from astrometricslib.pipelines.photometry.test.state_helpers import make_curve, make_frame_table, make_state
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState, utc_seconds
 from astrometricslib.test.synthetic.variability_field import (
     SyntheticVariabilityField,
     make_variability_field,
@@ -71,6 +73,8 @@ class FieldRun:
     ----------
     field : `SyntheticVariabilityField`
         The field and its truth.
+    states : `list` [`StarRunState`]
+        The field's stars as the run holds them, in the field's order.
     analyzer : `VariabilityAnalyzer`
         The analyzer after normalizing, detrending and flagging.
     indices : `dict` [`str`, `numpy.ndarray`]
@@ -81,9 +85,44 @@ class FieldRun:
     """
 
     field: SyntheticVariabilityField
+    states: list[StarRunState]
     analyzer: VariabilityAnalyzer
     indices: dict[str, np.ndarray]
     is_variable: np.ndarray
+
+
+def states_of_field(field: SyntheticVariabilityField) -> list[StarRunState]:
+    """Turn the raw light curves of a synthetic field into the run's stars.
+
+    The field holds each star's raw measurements as arrays (fluxes, flux
+    errors and the airmass of each frame). Each star becomes a
+    `StarRunState` with an unnormalized light curve, one point per frame.
+
+    Parameters
+    ----------
+    field : `SyntheticVariabilityField`
+        The field from `make_variability_field`.
+
+    Returns
+    -------
+    states : `list` [`StarRunState`]
+        One star per star of the field, with its row set to its place.
+    """
+    frame_count = len(field.timestamps)
+    times = np.array([utc_seconds(stamp) for stamp in field.timestamps])
+    states = []
+    for row, star in enumerate(field.stars):
+        curve = make_curve(
+            np.full(frame_count, np.nan),
+            flux=field.flux[row],
+            flux_err=field.flux_error[row],
+            detrended=False,
+            bjd=False,
+        )
+        curve.time_utc = times.copy()
+        curve.airmass = field.airmass.copy()
+        states.append(make_state(star.id, row=row, curve=curve))
+    return states
 
 
 def run_field(seed: int, **options: float) -> FieldRun:
@@ -102,8 +141,12 @@ def run_field(seed: int, **options: float) -> FieldRun:
         The field, the analyzer and the index of every star.
     """
     field = make_variability_field(seed=seed, **options)
+    states = states_of_field(field)
     analyzer = VariabilityAnalyzer()
-    analyzer.stellar_objects = field.stars
+    analyzer.states = states
+    analyzer.listed_variable = np.zeros(len(states), dtype=bool)
+    analyzer.frame_table = make_frame_table(len(field.timestamps))
+    analyzer.frame_table.start_utc = list(field.timestamps)
     analyzer.timestamp_to_path = {
         stamp: f"frame_{index:03d}.fits" for index, stamp in enumerate(field.timestamps)
     }
@@ -113,27 +156,30 @@ def run_field(seed: int, **options: float) -> FieldRun:
     thresholds = analyzer.variability_thresholds
     columns: dict[str, list[float]] = {name: [] for name in INDEX_NAMES}
     truth: list[bool] = []
-    for index, star in enumerate(field.stars):
-        photometry = star.photometry
-        series = extract_series(star)
-        if photometry.variability_score is None or series is None or series.errors is None:
+    for index, state in enumerate(states):
+        series = extract_series(state)
+        if state.variability_score is None or series is None or series.errors is None:
             continue
-        columns["cv"].append(photometry.coefficient_of_variation)
+        columns["cv"].append(state.coefficient_of_variation)
         columns["chi2_propagated_errors"].append(reduced_chi_square(series.values, series.errors))
-        columns["chi2_scaled_errors"].append(photometry.reduced_chi_square)
-        columns["stetson_j"].append(photometry.stetson_j)
-        columns["excess_scatter"].append(photometry.excess_scatter)
+        columns["chi2_scaled_errors"].append(state.reduced_chi_square)
+        columns["stetson_j"].append(state.stetson_j)
+        columns["excess_scatter"].append(state.excess_scatter)
         columns["min_ratio_of_three"].append(
             min(
-                photometry.reduced_chi_square / thresholds.reduced_chi_square,
-                photometry.stetson_j / thresholds.stetson_j,
-                photometry.excess_scatter / thresholds.excess_scatter,
+                state.reduced_chi_square / thresholds.reduced_chi_square,
+                state.stetson_j / thresholds.stetson_j,
+                state.excess_scatter / thresholds.excess_scatter,
             )
         )
-        columns["score"].append(photometry.variability_score)
+        columns["score"].append(state.variability_score)
         truth.append(bool(field.is_variable[index]))
     return FieldRun(
-        field, analyzer, {name: np.array(values) for name, values in columns.items()}, np.array(truth)
+        field,
+        states,
+        analyzer,
+        {name: np.array(values) for name, values in columns.items()},
+        np.array(truth),
     )
 
 
@@ -189,11 +235,11 @@ def test_at_most_two_percent_of_the_constant_stars_are_flagged(runs: list[FieldR
     flagged_constants = 0
     constants = 0
     for run in runs:
-        flagged_ids = {star.id for star in run.analyzer.identify_variable_stars()}
-        for index, star in enumerate(run.field.stars):
+        flagged_ids = {state.star_id for state in run.analyzer.identify_variable_stars()}
+        for index, state in enumerate(run.states):
             if not run.field.is_variable[index]:
                 constants += 1
-                flagged_constants += star.id in flagged_ids
+                flagged_constants += state.star_id in flagged_ids
 
     assert constants > 1000
     assert flagged_constants / constants <= MAXIMUM_CONSTANT_FLAG_FRACTION
@@ -213,18 +259,18 @@ def test_every_large_sinusoid_on_a_bright_star_is_flagged(
     """Every sinusoid of 0.1 mag or more on a bright star is flagged."""
     missed = []
     for run in runs:
-        flagged_ids = {star.id for star in run.analyzer.identify_variable_stars()}
+        flagged_ids = {state.star_id for state in run.analyzer.identify_variable_stars()}
         half = np.median(run.field.true_magnitudes)
         for entry in run.field.injected:
-            star = run.field.stars[entry.star_index]
+            star = run.states[entry.star_index]
             bright = run.field.true_magnitudes[entry.star_index] < half
             if (
                 bright
                 and entry.kind == "sinusoid"
                 and entry.amplitude_mag >= 0.1
-                and star.id not in flagged_ids
+                and star.star_id not in flagged_ids
             ):
-                missed.append((entry, star.id))
+                missed.append((entry, star.star_id))
 
     assert missed == []
 
@@ -232,7 +278,7 @@ def test_every_large_sinusoid_on_a_bright_star_is_flagged(
 def test_variables_below_the_noise_are_not_flagged() -> None:
     """A 0.01 mag signal on a faint star is below its noise: unflagged."""
     run = run_field(7, variable_fraction=0.1, amplitude_range_mag=(0.01, 0.011))
-    flagged_ids = {star.id for star in run.analyzer.identify_variable_stars()}
+    flagged_ids = {state.star_id for state in run.analyzer.identify_variable_stars()}
     faint_half = np.median(run.field.true_magnitudes)
     faint_injected = [
         entry
@@ -241,13 +287,13 @@ def test_variables_below_the_noise_are_not_flagged() -> None:
     ]
 
     assert faint_injected
-    assert all(run.field.stars[entry.star_index].id not in flagged_ids for entry in faint_injected)
+    assert all(run.states[entry.star_index].star_id not in flagged_ids for entry in faint_injected)
 
 
 def test_a_field_with_outliers_in_the_points_still_flags_few_constants() -> None:
     """With 5 percent of points at five times the noise, few constants flag."""
     run = run_field(3, outlier_fraction=0.05)
-    flagged = {star.id for star in run.analyzer.identify_variable_stars()}
+    flagged = {state.star_id for state in run.analyzer.identify_variable_stars()}
     constants = [star for index, star in enumerate(run.field.stars) if not run.field.is_variable[index]]
 
     assert sum(star.id in flagged for star in constants) / len(constants) <= MAXIMUM_CONSTANT_FLAG_FRACTION

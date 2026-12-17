@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useStarsBySpectralClassQuery } from '../../common/queries/useStarsBySpectralClassQuery';
 import { SelectableItem } from '../../common/components/SelectableList';
-import { formatSpectralMatchQuality, formatStarListLabel } from '../../common/utils/starDisplayFormat';
+import { formatClassProbability, formatStarListLabel } from '../../common/utils/starDisplayFormat';
 
 /**
- * Fetches the stars in one catalog spectral class, best self-determined
- * match first (already sorted by the backend), with a local text filter.
+ * Fetches the stars in one catalog spectral class, most probable measured
+ * class first (already sorted by the backend), with a local text filter.
  *
  * @param spectralClass The spectral class letter, or undefined when no class is selected.
  * @returns The class's star list items and a local name filter with its setter.
@@ -27,7 +27,7 @@ export const useStarsBySpectralClassList = (spectralClass: string | undefined) =
             const tooltip = fullName === star.id ? fullName : `${fullName} (${star.id})`;
             const subtitleParts = [
                 star.spectralType,
-                formatSpectralMatchQuality(star.selfDeterminedSpectralTypeRms),
+                formatClassProbability(star.classProbability),
             ].filter((part) => part !== '');
 
             return {

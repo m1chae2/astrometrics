@@ -5,7 +5,7 @@ stars were found, how many frames were skipped). This module is about a
 single star's own spectrum instead: how good the raw data behind it was,
 what it looks like next to the star's catalog entry, and how much the
 resulting classification should be trusted. These are attached directly
-to `SpectroscopyResult` on `StellarObject`, one set per star, so a reader
+to `StellarSpectrum` on `StellarObject`, one set per spectrum, so a reader
 can judge a single result without re-deriving any of this themselves.
 
 The module also holds the common record for the pipeline's quality
@@ -197,9 +197,10 @@ class CatalogComparison(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    # Why the self-determined type is more than `DIFFERS_FROM_CATALOG_SUBTYPES`
-    # steps from the catalog type, or an empty string when it is not. The
-    # number of steps is the checkpoint 3 metric `catalog_type_steps_apart`.
+    # Why the self-determined type is more than
+    # `DIFFERS_FROM_CATALOG_LETTER_STEPS` steps from the catalog type, or an
+    # empty string when it is not. The number of steps is the checkpoint 3
+    # metric `catalog_type_steps_apart`.
     spectral_type_note: str = Field(default="", alias="spectralTypeNote")
     # True when the catalog calls this star a giant or supergiant. The
     # classifier only ever compares against main-sequence (dwarf)

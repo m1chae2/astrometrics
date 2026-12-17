@@ -2,7 +2,9 @@ r"""Derive the instrument response from a known star's master stack.
 
 Reads the master stacked spectral image of a standard star (Vega by
 default, type A0V), extracts its spectrum without saving anything to the
-catalog, fits the instrument response (see
+catalog (the response is fitted to the spectrum's private ``QE_FLUX`` array,
+the brightness before any response is divided out), fits the instrument
+response (see
 `astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response`)
 and writes it as ``instrument_response_<camera>.json`` in the spectroscopy
 data folder.
@@ -18,15 +20,17 @@ star's observation. Airmass is how much air the light crossed (1.0 straight
 overhead). The response includes the air's dimming at that airmass, and the
 pipeline needs the number to correct a target seen at another airmass (see
 `astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction`).
-The script reads it from the stack's ``AIRMASS`` header card. If the stack
-has none, pass ``--reference-airmass``. With neither, the file stores
-``null`` and the pipeline skips the airmass correction.
+The script works it out from the stack's header (position, time and site,
+with the header's own airmass as the fallback). If the header gives none, pass
+``--reference-airmass``. With neither, the file stores ``null`` and the
+pipeline skips the airmass correction.
 """
 
 import argparse
 import json
 import re
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -36,8 +40,10 @@ from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.stellar_spectrum import EXTRA_ARRAYS_KEY
+from astrometricslib.pipelines.shared.airmass import frame_airmass
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
-from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, _frame_airmass
+from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline, SpectrumSource
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     MAXIMUM_VALID_AIRMASS,
     MINIMUM_VALID_AIRMASS,
@@ -55,8 +61,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.standard_star_selecti
     select_standard_star,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
-    build_zero_order_context,
+    build_zero_order_placements,
 )
+from astrometricslib.pipelines.spectroscopy.runner import spectrum_source_for_path
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "pipelines" / "spectroscopy" / "data"
 
@@ -178,9 +185,10 @@ def run_derivation(argv: list[str] | None = None) -> int:
         type=float,
         default=None,
         help=(
-            "The airmass the standard star was observed at. By default the stack's AIRMASS header "
-            "card is used. Give this when the stack has none; without either, the response is stored "
-            "with no reference airmass and the pipeline skips the airmass correction."
+            "The airmass the standard star was observed at. By default the stack's header gives it "
+            "(see `frame_airmass`). Give this when the header gives none; without "
+            "either, the response is stored with no reference airmass and the "
+            "pipeline skips the airmass correction."
         ),
     )
     arguments = parser.parse_args(argv)
@@ -193,28 +201,40 @@ def run_derivation(argv: list[str] | None = None) -> int:
         return 1
 
     pipeline = SpectroscopyPipeline()
-    context = build_zero_order_context(AstrometricsImage(stacked_path), pipeline.config)
+    image = AstrometricsImage(stacked_path)
+    placements = build_zero_order_placements(image, pipeline.config)
     try:
-        star = select_standard_star(
-            context.stellar_objects,
-            context.image.data.shape,
+        chosen = select_standard_star(
+            placements,
+            image.data.shape,
             tuple(arguments.star_position) if arguments.star_position else None,
         )
     except ProcessingError as selection_error:
         print(selection_error)
         return 1
-    star_x = star.star_data.get("x_centroid", star.star_data.get("xcentroid"))
-    star_y = star.star_data.get("y_centroid", star.star_data.get("ycentroid"))
-    print(f"Standard star taken at pixel ({star_x:.0f}, {star_y:.0f}).")
-    # Extract just this star: `process` reads the first listed star.
-    context.stellar_objects = [star]
-    results = pipeline.process(context, limit=1)
-    if not results:
+    # The dot is named after the target so the run reads it as a known star,
+    # not as an unidentified dot.
+    placement = replace(chosen, star_id=arguments.target.replace(" ", "_"))
+    print(f"Standard star taken at pixel ({placement.x:.0f}, {placement.y:.0f}).")
+    pipeline.spectrum_source = spectrum_source_for_path(
+        target, stacked_path, "derive_instrument_response"
+    ) or SpectrumSource(arguments.target, "", "", "derive_instrument_response")
+    # Extract just this star.
+    results = pipeline.process(image, [placement], limit=1)
+    spectrum = results[0].spectrum if results else None
+    if spectrum is None:
         print("No spectrum could be extracted at that position.")
         return 1
-    star = results[0]
-    spectroscopy = star.spectroscopy
-    intensity = spectroscopy.quantum_efficiency_corrected_intensities or spectroscopy.intensities
+    wavelengths_angstrom = np.asarray(spectrum.data.spectral_axis.value, dtype=float)
+    private_arrays = spectrum.data.meta.get(EXTRA_ARRAYS_KEY, {})
+    # The brightness after the quantum-efficiency correction and before the
+    # response is the spectrum's private ``QE_FLUX`` array. A spectrum made
+    # without it is refused: its stored flux has a response divided out.
+    intensity = private_arrays.get("QE_FLUX")
+    if intensity is None:
+        print("The extracted spectrum keeps no quantum-efficiency-corrected brightness. Nothing was written.")
+        return 1
+    trail_width_px = private_arrays.get("TRAIL_WIDTH")
 
     camera_config = astrometrics.config.get_camera_config(pipeline.config.camera.name)
     camera_range_angstrom = (
@@ -230,7 +250,7 @@ def run_derivation(argv: list[str] | None = None) -> int:
     # from its own trail width, so the fitted response does not absorb a
     # mismatch around every line.
     resolution_element_angstrom, is_resolution_measured = resolve_resolution_element_angstrom(
-        np.array(spectroscopy.wavelengths_angstrom), spectroscopy.trail_width_px
+        wavelengths_angstrom, trail_width_px
     )
     print(
         f"Resolution element {resolution_element_angstrom:.1f} A "
@@ -240,10 +260,11 @@ def run_derivation(argv: list[str] | None = None) -> int:
     blur_basis = "line-spread profile" if has_line_spread_profile else "trail width"
     if has_line_spread_profile:
         print("The reference is blurred with the camera's line-spread profile; the single width is not used.")
+    stack_airmass_record = frame_airmass(image.header, pipeline.observatory_site)
     reference_airmass = (
         arguments.reference_airmass
         if arguments.reference_airmass is not None
-        else _frame_airmass(context.image)
+        else (stack_airmass_record.airmass if stack_airmass_record is not None else None)
     )
     if (
         reference_airmass is not None
@@ -256,19 +277,19 @@ def run_derivation(argv: list[str] | None = None) -> int:
         return 1
     if reference_airmass is None:
         print(
-            "No reference airmass: the stack has no AIRMASS header card and --reference-airmass was not "
+            "No reference airmass: the stack's header gives no airmass and --reference-airmass was not "
             "given. The response is stored without one, so the pipeline will skip the airmass correction."
         )
     else:
         print(f"Reference airmass {reference_airmass:.3f}.")
     response = derive_instrument_response(
-        np.array(spectroscopy.wavelengths_angstrom),
-        np.array(intensity),
+        wavelengths_angstrom,
+        np.asarray(intensity, dtype=float),
         arguments.reference_type,
         pipeline.config.camera.name,
         source=(
             f"{arguments.target} master spectral stack {Path(stacked_path).name}, star at pixel "
-            f"({star_x:.0f}, {star_y:.0f}), reference blurred with the {blur_basis}, "
+            f"({placement.x:.0f}, {placement.y:.0f}), reference blurred with the {blur_basis}, "
             f"derived {datetime.now(UTC).date().isoformat()}"
         ),
         wavelength_range_angstrom=fit_range_angstrom,

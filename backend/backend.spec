@@ -7,7 +7,34 @@
 
 import os
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
+
+# specutils reads and writes spectra through asdf (a file format with
+# extensions that asdf finds through the entry points of installed packages),
+# so the bundle keeps each package's metadata and its schema files. Without
+# the metadata asdf finds no extension at run time (#239).
+SPECTRUM_PACKAGES = [
+    'specutils',
+    'asdf',
+    'asdf_astropy',
+    'asdf_standard',
+    'asdf_transform_schemas',
+    'asdf_coordinates_schemas',
+    'asdf_wcs_schemas',
+    'gwcs',
+    'dust_extinction',
+]
+SPECTRUM_PACKAGE_FILES = []
+for package_name in SPECTRUM_PACKAGES:
+    SPECTRUM_PACKAGE_FILES += copy_metadata(package_name) + collect_data_files(package_name)
+
+
+# asdf imports its extensions by name from entry points (for example
+# asdf_astropy.integration and gwcs.extension), which PyInstaller cannot see
+# in the code, so every submodule of these packages is listed as a hidden import.
+SPECTRUM_HIDDEN_IMPORTS = []
+for package_name in ('asdf', 'asdf_astropy', 'gwcs', 'specutils.io.asdf'):
+    SPECTRUM_HIDDEN_IMPORTS += collect_submodules(package_name)
 
 ROOT = os.path.dirname(SPECPATH)
 
@@ -36,7 +63,8 @@ a = Analysis(
         (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'catalog', 'constellation_lines.json'),
          os.path.join('wayfindinglib', 'drivers', 'catalog')),
     ] + collect_data_files('astroquery') + collect_data_files('photutils') +
-        collect_data_files('astropy') + collect_data_files('scipy'),
+        collect_data_files('astropy') + collect_data_files('scipy') +
+        SPECTRUM_PACKAGE_FILES,
     hiddenimports=[
         'uvicorn.logging',
         'uvicorn.loops',
@@ -51,6 +79,10 @@ a = Analysis(
         'wayfindinglib.drivers.simulators.indi_simulator',
 
         'photutils.geometry.core',
+        'specutils',
+        'dust_extinction',
+        'dust_extinction.parameter_averages',
+    ] + SPECTRUM_HIDDEN_IMPORTS + [
         'email',
         'pydoc',
         'http.server',
@@ -63,6 +95,35 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
+
+# A second small program in the same folder. The build scripts run it to
+# prove that the spectrum packages work inside the bundle (it cannot be
+# checked by starting the backend, which imports them lazily).
+check_analysis = Analysis(
+    [os.path.join(ROOT, 'build', 'packaging', 'bundle_check.py')],
+    pathex=[ROOT],
+    binaries=[],
+    datas=SPECTRUM_PACKAGE_FILES + collect_data_files('astropy'),
+    hiddenimports=['specutils', 'dust_extinction', 'dust_extinction.parameter_averages'] +
+                  SPECTRUM_HIDDEN_IMPORTS,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+)
+check_pyz = PYZ(check_analysis.pure)
+check_exe = EXE(
+    check_pyz,
+    check_analysis.scripts,
+    [],
+    exclude_binaries=True,
+    name='bundle_check',
+    debug=False,
+    strip=False,
+    upx=True,
+    console=True,
+)
 
 exe = EXE(
     pyz,
@@ -85,6 +146,9 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
+    check_exe,
+    check_analysis.binaries,
+    check_analysis.datas,
     strip=False,
     upx=True,
     upx_exclude=[],

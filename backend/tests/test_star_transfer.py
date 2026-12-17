@@ -227,6 +227,7 @@ def test_the_catalog_record_fills_the_catalog_fields() -> None:
     assert sent["bMinusV"] == pytest.approx(0.0)
     assert sent["spectralType"] == sent["stellarSpectralType"] == "A0V"
     assert sent["aliases"] == ["HD 172167"]
+    assert sent["catalogSource"]
     assert sent["isCatalogIdentified"] is True
     assert sent["simbadObjectTypes"] == "*|V*"
     assert sent["gaiaDr3SourceId"] == 1234

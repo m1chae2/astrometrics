@@ -30,6 +30,24 @@ export interface LightCurveSeries {
     isMagnitude: boolean;
 }
 
+/** The object-type markers SIMBAD puts before a name: "* ", "** ", "V* " and "NAME ". */
+const SIMBAD_NAME_MARKER_PATTERN = /^(?:\*\*|\*|V\*|NAME)\s+/;
+
+/**
+ * Removes the marker SIMBAD puts before a name to say what kind of object it is.
+ *
+ * "* alf Lyr" becomes "alf Lyr", "** 61 Cyg" becomes "61 Cyg", "V* R Lyr" becomes "R Lyr" and
+ * "NAME Vega" becomes "Vega". Other catalog prefixes (HD, HR, Gaia DR3) stay. Only the shown text changes,
+ * never the star's stored id.
+ *
+ * @param name A star name or alias.
+ * @returns The name without its leading marker, or the name unchanged when it has none.
+ */
+export function formatStarDisplayName(name: string): string {
+    const stripped = name.trim().replace(SIMBAD_NAME_MARKER_PATTERN, '').trim();
+    return stripped === '' ? name : stripped;
+}
+
 /**
  * Shortens a star's name so the part that tells stars apart stays visible.
  *
@@ -39,10 +57,11 @@ export interface LightCurveSeries {
  * says it has no catalog match).
  * Any other name is returned unchanged.
  *
- * @param starName The star's name or id.
+ * @param rawStarName The star's name or id.
  * @returns The short label to show in a list row.
  */
-export function formatStarListLabel(starName: string): string {
+export function formatStarListLabel(rawStarName: string): string {
+    const starName = formatStarDisplayName(rawStarName);
     const positionMatch = POSITION_ONLY_STAR_ID_PATTERN.exec(starName);
     if (positionMatch) {
         const rightAscensionDegrees = Number(positionMatch[1]).toFixed(2);
@@ -862,10 +881,10 @@ export interface AliasList {
  */
 export function describeAliases(aliases: readonly string[] | null | undefined, starName: string): AliasList {
     const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
-    const seen = new Set<string>([normalize(starName)]);
+    const seen = new Set<string>([normalize(formatStarDisplayName(starName))]);
     const names: string[] = [];
     for (const alias of aliases ?? []) {
-        const cleaned = alias.replace(/^NAME\s+/i, '').replace(/\s+/g, ' ').trim();
+        const cleaned = formatStarDisplayName(alias.replace(/\s+/g, ' '));
         const key = normalize(cleaned);
         if (key === '' || seen.has(key)) continue;
         seen.add(key);

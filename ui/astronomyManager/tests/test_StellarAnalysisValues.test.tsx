@@ -195,6 +195,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
           id: 'Vega',
           spectralType: 'A0V',
           catalogReddeningEbv: 0.02,
+          catalogSource: 'IAU WGSN + Skiff B/mk',
           spectroscopy: {
             selfDeterminedSpectralType: 'F2',
             reddeningEbv: 0.05,
@@ -211,11 +212,11 @@ describe('StellarAnalysisDetails values from the new records', () => {
     const typeRow = screen.getByText('Type').closest('tr') as HTMLElement;
     expect(within(typeRow).getByText('F')).toBeInTheDocument();
     expect(within(typeRow).getByText('A0V')).toBeInTheDocument();
-    expect(within(typeRow).getByText('SIMBAD')).toBeInTheDocument();
+    expect(within(typeRow).getByText('IAU WGSN + Skiff B/mk')).toBeInTheDocument();
     const reddeningRow = screen.getByText('Reddening').closest('tr') as HTMLElement;
     expect(within(reddeningRow).getByText('0.05 mag (0.01–0.09)')).toBeInTheDocument();
     expect(within(reddeningRow).getByText('0.02 mag')).toBeInTheDocument();
-    expect(within(reddeningRow).getByText('Gaia')).toBeInTheDocument();
+    expect(within(reddeningRow).getByText('Gaia DR3')).toBeInTheDocument();
     expect(screen.getByText('The type is 9 steps from the catalog type.')).toBeInTheDocument();
   });
 

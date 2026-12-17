@@ -13,7 +13,7 @@ import { describeAliases } from '../../common/utils/starDisplayFormat';
 describe('describeAliases', () => {
   it('drops the star\'s own name, repeats and the NAME prefix, and keeps the given order', () => {
     const result = describeAliases(['NAME Vega', 'vega', '* alf Lyr', 'HD 172167', 'HIP 91262', 'Gaia DR3 2'], 'Vega');
-    expect(result.shown).toEqual(['* alf Lyr', 'HD 172167', 'HIP 91262']);
+    expect(result.shown).toEqual(['alf Lyr', 'HD 172167', 'HIP 91262']);
     expect(result.hidden).toEqual(['Gaia DR3 2']);
   });
 

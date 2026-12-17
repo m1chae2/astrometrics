@@ -331,13 +331,13 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                                     <td className="feature-name-cell">Type</td>
                                     <td>{classification ? classification.spectralClass : MISSING_VALUE_TEXT}</td>
                                     <td>{catalogTypeText}</td>
-                                    <td>SIMBAD</td>
+                                    <td>{catalogTypeText === MISSING_VALUE_TEXT ? MISSING_VALUE_TEXT : (astronomyData?.catalogSource || MISSING_VALUE_TEXT)}</td>
                                 </tr>
                                 <tr>
                                     <td className="feature-name-cell">Reddening</td>
                                     <td>{measuredReddeningText}</td>
                                     <td>{catalogReddeningText}</td>
-                                    <td>Gaia</td>
+                                    <td>{catalogReddeningText === MISSING_VALUE_TEXT ? MISSING_VALUE_TEXT : 'Gaia DR3'}</td>
                                 </tr>
                             </tbody>
                         </table>

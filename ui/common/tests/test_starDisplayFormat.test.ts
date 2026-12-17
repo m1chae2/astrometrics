@@ -12,6 +12,7 @@ import {
     formatRightAscensionSexagesimal,
     formatClassProbability,
     formatStarListLabel,
+    formatStarDisplayName,
     formatTimeSpan,
     selectLightCurveSeries,
     spectralClassLetter,
@@ -608,4 +609,23 @@ describe('spectrum value formatting', () => {
         ).toEqual(['Redder than the catalog.', 'A giant.']);
         expect(catalogComparisonNotes(null)).toEqual([]);
     });
+});
+
+describe('formatStarDisplayName', () => {
+  it('removes the object-type markers SIMBAD puts before a name', () => {
+    expect(formatStarDisplayName('* alf Lyr')).toBe('alf Lyr');
+    expect(formatStarDisplayName('** 61 Cyg')).toBe('61 Cyg');
+    expect(formatStarDisplayName('V* R Lyr')).toBe('R Lyr');
+    expect(formatStarDisplayName('NAME Vega')).toBe('Vega');
+  });
+
+  it('keeps other catalog prefixes and a name with no marker', () => {
+    expect(formatStarDisplayName('HD 172167')).toBe('HD 172167');
+    expect(formatStarDisplayName('Gaia DR3 1')).toBe('Gaia DR3 1');
+    expect(formatStarDisplayName('*')).toBe('*');
+  });
+
+  it('is applied to list labels', () => {
+    expect(formatStarListLabel('* gam Cas')).toBe('gam Cas');
+  });
 });

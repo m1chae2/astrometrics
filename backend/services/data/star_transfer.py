@@ -345,6 +345,11 @@ class StarTransfer(BaseModel):
     vsx_magnitude_band: str = Field(default="", alias="vsxMagnitudeBand")
     vsx_range_checked: bool = Field(default=False, alias="vsxRangeChecked")
     catalog_match_quality: dict[str, Any] | None = Field(default=None, alias="catalogMatchQuality")
+    catalog_source: str = Field(
+        default="",
+        alias="catalogSource",
+        description="The catalogs behind the catalog values, such as 'SIMBAD' or 'IAU WGSN + Skiff B/mk'.",
+    )
     catalog_reddening_ebv: float | None = Field(
         default=None,
         alias="catalogReddeningEbv",
@@ -981,6 +986,7 @@ def _catalog_fields(star: Any) -> dict[str, Any]:
         "simbad_object_types": "|".join(catalog.object_types),
         "gaia_dr3_source_id": catalog.gaia_source_id,
         "gaia_variable_flag": "" if variability is None else variability.gaia_flag or "",
+        "catalog_source": catalog.source,
         "catalog_reddening_ebv": catalog.reddening_ebv,
         "catalog_match_quality": (
             None

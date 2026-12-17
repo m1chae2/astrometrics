@@ -769,6 +769,128 @@ export function shortFeatureName(featureName: string): string {
     return parenthesized ? parenthesized[1] : featureName;
 }
 
+/**
+ * Plain names for the lines the backend tests, keyed by the backend's full names: the element first,
+ * then the short label astronomers use. The absorption names come from the spectrum classifier and
+ * the emission names from the glowing-gas line list.
+ */
+const FEATURE_PLAIN_NAMES: Record<string, string> = {
+    'Hydrogen Balmer series (H-alpha)': 'Hydrogen (Hα)',
+    'Hydrogen Balmer series (H-beta)': 'Hydrogen (Hβ)',
+    'Hydrogen Balmer series (H-gamma)': 'Hydrogen (Hγ)',
+    'Hydrogen Balmer series (H-delta)': 'Hydrogen (Hδ)',
+    'Calcium II H & K': 'Calcium (H and K)',
+    'Magnesium b triplet': 'Magnesium',
+    'Sodium D doublet': 'Sodium',
+    'CH and iron blend (G band)': 'Carbon and iron (G band)',
+    'Titanium oxide band (4955)': 'Titanium oxide (4955 Å)',
+    'Titanium oxide band (5167)': 'Titanium oxide (5167 Å)',
+    'Titanium oxide band (5448)': 'Titanium oxide (5448 Å)',
+    'Titanium oxide band (6159)': 'Titanium oxide (6159 Å)',
+    'Titanium oxide band (7054)': 'Titanium oxide (7054 Å)',
+    'He II 4686': 'Ionized helium',
+    'H-beta': 'Hydrogen (Hβ)',
+    'H-alpha': 'Hydrogen (Hα)',
+    '[O III] 4959+5007': 'Oxygen ([O III])',
+    'He I 5876': 'Helium',
+    '[O I] 6300': 'Oxygen ([O I])',
+    'H-alpha + [N II]': 'Hydrogen and nitrogen (Hα + [N II])',
+    '[S II] 6717+6731': 'Sulfur ([S II])',
+    '[Ar III] 7136': 'Argon ([Ar III])',
+};
+
+/**
+ * Gives a tested line a plain name a reader without a chemistry background can follow.
+ * @param featureName The backend's full feature name.
+ * @returns For example "Hydrogen (Hα)" or "Sodium", or the short name when the line has no plain name here.
+ */
+export function plainFeatureName(featureName: string): string {
+    return FEATURE_PLAIN_NAMES[featureName] ?? shortFeatureName(featureName);
+}
+
+/**
+ * Plain words for each star class letter, from hottest (O) to coolest (M). The class letter
+ * mostly tells the temperature of the star's surface, which sets its color.
+ */
+const SPECTRAL_CLASS_WORDS: Record<string, string> = {
+    O: 'A very hot blue star',
+    B: 'A hot blue-white star',
+    A: 'A hot white star',
+    F: 'A yellow-white star',
+    G: 'A yellow star like the Sun',
+    K: 'A cool orange star',
+    M: 'A cool red star',
+};
+
+/**
+ * Describes a measured star class in plain words.
+ * @param spectralClass The measured class, a letter with "e" when bright emission lines were found, such as "K" or "Be".
+ * @returns For example "A cool orange star (class K)" or "A hot blue-white star with bright lines (class Be)",
+ *     or an empty string when the class is not one of O, B, A, F, G, K and M.
+ */
+export function describeSpectralClassInWords(spectralClass: string): string {
+    const words = SPECTRAL_CLASS_WORDS[spectralClass.charAt(0)];
+    if (!words) return '';
+    const brightLines = spectralClass.endsWith('e') ? ' with bright lines' : '';
+    return `${words}${brightLines} (class ${spectralClass})`;
+}
+
+/**
+ * Writes a period in whole words for a sentence, such as "3.10 days".
+ * @param periodDays The period in days.
+ * @returns For example "45.0 minutes", "6.0 hours" or "3.10 days", or "n/a" when the period is not a positive number.
+ */
+export function formatPeriodInWords(periodDays: number | null | undefined): string {
+    const text = formatPeriod(periodDays);
+    if (text.endsWith(' min')) return text.replace(/ min$/, ' minutes');
+    if (text.endsWith(' h')) return text.replace(/ h$/, ' hours');
+    if (text.endsWith(' d')) return text.replace(/ d$/, ' days');
+    return text;
+}
+
+/**
+ * Turns a note from the library into a sentence: a capital first letter and a closing period.
+ * @param text The note, such as "the sky beside the trail shows the same lines".
+ * @returns The sentence, or an empty string for an empty note.
+ */
+export function asSentence(text: string | null | undefined): string {
+    const trimmed = (text ?? '').trim();
+    if (!trimmed) return '';
+    const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+    return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+/**
+ * The largest false-discovery value at which a setup's brightness counts as changing. A copy of
+ * `FALSE_DISCOVERY_LEVEL` in `astrometricslib/pipelines/photometry/processing/variability_indices.py`,
+ * which owns the rule, so change both together.
+ */
+const FALSE_DISCOVERY_LEVEL = 0.01;
+
+/** Whether a star's brightness changes, judged over its telescope setups. */
+export type BrightnessChange = 'changes' | 'steady' | 'not_judged' | 'unknown';
+
+/**
+ * Says whether a star's brightness changes by more than the noise, using the library's rule for a
+ * variable-star candidate: a score above 1 (it passes all three scatter tests) and a false-discovery
+ * value below the library's level. The star counts as changing when any judged setup says so.
+ * @param setups The star's variability result for each setup and filter.
+ * @returns "changes" or "steady" when at least one setup was judged, "not_judged" when every setup
+ *     has a reason it was not judged, and "unknown" when there are no setups.
+ */
+export function describeBrightnessChange(
+    setups: ReadonlyArray<{ score?: number | null; qValue?: number | null; reason?: string | null }> | null | undefined
+): BrightnessChange {
+    const all = setups ?? [];
+    if (all.length === 0) return 'unknown';
+    const judged = all.filter(
+        (setup) => !setup.reason && isShownNumber(setup.score) && isShownNumber(setup.qValue)
+    );
+    if (judged.length === 0) return 'not_judged';
+    const changes = judged.some((setup) => (setup.score as number) > 1 && (setup.qValue as number) < FALSE_DISCOVERY_LEVEL);
+    return changes ? 'changes' : 'steady';
+}
+
 
 /**
  * Formats a period in the unit that reads best: minutes, hours or days.

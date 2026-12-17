@@ -70,7 +70,7 @@ A star can have several spectra, one for each spectral stack. The best one is th
 
 ## In the desktop app
 
-Open the Image Processing view and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow menu of Analyze Target runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked. The star summary card shows the catalog type and the type measured from the spectrum as two separate chips. The Stellar Analysis panel has a Stellar Classification card (type, 68% range, class likelihood and Differs from catalog), an Emission Lines table and an Absorption Features table. A line the sky bands also show reads Nebula light.
+Open the Image Processing view and click Analyze Target. When the target has frames taken through the grating, the pipeline runs on them. The arrow menu of Analyze Target runs Spectroscopy alone. In the Astronomy Manager, a star marked S has a spectrum. The Spectrum panel plots light against wavelength with the features marked. The star summary card shows the catalog type and the type measured from the spectrum as two separate chips. The Stellar Analysis panel describes the star class in plain words and says whether the catalog type agrees. Its Lines found section names the lines the spectrum shows. Measurement details holds the numbers: the type with its 68% range and class likelihood, the catalog comparison, and tables of the emission and absorption lines tested. A line the sky bands also show reads Nebula light.
 
 ## Quality checks
 

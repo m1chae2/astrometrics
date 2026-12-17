@@ -2,7 +2,7 @@
  * @fileoverview The quality chip: the statements about one science result
  * (for example a star's spectrum or light curve), in compact form.
  *
- * It shows the first statement with its type icon, word and confidence chip,
+ * It shows the first statement as one sentence after its type icon,
  * and "Show all N" for the rest, in the order the library returned them. A statement with
  * evidence rows or a calibration action also offers "Evidence" and "Show in calibration library".
  */
@@ -38,7 +38,7 @@ export const QualityChip: React.FC<QualityChipProps> = ({ targetId, objectId }) 
     } else if (!query.data || query.data.length === 0) {
         body = <QualityPanelState state="empty" emptyMessage="No quality statements about this result." />;
     } else {
-        body = <StatementList statements={query.data} topCount={1} actions={actions} label="Quality of this result" />;
+        body = <StatementList statements={query.data} topCount={1} actions={actions} label="Quality of this result" compact />;
     }
     return <div className="quality-chip">{body}</div>;
 };

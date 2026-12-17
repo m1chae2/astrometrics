@@ -1,8 +1,9 @@
 /**
  * @file test_StellarAnalysisValues.test.tsx
- * @description Unit tests for the values the Stellar Analysis panel shows from the star's new records: the measured
- * type with its 68% range and class likelihood, the notes on a type, the reason when there is no type, the redshift, the table of tested
- * lines, the catalog values shown for comparison, and the variability of each setup.
+ * @description Unit tests for the Stellar Analysis panel: the plain sentences on the kind of star, the lines found
+ * and the brightness, and the closed Measurement details section that holds the numbers (the measured type with
+ * its 68% range and class likelihood, the redshift, the table of tested lines, the catalog values shown for
+ * comparison, the variability of each setup and the period searches).
  */
 
 import React from 'react';
@@ -31,6 +32,14 @@ function render(ui: React.ReactElement) {
   );
 }
 
+/**
+ * Finds the closed Measurement details section.
+ * @returns The details element.
+ */
+function measurementDetails(): HTMLElement {
+  return screen.getByText('Measurement details').closest('details') as HTMLElement;
+}
+
 /** One tested line with every value the library can give. */
 const detectedLine = {
   name: 'Hydrogen Balmer series (H-alpha)',
@@ -49,8 +58,8 @@ const detectedLine = {
 };
 
 describe('StellarAnalysisDetails values from the new records', () => {
-  /** The type, its 68% range and the class likelihood are shown, with no match percentage. */
-  it('shows the measured type with its range and class likelihood', () => {
+  /** The type, its 68% range and the class likelihood sit in Measurement details, with no match percentage. */
+  it('shows the measured type with its range and class likelihood under Measurement details', () => {
     render(
       <StellarAnalysisDetails
         astronomyData={{
@@ -66,9 +75,9 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(screen.getByText('Stellar Classification')).toBeInTheDocument();
-    expect(screen.getByText('A to F')).toBeInTheDocument();
-    expect(screen.getByText('93%')).toBeInTheDocument();
+    const details = measurementDetails();
+    expect(within(details).getByText('A to F')).toBeInTheDocument();
+    expect(within(details).getByText('93%')).toBeInTheDocument();
     expect(screen.queryByText(/% off/)).toBeNull();
   });
 
@@ -80,7 +89,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    const row = screen.getByText('H-alpha').closest('tr') as HTMLElement;
+    const row = within(measurementDetails()).getByText('H-alpha').closest('tr') as HTMLElement;
     expect(within(row).getByText('Detected')).toBeInTheDocument();
     expect(within(row).getByText('6563 Å')).toBeInTheDocument();
     expect(within(row).getByText('6561 Å')).toBeInTheDocument();
@@ -115,15 +124,15 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(screen.getByText('Type:')).toBeInTheDocument();
+    expect(within(measurementDetails()).getByText('Type:')).toBeInTheDocument();
     expect(screen.queryByText('68% range:')).toBeNull();
     expect(screen.queryByText('Class likelihood:')).toBeNull();
     expect(screen.queryByText('Reddening:')).toBeNull();
     expect(screen.queryByText('Redshift:')).toBeNull();
   });
 
-  /** A typed star shows the library's notes on its type in a Notes row. */
-  it('shows the notes on a measured type', () => {
+  /** A typed star shows the library's note on its type as a sentence under the kind of star. */
+  it('shows the note on a measured type', () => {
     const note = 'Type measured on the observed spectrum with interstellar dust not removed.';
     render(
       <StellarAnalysisDetails
@@ -134,20 +143,20 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(screen.getByText('Notes:')).toBeInTheDocument();
     expect(screen.getByText(note)).toBeInTheDocument();
-    expect(screen.queryByText('Reason:')).toBeNull();
+    expect(screen.getByText('A hot blue-white star (class B).')).toBeInTheDocument();
   });
 
-  /** A typed star with no note leaves the Notes row out. */
-  it('leaves out the Notes row when a type has no note', () => {
+  /** A typed star with no note shows only the class sentence. */
+  it('shows no note when a type has none', () => {
     render(
       <StellarAnalysisDetails
         astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A1', features: [] } }}
       />
     );
 
-    expect(screen.queryByText('Notes:')).toBeNull();
+    expect(screen.getByText('A hot white star (class A).')).toBeInTheDocument();
+    expect(document.querySelector('.stellar-analysis-details__section .stellar-analysis-details__note')).toBeNull();
   });
 
   /** A spectrum with no type says why, instead of hiding the classification. */
@@ -167,13 +176,14 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(screen.getByText('Stellar Classification')).toBeInTheDocument();
-    expect(screen.getByText('None')).toBeInTheDocument();
-    expect(screen.getByText('The spectrum is too faint to classify.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No star type could be found from this spectrum. The spectrum is too faint to classify.')
+    ).toBeInTheDocument();
+    expect(within(measurementDetails()).getByText('None')).toBeInTheDocument();
   });
 
-  /** A glowing-gas source shows its redshift with its error bar. */
-  it('shows the redshift of an emission-line source', () => {
+  /** A glowing-gas source says so in one sentence and keeps its redshift in Measurement details. */
+  it('describes an emission-line source and keeps its redshift in the details', () => {
     render(
       <StellarAnalysisDetails
         astronomyData={{
@@ -183,8 +193,9 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(screen.getByText('Glowing Gas')).toBeInTheDocument();
-    expect(screen.getByText('0.1583 ± 0.0012')).toBeInTheDocument();
+    expect(screen.getByText('What kind of object')).toBeInTheDocument();
+    expect(screen.getByText(/This light comes from glowing gas/)).toBeInTheDocument();
+    expect(within(measurementDetails()).getByText('0.1583 ± 0.0012')).toBeInTheDocument();
   });
 
   /** The catalog type and reddening sit beside ours, labeled as catalog values, with the comparison's notes. */
@@ -208,8 +219,9 @@ describe('StellarAnalysisDetails values from the new records', () => {
       />
     );
 
-    expect(screen.getByText('Catalog Comparison')).toBeInTheDocument();
-    const typeRow = screen.getByText('Type').closest('tr') as HTMLElement;
+    const details = measurementDetails();
+    expect(within(details).getByText('Catalog comparison')).toBeInTheDocument();
+    const typeRow = within(details).getByText('Type').closest('tr') as HTMLElement;
     expect(within(typeRow).getByText('F')).toBeInTheDocument();
     expect(within(typeRow).getByText('A0V')).toBeInTheDocument();
     expect(within(typeRow).getByText('IAU WGSN + Skiff B/mk')).toBeInTheDocument();
@@ -220,6 +232,9 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(within(reddeningRow).getByText('0.02 mag')).toBeInTheDocument();
     expect(within(reddeningRow).getByText('Gaia DR3')).toBeInTheDocument();
     expect(screen.getByText('The type is 9 steps from the catalog type.')).toBeInTheDocument();
+    expect(
+      screen.getByText('A yellow-white star (class F). The catalog lists A0V, which differs; worth a closer look.')
+    ).toBeInTheDocument();
   });
 
   /** Each setup and filter that has a variability result gets its own row. */
@@ -233,12 +248,140 @@ describe('StellarAnalysisDetails values from the new records', () => {
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', photometry }} />);
 
-    expect(screen.getByText('Variability by Setup')).toBeInTheDocument();
+    expect(within(measurementDetails()).getByText('Variability by setup')).toBeInTheDocument();
     const judged = screen.getByText('ZWO · L').closest('tr') as HTMLElement;
     expect(within(judged).getByText('120')).toBeInTheDocument();
     expect(within(judged).getByText('0.4%')).toBeInTheDocument();
     expect(within(judged).getByText('3.0%')).toBeInTheDocument();
     const notJudged = screen.getByText('Nikon').closest('tr') as HTMLElement;
     expect(within(notJudged).getByText('Not judged')).toBeInTheDocument();
+  });
+});
+
+describe('StellarAnalysisDetails plain sentences', () => {
+  /** The class letter is put in plain words, and a catalog type the comparison accepts is said to agree. */
+  it('describes the class in words and says the catalog agrees', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{
+          id: 'Arcturus',
+          spectralType: 'K2II',
+          spectroscopy: {
+            selfDeterminedSpectralType: 'K',
+            classProbability: 0.88,
+            catalogComparison: { spectralTypeNote: '', colourNote: '' },
+            features: [],
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByText('What kind of star')).toBeInTheDocument();
+    expect(screen.getByText('A cool orange star (class K). The catalog lists K2II, which agrees.')).toBeInTheDocument();
+    // The likelihood stays out of the sentence; it is only in Measurement details.
+    expect(screen.getByText(/A cool orange star/).textContent).not.toContain('88');
+  });
+
+  /** Lines found lists only detected and possible lines by plain name, and notes nebula light briefly. */
+  it('lists only the lines found, by plain name', () => {
+    const features = [
+      detectedLine,
+      { ...detectedLine, name: 'Sodium D doublet', verdict: 'possible' },
+      { ...detectedLine, name: 'Magnesium b triplet', verdict: 'not_seen' },
+      { ...detectedLine, name: 'Calcium II H & K', verdict: 'not_measurable' },
+      { ...detectedLine, name: 'H-beta', lineType: 'emission', verdict: 'nebula_light' },
+    ];
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', features } }} />);
+
+    const list = screen.getByRole('list', { name: 'Lines found' });
+    const items = within(list).getAllByRole('listitem').map((item) => item.textContent);
+    expect(items).toEqual(['Hydrogen (Hα): found', 'Sodium: possible']);
+    expect(screen.getByText(/Hydrogen \(Hβ\) also shows in the glowing gas beside the star/)).toBeInTheDocument();
+  });
+
+  /** A spectrum whose tested lines were all not seen says that no clear lines were found. */
+  it('says no clear lines were found', () => {
+    const features = [{ ...detectedLine, verdict: 'not_seen' }];
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', features } }} />);
+
+    expect(screen.getByText('No clear lines found.')).toBeInTheDocument();
+  });
+
+  /** A star with only photometry gets a brightness sentence: count, span, change and the repeating pattern. */
+  it('describes the brightness of a star with only a light curve', () => {
+    const photometry = {
+      timestamps: ['2026-01-01T00:00:00Z', '2026-01-04T00:00:00Z', '2026-01-07T00:00:00Z'],
+      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 3, score: 2.4, pValue: 0.0001, qValue: 0.002, notes: [] }],
+      periodogram: { verdict: 'detected', bestPeriodDays: 3.1, falseAlarmProbability: 0.0001, cyclesObserved: 2 },
+      transitCandidate: {
+        verdict: 'possible',
+        periodDays: 2.5,
+        transitDepthMag: 0.01,
+        transitDurationHours: 2,
+        transitCount: 2,
+        pointsInTransit: 4,
+        falseAlarmProbability: 0.02,
+      },
+    };
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Algol', photometry }} />);
+
+    expect(screen.queryByText('What kind of star')).toBeNull();
+    expect(screen.queryByText('Lines found')).toBeNull();
+    expect(
+      screen.getByText(
+        '3 measurements over 6.0 d. Its brightness changes by more than the noise. Its brightness repeats every 3.10 days. It may dim every 2.50 days.'
+      )
+    ).toBeInTheDocument();
+    // The search numbers stay in Measurement details.
+    const details = measurementDetails();
+    expect(within(details).getByText('Smooth cycle')).toBeInTheDocument();
+    expect(within(details).getByText('2.0')).toBeInTheDocument();
+    expect(within(details).getByText('0.0100 mag')).toBeInTheDocument();
+  });
+
+  /** A judged setup that does not pass the library's rule reads as steady, and a search with no result says so. */
+  it('says a steady star stays within the noise and found no pattern', () => {
+    const photometry = {
+      timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'],
+      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 2, score: 0.6, pValue: 0.4, qValue: 0.9, notes: [] }],
+      periodogram: { verdict: 'not_detected', bestPeriodDays: 0.1, falseAlarmProbability: 0.5 },
+    };
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Steady', photometry }} />);
+
+    expect(
+      screen.getByText('2 measurements over 2.0 h. Its brightness stays steady within the noise. No repeating pattern was found.')
+    ).toBeInTheDocument();
+  });
+
+  /** The period search button stays in the Brightness section while the star has no search result. */
+  it('offers the period search under Brightness', () => {
+    const onAnalyze = vi.fn();
+    const photometry = { timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'] };
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Star', photometry, canRunPeriodSearch: true }} onAnalyze={onAnalyze} />);
+
+    expect(screen.getByText('The period search has not been run yet.')).toBeInTheDocument();
+    screen.getByRole('button', { name: 'Run period analysis' }).click();
+    expect(onAnalyze).toHaveBeenCalled();
+  });
+
+  /** Measurement details starts closed. */
+  it('keeps Measurement details closed by default', () => {
+    render(
+      <StellarAnalysisDetails
+        astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', classProbability: 0.9, features: [] } }}
+      />
+    );
+
+    const details = measurementDetails();
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details).getByText('90%')).toBeInTheDocument();
+  });
+
+  /** A star with nothing to analyze keeps its empty note and shows no details. */
+  it('shows the empty note for a star with no data', () => {
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Empty' }} />);
+
+    expect(screen.getByText('This star has no light curve or spectrum to analyze.')).toBeInTheDocument();
+    expect(screen.queryByText('Measurement details')).toBeNull();
   });
 });

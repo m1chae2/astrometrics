@@ -5,6 +5,11 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    asSentence,
+    describeBrightnessChange,
+    describeSpectralClassInWords,
+    formatPeriodInWords,
+    plainFeatureName,
     buildStarListSubtitle,
     formatCatalogMagnitude,
     formatCoordinateDegrees,
@@ -628,4 +633,45 @@ describe('formatStarDisplayName', () => {
   it('is applied to list labels', () => {
     expect(formatStarListLabel('* gam Cas')).toBe('gam Cas');
   });
+});
+
+describe('plain wording for the Stellar Analysis sentences', () => {
+    /** Each class letter gets plain words, and an emission-line class says it has bright lines. */
+    it('describes class letters in words', () => {
+        expect(describeSpectralClassInWords('G')).toBe('A yellow star like the Sun (class G)');
+        expect(describeSpectralClassInWords('M')).toBe('A cool red star (class M)');
+        expect(describeSpectralClassInWords('Be')).toBe('A hot blue-white star with bright lines (class Be)');
+        expect(describeSpectralClassInWords('C')).toBe('');
+    });
+
+    /** Known lines get plain names; an unknown line falls back to its short name. */
+    it('gives lines plain names', () => {
+        expect(plainFeatureName('Sodium D doublet')).toBe('Sodium');
+        expect(plainFeatureName('[O III] 4959+5007')).toBe('Oxygen ([O III])');
+        expect(plainFeatureName('Unknown line (X 1234)')).toBe('X 1234');
+    });
+
+    /** Periods are written in whole words. */
+    it('writes periods in words', () => {
+        expect(formatPeriodInWords(3.1)).toBe('3.10 days');
+        expect(formatPeriodInWords(0.25)).toBe('6.0 hours');
+        expect(formatPeriodInWords(0.03)).toBe('43.2 minutes');
+        expect(formatPeriodInWords(null)).toBe('n/a');
+    });
+
+    /** A library note becomes a sentence. */
+    it('turns a note into a sentence', () => {
+        expect(asSentence('the sky shows the same lines')).toBe('The sky shows the same lines.');
+        expect(asSentence('Already a sentence.')).toBe('Already a sentence.');
+        expect(asSentence('')).toBe('');
+    });
+
+    /** The brightness change follows the library's candidate rule over the judged setups. */
+    it('judges a brightness change over the setups', () => {
+        expect(describeBrightnessChange([])).toBe('unknown');
+        expect(describeBrightnessChange([{ reason: 'Too few points.' }])).toBe('not_judged');
+        expect(describeBrightnessChange([{ score: 2, qValue: 0.001 }])).toBe('changes');
+        expect(describeBrightnessChange([{ score: 2, qValue: 0.05 }])).toBe('steady');
+        expect(describeBrightnessChange([{ score: 0.8, qValue: 0.001 }])).toBe('steady');
+    });
 });

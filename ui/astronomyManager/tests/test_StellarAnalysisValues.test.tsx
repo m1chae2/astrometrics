@@ -243,7 +243,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(within(reddeningRow).getByText('0.02 mag')).toBeInTheDocument();
     expect(within(reddeningRow).getByText('Gaia DR3')).toBeInTheDocument();
     expect(screen.getByText('The type is 9 steps from the catalog type.')).toBeInTheDocument();
-    expect(summaryRows('What kind of star')).toEqual(['Type | F · yellow-white', 'Catalog | A0V · differs']);
+    expect(summaryRows('What kind of star')).toEqual(['Type | F · yellow-white', 'Catalog | A0V']);
   });
 
   /** Each setup and filter that has a variability result gets its own row. */
@@ -268,8 +268,8 @@ describe('StellarAnalysisDetails values from the new records', () => {
 });
 
 describe('StellarAnalysisDetails summary rows', () => {
-  /** The class letter is put in plain words, and a catalog type the comparison accepts is said to agree. */
-  it('describes the class in words and says the catalog agrees', () => {
+  /** The class letter is put in plain words, and the catalog type is shown as it is listed. */
+  it('describes the class in words and gives the catalog type', () => {
     render(
       <StellarAnalysisDetails
         astronomyData={{
@@ -287,7 +287,7 @@ describe('StellarAnalysisDetails summary rows', () => {
 
     expect(screen.getByText('What kind of star')).toBeInTheDocument();
     const rows = summaryRows('What kind of star');
-    expect(rows).toEqual(['Type | K · cool, orange', 'Catalog | K2II · agrees']);
+    expect(rows).toEqual(['Type | K · cool, orange', 'Catalog | K2II']);
     // The likelihood stays out of the rows; it is only in Measurement details.
     expect(rows.join(' ')).not.toContain('88');
   });

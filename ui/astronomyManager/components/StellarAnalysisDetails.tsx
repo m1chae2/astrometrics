@@ -231,10 +231,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     } else if (classification) {
         kindRows.push({ label: 'Type', value: describeSpectralClassInWords(classification.spectralClass) });
         if (catalogTypeText !== MISSING_VALUE_TEXT) {
-            let catalogValue = catalogTypeText;
-            if (classification.differsFromCatalog) catalogValue = `${catalogTypeText} · differs`;
-            else if (spectroscopy?.catalogComparison) catalogValue = `${catalogTypeText} · agrees`;
-            kindRows.push({ label: 'Catalog', value: catalogValue });
+            kindRows.push({ label: 'Catalog', value: catalogTypeText });
         }
     } else if (hasSpectrum) {
         kindRows.push({ label: 'Type', value: 'Not found' });

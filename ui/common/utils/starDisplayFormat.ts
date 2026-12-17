@@ -860,35 +860,24 @@ export function asSentence(text: string | null | undefined): string {
     return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
 }
 
-/**
- * The largest false-discovery value at which a setup's brightness counts as changing. A copy of
- * `FALSE_DISCOVERY_LEVEL` in `astrometricslib/pipelines/photometry/processing/variability_indices.py`,
- * which owns the rule, so change both together.
- */
-const FALSE_DISCOVERY_LEVEL = 0.01;
-
 /** Whether a star's brightness changes, judged over its telescope setups. */
 export type BrightnessChange = 'changes' | 'steady' | 'not_judged' | 'unknown';
 
 /**
- * Says whether a star's brightness changes by more than the noise, using the library's rule for a
- * variable-star candidate: a score above 1 (it passes all three scatter tests) and a false-discovery
- * value below the library's level. The star counts as changing when any judged setup says so.
+ * Says whether a star's brightness changes by more than the noise. The backend sends the library's
+ * answer for each setup as `brightnessChanges`; the star counts as changing when any setup says so.
  * @param setups The star's variability result for each setup and filter.
- * @returns "changes" or "steady" when at least one setup was judged, "not_judged" when every setup
- *     has a reason it was not judged, and "unknown" when there are no setups.
+ * @returns "changes" or "steady" when at least one setup was judged, "not_judged" when no setup
+ *     was judged, and "unknown" when there are no setups.
  */
 export function describeBrightnessChange(
-    setups: ReadonlyArray<{ score?: number | null; qValue?: number | null; reason?: string | null }> | null | undefined
+    setups: ReadonlyArray<{ brightnessChanges?: boolean | null }> | null | undefined
 ): BrightnessChange {
     const all = setups ?? [];
     if (all.length === 0) return 'unknown';
-    const judged = all.filter(
-        (setup) => !setup.reason && isShownNumber(setup.score) && isShownNumber(setup.qValue)
-    );
+    const judged = all.filter((setup) => setup.brightnessChanges === true || setup.brightnessChanges === false);
     if (judged.length === 0) return 'not_judged';
-    const changes = judged.some((setup) => (setup.score as number) > 1 && (setup.qValue as number) < FALSE_DISCOVERY_LEVEL);
-    return changes ? 'changes' : 'steady';
+    return judged.some((setup) => setup.brightnessChanges === true) ? 'changes' : 'steady';
 }
 
 

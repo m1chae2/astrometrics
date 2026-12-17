@@ -305,6 +305,14 @@ def test_the_main_setup_fills_the_summary_and_every_setup_is_listed() -> None:
     assert photometry["setups"][1]["reason"] == "Too few points."
 
 
+def test_each_setup_carries_the_library_answer_on_brightness_change() -> None:
+    """Each setup sends the library's answer as ``brightnessChanges``."""
+    setups = star_to_transfer(_star()).serialize()["photometry"]["setups"]
+
+    assert setups[0]["brightnessChanges"] is False
+    assert setups[1]["brightnessChanges"] is None
+
+
 def test_the_spectrum_fills_the_spectroscopy_arrays_and_the_plot() -> None:
     """Wavelengths, brightness, type and the plot come from the spectrum."""
     sent = star_to_transfer(_star()).serialize()

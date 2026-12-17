@@ -153,6 +153,13 @@ class StarSetupVariabilityTransfer(_CamelCaseTransfer):
     periodogram: StarPeriodogramTransfer | None = None
     transit_candidate: StarTransitTransfer | None = None
     reason: str | None = Field(default=None, description="Why the variability was not judged, or `None`.")
+    brightness_changes: bool | None = Field(
+        default=None,
+        description=(
+            "The library's answer: whether the brightness changes by more than the noise, "
+            "or `None` when it was not judged."
+        ),
+    )
     notes: list[str] = Field(default_factory=list)
 
 

@@ -26,7 +26,7 @@ import astropy.units as u
 import numpy as np
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from astrometricslib.models.astropy_fields import AstropyRecord, QuantityField, TimeSeriesField
 from astrometricslib.models.quality.gate_result import GateResult
@@ -591,3 +591,29 @@ class Variability(AstropyRecord):
     # curve. `None` when it was judged.
     reason: str | None = None
     notes: list[str] = Field(default_factory=list)
+
+    @computed_field
+    @property
+    def brightness_changes(self) -> bool | None:
+        """Whether the star's brightness changes by more than the noise.
+
+        Worked out from ``score`` and ``q_value`` with the photometry
+        pipeline's candidate rule, so it is not stored.
+
+        Returns
+        -------
+        changes : `bool` or `None`
+            `True` when the star is a variable-star candidate in this setup,
+            `False` when it was judged steady, and `None` when it was not
+            judged (``reason`` is set, or a number is missing).
+        """
+        # Imported here: the pipeline module imports this one.
+        from astrometricslib.pipelines.photometry.processing.variability_indices import (
+            passes_candidate_rule,
+        )
+
+        if self.reason or self.score is None or self.q_value is None:
+            return None
+        if not (math.isfinite(self.score) and math.isfinite(self.q_value)):
+            return None
+        return passes_candidate_rule(self.score, self.q_value)

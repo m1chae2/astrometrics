@@ -311,7 +311,7 @@ describe('StellarAnalysisDetails plain sentences', () => {
   it('describes the brightness of a star with only a light curve', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-04T00:00:00Z', '2026-01-07T00:00:00Z'],
-      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 3, score: 2.4, pValue: 0.0001, qValue: 0.002, notes: [] }],
+      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 3, score: 2.4, pValue: 0.0001, qValue: 0.002, brightnessChanges: true, notes: [] }],
       periodogram: { verdict: 'detected', bestPeriodDays: 3.1, falseAlarmProbability: 0.0001, cyclesObserved: 2 },
       transitCandidate: {
         verdict: 'possible',
@@ -339,11 +339,11 @@ describe('StellarAnalysisDetails plain sentences', () => {
     expect(within(details).getByText('0.0100 mag')).toBeInTheDocument();
   });
 
-  /** A judged setup that does not pass the library's rule reads as steady, and a search with no result says so. */
+  /** A setup the library judged steady reads as steady, and a search with no result says so. */
   it('says a steady star stays within the noise and found no pattern', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'],
-      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 2, score: 0.6, pValue: 0.4, qValue: 0.9, notes: [] }],
+      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 2, score: 0.6, pValue: 0.4, qValue: 0.9, brightnessChanges: false, notes: [] }],
       periodogram: { verdict: 'not_detected', bestPeriodDays: 0.1, falseAlarmProbability: 0.5 },
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Steady', photometry }} />);

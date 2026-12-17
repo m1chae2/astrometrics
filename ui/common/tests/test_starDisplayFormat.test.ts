@@ -666,12 +666,12 @@ describe('plain wording for the Stellar Analysis sentences', () => {
         expect(asSentence('')).toBe('');
     });
 
-    /** The brightness change follows the library's candidate rule over the judged setups. */
-    it('judges a brightness change over the setups', () => {
+    /** The brightness change is read from the library's answer for each setup. */
+    it('reads a brightness change from the setups', () => {
         expect(describeBrightnessChange([])).toBe('unknown');
-        expect(describeBrightnessChange([{ reason: 'Too few points.' }])).toBe('not_judged');
-        expect(describeBrightnessChange([{ score: 2, qValue: 0.001 }])).toBe('changes');
-        expect(describeBrightnessChange([{ score: 2, qValue: 0.05 }])).toBe('steady');
-        expect(describeBrightnessChange([{ score: 0.8, qValue: 0.001 }])).toBe('steady');
+        expect(describeBrightnessChange([{ brightnessChanges: null }])).toBe('not_judged');
+        expect(describeBrightnessChange([{}])).toBe('not_judged');
+        expect(describeBrightnessChange([{ brightnessChanges: false }, { brightnessChanges: true }])).toBe('changes');
+        expect(describeBrightnessChange([{ brightnessChanges: false }, { brightnessChanges: null }])).toBe('steady');
     });
 });

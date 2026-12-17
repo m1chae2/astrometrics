@@ -6219,6 +6219,8 @@ export interface StarSetupVariabilityTransfer {
   transitCandidate?: StarTransitTransfer | null;
   /** Why the variability was not judged, or `None`. */
   reason?: string | null;
+  /** The library's answer: whether the brightness changes by more than the noise, or `None` when it was not judged. */
+  brightnessChanges?: boolean | null;
   notes?: string[];
 }
 

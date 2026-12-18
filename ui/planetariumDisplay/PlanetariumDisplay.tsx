@@ -701,8 +701,8 @@ export const PlanetariumDisplay: React.FC = () => {
       )}
 
       {/*
-        The selected object's card and its framing panel share one column on
-        the left of the sky. The framing panel extends down from the card's
+        The selected object's card and its framing panel share one column in the
+        top-right corner of the sky. The framing panel extends down from the card's
         bottom edge as one joined unit, so the two never cover each other;
         the column scrolls as a whole when the window is too short.
       */}

@@ -157,15 +157,15 @@
   gap: 8px;
 }
 
-/* The column on the left of the sky that holds the selected object's card and,
-   under it, the framing panel. It stops above the time bar and scrolls when the
-   two do not fit, so neither is cut off or covers the other. Clicks in its
-   empty space go through to the sky. */
+/* The column in the top-right corner of the sky that holds the selected object's
+   card and, under it, the framing panel. It stops above the time bar and scrolls when
+   the two do not fit, so neither is cut off or covers the other. Clicks in its empty
+   space go through to the sky. */
 .planetarium-side-stack {
   position: absolute;
-  /* The same inset from the top as from the left. */
+  /* The same inset from the top and right as the other overlays; the bottom clears the time bar. */
   top: var(--space-4);
-  left: var(--space-4);
+  right: var(--space-4);
   bottom: 64px;
   z-index: 100;
   width: 320px;

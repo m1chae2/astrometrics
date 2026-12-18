@@ -67,7 +67,7 @@ The Planetarium sends two things to the observation packages. Both work on the p
 
 ## Framing panel
 
-The Framing button on the selected object's card opens a panel for it, under the card in the same column, so the two never cover each other. You set Rows, Columns, Overlap (%) and a rotation. The panel asks the library for the panel centers and corners (`mosaic:preview`) and draws each panel's outline on the map. The rotation is in degrees east of north. The words that explain the rotation come from the library and sit behind the ⓘ button beside the Rotation box. The Planetarium does no framing math. Send framing to package stays off, with its reason shown, until a target is chosen and the library has returned panels.
+The selected object's card sits in the top-right corner of the sky. Its Framing button opens a panel for the object, under the card in the same column, so the two never cover each other. You set Rows, Columns, Overlap (%) and a rotation. The panel asks the library for the panel centers and corners (`mosaic:preview`) and draws each panel's outline on the map. The rotation is in degrees east of north. The words that explain the rotation come from the library and sit behind the ⓘ button beside the Rotation box. The Planetarium does no framing math. Send framing to package stays off, with its reason shown, until a target is chosen and the library has returned panels.
 
 ## Device commands
 

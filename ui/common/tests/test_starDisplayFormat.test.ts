@@ -10,7 +10,7 @@ import {
     formatCatalogMagnitude,
     formatDeclinationSexagesimal,
     formatRightAscensionSexagesimal,
-    formatClassProbability,
+    formatClassSubtitle,
     formatStarListLabel,
     formatStarDisplayName,
     formatTimeSpan,
@@ -96,14 +96,22 @@ describe('formatDeclinationSexagesimal', () => {
     });
 });
 
-describe('formatClassProbability', () => {
-    it('formats a probability as a percent', () => {
-        expect(formatClassProbability(0.924)).toBe('92% likely');
+describe('formatClassSubtitle', () => {
+    it('gives the class and the percent when there is a probability', () => {
+        expect(formatClassSubtitle('B', 0.924, false)).toBe('B · 92% likely');
     });
 
-    it('says not yet classified when there is no probability', () => {
-        expect(formatClassProbability(null)).toBe('not yet classified');
-        expect(formatClassProbability(undefined)).toBe('not yet classified');
+    it('says emission-line star when the class has no probability by design', () => {
+        expect(formatClassSubtitle('B', null, true)).toBe('B · emission-line star');
+    });
+
+    it('gives just the class when there is no probability and no emission', () => {
+        expect(formatClassSubtitle('K', undefined, false)).toBe('K');
+    });
+
+    it('says not yet classified when there is no class', () => {
+        expect(formatClassSubtitle('', null, false)).toBe('not yet classified');
+        expect(formatClassSubtitle(undefined, 0.9, true)).toBe('not yet classified');
     });
 });
 

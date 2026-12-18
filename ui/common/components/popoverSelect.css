@@ -191,3 +191,20 @@
   min-width: 0;
   box-sizing: border-box;
 }
+
+/* title: the button reads as a panel heading, like the title of a SectionPanel, with the chevron after it. */
+.popover-select--title .popover-select__button {
+  min-width: 0;
+  height: auto;
+  padding: 0 var(--space-1);
+  background: transparent;
+  border-color: transparent;
+  color: var(--white);
+  font-size: var(--panel-header-size);
+  font-weight: bold;
+}
+
+.popover-select--title .popover-select__button:hover {
+  background: var(--surface-highlight);
+  border-color: transparent;
+}

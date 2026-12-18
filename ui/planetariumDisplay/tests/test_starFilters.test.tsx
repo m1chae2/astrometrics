@@ -1,17 +1,17 @@
 /**
- * @fileoverview Tests of the Planetarium's "By spectral class" mode and its left column fold.
+ * @fileoverview Tests of the Planetarium's star filter chips, its star color rule and its left column fold.
  *
- * In the spectral class mode the sky map's own stars are every star of the class lists, each
- * colored by class (our own spectrum's type, else the catalog type, else the B-V color), with a
- * color legend; picking a class keeps only that class. The card and framing panel share one
- * column. "By target" is unchanged. The left column
- * folds to a strip like the Astronomy Manager's. The sky map and most data hooks are fakes.
+ * With no chip on, the sky and the lists are unchanged. With a star chip on, the left column lists the
+ * stars that match and the sky shows only those stars, each colored by class, with a color legend; the
+ * chips combine; there is no Lines chip; the Galaxies chip filters the target list. The
+ * card and framing panel share one column. The left column folds to a strip like the Astronomy
+ * Manager's. The sky map and most data hooks are fakes.
  */
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { classFromBMinusV, colorClassOfType, starColorClass } from '../utils/starColor';
 
@@ -30,8 +30,13 @@ vi.mock('../components/CelestialSkyMap', async () => {
   };
 });
 vi.mock('../components/PlanetariumInfoCard', () => ({
-  PlanetariumInfoCard: (props: { onToggleFraming?: () => void; isFramingOpen?: boolean }) => (
-    <div data-testid="info-card" data-framing-open={String(!!props.isFramingOpen)} onClick={props.onToggleFraming}>card</div>
+  PlanetariumInfoCard: (props: { onToggleFraming?: () => void; isFramingOpen?: boolean; source?: { measuredSpectralType?: string } }) => (
+    <div
+      data-testid="info-card"
+      data-framing-open={String(!!props.isFramingOpen)}
+      data-measured-type={props.source?.measuredSpectralType ?? ''}
+      onClick={props.onToggleFraming}
+    >card</div>
   ),
 }));
 vi.mock('../components/FramingPanel', () => ({
@@ -74,8 +79,10 @@ const libraryStarWithoutSpectrum = {
 };
 const viewportStars = [backgroundStar, libraryStarWithoutSpectrum];
 const viewportTargets = [{ id: 'M 31', ra: 10.7, dec: 41.3 }];
+/** The library's targets as the fake source hook gives them; a test fills it. */
+const libraryTargetsFake: Array<{ id: string; ra: number; dec: number }> = [];
 vi.mock('../hooks/useSourceMerging', () => ({
-  useSourceMerging: () => ({ stars: viewportStars, targets: viewportTargets, deepCatalogStatus: null, libraryTargets: [] }),
+  useSourceMerging: () => ({ stars: viewportStars, targets: viewportTargets, deepCatalogStatus: null, libraryTargets: libraryTargetsFake }),
 }));
 vi.mock('../../common/services/backendApi', () => ({
   callBackend: (...args: unknown[]) => callBackendMock(...args),
@@ -86,7 +93,7 @@ vi.mock('../../common/context/TargetContext', () => ({
   }),
 }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
-  useTargetListLogic: () => ({ targets: [], stars: [], highlightedIds: new Set<string>() }),
+  useTargetListLogic: () => ({ targets: [], stars: [], items: [], highlightedIds: new Set<string>() }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: [] }) }));
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
@@ -98,36 +105,14 @@ vi.mock('../../astronomyManager/hooks/useTargetBrowserItems', () => ({
     isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
   }),
 }));
-vi.mock('../../astronomyManager/hooks/useSpectralClassBrowserItems', () => ({
-  ALL_SPECTRAL_CLASSES_VALUE: 'All',
-  useSpectralClassBrowserItems: () => ({
-    items: [{ id: 'All', value: 'All', label: 'All' }, { id: 'K', value: 'K', label: 'K — Orange' }],
-    isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
-  }),
-}));
 const emptyStarList = {
   items: [], isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
   page: 0, setPage: vi.fn(), hasMore: false, totalPages: 0,
 };
 vi.mock('../../astronomyManager/hooks/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
-vi.mock('../../astronomyManager/hooks/useStarsBySpectralClassList', () => ({ useStarsBySpectralClassList: () => emptyStarList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
 import { PlanetariumDisplay } from '../PlanetariumDisplay';
-
-/** The stars with spectra the fake backend returns. */
-const spectrumRows = [
-  // Our own spectrum says K, the catalog says G: our type wins.
-  { id: 'Own K', name: 'Own K', ra: 1, dec: 1, magnitude: 3, hasCatalogMagnitude: true, spectralType: 'G8III', ownSpectralType: 'K1III', bMinusV: 0.7, hasSpectra: true, hasPhotometry: false },
-  // No own type: the catalog type (K) is used.
-  { id: 'Catalog K', name: 'Catalog K', ra: 2, dec: 2, magnitude: 4, hasCatalogMagnitude: true, spectralType: 'K5V', ownSpectralType: 'Unknown', bMinusV: null, hasSpectra: true, hasPhotometry: true },
-  // No type at all: the B-V color (1.6) gives M.
-  { id: 'Color only', name: 'Color only', ra: 3, dec: 3, magnitude: 5, hasCatalogMagnitude: true, spectralType: '', ownSpectralType: '', bMinusV: 1.6, hasSpectra: true, hasPhotometry: false },
-  // A carbon star from the class list, with no spectrum: its catalog type gives the carbon red.
-  { id: 'Case 36', name: 'Case 36', ra: 5, dec: 5, magnitude: 9, hasCatalogMagnitude: true, spectralType: 'C5:,4', ownSpectralType: '', bMinusV: null, hasSpectra: false, hasPhotometry: true },
-  // Nothing known: gray.
-  { id: 'Unknown', name: 'Unknown', ra: 4, dec: 4, magnitude: 6, hasCatalogMagnitude: true, spectralType: '', ownSpectralType: '', bMinusV: null, hasSpectra: true, hasPhotometry: false },
-];
 
 /**
  * Renders the Planetarium in a fresh query client.
@@ -159,7 +144,6 @@ beforeEach(() => {
   skyMapMounts = 0;
   callBackendMock.mockReset();
   callBackendMock.mockImplementation(async (method: string) => {
-    if (method === 'planetarium:get_class_stars') return spectrumRows;
     return [];
   });
 });
@@ -189,52 +173,148 @@ describe('star color class', () => {
   });
 });
 
-describe('Planetarium spectral class mode', () => {
-  /** By target: the sky map gets the viewport stars unchanged, with no colors, no legend and no request. */
-  it('leaves By target as it was', async () => {
+describe('Planetarium star filters', () => {
+  const variableRows = [
+    { id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, magnitude: 2.4, hasCatalogMagnitude: true, spectralType: 'B', hasSpectra: true, hasPhotometry: false, classProbability: 0.8 },
+    { id: 'Plain', name: 'Plain', ra: 15, dec: 61, magnitude: 5, hasCatalogMagnitude: true, spectralType: '', hasSpectra: false, hasPhotometry: true, classProbability: null, emission: true },
+  ];
+
+  beforeEach(() => {
+    callBackendMock.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'planetarium:get_counts') {
+        return { measured: 9, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
+      }
+      if (method === 'stars:query_filtered') {
+        return { stars: params.variable ? variableRows : [variableRows[0]], total: 2 };
+      }
+      if (method === 'planetarium:get_galaxy_targets') return ['M 31'];
+      return [];
+    });
+  });
+
+  /**
+   * Finds one chip of the filter bar.
+   * @param name The chip's data-chip name, such as "variable" or "class-K".
+   * @returns The chip button.
+   */
+  const chip = (name: string) => document.querySelector(`[data-chip="${name}"]`) as HTMLElement;
+
+  /** With no chip on, the sky map gets the viewport stars unchanged, with no legend and no star request. */
+  it('leaves the sky and the lists as they were with no chip on', async () => {
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.sources).toBeDefined());
     expect(mapProps.current.sources).toBe(viewportStars);
     expect(mapProps.current.targets).toBe(viewportTargets);
     expect(screen.queryByRole('group', { name: 'Star colors by spectral class' })).toBeNull();
-    expect(callBackendMock.mock.calls.some(([method]) => method === 'planetarium:get_class_stars')).toBe(false);
-  });
-
-  /** By spectral class: only the class-list stars, colored by class, no background stars or targets, and the legend. */
-  it('shows only the class stars, colored by class, with a legend', async () => {
-    const { user } = renderPlanetarium();
-    await user.click(screen.getByRole('tab', { name: 'By spectral class' }));
-    await waitFor(() => expect(mapStars()).toEqual([
-      'Own K:K', 'Catalog K:K', 'Color only:M', 'Case 36:C', 'Unknown:none',
-    ]));
-    expect(mapProps.current.targets).toEqual([]);
-    const legend = screen.getByRole('group', { name: 'Star colors by spectral class' });
-    expect(Array.from(legend.querySelectorAll('[data-color-class]')).map((entry) => entry.getAttribute('data-color-class')))
-      .toEqual(['O', 'B', 'A', 'F', 'G', 'K', 'M', 'C', 'W', 'none']);
-    expect(legend.textContent).toContain('5 stars by class');
-  });
-
-  /** Picking a class keeps only that catalog class's stars. */
-  it('filters to the chosen class', async () => {
-    const { user } = renderPlanetarium();
-    await user.click(screen.getByRole('tab', { name: 'By spectral class' }));
-    await waitFor(() => expect(mapStars()).toHaveLength(5));
-    await user.click(await screen.findByText('K — Orange'));
-    await waitFor(() => expect(mapStars()).toEqual(['Catalog K:K']));
-    // A class this small is drawn whole at any zoom.
-    expect(mapProps.current.sources[0].alwaysShow).toBe(true);
-    expect(screen.getByRole('group', { name: 'Star colors by spectral class' }).textContent).toContain('1 star in class K');
-  });
-
-  /** Going back to By target gives the old stars and hides the legend. */
-  it('returns to the By target view', async () => {
-    const { user } = renderPlanetarium();
-    await user.click(screen.getByRole('tab', { name: 'By spectral class' }));
-    await waitFor(() => expect(mapStars()).toHaveLength(5));
-    await user.click(screen.getByRole('tab', { name: 'By target' }));
-    expect(mapProps.current.sources).toBe(viewportStars);
-    expect(mapProps.current.targets).toBe(viewportTargets);
+    expect(callBackendMock.mock.calls.some(([method]) => method === 'stars:query_filtered')).toBe(false);
     expect(screen.queryByRole('group', { name: 'Star colors by spectral class' })).toBeNull();
+  });
+
+  /** The chips show the library counts at the top level. */
+  it('shows the library counts in the chip row', async () => {
+    renderPlanetarium();
+    const row = await screen.findByTestId('star-filter-bar');
+    await waitFor(() => expect(row.textContent).toContain('Stars9'));
+    expect(row.textContent).toContain('Galaxies2');
+    expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_counts', {}, { silent: true });
+  });
+
+  /** Turning Variable on lists the matching stars in the left column and shows only them on the sky, in class colors. */
+  it('lists and draws the stars of a chip, and pressing it again brings the sky back', async () => {
+    const { user } = renderPlanetarium();
+    await user.click(chip('variable'));
+    expect(chip('variable').getAttribute('aria-pressed')).toBe('true');
+    expect((await screen.findAllByText('Gamma Cas')).length).toBeGreaterThan(0);
+    expect(callBackendMock).toHaveBeenCalledWith('stars:query_filtered', { variable: true }, { silent: true });
+    await waitFor(() => expect(mapStars()).toEqual(['Gamma Cas:B', 'Plain:none']));
+    expect(mapProps.current.targets).toEqual([]);
+    // The list row shows how likely the class is.
+    expect(screen.getAllByText(/B · 80% likely/).length).toBeGreaterThan(0);
+    // A star with a class letter but no probability that is not an emission star shows the bare class.
+
+    await user.click(chip('variable'));
+    expect(mapProps.current.sources).toBe(viewportStars);
+    expect(chip('variable').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('group', { name: 'Star colors by spectral class' })).toBeNull();
+  });
+
+  /** The WR chip asks for the library's W class. */
+  it('sends class W for the WR chip', async () => {
+    const { user } = renderPlanetarium();
+    await user.click(chip('class-W'));
+    await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('stars:query_filtered', { spectral_class: 'W' }, { silent: true }));
+  });
+
+  /** Chips combine; a class chip is a single choice that a second click clears. */
+  it('combines the chips with AND and keeps one class at a time', async () => {
+    const { user } = renderPlanetarium();
+    await user.click(chip('variable'));
+    await user.click(chip('class-K'));
+    await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+      'stars:query_filtered', { spectral_class: 'K', variable: true }, { silent: true },
+    ));
+    await user.click(chip('class-B'));
+    expect(chip('class-K').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('class-B').getAttribute('aria-pressed')).toBe('true');
+    await user.click(chip('class-B'));
+    expect(chip('class-B').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('variable').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  /** The bar has no Lines chip; lines are chosen in the Astronomy Manager. */
+  it('has no Lines chip', async () => {
+    renderPlanetarium();
+    await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_counts', {}, { silent: true }));
+    expect(screen.queryByRole('button', { name: /Lines/ })).toBeNull();
+  });
+
+  /** Picking a star in the filtered list centers and selects it, as a pick from the target's list does. */
+  it('picks a star from the filtered list', async () => {
+    const { user } = renderPlanetarium();
+    await user.click(chip('emission'));
+    await user.click((await screen.findAllByText('Gamma Cas'))[0]);
+    expect(await screen.findByTestId('info-card')).toBeTruthy();
+    expect(mapProps.current.center).toEqual({ ra: 14, dec: 60 });
+  });
+
+  /** With a target's star list open, a pressed chip filters that list (and the counts) to the target. */
+  it('filters the open target\'s star list when a chip is pressed', async () => {
+    const { user } = renderPlanetarium();
+    await user.click(await screen.findByRole('radio', { name: /M 31/ }));
+    await waitFor(() => expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('stars'));
+    await user.click(chip('variable'));
+    await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+      'stars:query_filtered', { target: 'M 31', variable: true }, { silent: true },
+    ));
+    const levelTwo = screen.getByTestId('planetarium-drill-track').querySelector('.planetarium-display__drill-pane--level-two') as HTMLElement;
+    expect(await within(levelTwo).findByText('Gamma Cas')).toBeTruthy();
+    expect(within(levelTwo).getByText('Stars in M 31')).toBeTruthy();
+    // One header: the back button is a bare arrow and the title is not repeated.
+    expect(within(levelTwo).getByRole('button', { name: 'Back to Stars' }).textContent).toBe('‹');
+    expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_counts', { target: 'M 31' }, { silent: true });
+  });
+
+  /** The card gets the full measured type ("Be") while the list keeps the class letter. */
+  it('gives the info card the full measured type of the picked star', async () => {
+    callBackendMock.mockImplementation(async (method: string) => (
+      method === 'astronomy:get' ? { spectroscopy: { selfDeterminedSpectralType: 'Be' } } : []
+    ));
+    renderPlanetarium();
+    await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
+    act(() => mapProps.current.onSelectSource({ id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, type: 'star', spectralType: 'B', hasSpectra: true, hasPhotometry: false }));
+    const card = await screen.findByTestId('info-card');
+    await waitFor(() => expect(card.getAttribute('data-measured-type')).toBe('Be'));
+    expect(callBackendMock).toHaveBeenCalledWith('astronomy:get', { star_id: 'Gamma Cas' }, expect.anything());
+  });
+
+  /** The Galaxies chip filters the target list, not the stars. */
+  it('filters the target list to galaxies', async () => {
+    const { user } = renderPlanetarium();
+    expect(await screen.findByRole('radio', { name: /M 31/ })).toBeTruthy();
+    await user.click(chip('galaxies'));
+    await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_galaxy_targets', {}, { silent: true }));
+    expect(await screen.findByRole('radio', { name: /M 31/ })).toBeTruthy();
+    expect(callBackendMock.mock.calls.some(([method]) => method === 'stars:query_filtered')).toBe(false);
   });
 });
 
@@ -291,12 +371,11 @@ describe('Planetarium left column fold', () => {
   /** The column folds to a strip naming the target, opens again, and the sky map stays mounted. */
   it('folds to a strip naming the selected target, and opens again', async () => {
     const { user } = renderPlanetarium();
-    const hide = await screen.findByTitle('Hide target list');
+    const hide = await screen.findByTitle('Hide target column');
     await user.click(hide);
 
     const strip = screen.getByRole('button', { name: 'Targets, M 31' });
     expect(strip.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('tab', { name: 'By spectral class' })).toBeNull();
     // The layout narrows its left column while a strip is in it (collapsibleColumn.css), so the sky
     // takes the width; the sky map is not rebuilt, and its render loop follows its own size.
     const layout = document.querySelector('.layout');
@@ -305,7 +384,6 @@ describe('Planetarium left column fold', () => {
     expect(skyMapMounts).toBe(1);
 
     await user.click(strip);
-    expect(screen.getByRole('tab', { name: 'By spectral class' })).toBeTruthy();
     expect(document.querySelector('.collapsible-column--collapsed')).toBeNull();
     expect(skyMapMounts).toBe(1);
   });
@@ -313,11 +391,34 @@ describe('Planetarium left column fold', () => {
   /** The folded state is remembered under the Planetarium's own key. */
   it('remembers the folded state under its own key', async () => {
     const first = renderPlanetarium();
-    await first.user.click(await screen.findByTitle('Hide target list'));
+    await first.user.click(await screen.findByTitle('Hide target column'));
     expect(localStorage.getItem('astrometrics:planetarium:targetListCollapsed')).not.toBeNull();
     expect(localStorage.getItem('astrometrics:astronomyManager:targetListCollapsed')).toBeNull();
     first.view.unmount();
     renderPlanetarium();
     expect(screen.getByRole('button', { name: 'Targets, M 31' })).toBeTruthy();
+  });
+});
+
+describe('Planetarium sky pick of a library target', () => {
+  const pick = { id: 'M 31', ra: 10.7, dec: 41.3, name: 'M 31', type: 'target', hasSpectra: false, hasPhotometry: false };
+
+  /** Picking a library target on the sky (marker or label) picks it in the Targets list and opens its stars. */
+  it('selects the target in the left list', async () => {
+    libraryTargetsFake.splice(0, libraryTargetsFake.length, { id: 'M 31', ra: 10.7, dec: 41.3 });
+    renderPlanetarium();
+    await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
+    expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('list');
+    act(() => mapProps.current.onSelectSource(pick));
+    await waitFor(() => expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('stars'));
+    libraryTargetsFake.length = 0;
+  });
+
+  /** A target the library does not hold leaves the list alone. */
+  it('leaves the list alone for a target outside the library', async () => {
+    renderPlanetarium();
+    await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
+    act(() => mapProps.current.onSelectSource(pick));
+    expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('list');
   });
 });

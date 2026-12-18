@@ -19,6 +19,19 @@ import { LABEL_GAP_PX, labelBudgetForView } from '../../common/fitsViewer/utils/
 import type { ScreenBox, StarScreenTransform } from '../../common/fitsViewer/utils/starOverlayLayout';
 import type { TargetMarker } from './targetMarkers';
 
+/** The space between a label's edge and its text, on each side, in pixels. */
+export const LABEL_TEXT_INSET_PX = 8;
+
+/**
+ * Gives the badge width for a name: the measured text width plus the same inset on both sides.
+ *
+ * @param {number} textWidthPx The width of the name drawn in the label's font, in pixels.
+ * @returns {number} The badge width in pixels.
+ */
+export function badgeWidthForText(textWidthPx: number): number {
+  return textWidthPx + 2 * LABEL_TEXT_INSET_PX;
+}
+
 /** One target that may get a label. */
 export interface LabelCandidate {
   /** The target's id. */
@@ -99,6 +112,8 @@ function snapBadge(badge: ObjectBadgeRect): ObjectBadgeRect {
  * @param {number} width The map's width in pixels.
  * @param {number} height The map's height in pixels.
  * @param {ReadonlyMap<string, ObjectLabelSide>} [previousSides] The side of each label placed last frame, by id.
+ * @param {(name: string) => number} [measureText] Gives a name's width in the label's font, in pixels. The badge is
+ *   that width plus the inset on both sides. Without it the width is estimated from the number of letters.
  * @returns {PlacedTargetLabel[]} The labels: those kept from last frame first, then new ones, the largest first in each group.
  */
 export function chooseTargetLabels(
@@ -106,6 +121,7 @@ export function chooseTargetLabels(
   width: number,
   height: number,
   previousSides: ReadonlyMap<string, ObjectLabelSide> = new Map(),
+  measureText?: (name: string) => number,
 ): PlacedTargetLabel[] {
   const transform: StarScreenTransform = { scaleX: 1, scaleY: 1, panX: 0, panY: 0, viewWidth: width, viewHeight: height };
   const budget = labelBudgetForView(transform);
@@ -121,12 +137,15 @@ export function chooseTargetLabels(
   const placed: PlacedTargetLabel[] = [];
   const taken: ScreenBox[] = [];
   const gap = LABEL_GAP_PX / 2;
+  const badgeWidth = (name: string): number => (
+    measureText ? badgeWidthForText(measureText(name)) : estimateObjectBadgeWidthForName(name)
+  );
   for (const { candidate, ellipse } of [...kept, ...fresh]) {
     if (placed.length >= budget) break;
     const wanted = previousSides.get(candidate.id);
     const sides = wanted ? [wanted, ...OBJECT_LABEL_SIDES.filter((side) => side !== wanted)] : OBJECT_LABEL_SIDES;
     for (const side of sides) {
-      const badge = snapBadge(objectBadgeRect(ellipse.box, estimateObjectBadgeWidthForName(candidate.name), transform, side));
+      const badge = snapBadge(objectBadgeRect(ellipse.box, badgeWidth(candidate.name), transform, side));
       const box = {
         left: badge.left - gap, right: badge.left + badge.width + gap,
         top: badge.top - gap, bottom: badge.top + badge.height + gap,

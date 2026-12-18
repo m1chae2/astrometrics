@@ -3,8 +3,9 @@
 `StellarCatalog` is `Astrometrics.stars`, the one door to the library's star
 catalog. `get` reads one whole star, decoded once, and `query` lists short
 `StarSummary` rows of the stars that match some filters: a target, a patch of
-sky, a measured class, our variable and emission findings. `query` reads only
-indexed columns, and ``query(..., limit=0).total`` counts the matches.
+sky, a measured class, our variable and emission findings, a spectral line.
+`query` reads only indexed columns, and ``query(..., limit=0).total`` counts
+the matches.
 `count_by_class`, `count_by_target` and `get_statistics` count the catalog.
 `update` and `delete` change it, and `measure_periodicity` and
 `record_periodicity` search a light curve for a period. `get` fills every part
@@ -108,6 +109,7 @@ class StellarCatalog:
         spectral_class: str | None = None,
         variable: bool | None = None,
         emission: bool | None = None,
+        feature: str | None = None,
         has_photometry: bool | None = None,
         has_spectra: bool | None = None,
         magnitude_max: float | None = None,
@@ -158,6 +160,13 @@ class StellarCatalog:
             stars whose best spectrum shows the star's own emission lines,
             such as a Be star (its type ends in "e"). Glowing gas, such as
             a nebula, does not count. `False` keeps the rest.
+        feature : `str`, optional
+            It uses our measurement. Keeps the stars whose best spectrum (the
+            one with the highest signal-to-noise ratio) shows this spectral
+            line as "detected" or "possible", not "not_seen". The names are
+            ``"H-alpha"``, ``"H-beta"``, ``"H-gamma"``, ``"H-delta"``,
+            ``"Ca H&K"``, ``"Mg b"``, ``"Na D"`` and ``"G band (CH)"``;
+            case is ignored.
         has_photometry : `bool`, optional
             Only stars that do (or do not) have a light curve. It uses our
             measurements.
@@ -191,12 +200,14 @@ class StellarCatalog:
         -----
         Raises `InvalidArgumentError` if only one of ``near`` and ``radius``
         is given, the radius is not an angle above 0, the spectral class or
-        order is unknown, or ``limit`` or ``offset`` is out of range.
+        order is unknown, ``feature`` is not one of the names above (the
+        message lists them), or ``limit`` or ``offset`` is out of range.
 
         Examples
         --------
         >>> page = astrometrics.stars.query(emission=True)  # doctest: +SKIP
         >>> page = astrometrics.stars.query(variable=True)  # doctest: +SKIP
+        >>> page = astrometrics.stars.query(feature="Mg b")  # doctest: +SKIP
         >>> page.total  # doctest: +SKIP
         """
         from astrometricslib.pipelines.shared.star_catalog_queries import (
@@ -213,6 +224,7 @@ class StellarCatalog:
             spectral_class=spectral_class,
             variable=variable,
             emission=emission,
+            feature=feature,
             has_photometry=has_photometry,
             has_spectra=has_spectra,
             magnitude_max=magnitude_max,

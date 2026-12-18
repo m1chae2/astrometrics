@@ -194,7 +194,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
                 </tr>
                 <tr>
                   <td>Spectral Type</td>
-                  <td>{source.spectralType || 'N/A'}</td>
+                  <td>{source.measuredSpectralType || source.spectralType || 'N/A'}</td>
                 </tr>
               </>
             )}
@@ -237,7 +237,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
               Add to observation package
             </Button>
           )}
-          {onToggleFraming && (
+          {observationEnabled && onToggleFraming && (
             <Button
               variant="secondary"
               fullWidth

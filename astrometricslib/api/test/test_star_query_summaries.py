@@ -309,6 +309,7 @@ def test_query_has_the_approved_arguments() -> None:
         "spectral_class",
         "variable",
         "emission",
+        "feature",
         "has_photometry",
         "has_spectra",
         "magnitude_max",
@@ -321,3 +322,42 @@ def test_query_has_the_approved_arguments() -> None:
         for name, parameter in parameters.items()
         if name != "self"
     )
+
+
+def _with_probability(spectrum: Any, probability: float | None) -> Any:
+    """Copy a spectrum with the probability of its class set.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        The copy.
+    """
+    classification = spectrum.classification.model_copy(update={"class_probability": probability})
+    return spectrum.model_copy(update={"classification": classification})
+
+
+def test_class_probability_comes_from_the_best_spectrum(
+    catalog: StellarCatalog, make_spectrum: Callable[..., Any]
+) -> None:
+    """The probability is the one of the spectrum that gives the class."""
+    star = catalog.get("HD G")
+    weak = _with_probability(
+        make_spectrum(target_id="M 13", spectral_type="K1", signal_to_noise=5.0, job_id="job-weak"), 0.2
+    )
+    strong = _with_probability(
+        make_spectrum(target_id="M 13", filter_name="L", spectral_type="G2", signal_to_noise=80.0),
+        0.9,
+    )
+    catalog.update(star, spectra=[weak, strong])
+    summary = catalog.query(text="HD G").items[0]
+    assert summary.spectral_class == "G"
+    assert summary.class_probability == pytest.approx(0.9)
+    # A listing by class gives the same value to each star in the page.
+    assert catalog.query(spectral_class="G", limit=1).items[0].class_probability == pytest.approx(0.9)
+
+
+def test_class_probability_is_none_without_a_classified_spectrum(catalog: StellarCatalog) -> None:
+    """A star with no spectrum, or a spectrum with no probability, has none."""
+    assert catalog.query(text="HD NONE").items[0].class_probability is None
+    # The fixture's spectra carry a type but no probability.
+    assert catalog.query(text="HD A").items[0].class_probability is None

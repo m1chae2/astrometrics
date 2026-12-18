@@ -2,10 +2,15 @@
 
 This folder implements the "astronomy Manager" UI. Responsibilities:
 
-- Left column: the "By target / By spectral class" tabs, the Targets (or Spectral classes)
-  list and the star list. Clicking the Targets title folds the whole column to a thin strip
-  that shows "Targets" and the selected target, the same `CollapsibleColumn` that Image
-  Processing uses. Clicking the strip opens it again. The choice is remembered under
+- Left column: the browse panel and the star list. The panel's `Tabs` are Targets, Classification and Features. Targets is
+  the target list with a search box, and the star list under it shows the target's stars. Classification lists the classes
+  O to M, C and WR with their library-wide star counts, and Features lists emission-line stars, variable stars and each
+  spectral line with its count (`planetarium:get_counts` without a target). The class and feature lists are compact label
+  and value rows (`SelectableList` `compact`), hide rows with no stars, and take one pick at a time; the same row again
+  clears it. A pick lists the matching stars library-wide (`hooks/useFilteredStarList.ts`, `stars:query_filtered`) with
+  each star's class probability. Each tab keeps its own pick. There is no filter chip row on this screen. Clicking the
+  panel title folds the whole column to a thin strip that shows "Targets" and the selected target, the same
+  `CollapsibleColumn` that Image Processing uses. Clicking the strip opens it again. The choice is remembered under
   `astrometrics:astronomyManager:targetListCollapsed`.
 - "Back to image" (on the star card, after the person opened a star from the Image
   Processing picture): the same star under the same target puts the saved Image Processing

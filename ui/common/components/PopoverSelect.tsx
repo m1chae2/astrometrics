@@ -59,6 +59,11 @@ export interface PopoverSelectProps {
     placement?: 'below' | 'above';
     /** Makes the button and menu fill the width of the container. */
     fill?: boolean;
+    /**
+     * "default" is the bordered button. "title" draws the button as a panel heading (no border, the
+     * heading's font size and weight), so the picked choice names the panel it sits in.
+     */
+    variant?: 'default' | 'title';
 }
 
 /**
@@ -82,6 +87,7 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     size = 'regular',
     placement = 'below',
     fill = false,
+    variant = 'default',
 }) => {
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -153,7 +159,7 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     );
 
     return (
-        <div className={`popover-select${size === 'compact' ? ' popover-select--compact' : ''}${placement === 'above' ? ' popover-select--above' : ''}${fill ? ' popover-select--fill' : ''} ${className}`.trim()}>
+        <div className={`popover-select${size === 'compact' ? ' popover-select--compact' : ''}${placement === 'above' ? ' popover-select--above' : ''}${fill ? ' popover-select--fill' : ''}${variant === 'title' ? ' popover-select--title' : ''} ${className}`.trim()}>
             <div className="popover-select__popover-container">
                 <button
                     ref={triggerRef}

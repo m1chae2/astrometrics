@@ -53,14 +53,23 @@ describe('buttons for a turned-off display', () => {
     expect(screen.getByRole('button', { name: 'View in Astronomy Manager' })).toBeInTheDocument();
   });
 
-  /** Turning off the Observation Manager hides the package button but keeps Framing. */
-  it('hides Add to observation package when the Observation Manager is off', () => {
+  /** With the Observation Manager on, the Framing button shows. */
+  it('shows Framing when the Observation Manager is on', () => {
+    frontendConfig = {};
+    renderWithClient(
+      <PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget onToggleFraming={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Framing' })).toBeInTheDocument();
+  });
+
+  /** Turning off the Observation Manager hides the package and Framing buttons. */
+  it('hides Add to observation package and Framing when the Observation Manager is off', () => {
     frontendConfig = { enable_observation: 'false' };
     renderWithClient(
       <PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget onToggleFraming={vi.fn()} />,
     );
     expect(screen.queryByRole('button', { name: 'Add to observation package' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Framing' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Framing' })).toBeNull();
     expect(screen.getByRole('button', { name: 'View in Astronomy Manager' })).toBeInTheDocument();
   });
 

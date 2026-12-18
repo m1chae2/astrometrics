@@ -19,6 +19,7 @@ import { readThemeToken, readThemeTokenNumber } from '../../common/utils/themeTo
 import { chooseFootprintOutline, chooseTargetMarker } from './targetMarkers';
 import type { ScreenPoint, TargetMarker, TargetMarkerInput } from './targetMarkers';
 import { chooseTargetLabels } from './targetLabels';
+import { LABEL_TEXT_INSET_PX } from './targetLabels';
 import type { LabelCandidate, PlacedTargetLabel } from './targetLabels';
 import type { ObjectLabelSide } from '../../common/fitsViewer/utils/fieldObjectLayout';
 import { isGridInView, projectGrid } from './StackPictureOverlay';
@@ -137,9 +138,6 @@ function strokeMarker(context: CanvasRenderingContext2D, marker: TargetMarker): 
 /** Corner radius of a label badge, in pixels (the viewer's badge uses 5). */
 const LABEL_RADIUS_PX = 5;
 
-/** Space between a badge's left edge and its name, in pixels (the viewer's badge uses 8). */
-const LABEL_TEXT_INSET_PX = 8;
-
 /** Share of the badge fill that shows through, as in the viewer's badge (`--term-bg-dark` at 88 percent). */
 const LABEL_FILL_OPACITY = 0.88;
 
@@ -203,6 +201,23 @@ export class TargetOverlay implements PlanetariumOverlay {
   /** The side of each label drawn last frame, by target id, so labels stay put while the map pans. */
   private previousSides = new Map<string, ObjectLabelSide>();
 
+  /** The labels drawn last frame, kept so a click can be matched to a label. */
+  private placedLabels: PlacedTargetLabel[] = [];
+
+  /**
+   * Finds the target whose label badge is under a point of the map.
+   *
+   * @param {number} x - The point's x in map pixels.
+   * @param {number} y - The point's y in map pixels.
+   * @returns {string | null} The target's id, or null when no label is there.
+   */
+  findLabelAt(x: number, y: number): string | null {
+    const hit = this.placedLabels.find(({ badge }) => (
+      x >= badge.left && x <= badge.left + badge.width && y >= badge.top && y <= badge.top + badge.height
+    ));
+    return hit ? hit.id : null;
+  }
+
   /** The zoom and map size the remembered sides were chosen at; a change starts the choice over. */
   private previousViewKey = '';
 
@@ -214,6 +229,7 @@ export class TargetOverlay implements PlanetariumOverlay {
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void {
+    this.placedLabels = [];
     if (!projectionContext.showMyStars) {
       this.previousSides.clear();
       return;
@@ -256,11 +272,17 @@ export class TargetOverlay implements PlanetariumOverlay {
     const viewKey = `${scale}|${projectionContext.width}|${projectionContext.height}`;
     if (viewKey !== this.previousViewKey) this.previousSides.clear();
     this.previousViewKey = viewKey;
-    const labels = chooseTargetLabels(candidates, projectionContext.width, projectionContext.height, this.previousSides);
+    // The badge is as wide as the name drawn in the label's own font, so set that font before measuring.
+    const family = readThemeToken('--font-family-base', 'sans-serif');
+    const size = readThemeTokenNumber('--small-font-size', 11);
+    context.font = `600 ${size}px ${family}`;
+    const labels = chooseTargetLabels(
+      candidates, projectionContext.width, projectionContext.height, this.previousSides,
+      (name) => context.measureText(name).width,
+    );
     this.previousSides = new Map(labels.map((label) => [label.id, label.side]));
+    this.placedLabels = labels;
     if (labels.length > 0) {
-      const family = readThemeToken('--font-family-base', 'sans-serif');
-      const size = readThemeTokenNumber('--small-font-size', 11);
       drawTargetLabels(context, labels, {
         fill: readThemeToken('--term-bg-dark', '#181818'),
         edge: readThemeToken('--field-object-marker', '#8ae234'),

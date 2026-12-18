@@ -101,11 +101,12 @@ in_target = astrometrics.stars.query(target=target)
 class_g = astrometrics.stars.query(spectral_class="G")
 variable = astrometrics.stars.query(variable=True)
 emission = astrometrics.stars.query(emission=True)
+h_alpha = astrometrics.stars.query(feature="H-alpha")
 nearby = astrometrics.stars.query(near=target_position, radius=2 * u.deg, magnitude_max=12)
 count = astrometrics.stars.query(variable=True, limit=0).total
 ```
 
-The spectral class is the letter our own best spectrum gave, and the catalog's type is not used. A star is variable when our photometry found a period or a dip in its light, detected or possible. A star is an emission-line star when its own spectrum shows emission lines, as a Be star does; glowing gas such as a nebula does not count. A star in two targets is found from both. A limit of 0 returns no summaries and still gives the total, so it counts.
+The spectral class is the letter our own best spectrum gave, and the catalog's type is not used. A star is variable when our photometry found a period or a dip in its light, detected or possible. A star is an emission-line star when its own spectrum shows emission lines, as a Be star does; glowing gas such as a nebula does not count. The `feature` filter keeps the stars whose best spectrum shows a spectral line. The line is detected or possible, not just tested. Use `"H-alpha"`, `"H-beta"`, `"H-gamma"`, `"H-delta"`, `"Ca H&K"`, `"Mg b"`, `"Na D"` or `"G band (CH)"`. Any other name raises an error that lists these. A star in two targets is found from both. A limit of 0 returns no summaries and still gives the total, so it counts.
 
 ## Spectra
 

@@ -62,6 +62,10 @@ function observedWavelengths(astronomyData: any): number[] {
 }
 // Legend entries sit below the plot.
 const LEGEND_BOTTOM_MARGIN = 50;
+// Extra room that keeps the legend clear of the x-axis title, in pixels, and where the legend starts
+// below the plot as a share of the plot height.
+const LEGEND_AXIS_TITLE_CLEARANCE = 28;
+const LEGEND_Y_OFFSET = -0.3;
 
 /**
  * Names a reference curve for the legend: "Best match F6V", or "Catalog F8V (F7V)" when the star's catalog
@@ -190,11 +194,11 @@ export const SpectrumViewer: React.FC<Props> = ({
                 orientation: 'h',
                 x: 0.5,
                 xanchor: 'center',
-                y: -0.2,
+                y: LEGEND_Y_OFFSET,
                 yanchor: 'top',
                 font: { size: FEATURE_LABEL_FONT_SIZE },
             };
-            base.margin = { ...base.margin, b: LEGEND_BOTTOM_MARGIN + FEATURE_LABEL_ROW_HEIGHT };
+            base.margin = { ...base.margin, b: LEGEND_BOTTOM_MARGIN + FEATURE_LABEL_ROW_HEIGHT + LEGEND_AXIS_TITLE_CLEARANCE };
         }
 
         const detectedColor = readThemeToken('--slate-blue-light', '#4b8ec8');

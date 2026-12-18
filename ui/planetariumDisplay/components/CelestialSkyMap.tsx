@@ -869,6 +869,14 @@ export const CelestialSkyMap: React.FC<Props> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
+    // A click on a target's name label selects that target, like a click on its marker.
+    const targetOverlay = overlays.find((overlay) => overlay instanceof TargetOverlay) as TargetOverlay | undefined;
+    const labeledId = targetOverlay?.findLabelAt(e.clientX - rect.left, e.clientY - rect.top);
+    const labeledTarget = labeledId ? targets.find((target) => target.id === labeledId) : undefined;
+    if (labeledTarget) {
+      onSelectSource(labeledTarget as unknown as PlanetariumSource);
+      return;
+    }
     const nearest = findNearestSource({
       clickX: e.clientX - rect.left,
       clickY: e.clientY - rect.top,

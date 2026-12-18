@@ -259,7 +259,7 @@ describe('marker colors', () => {
     const context = {
       save: vi.fn(), restore: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(), arc: vi.fn(),
       moveTo: vi.fn(), lineTo: vi.fn(), ellipse: vi.fn(), lineWidth: 1, strokeStyle: '',
-      rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(),
+      rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
       stroke: vi.fn(function (this: { strokeStyle: string }) { strokes.push(this.strokeStyle); }),
     };
     const projectionContext = {

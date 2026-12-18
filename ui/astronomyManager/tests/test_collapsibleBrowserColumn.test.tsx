@@ -12,6 +12,12 @@ import { render, screen } from '@testing-library/react';
 
 const STORAGE_KEY = 'astrometrics:astronomyManager:targetListCollapsed';
 
+vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
+  usePlanetariumCountsQuery: () => ({ data: undefined, isLoading: false }),
+}));
+vi.mock('../../common/queries/useFilteredStarsQuery', () => ({
+  useFilteredStarsQuery: () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() }),
+}));
 vi.mock('../hooks/useTargetBrowserItems', () => ({
     useTargetBrowserItems: () => ({
         items: [{ id: 'M 31', value: 'M 31', label: 'M 31' }],
@@ -23,12 +29,6 @@ vi.mock('../hooks/useTargetBrowserItems', () => ({
     }),
 }));
 
-vi.mock('../hooks/useSpectralClassBrowserItems', () => ({
-    ALL_SPECTRAL_CLASSES_VALUE: '__all__',
-    useSpectralClassBrowserItems: () => ({
-        items: [], filterText: '', setFilterText: () => undefined, isLoading: false, isError: false, retry: () => undefined,
-    }),
-}));
 
 /** An empty star list, shared by the by-target and by-class lists. */
 const emptyStarList = {
@@ -38,7 +38,6 @@ const emptyStarList = {
 };
 
 vi.mock('../hooks/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
-vi.mock('../hooks/useStarsBySpectralClassList', () => ({ useStarsBySpectralClassList: () => emptyStarList }));
 vi.mock('../hooks/useSpectrumData', () => ({
     useSpectrumData: () => ({ astronomyData: null, loading: false, error: null, replaceAstronomyData: () => undefined }),
 }));
@@ -53,18 +52,17 @@ describe('Astronomy Manager left column fold', () => {
     it('folds to a strip naming the selected target, and opens again', async () => {
         render(<AstronomyManager />);
         const hide = await screen.findByTitle('Hide target list');
-        expect(hide.textContent).toBe('Targets');
+        expect(screen.queryByText('Targets', { selector: '.panel__title-text, .panel__header button' })).toBeNull();
+        expect(screen.getByRole('region', { name: 'Targets' })).toBeTruthy();
         expect(hide.getAttribute('aria-expanded')).toBe('true');
         await userEvent.click(hide);
 
         const strip = screen.getByRole('button', { name: 'Targets, M 31' });
         expect(strip.getAttribute('aria-expanded')).toBe('false');
         expect(screen.getByText('M 31').className).toContain('panel__collapsed-note');
-        expect(screen.queryByText('By spectral class')).toBeNull();
         expect(document.querySelector('.collapsible-column--collapsed')).not.toBeNull();
 
         await userEvent.click(strip);
-        expect(screen.getByText('By spectral class')).toBeTruthy();
         expect(document.querySelector('.collapsible-column--collapsed')).toBeNull();
     });
 

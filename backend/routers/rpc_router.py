@@ -232,7 +232,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "astronomy:count": ("stellar_service", "count_displayable_stellar_objects"),
     "astronomy:target_data_availability": ("stellar_service", "get_target_data_availability"),
     "astronomy:spectral_class_summary": ("stellar_service", "get_spectral_class_summary"),
-    "astronomy:stars_by_spectral_class": ("stellar_service", "get_stars_by_spectral_class"),
     "astronomy:get": ("stellar_service", "get_object_fuzzy_by_id"),
     "astronomy:save": ("stellar_service", "save_objects"),
     "astronomy:delete": ("stellar_service", "delete_object"),
@@ -249,7 +248,9 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "planetarium:list_catalog_drivers": ("stellar_service", "list_catalog_drivers"),
     "planetarium:get_deep_catalog_status": ("stellar_service", "deep_catalog_status"),
     "planetarium:get_constellation_lines": ("stellar_service", "get_constellation_lines"),
-    "planetarium:get_class_stars": ("stellar_service", "get_class_star_colors"),
+    "planetarium:get_counts": ("stellar_service", "get_planetarium_counts"),
+    "planetarium:get_galaxy_targets": ("stellar_service", "get_galaxy_targets"),
+    "stars:query_filtered": ("stellar_service", "query_filtered_stars"),
     "planetarium:get_stack_pictures": ("stellar_service", "get_stack_sky_pictures"),
     # Camera capture
     "imaging:capture": ("imaging_service", "capture_sequence"),

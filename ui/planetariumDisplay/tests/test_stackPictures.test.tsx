@@ -187,7 +187,7 @@ describe('Images layer drawing', () => {
 });
 
 describe('Images switch', () => {
-  /** The toolbar has a compact Images switch beside Telescope and FOV Outline. */
+  /** The Layers menu has a compact Images switch beside Telescope and FOV Outline; the bar itself has none. */
   it('shows the Images switch and reports a change', async () => {
     const onToggleImages = vi.fn();
     const noop = (): void => undefined;
@@ -195,10 +195,14 @@ describe('Images switch', () => {
       <PlanetariumToolbar
         showStars onToggleStars={noop} showFOV onToggleFOV={noop} showEnvironment onToggleEnvironment={noop}
         showGrid onToggleGrid={noop} showMyStars onToggleMyStars={noop} showConstellations onToggleConstellations={noop}
-        showTelescope onToggleTelescope={noop} currentFOV={10} onOpenTimeModal={noop}
+        showTelescope onToggleTelescope={noop} currentFOV={10}
         showImages={false} onToggleImages={onToggleImages} imagesOpacity={0.8} onImagesOpacityChange={noop}
       />,
     );
+    expect(screen.queryByRole('checkbox', { name: 'Images' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Layers/ }));
+    expect(screen.getByRole('checkbox', { name: 'Telescope' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'FOV Outline' })).toBeTruthy();
     const images = screen.getByRole('checkbox', { name: 'Images' });
     expect(images.closest('label')?.className).toContain('checkbox--compact');
     await userEvent.click(images);

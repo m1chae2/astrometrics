@@ -33,7 +33,7 @@ function renderToolbar(selectedSessionId: string | null, onSelectSession = vi.fn
             showGrid onToggleGrid={noop} showMyStars onToggleMyStars={noop} showConstellations onToggleConstellations={noop}
             showTelescope onToggleTelescope={noop} availableSessions={sessions}
             selectedSessionId={selectedSessionId} onSelectSession={onSelectSession}
-            currentFOV={10} onOpenTimeModal={noop}
+            currentFOV={10}
         />,
     );
 }

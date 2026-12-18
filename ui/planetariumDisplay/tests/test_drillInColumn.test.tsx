@@ -17,6 +17,13 @@ const callBackendMock = vi.fn();
 /** What the fake shared target filter returns; tests change it before rendering. */
 const targetListLogic: { current: Record<string, any> } = { current: {} };
 
+vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
+  usePlanetariumCountsQuery: () => ({ data: undefined, isLoading: false }),
+}));
+vi.mock('../../common/queries/useGalaxyTargetsQuery', () => ({ useGalaxyTargetsQuery: () => ({ data: undefined }) }));
+vi.mock('../../common/queries/useFilteredStarsQuery', () => ({
+  useFilteredStarsQuery: () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() }),
+}));
 vi.mock('../components/CelestialSkyMap', () => ({
   CelestialSkyMap: (props: Record<string, any>) => {
     mapProps.current = props;
@@ -91,20 +98,12 @@ vi.mock('../../astronomyManager/hooks/useTargetBrowserItems', () => ({
     isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
   }),
 }));
-vi.mock('../../astronomyManager/hooks/useSpectralClassBrowserItems', () => ({
-  ALL_SPECTRAL_CLASSES_VALUE: 'All',
-  useSpectralClassBrowserItems: () => ({
-    items: [{ id: 'All', value: 'All', label: 'All' }, { id: 'K', value: 'K', label: 'K — Orange' }],
-    isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
-  }),
-}));
 const starList = {
   items: [{ id: 'Albireo', value: 'Albireo', label: 'Albireo', ra: 292.68, dec: 27.96 }],
   isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
   page: 1, setPage: vi.fn(), hasMore: false, totalPages: 1,
 };
 vi.mock('../../astronomyManager/hooks/useSpectrumList', () => ({ useSpectrumList: () => starList }));
-vi.mock('../../astronomyManager/hooks/useStarsBySpectralClassList', () => ({ useStarsBySpectralClassList: () => starList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 vi.mock('../hooks/useStackPictures', () => ({
   useStackPictures: () => ({
@@ -233,20 +232,6 @@ describe('Planetarium drill-in column', () => {
     expect(document.activeElement).toBe(within(drillParts().levelTwo).getByRole('button', { name: 'Back to Targets' }));
   });
 
-  /** Picking a spectral class opens its stars; Back returns to the classes. */
-  it('opens a spectral class and goes back', async () => {
-    const { user } = renderPlanetarium();
-    await user.click(screen.getByRole('tab', { name: 'By spectral class' }));
-    await user.click(levelOneRadio('K'));
-    expect(drillParts().track.dataset.level).toBe('stars');
-    expect(within(drillParts().levelTwo).getByRole('button', { name: 'Class K stars' })).toBeTruthy();
-    await user.click(within(drillParts().levelTwo).getByRole('button', { name: 'Back to Spectral classes' }));
-    expect(drillParts().track.dataset.level).toBe('list');
-    // By target kept its own level.
-    await user.click(screen.getByRole('tab', { name: 'By target' }));
-    expect(drillParts().track.dataset.level).toBe('list');
-  });
-
   /** The Show and Sort pickers read and set the shared target filter. */
   it('filters the targets with the shared target filter', async () => {
     const onCatalogChange = vi.fn();
@@ -265,6 +250,7 @@ describe('Planetarium drill-in column', () => {
     expect(within(levelOne).queryByRole('radio', { name: /^M 31/ })).toBeNull();
     expect(levelOneRadio('M 81')).toBeTruthy();
     const show = within(levelOne).getByRole('button', { name: /^Show: Messier/ });
+    expect(within(levelOne).getByRole('checkbox', { name: 'Above horizon' })).toBeTruthy();
     expect(within(levelOne).getByRole('button', { name: /^Sort: A–Z/ })).toBeTruthy();
     await user.click(show);
     await user.click(screen.getByRole('button', { name: /ZWO ASI533MM Pro/ }));

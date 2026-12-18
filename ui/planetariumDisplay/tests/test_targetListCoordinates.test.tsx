@@ -54,9 +54,15 @@ vi.mock('../hooks/useStackPictures', () => ({
     pictures: [], getDrawable: () => null, loadedVersion: 0,
   }),
 }));
-vi.mock('../hooks/useClassStarSources', () => ({
-  useClassStarSources: () => ({ sources: [], totalCount: 0, isLoading: false, isError: false, retry: vi.fn() }),
+vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
+  usePlanetariumCountsQuery: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
+vi.mock('../hooks/useFilteredStars', () => ({
+  useFilteredStars: () => ({
+    isActive: false, items: [], filterText: '', setFilterText: vi.fn(), sources: [], isLoading: false, isError: false, retry: vi.fn(),
+  }),
+}));
+vi.mock('../../common/queries/useGalaxyTargetsQuery', () => ({ useGalaxyTargetsQuery: () => ({ data: undefined }) }));
 vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 vi.mock('../hooks/useSourceMerging', () => ({
   useSourceMerging: () => ({
@@ -81,13 +87,8 @@ vi.mock('../../common/hooks/useTelescopeStatus', () => ({
 vi.mock('../../astronomyManager/hooks/useTargetBrowserItems', () => ({
   useTargetBrowserItems: () => ({ items: [], isLoading: false, filterText: '', setFilterText: vi.fn() }),
 }));
-vi.mock('../../astronomyManager/hooks/useSpectralClassBrowserItems', () => ({
-  ALL_SPECTRAL_CLASSES_VALUE: 'all',
-  useSpectralClassBrowserItems: () => ({ items: [], isLoading: false, filterText: '', setFilterText: vi.fn() }),
-}));
 const emptyStarList = { items: [], isLoading: false, filterText: '', setFilterText: vi.fn(), page: 0, setPage: vi.fn(), hasMore: false, totalPages: 0 };
 vi.mock('../../astronomyManager/hooks/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
-vi.mock('../../astronomyManager/hooks/useStarsBySpectralClassList', () => ({ useStarsBySpectralClassList: () => emptyStarList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
 import { PlanetariumDisplay } from '../PlanetariumDisplay';

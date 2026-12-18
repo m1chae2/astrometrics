@@ -4,6 +4,20 @@
    so their rules live in the shared segmentedToggle.css rather than here. */
 @import '../../common/styles/segmentedToggle.css';
 
+.astronomy-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--grey-darkest);
+}
+
+/* The three columns fill what is left under the chip row. */
+.astronomy-shell > .astronomy-display {
+    height: auto;
+    flex: 1 1 0;
+    min-height: 0;
+}
+
 .astronomy-display {
     height: 100%;
     --layout-left-col-width: 300px;
@@ -201,4 +215,17 @@
     align-items: center;
     gap: 8px;
     padding: 2px 4px;
+}
+
+/* The browse tab bar with the fold button at its right end, and a gap before the search box below it. */
+.astronomy-display__browse-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.astronomy-display__browse-tabs > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }

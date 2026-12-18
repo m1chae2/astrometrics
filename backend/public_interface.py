@@ -272,7 +272,6 @@ RPC_METHODS: tuple[str, ...] = (
     "astronomy:count",
     "astronomy:target_data_availability",
     "astronomy:spectral_class_summary",
-    "astronomy:stars_by_spectral_class",
     "astronomy:get",
     "astronomy:save",
     "astronomy:delete",
@@ -289,7 +288,9 @@ RPC_METHODS: tuple[str, ...] = (
     "planetarium:list_catalog_drivers",
     "planetarium:get_deep_catalog_status",
     "planetarium:get_constellation_lines",
-    "planetarium:get_class_stars",
+    "planetarium:get_counts",
+    "planetarium:get_galaxy_targets",
+    "stars:query_filtered",
     "planetarium:get_stack_pictures",
     # Camera capture
     "imaging:capture",

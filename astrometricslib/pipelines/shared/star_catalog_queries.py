@@ -33,7 +33,7 @@ import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import UNRESOLVED_DETECTION_ID
-from astrometricslib._internal.drivers.library_tables import split_target_ids
+from astrometricslib._internal.drivers.library_tables import STAR_FEATURE_FILTER_NAMES, split_target_ids
 from astrometricslib.foundation.arguments import check_choice, check_include, check_limit
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.catalog_queries import TargetStarCount
@@ -332,6 +332,34 @@ def _class_letters(spectral_class: str) -> list[str]:
     return [letter, *(old for old, new in SPECTRAL_CLASS_ALIASES.items() if new == letter)]
 
 
+def _feature_name(feature: str) -> str:
+    """Check a spectral line name and give it in its short form.
+
+    Parameters
+    ----------
+    feature : `str`
+        A line name from `STAR_FEATURE_FILTER_NAMES`; case is ignored.
+
+    Returns
+    -------
+    name : `str`
+        The short name as stored.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If the name is not one of the known lines. The message lists them.
+    """
+    wanted = str(feature).strip().casefold()
+    for name in STAR_FEATURE_FILTER_NAMES:
+        if name.casefold() == wanted:
+            return name
+    raise InvalidArgumentError(
+        f"feature must be one of {', '.join(repr(name) for name in STAR_FEATURE_FILTER_NAMES)}.",
+        details={"feature": repr(feature)[:80]},
+    )
+
+
 def _star_summary(row: dict[str, Any]) -> StarSummary:
     """Build a star summary from one row of the indexed columns.
 
@@ -354,6 +382,7 @@ def _star_summary(row: dict[str, Any]) -> StarSummary:
         dec_deg=row["dec"],
         magnitude=magnitude if has_catalog_magnitude(magnitude) else None,
         spectral_class=spectral_class_letter(row["spectral_type"] or "") or None,
+        class_probability=row.get("class_probability"),
         variable=bool(row["variable"]),
         emission=bool(row["emission"]),
         has_photometry=bool(row["has_photometry"]),
@@ -372,6 +401,7 @@ def query_star_summaries(
     spectral_class: str | None = None,
     variable: bool | None = None,
     emission: bool | None = None,
+    feature: str | None = None,
     has_photometry: bool | None = None,
     has_spectra: bool | None = None,
     magnitude_max: float | None = None,
@@ -402,6 +432,10 @@ def query_star_summaries(
     variable, emission : `bool`, optional
         Only stars our photometry found variable, or whose best spectrum
         shows the star's own emission (`False` keeps the rest).
+    feature : `str`, optional
+        Only stars whose best spectrum (the highest signal-to-noise ratio)
+        shows this spectral line as detected or possible. One of
+        `STAR_FEATURE_FILTER_NAMES`, such as ``"H-alpha"``; case is ignored.
     has_photometry, has_spectra : `bool`, optional
         Only stars with (or without) a light curve, or a spectrum.
     magnitude_max : `float`, optional
@@ -423,8 +457,8 @@ def query_star_summaries(
     ------
     InvalidArgumentError
         If only one of ``near`` and ``radius`` is given, the radius is not
-        an angle above 0, the class or order is unknown, or ``limit`` or
-        ``offset`` is out of range.
+        an angle above 0, the class, line or order is unknown, or ``limit``
+        or ``offset`` is out of range.
     """
     if (near is None) != (radius is None):
         raise InvalidArgumentError("A sky circle needs near and radius together.")
@@ -444,12 +478,14 @@ def query_star_summaries(
     check_limit(limit, 0, None)
     check_limit(offset, 0, None, name="offset", allow_none=False)
     letters = None if spectral_class is None else _class_letters(spectral_class)
+    line = None if feature is None else _feature_name(feature)
     answer = storage.query_star_rows(
         target_id=target_id,
         text=text,
         class_letters=letters,
         variable=variable,
         emission=emission,
+        feature=line,
         has_photometry=has_photometry,
         has_spectra=has_spectra,
         magnitude_max=magnitude_max,

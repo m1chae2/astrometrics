@@ -10,11 +10,21 @@
   --layout-left-col-width: 300px;
 }
 
+/* The count chip row above the sky, with the sky filling the rest. */
+.planetarium-center {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
 .planetarium-viewer-container {
   position: relative;
   width: 100%;
-  height: 100%;
-  border-radius: var(--radius-sm);
+  flex: 1 1 0;
+  min-height: 0;
+  /* The same radius as the panel, so the top corners under the chip row match the bottom ones. */
+  border-radius: var(--layout-border-radius);
   overflow: hidden;
   background: var(--grey-darkest, var(--term-bg-dark));
 }
@@ -24,20 +34,12 @@
   height: 100%;
 }
 
-/* Glassmorphic Floating Top Toolbar: where the shared Toolbar sits on the sky
-   map. Its text size, gaps and dividers come from the Toolbar itself. */
+/* The sky controls sit at the right end of the star filter bar, with no box of their own. Their text
+   size, gaps and dividers come from the Toolbar itself. */
 .planetarium-toolbar {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  z-index: 100;
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--grey-darkest) 88%, transparent);
-  backdrop-filter: blur(14px);
-  border: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
-  box-shadow: 0 4px 24px color-mix(in srgb, var(--black) 55%, transparent);
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  white-space: nowrap;
 }
 
 .planetarium-toolbar__chevron {
@@ -161,8 +163,7 @@
    empty space go through to the sky. */
 .planetarium-side-stack {
   position: absolute;
-  /* The same inset from the top as from the left. When the toolbar reaches over the
-     column (a narrow window), useSideStackTop moves it just below the toolbar. */
+  /* The same inset from the top as from the left. */
   top: var(--space-4);
   left: var(--space-4);
   bottom: 64px;
@@ -794,7 +795,15 @@
   color: var(--status-red);
 }
 
-/* The "Above horizon only" box at the right end of the Targets title row. The
+/* The Sort picker, the horizon box and the fold button, right-aligned in the level 1 title row. */
+.planetarium-display__header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The "Above horizon" box in the level 1 title row. The
    title row is bold and white; the box's label uses the plain small dim text
    of other header controls (as in the Observatory Manager's guiding panel). */
 .planetarium-display__horizon-filter {

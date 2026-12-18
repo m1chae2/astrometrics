@@ -56,6 +56,10 @@ class StarSummary(BaseModel):
         The class letter (O, B, A, F, G, K, M, C or W) of the type that our
         own best spectrum gave (`StellarObject.spectrum`); `None` when no
         spectrum has a type. The catalog's type is not used.
+    class_probability : `float` or `None`
+        How likely it is that `spectral_class` is right (0 to 1), from the
+        same best spectrum (the one with the highest signal-to-noise ratio);
+        `None` when the star has no classified spectrum.
     variable : `bool`
         Whether our photometry found a period or a dip (detected or
         possible). The catalogs' word on variability is not used.
@@ -76,6 +80,7 @@ class StarSummary(BaseModel):
     dec_deg: float | None = None
     magnitude: float | None = None
     spectral_class: str | None = None
+    class_probability: float | None = None
     variable: bool = False
     emission: bool = False
     has_photometry: bool = False

@@ -230,16 +230,27 @@ export function formatSpectralTypeRange(range: readonly string[] | null | undefi
 }
 
 /**
- * Formats how likely a measured spectral class is to be right.
+ * Words the second line of a star-list row: the star's class and how sure that class is.
  *
- * @param probability The class probability from 0 to 1, or null/undefined when not measured.
- * @returns For example "92% likely", or "not yet classified" when there is none.
+ * An emission-line star (type "Be", "Ae") has a measured class but no probability by design, because its
+ * type comes from the line pattern, not the continuum fit.
+ *
+ * @param spectralClass The class letter our own spectrum gave, or empty when none.
+ * @param probability The class probability from 0 to 1, or null/undefined when there is none.
+ * @param isEmission True for an emission-line star.
+ * @returns "B · 92% likely", "B · emission-line star", "B", or "not yet classified" when there is no class.
  */
-export function formatClassProbability(probability: number | null | undefined): string {
-    if (probability === null || probability === undefined || !Number.isFinite(probability)) {
-        return 'not yet classified';
+export function formatClassSubtitle(
+    spectralClass: string | null | undefined,
+    probability: number | null | undefined,
+    isEmission: boolean | undefined,
+): string {
+    const letter = (spectralClass ?? '').trim();
+    if (letter === '') return 'not yet classified';
+    if (typeof probability === 'number' && Number.isFinite(probability)) {
+        return `${letter} · ${Math.round(probability * 100)}% likely`;
     }
-    return `${Math.round(probability * 100)}% likely`;
+    return isEmission ? `${letter} · emission-line star` : letter;
 }
 
 /**

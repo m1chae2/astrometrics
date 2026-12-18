@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { chooseTargetLabels } from '../layers/targetLabels';
+import { chooseTargetLabels, badgeWidthForText, LABEL_TEXT_INSET_PX } from '../layers/targetLabels';
 import type { LabelCandidate } from '../layers/targetLabels';
 import { TargetOverlay } from '../layers/TargetOverlay';
 import type { ProjectionContext } from '../layers/overlayTypes';
@@ -141,7 +141,7 @@ describe('TargetOverlay labels', () => {
     const edges: string[] = [];
     const context = {
       save: vi.fn(), restore: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(), arc: vi.fn(),
-      moveTo: vi.fn(), lineTo: vi.fn(), ellipse: vi.fn(), rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(),
+      moveTo: vi.fn(), lineTo: vi.fn(), ellipse: vi.fn(), rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
       lineWidth: 1, strokeStyle: '', fillStyle: '', font: '',
       stroke: vi.fn(function (this: { strokeStyle: string }) { edges.push(this.strokeStyle); }),
     };
@@ -160,7 +160,7 @@ describe('TargetOverlay labels', () => {
   it('does not label the selected target', () => {
     const context = {
       save: vi.fn(), restore: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(), arc: vi.fn(),
-      moveTo: vi.fn(), lineTo: vi.fn(), ellipse: vi.fn(), rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(),
+      moveTo: vi.fn(), lineTo: vi.fn(), ellipse: vi.fn(), rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
       stroke: vi.fn(), lineWidth: 1, strokeStyle: '',
     };
     const projectionContext = {
@@ -170,5 +170,37 @@ describe('TargetOverlay labels', () => {
     } as unknown as ProjectionContext;
     new TargetOverlay().draw(context as unknown as CanvasRenderingContext2D, projectionContext);
     expect(context.fillText).not.toHaveBeenCalled();
+  });
+});
+
+describe('label width', () => {
+  /** The badge is the measured text width plus the same inset on both sides, whatever the name length. */
+  it('is the measured text width plus twice the inset', () => {
+    const measure = (name: string) => name.length * 6.25;
+    for (const name of ['M 27', 'Hercules Globular Cluster']) {
+      const [label] = chooseTargetLabels([ring(name, 400, 300)], 800, 600, new Map(), measure);
+      expect(label.badge.width).toBe(Math.round(measure(name) + 2 * LABEL_TEXT_INSET_PX));
+    }
+    expect(badgeWidthForText(100)).toBe(100 + 2 * LABEL_TEXT_INSET_PX);
+  });
+
+  /** A click inside a drawn badge finds its target; a click outside finds none. */
+  it('lets the overlay find the label under a point', () => {
+    const overlay = new TargetOverlay();
+    const context = {
+      save: vi.fn(), restore: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+      stroke: vi.fn(), fill: vi.fn(), fillText: vi.fn(), arc: vi.fn(), ellipse: vi.fn(), rect: vi.fn(), roundRect: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+    } as unknown as CanvasRenderingContext2D;
+    overlay.draw(context, {
+      showMyStars: true, width: 800, height: 600, fov: 2, selectedTargetId: '', stackPictures: undefined,
+      targets: [{ id: 'M 27', commonName: 'Dumbbell Nebula', ra: 10, dec: 10, majorAxisArcmin: 8 }],
+      projectCoords: () => ({ x: 400, y: 300, visible: true }),
+    } as unknown as ProjectionContext);
+    const [placed] = (overlay as unknown as { placedLabels: Array<{ badge: { left: number; top: number; width: number; height: number } }> }).placedLabels;
+    expect(placed).toBeDefined();
+    expect(overlay.findLabelAt(placed.badge.left + 2, placed.badge.top + 2)).toBe('M 27');
+    expect(overlay.findLabelAt(placed.badge.left + placed.badge.width + 20, placed.badge.top)).toBeNull();
+    expect(placed.badge.width).toBe(Math.round('Dumbbell Nebula'.length * 6 + 2 * LABEL_TEXT_INSET_PX));
   });
 });

@@ -18,6 +18,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from astrometricslib._internal.drivers.library_tables import (
+    BEST_CLASS_PROBABILITY_QUERY,
     STAR_RECORD_COLUMNS,
     StackReference,
     StarStore,
@@ -477,6 +478,7 @@ class AbstractCatalogAccess(ABC):
         class_letters: Sequence[str] | None = None,
         variable: bool | None = None,
         emission: bool | None = None,
+        feature: str | None = None,
         has_photometry: bool | None = None,
         has_spectra: bool | None = None,
         magnitude_max: float | None = None,
@@ -499,6 +501,10 @@ class AbstractCatalogAccess(ABC):
             Only stars whose measured type starts with one of these letters.
         variable, emission : `bool`, optional
             Only stars that are (or are not) variable or emission-line stars.
+        feature : `str`, optional
+            Only stars whose best spectrum shows this line as detected or
+            possible: a short name from ``STAR_FEATURE_NAMES`` in
+            ``library_tables`` (the ``star_features`` table).
         has_photometry, has_spectra : `bool`, optional
             Only stars with (or without) that data.
         magnitude_max : `float`, optional
@@ -681,6 +687,38 @@ class AbstractCatalogAccess(ABC):
             so it holds no radius.
         """
         return {record.id: None for record in self.get_by_ids("stellar_catalog", ids)}
+
+    def best_class_probabilities(self, ids: list[str]) -> dict[str, float | None]:
+        """Give the probability of each star's measured spectral class.
+
+        The value is read from the star's best spectrum, the same one that
+        gives the star's ``spectral_type`` column, so the two always agree.
+        The database looks the stars up by their keys, so a page of stars
+        costs a few milliseconds.
+
+        Parameters
+        ----------
+        ids : `list` [`str`]
+            The star ids to look up.
+
+        Returns
+        -------
+        probabilities : `dict` [`str`, `float` or `None`]
+            The probability (0 to 1) of each star found; `None` when the star
+            has no spectrum or its best spectrum has no probability.
+        """
+        probabilities: dict[str, float | None] = {}
+        if not ids or not os.path.exists(self._database_path()):
+            return probabilities
+        self._stars().ensure_ready()
+        connection = open_library_database(self._database_path(), read_only=True)
+        try:
+            rows = connection.execute(BEST_CLASS_PROBABILITY_QUERY, (json.dumps(list(ids)),))
+            for row_id, probability in rows:
+                probabilities[row_id] = None if probability is None else float(probability)
+        finally:
+            connection.close()
+        return probabilities
 
     def existing_star_ids(self, ids: list[str]) -> set[str]:
         """Say which of the given star ids are in the catalog.
@@ -1388,6 +1426,7 @@ class CatalogAccess(AbstractCatalogAccess):
         class_letters: Sequence[str] | None = None,
         variable: bool | None = None,
         emission: bool | None = None,
+        feature: str | None = None,
         has_photometry: bool | None = None,
         has_spectra: bool | None = None,
         magnitude_max: float | None = None,
@@ -1420,6 +1459,10 @@ class CatalogAccess(AbstractCatalogAccess):
             capital letters.
         variable, emission : `bool`, optional
             Only stars that are (or are not) variable or emission-line stars.
+        feature : `str`, optional
+            Only stars whose best spectrum shows this line as detected or
+            possible: a short name from ``STAR_FEATURE_NAMES`` in
+            ``library_tables`` (the ``star_features`` table).
         has_photometry, has_spectra : `bool`, optional
             Only stars with (or without) that data.
         magnitude_max : `float`, optional
@@ -1439,7 +1482,8 @@ class CatalogAccess(AbstractCatalogAccess):
         Returns
         -------
         answer : `tuple` [`int`, `list` [`dict`]]
-            How many stars match and the page's rows (the indexed columns).
+            How many stars match and the page's rows (the indexed columns,
+            and ``class_probability`` of the star's best spectrum).
         """
         from astrometricslib.models.stellar_source import BRIGHTEST_CATALOG_MAGNITUDE
 
@@ -1464,6 +1508,9 @@ class CatalogAccess(AbstractCatalogAccess):
             if wanted is not None:
                 conditions.append(f"{column} = ?")
                 values.append(int(wanted))
+        if feature is not None:
+            conditions.append("star_key IN (SELECT star_key FROM star_features WHERE feature = ?)")
+            values.append(feature)
         for column, wanted in (("has_spectra", has_spectra), ("has_photometry", has_photometry)):
             if wanted is not None:
                 conditions.append(f"(COALESCE({column}, 0) != 0) = ?")
@@ -1496,6 +1543,7 @@ class CatalogAccess(AbstractCatalogAccess):
                 limit,
                 offset,
             )
+            self._add_class_probabilities(rows)
             if offset == 0 and (limit is None or len(rows) < limit):
                 # The page already holds every match, so a second pass over
                 # the table only to count them would repeat the same work.
@@ -1519,7 +1567,22 @@ class CatalogAccess(AbstractCatalogAccess):
             inside = (separations <= radius_degrees) & (np.abs(star_ras) + np.abs(star_decs) > 0.0)
             rows = [row for row, is_inside in zip(rows, inside, strict=True) if is_inside]
         end = len(rows) if limit is None else offset + limit
-        return len(rows), rows[offset:end]
+        page = rows[offset:end]
+        self._add_class_probabilities(page)
+        return len(rows), page
+
+    def _add_class_probabilities(self, rows: list[dict[str, Any]]) -> None:
+        """Add ``class_probability`` to each row of a page of star rows.
+
+        Parameters
+        ----------
+        rows : `list` [`dict`]
+            The page's rows. Each gets the key, `None` when the star has no
+            probability.
+        """
+        probabilities = self.best_class_probabilities([row["id"] for row in rows])
+        for row in rows:
+            row["class_probability"] = probabilities.get(row["id"])
 
     def list_stars_in_region(
         self,

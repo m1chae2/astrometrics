@@ -8,8 +8,11 @@ finished starting. The backend wraps every result as
 ``{"status": ..., "data": ...}``; `AstrometricsApp.call` removes that wrapper.
 
 The client reaches the backend on this computer only and ignores the proxy
-variables, so a request to 127.0.0.1 is never sent to a proxy. The route takes
-no session token (only the WebSockets do), so none is sent. The module uses
+variables, so a request to 127.0.0.1 is never sent to a proxy. The ``/api/rpc``
+route needs the backend's session token. The client asks the backend it
+talks to for the token (``/api/session-token``) the first time it needs it,
+keeps it, and asks again if the backend answers 401 (it started again and
+chose a new token). A script therefore needs no setup. The module uses
 only the Python standard library, so importing it starts none of the app.
 
 Usage::
@@ -94,6 +97,9 @@ class AstrometricsApp:
         The whole address, such as ``"http://127.0.0.1:5000"``, in place of
         `host` and `port`. If `None` (default), the ``ASTROMETRICS_API_BASE``
         environment variable is used when `host` and `port` are not given.
+    session_token : `str`, optional
+        The backend's session token. If `None` (default), the client asks the
+        backend for it when the first request needs it.
 
     Attributes
     ----------
@@ -109,6 +115,7 @@ class AstrometricsApp:
         port: int | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         base_url: str | None = None,
+        session_token: str | None = None,
     ) -> None:
         """Work out the backend's address; nothing is sent yet."""
         if base_url is None and host is None and port is None:
@@ -123,6 +130,36 @@ class AstrometricsApp:
             base_url = f"http://{f'[{host}]' if ':' in host else host}:{port}"
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self._session_token = session_token
+
+    def _get_session_token(self, refresh: bool = False) -> str:
+        """Give the backend's session token, asking the backend if needed.
+
+        Parameters
+        ----------
+        refresh : `bool`, optional
+            Ask the backend again even if a token is kept. Use it after a
+            401 answer. Default is `False`.
+
+        Returns
+        -------
+        session_token : `str`
+            The token to send as ``Authorization: Bearer``.
+
+        Raises
+        ------
+        AppUnreachableError
+            If the backend cannot be reached or does not give a token.
+        """
+        if self._session_token is None or refresh:
+            try:
+                with _OPENER.open(f"{self.base_url}/api/session-token", timeout=self.timeout) as response:
+                    self._session_token = str(json.loads(response.read())["token"])
+            except (urllib.error.URLError, OSError) as error:
+                raise AppUnreachableError(f"Could not connect to the backend at {self.base_url}.") from error
+            except (ValueError, KeyError, TypeError) as error:
+                raise AppUnreachableError("The backend did not give a session token.") from error
+        return self._session_token
 
     def post_json(self, endpoint: str, payload: dict | None = None, timeout: float | None = None) -> Any:
         """Post a JSON body to one route and return the parsed JSON answer.
@@ -151,22 +188,30 @@ class AstrometricsApp:
             If the backend cannot be reached, answers with an HTTP error
             status, or sends something that is not JSON.
         """
-        request = urllib.request.Request(
-            f"{self.base_url}{endpoint}",
-            data=json.dumps(payload or {}).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        try:
-            with _OPENER.open(request, timeout=self.timeout if timeout is None else timeout) as response:
-                return json.loads(response.read())
-        except urllib.error.HTTPError as error:
-            raise AppUnreachableError(f"The backend request to {endpoint} failed: {error}") from error
-        except (urllib.error.URLError, OSError) as error:
-            raise AppUnreachableError(f"Could not connect to the backend at {self.base_url}.") from error
-        except ValueError as error:  # no valid JSON in the answer
-            raise AppUnreachableError(
-                f"The backend sent an answer to {endpoint} that is not JSON."
-            ) from error
+        body = json.dumps(payload or {}).encode()
+        for attempt in (1, 2):
+            request = urllib.request.Request(
+                f"{self.base_url}{endpoint}",
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self._get_session_token(refresh=attempt == 2)}",
+                },
+            )
+            try:
+                with _OPENER.open(request, timeout=self.timeout if timeout is None else timeout) as response:
+                    return json.loads(response.read())
+            except urllib.error.HTTPError as error:
+                if error.code == 401 and attempt == 1:
+                    continue  # the backend started again with a new token: ask for it once more
+                raise AppUnreachableError(f"The backend request to {endpoint} failed: {error}") from error
+            except (urllib.error.URLError, OSError) as error:
+                raise AppUnreachableError(f"Could not connect to the backend at {self.base_url}.") from error
+            except ValueError as error:  # no valid JSON in the answer
+                raise AppUnreachableError(
+                    f"The backend sent an answer to {endpoint} that is not JSON."
+                ) from error
+        raise AppUnreachableError(f"The backend refused the session token for {endpoint}.")
 
     def call(self, method: str, params: dict | None = None, timeout: float | None = None) -> Any:
         """Call one RPC method of the backend.

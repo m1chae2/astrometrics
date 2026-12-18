@@ -8,6 +8,9 @@ functions. They:
   and send the app the running jobs of the shared job list when they change
   (`periodic_telemetry_loop`, `publish_running_jobs`), so a job another
   program started (an AI tool, a console script) shows up at once;
+* check whether another program holds the library claim, tell the app (a
+  status chip, not an error), and take the claim once the holder exits
+  (`check_library_claim`);
 * load the star catalog and other slow caches before the first screen
   needs them (`warm_start_up_caches`). The ``/api/ready`` route reports
   `sky_catalog_warmup_finished`, and the desktop shell keeps its splash
@@ -36,6 +39,7 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 from backend.container import container
 from backend.services.data.stack_kinds import newest_stack_path
@@ -59,6 +63,37 @@ program started shows in the app within this time.
 """
 
 
+#: The ids of the jobs `publish_running_jobs` saw running last time.
+_running_job_ids: set[str] = set()
+
+
+def check_library_claim(on_claimed: Callable[[], None] | None = None) -> None:
+    """Tell the app who holds the library, and take the claim when it is free.
+
+    While another program holds the library claim the backend reads only.
+    That is a status: the app shows a chip that names the holder. Each call
+    tries the claim again without waiting. When it succeeds, the job store
+    opens for writing, `on_claimed` runs the start-up work that writes
+    (storing logs, closing jobs an earlier run left open), and the chip goes.
+    The app is told only when the status changed.
+
+    Parameters
+    ----------
+    on_claimed : callable, optional
+        Called once, after the claim is taken late (not at start-up).
+    """
+    claim = container.library_claim if container.initialized else None
+    if claim is None or container.astrometrics_service is None:
+        return
+    if claim.read_only and claim.try_claim():
+        logger.info("The library is free; the backend now holds it and can write.")
+        container.job_repository.read_only = False
+        if on_claimed is not None:
+            on_claimed()
+        container.astrometrics_service.broadcast_library_changed("jobs", "library:claimed")
+    container.astrometrics_service.update_library_status(claim.status())
+
+
 def publish_running_jobs() -> None:
     """Send the app the jobs that are running now, read from the job list.
 
@@ -74,12 +109,21 @@ def publish_running_jobs() -> None:
     if not container.initialized or container.job_service is None or container.astrometrics_service is None:
         return
     running = container.job_service.get_active_jobs()
+    # A job that was running and is not now has ended, and what it wrote
+    # (stacks, quality rows, star names, calibration) is new to every screen.
+    # This covers the jobs of other programs too.
+    running_ids = {str(job.id) for job in running}
+    ended = _running_job_ids - running_ids
+    _running_job_ids.clear()
+    _running_job_ids.update(running_ids)
+    if ended:
+        container.astrometrics_service.broadcast_library_changed("jobs", "job:ended")
     container.astrometrics_service.update_processing_jobs([
         {"target_id": job.target_id, "job_id": job.id, "status": job.status} for job in running
     ])
 
 
-async def periodic_telemetry_loop() -> None:
+async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None = None) -> None:
     """Poll the running jobs every 2 s, and the telescope on its own timer.
 
     Each poll updates the shared state, which sends the new telemetry and
@@ -88,10 +132,21 @@ async def periodic_telemetry_loop() -> None:
     seconds. The telescope is read every
     `TelescopeService.poll_interval_seconds`: every two seconds while it
     answers, and less often while it is offline, since a poll that cannot
-    succeed only costs time. The loop runs until it is cancelled.
+    succeed only costs time. Each round also checks the library claim
+    (`check_library_claim`). The loop runs until it is cancelled.
+
+    Parameters
+    ----------
+    on_library_claimed : callable, optional
+        Passed to `check_library_claim`.
     """
     last_telescope_poll = float("-inf")
     while True:
+        try:
+            with background_log_context("library-claim"):
+                await asyncio.to_thread(check_library_claim, on_library_claimed)
+        except Exception:
+            logger.exception("Error while checking the library claim")
         try:
             with background_log_context("telemetry"):
                 await asyncio.to_thread(publish_running_jobs)

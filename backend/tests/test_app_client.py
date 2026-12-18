@@ -15,12 +15,21 @@ class _FakeBackend(BaseHTTPRequestHandler):
     """Answer like the backend: ``/api/ready`` and ``/api/rpc``."""
 
     received: ClassVar[list[dict]] = []
+    headers_seen: ClassVar[list[str | None]] = []
+    credential = "right-token"
+    token_requests = 0
     ready = True
     reply: bytes = b""
     status = 200
 
     def do_GET(self) -> None:
-        """Answer the readiness route."""
+        """Answer the readiness route and the session token route."""
+        if self.path == "/api/session-token":
+            type(self).token_requests += 1
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"token": type(self).credential}).encode())
+            return
         self.send_response(200 if type(self).ready else 503)
         self.end_headers()
 
@@ -28,6 +37,11 @@ class _FakeBackend(BaseHTTPRequestHandler):
         """Record the request and send the canned reply."""
         length = int(self.headers["Content-Length"])
         type(self).received.append(json.loads(self.rfile.read(length)))
+        type(self).headers_seen.append(self.headers.get("Authorization"))
+        if self.headers.get("Authorization") != f"Bearer {type(self).credential}":
+            self.send_response(401)
+            self.end_headers()
+            return
         self.send_response(type(self).status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -47,6 +61,9 @@ def app() -> Iterator[AstrometricsApp]:
         A client that talks to the fake backend.
     """
     _FakeBackend.received = []
+    _FakeBackend.headers_seen = []
+    _FakeBackend.credential = "right-token"
+    _FakeBackend.token_requests = 0
     _FakeBackend.ready = True
     _FakeBackend.status = 200
     _FakeBackend.reply = json.dumps({"result": {"status": "success", "data": {"x": 1}}}).encode()
@@ -175,3 +192,30 @@ def test_get_displays_calls_ui_get_displays(app: AstrometricsApp) -> None:
     """`get_displays` reads the names through ``ui:get_displays``."""
     assert app.get_displays() == {"x": 1}
     assert _FakeBackend.received[0]["method"] == "ui:get_displays"
+
+
+def test_call_sends_the_session_token_it_asked_the_backend_for(app: AstrometricsApp) -> None:
+    """The token comes from ``/api/session-token`` once and is kept."""
+    app.call("a:b")
+    app.call("a:b")
+    assert _FakeBackend.headers_seen == ["Bearer right-token"] * 2
+    assert _FakeBackend.token_requests == 1
+
+
+def test_call_asks_again_after_a_401(app: AstrometricsApp) -> None:
+    """A backend that started again has a new token; the client fetches it."""
+    app.call("a:b")
+    _FakeBackend.credential = "new-token"
+    assert app.call("a:b") == {"x": 1}
+    assert _FakeBackend.headers_seen[-1] == "Bearer new-token"
+    assert _FakeBackend.token_requests == 2
+
+
+def test_a_stale_given_token_is_replaced_after_a_401(app: AstrometricsApp) -> None:
+    """A refused token given by the caller is replaced once."""
+    stale = "stale"
+    given = AstrometricsApp(base_url=app.base_url, timeout=5.0, session_token=stale)
+    assert given.call("a:b") == {"x": 1}
+    _FakeBackend.credential = "other"
+    _FakeBackend.token_requests = 0
+    assert given.call("a:b") == {"x": 1}

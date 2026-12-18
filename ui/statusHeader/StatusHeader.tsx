@@ -6,6 +6,7 @@ import { useSettingsModal } from './hooks/useSettingsModal';
 import { describeFrameCopy } from './hooks/useFrameCopyNotice';
 import { SettingsPanel } from './SettingsPanel';
 import { ObservatorySourceChip } from './ObservatorySourceChip';
+import { LibraryClaimChip } from './LibraryClaimChip';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { useOptionalTargetContext } from '../common/context/TargetContext';
 import { getEnabledDisplayModes } from '../common/constants/displayFlags';
@@ -266,6 +267,8 @@ export const StatusHeader: React.FC = () => {
               </div>
               {/* Simulation chip: right after the display button, so it never moves that button. */}
               <ObservatorySourceChip />
+              {/* Shown while another program holds the library, so the app can only read it. */}
+              <LibraryClaimChip />
             </div>
           </div>
 

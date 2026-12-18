@@ -96,6 +96,12 @@ During a night, new frames arrive and are measured. Each change makes the kept s
 
 `infrastructure/host_check.py` refuses any request whose `Host` header is not one the backend serves. This stops DNS rebinding, where a hostile page makes the browser treat the backend as its own site. `localhost`, `127.0.0.1` and `[::1]` pass with any port. When the backend is bound to a network address (`run_backend.sh --lan`), private-network addresses, `.local` names and this computer's host name pass too. The RPC route sets no CORS headers of its own: the CORS middleware in `main_backend.py` allows only the origins in `session_auth.py`.
 
+`POST /api/rpc` needs the session token as `Authorization: Bearer <token>` (`require_session_token` in `routers/rpc_router.py`; the WebSockets take it as a query parameter). A client gets the token from `/api/session-token` (or, in Electron, from the backend manager that chose it) and asks again after a 401. `/api/ready`, `/api/session-token`, `/api/pairing-info` and `/` need no token.
+
+`infrastructure/library_claim.py` holds the backend's claim on the library. The container claims it first at start-up (opening the job store is the write). If another program holds it, the backend reads only, and `startup.check_library_claim` tells the app (the `library` part of `system_state_update`, shown as a status chip) and takes the claim when the holder exits. In the meantime the RPC methods in `LIBRARY_WRITE_METHODS` answer with an error that names the holder.
+
+After a write through RPC, and when a job ends, the backend sends `library:changed` with a `domain` (`targets`, `stars`, `settings` or `jobs`), and the app reads the matching views again (`ui/common/utils/libraryChanged.ts`). Writes whose service sends a more exact event (`plan:changed`, `packages:changed`, `quality:measured`, `library:frames_updated`, `calibration:measured`) keep it.
+
 ## Restart check
 
 Changing the observatory source restarts the backend, so it first asks `Container._running_work` what is running. Stacking jobs, frame downloads, the guide log copy, a target imaging session and automatic downloads that wait for their timer all block the restart. If the check itself fails, the backend counts as busy.

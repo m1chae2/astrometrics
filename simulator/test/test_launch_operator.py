@@ -146,7 +146,12 @@ class _Handler(BaseHTTPRequestHandler):
     ready = True
 
     def do_GET(self) -> None:
-        """Answer ``/api/ready`` with 200 or 503."""
+        """Answer the token route, and the ready route with 200 or 503."""
+        if self.path == "/api/session-token":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"token": "t"}')
+            return
         self.send_response(200 if self.ready else 503)
         self.end_headers()
 
@@ -252,9 +257,11 @@ def test_rpc_calls_ignore_the_proxy_variables(monkeypatch: pytest.MonkeyPatch) -
         """Answer the ready check and one RPC call."""
 
         def do_GET(self) -> None:
-            """Answer 200."""
+            """Answer 200, with a token for the token route."""
             self.send_response(200)
             self.end_headers()
+            if self.path == "/api/session-token":
+                self.wfile.write(b'{"token": "t"}')
 
         def do_POST(self) -> None:
             """Answer with a wrapped result."""

@@ -33,6 +33,18 @@ function isEqualPulse(a: unknown, b: unknown): boolean {
     }
 }
 
+/** Whether another program holds the library, so the backend can only read it. */
+export interface LibraryClaimStatus {
+    /** True while another program holds the library claim. */
+    readOnly: boolean;
+    /** The holder's process id, or null when not known. */
+    holderProcessId: number | null;
+    /** The holder's command line, or an empty string when not known. */
+    holderCommand: string;
+}
+
+const defaultLibraryClaimStatus: LibraryClaimStatus = { readOnly: false, holderProcessId: null, holderCommand: '' };
+
 export interface AstrometricsContextValue {
     /** Telecope pulse status */
     telescope: TelescopePulse;
@@ -47,6 +59,8 @@ export interface AstrometricsContextValue {
     activeJobs: (ProcessingJob & JobKind)[];
     /** Diagnostic system health metrics */
     health: SystemHealth;
+    /** Who holds the library claim; the backend is read-only while another program does */
+    library: LibraryClaimStatus;
     /** Real-time WebSocket connection status */
     connected: boolean;
     /** System configuration data */
@@ -89,6 +103,7 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
     const [processing, setProcessing] = useState<ProcessingJobPulse[]>([]);
     const [activeJobs, setActiveJobs] = useState<(ProcessingJob & JobKind)[]>([]);
     const [health, setHealth] = useState<SystemHealth>(defaultHealthState);
+    const [library, setLibrary] = useState<LibraryClaimStatus>(defaultLibraryClaimStatus);
     const [connected, setConnected] = useState<boolean>(() => socketClient.isConnected());
     const [config, setConfig] = useState<Record<string, Record<string, any>>>({});
 
@@ -136,6 +151,9 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
                 }
                 if (payload.processing) {
                     setProcessing((prev) => (isEqualPulse(prev, payload.processing) ? prev : payload.processing));
+                }
+                if (payload.library) {
+                    setLibrary((prev) => (isEqualPulse(prev, payload.library) ? prev : payload.library));
                 }
                 if (payload.health) {
                     setHealth((prev) => (isEqualPulse(prev, payload.health) ? prev : payload.health));
@@ -215,10 +233,11 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         processing,
         activeJobs,
         health,
+        library,
         connected,
         config,
         refetchConfig,
-    }), [telescope, processing, activeJobs, health, connected, config, refetchConfig]);
+    }), [telescope, processing, activeJobs, health, library, connected, config, refetchConfig]);
 
     return (
         <AstrometricsContext.Provider value={value}>

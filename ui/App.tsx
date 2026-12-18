@@ -20,6 +20,7 @@ import { PlanningProvider } from './observationManager/context/PlanningContext';
 import { PlanningTimeProvider } from './common/context/PlanningTimeContext';
 import { CurrentTargetAnnouncer } from './common/components/CurrentTargetAnnouncer';
 import { TargetReadPrefetcher } from './imageProcessingDisplay/hooks/useTargetReadPrefetch';
+import { handleLibraryChanged, LibraryChangedPayload } from './common/utils/libraryChanged';
 import { handlePlanChanged, PLAN_UPDATED_FROM_ANOTHER_WINDOW, PlanChangedPayload } from './common/utils/planChanged';
 import { IngestionJobsProvider } from './common/context/IngestionJobsContext';
 import { RemoteStatusProvider } from './common/context/RemoteStatusContext';
@@ -409,6 +410,10 @@ const AppContent: React.FC = () => {
           if (!isAuxWindow && filePath && window.astrometrics?.app?.captureWindow) {
             void window.astrometrics.app.captureWindow(filePath);
           }
+        } else if (action === UI_EVENTS['library:changed']) {
+          // A write through the backend, or a job ended (maybe another program's): the screens showing that
+          // kind of data read it again.
+          handleLibraryChanged(queryClient, payload as LibraryChangedPayload);
         } else if (action === UI_EVENTS['quality:measured']) {
           // A measurement job stored new quality rows (after a sync, an
           // ingestion, or when asked for): the stored quality queries for that

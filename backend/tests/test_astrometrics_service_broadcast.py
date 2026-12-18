@@ -58,4 +58,28 @@ def test_a_new_window_still_gets_the_full_state() -> None:
     state = service.get_state()
 
     assert state["telescope"]["ra"] == "03 00 00"
-    assert set(state) == {"telescope", "processing", "health"}
+    assert set(state) == {"telescope", "processing", "health", "library"}
+
+
+def test_an_unchanged_library_status_is_not_sent() -> None:
+    """The same claim status twice sends one event; a change sends one."""
+    service, broadcast = _service()
+    held = {"readOnly": True, "holderProcessId": 42, "holderCommand": "python stack.py"}
+
+    service.update_library_status(held)
+    service.update_library_status(dict(held))
+    assert broadcast.call_count == 1
+    assert broadcast.call_args.args[1]["library"] == held
+
+    service.update_library_status({"readOnly": False, "holderProcessId": None, "holderCommand": ""})
+    assert broadcast.call_count == 2
+    assert service.get_state()["library"]["readOnly"] is False
+
+
+def test_a_library_change_sends_the_library_changed_event() -> None:
+    """The event carries the kind of data and the reason."""
+    service, broadcast = _service()
+
+    service.broadcast_library_changed("targets", "target:update")
+
+    broadcast.assert_called_once_with("library:changed", {"domain": "targets", "reason": "target:update"})

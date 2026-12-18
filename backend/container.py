@@ -40,6 +40,7 @@ class Container:
         """Start with every service unset; `init_resources` builds them."""
         # Core Infrastructure
         self.config_service = None
+        self.library_claim = None
         self.calibration = None
         self.calibration_service = None
 
@@ -177,6 +178,20 @@ class Container:
 
         self.config_service = get_configuration()
 
+        # 1b. Claim the library before anything else, and so before the
+        # Wayfinder can start its INDI child process (it starts on the first
+        # call that needs INDI, never at construction). The child shares this
+        # process's claim. If another program holds the claim, the backend
+        # goes on read-only and shows who holds it (see `library_claim`).
+        from backend.services.infrastructure.library_claim import LibraryClaim
+
+        self.library_claim = LibraryClaim(str(self.config_service.get_logs_db_path()))
+        if not self.library_claim.try_claim():
+            logger.info(
+                "The library is held by %s; starting read-only until it exits.",
+                self.library_claim.holder.describe() if self.library_claim.holder else "another program",
+            )
+
         # The observatory source: the backend only reports it and saves a new
         # choice. A launcher, when one runs the backend, builds the world.
         from backend.services.observatory.observatory_source_service import ObservatorySourceService
@@ -221,7 +236,9 @@ class Container:
         self.image_service = ImageService(target_service=self.target_service)
         from astrometricslib.jobs import JobStore
 
-        self.job_repository = JobStore(str(self.config_service.get_logs_db_path()))
+        self.job_repository = JobStore(
+            str(self.config_service.get_logs_db_path()), read_only=self.library_claim.read_only
+        )
         self.job_service = JobService(self.job_repository, logs_folder=self.config_service.get_logs_path())
         self.maintenance_service = MaintenanceService(self.job_service)
         # Reuse the library's one calibration catalog, and load its index

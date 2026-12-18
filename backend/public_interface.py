@@ -420,7 +420,18 @@ UI_EVENTS: tuple[UiEvent, ...] = (
         "deleted, completed, reverted and checklistItemsAdded, and the ids deletedPackageIds (suggestions "
         "removed) and completedPackageIds.",
     ),
-    UiEvent("system_state_update", "The mount, processing jobs or health status changed."),
+    UiEvent(
+        "library:changed",
+        "Library data changed: a write through the backend (a target, star or setting edit), or a job "
+        "ended. The payload is {domain, reason}. The domain is targets, stars, "
+        "settings or jobs (a job ended, so any data may be new); the reason is the RPC method or "
+        "job:ended. The views showing that data read it again.",
+    ),
+    UiEvent(
+        "system_state_update",
+        "The mount, processing jobs, health status or library claim changed. The library part says "
+        "whether another program holds the library (the backend can then only read) and who.",
+    ),
     UiEvent("log", "A backend log line, for the app's log panel."),
     UiEvent("handoff", "The shared workspace state changed, such as the selected target."),
     UiEvent("navigate-mode", "Another client asked the app to switch to a screen."),

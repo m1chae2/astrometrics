@@ -778,19 +778,19 @@ async function executeRpcAttempt<A extends keyof ActionRegistry>(
         const url = getBackendUrl(BACKEND_ROUTES.rpc);
         const requestId = Math.floor(Math.random() * 1000000).toString();
 
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                jsonrpc: '2.0',
-                method: action,
-                params: params,
-                id: requestId
-            }),
-            signal: controller.signal
+        const requestBody = JSON.stringify({
+            jsonrpc: '2.0',
+            method: action,
+            params: params,
+            id: requestId
         });
+        // The route needs the session token. A 401 means the backend started
+        // again with a new one, so ask for it once more and repeat the call.
+        let response = await postRpc(url, requestBody, controller.signal);
+        if (response.status === 401) {
+            resetSessionToken();
+            response = await postRpc(url, requestBody, controller.signal);
+        }
 
         if (!response.ok) {
             const errorText = await parseResponseError(response);
@@ -982,6 +982,33 @@ async function callBackendInternal<A extends keyof ActionRegistry>(
             throw error;
         }
     }
+}
+
+/**
+ * Sends one JSON-RPC request over HTTP with the session token.
+ *
+ * @param url The RPC route's address.
+ * @param body The JSON-RPC request, as text.
+ * @param signal Cancels the request.
+ * @return The HTTP response.
+ */
+async function postRpc(url: string, body: string, signal: AbortSignal): Promise<Response> {
+    // The token lookup is not cancelled by the signal itself, so stop waiting
+    // for it when the request is cancelled or times out.
+    const token = await new Promise<string>((resolve) => {
+        if (signal.aborted) return resolve('');
+        signal.addEventListener('abort', () => resolve(''), { once: true });
+        void getSessionToken().then(resolve, () => resolve(''));
+    });
+    return fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body,
+        signal,
+    });
 }
 
 /**

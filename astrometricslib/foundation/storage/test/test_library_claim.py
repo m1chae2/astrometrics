@@ -24,10 +24,11 @@ from astrometricslib.foundation.storage.local_database import connect_db, connec
 from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
 
 HOLDER_PROGRAM = (
+    "import os\n"
     "import sys\n"
     "from astrometricslib.foundation.storage.process_locks import claim_library\n"
     "claim_library()\n"
-    "print('ready', flush=True)\n"
+    "print('ready', os.getpid(), flush=True)\n"
     "sys.stdin.readline()\n"
 )
 
@@ -45,7 +46,12 @@ class Holder:
             env=os.environ.copy(),
         )
         assert self.process.stdout is not None
-        assert self.process.stdout.readline().strip() == "ready"
+        word, process_id = self.process.stdout.readline().split()
+        assert word == "ready"
+        # On Windows a virtual environment's python.exe is a launcher that runs
+        # the real interpreter as its child, so the started process's id is not
+        # the id of the process that holds the claim. The holder says its own.
+        self.process_id = int(process_id)
 
     def stop(self) -> None:
         """End the process, which frees the claim."""
@@ -86,8 +92,8 @@ def test_second_process_is_refused_and_names_the_holder(holder: Holder, tmp_path
     database = tmp_path / "library.db"
     found = library_holder()
     assert found is not None
-    assert found["process_id"] == holder.process.pid
-    with pytest.raises(LibraryInUseError, match=f"process {holder.process.pid}"):
+    assert found["process_id"] == holder.process_id
+    with pytest.raises(LibraryInUseError, match=f"process {holder.process_id}"):
         claim_library()
     with pytest.raises(LibraryInUseError):
         connect_db(str(database))

@@ -7051,7 +7051,9 @@ export const UI_EVENTS = {
   "plan:changed": "plan:changed",
   /** A write created, edited, reopened, dismissed, brought back, re-framed, deleted or promoted an observation package, or a suggestion refresh ran. The payload is {packageId, targetId, kind, revision}; kind says which, and a promotion has no revision. After a refresh, kind is "refreshed", packageId and targetId are null, and the payload adds the counts added, updated, deleted, completed, reverted and checklistItemsAdded, and the ids deletedPackageIds (suggestions removed) and completedPackageIds. */
   "packages:changed": "packages:changed",
-  /** The mount, processing jobs or health status changed. */
+  /** Library data changed: a write through the backend (a target, star or setting edit), or a job ended. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (a job ended, so any data may be new); the reason is the RPC method or job:ended. The views showing that data read it again. */
+  "library:changed": "library:changed",
+  /** The mount, processing jobs, health status or library claim changed. The library part says whether another program holds the library (the backend can then only read) and who. */
   "system_state_update": "system_state_update",
   /** A backend log line, for the app's log panel. */
   "log": "log",

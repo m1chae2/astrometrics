@@ -11,7 +11,7 @@ import path from 'path';
 import os from 'os';
 import log from 'electron-log';
 import { getPlatform } from './platforms/index.js';
-import { checkReady, readyUrl as backendReadyUrl } from './backend_client.js';
+import { checkReady, readyUrl as backendReadyUrl, setSessionToken } from './backend_client.js';
 import { isHarnessRun } from './harness_mode.js';
 import { BackendLineReader } from './backend_log_level.js';
 
@@ -34,6 +34,8 @@ export class BackendManager {
      * the renderer over IPC, with neither path crossing a browser origin.
      */
     this.sessionToken = crypto.randomBytes(32).toString('base64url');
+    // The main process sends the same token with its own RPC requests.
+    setSessionToken(this.sessionToken);
 
     /** Set once a backend this manager spawned has exited, so waiting on it can stop early. */
     this.backendExited = false;
@@ -78,6 +80,7 @@ export class BackendManager {
       // offered over IPC the renderer falls back to /api/session-token, which
       // reports whatever the running backend actually holds.
       this.sessionToken = '';
+      setSessionToken('');
       if (onReady) onReady();
       return;
     }

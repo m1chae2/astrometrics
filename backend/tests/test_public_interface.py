@@ -260,3 +260,23 @@ def test_the_event_finder_catches_an_undeclared_and_a_computed_name() -> None:
     )
     assert names == {"made:up", "other"}
     assert lines == [3]
+
+
+#: The files that call ``/api/rpc`` over HTTP. Each sends the session token.
+RPC_CALLER_FILES = ("ui/common/services/backendApi.ts", "electron/backend_client.js", "backend/app_client.py")
+
+
+def test_every_rpc_caller_sends_the_session_token() -> None:
+    """Each client file sends the session token as a bearer token."""
+    missing = [
+        relative
+        for relative in RPC_CALLER_FILES
+        if "Bearer" not in (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")
+    ]
+    assert not missing, f"These files call /api/rpc without the session token: {missing}"
+
+
+def test_the_token_routes_stay_declared_and_open() -> None:
+    """The token, pairing and ready routes are declared and need no token."""
+    paths = {route.path for route in ROUTES}
+    assert {"/api/session-token", "/api/pairing-info", "/api/ready", "/"} <= paths

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
@@ -20,6 +20,7 @@ from astrometricslib.exceptions import ConfigurationError, ErrorInfo, InvalidArg
 from astrometricslib.jobs import log_context, new_request_id
 from backend.container import container
 from backend.public_interface import RPC_METHODS
+from backend.services.infrastructure import session_auth
 from backend.services.infrastructure.frontend_log import log_frontend_message
 from backend.services.infrastructure.heavy_lane import run_heavy, user_call
 from backend.services.infrastructure.rpc_timing import RpcTiming
@@ -506,6 +507,95 @@ class RPCHandlerRegistry:
 # Singleton Registry Instance
 rpc_registry = RPCHandlerRegistry()
 
+#: The RPC methods that write the library, each with the kind of data it
+#: changes. While another program holds the library claim the backend refuses
+#: them at once, with an error that names the holder. After one succeeds, the
+#: backend sends the app the ``library:changed`` event with that kind
+#: (``domain``), so the screens showing that data read it again. A value of
+#: `None` means the method sends no event of its own here: a background job
+#: that announces its result when it ends (see `startup.publish_running_jobs`),
+#: or a write whose service already sends a more exact event
+#: (``plan:changed``, ``packages:changed``, ``quality:measured``,
+#: ``library:frames_updated``, ``calibration:measured``).
+LIBRARY_WRITE_METHODS: dict[str, str | None] = {
+    # Targets and their frames
+    "target:create": "targets",
+    "target:update": "targets",
+    "target:delete": "targets",
+    "target:add_data": "targets",
+    "target:refresh": "targets",
+    "target:put_back_frames": "targets",
+    "images:delete": "targets",
+    "mosaic:create": "targets",
+    "advisory:set_depth_goal": "targets",
+    # Stars
+    "astronomy:save": "stars",
+    "astronomy:delete": "stars",
+    # Jobs that write: they announce their result when they end
+    "processing:stack": None,
+    "processing:remake_preview": None,
+    "processing:measure_noise": None,
+    "processing:delete_job": "jobs",
+    "analysis:analyze_image": None,
+    "analysis:identify_stack": None,
+    "ingestion:start": None,
+    "ingestion:reindex": None,
+    "quality:measure_stack": None,
+    # Quality and calibration
+    "quality:record_frame_measurements": None,
+    "calibration:measure_sensor_noise": None,
+    "calibration:measure_frames": None,
+    # Planning and control records (the services send their own events)
+    "plan:create_package": None,
+    "plan:edit_package": None,
+    "plan:refresh_suggestions": None,
+    "plan:tick_checklist_item": None,
+    "observatory:record_guider_calibration": None,
+    "observatory:record_focus_model": None,
+}
+
+#: The RPC methods that change a setting (a file, not the library database).
+#: They need no library claim, and each sends the ``library:changed`` event
+#: with the domain ``settings``.
+SETTING_WRITE_METHODS: frozenset[str] = frozenset({
+    "system:save_config",
+    "observatory:set_default_configuration",
+    "observatory:set_active_camera",
+    "observatory:set_active_telescope",
+    "observatory:set_source",
+})
+
+
+def _refuse_library_write_if_read_only(method: str) -> None:
+    """Refuse a library write while another program holds the library claim.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method about to run.
+
+    If the method writes the library and another program holds the claim,
+    the error that names the holder is raised.
+    """
+    if method not in LIBRARY_WRITE_METHODS or container.library_claim is None:
+        return
+    refusal = container.library_claim.refusal()
+    if refusal is not None:
+        raise refusal
+
+
+def _announce_write(method: str) -> None:
+    """Tell the app that a write succeeded, so its views refresh.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method that succeeded.
+    """
+    domain = "settings" if method in SETTING_WRITE_METHODS else LIBRARY_WRITE_METHODS.get(method)
+    if domain is not None and container.astrometrics_service is not None:
+        container.astrometrics_service.broadcast_library_changed(domain, method)
+
 
 def _text_param(params: dict[str, Any], name: str) -> str | None:
     """Give a parameter's value if it is a string.
@@ -615,7 +705,9 @@ async def dispatch_rpc(
         session_id=_text_param(params, "session_id"),
     ):
         try:
+            _refuse_library_write_if_read_only(method)
             result = await rpc_registry.execute(method, params)
+            _announce_write(method)
             body = await run_in_threadpool(encode, result) if encode is not None else None
             return RpcOutcome(result=result, body=body)
         except RPCMethodNotFoundError as exc:
@@ -628,7 +720,29 @@ async def dispatch_rpc(
             return RpcOutcome(error=info, rpc_code=info.rpc_code)
 
 
-@router.post("/rpc")
+def require_session_token(authorization: str | None = Header(default=None)) -> None:
+    """Refuse a request to ``/api/rpc`` that does not carry the session token.
+
+    The token goes in an ``Authorization: Bearer <token>`` header. A hostile
+    web page cannot read the token (the routes that give it out are
+    protected by CORS), so it cannot call the backend's methods.
+
+    Parameters
+    ----------
+    authorization : `str`, optional
+        The request's ``Authorization`` header.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        With status 401 when the header is missing or the token is wrong.
+    """
+    scheme, _, supplied = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not session_auth.is_token_valid(supplied.strip()):
+        raise HTTPException(status_code=401, detail="A valid session token is required.")
+
+
+@router.post("/rpc", dependencies=[Depends(require_session_token)])
 async def handle_rpc(request: RPCRequest) -> Response:
     """Serve the unified entrypoint for all frontend JSON-RPC calls.
 

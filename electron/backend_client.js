@@ -11,8 +11,11 @@
  * itself. An ESLint rule enforces this, and a backend test checks every path
  * this file uses against the declared interface.
  *
- * The backend's HTTP routes take no session token. Only its WebSockets need the
- * token, and the renderer opens those, so no token is attached here.
+ * The `/api/rpc` route needs the backend's session token, sent as
+ * `Authorization: Bearer <token>`. The backend manager gives this module the
+ * token it chose for the backend it started (`setSessionToken`). When none is
+ * set (a backend started elsewhere), the module asks the backend for it at
+ * `/api/session-token`, and asks again after a 401 (the backend started again).
  */
 
 /** The port the backend listens on when `ASTROMETRICS_PORT` is not set. */
@@ -23,6 +26,23 @@ const RPC_PATH = '/api/rpc';
 
 /** The backend route that answers 200 once start-up has finished. */
 const READY_PATH = '/api/ready';
+
+/** The backend route that gives out the session token. */
+const SESSION_TOKEN_PATH = '/api/session-token';
+
+/** The session token to send with each RPC request, or '' when it is not known yet. */
+let sessionToken = '';
+
+/**
+ * Sets the session token for the backend this app started.
+ *
+ * @param {string} token The token the backend was started with, or '' to
+ *   have it asked from the backend when the next request needs it.
+ * @returns {void}
+ */
+export function setSessionToken(token) {
+  sessionToken = token || '';
+}
 
 /**
  * Gives the port the backend listens on.
@@ -56,6 +76,24 @@ function trimTrailingSlash(baseUrl) {
 }
 
 /**
+ * Asks the backend for its session token, and keeps the answer.
+ *
+ * @param {string} baseUrl The backend's base URL.
+ * @param {Function} send The `fetch` function to use.
+ * @returns {Promise<string>} The token, or '' when the backend did not give one.
+ */
+async function fetchSessionToken(baseUrl, send) {
+  try {
+    const response = await send(`${trimTrailingSlash(baseUrl)}${SESSION_TOKEN_PATH}`);
+    const body = await response.json();
+    sessionToken = typeof body?.token === 'string' ? body.token : '';
+  } catch {
+    sessionToken = '';
+  }
+  return sessionToken;
+}
+
+/**
  * Runs one backend method through the `/api/rpc` route.
  *
  * A network failure (no backend, or the request was cancelled) is not caught
@@ -75,14 +113,23 @@ function trimTrailingSlash(baseUrl) {
  */
 export async function callRpc(method, params = {}, { id = method, signal, baseUrl, fetchImpl } = {}) {
   const send = fetchImpl || fetch;
-  const url = `${trimTrailingSlash(baseUrl || backendBaseUrl())}${RPC_PATH}`;
-  const init = {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
-  };
-  if (signal) init.signal = signal;
-  const response = await send(url, init);
+  const base = baseUrl || backendBaseUrl();
+  const url = `${trimTrailingSlash(base)}${RPC_PATH}`;
+  const body = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+  let response;
+  // A 401 means the token is old (the backend started again): ask for the new one and try once more.
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const token = sessionToken || (await fetchSessionToken(base, send));
+    const init = {
+      method: 'POST',
+      headers: token ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } : { 'Content-Type': 'application/json' },
+      body,
+    };
+    if (signal) init.signal = signal;
+    response = await send(url, init);
+    if (response.status !== 401) break;
+    sessionToken = '';
+  }
   const envelope = await response.json().catch(() => null);
   return { ok: response.ok, status: response.status, statusText: response.statusText, envelope };
 }

@@ -512,3 +512,34 @@ def configure_logging(
     for name, quiet_level in QUIET_LOGGERS.items():
         logging.getLogger(name).setLevel(quiet_level)
     return log_file
+
+
+_default_logging_checked = False
+_default_logging_lock = threading.Lock()
+
+
+def configure_default_logging() -> bool:
+    """Print log messages to the console if the program set up no logging.
+
+    A script or a notebook cell that never calls `configure_logging` would
+    show no progress for a long call, because Python hides messages below
+    WARNING when nothing is set up. This function fills that gap. It looks
+    once per process. If the root logger has no handler other than the job
+    log router, it calls `configure_logging` with the console only (INFO
+    level, to stderr, no log file). If a program already set up logging, such
+    as the backend or a test run, it changes nothing.
+
+    Returns
+    -------
+    configured : `bool`
+        `True` if this call set up logging, `False` if it did nothing.
+    """
+    global _default_logging_checked
+    with _default_logging_lock:
+        if _default_logging_checked:
+            return False
+        _default_logging_checked = True
+        if any(not isinstance(handler, JobLogRouter) for handler in logging.getLogger().handlers):
+            return False
+        configure_logging("script", log_dir="")
+        return True

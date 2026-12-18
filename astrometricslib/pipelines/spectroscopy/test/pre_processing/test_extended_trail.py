@@ -13,6 +13,7 @@ import pytest
 from astrometricslib.pipelines.spectroscopy.pre_processing.extended_trail import (
     EXTENDED_APERTURE_SIGMAS,
     EXTENDED_EDGE_MARGIN,
+    EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO,
     find_extended_placements,
     measure_trail_width_px,
     measure_wide_trail_width_px,
@@ -216,3 +217,39 @@ def test_a_target_star_is_not_marked_extended() -> None:
     placements = _star_placements(STARS)
 
     assert find_extended_placements(plane, placements, _geometry(), {"S2"}) == {}
+
+
+def test_a_very_bright_target_star_with_wide_glare_is_not_marked_extended() -> None:
+    """A bright target star with glare about 3 blurs wide is a star.
+
+    Vega's saturated zero order and glare read about 3 star blurs wide in the
+    wide window, above the plain limit of 2.5 but with a star-sized core. It
+    must be wider than `EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO` blurs to count.
+    """
+    plane = _plane([*STARS, (60.0, 740.0, 13.0, 200.0), (60.0, 740.0, 2.5, 400.0)])
+    placements = [
+        *_star_placements(STARS),
+        SpectralPlacement(star_id="Vega", x=60.0, y=740.0, position_source="placed"),
+    ]
+    wide = measure_wide_trail_width_px(plane, (60.0, 740.0), _geometry())
+
+    assert wide is not None
+    assert 2.5 * 2.5 < wide[0] < EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO.default * 2.5
+    assert find_extended_placements(plane, placements, _geometry(), {"Vega"}) == {}
+
+
+def test_a_faint_star_beside_a_bright_trail_is_not_marked_extended() -> None:
+    """A faint star 20 px from a bright trail keeps a star's box.
+
+    The bright neighbor's trail is the brightest part of the faint star's
+    profile, so the profile is not the faint star's own.
+    """
+    plane = _plane([*STARS, (60.0, 700.0, 2.5, 400.0), (60.0, 720.0, 2.5, 6.0)])
+    placements = [
+        *_star_placements(STARS),
+        SpectralPlacement(star_id="Bright", x=60.0, y=700.0, position_source="placed"),
+        SpectralPlacement(star_id="Faint", x=60.0, y=720.0, position_source="placed"),
+    ]
+
+    assert measure_trail_width_px(plane, (60.0, 720.0), _geometry()) is None
+    assert find_extended_placements(plane, placements, _geometry()) == {}

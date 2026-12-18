@@ -15,7 +15,6 @@ Run with ``.venv/bin/pytest build/tpm/test -q``.
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -257,8 +256,9 @@ def test_every_catalog_entry_is_produced_or_marked(catalog: dict, produced_names
 
 def test_displays_match_the_app(catalog: dict) -> None:
     """The catalog lists every display of the app, and only those."""
-    source = (REPO_DIR / "ui" / "App.tsx").read_text()
-    app_modes = re.findall(r"\{ mode: '([^']+)', id:", source)
+    from backend.public_interface import DISPLAYS
+
+    app_modes = list(DISPLAYS)
     assert app_modes
     catalog_names = [display["name"] for display in catalog["displays"]]
     assert sorted(catalog_names) == sorted(app_modes)

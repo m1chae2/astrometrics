@@ -49,7 +49,7 @@ from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotM
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
 from backend.container import container
-from backend.routers import figures, rpc_router, startup_routes, static_files, websockets
+from backend.routers import rpc_router, startup_routes, static_files, websockets
 from backend.services.infrastructure.heavy_lane import (
     note_lane_ready,
     run_background,
@@ -346,13 +346,10 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
     return _error_response(request, info)
 
 
-# Mount the routes of `backend.public_interface.ROUTES`. The file folders are
-# mounted before the figure routes so ``/figure/_images`` is matched first.
+# Mount the routes of `backend.public_interface.ROUTES`.
 app.include_router(rpc_router.router)
 static_files.mount_library_files(app, app_configuration)
-figures.mount_figure_assets(app)
 app.include_router(startup_routes.router)
-app.include_router(figures.router)
 app.include_router(websockets.router)
 
 

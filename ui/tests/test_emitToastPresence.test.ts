@@ -22,7 +22,7 @@ async function loadReady(desktop = true) {
   const boot = await import('../common/utils/appBootReadiness');
   for (const mode of [
     'Image Viewer', 'Astronomy Manager', 'Planetarium', 'Image Processing',
-    'Observatory Manager', 'Observation Manager', 'Command Console',
+    'Observatory Manager', 'Observation Manager',
   ]) boot.reportModeReady(mode);
   vi.advanceTimersByTime(toast.NOTIFICATION_STARTUP_GRACE_MS + 1000);
   await Promise.resolve();

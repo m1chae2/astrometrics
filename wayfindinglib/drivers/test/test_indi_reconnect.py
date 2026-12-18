@@ -22,6 +22,7 @@ class _FakeNetworkInterface(IndiInterface):
 
     def __init__(self, device_names: list[str], server_up: bool = True) -> None:
         """Set only the fields the reconnect code reads."""
+        self.config = None
         self.status = {}
         self.deviceMap = {}
         self.supports_rebuild = False

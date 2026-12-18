@@ -147,7 +147,7 @@ from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointLineCheck,
     WavelengthZeroPointRecord,
 )
-from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
+from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
@@ -155,8 +155,6 @@ from backend.services.data.target_service import ListedFile, ListedStack, Target
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
-    IntrospectionEndpoint,
-    IntrospectionMethod,
     ProcessingJobPulse,
     SystemHealth,
     SystemPulse,
@@ -564,8 +562,8 @@ def generate_public_interface() -> str:
     -------
     text : `str`
         ``RPC_METHODS`` and its ``RpcMethod`` type, then ``UI_EVENTS`` and
-        its ``UiEvent`` type, then ``BACKEND_ROUTES``, one path per route
-        name.
+        its ``UiEvent`` type, then ``DISPLAYS`` and its ``DisplayName``
+        type, then ``BACKEND_ROUTES``, one path per route name.
     """
     lines = [
         "/**",
@@ -594,6 +592,16 @@ def generate_public_interface() -> str:
         "",
         "/** The name of one event the backend pushes to the app. */",
         "export type UiEvent = (typeof UI_EVENTS)[keyof typeof UI_EVENTS];",
+        "",
+        "/** The app's displays in screen order, from backend/public_interface.py. */",
+        "export const DISPLAYS = [",
+    ])
+    lines.extend(f'  "{name}",' for name in DISPLAYS)
+    lines.extend([
+        "] as const;",
+        "",
+        "/** The name of one display. */",
+        "export type DisplayName = (typeof DISPLAYS)[number];",
         "",
         "/**",
         " * The path of every other route the backend serves, by name, from",
@@ -696,8 +704,6 @@ def render_types() -> str:
         generate_interface(OfflineCatalogReport, "OfflineCatalogReport"),
         generate_interface(IndiStatus, "IndiStatus"),
         generate_interface(SystemHealth, "SystemHealth"),
-        generate_interface(IntrospectionMethod, "IntrospectionMethod"),
-        generate_interface(IntrospectionEndpoint, "IntrospectionEndpoint"),
         generate_interface(GuidingStats, "GuidingStats"),
         generate_interface(LiveGuidingStatus, "LiveGuidingStatus"),
         generate_interface(StretchParameters, "StretchParameters"),

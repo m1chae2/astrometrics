@@ -1,4 +1,4 @@
-"""Purpose: The small measurements a Command Console script combines.
+"""Purpose: The small measurements a script combines.
 
 Description: These are the owner functions behind
 ``astrometrics.quality.blocks`` and

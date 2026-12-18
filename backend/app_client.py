@@ -249,3 +249,85 @@ class AstrometricsApp:
         Raises the same errors as `call`.
         """
         return self.call("system:health")
+
+    def get_selection(self) -> Any:
+        """Read what the user has selected in the app.
+
+        Returns
+        -------
+        selection : `object`
+            A dictionary with ``view`` (the screen that is open), ``target``
+            (``id`` and ``name`` of the selected target, or `None`) and
+            ``star`` (the selected star, or `None` when no star is
+            selected).
+
+        Notes
+        -----
+        Raises the same errors as `call`.
+        """
+        return self.call("ui:get_selection")
+
+    def get_displays(self) -> list[str]:
+        """Read the names of the app's displays, in screen order.
+
+        Returns
+        -------
+        displays : `list` [`str`]
+            The names `show` accepts, such as ``"Planetarium"``.
+
+        Notes
+        -----
+        Raises the same errors as `call`.
+        """
+        return self.call("ui:get_displays")
+
+    def show(self, view: str, target: str | None = None, star: str | None = None) -> None:
+        """Open a screen in the app and select a target or star there.
+
+        Parameters
+        ----------
+        view : `str`
+            The screen to open, such as ``"Planetarium"`` or
+            ``"Image Processing"``.
+        target : `str`, optional
+            The target to select, such as ``"M 31"``. Screens with no target
+            list ignore it.
+        star : `str`, optional
+            The id of a star's record in the library, to select in Image
+            Processing (give `target` too) or the Astronomy Manager.
+
+        Notes
+        -----
+        Raises the same errors as `call`; a `view` the app does not have
+        gives `AppRpcError`. The call returns when the request is sent, not
+        when the screen has drawn.
+        """
+        params: dict[str, Any] = {"view": view}
+        if target is not None:
+            params["target"] = target
+        if star is not None:
+            params["star"] = star
+        self.call("ui:show", params)
+
+    def save_screenshot(self, path: str | None = None) -> str:
+        """Save a picture of the app's window as a PNG file.
+
+        Parameters
+        ----------
+        path : `str`, optional
+            Where to save it, a file name ending in ``.png``. If `None`
+            (default), the picture goes in the app's scratch folder under a
+            name made from the time.
+
+        Returns
+        -------
+        saved_path : `str`
+            The file that was written.
+
+        Notes
+        -----
+        Raises the same errors as `call`. The desktop app must be open,
+        because the window is part of it.
+        """
+        result = self.call("ui:save_screenshot", {} if path is None else {"path": str(path)})
+        return result["path"]

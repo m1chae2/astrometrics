@@ -49,38 +49,22 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "system:frontend_log": log_frontend_message,
     "system:get_config": ("config_service", "get_all_config"),
     "system:save_config": ("settings_service", "save_config"),
-    "system:introspection": ("scripting_service", "get_introspection_tree"),
     "system:cameras": ("config_service", "get_available_cameras"),
     "system:filters": ("config_service", "get_available_filters"),
     "system:pulse": ("system_status_service", "get_pulse"),
     "system:notifications": ("notification_service", "get_notifications"),
     "system:save": ("target_service", "save_targets"),
-    # Python terminal and its documentation
-    "terminal:execute": ("scripting_service", "execute_structured"),
-    "terminal:get_workspace": ("scripting_service", "get_workspace_manifest"),
-    # The public objects the console preloads (astrometrics, np, ...).
-    "terminal:get_preloaded_objects": ("scripting_service", "get_preloaded_objects"),
-    # The last few console runs (text and figure files), read-only.
-    "terminal:get_recent_runs": ("scripting_service", "get_recent_runs"),
-    "terminal:completions": ("scripting_service", "get_completions"),
-    "terminal:list_recipes": ("scripting_service", "list_recipes"),
-    "terminal:get_recipe": ("scripting_service", "get_recipe"),
-    "terminal:list_scripts": ("scripting_service", "list_user_scripts"),
-    "terminal:read_script": ("scripting_service", "read_user_script"),
-    "terminal:save_script": ("scripting_service", "save_user_script"),
-    "terminal:reset_workspace": ("scripting_service", "reset_workspace"),
-    # Ctrl+C in the terminal: stops the console code running now.
-    "terminal:stop": ("scripting_service", "stop_runs"),
-    "docs:list_topics": ("scripting_service", "list_doc_topics"),
-    "docs:search_topics": ("scripting_service", "search_doc_topics"),
-    "docs:get_topic": ("scripting_service", "get_doc_topic"),
+    # Documentation topics, read by the AI's `docs_get` tool
+    "docs:list_topics": ("documentation_service", "list_doc_topics"),
+    "docs:search_topics": ("documentation_service", "search_doc_topics"),
+    "docs:get_topic": ("documentation_service", "get_doc_topic"),
     # Remote control of the desktop app's screens
-    "ui:editor_get": ("scripting_service", "get_editor_buffer"),
-    "ui:editor_set": ("scripting_service", "set_editor_buffer"),
-    "ui:navigate": ("handoff_service", "navigate"),
-    # What is picked in Image Processing, read by the console's `selection`.
+    "ui:show": ("handoff_service", "show"),
+    "ui:get_displays": ("handoff_service", "get_displays"),
+    "ui:get_selection": ("app_selection_service", "get_app_selection"),
+    "ui:save_screenshot": ("handoff_service", "save_screenshot"),
+    # What is picked in Image Processing, read by scripts and the AI.
     "ui:set_selection": ("app_selection_service", "set_selection"),
-    "ui:inspect_variable": ("handoff_service", "inspect_variable"),
     # Waits (up to 10 s) until the desktop app has saved the window picture.
     "ui:capture_window": ("handoff_service", "capture_window"),
     # Hand-off of the workspace to a paired phone

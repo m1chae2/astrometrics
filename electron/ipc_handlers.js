@@ -14,7 +14,6 @@ let powerSaveBlockerId = null;
  * @param {Function} [onUpdateTray] - Callback to update the tray menu.
  * @param {Object} [windowCoordinator] - Window coordinator holding multi-window helpers and mode map.
  * @param {BasePlatform} [platform] - Host OS platform adapter.
- * @param {PythonTerminalManager} [pythonTerminalManager] - Supervised Python terminal manager.
  */
 export function registerIpcHandlers(
   mainWindow,
@@ -22,8 +21,7 @@ export function registerIpcHandlers(
   backendManager,
   onUpdateTray,
   windowCoordinator = {},
-  platform = getPlatform(),
-  pythonTerminalManager = null
+  platform = getPlatform()
 ) {
   // Session token for the backend's WebSocket endpoints. The renderer cannot
   // read the CORS-protected HTTP endpoint when it runs under file://, so the
@@ -61,17 +59,6 @@ export function registerIpcHandlers(
       console.warn('dialog-save-file failed:', error);
       return null;
     }
-  });
-
-  // Open Matplotlib figure window
-  // The main process checks the target and opens no window (null) when the
-  // target is not one of the backend's own figures.
-  ipcMain.handle('open-figure-window', (_event, target) => {
-    if (typeof windowCoordinator.createFigureWindow === 'function') {
-      const win = windowCoordinator.createFigureWindow(target);
-      return win ? { windowId: win.id } : null;
-    }
-    return null;
   });
 
   // Open new display window
@@ -183,6 +170,14 @@ export function registerIpcHandlers(
     }
   });
 
+  // Whether the asking window is the app window used last. The backend's
+  // `ui:show` reaches every window; each one asks this and acts only if yes.
+  ipcMain.handle('is-last-focused-window', (event) =>
+    typeof windowCoordinator.isLastFocusedWindow === 'function'
+      ? windowCoordinator.isLastFocusedWindow(event.sender)
+      : true
+  );
+
   // Save a picture of the main window to a PNG file (the backend's
   // `ui:capture_window`). window_capture.js allows only the user guides'
   // picture folder and the scratch folder; anything else resolves to null.
@@ -207,44 +202,6 @@ export function registerIpcHandlers(
     return platform.resumeBackgroundPipelines();
   });
 
-  // Python Terminal & MATLAB-style Workspace IPC Handlers
-  ipcMain.handle('python-terminal-execute', async (event, { code, timeoutMs = 60000 }) => {
-    if (!pythonTerminalManager) {
-      return { status: 'error', stdout: '', stderr: 'PythonTerminalManager is not initialized' };
-    }
-    const webContents = event.sender;
-    const res = await pythonTerminalManager.executeScript({
-      code,
-      timeoutMs,
-      onOutput: (chunk) => {
-        if (!webContents.isDestroyed()) {
-          webContents.send('python-terminal-output', chunk);
-        }
-      },
-      onFigure: (plotPath) => {
-        if (!webContents.isDestroyed()) {
-          webContents.send('python-terminal-figure', plotPath);
-        }
-      }
-    });
-
-    // Notify all windows of updated workspace variables
-    if (res.workspace && !webContents.isDestroyed()) {
-      webContents.send('python-terminal-workspace-updated', res.workspace);
-    }
-    return res;
-  });
-
-  ipcMain.handle('python-terminal-get-workspace', async () => {
-    if (!pythonTerminalManager) return [];
-    return pythonTerminalManager.getWorkspaceVariables();
-  });
-
-  ipcMain.handle('python-terminal-completions', async (_event, { text = '' } = {}) => {
-    if (!pythonTerminalManager) return [];
-    return pythonTerminalManager.getCompletions(text);
-  });
-
   // UI Navigation from MCP / Remote
   ipcMain.handle('ui-navigate-mode', async (_event, { mode, target = null } = {}) => {
     if (!mode) return false;
@@ -256,16 +213,6 @@ export function registerIpcHandlers(
       if (target) {
         mainWindow.webContents.send('remote-action', { action: 'targetSelected', payload: target });
       }
-      return true;
-    }
-    return false;
-  });
-
-  // UI Variable Inspector
-  ipcMain.handle('ui-inspect-variable', async (_event, { variableName } = {}) => {
-    if (!variableName) return false;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('inspect-variable', { variableName });
       return true;
     }
     return false;

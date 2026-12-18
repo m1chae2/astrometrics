@@ -1,0 +1,33 @@
+{
+  "Astrometrics script": {
+    "prefix": "astroscript",
+    "description": "Starter script with cells for the Astrometrics libraries and the running app",
+    "body": [
+      "# %% Set up",
+      "# Astrometrics reads and computes with your library; AstrometricsApp talks to the open app.",
+      "import matplotlib.pyplot as plt",
+      "",
+      "from astrometricslib import Astrometrics",
+      "from backend.public_interface import AstrometricsApp",
+      "",
+      "astrometrics = Astrometrics()",
+      "app = AstrometricsApp()",
+      "",
+      "# %% Check the app",
+      "# The app must be open before you ask it to show something.",
+      "if app.is_ready():",
+      "    selection = app.get_selection()  # what is selected on screen now",
+      "    print(selection)",
+      "else:",
+      "    print('The app is not running. Start it to use the app calls.')",
+      "",
+      "# %% Plot",
+      "# Replace the numbers with data from astrometrics.",
+      "figure, axes = plt.subplots()",
+      "axes.plot([1, 2, 3], [2, 4, 3])",
+      "axes.set_xlabel('Frame')",
+      "axes.set_ylabel('Value')",
+      "plt.show()"
+    ]
+  }
+}

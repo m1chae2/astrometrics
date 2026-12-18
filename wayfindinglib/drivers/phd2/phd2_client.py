@@ -28,8 +28,9 @@ from types import TracebackType
 from typing import Any
 
 from astrometricslib.drivers import require_local_host
-from astrometricslib.exceptions import ExternalServiceError
+from astrometricslib.exceptions import DeviceInUseError, ExternalServiceError, LibraryInUseError
 from astrometricslib.parameters import ParameterRole, ParameterSource, TunedParameter, resolve_parameter
+from wayfindinglib.drivers.indi.hardware_lock import hold_hardware
 
 __all__ = ["DEFAULT_PHD2_PORT", "PHD2_SETTLE_PIXELS", "PHD2_SETTLE_SECONDS", "PHD2Client", "PHD2Session"]
 
@@ -209,7 +210,12 @@ class PHD2Client:
             If the connection cannot be made, including a connect that
             takes longer than `socket_timeout_seconds`.
         """
+        # If another program holds the PHD2 connection, `hold_hardware`
+        # raises `DeviceInUseError`.
         require_local_host(self.host, "PHD2")
+        # One program at a time connects to PHD2. The lock is held until this
+        # process exits.
+        hold_hardware("phd2")
         sock = self._socket_factory()
         sock.settimeout(self._socket_timeout_seconds)
         try:
@@ -255,7 +261,7 @@ class PHD2Client:
                 continue
             try:
                 sock = self._connect()
-            except OSError as connect_error:
+            except (OSError, DeviceInUseError, LibraryInUseError) as connect_error:
                 # PHD2 may simply not be running. Say so once, at warning
                 # level, and keep the repeats out of the job logs (one line
                 # every few seconds would bury the lines that matter).

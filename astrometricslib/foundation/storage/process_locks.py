@@ -16,6 +16,7 @@ This module is about coordinating programs, not about storing data --
 the storage side lives in `astrometricslib.foundation.storage.local_database`.
 """
 
+import atexit
 import contextlib
 import contextvars
 import json
@@ -45,6 +46,15 @@ HOLDER_REPORT_INTERVAL_SECONDS = 300.0
 
 class DeviceInUseError(ConflictError):
     """Raised when a locked resource is already held by another process."""
+
+
+class LibraryInUseError(ConflictError):
+    """Raised when another process holds the library, so a write is refused.
+
+    One program at a time may change the library. The first one that writes
+    claims it and keeps the claim until it exits. Any other program can read,
+    but its writes raise this error before anything is changed.
+    """
 
 
 # The resources whose slot the calling work already holds. A slot taken again
@@ -401,3 +411,156 @@ def _report_wait(
             wait_logger.info(message)
     except Exception:  # information only: must never stop a slot being taken
         logger.debug("Could not report slot holders", exc_info=True)
+
+
+# Name of the slot resource that records which process may write the library.
+LIBRARY_CLAIM_RESOURCE = "library_writer"
+
+# The claims this process holds, by lock file path. Keyed by path so a test
+# that points the locks folder somewhere new gets a fresh claim.
+_library_claims: dict[str, filelock.FileLock] = {}
+_library_claims_guard = threading.Lock()
+
+
+def _library_claim_path() -> str:
+    """Give the path of the lock file that stands for the library claim.
+
+    Returns
+    -------
+    lock_path : `str`
+        The file for the one slot of `LIBRARY_CLAIM_RESOURCE`.
+    """
+    return os.path.join(locks_directory(), f"{LIBRARY_CLAIM_RESOURCE}_slot_0.lock")
+
+
+def _command_line_of_this_process() -> str:
+    """Give the command that started this process, for the holder record.
+
+    Returns
+    -------
+    command : `str`
+        The command line, or the process name if the command line cannot be
+        read.
+    """
+    try:
+        return " ".join(psutil.Process().cmdline()) or psutil.Process().name()
+    except psutil.Error:
+        return "unknown program"
+
+
+def _holder_is_ancestor(holder_process_id: int) -> bool:
+    """Say whether a process is a parent, grandparent and so on of this one.
+
+    A worker process started by the process that holds the claim works for
+    that holder, so it may write too.
+
+    Parameters
+    ----------
+    holder_process_id : `int`
+        The process id named in the holder record.
+
+    Returns
+    -------
+    is_ancestor : `bool`
+        `True` if that process is above this one in the process tree.
+    """
+    try:
+        return any(parent.pid == holder_process_id for parent in psutil.Process().parents())
+    except psutil.Error:
+        return False
+
+
+def _describe_library_holder() -> dict:
+    """Read who holds the library claim, from the holder file.
+
+    Returns
+    -------
+    holder : `dict`
+        Keys ``process_id`` (`int` or `None`) and ``command`` (`str`). Both
+        are empty when the record is missing or stale.
+    """
+    holders = list_slot_holders(LIBRARY_CLAIM_RESOURCE)
+    if not holders:
+        return {"process_id": None, "command": ""}
+    return {"process_id": holders[0]["process_id"], "command": holders[0]["work_name"]}
+
+
+def library_holder() -> dict | None:
+    """Say who else holds the library claim, without taking it.
+
+    Never claims. A process that holds the claim itself, or whose parent
+    holds it, gets `None`, as does everyone when nobody holds it.
+
+    Returns
+    -------
+    holder : `dict` or `None`
+        ``{"process_id": ..., "command": ...}`` for the other process that
+        holds the claim, or `None` if this process may write.
+    """
+    lock_path = _library_claim_path()
+    with _library_claims_guard:
+        if lock_path in _library_claims:
+            return None
+    probe = filelock.FileLock(lock_path, timeout=0, is_singleton=False, thread_local=True)
+    try:
+        probe.acquire()
+    except filelock.Timeout:
+        holder = _describe_library_holder()
+        if holder["process_id"] is not None and _holder_is_ancestor(holder["process_id"]):
+            return None
+        return holder
+    probe.release()
+    return None
+
+
+def _release_library_claims() -> None:
+    """Give back every claim this process holds, at exit.
+
+    The operating system frees the locks anyway when the process ends. This
+    also removes the holder files, so they do not name a finished process.
+    """
+    with _library_claims_guard:
+        for lock_path, lock in list(_library_claims.items()):
+            _remove_holder_file(_holder_file_path(lock_path))
+            with contextlib.suppress(Exception):
+                lock.release()
+        _library_claims.clear()
+
+
+atexit.register(_release_library_claims)
+
+
+def claim_library() -> None:
+    """Claim the right to write the library, or refuse if it is taken.
+
+    The first call in a process takes the claim and later calls return at
+    once. The process keeps the claim until it exits. A process whose parent
+    holds the claim may write without claiming.
+
+    Raises
+    ------
+    LibraryInUseError
+        If another process holds the claim. The message names its command
+        and process id.
+    """
+    lock_path = _library_claim_path()
+    with _library_claims_guard:
+        if lock_path in _library_claims:
+            return
+        lock = filelock.FileLock(lock_path, timeout=0, is_singleton=False, thread_local=False)
+        try:
+            lock.acquire()
+        except filelock.Timeout as claim_held:
+            holder = _describe_library_holder()
+            if holder["process_id"] is not None and _holder_is_ancestor(holder["process_id"]):
+                return
+            if holder["process_id"] is None:
+                who = "another program"
+            else:
+                who = f"{holder['command'] or 'another program'} (process {holder['process_id']})"
+            raise LibraryInUseError(
+                f"The library is in use by {who}. Make changes through that program, or close it first.",
+                details={"holder_process_id": holder["process_id"], "holder_command": holder["command"]},
+            ) from claim_held
+        _library_claims[lock_path] = lock
+    _write_holder_file(lock_path, _command_line_of_this_process())

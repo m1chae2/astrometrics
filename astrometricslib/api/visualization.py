@@ -160,8 +160,8 @@ class Visualization:
 
         The first row of pixels is at the top, as in the app's viewer, and
         the axes count full-image pixels from 1, even for a crop. A notebook
-        shows the figure in the page; the app's Command Console opens it in
-        a figure window. With ``overlays`` it marks what Image Processing
+        shows the figure in the page; a script in VS Code shows it in the
+        Interactive Window. With ``overlays`` it marks what Image Processing
         marks.
 
         Owner: astrometricslib.visualization.image_display.plot_image
@@ -220,7 +220,7 @@ class Visualization:
         """Draw the combined view of a processed target.
 
         The stack with its catalog stars beside the light curve and the
-        spectrum of the chosen star. Clicking a star in a figure window
+        spectrum of the chosen star. Clicking a star in the figure
         shows its panels.
 
         Owner: astrometricslib.visualization.helpers.plot_target_dashboard

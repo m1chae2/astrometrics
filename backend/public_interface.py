@@ -9,8 +9,8 @@ It has two parts:
 * `UI_EVENTS`, every event the backend pushes to the app over the
   ``/ws/events`` WebSocket, with what each one means.
 * `ROUTES`, the few HTTP and WebSocket routes for what RPC cannot carry:
-  the event and terminal WebSockets, the image and FITS file folders, the
-  Matplotlib figure pages, and the start-up routes.
+  the event and request WebSockets, the image and FITS file folders, and the
+  start-up routes.
 * The launcher contract: the names and the choice file that a program which
   starts the backend (a launcher, such as ``simulator.launch``) shares with
   it. The code is in `backend.launch_contract`, which imports only the
@@ -57,6 +57,7 @@ from backend.launch_contract import (
 __all__ = [
     "ACTIVE_SOURCE_VARIABLE",
     "CHOICE_FILE_NAME",
+    "DISPLAYS",
     "LAUNCHER_VARIABLE",
     "LAUNCH_ERROR_VARIABLE",
     "LAUNCH_NOTES_VARIABLE",
@@ -87,6 +88,19 @@ __all__ = [
     "write_choice",
 ]
 
+#: The app's displays, in screen order. The one list: ``ui:show`` accepts
+#: these names, ``ui:get_displays`` returns them, and the generated
+#: ``DISPLAYS`` and ``DisplayName`` in ``ui/common/types/backendTypes.ts``
+#: type the window's panels against them.
+DISPLAYS: tuple[str, ...] = (
+    "Image Viewer",
+    "Astronomy Manager",
+    "Planetarium",
+    "Image Processing",
+    "Observatory Manager",
+    "Observation Manager",
+)
+
 #: Every RPC method the backend serves, grouped by the part of the app that
 #: uses it.
 RPC_METHODS: tuple[str, ...] = (
@@ -97,34 +111,23 @@ RPC_METHODS: tuple[str, ...] = (
     "system:frontend_log",
     "system:get_config",
     "system:save_config",
-    "system:introspection",
     "system:cameras",
     "system:filters",
     "system:pulse",
     "system:notifications",
     "system:save",
-    # Python terminal and its documentation
-    "terminal:execute",
-    "terminal:get_workspace",
-    "terminal:get_preloaded_objects",
-    "terminal:get_recent_runs",
-    "terminal:completions",
-    "terminal:list_recipes",
-    "terminal:get_recipe",
-    "terminal:list_scripts",
-    "terminal:read_script",
-    "terminal:save_script",
-    "terminal:reset_workspace",
-    "terminal:stop",
+    # Documentation topics
     "docs:list_topics",
     "docs:search_topics",
     "docs:get_topic",
     # Remote control of the desktop app's screens
-    "ui:editor_get",
-    "ui:editor_set",
-    "ui:navigate",
+    # Opens a screen and selects a target or star (ui:show); reads the
+    # selection; saves a picture of the app window.
+    "ui:show",
+    "ui:get_displays",
+    "ui:get_selection",
+    "ui:save_screenshot",
     "ui:set_selection",
-    "ui:inspect_variable",
     # Saves a picture of the desktop app's main window (for the user guides).
     "ui:capture_window",
     # Hand-off of the workspace to a paired phone
@@ -421,17 +424,12 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     UiEvent("log", "A backend log line, for the app's log panel."),
     UiEvent("handoff", "The shared workspace state changed, such as the selected target."),
     UiEvent("navigate-mode", "Another client asked the app to switch to a screen."),
-    UiEvent("inspect-variable", "Another client asked the terminal to show a variable."),
     UiEvent(
         "capture-window",
         "Another client asked the desktop app to save a picture of its main window. The payload is "
         "{path}, the PNG file to write; Electron checks it before saving.",
     ),
     UiEvent("device_alert", "A device needs attention; shown on a paired phone."),
-    UiEvent("terminal:agent_exec", "An AI agent ran code in the terminal."),
-    UiEvent("terminal:plot_generated", "The terminal made a plot to show."),
-    UiEvent("editor:sync", "The script editor's text was replaced by another client."),
-    UiEvent("scripts:changed", "A user script was saved, so the User Scripts list is out of date."),
 )
 
 #: The kinds of route: a plain HTTP route, a WebSocket, or a folder of files.
@@ -478,11 +476,6 @@ ROUTES: tuple[Route, ...] = (
         "websocket",
         "Carries app requests without the browser's limit of 6 at a time.",
     ),
-    Route("terminalSocket", "/ws/terminal", "websocket", "Runs the plain Python terminal."),
-    Route("figureSocket", "/ws/figure/{figure_id}", "websocket", "Drives one interactive Matplotlib figure."),
-    Route("figureScript", "/figure/mpl.js", "http", "Serves the Matplotlib figure script."),
-    Route("figurePage", "/figure/{figure_id}", "http", "Serves the page of one interactive figure."),
-    Route("figureDownload", "/figure/{figure_id}/download.{fmt}", "http", "Downloads a figure as an image."),
     Route(
         "staticFrames",
         "/static/frames",
@@ -491,15 +484,6 @@ ROUTES: tuple[Route, ...] = (
         optional=True,
     ),
     Route("staticLibrary", "/static", "files", "Serves files by their path in the library folder."),
-    Route("figureStatic", "/mpl_static", "files", "Serves Matplotlib's figure styles.", optional=True),
-    Route("figureImages", "/_images", "files", "Serves Matplotlib's toolbar icons.", optional=True),
-    Route(
-        "figurePageImages",
-        "/figure/_images",
-        "files",
-        "Serves Matplotlib's toolbar icons to a figure page.",
-        optional=True,
-    ),
 )
 
 

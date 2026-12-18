@@ -50,6 +50,19 @@
       "preLaunchTask": "Install and Setup Astrometrics"
     },
     {
+      "name": "Debug current script",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      }
+    },
+    {
       "name": "Python: Current File",
       "type": "debugpy",
       "request": "launch",

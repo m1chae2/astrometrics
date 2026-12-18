@@ -26,7 +26,7 @@ describe('mode readiness flags', () => {
     const { reportModeReady, isModeReady } = await import('../common/utils/appBootReadiness');
     for (const mode of [
       'Image Viewer', 'Astronomy Manager', 'Planetarium', 'Image Processing',
-      'Observatory Manager', 'Observation Manager', 'Command Console',
+      'Observatory Manager', 'Observation Manager',
     ]) {
       reportModeReady(mode);
     }

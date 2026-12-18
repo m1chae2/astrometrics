@@ -834,10 +834,6 @@
   align-items: center;
 }
 
-.terminal-integration__file-input {
-  display: none;
-}
-
 /* Settings Maintenance Action Styles */
 .settings__action-section {
   margin-top: 24px;

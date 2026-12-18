@@ -37,13 +37,6 @@
       "interim_block": "",
       "note": ""
     },
-    "electron_run_python": {
-      "tool_class": "unrestricted",
-      "category": "app",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Runs AI-written Python inside the backend."
-    },
     "observatory_remote_sync_frames": {
       "tool_class": "ingest",
       "category": "observatory-sync",
@@ -106,41 +99,6 @@
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "terminal_get_recent_runs": {
-      "tool_class": "observe",
-      "category": "app",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "terminal_get_workspace": {
-      "tool_class": "observe",
-      "category": "app",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Console only. Has no use without the code runner."
-    },
-    "terminal_inspect_api": {
-      "tool_class": "unrestricted",
-      "category": "app",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Builds Python code from its argument. Console only."
-    },
-    "ui_editor_sync": {
-      "tool_class": "ui-control",
-      "category": "app",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Console code editor. Has no use without the code runner."
-    },
-    "ui_inspect_variable": {
-      "tool_class": "observe",
-      "category": "app",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Console variable viewer. Has no use without the code runner."
     },
     "ui_navigate_mode": {
       "tool_class": "ui-control",

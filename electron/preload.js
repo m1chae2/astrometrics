@@ -234,6 +234,15 @@ const api = {
 		 */
 		captureWindow(filePath) {
 			return ipcRenderer.invoke('capture-window', { filePath });
+		},
+
+		/**
+		 * Whether this window is the app window the user used last. A request
+		 * from outside, such as the backend's `ui:show`, is acted on only here.
+		 * @returns {Promise<boolean>} True when this is that window.
+		 */
+		isLastFocusedWindow() {
+			return ipcRenderer.invoke('is-last-focused-window');
 		}
 	},
 	window: {
@@ -350,80 +359,6 @@ const api = {
 		 */
 		async saveFile(options) {
 			return ipcRenderer.invoke('dialog-save-file', options);
-		},
-
-		/**
-		 * Open an independent pop-up figure window for a Matplotlib plot.
-		 * The main process opens only the backend's own `/figure/<number>` page,
-		 * or a PNG file from the backend's scratch folder. It refuses anything
-		 * else and resolves to null.
-		 * @param {string|{plotPath?: string, interactiveUrl?: string, width?: number, height?: number}} target
-		 *   Path to PNG figure, or interactive descriptor with the figure's size in pixels.
-		 * @returns {Promise<{ windowId: number }|null>}
-		 */
-		async openFigureWindow(target) {
-			return ipcRenderer.invoke('open-figure-window', target);
-		}
-	},
-	terminal: {
-		/**
-		 * Execute Python script in supervised terminal environment.
-		 * @param {string} code Python code snippet.
-		 * @param {Object} [options] Execution options.
-		 * @returns {Promise<Object>} Execution envelope with status, stdout, stderr, result, plots, workspace.
-		 */
-		async executeScript(code, options = {}) {
-			return ipcRenderer.invoke('python-terminal-execute', { code, ...options });
-		},
-
-		/**
-		 * Fetch current active workspace variable manifest.
-		 * @returns {Promise<Array<Object>>}
-		 */
-		async getWorkspace() {
-			return ipcRenderer.invoke('python-terminal-get-workspace');
-		},
-
-		/**
-		 * Query completions for an input prefix.
-		 * @param {string} text Prefix string.
-		 * @returns {Promise<string[]>}
-		 */
-		async getCompletions(text) {
-			return ipcRenderer.invoke('python-terminal-completions', { text });
-		},
-
-		/**
-		 * Subscribe to streaming stdout/stderr chunks from execution.
-		 * @param {Function} callback ({ stdout, stderr }) => void
-		 * @returns {Function} Unsubscribe function
-		 */
-		onOutput(callback) {
-			const handler = (_event, chunk) => callback(chunk);
-			ipcRenderer.on('python-terminal-output', handler);
-			return () => ipcRenderer.removeListener('python-terminal-output', handler);
-		},
-
-		/**
-		 * Subscribe to figures/plots emitted by matplotlib.
-		 * @param {Function} callback (plotPath: string) => void
-		 * @returns {Function} Unsubscribe function
-		 */
-		onFigure(callback) {
-			const handler = (_event, plotPath) => callback(plotPath);
-			ipcRenderer.on('python-terminal-figure', handler);
-			return () => ipcRenderer.removeListener('python-terminal-figure', handler);
-		},
-
-		/**
-		 * Subscribe to workspace variable manifest updates.
-		 * @param {Function} callback (workspace: Array<Object>) => void
-		 * @returns {Function} Unsubscribe function
-		 */
-		onWorkspaceUpdated(callback) {
-			const handler = (_event, workspace) => callback(workspace);
-			ipcRenderer.on('python-terminal-workspace-updated', handler);
-			return () => ipcRenderer.removeListener('python-terminal-workspace-updated', handler);
 		}
 	}
 };
@@ -433,6 +368,5 @@ Object.freeze(api);
 Object.freeze(api.app);
 Object.freeze(api.window);
 Object.freeze(api.dialog);
-Object.freeze(api.terminal);
 
 contextBridge.exposeInMainWorld('astrometrics', api);

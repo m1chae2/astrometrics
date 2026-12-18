@@ -46,7 +46,7 @@ The panel has two tabs, Analysis and Data.
 | Control | Action |
 | --- | --- |
 | Analysis tab, status box | Reads Idle, Processing Active, Processing Successful or Processing Complete. It streams the log of the running job. Cancel stops a running stack |
-| Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. Console opens the Command Console. × dismisses the job after confirmation |
+| Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. × dismisses the job after confirmation |
 | Data tab, Stack | Appears when the target has more than one stack. A choice shows that stack and sets the File Browser filters to match |
 | Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer. Below each row, a summary gives how many frames were stacked, the frames set aside or left out and why, and any warnings. Compare with the previous stack measures the new stack against the one before |
 | Data tab, Integration Goal | Quick look, Standard or Deep. The row states how close the stack is to that goal and how much more exposure time it needs |

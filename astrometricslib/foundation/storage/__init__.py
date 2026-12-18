@@ -16,6 +16,7 @@ from astrometricslib.foundation.storage.local_database import NumpyEncoder, conn
 from astrometricslib.foundation.storage.mount import StorageNotMountedError, require_mounted_storage
 from astrometricslib.foundation.storage.process_locks import (
     DeviceInUseError,
+    LibraryInUseError,
     acquire_resource_slot,
     file_lock,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "Butler",
     "DatasetSpec",
     "DeviceInUseError",
+    "LibraryInUseError",
     "NumpyEncoder",
     "StorageNotMountedError",
     "acquire_resource_slot",

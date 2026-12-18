@@ -1449,25 +1449,6 @@ export interface SystemHealth {
 }
 
 /**
- * Metadata for a callable method exposed to scripting.
- */
-export interface IntrospectionMethod {
-  name: string;
-  doc?: string;
-  args?: string[];
-}
-
-/**
- * Expose a service class and its methods for RPC discovery.
- */
-export interface IntrospectionEndpoint {
-  name: string;
-  type: string;
-  doc?: string;
-  methods?: IntrospectionMethod[];
-}
-
-/**
  * Statistical RMS errors and tracking SNR for active guiding.
  */
 export interface GuidingStats {
@@ -6874,32 +6855,19 @@ export const RPC_METHODS = [
   "system:frontend_log",
   "system:get_config",
   "system:save_config",
-  "system:introspection",
   "system:cameras",
   "system:filters",
   "system:pulse",
   "system:notifications",
   "system:save",
-  "terminal:execute",
-  "terminal:get_workspace",
-  "terminal:get_preloaded_objects",
-  "terminal:get_recent_runs",
-  "terminal:completions",
-  "terminal:list_recipes",
-  "terminal:get_recipe",
-  "terminal:list_scripts",
-  "terminal:read_script",
-  "terminal:save_script",
-  "terminal:reset_workspace",
-  "terminal:stop",
   "docs:list_topics",
   "docs:search_topics",
   "docs:get_topic",
-  "ui:editor_get",
-  "ui:editor_set",
-  "ui:navigate",
+  "ui:show",
+  "ui:get_displays",
+  "ui:get_selection",
+  "ui:save_screenshot",
   "ui:set_selection",
-  "ui:inspect_variable",
   "ui:capture_window",
   "handoff:get_state",
   "handoff:update_state",
@@ -7091,24 +7059,27 @@ export const UI_EVENTS = {
   "handoff": "handoff",
   /** Another client asked the app to switch to a screen. */
   "navigate-mode": "navigate-mode",
-  /** Another client asked the terminal to show a variable. */
-  "inspect-variable": "inspect-variable",
   /** Another client asked the desktop app to save a picture of its main window. The payload is {path}, the PNG file to write; Electron checks it before saving. */
   "capture-window": "capture-window",
   /** A device needs attention; shown on a paired phone. */
   "device_alert": "device_alert",
-  /** An AI agent ran code in the terminal. */
-  "terminal:agent_exec": "terminal:agent_exec",
-  /** The terminal made a plot to show. */
-  "terminal:plot_generated": "terminal:plot_generated",
-  /** The script editor's text was replaced by another client. */
-  "editor:sync": "editor:sync",
-  /** A user script was saved, so the User Scripts list is out of date. */
-  "scripts:changed": "scripts:changed",
 } as const;
 
 /** The name of one event the backend pushes to the app. */
 export type UiEvent = (typeof UI_EVENTS)[keyof typeof UI_EVENTS];
+
+/** The app's displays in screen order, from backend/public_interface.py. */
+export const DISPLAYS = [
+  "Image Viewer",
+  "Astronomy Manager",
+  "Planetarium",
+  "Image Processing",
+  "Observatory Manager",
+  "Observation Manager",
+] as const;
+
+/** The name of one display. */
+export type DisplayName = (typeof DISPLAYS)[number];
 
 /**
  * The path of every other route the backend serves, by name, from
@@ -7129,24 +7100,8 @@ export const BACKEND_ROUTES = {
   eventsSocket: "/ws/events",
   /** Carries app requests without the browser's limit of 6 at a time. */
   rpcSocket: "/ws/rpc",
-  /** Runs the plain Python terminal. */
-  terminalSocket: "/ws/terminal",
-  /** Drives one interactive Matplotlib figure. */
-  figureSocket: "/ws/figure/{figure_id}",
-  /** Serves the Matplotlib figure script. */
-  figureScript: "/figure/mpl.js",
-  /** Serves the page of one interactive figure. */
-  figurePage: "/figure/{figure_id}",
-  /** Downloads a figure as an image. */
-  figureDownload: "/figure/{figure_id}/download.{fmt}",
   /** Serves raw frames, then stacks, by their path in the frames folder. */
   staticFrames: "/static/frames",
   /** Serves files by their path in the library folder. */
   staticLibrary: "/static",
-  /** Serves Matplotlib's figure styles. */
-  figureStatic: "/mpl_static",
-  /** Serves Matplotlib's toolbar icons. */
-  figureImages: "/_images",
-  /** Serves Matplotlib's toolbar icons to a figure page. */
-  figurePageImages: "/figure/_images",
 } as const;

@@ -11,5 +11,13 @@
         "PYTHONPATH": "${workspaceFolder}"
     },
     "python.analysis.autoImportCompletions": true,
-    "python.analysis.diagnosticsSource": "Pylance + Pyrefly"
+    "python.analysis.diagnosticsSource": "Pylance + Pyrefly",
+    "python.terminal.executeInFileDir": false,
+    "jupyter.notebookFileRoot": "${workspaceFolder}",
+    "jupyter.interactiveWindow.cellMarker.default": "# %%",
+    "jupyter.interactiveWindow.textEditor.executeSelection": true,
+    "jupyter.runStartupCommands": [
+        "import sys, os; os.chdir(r'${workspaceFolder}'); sys.path.insert(0, os.getcwd())"
+    ],
+    "python.envFile": "${workspaceFolder}/.env"
 }

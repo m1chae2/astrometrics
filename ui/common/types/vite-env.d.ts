@@ -30,6 +30,7 @@ interface Window {
       onOpenFile: (callback: (path: string) => void) => () => void;
       reportAppFullyLoaded?: () => void;
       captureWindow?: (filePath: string) => Promise<string | null>;
+      isLastFocusedWindow?: () => Promise<boolean>;
       openDisplayWindow?: (options?: string | { mode?: string; displayIndex?: number }) => Promise<{ windowId: number } | null>;
       reportWindowMode?: (mode: string) => void;
       routeDisplayAction?: (intent: any) => Promise<{ handledRemotely: boolean; targetWindowId?: number }>;
@@ -54,15 +55,6 @@ interface Window {
     dialog: {
       openFile: (options?: any) => Promise<string[] | null>;
       saveFile?: (options?: any) => Promise<string | null>;
-      openFigureWindow?: (target: string | { plotPath?: string; interactiveUrl?: string; width?: number; height?: number }) => Promise<{ windowId: number } | null>;
-    };
-    terminal?: {
-      executeScript: (code: string, options?: any) => Promise<any>;
-      getWorkspace: () => Promise<any[]>;
-      getCompletions: (text: string) => Promise<string[]>;
-      onOutput: (callback: (chunk: { stdout?: string; stderr?: string }) => void) => () => void;
-      onFigure: (callback: (plotPath: string) => void) => () => void;
-      onWorkspaceUpdated: (callback: (workspace: any[]) => void) => () => void;
     };
   };
 }

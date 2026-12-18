@@ -3,7 +3,7 @@ import { PanelErrorBoundary } from './common/components/PanelErrorBoundary';
 import { callBackend } from './common/services/backendApi';
 import { bumpCatalogVersion } from './common/utils/catalogVersionStore';
 import { isAffectedByMeasurement, QualityMeasuredPayload } from './common/queries/qualityQueryKeys';
-import { UI_EVENTS } from './common/types/backendTypes';
+import { DISPLAYS, UI_EVENTS, type DisplayName } from './common/types/backendTypes';
 import {
   PACKAGE_LIBRARY_QUERY_KEY,
   CURRENT_SESSION_QUERY_KEY,
@@ -21,7 +21,6 @@ import { PlanningTimeProvider } from './common/context/PlanningTimeContext';
 import { CurrentTargetAnnouncer } from './common/components/CurrentTargetAnnouncer';
 import { TargetReadPrefetcher } from './imageProcessingDisplay/hooks/useTargetReadPrefetch';
 import { handlePlanChanged, PLAN_UPDATED_FROM_ANOTHER_WINDOW, PlanChangedPayload } from './common/utils/planChanged';
-import { TerminalProvider } from './statusHeader/context/TerminalContext';
 import { IngestionJobsProvider } from './common/context/IngestionJobsContext';
 import { RemoteStatusProvider } from './common/context/RemoteStatusContext';
 import { AstrometricsProvider, useAstrometrics } from './common/context/AstrometricsContext';
@@ -30,7 +29,8 @@ import { useIsModeReady } from './common/utils/appBootReadiness';
 import { useMountedModes } from './common/hooks/useMountedModes';
 import { postHandoff } from './common/utils/displayHandoffStore';
 import { postNavigateTarget } from './common/utils/navigateTarget';
-import { COMMAND_CONSOLE_EVENT_KIND } from './common/utils/commandConsoleEvents';
+import { useReportActiveView } from './common/hooks/useReportActiveView';
+import { isLastFocusedWindow } from './common/utils/lastFocusedWindow';
 import './App.css';
 
 import { Skeleton } from './common/components/Skeleton';
@@ -89,11 +89,6 @@ const PlanetariumDisplay = React.lazy(() =>
     default: m.PlanetariumDisplay,
   }))
 );
-const CommandConsole = React.lazy(() =>
-  import('./commandConsole/CommandConsole').then((m) => ({
-    default: m.CommandConsole,
-  }))
-);
 
 /**
  * Slowest render time (ms) that goes unreported. 50 ms is about three frames:
@@ -136,30 +131,28 @@ const onRenderProfile: ProfilerOnRenderCallback = (
 // window mounts only the ones it shows. Once mounted, a panel stays mounted and is
 // hidden via CSS when inactive, so switching back to it doesn't lose its local
 // state or refetch its data. Adding a future display here automatically gets this
-// same mounting for free (also add it to APP_MODE_NAMES in appBootReadiness.ts).
-const MODE_PANELS: { mode: string; id: string; Component: React.ComponentType }[] = [
-  { mode: 'Image Viewer', id: 'ImageViewerDisplay', Component: ImageViewerDisplay },
-  { mode: 'Astronomy Manager', id: 'AstronomyManager', Component: AstronomyManager },
-  { mode: 'Planetarium', id: 'PlanetariumDisplay', Component: PlanetariumDisplay },
-  { mode: 'Image Processing', id: 'ImageProcessingDisplay', Component: ImageProcessingDisplay },
-  { mode: 'Observatory Manager', id: 'ObservatoryManager', Component: ObservatoryManager },
-  { mode: 'Observation Manager', id: 'ObservationManager', Component: ObservationManager },
-  { mode: 'Command Console', id: 'CommandConsole', Component: CommandConsole },
-];
+// same mounting for free (also add its name to DISPLAYS in backend/public_interface.py).
+const DISPLAY_COMPONENTS: Record<DisplayName, { id: string; Component: React.ComponentType }> = {
+  'Image Viewer': { id: 'ImageViewerDisplay', Component: ImageViewerDisplay },
+  'Astronomy Manager': { id: 'AstronomyManager', Component: AstronomyManager },
+  'Planetarium': { id: 'PlanetariumDisplay', Component: PlanetariumDisplay },
+  'Image Processing': { id: 'ImageProcessingDisplay', Component: ImageProcessingDisplay },
+  'Observatory Manager': { id: 'ObservatoryManager', Component: ObservatoryManager },
+  'Observation Manager': { id: 'ObservationManager', Component: ObservationManager },
+};
+
+/**
+ * The displays in screen order, each with its component. The names come from the backend's list, and
+ * `DISPLAY_COMPONENTS` is typed against it, so a display with no component, or a component with no
+ * name, fails `npm run type-check`.
+ */
+const MODE_PANELS: { mode: DisplayName; id: string; Component: React.ComponentType }[] = DISPLAYS.map((mode) => ({
+  mode,
+  ...DISPLAY_COMPONENTS[mode],
+}));
 
 /** Every display, in screen order. One array for the app's lifetime, as useMountedModes needs. */
 const ALL_MODE_NAMES: readonly string[] = MODE_PANELS.map((panel) => panel.mode);
-
-/**
- * Socket actions the Command Console shows: what an AI agent ran in the
- * terminal, a plot it made, an editor change, and a change to the saved scripts.
- */
-const COMMAND_CONSOLE_ACTIONS: ReadonlySet<string> = new Set([
-  'terminal:agent_exec',
-  'terminal:plot_generated',
-  'editor:sync',
-  'scripts:changed',
-]);
 
 /**
  * When another window asks this one to show something and names no display,
@@ -190,14 +183,13 @@ const DEFAULT_DISPLAY_FOR_REMOTE_ACTION: Readonly<Record<string, string>> = {
  * analysis result, the checked files and the log now run only when the target
  * really changes (`useOnValueChange`), and its reads run again when it is shown.
  */
-export const PAUSABLE_MODES: ReadonlySet<string> = new Set([
+export const PAUSABLE_MODES: ReadonlySet<string> = new Set<DisplayName>([
   'Image Viewer',
   'Astronomy Manager',
   'Planetarium',
   'Observatory Manager',
   'Observation Manager',
   'Image Processing',
-  'Command Console',
 ]);
 
 /**
@@ -292,6 +284,9 @@ const AppContent: React.FC = () => {
     }
   });
 
+  // The main window tells the backend each view it shows (restored, fallen back to, or chosen); extra windows must not overwrite it.
+  useReportActiveView(mode, !isAuxWindow);
+
   const { config } = useAstrometrics();
   // The display the person last opened on purpose. It stays shown even when Settings turns it off,
   // so a click that opens a star in the Astronomy Manager works. The saved settings never change.
@@ -342,20 +337,32 @@ const AppContent: React.FC = () => {
       // App requests use this socket once it is open; until then they go over HTTP.
       void rpcSocket.connect();
 
+      /**
+       * Opens the display a `ui:show` request names, and selects its target and star.
+       *
+       * @param payload The `navigate-mode` event: `mode`, and optionally `target`, `star` and `fov_deg`.
+       */
+      const showRequestedDisplay = (payload: any) => {
+        if (payload.mode) {
+          setMode(payload.mode);
+          window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
+        }
+        // A target sent with the display is selected there, as a pick from
+        // its list does (see navigateTarget.ts for what each display does).
+        // The Planetarium also centers its map on it and zooms to `fov_deg`
+        // when that is given. Displays with no target list ignore it.
+        if (typeof payload.mode === 'string' && typeof payload.target === 'string') {
+          const fovDeg = typeof payload.fov_deg === 'number' ? payload.fov_deg : undefined;
+          postNavigateTarget(payload.mode, payload.target, fovDeg, typeof payload.star === 'string' ? payload.star : null);
+        }
+      };
+
       const handleAction = (action: string, payload: any) => {
         if (action === UI_EVENTS['navigate-mode']) {
-          if (payload.mode) {
-            setMode(payload.mode);
-            window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
-          }
-          // A target sent with the display is selected there, as a pick from
-          // its list does (see navigateTarget.ts for what each display does).
-          // The Planetarium also centers its map on it and zooms to `fov_deg`
-          // when that is given. Displays with no target list ignore it.
-          if (typeof payload.mode === 'string' && typeof payload.target === 'string') {
-            const fovDeg = typeof payload.fov_deg === 'number' ? payload.fov_deg : undefined;
-            postNavigateTarget(payload.mode, payload.target, fovDeg);
-          }
+          // The backend sent this to every window; only the one the user used last acts on it.
+          void isLastFocusedWindow().then((isTargetWindow) => {
+            if (isTargetWindow) showRequestedDisplay(payload);
+          });
         } else if (action === 'handoff') {
           // The shared target and planning time are adopted by HandoffProvider,
           // TargetProvider and PlanningTimeProvider from this same event. Nothing
@@ -363,11 +370,6 @@ const AppContent: React.FC = () => {
           // target is never published back.
         } else if (action === 'log') {
           window.dispatchEvent(new CustomEvent('astrometrics:log', { detail: payload }));
-        } else if (COMMAND_CONSOLE_ACTIONS.has(action)) {
-          // Agent terminal output and editor syncs are for the Command Console.
-          // They wait in the hand-off store (in order) so none is lost while
-          // the console is hidden or paused.
-          postHandoff('Command Console', COMMAND_CONSOLE_EVENT_KIND, { action, payload }, { queue: true });
         } else if (action === 'refresh') {
           window.location.reload();
         } else if (action === 'catalog:changed') {
@@ -435,11 +437,6 @@ const AppContent: React.FC = () => {
       } catch {
         // Ignore localStorage access failures
       }
-      callBackend(
-        'handoff:update_state',
-        { active_mode: detail, origin_device: 'desktop' },
-        { silent: true },
-      ).catch(() => {});
     };
     window.addEventListener('astrometrics:modeChange', onModeChange);
 
@@ -511,7 +508,7 @@ const AppContent: React.FC = () => {
       >
         {planNotice}
       </div>
-      <TerminalProvider>
+      <>
         <Profiler id="StatusHeader" onRender={onRenderProfile}>
           <StatusHeader />
         </Profiler>
@@ -526,7 +523,7 @@ const AppContent: React.FC = () => {
             )
           )}
         </div>
-      </TerminalProvider>
+      </>
     </div>
   );
 };

@@ -204,7 +204,7 @@ The `data_size` block in `tpm.json` holds the counts the table uses.
 
    **A different target every visit.** The app shares one selected target between displays, so a display often opens with the target the flow is about to click, and that click would measure nothing. On each display the flow reads which row is selected and clicks a seeded row that is not (M 31, M 13 or M 81; on Astronomy Manager Vega or Altair). The timing ends when that row shows as selected, the next frame has painted and no backend call has been waiting for 150 ms, so it covers the display's real reload. The seed has three targets and two stars for this. A display that has no such row in its list is left out of the select-target number for that visit.
 
-   **Prototype displays.** Observation Manager and Command Console are prototype displays, so the flow does not visit them and no TPM covers them.
+   **Prototype displays.** The Observation Manager is a prototype display, so the flow does not visit it and no TPM covers it.
 4. The flow idles on Image Viewer and counts the RPC calls the page makes on its own.
 5. `rpc_timings.py` and `compile_tpm.py` reduce the raw files to the TPM list and compare it with `tpm_baseline.json`.
 
@@ -286,7 +286,7 @@ Limits proposed so far come from the Nielsen response-time limits (0.1 s feels i
 
 `budgets.json` is the Lighthouse budget file. Its values are listed in the catalog under `lighthouse_budgets`, and `test/test_tpm_catalog.py` fails if the two differ. Edit both together.
 
-`flow.mjs` reads the displays and their actions from the catalog. Observation Manager and Command Console are listed as excluded prototype displays. A test fails if the catalog and the app's displays (`ui/App.tsx`) differ.
+`flow.mjs` reads the displays and their actions from the catalog. The Observation Manager is listed as an excluded prototype display. A test fails if the catalog and the app's displays (`ui/App.tsx`) differ.
 
 ## The Planetarium pan and zoom profile
 

@@ -87,6 +87,13 @@ def test_call_raises_when_the_backend_reports_an_error(app: AstrometricsApp) -> 
     assert raised.value.error == {"code": -1, "message": "no"}
 
 
+def test_call_raises_when_the_reply_is_not_an_object(app: AstrometricsApp) -> None:
+    """A JSON answer that is not an object is a malformed reply."""
+    _FakeBackend.reply = json.dumps([1, 2]).encode()
+    with pytest.raises(AppRpcError, match="malformed answer"):
+        app.call("a:b")
+
+
 def test_call_raises_on_an_http_error_or_bad_json(app: AstrometricsApp) -> None:
     """A 500 status and a non-JSON answer are both `AppUnreachableError`."""
     _FakeBackend.status = 500
@@ -131,3 +138,40 @@ def test_the_address_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch)
     assert AstrometricsApp(port=9).base_url == "http://127.0.0.1:9"
     monkeypatch.setenv("ASTROMETRICS_API_BASE", "http://127.0.0.1:77/")
     assert AstrometricsApp().base_url == "http://127.0.0.1:77"
+
+
+def test_get_selection_calls_ui_get_selection(app: AstrometricsApp) -> None:
+    """`get_selection` reads the selection through ``ui:get_selection``."""
+    assert app.get_selection() == {"x": 1}
+    assert _FakeBackend.received[0]["method"] == "ui:get_selection"
+
+
+def test_show_sends_only_the_arguments_given(app: AstrometricsApp) -> None:
+    """`show` sends the view, and the target and star only when given."""
+    app.show("Planetarium")
+    app.show("Image Processing", target="M 31", star="star-7")
+    assert _FakeBackend.received[0]["method"] == "ui:show"
+    assert _FakeBackend.received[0]["params"] == {"view": "Planetarium"}
+    assert _FakeBackend.received[1]["params"] == {
+        "view": "Image Processing",
+        "target": "M 31",
+        "star": "star-7",
+    }
+
+
+def test_save_screenshot_returns_the_saved_path(app: AstrometricsApp) -> None:
+    """`save_screenshot` sends the path when given and returns the path."""
+    _FakeBackend.reply = json.dumps({
+        "result": {"status": "success", "data": {"path": "/tmp/a.png", "width": 1, "height": 2}}
+    }).encode()
+    assert app.save_screenshot() == "/tmp/a.png"
+    assert app.save_screenshot("/tmp/a.png") == "/tmp/a.png"
+    assert _FakeBackend.received[0]["method"] == "ui:save_screenshot"
+    assert _FakeBackend.received[0]["params"] == {}
+    assert _FakeBackend.received[1]["params"] == {"path": "/tmp/a.png"}
+
+
+def test_get_displays_calls_ui_get_displays(app: AstrometricsApp) -> None:
+    """`get_displays` reads the names through ``ui:get_displays``."""
+    assert app.get_displays() == {"x": 1}
+    assert _FakeBackend.received[0]["method"] == "ui:get_displays"

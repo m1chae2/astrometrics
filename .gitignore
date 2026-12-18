@@ -237,3 +237,8 @@ library/targets/TEST_TARGET.json
 # Technical performance measure runs (build/tpm/run_tpm.sh)
 build/tpm/results/
 documentation/_pdf/
+
+# Your own VS Code scripts (not committed). Only their type-checking settings
+# are shared.
+/scripts/*
+!/scripts/pyrefly.toml

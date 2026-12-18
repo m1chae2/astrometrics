@@ -63,7 +63,7 @@ class Container:
         self.settings_service = None
         self.observatory_source_service = None
         self.equipment_service = None
-        self.scripting_service = None
+        self.documentation_service = None
         self.ingestion_service = None
         self.system_status_service = None
         self.guiding_service = None
@@ -262,8 +262,8 @@ class Container:
 
         from backend.services.infrastructure.app_selection_service import AppSelectionService
 
-        # What is picked in Image Processing, for the console's `selection`.
-        self.app_selection_service = AppSelectionService()
+        # What is picked in Image Processing, for scripts and the AI.
+        self.app_selection_service = AppSelectionService(handoff_service=self.handoff_service)
 
         from backend.services.observatory.guiding_service import GuidingService
 
@@ -413,9 +413,9 @@ class Container:
 
         self.system_status_service = SystemStatusService(astrometrics_service=self.astrometrics_service)
 
-        from backend.services.infrastructure.scripting_service import ScriptingService
+        from backend.services.infrastructure.documentation_service import DocumentationService
 
-        self.scripting_service = ScriptingService(self)
+        self.documentation_service = DocumentationService()
 
         # 7. Start Background Maintenance
         self.maintenance_service.system_status_service = self.system_status_service

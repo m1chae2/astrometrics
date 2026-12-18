@@ -71,7 +71,7 @@ dependencies = [
     "dust-extinction>=1.7",
     "tomlkit", # format-preserving TOML read/write for astrometrics.config.toml
     "uvicorn",
-    "websockets", # uvicorn's WebSocket support (/ws/events, /ws/rpc, /ws/terminal)
+    "websockets", # uvicorn's WebSocket support (/ws/events, /ws/rpc)
     "psutil",
     "platformdirs", # the user's data, cache and state folders on Linux and Windows
     "filelock", # one file lock for Linux (flock) and Windows (msvcrt)
@@ -229,7 +229,7 @@ extend-exclude = [
     "dist",
     "coverage",
     ".venv",
-    # The user's Command Console scripts use names the console preloads.
+    # The user's own scripts, written in VS Code, are not project code.
     "scripts",
 ]
 
@@ -441,7 +441,6 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # and 2). An entry goes when its code is fixed. Do not add to it.
 ".claude/hooks/guard_destructive.py" = ["print"]
 "astrometricslib/utilities/test/test_parallel_batch.py" = ["print"]
-"backend/services/infrastructure/scripting_workspace.py" = ["print"]
 "backend/services/infrastructure/socket_manager.py" = ["blind-except"]
 "documentation/notebooks/astrometrics/user_guide/01_targets_and_images.ipynb" = ["print"]
 "documentation/notebooks/astrometrics/user_guide/02_stacking.ipynb" = ["print"]
@@ -739,7 +738,7 @@ forbidden_modules = [
     "backend.services.infrastructure.handoff_service",
     "backend.services.infrastructure.maintenance_service",
     "backend.services.infrastructure.notification_service",
-    "backend.services.infrastructure.scripting_service",
+    "backend.services.infrastructure.documentation_service",
     "backend.services.infrastructure.session_auth",
     "backend.services.infrastructure.socket_manager",
     "backend.services.infrastructure.sync_service",

@@ -1,0 +1,13 @@
+# ==============================================================================
+# Purpose: Type checking for your own scripts in this folder.
+# The folder is not committed, except this file. The project's own pyrefly.toml
+# skips scripts/, so a mistake in a personal script never blocks a commit; this
+# file makes the editor check scripts here with pyrefly's default rules, which
+# catch wrong argument and value types.
+# ==============================================================================
+
+preset = "default"
+
+# The repository root (for the libraries and backend.public_interface) and the
+# project's virtual environment.
+search-path = ["..", "../.venv/lib/python3.15/site-packages"]

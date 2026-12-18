@@ -52,7 +52,7 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
 
 ## In the desktop app
 
-The desktop app does not show these results, and Analyze Target does not run this pipeline. A script run in the Command Console starts it (see the [Command Console](../user_interface/manual/command_console.md) page).
+The desktop app does not show these results, and Analyze Target does not run this pipeline. A Python script starts it. Scripts are written in VS Code against the Python libraries (see [Using the libraries](../api/using_the_libraries.md)).
 
 ## Quality checks
 
@@ -73,4 +73,3 @@ Each check is recorded as passed, failed or not checked. The run reports a failu
 - [Spectroscopy](spectroscopy.md)
 - [Quality checks](../introduction/judging_quality.md)
 - [Using the libraries](../api/using_the_libraries.md)
-- [Command Console](../user_interface/manual/command_console.md)

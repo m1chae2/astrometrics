@@ -30,6 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from astrometricslib.foundation.jobs.models import ProcessingJob
+from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
 
 logger = logging.getLogger(__name__)
 
@@ -389,7 +390,7 @@ class JobStore:
             if cursor.rowcount < batch_size:
                 return removed
 
-    def _connect(self, timeout: float = 30.0) -> sqlite3.Connection:
+    def _connect(self, timeout: float = 30.0, for_write: bool = True) -> sqlite3.Connection:
         """Open a connection to astrometrics_log.db with WAL mode.
 
         Mirrors `connect_db` in `astrometricslib.foundation.storage`: WAL lets
@@ -399,18 +400,31 @@ class JobStore:
         just threads within one process) write to this database at
         the same time.
 
+        Parameters
+        ----------
+        timeout : `float`, optional
+            Connection timeout in seconds.
+        for_write : `bool`, optional
+            `True` (the default) when the caller will change the database.
+            That claims the library, and raises `LibraryInUseError` if
+            another process holds it. A caller that only reads passes
+            `False`: it takes no claim, and the database opens read-only
+            while another process holds the claim.
+
         Returns
         -------
         connection : `sqlite3.Connection`
             Open connection with WAL mode, normal synchronous mode,
             and a 30-second busy timeout configured.
         """
-        if self.read_only:
+        if self.read_only or (not for_write and library_holder() is not None):
             conn = sqlite3.connect(
                 f"{Path(self.db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=timeout
             )
             conn.execute("PRAGMA busy_timeout=30000;")
             return conn
+        if for_write:
+            claim_library()
         conn = sqlite3.connect(self.db_path, timeout=timeout)
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
@@ -597,7 +611,7 @@ class JobStore:
             or the query fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM processing_jobs WHERE id = ?", (job_id,))
@@ -640,7 +654,7 @@ class JobStore:
             empty list is returned if the query fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
@@ -717,7 +731,7 @@ class JobStore:
             fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
@@ -756,7 +770,7 @@ class JobStore:
             empty list is returned if the query fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
@@ -954,7 +968,7 @@ class JobStore:
             empty list is returned if the query fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM log_entries WHERE job_id = ? ORDER BY id ASC", (job_id,))
@@ -1002,7 +1016,7 @@ class JobStore:
             Matching jobs, newest first. Empty if the query fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 "SELECT * FROM processing_jobs WHERE (? IS NULL OR target_id = ?) "
@@ -1058,7 +1072,7 @@ class JobStore:
             How many jobs match. 0 if the count fails.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             count = conn.execute(
                 "SELECT COUNT(*) FROM processing_jobs WHERE (? IS NULL OR target_id = ?) "
                 "AND (? IS NULL OR job_type = ?) AND (? IS NULL OR status = ?) "
@@ -1089,7 +1103,7 @@ class JobStore:
             How many entries the job has in all.
         """
         try:
-            conn = self._connect()
+            conn = self._connect(for_write=False)
             conn.row_factory = sqlite3.Row
             total = conn.execute("SELECT COUNT(*) FROM log_entries WHERE job_id = ?", (job_id,)).fetchone()[0]
             rows = conn.execute(

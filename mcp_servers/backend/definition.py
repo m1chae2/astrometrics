@@ -2,14 +2,13 @@
 
 Description: These tools reach the running backend over HTTP, through its
 ``/api/rpc`` route, the same way the app's window does. The server never
-loads the backend in its own process. It imports only the two guard
-functions from ``backend.services.infrastructure`` that refuse destructive
-calls and code. The server's manifest, ``tool_manifest.json`` in this
-folder, decides which tools a profile may use.
+loads the backend in its own process. It imports only the guard function
+from ``backend.services.infrastructure`` that refuses destructive calls.
+The server's manifest, ``tool_manifest.json`` in this folder, decides which
+tools a profile may use.
 """
 
-import base64
-import io
+import asyncio
 import json
 import logging
 import re
@@ -19,12 +18,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from mcp.types import ImageContent, Resource, TextContent
+from mcp.types import Resource
 
-from astrometricslib.drivers import scratch_directory
 from astrometricslib.exceptions import (
     AstrometricsError,
-    ConflictError,
     ErrorInfo,
     ExternalServiceError,
     InvalidArgumentError,
@@ -34,7 +31,7 @@ from astrometricslib.exceptions import (
     to_error_info,
 )
 from astrometricslib.jobs import new_request_id
-from backend.services.infrastructure.agent_code_policy import check_agent_code
+from backend.public_interface import DISPLAYS
 from backend.services.infrastructure.destructive_guard import destructive_rpc_reason
 from mcp_servers.backend.mcp_http import post_to_backend
 from mcp_servers.common.tool_registry import ToolRegistry
@@ -50,28 +47,16 @@ MANIFEST_PATH = Path(__file__).resolve().parent / "tool_manifest.json"
 NOTIFICATIONS_URI = "astrometrics://notifications"
 """The address of the resource that lists unread job notifications."""
 
+SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[2] / "scripts"
+"""The repository's ``scripts`` folder, where the user keeps scripts to open in
+VS Code. It is git-ignored."""
+
 USER_SCRIPT_NAME_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*\.py")
 """A plain script file name: letters, digits, ``_`` and ``-``, ending in
 ``.py``. It has no folder part and no dots except the extension."""
 
-RECENT_RUN_LIMIT = 20
-"""The most runs `terminal_get_recent_runs` returns. It matches the backend's
-history size."""
-
-MAXIMUM_PLOT_WIDTH_PIXELS = 1200
-"""A figure wider than this is shrunk before it is sent as an image."""
-
-APP_VIEWS = (
-    "Image Viewer",
-    "Astronomy Manager",
-    "Planetarium",
-    "Image Processing",
-    "Observatory Manager",
-    "Observation Manager",
-    "Command Console",
-)
-"""The app's displays an agent can switch to: every display in ``MODE_PANELS``
-of ``ui/App.tsx``, in screen order."""
+APP_VIEWS = DISPLAYS
+"""The app's displays an agent can switch to (`DISPLAYS`)."""
 
 ToolFunction = Callable[..., Awaitable[Any]]
 """An async function that runs one tool."""
@@ -156,17 +141,12 @@ def suggest_remediation(tool_name: str, message: str) -> dict[str, Any]:
         }
     if "syntax" in text or "unexpected" in text:
         return {
-            "suggestion": "Check input arguments against parameter schema or query inspect_api.",
+            "suggestion": "Check the input arguments against the tool's parameter schema.",
             "recommended_tool": (
-                "call_mcp_tool('astrometrics-backend', 'terminal_inspect_api', {'target': '...'})"
+                "call_mcp_tool('astrometrics-backend', 'docs_get', {'topic_id': 'api/index'})"
             ),
         }
-    return {
-        "suggestion": f"Tool '{tool_name}' failed: {message}",
-        "inspect_tool": (
-            f"call_mcp_tool('astrometrics-backend', 'terminal_inspect_api', {{'target': '{tool_name}'}})"
-        ),
-    }
+    return {"suggestion": f"Tool '{tool_name}' failed: {message}"}
 
 
 def build_registry() -> ToolRegistry:
@@ -332,8 +312,6 @@ async def tool_backend_call_rpc(method: str, params: dict[str, Any] | None = Non
         ``elapsed_ms``, so a slow failure can be told from a fast one.
     """
     refusal = destructive_rpc_reason(method)
-    if method.startswith("terminal:"):
-        refusal = "Terminal methods run code and are only available through electron_run_python."
     if refusal:
         raise PermissionDeniedError(refusal, details={"method": method})
 
@@ -391,100 +369,6 @@ async def tool_backend_health_check() -> dict[str, Any]:
 
 
 @tool(
-    "electron_run_python",
-    "Execute Python code against astrometrics and wayfinder public APIs inside the supervised runtime.",
-    {
-        "type": "object",
-        "properties": {
-            "code": {
-                "type": "string",
-                "description": "Python code snippet or script to execute.",
-            },
-        },
-        "required": ["code"],
-    },
-)
-async def tool_electron_run_python(code: str) -> dict[str, Any]:
-    """Execute Python code in the supervised Astrometrics backend environment.
-
-    Parameters
-    ----------
-    code : `str`
-        Python code snippet to execute.
-
-    Returns
-    -------
-    result : `dict[str, Any]`
-        Execution envelope containing status, stdout, stderr, result,
-        plots, execution time in milliseconds, and active workspace
-        manifest.
-
-    Raises
-    ------
-    PermissionDeniedError
-        If the code does something agents may not do, such as delete
-        files.
-    """
-    refusal = check_agent_code(code)
-    if refusal:
-        raise PermissionDeniedError(refusal)
-    return await execute_rpc("terminal:execute", {"code_str": code, "source": "agent"})
-
-
-@tool(
-    "terminal_get_workspace",
-    "Inspect active user variables in the Python workspace (MATLAB-style Workspace viewer).",
-    {"type": "object", "properties": {}},
-)
-async def tool_terminal_get_workspace() -> dict[str, Any]:
-    """Return manifest of user variables currently resident in memory.
-
-    Returns
-    -------
-    result : `dict[str, Any]`
-        List of variable descriptors with name, type, shape, and
-        byte size.
-    """
-    variables = await execute_rpc("terminal:get_workspace", {})
-    return {"status": "success", "variables": variables}
-
-
-@tool(
-    "terminal_inspect_api",
-    "Inspect signatures, arguments, and docstrings of an object or API branch.",
-    {
-        "type": "object",
-        "properties": {
-            "target": {
-                "type": "string",
-                "description": (
-                    "Object or attribute name to introspect "
-                    "(e.g. 'astrometrics.targets', 'wayfinder.control')."
-                ),
-            },
-        },
-        "required": ["target"],
-    },
-)
-async def tool_terminal_inspect_api(target: str) -> dict[str, Any]:
-    """Introspect an Astrometrics or Wayfinder public API component.
-
-    Parameters
-    ----------
-    target : `str`
-        The name of the component or method to inspect.
-
-    Returns
-    -------
-    result : `dict[str, Any]`
-        Method signatures and numpydoc summaries.
-    """
-    code = f"result = inspect_api({target})"
-    data = await execute_rpc("terminal:execute", {"code_str": code, "source": "agent"})
-    return data.get("result", data) if isinstance(data, dict) else data
-
-
-@tool(
     "ui_navigate_mode",
     "Navigate the UI workspace to a specific view (e.g. 'Planetarium', 'Image Processing') and target.",
     {
@@ -518,44 +402,13 @@ async def tool_ui_navigate_mode(mode: str, target: str | None = None) -> dict[st
     result : `dict[str, Any]`
         Dispatch status.
     """
-    await execute_rpc("ui:navigate", {"mode": mode, "target": target})
+    await execute_rpc("ui:show", {"view": mode, "target": target})
     return {"status": "success", "mode": mode, "target": target}
 
 
 @tool(
-    "ui_inspect_variable",
-    "Open the UI Variable Inspector panel to display a specific workspace variable (MATLAB Variable Editor).",
-    {
-        "type": "object",
-        "properties": {
-            "variable_name": {
-                "type": "string",
-                "description": "Name of the variable in the workspace to inspect.",
-            },
-        },
-        "required": ["variable_name"],
-    },
-)
-async def tool_ui_inspect_variable(variable_name: str) -> dict[str, Any]:
-    """Command UI to open Variable Inspector for a workspace variable.
-
-    Parameters
-    ----------
-    variable_name : `str`
-        Variable name in the active Python session.
-
-    Returns
-    -------
-    result : `dict[str, Any]`
-        Dispatch status.
-    """
-    await execute_rpc("ui:inspect_variable", {"variable_name": variable_name})
-    return {"status": "success", "variable_name": variable_name}
-
-
-@tool(
     "docs_get",
-    "Read repository documentation and guides (same topics available in Command Console Doc Viewer).",
+    "Read repository documentation and guides, including the generated Python API reference.",
     {
         "type": "object",
         "properties": {
@@ -581,37 +434,6 @@ async def tool_docs_get(topic_id: str) -> dict[str, Any]:
         Documentation topic content and title.
     """
     return await execute_rpc("docs:get_topic", {"topic_id": topic_id})
-
-
-@tool(
-    "ui_editor_sync",
-    "Read or update the active code buffer in the Command Console Code Editor.",
-    {
-        "type": "object",
-        "properties": {
-            "code": {
-                "type": "string",
-                "description": "Optional code to set in editor. If omitted, returns current editor code.",
-            },
-        },
-    },
-)
-async def tool_ui_editor_sync(code: str | None = None) -> dict[str, Any]:
-    """Sync code with the Command Console editor.
-
-    Parameters
-    ----------
-    code : `str`, optional
-        Code to push to editor.
-
-    Returns
-    -------
-    result : `dict[str, Any]`
-        Current or updated editor code status.
-    """
-    if code is not None:
-        return await execute_rpc("ui:editor_set", {"code_content": code})
-    return await execute_rpc("ui:editor_get", {})
 
 
 # ---------------------------------------------------------------------------
@@ -1097,30 +919,59 @@ def build_script_header(description: str) -> str:
     lines = [
         "# Added by an AI client through the astrometrics-backend MCP server.",
         f"# Date added: {date.today().isoformat()}",
-        "# Not reviewed or run yet. Read it before you press Run.",
+        "# Not reviewed or run yet. Read it before you run it.",
     ]
     if description.strip():
         lines += [f"# Description: {line.strip()}" for line in description.strip().splitlines()]
     return "\n".join(lines) + "\n\n"
 
 
+def write_new_script(filename: str, text: str) -> Path:
+    """Write a script into the ``scripts`` folder without replacing a file.
+
+    Parameters
+    ----------
+    filename : `str`
+        A plain ``.py`` file name.
+    text : `str`
+        The whole file text.
+
+    Returns
+    -------
+    path : `Path`
+        The file written. When `filename` is taken (the check ignores case),
+        a number is added to the name (``plot_2.py``, ``plot_3.py``) until
+        a free name is found.
+    """
+    SCRIPTS_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    taken = {entry.name.lower() for entry in SCRIPTS_DIRECTORY.iterdir()}
+    stem = filename[: -len(".py")]
+    candidate = filename
+    number = 1
+    while candidate.lower() in taken:
+        number += 1
+        candidate = f"{stem}_{number}.py"
+    path = SCRIPTS_DIRECTORY / candidate
+    with path.open("x", encoding="utf-8") as script_file:
+        script_file.write(text)
+    return path
+
+
 @tool(
     "terminal_add_script",
     (
-        "Add a new Python script to the app's Command Console 'My scripts' list for the person to "
-        "review and run. You cannot run it. It will not replace an existing script. The console "
-        "preloads only the public objects a notebook would make: astrometrics (Astrometrics), wayfinder "
-        "(Wayfinder), np, plt and fits (astropy.io.fits), plus three console helpers: selection "
-        "(read-only: what is picked in Image Processing now, with target (the library's Target, or None), "
-        "path, kind ('stack' or 'frame'), star (name, library_id, ra_deg and dec_deg, and x_px and y_px, "
-        "the column and row in the file at path counted from 1) and set_at; fields are None when nothing "
-        "is picked), show(target=..., star=..., path=..., display=...) (opens a target, star or file in "
-        "Image Processing or the Astronomy Manager when the run ends) and doc(name) (opens that name's "
-        "API reference entry). The app's internal services are not available. Use only public names. "
-        "Write the script so a useful part can move "
-        "into the library: put the analysis in a function with explicit inputs (for example "
-        "def measure_night(target, night): ...) that uses only astrometrics and wayfinder calls, and use "
-        "selection, show, doc and print only in a few driver lines at the end that call it. "
+        "Add a new Python script to the repository's scripts folder for the person to open in VS Code, "
+        "review and run. You cannot run it. It never replaces an existing script: when the name is taken "
+        "the tool adds a number to the name and returns the path. Scripts are cells (lines that start "
+        "with '# %%'). Start with the imports and the two objects a script uses: "
+        "'from astrometricslib import Astrometrics', 'from wayfindinglib import Wayfinder', "
+        "'from backend.public_interface import AstrometricsApp', then astrometrics = Astrometrics(), "
+        "wayfinder = Wayfinder() and app = AstrometricsApp(). app talks to the running backend: "
+        "app.get_selection() reads what is picked in Image Processing (target, star), and app.show(...) "
+        "opens a target, star or file in the app. Use only the libraries' public names. Write the script "
+        "so a useful part can move into the library: put the analysis in a function with explicit inputs "
+        "(for example def measure_night(target, night): ...) that uses only astrometrics and wayfinder "
+        "calls, and use app and print only in a few driver lines at the end that call it. "
         "astrometrics.visualization.plot_image(path, overlays=['detections', 'stars']) draws a "
         "frame or stack with its detected and named stars."
     ),
@@ -1141,7 +992,7 @@ def build_script_header(description: str) -> str:
     },
 )
 async def tool_terminal_add_script(filename: str, content: str, description: str = "") -> dict[str, Any]:
-    """Save a new user script for the person to review and run.
+    """Save a new script in ``scripts`` for the person to review and run.
 
     Parameters
     ----------
@@ -1155,21 +1006,20 @@ async def tool_terminal_add_script(filename: str, content: str, description: str
     Returns
     -------
     result : `dict` [`str`, `Any`]
-        The saved ``filename``, its ``size_bytes``, ``status`` and a
-        ``next_step`` sentence for the person.
+        The saved ``filename``, its absolute ``path``, ``size_bytes``,
+        ``renamed`` (`True` when the name was taken and another was chosen)
+        and a ``next_step`` sentence for the person.
 
     Raises
     ------
     InvalidArgumentError
         If the file name is not a plain ``.py`` name, or the content is
         empty.
-    ConflictError
-        If a user script with that name exists. The tool never overwrites.
 
     Notes
     -----
-    The tool only saves the file. It never calls a method that runs code,
-    so the person must run the script in the Command Console.
+    The tool only writes the file. It never runs code and never replaces a
+    file, so the person must open the script in VS Code and run it.
     """
     if not USER_SCRIPT_NAME_PATTERN.fullmatch(filename):
         raise InvalidArgumentError(
@@ -1178,144 +1028,15 @@ async def tool_terminal_add_script(filename: str, content: str, description: str
         )
     if not content.strip():
         raise InvalidArgumentError("The script is empty.")
-    existing = await execute_rpc("terminal:list_scripts", {})
-    taken = {str(entry.get("filename", "")).lower(): str(entry.get("filename", "")) for entry in existing}
-    if filename.lower() in taken:
-        raise ConflictError(
-            f"A user script named {taken[filename.lower()]!r} already exists. Nothing was changed. "
-            "Choose a different file name."
-        )
-    saved = await execute_rpc(
-        "terminal:save_script",
-        {"filename": filename, "content": build_script_header(description) + content},
-    )
+    text = build_script_header(description) + content
+    path = await asyncio.to_thread(write_new_script, filename, text)
     return {
-        "filename": saved["filename"],
-        "size_bytes": saved["size_bytes"],
-        "status": saved["status"],
+        "filename": path.name,
+        "path": str(path),
+        "size_bytes": len(text.encode("utf-8")),
+        "renamed": path.name != filename,
         "next_step": (
-            f"Tell the person to open Command Console > Scripts > My scripts, open {saved['filename']}, "
-            "review it, and press Run. You cannot run it. An open Command Console shows the new "
-            "file in its My scripts list right away."
+            f"Tell the person to open {path} in VS Code, read it, and run its cells. "
+            "You cannot run it. The scripts folder is not tracked by git."
         ),
     }
-
-
-def _plot_image(plot_path: str) -> tuple[ImageContent | None, str | None]:
-    """Read one figure file and make it an image for the client.
-
-    Only a ``.png`` file inside the app's scratch folder is read. A figure
-    wider than `MAXIMUM_PLOT_WIDTH_PIXELS` is shrunk to that width.
-
-    Parameters
-    ----------
-    plot_path : `str`
-        The figure's file path, as the backend reported it.
-
-    Returns
-    -------
-    image : `ImageContent` or `None`
-        The picture, or `None` when it cannot be read.
-    problem : `str` or `None`
-        Why there is no picture, or `None` when there is one.
-    """
-    from PIL import Image
-
-    path = Path(plot_path)
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError:
-        return None, "The figure file is gone."
-    if resolved.suffix.lower() != ".png" or not resolved.is_relative_to(Path(scratch_directory()).resolve()):
-        return None, "The figure file is not in the app's scratch folder."
-    try:
-        with Image.open(resolved) as picture:
-            picture.load()
-            if picture.width > MAXIMUM_PLOT_WIDTH_PIXELS:
-                new_height = max(1, round(picture.height * MAXIMUM_PLOT_WIDTH_PIXELS / picture.width))
-                picture = picture.resize((MAXIMUM_PLOT_WIDTH_PIXELS, new_height), Image.Resampling.LANCZOS)
-            buffer = io.BytesIO()
-            picture.save(buffer, format="PNG")
-    except (OSError, ValueError) as error:
-        return None, f"The figure file could not be read: {error}"
-    return (
-        ImageContent(
-            type="image", data=base64.b64encode(buffer.getvalue()).decode("ascii"), mime_type="image/png"
-        ),
-        None,
-    )
-
-
-@tool(
-    "terminal_get_recent_runs",
-    (
-        "Read what the person's recent Command Console runs printed and drew, newest first. Each run has its "
-        "time, label, code, status, printed text (stdout), error text (stderr) and figure file paths. With "
-        "include_plots, each figure is also returned as an image. Read-only: you cannot run code."
-    ),
-    {
-        "type": "object",
-        "properties": {
-            "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": RECENT_RUN_LIMIT,
-                "description": "How many recent runs to return. Default 1.",
-            },
-            "include_plots": {
-                "type": "boolean",
-                "description": "Return each figure as an image, in run order. Default true.",
-            },
-        },
-    },
-)
-async def tool_terminal_get_recent_runs(
-    limit: int = 1, include_plots: bool = True
-) -> list[TextContent | ImageContent]:
-    """Return the recent Command Console runs, with their figures.
-
-    Parameters
-    ----------
-    limit : `int`, optional
-        How many runs to return, from 1 to `RECENT_RUN_LIMIT`.
-    include_plots : `bool`, optional
-        Whether to attach each figure as an image.
-
-    Returns
-    -------
-    content : `list` [`TextContent` or `ImageContent`]
-        First a JSON text with the runs (newest first). Each run lists its
-        ``plot_paths`` and, with images, ``plot_images`` (how many were
-        attached, and why any are missing). Then the images, in run order.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``limit`` is not a whole number from 1 to `RECENT_RUN_LIMIT`.
-
-    Notes
-    -----
-    The backend keeps only the last runs, with printed text cut to a length
-    limit. It keeps no workspace variables.
-    """
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= RECENT_RUN_LIMIT:
-        raise InvalidArgumentError(
-            f"limit must be a whole number from 1 to {RECENT_RUN_LIMIT}. Got {limit!r}."
-        )
-    runs = await execute_rpc("terminal:get_recent_runs", {"limit": limit})
-    images: list[ImageContent] = []
-    for run in runs:
-        if not include_plots:
-            continue
-        attached = 0
-        problems: list[str] = []
-        for plot_path in run.get("plot_paths", []):
-            image, problem = _plot_image(plot_path)
-            if image is not None:
-                images.append(image)
-                attached += 1
-            elif problem:
-                problems.append(f"{Path(plot_path).name}: {problem}")
-        run["plot_images"] = {"attached": attached, "problems": problems}
-    body = {"run_count": len(runs), "runs": runs}
-    return [TextContent(type="text", text=json.dumps(body, indent=2, default=str)), *images]

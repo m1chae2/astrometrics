@@ -16,7 +16,6 @@ import {
     TelescopeStatus,
     SystemHealth,
     OfflineCatalogReport,
-    IntrospectionEndpoint,
     LiveGuidingStatus,
     RenderedImage,
     TargetPicture,
@@ -178,14 +177,6 @@ export interface CalibrationMeasurementStart {
 }
 
 /**
- * What console code asked the app to do, returned with the run (see `terminal:execute`).
- * `show` opens a target, star or file in a display; `doc` opens one entry of the API reference.
- */
-export type ConsoleAppRequest =
-    | { kind: 'show'; display: 'Image Processing' | 'Astronomy Manager'; target: string | null; star_id: string | null; star_name: string | null; path: string | null }
-    | { kind: 'doc'; topic_id: string; anchor_id: string; qualified_name: string };
-
-/**
  * The payload and response of every RPC method the backend serves.
  *
  * The keys must be exactly the generated `RpcMethod` names from
@@ -297,7 +288,6 @@ export interface ActionRegistry {
     "system:static_mounts": { payload: Record<string, never>; response: StaticMount[] };
     "system:get_config": { payload: Record<string, never>; response: Record<string, Record<string, any>> };
     "system:save_config": { payload: { config: Record<string, Record<string, any>> }; response: boolean };
-    "system:introspection": { payload: Record<string, never>; response: IntrospectionEndpoint[] };
     "system:cameras": { payload: Record<string, never>; response: string[] };
     "system:filters": { payload: Record<string, never>; response: string[] };
     "system:pulse": { payload: Record<string, never>; response: SystemPulse };
@@ -448,32 +438,28 @@ export interface ActionRegistry {
     "sequencer:abort": { payload: Record<string, never>; response: void };
     "sequencer:modify": { payload: { sequence_id: string; sequence: SequenceItem }; response: boolean };
 
-    // Terminal, Console & Documentation
-    // `status` is 'stopped' when Ctrl+C stopped the run. `app_requests` holds what the code asked the
-    // app to show with show(...) and doc(...), for the window that ran it.
-    "terminal:execute": { payload: { code_str: string; source?: string; label?: string }; response: { status: 'success' | 'error' | 'stopped'; stdout: string; stderr: string; result: any; plots: string[]; interactive_plots?: Array<{ figure_id: number; plot_path: string; url: string }>; execution_time_ms: number; workspace: any[]; app_requests?: ConsoleAppRequest[] } };
-    "terminal:get_workspace": { payload: Record<string, never>; response: any[] };
-    "terminal:get_preloaded_objects": { payload: Record<string, never>; response: Array<{ name: string; type: string; description: string; available: boolean }> };
-    "terminal:get_recent_runs": { payload: { limit?: number }; response: Array<{ ran_at: string; label: string; source: string; source_code: string; status: string; stdout: string; stderr: string; plot_paths: string[]; execution_time_ms: number }> };
-    "terminal:completions": { payload: { text: string }; response: string[] };
-    "terminal:list_recipes": { payload: Record<string, never>; response: Array<{ id: string; name: string; filename: string; category: string; kind: 'notebook' | 'script'; description: string; size_bytes: number }> };
-    "terminal:get_recipe": { payload: { recipe_id: string }; response: { id: string; filename: string; code: string } };
-    "terminal:list_scripts": { payload: Record<string, never>; response: Array<{ id: string; name: string; filename: string; size_bytes: number; modified_at: number }> };
-    "terminal:read_script": { payload: { filename: string }; response: { filename: string; code: string } };
-    "terminal:save_script": { payload: { filename: string; content: string }; response: { filename: string; size_bytes: number; status: string } };
-    "terminal:reset_workspace": { payload: Record<string, never>; response: any[] };
-    // Ctrl+C in the terminal: stops the console code running now; lists what was stopped.
-    "terminal:stop": { payload: Record<string, never>; response: { stopped: string[] } };
+    // Documentation
     "docs:list_topics": { payload: Record<string, never>; response: Array<{ id: string; title: string; path: string; category: string }> };
     "docs:search_topics": { payload: { query: string }; response: Array<{ id: string; title: string; path: string; category: string; snippet?: string }> };
     "docs:get_topic": { payload: { topic_id: string }; response: { id: string; title: string; content: string } };
-    "ui:editor_get": { payload: Record<string, never>; response: { code: string } };
-    "ui:editor_set": { payload: { code_content: string }; response: { status: string; length: number } };
-    "ui:navigate": { payload: { mode: string; target?: string | null; fov_deg?: number }; response: void };
-    "ui:inspect_variable": { payload: { variable_name: string }; response: void };
+    /** Opens a screen and selects a target (and, in Image Processing or the Astronomy Manager, a star by its library record id) there. */
+    "ui:show": { payload: { view: string; target?: string | null; star?: string | null; fov_deg?: number }; response: void };
+    /** The names of the app's displays, in screen order. */
+    "ui:get_displays": { payload: Record<string, never>; response: string[] };
+    /** What the user has selected now: the open screen, the target and the star. */
+    "ui:get_selection": {
+        payload: Record<string, never>;
+        response: {
+            view: string | null;
+            target: { id: string; name: string } | null;
+            star: { id: string | null; name: string | null; library_id: string | null; ra: number | null; dec: number | null } | null;
+        };
+    };
+    /** Saves a picture of the desktop app's main window and gives its path. With `path`, the picture is also copied there. */
+    "ui:save_screenshot": { payload: { path?: string | null }; response: { path: string; width: number; height: number } };
     /** Saves a picture of the desktop app's main window as `<name>.png`, in the user guides' picture folder (`docs`) or the scratch folder. */
     "ui:capture_window": { payload: { name: string; folder?: 'docs' | 'scratch' }; response: { path: string; width: number; height: number } };
-    /** Image Processing tells the backend what is picked now, for the Command Console's `selection` object. The star's `x` and `y` count pixels from 1, on the picture shown. */
+    /** Image Processing tells the backend what is picked now, for scripts and the AI (`ui:get_selection`). The star's `x` and `y` count pixels from 1, on the picture shown. */
     "ui:set_selection": {
         payload: {
             target?: string | null;
@@ -1073,8 +1059,8 @@ let sessionTokenRequest: Promise<string> | null = null;
 /**
  * Resolves the session token required by the backend's WebSocket endpoints.
  *
- * CORS does not protect WebSocket handshakes, so `/ws/terminal` (which runs
- * arbitrary Python) and `/ws/events` require this token in addition to an
+ * CORS does not protect WebSocket handshakes, so `/ws/events` and
+ * `/ws/rpc` require this token in addition to an
  * origin check.
  *
  * The backend is asked first, because whichever token it actually holds is the

@@ -4,7 +4,7 @@ Astrometrics offers two Python libraries. The library `astrometricslib` works wi
 
 ## Running the code
 
-Code runs in the Command Console of the desktop app, where the objects `astrometrics` and `wayfinder` already exist. Code also runs in a Python session that uses the project's environment, where the code creates the two objects as shown below. The [Installation](../Installation.md) section explains the environment.
+Scripts are written in VS Code and run in a Python session that uses the project's environment. The code creates the two objects `astrometrics` and `wayfinder`, as shown below. The [Installation](../Installation.md) section explains the environment.
 
 ## Targets
 

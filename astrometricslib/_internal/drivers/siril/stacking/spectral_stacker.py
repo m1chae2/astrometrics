@@ -21,7 +21,10 @@ from astrometricslib._internal.drivers.siril.stacking.run_models import (
     SirilStackRun,
     StagedInputs,
 )
-from astrometricslib._internal.drivers.siril.stacking.script_builders import SIRIL_SCRIPT_PREAMBLE
+from astrometricslib._internal.drivers.siril.stacking.script_builders import (
+    SIRIL_SCRIPT_PREAMBLE,
+    stack_normalization_option,
+)
 from astrometricslib._internal.drivers.siril.stacking.staging import SirilStaging
 
 logger = logging.getLogger(__name__)
@@ -227,7 +230,7 @@ class SirilSpectralStacker(SirilStaging):
         # `result_stacked.fits` directly in `process/`. The extra `../`
         # writes it where `read_output` expects it without moving
         # `read_output` itself.
-        stack_options += ["-norm=addscale", "-out=../result_stacked"]
+        stack_options += [stack_normalization_option(run.request.normalization), "-out=../result_stacked"]
 
         stack_command_pipe, stack_output_pipe = self.create_named_pipes(target_folder)
         stack_process = self.run_siril_headless(stack_command_pipe, stack_output_pipe, job_logger=job_logger)

@@ -1908,6 +1908,8 @@ export interface ExposureGroupSummary {
   gainNonlinear?: boolean;
   gainNotJudgedReason?: string | null;
   leftOutReason?: string | null;
+  stackFluxRatio?: number | null;
+  stackFluxWarning?: string | null;
   alignmentZeroOrderReason?: string | null;
   brightestStarPeakFraction?: number | null;
   brightestStarPeakAboveSkyAdu?: number | null;

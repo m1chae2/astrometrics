@@ -582,6 +582,7 @@ class SirilImagingStacker(SirilSpectralStacker):
                 stack_weight=run.stack_weight,
                 generate_rejmap=run.generate_rejmap,
                 reference_frame_path=request.reference_frame_path,
+                normalization=request.normalization,
                 light_paths=self.last_run_diagnostics.get("symlinked_light_paths", []),
             ),
         )

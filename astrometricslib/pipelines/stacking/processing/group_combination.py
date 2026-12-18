@@ -12,6 +12,7 @@ the whole method is in the `exposure_groups` module docstring.
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,6 +43,10 @@ from astrometricslib.pipelines.stacking.processing.group_sky_matching import mat
 from astrometricslib.pipelines.stacking.processing.group_star_gains import (
     measure_group_gains_with_stars,
     star_clip_level,
+)
+from astrometricslib.pipelines.stacking.processing.spectral_trail_groups import (
+    SPECTRAL_TRUST_LIMIT,
+    TrailGroupChoices,
 )
 
 logger = logging.getLogger(__name__)
@@ -121,10 +126,15 @@ def _prepare_group_inputs(
     frame_zero_fractions: list[float] | None,
     covered_masks: list[np.ndarray] | None,
     clip_ceiling_adu: float | None = None,
-) -> tuple[list[np.ndarray], list[float], list[np.ndarray], list[np.ndarray], list[np.ndarray]]:
+    linear_limit: float | None = None,
+) -> tuple[
+    list[np.ndarray], list[float], list[np.ndarray], list[np.ndarray], list[np.ndarray], list[np.ndarray]
+]:
     """Check the group inputs and work out what the combination needs.
 
-    Parameters are those of `combine_exposure_group_images`.
+    Parameters are those of `combine_exposure_group_images`, plus
+    `linear_limit`, the highest stack value (a share of full scale) at which a
+    pixel is used to measure a pixel gain. `None` sets no limit.
 
     Returns
     -------
@@ -142,6 +152,9 @@ def _prepare_group_inputs(
         `usable_masks` with every pixel at or above `star_clip_level` also
         removed. The star fluxes of the gain are measured only where these
         hold.
+    gain_masks : `list` [`numpy.ndarray`]
+        `trusted_masks`, and when `linear_limit` is given also only the pixels
+        below it. The pixel gain is measured only where these hold.
 
     Raises
     ------
@@ -204,7 +217,17 @@ def _prepare_group_inputs(
     star_masks = [
         usable & (np.asarray(raw) < star_level) for usable, raw in zip(usable_masks, images, strict=True)
     ]
-    return per_second, weights, usable_masks, trusted_masks, star_masks
+    # A pixel above the linear limit reads low (the response bends over), so
+    # the ratio of two groups there is not their brightness ratio. A pixel
+    # near zero in a clipped group is already out of `trusted_masks`.
+    if linear_limit is None:
+        gain_masks = trusted_masks
+    else:
+        gain_masks = [
+            trusted & (np.asarray(raw) < linear_limit)
+            for trusted, raw in zip(trusted_masks, images, strict=True)
+        ]
+    return per_second, weights, usable_masks, trusted_masks, star_masks, gain_masks
 
 
 def _near_clip_masks(images: list[np.ndarray], clip_ceiling_adu: float | None) -> list[np.ndarray]:
@@ -301,7 +324,8 @@ def measure_exposure_group_gains(
         When `False`, the gains are measured with the pixel ratios only and
         the sky is not compared. A slitless spectrum has no field of stars to
         measure, and its short groups are clipped at zero, so their sky per
-        second is not a sky brightness.
+        second is not a sky brightness. The pixel gain is then measured only
+        below `SPECTRAL_TRUST_LIMIT` (see `combine_exposure_group_images`).
 
     Returns
     -------
@@ -316,7 +340,7 @@ def measure_exposure_group_gains(
         saturation_level = resolve(SATURATION_FRACTION_OF_FULL_SCALE).value
     if tolerance is None:
         tolerance = resolve(DEFAULT_GAIN_DISAGREEMENT_TOLERANCE).value
-    per_second, weights, usable_masks, trusted_masks, star_masks = _prepare_group_inputs(
+    per_second, weights, usable_masks, trusted_masks, star_masks, gain_masks = _prepare_group_inputs(
         images,
         exposures_seconds,
         frame_counts,
@@ -325,6 +349,7 @@ def measure_exposure_group_gains(
         frame_zero_fractions,
         covered_masks,
         clip_ceiling_adu,
+        linear_limit=None if use_star_fluxes else resolve(SPECTRAL_TRUST_LIMIT).value,
     )
     reference_index = int(np.argmax(weights))
     near_clip_masks = _near_clip_masks(images, clip_ceiling_adu)
@@ -332,7 +357,7 @@ def measure_exposure_group_gains(
     if not use_star_fluxes:
         return reference_index, measure_group_gains(
             per_second,
-            trusted_masks,
+            gain_masks,
             reference_index,
             tolerance,
             sky_levels=sky_levels,
@@ -382,6 +407,9 @@ class ExposureGroupCombination:
     covered_masks : `tuple` [`numpy.ndarray`]
         For each group, `True` where the group holds real data. All `True`
         when no covered masks were given.
+    trail_choices : `TrailGroupChoices` or `None`
+        For a spectral stack, which groups each star's trail was taken from
+        (see `spectral_trail_groups`). `None` when no choice was made.
     """
 
     image: np.ndarray
@@ -392,6 +420,7 @@ class ExposureGroupCombination:
     reference_index: int
     trusted_masks: tuple[np.ndarray, ...]
     covered_masks: tuple[np.ndarray, ...]
+    trail_choices: TrailGroupChoices | None = None
 
 
 def combine_exposure_group_images(
@@ -404,6 +433,7 @@ def combine_exposure_group_images(
     covered_masks: list[np.ndarray] | None = None,
     clip_ceiling_adu: float | None = None,
     use_star_fluxes: bool = True,
+    trail_chooser: Callable[[np.ndarray], TrailGroupChoices | None] | None = None,
 ) -> ExposureGroupCombination:
     """Combine one stacked image per exposure group into a single image.
 
@@ -466,7 +496,15 @@ def combine_exposure_group_images(
         When `False`, the gains are measured with the pixel ratios only and
         the sky is not compared. A slitless spectrum has no field of stars to
         measure, and its short groups are clipped at zero, so their sky per
-        second is not a sky brightness.
+        second is not a sky brightness. The pixel gain is then measured only
+        below `SPECTRAL_TRUST_LIMIT`, where the groups' response is linear
+        and a clipped group is not near zero.
+    trail_chooser : `Callable`, optional
+        For a spectral stack. It is given the plain per-pixel average and
+        returns, for each star's trail found in it, the groups to use there
+        (see `spectral_trail_groups.make_trail_chooser`), or `None` for no
+        choice. The trails are then averaged again from those groups only.
+        Without it the average is per pixel everywhere.
 
     Returns
     -------
@@ -480,7 +518,7 @@ def combine_exposure_group_images(
         saturation_level = resolve(SATURATION_FRACTION_OF_FULL_SCALE).value
     if frame_counts is None:
         frame_counts = [1] * len(images)
-    per_second, weights, usable_masks, trusted_masks, star_masks = _prepare_group_inputs(
+    per_second, weights, usable_masks, trusted_masks, star_masks, gain_masks = _prepare_group_inputs(
         images,
         exposures_seconds,
         frame_counts,
@@ -489,6 +527,7 @@ def combine_exposure_group_images(
         frame_zero_fractions,
         covered_masks,
         clip_ceiling_adu,
+        linear_limit=None if use_star_fluxes else resolve(SPECTRAL_TRUST_LIMIT).value,
     )
     # Put every group on the brightness scale of the group with the most
     # weight. The weights are left as they are: Siril's rescaling multiplies a
@@ -509,7 +548,7 @@ def combine_exposure_group_images(
     else:
         measurements = measure_group_gains(
             per_second,
-            trusted_masks,
+            gain_masks,
             reference_index,
             sky_levels=sky_levels,
             near_clip_masks=near_clip_masks,
@@ -556,10 +595,90 @@ def combine_exposure_group_images(
                     exposures_seconds[reference_index],
                 )
 
+    numerator, denominator = _average_groups(
+        per_second, weights, trusted_masks, usable_masks, exposures_seconds, covered_masks, None
+    )
+    trail_choices = None
+    if trail_chooser is not None:
+        # The first average is only used to find the stars. Each star's trail
+        # is then averaged again from the groups chosen for it.
+        trail_choices = trail_chooser(numerator / denominator)
+        if trail_choices is not None:
+            numerator, denominator = _average_groups(
+                per_second,
+                weights,
+                trusted_masks,
+                usable_masks,
+                exposures_seconds,
+                covered_masks,
+                trail_choices.exclusion_masks,
+            )
+
+    mean_exposure = float(np.average(exposures_seconds, weights=frame_counts))
+    if covered_masks is None:
+        group_covered_masks = tuple(np.ones(images[0].shape[-2:], dtype=bool) for _ in images)
+    else:
+        group_covered_masks = tuple(np.asarray(mask, dtype=bool) for mask in covered_masks)
+    return ExposureGroupCombination(
+        image=(numerator / denominator * mean_exposure).astype(np.float32),
+        gains=tuple(float(gain) for gain in gains),
+        gains_measured=tuple(bool(measurement.measured) for measurement in measurements),
+        sky_levels=tuple(float(measurement.sky_level) for measurement in measurements),
+        weights=tuple(float(weight) for weight in weights),
+        reference_index=reference_index,
+        trusted_masks=tuple(trusted_masks),
+        covered_masks=group_covered_masks,
+        trail_choices=trail_choices,
+    )
+
+
+def _average_groups(
+    per_second: list[np.ndarray],
+    weights: list[float],
+    trusted_masks: list[np.ndarray],
+    usable_masks: list[np.ndarray],
+    exposures_seconds: list[float],
+    covered_masks: list[np.ndarray] | None,
+    exclusion_masks: list[np.ndarray] | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Average the groups pixel by pixel with their weights.
+
+    Where `exclusion_masks` says a group is left out (a bright star's trail
+    that the group does not serve), the group does not count there, whatever
+    its trusted mask says. A pixel nothing trusts falls back to the usable
+    groups, then to the shortest exposure that has data.
+
+    Parameters
+    ----------
+    per_second : `list` [`numpy.ndarray`]
+        Each group's image in counts per second, on the common brightness
+        scale.
+    weights : `list` [`float`]
+        Each group's weight.
+    trusted_masks, usable_masks : `list` [`numpy.ndarray`]
+        See `_prepare_group_inputs`.
+    exposures_seconds : `list` [`float`]
+        The exposure length of each group.
+    covered_masks : `list` [`numpy.ndarray`], optional
+        Where each group holds real data.
+    exclusion_masks : `list` [`numpy.ndarray`], optional
+        For each group, `True` where it must be left out.
+
+    Returns
+    -------
+    numerator, denominator : `numpy.ndarray`
+        The weighted sum and the sum of weights. The average is their ratio;
+        the denominator is never zero.
+    """
+    allowed = (
+        [np.ones(per_second[0].shape[-2:], dtype=bool)] * len(per_second)
+        if exclusion_masks is None
+        else [~mask for mask in exclusion_masks]
+    )
     numerator = np.zeros_like(per_second[0])
     denominator = np.zeros_like(per_second[0])
     for index, image in enumerate(per_second):
-        pixel_weight = weights[index] * trusted_masks[index]
+        pixel_weight = weights[index] * (trusted_masks[index] & allowed[index])
         numerator += pixel_weight * image
         denominator += pixel_weight
     # Where only clipped groups had a pixel below their floor, use them
@@ -568,7 +687,7 @@ def combine_exposure_group_images(
     nothing_trusted = denominator == 0
     if nothing_trusted.any():
         for index, image in enumerate(per_second):
-            pixel_weight = weights[index] * usable_masks[index]
+            pixel_weight = weights[index] * (usable_masks[index] & allowed[index])
             numerator[nothing_trusted] += (pixel_weight * image)[nothing_trusted]
             denominator[nothing_trusted] += pixel_weight[nothing_trusted]
     all_saturated = denominator == 0
@@ -587,25 +706,10 @@ def combine_exposure_group_images(
         # Nothing at all covers these pixels (only possible outside every
         # group's field): leave them at zero.
         denominator[denominator == 0] = 1.0
-
-    mean_exposure = float(np.average(exposures_seconds, weights=frame_counts))
-    if covered_masks is None:
-        group_covered_masks = tuple(np.ones(images[0].shape[-2:], dtype=bool) for _ in images)
-    else:
-        group_covered_masks = tuple(np.asarray(mask, dtype=bool) for mask in covered_masks)
-    return ExposureGroupCombination(
-        image=(numerator / denominator * mean_exposure).astype(np.float32),
-        gains=tuple(float(gain) for gain in gains),
-        gains_measured=tuple(bool(measurement.measured) for measurement in measurements),
-        sky_levels=tuple(float(measurement.sky_level) for measurement in measurements),
-        weights=tuple(float(weight) for weight in weights),
-        reference_index=reference_index,
-        trusted_masks=tuple(trusted_masks),
-        covered_masks=group_covered_masks,
-    )
+    return numerator, denominator
 
 
-def _frame_path(frame: Any) -> str:
+def frame_path(frame: Any) -> str:
     """Read a frame's file path.
 
     Returns
@@ -677,7 +781,7 @@ def measure_group_frames(groups: list[ExposureGroup]) -> tuple[list[float], list
     clipped_frame_zero_fraction = resolve(CLIPPED_FRAME_ZERO_FRACTION).value
     measured = []
     for group in groups:
-        paths = [_frame_path(frame) for frame in group.frames]
+        paths = [frame_path(frame) for frame in group.frames]
         step = max(1, len(paths) // frames_sampled_per_group)
         samples = [measure_frame_noise(path) for path in paths[::step][:frames_sampled_per_group]]
         measured.append((

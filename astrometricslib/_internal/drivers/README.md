@@ -147,6 +147,8 @@ Every script starts with `setext fits` and `set32bits` (`SIRIL_SCRIPT_PREAMBLE`)
 
 **Why.** Without it, Siril uses the bit depth in the user's own preferences. A 16-bit preference rounds the normalized stack to 65536 levels. That loses faint signal and breaks the linear link between pixel value and light collected after `-norm=addscale` (Siril's normalization, which matches each frame's background level and spread before combining).
 
+A group stack asks for its own normalization (`StackSettings.normalization`). `-norm=addscale` is the default. A group whose frames are mostly zero asks for `-norm=add` (a shift only), because the scale `addscale` takes from such a frame's spread comes from the registration resampling, not from the light (see the stacking processing README).
+
 The command lasts for the whole Siril session, so it comes before every `convert` and `stack` line. The calibration run and the stacking run of spectral frames each start with it. (Spectral frames are aligned by phase correlation, which finds the shift between two images from their Fourier transforms; see the stacking README.) Siril 1.2 and later have the command.
 
 ### Bias and dark masters

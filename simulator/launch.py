@@ -62,6 +62,7 @@ from pathlib import Path
 import filelock
 
 from astrometricslib.drivers import OFFLINE_VARIABLE
+from backend.public_interface import AstrometricsApp
 from simulator import phd2_launch
 from simulator.connection_guard import non_loopback_connections
 from simulator.fit.results import RESULTS_FILE_NAME, fitted_controller_settings
@@ -78,7 +79,6 @@ from simulator.observatory import (
     prepare_offline_world,
 )
 from simulator.real_folders import real_folders
-from simulator.rpc_client import backend_is_ready, call_rpc
 from simulator.source_choice import (
     ACTIVE_ROOT_VARIABLE,
     ACTIVE_SOURCE_VARIABLE,
@@ -549,11 +549,51 @@ def _sexagesimal(value: float, is_right_ascension: bool) -> str:
     return f"{sign}{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
 
 
+def call_backend(port: int, method: str, params: dict, timeout: float = 60.0) -> object:
+    """Call one RPC method of the backend on this computer.
+
+    Parameters
+    ----------
+    port : `int`
+        The backend's port (on 127.0.0.1).
+    method : `str`
+        The RPC method name.
+    params : `dict`
+        Its keyword arguments.
+    timeout : `float`, optional
+        Seconds to wait for the reply.
+
+    Returns
+    -------
+    result : `object`
+        The reply's ``result``, with the backend's ``data`` wrapper removed.
+    """
+    return AstrometricsApp(host="127.0.0.1", port=port).call(method, params, timeout)
+
+
+def backend_is_ready(port: int, timeout: float = 2.0) -> bool:
+    """Ask ``/api/ready`` whether the backend has finished starting.
+
+    Parameters
+    ----------
+    port : `int`
+        The backend's port (on 127.0.0.1).
+    timeout : `float`, optional
+        Seconds to wait for the reply.
+
+    Returns
+    -------
+    ready : `bool`
+        `True` when the backend is ready.
+    """
+    return AstrometricsApp(host="127.0.0.1", port=port).is_ready(timeout)
+
+
 def run_operator_step(
     port: int,
     calibration_calls: list[tuple[str, dict]],
     targets: list[tuple[str, float, float]],
-    call: Callable[..., object] = call_rpc,
+    call: Callable[..., object] = call_backend,
 ) -> dict:
     """Play the operator once the backend is ready.
 

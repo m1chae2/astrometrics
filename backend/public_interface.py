@@ -28,6 +28,9 @@ and route paths, so the app cannot call or wait for anything else.
 from dataclasses import dataclass
 from typing import Literal
 
+# The one Python client for these routes (RPC calls and the readiness check).
+# It uses only the standard library, so importing it starts none of the app.
+from backend.app_client import AppRpcError, AppUnreachableError, AstrometricsApp
 from backend.launch_contract import (
     ACTIVE_SOURCE_VARIABLE,
     CHOICE_FILE_NAME,
@@ -70,6 +73,9 @@ __all__ = [
     "SIMULATED",
     "SOURCES",
     "UI_EVENTS",
+    "AppRpcError",
+    "AppUnreachableError",
+    "AstrometricsApp",
     "Route",
     "RouteKind",
     "SourceChoice",

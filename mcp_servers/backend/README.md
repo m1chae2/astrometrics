@@ -9,10 +9,10 @@ Every tool calls the running backend through its `/api/rpc` route, the same rout
 - `__main__.py` — starts the server. Run it with `python -m mcp_servers.backend`. It builds the registry, applies the profile and calls the shared loop in `mcp_servers/common/server.py`.
 - `definition.py` — the tools. `build_registry()` puts them in the shared `ToolRegistry` with a recovery hint for failed calls (`suggest_remediation`). `execute_rpc` sends one JSON-RPC request (a remote procedure call: a method name and its parameters as JSON) and raises the backend's error again as the same error category. `NotificationResource` offers the unread job notifications as the `astrometrics://notifications` resource; it reads them with the `system:notifications` RPC method.
 - `app_jobs.py` — the tools that start a job in the app. Each calls the RPC method of the app's own button, named in `mcp_servers/common/app_job_tools.py`, so the job is the same job a click starts. See "Tools that start a job in the app" below.
-- `mcp_http.py` — the HTTP helpers: the backend's address and the HTTP methods the tools may use (`GET` and `POST`).
+- `mcp_http.py` — `post_to_backend`: sends a POST to the backend through `backend.app_client` (the address comes from `ASTROMETRICS_API_BASE`) and turns a failure into `ExternalServiceError`.
 - `tool_manifest.json` — the reviewed list of this server's tools, with a class and a disposition for each. The server offers only the tools this file allows. Do not edit it by hand: `python -m mcp_servers.inventory --write-runtime-manifests` writes it.
 
-The server imports two functions from the backend and nothing else: `destructive_rpc_reason`, which refuses RPC methods that delete data, and `check_agent_code`, which refuses Python code that deletes files or data. An import-linter contract in `pyproject.toml` checks this.
+The server imports the app client (`AstrometricsApp`, from `backend.public_interface`) and two guard functions and nothing else: `destructive_rpc_reason`, which refuses RPC methods that delete data, and `check_agent_code`, which refuses Python code that deletes files or data. An import-linter contract in `pyproject.toml` checks this.
 
 ## Which tools the server offers
 

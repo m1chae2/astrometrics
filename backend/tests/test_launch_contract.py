@@ -84,7 +84,7 @@ def test_the_contract_and_the_public_interface_import_no_app_code() -> None:
     import sys
 
     allowed = set(sys.stdlib_module_names) | {"backend"}
-    for name in ("launch_contract.py", "public_interface.py"):
+    for name in ("launch_contract.py", "app_client.py", "public_interface.py"):
         tree = ast.parse((Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             modules = (
@@ -97,4 +97,6 @@ def test_the_contract_and_the_public_interface_import_no_app_code() -> None:
             for module in modules:
                 assert module.split(".")[0] in allowed, f"{name} imports {module}"
                 if module.startswith("backend"):
-                    assert module == "backend.launch_contract", f"{name} imports {module}"
+                    assert module in ("backend.launch_contract", "backend.app_client"), (
+                        f"{name} imports {module}"
+                    )

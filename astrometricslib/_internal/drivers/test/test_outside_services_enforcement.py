@@ -11,6 +11,8 @@ Importing only the exception classes (`requests.exceptions`,
 class sends nothing. The import-linter contract "only the outside-service
 gateway imports network clients" in ``pyproject.toml`` says the same for the
 linter; this test also sees imports inside functions and the standard library.
+The one exception is `LOCAL_BACKEND_CLIENTS`: the app's own client for the
+running backend talks to this computer only, not to an outside service.
 """
 
 import ast
@@ -21,6 +23,10 @@ import pytest
 REPOSITORY = Path(__file__).resolve().parents[4]
 SCANNED_FOLDERS = ("astrometricslib", "wayfindinglib", "backend")
 GATEWAY_FOLDER = REPOSITORY / "astrometricslib" / "_internal" / "drivers" / "outside_services"
+
+# Files that may import a network client because they only call the app's own
+# backend on this computer (127.0.0.1), never an outside service.
+LOCAL_BACKEND_CLIENTS = ("backend/app_client.py",)
 
 # Module names that send requests, and the sub-modules that only hold errors.
 FORBIDDEN_MODULES = (
@@ -87,6 +93,7 @@ def _library_sources() -> list[Path]:
                 or "tests" in parts
                 or path.name.startswith(("test_", "conftest"))
                 or GATEWAY_FOLDER in path.parents
+                or path.relative_to(REPOSITORY).as_posix() in LOCAL_BACKEND_CLIENTS
                 or "__pycache__" in parts
             ):
                 continue

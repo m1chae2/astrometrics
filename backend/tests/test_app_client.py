@@ -1,0 +1,133 @@
+"""Tests for `AstrometricsApp` against a small local fake server."""
+
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
+
+import pytest
+
+from backend.app_client import AppRpcError, AppUnreachableError, AstrometricsApp
+
+
+class _FakeBackend(BaseHTTPRequestHandler):
+    """Answer like the backend: ``/api/ready`` and ``/api/rpc``."""
+
+    received: ClassVar[list[dict]] = []
+    ready = True
+    reply: bytes = b""
+    status = 200
+
+    def do_GET(self) -> None:
+        """Answer the readiness route."""
+        self.send_response(200 if type(self).ready else 503)
+        self.end_headers()
+
+    def do_POST(self) -> None:
+        """Record the request and send the canned reply."""
+        length = int(self.headers["Content-Length"])
+        type(self).received.append(json.loads(self.rfile.read(length)))
+        self.send_response(type(self).status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(type(self).reply)
+
+    def log_message(self, *args: object) -> None:
+        """Keep the test output quiet."""
+
+
+@pytest.fixture
+def app() -> Iterator[AstrometricsApp]:
+    """Run the fake backend on a free port and give a client for it.
+
+    Yields
+    ------
+    app : `AstrometricsApp`
+        A client that talks to the fake backend.
+    """
+    _FakeBackend.received = []
+    _FakeBackend.ready = True
+    _FakeBackend.status = 200
+    _FakeBackend.reply = json.dumps({"result": {"status": "success", "data": {"x": 1}}}).encode()
+    server = HTTPServer(("127.0.0.1", 0), _FakeBackend)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield AstrometricsApp(host="127.0.0.1", port=server.server_address[1], timeout=5.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_call_posts_json_rpc_and_unwraps_the_data(app: AstrometricsApp) -> None:
+    """``call`` sends the method and parameters, and unwraps the data."""
+    assert app.call("target:list", {"limit": 3}) == {"x": 1}
+    sent = _FakeBackend.received[0]
+    assert (sent["jsonrpc"], sent["method"], sent["params"]) == ("2.0", "target:list", {"limit": 3})
+
+
+def test_call_sends_empty_params_when_none_are_given(app: AstrometricsApp) -> None:
+    """No parameters means an empty object."""
+    app.call("a:b")
+    assert _FakeBackend.received[0]["params"] == {}
+
+
+def test_call_returns_an_unwrapped_result_as_is(app: AstrometricsApp) -> None:
+    """A result without the status and data wrapper comes back unchanged."""
+    _FakeBackend.reply = json.dumps({"result": [1, 2]}).encode()
+    assert app.call("a:b") == [1, 2]
+
+
+def test_call_raises_when_the_backend_reports_an_error(app: AstrometricsApp) -> None:
+    """An RPC error becomes `AppRpcError` that keeps the error record."""
+    _FakeBackend.reply = json.dumps({"error": {"code": -1, "message": "no"}}).encode()
+    with pytest.raises(AppRpcError, match="a:b failed") as raised:
+        app.call("a:b")
+    assert raised.value.error == {"code": -1, "message": "no"}
+
+
+def test_call_raises_on_an_http_error_or_bad_json(app: AstrometricsApp) -> None:
+    """A 500 status and a non-JSON answer are both `AppUnreachableError`."""
+    _FakeBackend.status = 500
+    with pytest.raises(AppUnreachableError, match="failed"):
+        app.call("a:b")
+    _FakeBackend.status = 200
+    _FakeBackend.reply = b"not json"
+    with pytest.raises(AppUnreachableError, match="not JSON"):
+        app.call("a:b")
+
+
+def test_is_ready_follows_the_ready_route(app: AstrometricsApp) -> None:
+    """200 is ready and 503 is not."""
+    assert app.is_ready() is True
+    _FakeBackend.ready = False
+    assert app.is_ready() is False
+
+
+def test_nothing_listening_is_unreachable_and_not_ready() -> None:
+    """A refused connection is "not ready"; `call` cannot connect."""
+    server = HTTPServer(("127.0.0.1", 0), _FakeBackend)
+    port = server.server_address[1]
+    server.server_close()
+    app = AstrometricsApp(port=port, timeout=1.0)
+    assert app.is_ready(timeout=0.5) is False
+    with pytest.raises(AppUnreachableError, match="Could not connect"):
+        app.call("a:b")
+
+
+def test_get_status_calls_system_health(app: AstrometricsApp) -> None:
+    """``get_status`` is the ``system:health`` method."""
+    assert app.get_status() == {"x": 1}
+    assert _FakeBackend.received[0]["method"] == "system:health"
+
+
+def test_the_address_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The port, bind host and base URL variables are used."""
+    monkeypatch.delenv("ASTROMETRICS_API_BASE", raising=False)
+    monkeypatch.setenv("ASTROMETRICS_PORT", "4321")
+    monkeypatch.setenv("ASTROMETRICS_BIND_HOST", "0.0.0.0")  # ruff: ignore[hardcoded-bind-all-interfaces]
+    assert AstrometricsApp().base_url == "http://127.0.0.1:4321"
+    assert AstrometricsApp(port=9).base_url == "http://127.0.0.1:9"
+    monkeypatch.setenv("ASTROMETRICS_API_BASE", "http://127.0.0.1:77/")
+    assert AstrometricsApp().base_url == "http://127.0.0.1:77"

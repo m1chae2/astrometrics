@@ -97,6 +97,9 @@ def test_the_contract_and_the_public_interface_import_no_app_code() -> None:
             for module in modules:
                 assert module.split(".")[0] in allowed, f"{name} imports {module}"
                 if module.startswith("backend"):
-                    assert module in ("backend.launch_contract", "backend.app_client"), (
-                        f"{name} imports {module}"
-                    )
+                    assert module in (
+                        "backend.launch_contract",
+                        "backend.app_client",
+                        "backend.library_proxy",
+                        "backend.library_paths",
+                    ), f"{name} imports {module}"

@@ -25,7 +25,7 @@ describe('LibraryClaimChip', () => {
   it('shows a status chip that names the holder', () => {
     libraryValue = { readOnly: true, holderProcessId: 4242, holderCommand: 'python scripts/stack.py' };
     const { container } = render(<LibraryClaimChip />);
-    expect(screen.getByText('LIBRARY IN USE')).toBeInTheDocument();
+    expect(screen.getByText('READ ONLY')).toBeInTheDocument();
     expect(container.querySelector('[data-status="warning"]')).not.toBeNull();
     expect(container.querySelector('[data-status="error"]')).toBeNull();
   });

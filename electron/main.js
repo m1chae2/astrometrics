@@ -21,6 +21,7 @@ import { backendBaseUrl, backendPort } from './backend_client.js';
 import { startPerfMetrics } from './perf_metrics.js';
 import { checkGpuAtStartup } from './gpu_startup_check.js';
 import { APP_SCHEME_PRIVILEGES, chooseUiSource, createAppProtocolHandler } from './app_protocol.js';
+import { parseProtocolUrl } from './protocol_url.js';
 import { harnessWebPreferences, harnessWindowOptions, showMainWindow } from './harness_mode.js';
 
 const platform = getPlatform();
@@ -87,10 +88,7 @@ function extractUrlArg(args) {
 }
 
 /**
- * Parses an astrometrics:// protocol URL and dispatches the action to the frontend.
- * Examples:
- *   astrometrics://mode/Planetarium
- *   astrometrics://target/M31?mode=Planetarium
+ * Opens what an astrometrics:// link asks for (see `parseProtocolUrl`) in the window.
  *
  * @param {string} rawUrl
  * @param {Electron.BrowserWindow} win
@@ -98,27 +96,8 @@ function extractUrlArg(args) {
 function handleProtocolUrl(rawUrl, win) {
   if (!rawUrl || !win || win.isDestroyed() || !win.webContents) return;
   try {
-    const parsed = new URL(rawUrl);
-    // Path routing: astrometrics://mode/<modeName> or astrometrics://target/<targetName>
-    const host = parsed.hostname || parsed.host;
-    const pathname = parsed.pathname.replace(/^\/+/, '');
-    const searchParams = parsed.searchParams;
-
-    if (host === 'mode' || pathname.startsWith('mode/')) {
-      const mode = host === 'mode' ? decodeURIComponent(pathname) : decodeURIComponent(pathname.replace(/^mode\//, ''));
-      if (mode) {
-        win.webContents.send('navigate-mode', mode);
-      }
-    } else if (host === 'target' || pathname.startsWith('target/')) {
-      const targetName = host === 'target' ? decodeURIComponent(pathname) : decodeURIComponent(pathname.replace(/^target\//, ''));
-      const mode = searchParams.get('mode');
-      if (mode) {
-        win.webContents.send('navigate-mode', mode);
-      }
-      if (targetName) {
-        win.webContents.send('remote-action', { action: 'targetSelected', payload: targetName });
-      }
-    }
+    const payload = parseProtocolUrl(rawUrl);
+    if (payload) win.webContents.send('navigate-mode', payload);
   } catch (err) {
     log.warn('Failed to parse protocol URL:', rawUrl, err);
   }

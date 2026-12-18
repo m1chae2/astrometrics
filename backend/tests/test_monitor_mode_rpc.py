@@ -61,6 +61,8 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "guiding:stop": {},
     "imaging:stop_capture": {},
     "telescope:alignment_stop": {},
+    # A script's call through `app.wayfinder` reaches the same library command.
+    "library:call": {"library": "wayfinder", "path": "control.mount.park"},
 }
 """RPC methods whose service calls a library command and reports a refusal
 as an error reply. Values are sample parameters."""

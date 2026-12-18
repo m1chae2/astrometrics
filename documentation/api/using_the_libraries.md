@@ -7,7 +7,7 @@ Astrometrics offers two Python libraries. The library `astrometricslib` works wi
 Scripts are written in VS Code and run in a Python session that uses the project's environment. The [Installation](../Installation.md) section explains the environment.
 
 - Keep a script in the `scripts/` folder, which is your own and is not part of the repository. VS Code checks the types there, so a misspelled call is marked as you type.
-- Type `astroscript` in a new file to insert a starter script. It holds the imports and the two objects `astrometrics` and `wayfinder`.
+- Type `astroscript` in a new file to insert a starter script. It holds the imports, the object `astrometrics` and the app connection `app`, split into `# %%` cells.
 - Start a cell with `# %%`. VS Code shows a Run Cell button above it and runs the cell in the Interactive Window, where output and plots appear beside the code. A notebook works the same way.
 - To follow a call into the library, run the debug setup named Debug current script. The debugger steps into the library code.
 

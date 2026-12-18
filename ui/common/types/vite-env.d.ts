@@ -23,7 +23,7 @@ interface Window {
       onPresenceChange?: (callback: (state: 'present' | 'away') => void) => () => void;
       updateTrayStatus: (status: { mountStatus?: string; activeTarget?: string; activeMode?: string }) => void;
       setPowerSaveBlocker: (enable: boolean) => void;
-      onNavigateMode: (callback: (mode: string) => void) => () => void;
+      onNavigateMode: (callback: (mode: string | { mode: string; target?: string }) => void) => () => void;
       onSystemThemeChanged: (callback: (isDark: boolean) => void) => () => void;
       onNotificationAction: (callback: (data: { index: number }) => void) => () => void;
       setProgress: (progress: number, mode: 'normal' | 'error' | 'none' | 'indeterminate' | 'paused') => void;

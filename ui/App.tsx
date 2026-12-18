@@ -331,32 +331,32 @@ const AppContent: React.FC = () => {
       setupGlobalErrorListener();
     });
 
+    /**
+     * Opens the display a `ui:show` request names, and selects its target and star.
+     *
+     * @param payload The `navigate-mode` event (from `ui:show` or an astrometrics:// link): `mode`, and optionally `target`, `star` and `fov_deg`.
+     */
+    const showRequestedDisplay = (payload: any) => {
+      if (payload.mode) {
+        setMode(payload.mode);
+        window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
+      }
+      // A target sent with the display is selected there, as a pick from
+      // its list does (see navigateTarget.ts for what each display does).
+      // The Planetarium also centers its map on it and zooms to `fov_deg`
+      // when that is given. Displays with no target list ignore it.
+      if (typeof payload.mode === 'string' && typeof payload.target === 'string') {
+        const fovDeg = typeof payload.fov_deg === 'number' ? payload.fov_deg : undefined;
+        postNavigateTarget(payload.mode, payload.target, fovDeg, typeof payload.star === 'string' ? payload.star : null);
+      }
+    };
+
     // 2. Initialize Socket Control
     import('./common/utils/socketClient').then(({ socketClient, rpcSocket }) => {
       if (disposed) return;
       socketClient.connect();
       // App requests use this socket once it is open; until then they go over HTTP.
       void rpcSocket.connect();
-
-      /**
-       * Opens the display a `ui:show` request names, and selects its target and star.
-       *
-       * @param payload The `navigate-mode` event: `mode`, and optionally `target`, `star` and `fov_deg`.
-       */
-      const showRequestedDisplay = (payload: any) => {
-        if (payload.mode) {
-          setMode(payload.mode);
-          window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: payload.mode }));
-        }
-        // A target sent with the display is selected there, as a pick from
-        // its list does (see navigateTarget.ts for what each display does).
-        // The Planetarium also centers its map on it and zooms to `fov_deg`
-        // when that is given. Displays with no target list ignore it.
-        if (typeof payload.mode === 'string' && typeof payload.target === 'string') {
-          const fovDeg = typeof payload.fov_deg === 'number' ? payload.fov_deg : undefined;
-          postNavigateTarget(payload.mode, payload.target, fovDeg, typeof payload.star === 'string' ? payload.star : null);
-        }
-      };
 
       const handleAction = (action: string, payload: any) => {
         if (action === UI_EVENTS['navigate-mode']) {
@@ -448,11 +448,10 @@ const AppContent: React.FC = () => {
     // Native OS Integration: Listen to mode switches from Ubuntu dock / Windows Jump List / Tray
     let removeNavMode: (() => void) | undefined;
     if (window.astrometrics?.app?.onNavigateMode) {
-      removeNavMode = window.astrometrics.app.onNavigateMode((navMode: string) => {
-        if (navMode) {
-          setMode(navMode);
-          window.dispatchEvent(new CustomEvent('astrometrics:modeChange', { detail: navMode }));
-        }
+      removeNavMode = window.astrometrics.app.onNavigateMode((navMode) => {
+        // A plain name opens that view; an object also selects a target in it.
+        if (typeof navMode === 'string') showRequestedDisplay({ mode: navMode });
+        else if (navMode) showRequestedDisplay(navMode);
       });
     }
 

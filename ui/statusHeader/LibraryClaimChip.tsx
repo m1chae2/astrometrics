@@ -8,7 +8,7 @@ import { StatusChip } from '../common/components/StatusChip';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 
 /**
- * Shows "LIBRARY IN USE" while another program (a script, a stacking run started from a terminal) holds the
+ * Shows "READ ONLY" while another program (a script, a stacking run started from a terminal) holds the
  * library claim. The details under the chip name the program and its process id. The app takes the claim
  * itself as soon as that program exits, and the chip goes.
  *
@@ -23,8 +23,7 @@ export const LibraryClaimChip: React.FC = () => {
     <span className="header__source-chip">
       <StatusChip
         status="warning"
-        label="LIBRARY IN USE"
-        shortLabel="LOCK"
+        label="READ ONLY"
         details={(
           <div>
             <div>The library is in use by {holderText}.</div>

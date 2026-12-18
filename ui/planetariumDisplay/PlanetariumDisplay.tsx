@@ -15,6 +15,7 @@ import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout'
 import { CelestialSkyMap } from './components/CelestialSkyMap';
 import { PlanetariumInfoCard } from './components/PlanetariumInfoCard';
 import { AlignmentPointCard } from './components/AlignmentPointCard';
+import { findAlignmentForSource, isSameTarget } from './utils/alignmentMatch';
 import { StarFilterBar } from '../common/components/StarFilterBar';
 import { PlanetariumToolbar } from './components/PlanetariumToolbar';
 import { PlanetariumContextMenu } from './components/PlanetariumContextMenu';
@@ -36,10 +37,10 @@ import { useDrillInColumn } from './hooks/useDrillInColumn';
 import { useSelectedSourceVisibility } from './hooks/useSelectedSourceVisibility';
 import { useSkyVisibleObjects } from './hooks/useSkyVisibleObjects';
 import type { PlanetariumSource } from '../common/types/planetariumTypes';
+import type { AlignmentAttempt, AlignmentTargetSession } from '../common/types/backendTypes';
 import { NO_STAR_FILTERS, type StarFilters } from '../common/types/starFilterTypes';
 import { useTargetContext } from '../common/context/TargetContext';
 import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
-import { SORT_NEWEST } from '../common/hooks/targetListFiltering';
 import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { safeParse } from './utils/coordinateUtils';
@@ -197,8 +198,7 @@ export const PlanetariumDisplay: React.FC = () => {
     setSelectedTargetId,
     remoteTargets,
     false,
-    true,
-    SORT_NEWEST
+    true
   );
 
   const selectedTarget = useMemo(() => {
@@ -226,7 +226,7 @@ export const PlanetariumDisplay: React.FC = () => {
   // site is known). Drives the muted "Below" badge and the horizon filter.
   const horizonCheck = useTargetsBelowHorizon(libraryTargets, location, !isLocationLoading, planningTime);
 
-  // The shared target filter (By catalog or By camera; the list is always newest first), the same
+  // The shared target filter (By catalog or By camera, A–Z or Newest), the same
   // one Image Processing shows in its Filter Targets panel, and the horizon box.
   const targetFilter = useTargetListFilter({
     filterPanel: targetList.filterPanel,
@@ -582,6 +582,32 @@ export const PlanetariumDisplay: React.FC = () => {
     stackPictureLayer,
   });
 
+  // What the card column shows. The session's alignment content shows only with a session
+  // chosen in the toolbar: with "No Session Selected" the list of alignment points is empty.
+  // A picked object that is the session's target gets one card with both; a clicked session
+  // marker joins the matching sky object when there is one, else it is a card of its own.
+  let cardSource: PlanetariumSource | null = null;
+  let cardAlignment: { session: AlignmentTargetSession; attempt?: AlignmentAttempt } | null = null;
+  let alignmentOnlySource: PlanetariumSource | null = null;
+  if (selectedSource?.type === 'alignment') {
+    const session = activeAlignmentTargets.find((point) => point.id === selectedSource.id) ?? null;
+    if (session) {
+      const object = (visibleTargets as unknown as PlanetariumSource[]).find(
+        (candidate) => isSameTarget(candidate.name, session.targetName) || isSameTarget(candidate.id, session.targetName),
+      );
+      if (object) {
+        cardSource = object;
+        cardAlignment = { session, attempt: selectedSource.alignmentAttempt };
+      } else {
+        alignmentOnlySource = selectedSource;
+      }
+    }
+  } else if (selectedSource) {
+    cardSource = selectedSource;
+    const session = findAlignmentForSource(activeAlignmentTargets, selectedSource);
+    cardAlignment = session ? { session, attempt: session.attempts?.[0] } : null;
+  }
+
   const leftPanel = (
     <PlanetariumBrowserColumn
       drill={drill}
@@ -691,15 +717,6 @@ export const PlanetariumDisplay: React.FC = () => {
         onResetToNow={handleResetToNow}
       />
 
-      {/* Selected Source Details Card (Star/Target vs Alignment Point) */}
-      {selectedSource && selectedSource.type === 'alignment' && (
-        <AlignmentPointCard
-          source={selectedSource}
-          observerLocation={location}
-          onClose={() => handleSelectSource(null)}
-        />
-      )}
-
       {/*
         The selected object's card and its framing panel share one column in the
         top-right corner of the sky. The framing panel extends down from the card's
@@ -710,17 +727,25 @@ export const PlanetariumDisplay: React.FC = () => {
         className="planetarium-side-stack"
         data-testid="planetarium-side-stack"
       >
-        {selectedSource && selectedSource.type !== 'alignment' && (
+        {cardSource && (
           <PlanetariumInfoCard
-            source={selectedSource}
+            source={cardSource}
             observerLocation={location}
             onClose={() => handleSelectSource(null)}
-            isLibraryTarget={libraryTargets.some((target) => target.id === selectedSource.id)}
+            isLibraryTarget={libraryTargets.some((target) => target.id === cardSource.id)}
             onToggleFraming={() => setIsFramingOpen((open) => !open)}
             isFramingOpen={isFramingOpen}
             framingButtonRef={framingButtonRef}
             atTime={currentDate}
-            visibilityPending={visibilityPendingId === selectedSource.id}
+            visibilityPending={visibilityPendingId === cardSource.id}
+            alignment={cardAlignment}
+          />
+        )}
+        {alignmentOnlySource && (
+          <AlignmentPointCard
+            source={alignmentOnlySource}
+            observerLocation={location}
+            onClose={() => handleSelectSource(null)}
           />
         )}
         <FramingPanel

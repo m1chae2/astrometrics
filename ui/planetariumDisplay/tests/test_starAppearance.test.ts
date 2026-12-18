@@ -140,7 +140,7 @@ describe('each star is drawn once', () => {
 describe('a catalog star is dropped only when its library twin is drawn', () => {
   /**
    * Draws one library star on top of one Hipparcos star and returns the fill and stroke counts.
-   * @param showMyStars The My Stars switch.
+   * @param showMyStars The Measured Stars switch.
    * @returns How many dots were filled and how many shapes were stroked.
    */
   function drawTwins(showMyStars: boolean) {
@@ -159,13 +159,13 @@ describe('a catalog star is dropped only when its library twin is drawn', () => 
     return { dots: context.fill.mock.calls.length, strokes: context.stroke.mock.calls.length };
   }
 
-  /** With My Stars on, the pair is drawn once, as one dot. */
-  it('draws one dot when My Stars is on', () => {
+  /** With Measured Stars on, the pair is drawn once, as one dot. */
+  it('draws one dot when Measured Stars is on', () => {
     expect(drawTwins(true)).toEqual({ dots: 1, strokes: 0 });
   });
 
-  /** With My Stars off, the catalog twin is still drawn, also as one dot. */
-  it('draws the catalog star when My Stars is off', () => {
+  /** With Measured Stars off, the catalog twin is still drawn, also as one dot. */
+  it('draws the catalog star when Measured Stars is off', () => {
     expect(drawTwins(false)).toEqual({ dots: 1, strokes: 0 });
   });
 

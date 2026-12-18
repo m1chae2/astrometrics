@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { Popover } from '../../common/components/Popover';
+import { Popover, PopoverMenu, PopoverHeading, PopoverRow, PopoverRowValue } from '../../common/components/Popover';
 import { SessionPicker, type SessionPickerOption } from '../../common/components/SessionPicker';
 import { Button } from '../../common/components/Button';
 import { Checkbox } from '../../common/components/Checkbox';
@@ -123,10 +123,10 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   ];
 
   const passiveLayers = [
-    { label: 'Stars', checked: showStars, onChange: onToggleStars },
+    { label: 'Catalog Stars', checked: showStars, onChange: onToggleStars },
     { label: 'Constellations', checked: showConstellations, onChange: onToggleConstellations },
     { label: 'Coordinate Grid', checked: showGrid, onChange: onToggleGrid },
-    { label: 'My Stars', checked: showMyStars, onChange: onToggleMyStars },
+    { label: 'Measured Stars', checked: showMyStars, onChange: onToggleMyStars },
     { label: 'Ground Horizon', checked: showEnvironment, onChange: onToggleEnvironment },
     ...(onToggleTrackingRisk ? [{ label: 'Tracking Risk Heatmap', checked: showTrackingRisk, onChange: onToggleTrackingRisk }] : []),
   ];
@@ -142,8 +142,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
     <Toolbar className="planetarium-toolbar" ariaLabel="Sky map">
       {/* Group 1: Passive Sky Layers Popover */}
       <Popover
-        className="planetarium-toolbar__popover-container"
-        trigger={({ isOpen, toggle }) => (
+                trigger={({ isOpen, toggle }) => (
           <Button
             variant="secondary"
             size="small"
@@ -158,26 +157,26 @@ export const PlanetariumToolbar: React.FC<Props> = ({
         )}
       >
         {() => (
-          <div className="planetarium-toolbar__popover-menu">
-            <div className="planetarium-toolbar__popover-header">
+          <PopoverMenu tall>
+            <PopoverHeading>
               Sky Background
-            </div>
+            </PopoverHeading>
             {passiveLayers.map(({ label, checked, onChange }) => (
               <Checkbox
                 key={label}
-                size="compact"
+                size="menu"
                 label={label}
                 checked={checked}
                 onChange={(e) => onChange(e.target.checked)}
               />
             ))}
-            <div className="planetarium-toolbar__popover-header">
+            <PopoverHeading>
               Observatory
-            </div>
+            </PopoverHeading>
             {rigOverlays.map(({ label, checked, onChange }) => (
               <Checkbox
                 key={label}
-                size="compact"
+                size="menu"
                 label={label}
                 checked={checked}
                 onChange={(e) => onChange(e.target.checked)}
@@ -185,10 +184,10 @@ export const PlanetariumToolbar: React.FC<Props> = ({
             ))}
             {onImagesOpacityChange && (
               <>
-                <div className="planetarium-toolbar__popover-header">
+                <PopoverHeading>
                   Stack Images
-                </div>
-                <label className="planetarium-toolbar__slider-row">
+                </PopoverHeading>
+                <PopoverRow>
                   <span>Opacity</span>
                   <Slider
                     min="5"
@@ -199,11 +198,11 @@ export const PlanetariumToolbar: React.FC<Props> = ({
                     aria-label="Image opacity"
                     onChange={(event) => onImagesOpacityChange(Number(event.target.value) / 100)}
                   />
-                  <span className="planetarium-toolbar__slider-value">{Math.round(imagesOpacity * 100)}%</span>
-                </label>
+                  <PopoverRowValue>{Math.round(imagesOpacity * 100)}%</PopoverRowValue>
+                </PopoverRow>
               </>
             )}
-          </div>
+          </PopoverMenu>
         )}
       </Popover>
 

@@ -2,7 +2,7 @@
  * @fileoverview Tests of the Planetarium's drill-in left column. Level 1 is the target (or
  * spectral class) list; picking an entry slides to level 2, the entry's star list, with a Back
  * button. Escape or Back returns to level 1 with the entry still picked. Arrow keys move through
- * level 1 without sliding. Show and Sort pickers under the search set the shared target filter. A "Locate in Planetarium" hand-off that names a target opens its star list.
+ * level 1 without sliding. The shared Filter Targets panel above the list sets the target filter. A "Locate in Planetarium" hand-off that names a target opens its star list.
  * The sky map and the data hooks are fakes.
  */
 
@@ -232,30 +232,40 @@ describe('Planetarium drill-in column', () => {
     expect(document.activeElement).toBe(within(drillParts().levelTwo).getByRole('button', { name: 'Back to Targets' }));
   });
 
-  /** The Show and Sort pickers read and set the shared target filter. */
-  it('filters the targets with the shared target filter', async () => {
+  /** The Planetarium shows the shared Filter Targets panel: both tabs, the categories, the sort row and Above horizon. */
+  it('shows the shared Filter Targets panel and filters with it', async () => {
     const onCatalogChange = vi.fn();
     const onCameraChange = vi.fn();
+    const onSortChange = vi.fn();
     targetListLogic.current = {
       ...targetListLogic.current,
       items: [{ id: 'M 81', value: 'M 81', label: 'M 81' }],
       filterPanel: {
         catalogOptions: ['All Targets', 'Messier Catalog'], selectedCatalog: 'Messier Catalog', onCatalogChange,
         cameras: [{ name: 'ZWO ASI533MM Pro', targetCount: 4 }], selectedCamera: 'All Cameras', onCameraChange,
-        sort: 'A–Z', onSortChange: vi.fn(),
+        sort: 'A–Z', onSortChange,
       },
     };
     const { user } = renderPlanetarium();
     const { levelOne } = drillParts();
     expect(within(levelOne).queryByRole('radio', { name: /^M 31/ })).toBeNull();
     expect(levelOneRadio('M 81')).toBeTruthy();
-    const show = within(levelOne).getByRole('button', { name: /^Show: Messier/ });
+    // The panel: heading with the Above horizon box, both tabs, the categories and the sort row.
+    expect(within(levelOne).getByRole('button', { name: 'Filter Targets' })).toBeTruthy();
     expect(within(levelOne).getByRole('checkbox', { name: 'Above horizon' })).toBeTruthy();
-    expect(within(levelOne).queryByRole('button', { name: /^Sort/ })).toBeNull();
-    await user.click(show);
-    await user.click(screen.getByRole('button', { name: /ZWO ASI533MM Pro/ }));
-    expect(onCameraChange).toHaveBeenCalledWith('ZWO ASI533MM Pro');
+    expect(within(levelOne).getByRole('tab', { name: 'By catalog' })).toBeTruthy();
+    expect(within(levelOne).getByRole('tab', { name: 'By camera' })).toBeTruthy();
+    expect(within(levelOne).getByRole('tab', { name: 'A–Z' })).toBeTruthy();
+    expect(within(levelOne).getByRole('tab', { name: 'Newest' })).toBeTruthy();
+    // There is no "All targets" title menu.
+    expect(within(levelOne).queryByRole('button', { name: /^Show/ })).toBeNull();
+    await user.click(within(levelOne).getByRole('radio', { name: /All Targets/ }));
     expect(onCatalogChange).toHaveBeenCalledWith('All Targets');
+    await user.click(within(levelOne).getByRole('tab', { name: 'Newest' }));
+    expect(onSortChange).toHaveBeenCalledWith('Newest');
+    await user.click(within(levelOne).getByRole('tab', { name: 'By camera' }));
+    await user.click(within(levelOne).getByRole('radio', { name: /ZWO ASI533MM Pro/ }));
+    expect(onCameraChange).toHaveBeenCalledWith('ZWO ASI533MM Pro');
   });
 
   /** The sky's target circles and pictures follow the Show filter; other markers and the search do not. */

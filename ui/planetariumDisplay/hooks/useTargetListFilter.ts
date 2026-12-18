@@ -1,7 +1,7 @@
 /**
  * @file useTargetListFilter.ts
- * @description The Planetarium's target list filters: the "Show" picker (the shared
- * target filter, the same choices as Image Processing's Filter Targets panel), the "Below" horizon
+ * @description The Planetarium's target list filters: the shared target
+ * filter (Image Processing's Filter Targets panel), the "Below" horizon
  * badge, and the "Only targets above the horizon" box. It turns the library's target list into the
  * rows the left column shows.
  */
@@ -9,33 +9,16 @@
 import React, { useCallback, useMemo } from 'react';
 import { normalizeTargetName, type HorizonCheck } from './useTargetsBelowHorizon';
 import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
-import type { PopoverSelectOption } from '../../common/components/PopoverSelect';
 import type { SelectableItem } from '../../common/components/SelectableList';
 import type { TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
 import {
-  CAMERA_ALL, CATALOG_ALL, CATALOG_MESSIER, CATALOG_NGC_IC, CATALOG_NO_IMAGE, CATALOG_PLANETS, CATALOG_STARS,
+  CAMERA_ALL, CATALOG_ALL, SORT_ALPHABETICAL,
 } from '../../common/hooks/targetListFiltering';
 
 // Browser storage key for the "Only targets above the horizon" choice, and the key it was saved
 // under before keys took the `astrometrics:` form. It is a per-viewer convenience, so the list
 // still works when storage is blocked.
 const ABOVE_HORIZON_ONLY_STORAGE_KEY = 'astrometrics:planetarium:aboveHorizonOnly';
-
-// Short names for the shared target filter's catalogs, for the compact "Show" picker.
-const CATALOG_SHORT_LABELS: Record<string, string> = {
-  [CATALOG_ALL]: 'All targets',
-  [CATALOG_MESSIER]: 'Messier',
-  [CATALOG_NGC_IC]: 'NGC IC',
-  [CATALOG_STARS]: 'Stars',
-  [CATALOG_PLANETS]: 'Planets',
-  [CATALOG_NO_IMAGE]: 'No image',
-};
-
-// Id prefixes that tell a catalog entry from a camera entry in the "Show" picker,
-// and the id of the extra entry shown when both a catalog and a camera are set.
-const SHOW_CATALOG_PREFIX = 'catalog:';
-const SHOW_CAMERA_PREFIX = 'camera:';
-const SHOW_PAIR_ID = 'pair';
 
 /** What `useTargetListFilter` needs from the display. */
 export interface TargetListFilterInput {
@@ -57,13 +40,7 @@ export interface TargetListFilter {
   isAboveHorizonOnly: boolean;
   /** Ticks or clears the "Above horizon only" box and saves the choice for this viewer. */
   handleAboveHorizonOnlyChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  /** The "Show" picker's menu. */
-  showOptions: PopoverSelectOption[];
-  /** The "Show" picker's selected entry, or null while the filter has not loaded. */
-  showSelectedId: string | null;
-  /** Applies a "Show" pick. */
-  handleShowSelect: (showId: string | null) => void;
-  /** True when the "Show" pick hides some targets (a catalog or a camera is set). */
+  /** True when the shared filter hides some targets (a catalog or a camera is set). */
   isShowFilterOn: boolean;
   /** The target rows after the shared filter and sort, before the horizon box. */
   filteredTargetItems: SelectableItem[];
@@ -94,62 +71,12 @@ export const useTargetListFilter = ({
   }, [setIsAboveHorizonOnly]);
 
   // `filteredEntries` is the library's target list with the shared filter and
-  // newest-first sort applied; the rows themselves come from the target browser (with star
+  // sort applied; the rows themselves come from the target browser (with star
   // counts), put in the filtered order.
-  const isTargetFilterInUse = !!filterPanel;
-
-  // The "Show" picker's menu: the catalogs, then one entry per camera. One
-  // pick sets one of the two shared filters and clears the other. When both
-  // are set (from another screen), an extra first entry names the pair.
-  const showOptions = useMemo<PopoverSelectOption[]>(() => {
-    if (!filterPanel) return [];
-    const catalogOptions = filterPanel.catalogOptions.map((catalog) => ({
-      id: `${SHOW_CATALOG_PREFIX}${catalog}`,
-      label: CATALOG_SHORT_LABELS[catalog] ?? catalog,
-      group: 'Catalog',
-    }));
-    const cameraOptions = filterPanel.cameras.map((camera) => ({
-      id: `${SHOW_CAMERA_PREFIX}${camera.name}`,
-      label: camera.name,
-      detail: camera.targetCount === 0
-        ? 'no images yet'
-        : `${camera.targetCount} ${camera.targetCount === 1 ? 'target' : 'targets'}`,
-      group: 'Imaged with',
-    }));
-    const isBothSet = filterPanel.selectedCatalog !== CATALOG_ALL && filterPanel.selectedCamera !== CAMERA_ALL;
-    const pairOption = isBothSet
-      ? [{
-        id: SHOW_PAIR_ID,
-        label: `${CATALOG_SHORT_LABELS[filterPanel.selectedCatalog] ?? filterPanel.selectedCatalog} · ${filterPanel.selectedCamera}`,
-        group: 'Current',
-      }]
-      : [];
-    return [...pairOption, ...catalogOptions, ...cameraOptions];
-  }, [filterPanel]);
-
-  const showSelectedId = !filterPanel
-    ? null
-    : filterPanel.selectedCatalog !== CATALOG_ALL && filterPanel.selectedCamera !== CAMERA_ALL
-    ? SHOW_PAIR_ID
-    : filterPanel.selectedCamera !== CAMERA_ALL
-    ? `${SHOW_CAMERA_PREFIX}${filterPanel.selectedCamera}`
-    : `${SHOW_CATALOG_PREFIX}${filterPanel.selectedCatalog}`;
-
-  /**
-   * Applies a "Show" pick: a catalog clears the camera filter, a camera clears the catalog filter.
-   *
-   * @param showId The picked entry's id.
-   */
-  const handleShowSelect = useCallback((showId: string | null) => {
-    if (!filterPanel || !showId || showId === SHOW_PAIR_ID) return;
-    if (showId.startsWith(SHOW_CAMERA_PREFIX)) {
-      filterPanel.onCameraChange(showId.slice(SHOW_CAMERA_PREFIX.length));
-      filterPanel.onCatalogChange(CATALOG_ALL);
-    } else {
-      filterPanel.onCatalogChange(showId.slice(SHOW_CATALOG_PREFIX.length));
-      filterPanel.onCameraChange(CAMERA_ALL);
-    }
-  }, [filterPanel]);
+  const isTargetFilterInUse = !!filterPanel
+    && (filterPanel.selectedCatalog !== CATALOG_ALL
+      || filterPanel.selectedCamera !== CAMERA_ALL
+      || filterPanel.sort !== SORT_ALPHABETICAL);
 
   const filteredTargetItems = useMemo(() => {
     if (!isTargetFilterInUse || !filteredEntries) return browserItems;
@@ -199,9 +126,6 @@ export const useTargetListFilter = ({
   return {
     isAboveHorizonOnly,
     handleAboveHorizonOnlyChange,
-    showOptions,
-    showSelectedId,
-    handleShowSelect,
     isShowFilterOn,
     filteredTargetItems,
     targetListItems,

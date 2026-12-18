@@ -68,13 +68,13 @@ describe('PlanetariumToolbar session picker', () => {
     });
 });
 
-describe('PlanetariumToolbar My Stars layer', () => {
-    /** The Layers menu offers "My Stars" and no longer "Deep Catalog". */
-    it('labels the library star switch My Stars', async () => {
+describe('PlanetariumToolbar Measured Stars layer', () => {
+    /** The Layers menu offers "Measured Stars" and no longer "Deep Catalog". */
+    it('labels the library star switch Measured Stars', async () => {
         const user = userEvent.setup();
         renderToolbar(null);
         await user.click(screen.getByRole('button', { name: /Layers/ }));
-        expect(screen.getByRole('checkbox', { name: 'My Stars' })).toBeTruthy();
+        expect(screen.getByRole('checkbox', { name: 'Measured Stars' })).toBeTruthy();
         expect(screen.queryByRole('checkbox', { name: 'Deep Catalog' })).toBeNull();
     });
 });

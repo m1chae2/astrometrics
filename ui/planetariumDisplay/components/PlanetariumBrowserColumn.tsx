@@ -11,9 +11,8 @@ import { RadioListManager } from '../../common/radioList/RadioListManager';
 import { CollapsibleColumn } from '../../common/components/CollapsibleColumn';
 import { Checkbox } from '../../common/components/Checkbox';
 import { Button } from '../../common/components/Button';
-import { PopoverSelect } from '../../common/components/PopoverSelect';
 import type { SelectableItem } from '../../common/components/SelectableList';
-import type { TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
+import { TargetListFilterPanel, type TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
 import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
 import { prefetchAstronomyList } from '../../common/queries/useAstronomyListQuery';
 import type { TargetListFilter } from '../hooks/useTargetListFilter';
@@ -122,35 +121,20 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
     void prefetchAstronomyList(queryClient, { targetId, search: '', limit: STAR_LIST_PAGE_SIZE, offset: 0 });
   }, [isStarFilterActive, queryClient]);
 
-  // The header row of level 1: the "Show" picker (a catalog, or the targets one camera imaged) is the panel's
-  // title, then the horizon box. The pickers read and set the shared target filter, the
-  // same choices Image Processing's Filter Targets panel shows; only the look differs.
-  const showTitlePicker = filterPanel ? (
-    <PopoverSelect
-      label="Show"
-      variant="title"
-      options={targetFilter.showOptions}
-      selectedId={targetFilter.showSelectedId}
-      onSelect={targetFilter.handleShowSelect}
-    />
-  ) : undefined;
+  // The Filter Targets panel on level 1 is the one Image Processing shows (catalogs, cameras, A-Z or Newest).
+  // Its title row holds the horizon box, and its title folds the column, as it does there.
   const levelOneHeaderContent = (
-    <span className="planetarium-display__header-controls">
-      <span className="planetarium-display__horizon-filter">
-        <Checkbox
-          size="compact"
-          label="Above horizon"
-          checked={targetFilter.isAboveHorizonOnly}
-          onChange={targetFilter.handleAboveHorizonOnlyChange}
-          disabled={!canFilterByHorizon}
-          title={isLiveTime
-            ? 'Show only the targets that are above the horizon now'
-            : 'Show only the targets that are above the horizon at the planning time'}
-        />
-      </span>
-      <Button variant="ghost" size="small" title="Hide target column" aria-label="Hide target column" aria-expanded={true} onClick={() => setBrowserCollapsed(true)}>
-        &laquo;
-      </Button>
+    <span className="planetarium-display__horizon-filter">
+      <Checkbox
+        size="compact"
+        label="Above horizon"
+        checked={targetFilter.isAboveHorizonOnly}
+        onChange={targetFilter.handleAboveHorizonOnlyChange}
+        disabled={!canFilterByHorizon}
+        title={isLiveTime
+          ? 'Show only the targets that are above the horizon now'
+          : 'Show only the targets that are above the horizon at the planning time'}
+      />
     </span>
   );
 
@@ -222,8 +206,10 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       onFilterTextChange={targetBrowser.setFilterText}
       filterPlaceholder="Search targets..."
       hideHeading={!!filterPanel}
-      headerStart={showTitlePicker}
-      headerContent={levelOneHeaderContent}
+      topPanel={filterPanel ? <TargetListFilterPanel {...filterPanel} /> : undefined}
+      topPanelTitle="Filter Targets"
+      topPanelHeaderContent={filterPanel ? levelOneHeaderContent : undefined}
+      headerContent={filterPanel ? undefined : levelOneHeaderContent}
       highlightedIds={highlightedIds}
       isLoading={targetBrowser.isLoading}
       loadingMessage="Loading targets"

@@ -14,7 +14,6 @@ import {
     CATALOG_PLANETS,
     CATALOG_STARS,
     SORT_NEWEST,
-    type SortChoice,
     TargetListEntry,
     cleanTargetName,
     formatLastImaged,
@@ -63,7 +62,6 @@ export const resetStartupSelectionCheck = (): void => {
  * @param {Set<string>} [remoteTargets] - Remote ingestion folder names used to compute highlighted IDs.
  * @param {boolean} [filterProcessedOnly] - When true, restricts the list to targets with a processed/stacked image.
  * @param {boolean} [disableAutoSelect] - When true, suppresses the default selection.
- * @param {SortChoice} [forcedSort] - When given, the list uses this order and not the shared choice (a screen with no sort picker).
  * @returns {object} List items, raw targets/stars, filter panel props, text filter state, highlighted IDs, and isLocalTarget.
  */
 export const useTargetListLogic = (
@@ -74,11 +72,9 @@ export const useTargetListLogic = (
     setSelectedTarget?: (t: string) => void,
     remoteTargets: Set<string> = new Set(),
     filterProcessedOnly: boolean = false,
-    disableAutoSelect: boolean = false,
-    forcedSort?: SortChoice
+    disableAutoSelect: boolean = false
 ) => {
-    const { catalog: savedCatalog, camera: savedCamera, sort: savedSort } = useTargetListFilterState();
-    const sort = forcedSort ?? savedSort;
+    const { catalog: savedCatalog, camera: savedCamera, sort } = useTargetListFilterState();
     const [filterText, setFilterText] = useState<string>('');
 
     // Shared queries: multiple views consume the same cached target/star

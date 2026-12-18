@@ -6,6 +6,8 @@
  * rise/set times, and meridian flip status for selected stars and targets.
  * Also renders a button that hands a star off to the Astronomy Manager for
  * its spectroscopy/photometry plots, rather than rendering them inline here.
+ * When the object is also the chosen session's alignment target, the alignment content
+ * shows below the rows as a "Session alignment" section of the same card.
  */
 
 import React from 'react';
@@ -19,6 +21,8 @@ import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
 import { Button } from '../../common/components/Button';
+import { AlignmentAttempt, AlignmentTargetSession } from '../../common/types/backendTypes';
+import { AlignmentSection } from './AlignmentPointCard';
 
 /**
  * Props for PlanetariumInfoCard.
@@ -45,6 +49,11 @@ interface Props {
   atTime?: Date;
   /** True while the backend's visibility answer (rise and set times) is still on its way. */
   visibilityPending?: boolean;
+  /**
+   * The chosen session's alignment point for this same target. When given, its content shows
+   * as a "Session alignment" section below the object's rows, in this one card.
+   */
+  alignment?: { session: AlignmentTargetSession; attempt?: AlignmentAttempt } | null;
 }
 
 /**
@@ -124,6 +133,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   framingButtonRef,
   atTime,
   visibilityPending = false,
+  alignment = null,
 }) => {
   // The backend's answer when it has come; until then, the position worked out here.
   const local = observerLocation ? localSkyPosition(source, observerLocation, atTime ?? new Date()) : null;
@@ -266,6 +276,19 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {alignment && (
+        <AlignmentSection
+          session={alignment.session}
+          attempt={alignment.attempt}
+          ra={source.ra}
+          dec={source.dec}
+          altitude={altitude}
+          azimuth={azimuth}
+          showPosition={false}
+          heading
+        />
+      )}
     </div>
   );
 };

@@ -343,7 +343,7 @@ describe('star drawing rule', () => {
     const faintColored = { ra: 10, dec: 10, type: 'star', magnitude: 14, hasCatalogMagnitude: true, colorClass: 'K' };
     expect(isDisplayableStar(faintColored, false, false, 6, 90)).toBe(false);
     expect(isDisplayableStar({ ...faintColored, alwaysShow: true }, false, false, 6, 90)).toBe(true);
-    // The My Stars switch does not hide a listed star that the zoom allows.
+    // The Measured Stars switch does not hide a listed star that the zoom allows.
     expect(isDisplayableStar({ ...faintColored, magnitude: 5 }, false, false, 6, 90)).toBe(true);
     expect(computeSourceBrightness(faintColored, 90)).toBeGreaterThanOrEqual(CLASS_STAR_MIN_BRIGHTNESS);
     expect(starMarkerRadius(faintColored)).toBeGreaterThan(STAR_MARKER_RADIUS_PX);
@@ -371,7 +371,7 @@ describe('Planetarium left column fold', () => {
   /** The column folds to a strip naming the target, opens again, and the sky map stays mounted. */
   it('folds to a strip naming the selected target, and opens again', async () => {
     const { user } = renderPlanetarium();
-    const hide = await screen.findByTitle('Hide target column');
+    const hide = await screen.findByRole('button', { name: /^(Filter )?Targets$/ });
     await user.click(hide);
 
     const strip = screen.getByRole('button', { name: 'Targets, M 31' });
@@ -391,7 +391,7 @@ describe('Planetarium left column fold', () => {
   /** The folded state is remembered under the Planetarium's own key. */
   it('remembers the folded state under its own key', async () => {
     const first = renderPlanetarium();
-    await first.user.click(await screen.findByTitle('Hide target column'));
+    await first.user.click(await screen.findByRole('button', { name: /^(Filter )?Targets$/ }));
     expect(localStorage.getItem('astrometrics:planetarium:targetListCollapsed')).not.toBeNull();
     expect(localStorage.getItem('astrometrics:astronomyManager:targetListCollapsed')).toBeNull();
     first.view.unmount();

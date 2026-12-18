@@ -29,6 +29,8 @@ export interface RadioListManagerProps {
     /** Optional panel shown above the list, such as the target list's catalog/camera filters. */
     topPanel?: React.ReactNode;
     topPanelTitle?: string;
+    /** Optional small control at the right end of the top panel's title row, such as a filter checkbox. */
+    topPanelHeaderContent?: React.ReactNode;
 
     // Customization
     className?: string;
@@ -109,6 +111,7 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
     actions,
     topPanel,
     topPanelTitle = 'Filter',
+    topPanelHeaderContent,
     className = '',
     page = 1,
     onPageChange,
@@ -229,6 +232,7 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
                         className="flex-auto manager__top-panel"
                         onTitleClick={onCollapsedChange ? () => onCollapsedChange(true) : undefined}
                         titleButtonLabel={hideLabel}
+                        headerContent={topPanelHeaderContent}
                     >
                         {topPanel}
                     </SectionPanel>

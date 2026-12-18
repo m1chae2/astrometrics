@@ -14,8 +14,8 @@ export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputE
     label?: React.ReactNode;
     /** A layout-only class. It goes on the label when there is one, otherwise on the box. */
     className?: string;
-    /** "regular" (the default), or "compact": a smaller box and the toolbar's small text, for toolbars. */
-    size?: 'regular' | 'compact';
+    /** "regular" (the default), "compact": a smaller box and the toolbar's small text, for toolbars, or "menu": a full-width row with the list-row text size, padding and hover of a PopoverSelect menu, for checkboxes inside a PopoverMenu. */
+    size?: 'regular' | 'compact' | 'menu';
 }
 
 /**
@@ -26,7 +26,7 @@ export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputE
 export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(({
     label, className, disabled, size = 'regular', ...nativeProps
 }, ref) => {
-    const sizeClass = size === 'compact' ? ' checkbox--compact' : '';
+    const sizeClass = size === 'compact' ? ' checkbox--compact' : size === 'menu' ? ' checkbox--menu' : '';
     if (label === undefined || label === null) {
         return (
             <input

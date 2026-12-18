@@ -204,7 +204,7 @@ describe('Images switch', () => {
     expect(screen.getByRole('checkbox', { name: 'Telescope' })).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: 'FOV Outline' })).toBeTruthy();
     const images = screen.getByRole('checkbox', { name: 'Images' });
-    expect(images.closest('label')?.className).toContain('checkbox--compact');
+    expect(images.closest('label')?.className).toContain('checkbox--menu');
     await userEvent.click(images);
     expect(onToggleImages).toHaveBeenCalledWith(true);
   });

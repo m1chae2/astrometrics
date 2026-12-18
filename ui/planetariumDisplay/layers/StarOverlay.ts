@@ -181,7 +181,7 @@ export interface DrawableStar {
 /**
  * Draws each star once: drops a catalog star that lies on a library star which is itself in
  * the list. Run on the stars that passed the drawing rule, so a catalog star stays when its
- * library twin is hidden (My Stars off, too faint, or off screen).
+ * library twin is hidden (Measured Stars off, too faint, or off screen).
  *
  * @param {DrawableStar[]} stars The stars that passed the drawing rule and are on screen.
  * @returns {DrawableStar[]} The stars without the shadowed catalog stars.
@@ -382,7 +382,7 @@ export function isDisplayableStar(
   } else if (fovDegrees > UNCATALOGED_STAR_MAX_FOV_DEG) {
     return false;
   }
-  // A star in its class color is one the spectral class list shows, so the My Stars
+  // A star in its class color is one the spectral class list shows, so the Measured Stars
   // switch does not hide it.
   return source.colorClass ? true : showMyStars;
 }

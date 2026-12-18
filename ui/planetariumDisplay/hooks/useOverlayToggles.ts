@@ -40,7 +40,7 @@ export interface OverlayToggles {
   /** Show RA/Dec coordinate grid overlay. */
   showGrid: boolean;
   setShowGrid: (value: boolean) => void;
-  /** Show the user's library stars ("My Stars" in the Layers menu) and target markers. */
+  /** Show the user's library stars ("Measured Stars" in the Layers menu) and target markers. */
   showMyStars: boolean;
   setShowMyStars: (value: boolean) => void;
   /** Show bundled constellation stick-figure lines. */

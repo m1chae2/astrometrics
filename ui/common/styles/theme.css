@@ -191,6 +191,7 @@
      (the Planetarium's framing section under the selected object's card). */
   --surface-subcard: color-mix(in srgb, var(--term-bg-light) 92%, transparent);
   --framing-table-max-height: 168px;   /* the framing panel's panel list; a bigger grid scrolls inside it */
+  --popover-menu-viewport-margin: 140px; /* space kept above and below a tall popover menu (toolbar, button, window edge) */
   --compact-menu-max-height: 280px;    /* a compact picker's menu (toolbars); a longer list scrolls */
 
   /* Motion: a section that extends down from a card, and folds back up. */

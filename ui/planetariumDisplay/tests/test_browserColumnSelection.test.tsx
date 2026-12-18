@@ -29,7 +29,7 @@ describe('PlanetariumBrowserColumn selection', () => {
           handleBackToLevelOne: noop, handleLevelOneKeyDown: noop, handleLevelTwoKeyDown: noop,
         }}
         targetBrowser={list([{ id: 'Mirach', value: 'Mirach', label: 'Mirach' }])}
-        targetFilter={{ showOptions: [], showSelectedId: null, handleShowSelect: noop } as never}
+        targetFilter={{ isAboveHorizonOnly: false, handleAboveHorizonOnlyChange: noop } as never}
         targetItems={[]}
         targetEmptyMessage=""
         filterPanel={undefined}

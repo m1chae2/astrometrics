@@ -251,7 +251,7 @@ describe('Planetarium drill-in column', () => {
     expect(levelOneRadio('M 81')).toBeTruthy();
     const show = within(levelOne).getByRole('button', { name: /^Show: Messier/ });
     expect(within(levelOne).getByRole('checkbox', { name: 'Above horizon' })).toBeTruthy();
-    expect(within(levelOne).getByRole('button', { name: /^Sort: A–Z/ })).toBeTruthy();
+    expect(within(levelOne).queryByRole('button', { name: /^Sort/ })).toBeNull();
     await user.click(show);
     await user.click(screen.getByRole('button', { name: /ZWO ASI533MM Pro/ }));
     expect(onCameraChange).toHaveBeenCalledWith('ZWO ASI533MM Pro');

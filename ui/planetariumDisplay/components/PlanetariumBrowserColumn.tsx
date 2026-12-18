@@ -14,10 +14,9 @@ import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import type { SelectableItem } from '../../common/components/SelectableList';
 import type { TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
-import type { SortChoice } from '../../common/hooks/targetListFiltering';
 import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
 import { prefetchAstronomyList } from '../../common/queries/useAstronomyListQuery';
-import { TARGET_SORT_OPTIONS, type TargetListFilter } from '../hooks/useTargetListFilter';
+import type { TargetListFilter } from '../hooks/useTargetListFilter';
 import type { DrillInColumn } from '../hooks/useDrillInColumn';
 import '../../common/styles/segmentedToggle.css';
 
@@ -124,7 +123,7 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
   }, [isStarFilterActive, queryClient]);
 
   // The header row of level 1: the "Show" picker (a catalog, or the targets one camera imaged) is the panel's
-  // title, then the "Sort" picker and the horizon box. The pickers read and set the shared target filter, the
+  // title, then the horizon box. The pickers read and set the shared target filter, the
   // same choices Image Processing's Filter Targets panel shows; only the look differs.
   const showTitlePicker = filterPanel ? (
     <PopoverSelect
@@ -137,15 +136,6 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
   ) : undefined;
   const levelOneHeaderContent = (
     <span className="planetarium-display__header-controls">
-      {filterPanel && (
-        <PopoverSelect
-          label="Sort"
-          size="compact"
-          options={TARGET_SORT_OPTIONS}
-          selectedId={filterPanel.sort}
-          onSelect={(sortId) => { if (sortId) filterPanel.onSortChange(sortId as SortChoice); }}
-        />
-      )}
       <span className="planetarium-display__horizon-filter">
         <Checkbox
           size="compact"

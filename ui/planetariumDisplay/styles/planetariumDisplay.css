@@ -795,12 +795,13 @@
   color: var(--status-red);
 }
 
-/* The Sort picker, the horizon box and the fold button, right-aligned in the level 1 title row. */
+/* The horizon box and the fold button, right-aligned in the level 1 title row. */
 .planetarium-display__header-controls {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-width: 0;
+  /* Never shrinks, so the fold button stays whole; the title picker gives way first. */
+  flex: 0 0 auto;
 }
 
 /* The "Above horizon" box in the level 1 title row. The

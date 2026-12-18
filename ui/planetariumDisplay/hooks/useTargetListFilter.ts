@@ -1,6 +1,6 @@
 /**
  * @file useTargetListFilter.ts
- * @description The Planetarium's target list filters: the "Show" and "Sort" pickers (the shared
+ * @description The Planetarium's target list filters: the "Show" picker (the shared
  * target filter, the same choices as Image Processing's Filter Targets panel), the "Below" horizon
  * badge, and the "Only targets above the horizon" box. It turns the library's target list into the
  * rows the left column shows.
@@ -14,7 +14,6 @@ import type { SelectableItem } from '../../common/components/SelectableList';
 import type { TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
 import {
   CAMERA_ALL, CATALOG_ALL, CATALOG_MESSIER, CATALOG_NGC_IC, CATALOG_NO_IMAGE, CATALOG_PLANETS, CATALOG_STARS,
-  SORT_ALPHABETICAL, SORT_NEWEST,
 } from '../../common/hooks/targetListFiltering';
 
 // Browser storage key for the "Only targets above the horizon" choice, and the key it was saved
@@ -37,12 +36,6 @@ const CATALOG_SHORT_LABELS: Record<string, string> = {
 const SHOW_CATALOG_PREFIX = 'catalog:';
 const SHOW_CAMERA_PREFIX = 'camera:';
 const SHOW_PAIR_ID = 'pair';
-
-/** The "Sort" picker's choices. */
-export const TARGET_SORT_OPTIONS: PopoverSelectOption[] = [
-  { id: SORT_NEWEST, label: 'Newest', title: 'Most recently imaged first' },
-  { id: SORT_ALPHABETICAL, label: 'A–Z', title: 'By name' },
-];
 
 /** What `useTargetListFilter` needs from the display. */
 export interface TargetListFilterInput {
@@ -101,12 +94,9 @@ export const useTargetListFilter = ({
   }, [setIsAboveHorizonOnly]);
 
   // `filteredEntries` is the library's target list with the shared filter and
-  // sort applied; the rows themselves come from the target browser (with star
+  // newest-first sort applied; the rows themselves come from the target browser (with star
   // counts), put in the filtered order.
-  const isTargetFilterInUse = !!filterPanel
-    && (filterPanel.selectedCatalog !== CATALOG_ALL
-      || filterPanel.selectedCamera !== CAMERA_ALL
-      || filterPanel.sort !== SORT_ALPHABETICAL);
+  const isTargetFilterInUse = !!filterPanel;
 
   // The "Show" picker's menu: the catalogs, then one entry per camera. One
   // pick sets one of the two shared filters and clears the other. When both

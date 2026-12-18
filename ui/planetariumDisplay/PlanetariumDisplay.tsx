@@ -39,6 +39,7 @@ import type { PlanetariumSource } from '../common/types/planetariumTypes';
 import { NO_STAR_FILTERS, type StarFilters } from '../common/types/starFilterTypes';
 import { useTargetContext } from '../common/context/TargetContext';
 import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
+import { SORT_NEWEST } from '../common/hooks/targetListFiltering';
 import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { safeParse } from './utils/coordinateUtils';
@@ -196,7 +197,8 @@ export const PlanetariumDisplay: React.FC = () => {
     setSelectedTargetId,
     remoteTargets,
     false,
-    true
+    true,
+    SORT_NEWEST
   );
 
   const selectedTarget = useMemo(() => {
@@ -224,7 +226,7 @@ export const PlanetariumDisplay: React.FC = () => {
   // site is known). Drives the muted "Below" badge and the horizon filter.
   const horizonCheck = useTargetsBelowHorizon(libraryTargets, location, !isLocationLoading, planningTime);
 
-  // The shared target filter (By catalog, By camera, A–Z or Newest), the same
+  // The shared target filter (By catalog or By camera; the list is always newest first), the same
   // one Image Processing shows in its Filter Targets panel, and the horizon box.
   const targetFilter = useTargetListFilter({
     filterPanel: targetList.filterPanel,

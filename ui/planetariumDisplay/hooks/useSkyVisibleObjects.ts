@@ -60,7 +60,7 @@ export interface SkyVisibleObjects {
  * the grid, the horizon and the telescope and field-of-view outlines stay. With no star chip on, the map shows everything.
  *
  * The sky follows the target list's filters: the "Show" pick and "Above horizon only". The
- * search text and the sort order do not change the sky, so typing never makes it flicker. One set
+ * search text does not change the sky, so typing never makes it flicker. One set
  * of visible targets serves both the target circles and the Images layer. The selected target
  * stays drawn.
  *

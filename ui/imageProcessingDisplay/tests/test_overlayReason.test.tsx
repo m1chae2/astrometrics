@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests for the astrometry overlay in Image Processing: the displayed file's path
- * is sent to the backend, and the reason goes into the Astrometry button's tooltip when an image has no sky
+ * is sent to the backend, and the reason is not written inline when an image has no sky
  * solution, instead of inline text.
  */
 import React from 'react';
@@ -42,7 +42,6 @@ function renderPanel(overlayReason: string | null, showAstrometryOverlay = true)
             displayMode="auto-stretch"
             onDisplayModeChange={() => {}}
             showAstrometryOverlay={showAstrometryOverlay}
-            overlayReason={overlayReason}
             allFiles={[]}
             filteredFiles={[]}
             fileFilterText=""
@@ -81,20 +80,9 @@ describe('astrometry overlay for the displayed image', () => {
         expect(result.reason).toBe('No sky solution for this image yet');
     });
 
-    it('puts the reason in the Astrometry button tooltip, not inline', () => {
+    it('does not write the reason inline', () => {
         renderPanel('16,450 named, 404 with no catalog star');
-        expect(screen.getByRole('button', { name: 'Astrometry' }).getAttribute('title')).toBe(
-            'Hide Astrometry Overlay. 16,450 named, 404 with no catalog star'
-        );
         expect(screen.queryByTestId('astrometry-overlay-reason')).toBeNull();
         expect(screen.queryByText('16,450 named, 404 with no catalog star')).toBeNull();
-    });
-
-    it('keeps the plain tooltip when there is no reason or the overlay is off', () => {
-        const { unmount } = renderPanel(null);
-        expect(screen.getByRole('button', { name: 'Astrometry' }).getAttribute('title')).toBe('Hide Astrometry Overlay');
-        unmount();
-        renderPanel('No sky solution for this image yet', false);
-        expect(screen.getByRole('button', { name: 'Astrometry' }).getAttribute('title')).toBe('Show Astrometry Overlay');
     });
 });

@@ -96,7 +96,7 @@
     font-size: var(--compact-font-size);
 }
 
-/* Visible Targets: one line per target. A long name is cut short (the full name is its tooltip). */
+/* Visible Targets: one line per target. A long name is cut short. */
 .visible-targets__table {
     table-layout: fixed;
 }

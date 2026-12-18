@@ -54,14 +54,6 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         expect(onAnalyzeStage).not.toHaveBeenCalled();
     });
 
-    /** The main button's tooltip says it covers the stars of an image stack and the spectra of a spectrum stack. */
-    it('describes both analyses in the main button tooltip', () => {
-        setup();
-        const title = screen.getByRole('button', { name: 'Analyze Target' }).getAttribute('title');
-        expect(title).toContain('stars');
-        expect(title).toContain('spectra');
-    });
-
     /** The menu lists the three stages and reports the picked one. */
     it('reports the picked stage', async () => {
         const user = userEvent.setup();
@@ -91,7 +83,6 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
         const astrometry = screen.getByRole('menuitem', { name: /Astrometry/ });
         expect(astrometry.getAttribute('aria-disabled')).toBe('true');
-        expect(astrometry.getAttribute('title')).toBe('Stack the luminance frames or select a frame first');
         expect(screen.getByRole('menuitem', { name: /Spectroscopy/ }).getAttribute('aria-disabled')).toBe('true');
         await user.click(astrometry);
         expect(onAnalyzeStage).not.toHaveBeenCalled();
@@ -104,16 +95,14 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));
         const spectroscopy = screen.getByRole('menuitem', { name: /Spectroscopy/ });
         expect(spectroscopy.getAttribute('aria-disabled')).toBe('true');
-        expect(spectroscopy.getAttribute('title')).toContain('spectral');
         expect(screen.getByRole('menuitem', { name: /Photometry/ }).getAttribute('aria-disabled')).toBeNull();
     });
 
-    /** A reason from the panel turns the main click off and becomes its tooltip. */
+    /** A reason from the panel turns the main click off and turns it off. */
     it('turns the main click off with a reason', () => {
         setup({ analyzeDisabledReason: 'Select a file first' });
         const main = screen.getByRole('button', { name: 'Analyze Target' }) as HTMLButtonElement;
         expect(main.disabled).toBe(true);
-        expect(main.getAttribute('title')).toBe('Select a file first');
     });
 
     /** While a job runs, Cancel replaces the split button in its place; when the job ends the split button returns. */

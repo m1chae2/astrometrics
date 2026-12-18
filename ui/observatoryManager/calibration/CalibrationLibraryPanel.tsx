@@ -83,7 +83,7 @@ export function formatExposure(seconds: number | null | undefined): string {
  */
 export const CalibrationLibraryPanel: React.FC = () => {
     // The ingest button changes the live library, so a past night greys it.
-    const { isLive, liveOnlyReason } = useObservatoryNight();
+    const { isLive } = useObservatoryNight();
     const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
     const [chosenCamera, setChosenCamera] = useState<string | null>(null);
     const [activeKind, setActiveKind] = useState<CalibrationKind>('dark');
@@ -284,7 +284,6 @@ export const CalibrationLibraryPanel: React.FC = () => {
                     variant="primary"
                     size="small"
                     disabled={!isLive}
-                    title={isLive ? undefined : liveOnlyReason}
                     onClick={() => setIsIngestModalOpen(true)}
                 >
                     {ingestionState.isActive ? 'Ingesting…' : 'Ingest frames'}
@@ -311,7 +310,6 @@ export const CalibrationLibraryPanel: React.FC = () => {
                         fit
                         onClick={refreshAll}
                         aria-label="Refresh calibration library"
-                        title="Refresh calibration library"
                     >
                         ↻
                     </Button>

@@ -40,7 +40,7 @@ export const StarBadges: React.FC<StarBadgesProps> = ({ star }) => {
     return (
         <>
             {chips.map((chip) => (
-                <Badge key={chip.text} tone={TONE_FOR_KIND[chip.tone]} title={chip.title}>{chip.text}</Badge>
+                <Badge key={chip.text} tone={TONE_FOR_KIND[chip.tone]}>{chip.text}</Badge>
             ))}
         </>
     );

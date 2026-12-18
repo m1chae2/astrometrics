@@ -41,8 +41,6 @@ interface ViewerPanelContainerProps {
   showAstrometryOverlay?: boolean;
   onToggleAstrometryOverlay?: () => void;
   isLoadingOverlay?: boolean;
-  /** Why no overlay markers are drawn (for example, no sky solution), or null. */
-  overlayReason?: string | null;
   onStarClick?: (star: AstrometryOverlayStar) => void;
   selectedStarId?: string | null;
   /** True when the target has a stack; raw frames are then shown turned to match it. */
@@ -93,7 +91,7 @@ interface ViewerPanelContainerProps {
 export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
   fitsRendererRef, imageUrl, imageBlob, imageFrameInfo, loading, error, selectedTarget,
   autoPanTrigger, disableStretch, displayMode, onDisplayModeChange,
-  overlayStars, overlayObjects, showAstrometryOverlay, onToggleAstrometryOverlay, isLoadingOverlay, overlayReason, onStarClick,
+  overlayStars, overlayObjects, showAstrometryOverlay, onToggleAstrometryOverlay, isLoadingOverlay, onStarClick,
   selectedStarId, matchStackTurn, blink, shownFile, focusStar,
   detectionsEnabled, onDetectionsChange, restoreView, onViewChange,
   allFiles, filteredFiles, fileFilterText, setFileFilterText, fileBrowserCamera, setFileBrowserCamera, selectedOptic, setSelectedOptic,
@@ -116,14 +114,6 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
     return null;
   }, [shownFile, selectedFile, imageFrameInfo]);
 
-  // The Astrometry button explains itself on hover; the result counts or the reason the overlay is empty follow.
-  const astrometryBase = isLoadingOverlay
-    ? "Getting astrometry results"
-    : (showAstrometryOverlay ? "Hide Astrometry Overlay" : "Show Astrometry Overlay");
-  const astrometryTooltip = showAstrometryOverlay && overlayReason && !isLoadingOverlay
-    ? `${astrometryBase}. ${overlayReason}`
-    : astrometryBase;
-
   return (
     <div className="image-processing-display__center">
       <SectionPanel
@@ -141,7 +131,6 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
               active={showAstrometryOverlay}
               onClick={onToggleAstrometryOverlay}
               disabled={isLoadingOverlay}
-              title={astrometryTooltip}
             >
               {isLoadingOverlay ? "Getting stars" : "Astrometry"}
             </Button>
@@ -152,11 +141,6 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
                   active={blink.blinkOn}
                   disabled={!blink.ready}
                   onClick={blink.toggle}
-                  title={
-                    blink.ready
-                      ? 'Switch between this frame and a typical frame of its session, at the same star (B)'
-                      : (blink.loading ? 'Choosing a typical frame' : blink.unavailableReason)
-                  }
                 >
                   Blink
                 </Button>
@@ -165,10 +149,10 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
                 )}
               </>
             )}
-            <Button size="small" onClick={() => fitsRendererRef.current?.zoomIn()} title="Zoom In">+</Button>
-            <Button size="small" disabled={viewAtMinimumZoom} onClick={() => fitsRendererRef.current?.zoomOut()} title="Zoom Out">-</Button>
-            <Button size="small" onClick={() => fitsRendererRef.current?.zoomToFit()} title="Zoom to Fit">Fit</Button>
-            <Button size="small" onClick={() => fitsRendererRef.current?.zoomToScale(1.0)} title="Actual Size">1:1</Button>
+            <Button size="small" onClick={() => fitsRendererRef.current?.zoomIn()}>+</Button>
+            <Button size="small" aria-label="Zoom out" disabled={viewAtMinimumZoom} onClick={() => fitsRendererRef.current?.zoomOut()}>-</Button>
+            <Button size="small" onClick={() => fitsRendererRef.current?.zoomToFit()}>Fit</Button>
+            <Button size="small" aria-label="Actual size" onClick={() => fitsRendererRef.current?.zoomToScale(1.0)}>1:1</Button>
             <SwitchDisplayButton targetDisplay="Image Viewer" selectedTarget={selectedTarget} />
           </div>
         }
@@ -205,13 +189,11 @@ export const ViewerPanelContainer: React.FC<ViewerPanelContainerProps> = ({
         onCollapsedChange={setBrowserCollapsed}
         stripTitle="File Browser"
         selectedLabel={`${filteredFiles.length} frames`}
-        showLabel="Expand the File Browser"
       >
         <SectionPanel
           title="File Browser"
           className="image-processing-display__browser-section"
           onTitleClick={() => setBrowserCollapsed(true)}
-          titleButtonLabel="Collapse the File Browser to a tab bar"
           headerContent={
             <div className="image-processing-display__browser-header">
               <FileBrowserToolbar

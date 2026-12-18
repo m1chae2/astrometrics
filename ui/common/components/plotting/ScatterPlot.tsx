@@ -1,6 +1,5 @@
 import { readThemeToken } from '../../utils/themeToken';
 import React, { useEffect, useRef } from 'react';
-import { themedHoverLabel } from '../../utils/plotHoverLabel';
 import { loadPlotly, PlotlyStatic, PlotlyTrace } from '../../utils/plotTools';
 import '../../styles/plotting.css';
 
@@ -64,7 +63,7 @@ export const ScatterPlot: React.FC<Props> = ({
                 font: { color: readThemeToken('--plot-font', '#fff'), size: 10 },
                 margin: { l: 25, r: 25, b: 25, t: 10 },
                 showlegend: false,
-                hoverlabel: themedHoverLabel(),
+                hovermode: false,
                 autosize: true,
                 xaxis: {
                     gridcolor: '#444',

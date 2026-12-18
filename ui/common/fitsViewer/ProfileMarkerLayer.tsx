@@ -52,8 +52,6 @@ export const ProfileMarkerLayer: React.FC<Props> = ({ marker }) => (
       cx={marker.screenX}
       cy={marker.screenY}
       r={marker.radius}
-    >
-      <title>{marker.starFound ? 'Circle one FWHM across' : 'Center of the measurement'}</title>
-    </circle>
+    />
   </svg>
 );

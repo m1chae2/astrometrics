@@ -38,7 +38,7 @@ const NO_CAPTURE_TARGET_REASON = 'The telescope is not pointing at a target. Sle
 export interface CapabilityGate {
     /** True when the app may not command this capability. */
     disabled: boolean;
-    /** Why it is off; shown on hover and by the info button. */
+    /** Why it is off; shown by the info button. */
     reason: string;
 }
 
@@ -98,7 +98,7 @@ export interface TelescopeControlPanelProps {
 
     /** True when the app may not command the equipment. The live controls are then greyed out. */
     commandsDisabled?: boolean;
-    /** Why commands are off; shown by the header button and on hover. */
+    /** Why commands are off; shown by the header button. */
     commandsDisabledReason?: string;
     /** Per-capability gates. A group left out uses `commandsDisabled`. */
     capabilityGates?: TelescopeCapabilityGates;

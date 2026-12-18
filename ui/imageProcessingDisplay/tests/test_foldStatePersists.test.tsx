@@ -70,44 +70,44 @@ describe('Image Processing fold state', () => {
 
     it('keeps folded panels folded after a refresh', async () => {
         const first = renderDisplay();
-        await userEvent.click(await screen.findByTitle('Collapse down'));
-        await userEvent.click(screen.getByTitle('Collapse to the right'));
-        await userEvent.click(screen.getByTitle('Collapse the File Browser to a tab bar'));
+        await userEvent.click(await screen.findByRole('button', { name: 'Image Controls', expanded: true }));
+        await userEvent.click(screen.getByRole('button', { name: 'Frame Analysis', expanded: true }));
+        await userEvent.click(screen.getByRole('button', { name: 'File Browser', expanded: true }));
         first.unmount();
 
         renderDisplay();
-        expect(await screen.findByTitle('Expand Frame Analysis')).toBeTruthy();
-        expect(screen.getByTitle(/^File Browser, \d+ frames$/)).toBeTruthy();
+        expect(await screen.findByRole('button', { name: 'Frame Analysis', expanded: false })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /^File Browser, \d+ frames$/ })).toBeTruthy();
         // Image Controls was folded too; it stays folded once the column opens again.
-        await userEvent.click(screen.getByTitle('Expand Frame Analysis'));
-        expect(screen.getByTitle('Expand Image Controls')).toBeTruthy();
+        await userEvent.click(screen.getByRole('button', { name: 'Frame Analysis', expanded: false }));
+        expect(screen.getByRole('button', { name: 'Image Controls', expanded: false })).toBeTruthy();
     });
 
     it('opens every panel when storage throws', async () => {
         vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
         vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
         renderDisplay();
-        expect(await screen.findByTitle('Collapse to the right')).toBeTruthy();
-        expect(screen.getByTitle('Collapse down')).toBeTruthy();
-        expect(screen.getByTitle('Collapse the File Browser to a tab bar')).toBeTruthy();
+        expect(await screen.findByRole('button', { name: 'Frame Analysis', expanded: true })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Image Controls', expanded: true })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'File Browser', expanded: true })).toBeTruthy();
         // Folding still works for this session even though nothing can be saved.
-        await userEvent.click(screen.getByTitle('Collapse down'));
-        expect(screen.getByTitle('Expand Image Controls')).toBeTruthy();
+        await userEvent.click(screen.getByRole('button', { name: 'Image Controls', expanded: true }));
+        expect(screen.getByRole('button', { name: 'Image Controls', expanded: false })).toBeTruthy();
     });
 
     it('folds Frame Analysis and Image Controls together and opens both again', async () => {
         renderDisplay();
-        const hide = await screen.findByTitle('Collapse to the right');
+        const hide = await screen.findByRole('button', { name: 'Frame Analysis', expanded: true });
         expect(hide.getAttribute('aria-expanded')).toBe('true');
-        expect(screen.getByTitle('Collapse down')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Image Controls', expanded: true })).toBeTruthy();
         await userEvent.click(hide);
-        const show = screen.getByTitle('Expand Frame Analysis');
+        const show = screen.getByRole('button', { name: 'Frame Analysis', expanded: false });
         expect(show.getAttribute('aria-expanded')).toBe('false');
         // Image Controls goes with the column: neither its panel nor a tab for it is left.
-        expect(screen.queryByTitle('Collapse down')).toBeNull();
-        expect(screen.queryByTitle('Expand Image Controls')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Image Controls', expanded: true })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Image Controls', expanded: false })).toBeNull();
         await userEvent.click(show);
-        expect(screen.getByTitle('Collapse to the right')).toBeTruthy();
-        expect(screen.getByTitle('Collapse down')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Frame Analysis', expanded: true })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Image Controls', expanded: true })).toBeTruthy();
     });
 });

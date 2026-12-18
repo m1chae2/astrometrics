@@ -80,18 +80,10 @@ describe('StarShapesSummary', () => {
 });
 
 describe('hover label', () => {
-    it('sits above the hovered bar, without an arrow, and goes away when the pointer leaves', () => {
+    it('shows no hover label on any trace', () => {
         const frames = report().frames!;
         render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
-        act(() => plotProps.current!.onHover!({ points: [{ text: 'a.fits<br>when', bbox: { x0: 100, x1: 140, y0: 50 } }] }));
-        const tip = screen.getByTestId('star-shape-tip');
-        expect(tip.textContent).toBe('a.fitswhen');
-        expect(tip.style.left).toBe('120px');
-        expect(tip.style.top).toBe('50px');
-        expect(tip.querySelector('svg, path')).toBeNull();
         expect(plotProps.current!.data.every((trace: { hoverinfo: string }) => trace.hoverinfo === 'none')).toBe(true);
-        act(() => plotProps.current!.onUnhover!());
-        expect(screen.queryByTestId('star-shape-tip')).toBeNull();
     });
 });
 
@@ -226,7 +218,7 @@ describe('frame status timeline hover and click', () => {
 describe('frame status timeline outline', () => {
     const outline = () => (plotProps.current!.layout.shapes as Array<{ type: string; x0: number; x1: number; y0: number; y1: number }>).filter((shape) => shape.type === 'rect');
 
-    it('stays on the bar through the click, the viewer load, a re-read of the statuses, hover and unhover', () => {
+    it('stays on the bar through the click, the viewer load, a re-read of the statuses, a hover', () => {
         const props = () => ({ review: review(), frameReport: report(), frameStatuses: statusesOf(report().frames!), onSelectFrame: () => {} });
         const view = render(<StarShapesSummary {...props()} selectedPath={null} />);
         expect(outline()).toHaveLength(0);
@@ -235,8 +227,6 @@ describe('frame status timeline outline', () => {
         const first = outline()[0];
         expect(first).toBeDefined();
         view.rerender(<StarShapesSummary {...props()} selectedPath="/lib/d.fits" />);
-        act(() => { plotProps.current!.onHover!({ points: [{ text: 'd', bbox: { x0: 0, x1: 4, y0: 0 } }] }); });
-        act(() => { plotProps.current!.onUnhover!(); });
         expect(outline()).toEqual([first]);
         // The same frame written with backslashes or inside _excluded still gets the outline; another frame moves it.
         view.rerender(<StarShapesSummary {...props()} selectedPath={"\\lib\\d.fits"} />);
@@ -283,7 +273,7 @@ describe('frame status timeline pan', () => {
 });
 
 describe('frame status timeline bars', () => {
-    it('draws no text on the plot; the file name and time are only in the hover tooltip', () => {
+    it('draws no text on the plot; the file name and time are not on the plot', () => {
         const chart = buildStarShapeChart(review().series ?? [], new Set(), '/lib/a.fits', report().frames, statusesOf(report().frames!));
         expect(chart.traces.length).toBeGreaterThan(0);
         for (const trace of chart.traces) {

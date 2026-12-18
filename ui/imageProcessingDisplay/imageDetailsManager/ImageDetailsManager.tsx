@@ -3,7 +3,6 @@ import '../imageProcessingDisplay.css';
 import { Button } from '../../common/components/Button';
 import { SplitButton, type SplitButtonOption } from '../../common/components/SplitButton';
 import {
-  ANALYZE_TARGET_TOOLTIP,
   describeStageAvailability,
   type AnalysisSelectionInput,
   type AnalysisStage,
@@ -19,7 +18,7 @@ const POST_PROCESS_ID = 'post-process';
 /** The id of the Check Frames entry in the Stack Frames menu. */
 const CHECK_FRAMES_ID = 'check-frames';
 
-/** The stages in the Analyze Target menu. The short text is only the tooltip of an available stage. */
+/** The stages in the Analyze Target menu.  */
 const ANALYSIS_STAGE_MENU: { id: AnalysisStage; label: string; detail: string }[] = [
   { id: 'astrometry', label: 'Astrometry', detail: 'Solve the stack to find where the stars are' },
   { id: 'photometry', label: 'Photometry', detail: 'Needs a solved stack: run Astrometry first' },
@@ -68,7 +67,7 @@ export interface ImageDetailsManagerProps {
   hasNoFiles?: boolean;
   /** Callback to start analysis. */
   onAnalyze?: () => void;
-  /** When set, the main Analyze Target click is off and this text is its tooltip. */
+  /** When set, the main Analyze Target click is off and this is why. */
   analyzeDisabledReason?: string;
   /** What the menu needs to know about stacks and the selected file, to turn stages on or off. */
   analysisSelectionInput?: AnalysisSelectionInput;
@@ -145,16 +144,11 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
       id: POST_PROCESS_ID,
       label: 'Post Process Target',
       disabled: stacksToRemake.length === 0,
-      title: stacksToRemake.length === 0
-        ? 'This target has no stack yet. Stack the frames first.'
-        : 'Make the picture again from the existing stack, without stacking. Uses your current settings.',
     },
     {
       id: CHECK_FRAMES_ID,
       label: 'Check Frames',
       disabled: Boolean(checkFramesBlockedReason) || checkFrames.busy || !framesToStack,
-      title: checkFramesBlockedReason
-        ?? 'Show which frames stacking would set aside and which calibration frames it would use, without stacking.',
     },
   ];
 
@@ -186,7 +180,6 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
               <SplitButton
                 label="Analyze Target"
                 menuLabel="Choose an analysis stage"
-                title={analyzeDisabledReason ?? ANALYZE_TARGET_TOOLTIP}
                 fill
                 disabled={hasNoFiles || isProcessing || Boolean(analyzeDisabledReason)}
                 onClick={() => {
@@ -218,11 +211,6 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
                   ? "Stacking requires matching cameras"
                   : hasMultipleOptics ? "Pick one optic to stack" : "Stack Frames"}
                 menuLabel="Choose a stacking action"
-                title={hasMultipleCameras
-                  ? `Mixed Sensors: ${selectedCameras?.join(', ')}`
-                  : hasMultipleOptics
-                    ? `These frames come from more than one optic (${selectedOptics?.join(', ')} mm). Pick one optic to stack.`
-                    : "Stack the frames"}
                 fill
                 disabled={hasMultipleCameras || hasMultipleOptics || hasNoFiles || isAnalyzing}
                 onClick={onProcess}
@@ -242,7 +230,6 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
               <SplitButton
                 label="Post Processing..."
                 menuLabel="Choose a stacking action"
-                title="Making the picture again. This can take a minute."
                 fill
                 busy
                 onClick={() => undefined}

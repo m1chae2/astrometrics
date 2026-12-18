@@ -126,7 +126,7 @@ export const HealthDetail: React.FC<{ health: CalibrationSetHealth }> = ({ healt
                     <span>Files to look at:</span>
                     <ul>
                         {concerns.slice(0, MAXIMUM_CONCERNS_SHOWN).map((concern) => (
-                            <li key={concern.path} title={concern.reason}>
+                            <li key={concern.path}>
                                 {concern.path.split('/').pop()} — {concern.reason}
                             </li>
                         ))}

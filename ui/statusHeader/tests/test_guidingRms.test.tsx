@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests for the GUIDE item in the status header: the total RMS
- * from the newest sample, the dash for missing or stale data, and the tooltip.
+ * from the newest sample, the dash for missing or stale data, and the accessible name.
  */
 
 import React from 'react';
@@ -82,12 +82,11 @@ describe('StatusHeader guiding RMS', () => {
     expect(screen.getByTestId('guiding-rms-value').textContent).toBe('—');
   });
 
-  /** The tooltip splits the total into its RA and Dec parts. */
-  it('shows the RA and Dec split in the tooltip', () => {
+  /** The accessible name splits the total into its RA and Dec parts. */
+  it('shows the RA and Dec split in the accessible name', () => {
     setGuidingHistory([{ time: NOW_SECONDS - 1, rmsRa: 0.32, rmsDec: 0.21 }]);
     render(<StatusHeader />);
     const item = screen.getByTestId('guiding-rms-value').parentElement as HTMLElement;
-    expect(item.getAttribute('title')).toBe('RA 0.32″ · Dec 0.21″');
     expect(item.getAttribute('aria-label')).toContain('RA 0.32″ · Dec 0.21″');
   });
 });

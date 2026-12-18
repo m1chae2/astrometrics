@@ -89,7 +89,7 @@
     white-space: nowrap;
 }
 
-/* A chip with a short label shows the short word in narrow windows. The full text stays in the tooltip. */
+/* A chip with a short label shows the short word in narrow windows. The full text stays in the accessible name. */
 .status-chip__word--short {
     display: none;
 }

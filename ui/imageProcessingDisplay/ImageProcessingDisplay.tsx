@@ -282,9 +282,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
     [isStackShown, namedOverlayStars]
   );
   const overlayStars = isStackShown ? namedOverlayStars : libraryStars;
-  const overlayReason: string | null = isStackShown
-    ? stackOverlay.reason
-    : overlayQuery.data?.reason ?? null;
   // A stack shows the loading state while its names are read or made, so a switched-on button with
   // nothing drawn yet says it is working.
   const isLoadingOverlay = showAstrometryOverlay && (isStackShown
@@ -683,8 +680,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
       actionsTitle="Target Controls"
       collapsed={targetListCollapsed}
       onCollapsedChange={setTargetListCollapsed}
-      hideLabel="Hide target list"
-      showLabel="Show target list"
       // Searchable target list with grouping
       items={allItems}
       selectedId={selectedTarget}
@@ -726,7 +721,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
       showAstrometryOverlay={showAstrometryOverlay}
       onToggleAstrometryOverlay={handleToggleAstrometryOverlay}
       isLoadingOverlay={isLoadingOverlay}
-      overlayReason={overlayReason}
       onStarClick={handleStarClick}
       selectedStarId={selectedStarId}
       // Raw frames are shown turned to match the stack, so the two sides of a meridian flip look alike.

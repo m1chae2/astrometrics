@@ -21,7 +21,7 @@ export interface StackAstrometryOverlay {
   objects: AstrometryOverlayObject[];
   /** The count line, "N named stars, M with photometry", or null until the names are read. */
   countText: string | null;
-  /** One line for the button's tooltip: progress, the count line and notes, or why nothing is drawn. */
+  /** One line of status: progress, the count line and notes, or why nothing is drawn. */
   reason: string | null;
   /** True while the names are being read or made. */
   isLoading: boolean;

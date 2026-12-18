@@ -1,6 +1,6 @@
 /*
  * Star overlay of the FITS viewer: the star reticles and name badges (StarLabelLayer), the marker
- * layer whose custom properties set the circle colors (FitsRenderer), and the hover tooltip.
+ * layer whose custom properties set the circle colors (FitsRenderer).
  * Both the Image Processing display and the Image Viewer use it, so it lives with the viewer.
  */
 
@@ -272,21 +272,4 @@
   font-size: var(--small-font-size);
   font-variant-numeric: tabular-nums;
   white-space: pre;
-}
-
-/* Name shown when the pointer is over a star with no label. */
-.fits-renderer__star-tooltip {
-  position: absolute;
-  display: flex;
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: var(--radius-md);
-  /* Opaque, so labels under the tooltip never show through its text. */
-  background: var(--grey-darkest);
-  border: 1px solid var(--ubuntu-cyan);
-  color: var(--text-primary);
-  font-size: var(--small-font-size);
-  pointer-events: none;
-  white-space: nowrap;
-  z-index: 5;
 }

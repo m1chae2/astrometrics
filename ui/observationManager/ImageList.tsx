@@ -67,7 +67,6 @@ export const ImageList: React.FC<Props> = ({ items, onRemove, onEdit }) => {
                                         size="square"
                                         onClick={() => onEdit(item)}
                                         className="image-list__edit-btn"
-                                        title="Edit row"
                                         aria-label={`Edit row ${idx + 1}`}
                                     >
                                         ✎
@@ -78,7 +77,6 @@ export const ImageList: React.FC<Props> = ({ items, onRemove, onEdit }) => {
                                     size="square"
                                     onClick={() => onRemove(item.targetId, item.uuid || item.id)}
                                     className="image-list__remove-btn"
-                                    title="Remove row"
                                     aria-label={`Remove row ${idx + 1}`}
                                 >
                                     ✕

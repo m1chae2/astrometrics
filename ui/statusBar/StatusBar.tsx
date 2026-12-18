@@ -77,7 +77,7 @@ export const StatusBar: React.FC = () => {
   return (
     <footer className="status-bar" role="contentinfo" aria-label="Observatory status bar">
       <div className="status-bar__left">
-        <div className="status-bar__item" title={`Mount: ${telescope.connectionStatus || 'Disconnected'}`}>
+        <div className="status-bar__item" role="group" aria-label={`Mount: ${telescope.connectionStatus || 'Disconnected'}`}>
           <span
             className={`status-bar__dot status-bar__dot--${
               isTelescopeConnected ? 'connected' : 'disconnected'
@@ -89,7 +89,7 @@ export const StatusBar: React.FC = () => {
 
         <span className="status-bar__divider" aria-hidden="true" />
 
-        <div className="status-bar__item status-bar__item--coords" title="Equatorial Coordinates">
+        <div className="status-bar__item status-bar__item--coords" role="group" aria-label="Equatorial coordinates">
           <span className="status-bar__label">RA</span>
           <span className="status-bar__value status-bar__value--coord">{ra}</span>
           <span className="status-bar__label" style={{ marginLeft: '6px' }}>DEC</span>
@@ -98,7 +98,7 @@ export const StatusBar: React.FC = () => {
 
         <span className="status-bar__divider" aria-hidden="true" />
 
-        <div className="status-bar__item status-bar__item--coords" title="Horizontal Coordinates">
+        <div className="status-bar__item status-bar__item--coords" role="group" aria-label="Horizontal coordinates">
           <span className="status-bar__label">ALT</span>
           <span className="status-bar__value status-bar__value--coord">{alt}</span>
           <span className="status-bar__label" style={{ marginLeft: '6px' }}>AZ</span>
@@ -107,7 +107,7 @@ export const StatusBar: React.FC = () => {
       </div>
 
       <div className="status-bar__right">
-        <div className="status-bar__item" title="Ambient Temperature">
+        <div className="status-bar__item" role="group" aria-label="Ambient temperature">
           <svg className="status-bar__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 2a3 3 0 0 0-3 3v7a5 5 0 1 0 6 0V5a3 3 0 0 0-3-3z" />
           </svg>
@@ -117,7 +117,7 @@ export const StatusBar: React.FC = () => {
           </span>
         </div>
 
-        <div className="status-bar__item" title="Relative Humidity">
+        <div className="status-bar__item" role="group" aria-label="Relative humidity">
           <svg className="status-bar__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
           </svg>
@@ -129,7 +129,7 @@ export const StatusBar: React.FC = () => {
 
         <span className="status-bar__divider" aria-hidden="true" />
 
-        <div className="status-bar__item" title={`Backend Server: ${isSocketConnected ? 'Online' : 'Offline'}`}>
+        <div className="status-bar__item" role="group" aria-label={`Backend server: ${isSocketConnected ? 'Online' : 'Offline'}`}>
           <span
             className={`status-bar__dot status-bar__dot--${
               isSocketConnected ? 'connected' : 'disconnected'

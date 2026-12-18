@@ -6,7 +6,7 @@
 import React from 'react';
 import './Checkbox.css';
 
-export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
+export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size' | 'title'> {
     /**
      * The visible label. The box sits inside the label, so a click on the text toggles it. Leave it
      * out for a box with no text, such as a table row selector, and then pass `aria-label`.

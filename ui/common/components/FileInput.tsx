@@ -5,7 +5,7 @@
 
 import React from 'react';
 
-export type FileInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>;
+export type FileInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'title'>;
 
 /**
  * A file picker input.

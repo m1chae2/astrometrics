@@ -24,7 +24,6 @@ vi.mock('../../common/fitsViewer/FitsViewerManager', () => ({
 }));
 
 import { TargetViewerManager } from '../targetViewerManager/TargetViewerManager';
-import { NO_STACK_TOOLTIP } from '../../common/fitsViewer/AstrometryToggle';
 import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
 
 const STARS = [
@@ -62,11 +61,10 @@ describe('Image Viewer Astrometry switch', () => {
     expect(viewerProps.showDetections).toBeUndefined();
   });
 
-  it('is disabled with a reason for a target with no imaging stack', () => {
+  it('is disabled for a target with no imaging stack', () => {
     renderManager({ stackPath: null });
     const toggle = screen.getByRole('button', { name: 'Astrometry' }) as HTMLButtonElement;
     expect(toggle.disabled).toBe(true);
-    expect(toggle.title).toBe(NO_STACK_TOOLTIP);
     expect(callBackendMock).not.toHaveBeenCalled();
   });
 
@@ -77,8 +75,6 @@ describe('Image Viewer Astrometry switch', () => {
     await waitFor(() => expect((viewerProps.overlayStars as unknown[] | undefined)?.length).toBe(2));
     expect(viewerProps.showOverlay).toBe(true);
     expect((viewerProps.overlayStars as AstrometryOverlayStar[]).map((star) => star.hasPhotometry)).toEqual([true, false]);
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Astrometry' }) as HTMLButtonElement).title)
-      .toContain('2 named stars, 1 with photometry'));
     expect(callBackendMock).toHaveBeenCalledWith(
       'analysis:get_stack_identification', { target_id: 'M 81', stack_path: '/stack/M81.fits' },
     );

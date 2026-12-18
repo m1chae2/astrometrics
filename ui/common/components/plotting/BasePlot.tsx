@@ -1,14 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { themedHoverLabel } from '../../utils/plotHoverLabel';
 import { loadPlotly, PlotlyStatic, PlotlyTrace, attachClickHandler, detachClickHandler } from '../../utils/plotTools';
 
 /**
- * Adds the themed hover label to a layout, unless the layout sets its own.
+ * Turns hover labels off, unless the layout sets its own hover mode (a chart whose marks are clicked needs one).
  * @param layout The caller's layout.
  * @returns The layout to give Plotly.
  */
-function withThemedHover(layout: Record<string, any>): Record<string, any> {
-    return { hoverlabel: themedHoverLabel(), ...layout };
+function withHoverOff(layout: Record<string, any>): Record<string, any> {
+    return { hovermode: false, ...layout };
 }
 
 export interface BasePlotProps {
@@ -89,7 +88,7 @@ export const BasePlot: React.FC<BasePlotProps> = ({
             const P = await loadPlotly();
             if (!mounted || !node) return;
             const initial = latestPropsRef.current;
-            await P.newPlot(node, initial.data, withThemedHover(initial.layout), initial.config);
+            await P.newPlot(node, initial.data, withHoverOff(initial.layout), initial.config);
             created = true;
             // plotlyRef is set only after newPlot() has finished: the update
             // effect treats a non-null value as "safe to call react() here".
@@ -139,7 +138,7 @@ export const BasePlot: React.FC<BasePlotProps> = ({
             // Skip if the graph was torn down while this call waited its turn.
             if (plotlyRef.current !== P) return;
             const latest = latestPropsRef.current;
-            await P.react(node, latest.data, withThemedHover(latest.layout), latest.config);
+            await P.react(node, latest.data, withHoverOff(latest.layout), latest.config);
         });
 
         if (onClick) {

@@ -187,7 +187,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
         side="right"
         onCollapsedChange={setAnalysisCollapsed}
         stripTitle="Frame Analysis"
-        showLabel="Expand Frame Analysis"
       >
         {null}
       </CollapsibleColumn>
@@ -199,7 +198,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
       <SectionPanel
         title="Frame Analysis"
         onTitleClick={() => setAnalysisCollapsed(true)}
-        titleButtonLabel="Collapse to the right"
         className="image-processing-display__analysis-section frame-analysis-panel flex-fill"
         headerContent={
           <Tabs
@@ -279,7 +277,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
           title="Image Controls"
           collapsed="down"
           onTitleClick={() => setControlsCollapsed(false)}
-          titleButtonLabel="Expand Image Controls"
         >
           {null}
         </SectionPanel>
@@ -288,7 +285,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
         title="Image Controls"
         className="flex-auto"
         onTitleClick={() => setControlsCollapsed(true)}
-        titleButtonLabel="Collapse down"
       >
         <ImageDetailsManager
           selectedTarget={selectedTarget}

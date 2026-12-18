@@ -77,7 +77,6 @@ const JobRow: React.FC<{
                             })
                         );
                     }}
-                    title="Inspect in Command Console"
                 >
                     Console
                 </Button>

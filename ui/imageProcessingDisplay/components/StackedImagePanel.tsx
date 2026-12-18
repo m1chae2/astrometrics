@@ -128,7 +128,7 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             <div className={`stacked-image-panel__row ${isViewing ? 'stacked-image-panel__row--active' : ''}`} key={label}>
                 <div className="stacked-image-panel__info">
                     <span className="stacked-image-panel__label">{label}:</span>
-                    <span className="stacked-image-panel__value" title={imagePath}>{filename}</span>
+                    <span className="stacked-image-panel__value">{filename}</span>
                 </div>
                 <div className="stacked-image-panel__actions">
                     {onShowHeader && (
@@ -136,7 +136,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
                             variant="secondary"
                             size="small"
                             onClick={() => onShowHeader(imagePath)}
-                            title="View FITS Header Info"
                         >
                             Header Info
                         </Button>
@@ -146,7 +145,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
                         size="small"
                         active={isViewing}
                         onClick={() => onView(imagePath)}
-                        title={`View ${label.toLowerCase()}`}
                     >
                         {isViewing ? 'Viewing' : 'View'}
                     </Button>
@@ -185,7 +183,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
                     <span className="stacked-image-panel__label">Plate Scale:</span>
                     <span
                         className="stacked-image-panel__exposure-value"
-                        title="From the stack's plate solution. The focal length follows from the scale and the camera's pixel size."
                     >
                         {formatPlateScale(geometry)}
                     </span>
@@ -194,7 +191,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
                     <span className="stacked-image-panel__label">Rotation:</span>
                     <span
                         className="stacked-image-panel__exposure-value"
-                        title="The direction the top of the image points on the sky, measured from north toward east."
                     >
                         {formatRotation(geometry)}
                     </span>

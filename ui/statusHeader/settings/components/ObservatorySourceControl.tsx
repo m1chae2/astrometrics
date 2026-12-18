@@ -48,7 +48,7 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     confirmLines.push('The backend restarts and the page reloads when it is back.');
 
     /**
-     * Why a button cannot be pressed, shown as its tooltip, or undefined when it can.
+     * Why a button cannot be pressed, or undefined when it can.
      * @param source The button's source.
      * @return The reason, or undefined.
      */
@@ -71,7 +71,6 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                 pressed={isActive}
                 pending={switching && !isActive}
                 disabled={switching || reason !== undefined}
-                title={reason}
                 onClick={() => { if (!isActive) setAsking(source); }}
             >
                 {source === 'real' ? 'REAL' : 'SIMULATED'}

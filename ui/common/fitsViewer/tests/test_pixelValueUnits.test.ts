@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  RAW_VALUE_TOOLTIP, STACK_VALUE_TOOLTIP, STRETCHED_VALUE_TOOLTIP, PLAIN_VALUE_TOOLTIP, describePixelValues, formatAdu,
+  describePixelValues, formatAdu,
 } from '../utils/pixelValueUnits';
 
 describe('formatAdu', () => {
@@ -18,18 +18,18 @@ describe('formatAdu', () => {
 
 describe('describePixelValues', () => {
   it('shows an integer raw frame as counts', () => {
-    expect(describePixelValues([412], { BITPIX: 16 })).toEqual({ text: '412 ADU', kind: 'raw', tooltip: RAW_VALUE_TOOLTIP });
+    expect(describePixelValues([412], { BITPIX: 16 })).toEqual({ text: '412 ADU', kind: 'raw' });
   });
 
   it('converts a float stack by 65,535', () => {
     const result = describePixelValues([469 / 65535], { BITPIX: -32 });
-    expect(result).toEqual({ text: '469 ADU', kind: 'stack', tooltip: STACK_VALUE_TOOLTIP });
+    expect(result).toEqual({ text: '469 ADU', kind: 'stack' });
     expect(describePixelValues([0.0005], { BITPIX: -32 }).text).toBe('32.8 ADU');
   });
 
   it('shows a stretched picture as the plain value followed by "stretched"', () => {
     const header = { BITPIX: -32, HISTORY: 'Siril 1.2 Stretched picture for display; not linear data.' };
-    expect(describePixelValues([0.177], header)).toEqual({ text: '0.177 stretched', kind: 'stretched', tooltip: STRETCHED_VALUE_TOOLTIP });
+    expect(describePixelValues([0.177], header)).toEqual({ text: '0.177 stretched', kind: 'stretched' });
   });
 
   it('converts each channel of a color image the same way', () => {
@@ -40,7 +40,7 @@ describe('describePixelValues', () => {
   });
 
   it('keeps the plain value when the header says nothing about the type', () => {
-    expect(describePixelValues([1234], undefined)).toEqual({ text: '1234', kind: 'plain', tooltip: PLAIN_VALUE_TOOLTIP });
+    expect(describePixelValues([1234], undefined)).toEqual({ text: '1234', kind: 'plain' });
     expect(describePixelValues([1.5], {})).toMatchObject({ kind: 'plain' });
   });
 });

@@ -117,6 +117,5 @@ describe('Observatory Manager target selection', () => {
         renderDisplay();
         expect(screen.getByRole('button', { name: 'Slew to Target' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Start Alignment' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Start Alignment' })).toHaveAttribute('title', 'Pick a target in the list first.');
     });
 });

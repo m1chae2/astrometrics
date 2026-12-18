@@ -278,20 +278,6 @@
 }
 
 /* The label for the hovered frame: just above the bar, never over it, no arrow, and it ignores the pointer. */
-.star-shape-chart__tip {
-  position: absolute;
-  transform: translate(-50%, calc(-100% - var(--space-1)));
-  padding: 3px 8px;
-  border-radius: var(--radius-md);
-  background: var(--surface-menu);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  font-size: var(--small-font-size);
-  pointer-events: none;
-  white-space: nowrap;
-  z-index: 5;
-}
-
 /* The Status cell holds one or two chips and, for a set-aside frame, the Put back button. */
 .file-browser__status-cell {
   display: flex;

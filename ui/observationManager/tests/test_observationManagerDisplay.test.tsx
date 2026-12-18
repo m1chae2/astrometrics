@@ -107,7 +107,7 @@ describe('ObservationManager display', () => {
         answerBackend();
         renderDisplay();
         await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
-        await userEvent.click(screen.getByTitle('Remove row'));
+        await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
             'plan:edit_package',
             { package_id: 'p1', exposure_requests: [], expected_revision: 4 },
@@ -119,7 +119,7 @@ describe('ObservationManager display', () => {
         answerBackend({ 'plan:edit_package': () => { throw new Error('revision conflict'); } });
         renderDisplay();
         await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
-        await userEvent.click(screen.getByTitle('Remove row'));
+        await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict');
     });
 
@@ -214,7 +214,7 @@ describe('ObservationManager display', () => {
             const { container } = renderDisplay();
             await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
             expect(selectedElements(container)).toHaveLength(1);
-            await userEvent.click(screen.getByTitle('Edit Sequence'));
+            await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
             const selected = selectedElements(container);
             expect(selected).toHaveLength(1);
             expect(selected[0]).toHaveClass('imaging-card');
@@ -226,7 +226,7 @@ describe('ObservationManager display', () => {
             queueState.queue = [queuedSequence];
             answerBackend();
             const { container } = renderDisplay();
-            await userEvent.click(screen.getByTitle('Edit Sequence'));
+            await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
             expect(selectedElements(container)[0]).toHaveClass('imaging-card');
             await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
             const selected = selectedElements(container);
@@ -248,8 +248,8 @@ describe('ObservationManager display', () => {
             queueState.queue = [queuedSequence];
             answerBackend();
             const { container } = renderDisplay();
-            await userEvent.click(screen.getByTitle('Edit Sequence'));
-            await userEvent.click(screen.getByTitle('Remove Sequence'));
+            await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
+            await userEvent.click(screen.getByRole('button', { name: 'Remove M 51' }));
             await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
             expect(queueState.removeFromQueue).toHaveBeenCalledWith('s1');
             expect(selectedElements(container)).toHaveLength(0);

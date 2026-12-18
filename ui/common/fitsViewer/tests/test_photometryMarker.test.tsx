@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests for how the star overlay marks a named star that has photometry: its label group carries
- * the photometry class and a tooltip that says a click opens the light curve. A named star without photometry
+ * the photometry class and an accessible name that says a click opens the light curve. A named star without photometry
  * that has a library record opens its star card and is not marked.
  */
 import React from 'react';
@@ -42,9 +42,9 @@ describe('star overlay photometry marker', () => {
     expect(marked[0].getAttribute('data-star-id')).toBe('d0');
   });
 
-  it('says in the tooltip what a click opens', () => {
+  it('says in the accessible name what a click opens', () => {
     const { container } = renderLayer();
-    const titles = Array.from(container.querySelectorAll('g[data-star-id] > title')).map((node) => node.textContent);
+    const titles = Array.from(container.querySelectorAll('g[data-star-id]')).map((node) => node.getAttribute('aria-label'));
     expect(titles).toEqual([
       'Open V* XY Peg and its light curve in the Astronomy Manager',
       'Open HD 214181 in the Astronomy Manager',

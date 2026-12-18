@@ -105,8 +105,6 @@ export const ImageViewerDisplay: React.FC = () => {
       title="Targets"
       collapsed={targetListCollapsed}
       onCollapsedChange={setTargetListCollapsed}
-      hideLabel="Hide target list"
-      showLabel="Show target list"
       items={items}
       selectedId={selectedTarget}
       pendingId={pendingTarget}

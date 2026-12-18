@@ -20,8 +20,6 @@ export interface SplitButtonOption {
     label: string;
     /** Smaller text under the label that explains the entry. Optional. */
     detail?: string;
-    /** A tooltip for the entry. For a disabled entry, it should say why the entry is off. */
-    title?: string;
     /** True to show the entry dimmed and ignore picks. It stays in the menu so its reason can be read. */
     disabled?: boolean;
 }
@@ -45,8 +43,6 @@ export interface SplitButtonProps {
     busy?: boolean;
     /** The name of the arrow for screen readers, such as "More analysis options". */
     menuLabel: string;
-    /** A tooltip for the main part. Optional. */
-    title?: string;
     /** Makes the whole control fill the width of its container. The main part grows; the arrow keeps its width. */
     fill?: boolean;
     /** Extra class names for the outer element, for layout. */
@@ -133,7 +129,6 @@ const SplitButtonMenu: React.FC<SplitButtonMenuProps> = ({
                     role="menuitem"
                     className="split-button__item"
                     aria-disabled={option.disabled ? true : undefined}
-                    title={option.title}
                     onClick={() => { if (!option.disabled) onPick(option.id); }}
                 >
                     <span className="split-button__item-label">{option.label}</span>
@@ -154,7 +149,7 @@ const SplitButtonMenu: React.FC<SplitButtonMenuProps> = ({
  * @returns The split button.
  */
 export const SplitButton: React.FC<SplitButtonProps> = ({
-    label, onClick, options, onSelect, variant, size, disabled = false, busy = false, menuLabel, title,
+    label, onClick, options, onSelect, variant, size, disabled = false, busy = false, menuLabel,
     fill = false, className = '',
 }) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -180,7 +175,6 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
                 onClick={onClick}
                 disabled={isOff}
                 pending={busy}
-                title={title}
             >
                 {label}
             </Button>
@@ -195,7 +189,6 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
                 aria-label={menuLabel}
                 aria-haspopup="menu"
                 aria-expanded={isOpen}
-                title={menuLabel}
             >
                 <span aria-hidden="true">{isOpen ? '▲' : '▼'}</span>
             </Button>

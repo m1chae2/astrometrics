@@ -153,6 +153,8 @@ UNUSED_DECISION_METRICS = {
     "stacking.notice_exposure_group_not_judged": _NOTICE_ROW_REASON,
     "stacking.notice_exposure_group_zero_order": _NOTICE_ROW_REASON,
     "stacking.notice_exposure_group_flux_drift": _NOTICE_ROW_REASON,
+    "spectroscopy.notice_equipment_correction_drift": _NOTICE_ROW_REASON,
+    "spectroscopy.notice_equipment_rebuild_rejected": _NOTICE_ROW_REASON,
     "stacking.notice_preview_step_skipped": _NOTICE_ROW_REASON,
     "stacking.notice_camera_without_profile": _NOTICE_ROW_REASON,
     "astrometry.notice_camera_without_profile": _NOTICE_ROW_REASON,

@@ -8,6 +8,7 @@ alone stays below the limit.
 """
 
 import numpy as np
+import pytest
 from scipy.ndimage import gaussian_filter1d
 
 from astrometricslib.foundation.parameters import resolve
@@ -16,6 +17,7 @@ from astrometricslib.pipelines.spectroscopy.processing.ripple_significance impor
     MINIMUM_INCONCLUSIVE_SIGNIFICANCE,
     POSSIBLE_SIGNIFICANCE,
     ControlDips,
+    DetectionLimits,
     false_alarm_rate,
     is_line_shaped,
     ripple_noise_significance,
@@ -158,3 +160,44 @@ def test_a_dip_between_one_sigma_and_the_possible_limit_is_inconclusive() -> Non
     assert resolve(MINIMUM_INCONCLUSIVE_SIGNIFICANCE).value <= entry["ripple_noise_significance"]
     assert entry["ripple_noise_significance"] < resolve(POSSIBLE_SIGNIFICANCE).value
     assert entry["verdict"] == "inconclusive"
+
+
+def test_measured_limits_move_the_false_alarm_line() -> None:
+    """The measured limits, not the defaults, pass through the two goals."""
+    limits = DetectionLimits(detected_significance=2.8, possible_significance=2.2, version=3)
+
+    assert abs(false_alarm_rate(2.8, 0.01, 0.02, limits) - 0.01) < 1e-9
+    assert abs(false_alarm_rate(2.2, 0.01, 0.02, limits) - 0.02) < 1e-9
+    # The default limit of 3.17 is no longer at 1%: it is rarer than that.
+    assert false_alarm_rate(3.17, 0.01, 0.02, limits) < 0.01
+    assert false_alarm_rate(3.17, 0.01, 0.02) == pytest.approx(0.01)
+
+
+def test_a_lower_limit_calls_the_same_dip_detected() -> None:
+    """Lower limits detect a dip that higher limits do not."""
+    wavelength = np.arange(3800.0, 7500.0, 4.0)
+    rng = np.random.default_rng(2)
+    intensity = 1000.0 * (1.0 + 0.01 * np.sin(wavelength / 150.0)) + rng.normal(0.0, 4.0, wavelength.size)
+    intensity = intensity * (1.0 - 0.06 * np.exp(-0.5 * ((wavelength - 4861.0) / 20.0) ** 2))
+
+    def hbeta(limits: DetectionLimits | None) -> dict[str, object]:
+        """Test the spectrum and give the H-beta entry.
+
+        Returns
+        -------
+        entry : `dict`
+            The H-beta result.
+        """
+        found = detect_named_features(
+            wavelength, intensity, resolution_element_angstrom=40.0, detection_limits=limits
+        )
+        return next(entry for entry in found if "H-beta" in str(entry["feature"]))
+
+    default_entry = hbeta(None)
+    significance = float(default_entry["ripple_noise_significance"])
+    assert significance > 1.0
+    easy = DetectionLimits(significance - 0.05, significance - 0.3)
+    hard = DetectionLimits(significance + 1.0, significance + 0.5)
+    assert float(hbeta(easy)["p_value"]) < float(hbeta(hard)["p_value"])
+    assert hbeta(easy)["verdict"] == VERDICT_DETECTED
+    assert hbeta(hard)["verdict"] != VERDICT_DETECTED

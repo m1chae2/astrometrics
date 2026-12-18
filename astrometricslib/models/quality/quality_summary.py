@@ -729,6 +729,16 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     # classified as observed. The single-image run counts them; a summary
     # saved before this was recorded reads 0.
     reddening_lookup_failed_star_count: int = Field(default=0, alias="reddeningLookupFailedStarCount")
+    # Why the equipment correction may be out of date: several recent A-type
+    # stars of the setup lean the same way after the correction. A plain
+    # sentence; `None` when they do not. A summary saved before this was
+    # recorded reads `None`.
+    equipment_a_star_drift_reason: str | None = Field(default=None, alias="equipmentAStarDriftReason")
+    # One plain sentence for each new equipment correction or set of detection
+    # limits that the run built and refused, leaving the earlier one in use.
+    # Empty when none was refused, and for a summary saved before this was
+    # recorded.
+    equipment_rejection_reasons: list[str] = Field(default_factory=list, alias="equipmentRejectionReasons")
     # How each quality checkpoint went across the run's spectra, in stage
     # order: for each of the four stages, how many spectra were checked, how
     # many had a failed metric, and the median of each numeric metric (see

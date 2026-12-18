@@ -2210,6 +2210,8 @@ export interface SpectroscopyPipelineQualityMetrics {
   belowFeatureLimitStarCount?: number;
   gaiaXpDownloadFailedStarCount?: number;
   reddeningLookupFailedStarCount?: number;
+  equipmentAStarDriftReason?: string | null;
+  equipmentRejectionReasons?: string[];
   stageQualitySummary?: StageQualityRollup[] | null;
   gaiaXpSummary?: GaiaXpRunSummary | null;
   wavelengthScaleSummary?: WavelengthScaleSummary | null;

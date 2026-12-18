@@ -35,6 +35,12 @@ Layout (``library_schema`` version 4):
   ``(feature, star_key)`` answers the star query's ``feature`` filter. A
   library made before it gets the table and its rows when it is opened
   (`_add_star_query_columns`), which also keeps layout version 4.
+- ``equipment_corrections``, ``equipment_a_star_checks`` and
+  ``equipment_detection_limits``: the spectroscopy pipeline's own record of the
+  instrument shape built from typed stars, its A-star checks and its detection
+  limits, per equipment setup (internal; the spectroscopy pipeline's
+  `equipment_correction_store` reads and writes them). An older library
+  gets the empty tables when it is opened, which keeps layout version 4.
 - ``photometry_measurements``: one row per star and frame
   (``UNIQUE(star_key, frame_key)``), one for each row of the star's light
   curve. A rerun replaces only the rows of the frames it measured.
@@ -238,8 +244,48 @@ _SCHEMA_STATEMENTS = (
   PRIMARY KEY (star_key, stack_key)
 ) WITHOUT ROWID""",
     "CREATE INDEX IF NOT EXISTS stack_detections_stack ON stack_detections(stack_key)",
+    """CREATE TABLE IF NOT EXISTS equipment_corrections (
+  correction_key INTEGER PRIMARY KEY,
+  setup_key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  setup_fingerprint TEXT NOT NULL,
+  typed_spectrum_count INTEGER NOT NULL,
+  star_count INTEGER NOT NULL,
+  night_count INTEGER NOT NULL,
+  code_version TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  detail_json TEXT NOT NULL,
+  UNIQUE (setup_key, version)
+) STRICT""",
+    """CREATE TABLE IF NOT EXISTS equipment_a_star_checks (
+  check_key INTEGER PRIMARY KEY,
+  setup_key TEXT NOT NULL,
+  star_id TEXT NOT NULL,
+  stack_id TEXT NOT NULL,
+  response_version INTEGER,
+  signal_to_noise REAL NOT NULL,
+  tilt_per_1000_angstrom REAL NOT NULL,
+  ripple REAL NOT NULL,
+  recorded_at TEXT NOT NULL,
+  UNIQUE (setup_key, star_id, stack_id)
+) STRICT""",
+    "CREATE INDEX IF NOT EXISTS equipment_a_star_checks_recent "
+    "ON equipment_a_star_checks(setup_key, recorded_at)",
+    """CREATE TABLE IF NOT EXISTS equipment_detection_limits (
+  setup_key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  measured_at TEXT NOT NULL,
+  limits_json TEXT NOT NULL,
+  PRIMARY KEY (setup_key, version)
+) STRICT, WITHOUT ROWID""",
 )
-"""The version 4 tables and indexes. Every statement can run again safely."""
+"""The version 4 tables and indexes. Every statement can run again safely.
+
+The ``equipment_*`` tables hold the instrument correction of the spectroscopy
+pipeline (the spectroscopy pipeline's `equipment_correction_store` reads and
+writes them). A library made before them gets them, empty, when it is opened.
+"""
 
 _ENSURED_DATABASES: dict[str, tuple[int, int]] = {}
 """Database files whose layout was checked in this process, with the

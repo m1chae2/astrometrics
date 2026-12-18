@@ -49,6 +49,7 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
     EmissionRedshift,
     measure_emission_redshift,
 )
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     classify_spectral_type,
     reported_spectral_type,
@@ -518,6 +519,7 @@ def analyze_spectrum(
     upper_band_level: np.ndarray | None = None,
     applied_zero_point_offset_angstrom: float | None = None,
     has_wide_trail: bool = False,
+    detection_limits: DetectionLimits | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -617,6 +619,9 @@ def analyze_spectrum(
         line that is not hydrogen and not airglow then makes it glowing gas
         (see `is_emission_line_source`). A point source keeps the two-line
         rule.
+    detection_limits : `DetectionLimits`, optional
+        The setup's measured "detected" and "possible" significances for the
+        absorption-line test. `None` keeps the fixed defaults.
 
     Returns
     -------
@@ -860,6 +865,7 @@ def analyze_spectrum(
         resolution_profile=resolution_profile,
         errors=intensity_errors,
         zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
+        detection_limits=detection_limits,
     )
     emission_lines = refuse_lines_a_star_cannot_show(
         detected_emission_lines, _balmer_emission_found_by_feature_test(features)

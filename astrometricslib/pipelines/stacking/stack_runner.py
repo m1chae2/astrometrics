@@ -41,8 +41,10 @@ from astrometricslib._internal.drivers.interfaces.stacking_driver import (
     StackSettings,
 )
 from astrometricslib._internal.drivers.siril.core.session import SIRIL_COMMUNICATION_ERROR_KEY
+from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import STACK_FAILURE_REASON_KEY
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
+from astrometricslib.foundation.work_progress import WorkLabel, work_label
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -51,6 +53,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.stacking.pre_processing.flat_calibration import assess_flats
+from astrometricslib.pipelines.stacking.processing.group_flux_check import describe_group_too_empty_to_line_up
 from astrometricslib.pipelines.stacking.processing.spectral_frame_alignment import align_calibrated_frames
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
@@ -116,6 +119,10 @@ SPECTRAL_MAXIMUM_ALIGNMENT_ROTATION_DEGREES = TunedParameter(
 # reference selection or frame filtering the way star-based registration
 # can.
 SPECTRAL_STAR_DETECTION_ORDER = ("standard", "relaxed", "phase_correlation")
+
+# The key in a skipped group's diagnostics that holds why it was not stacked
+# at all (see `describe_group_too_empty_to_line_up`).
+GROUP_SKIP_REASON_KEY = "exposure_group_skip_reason"
 
 
 def split_into_stack_batches(frames: list[Any], is_spectral: bool) -> list[ExposureGroup]:
@@ -372,16 +379,17 @@ def _stack_one_batch(
             else:
                 # Siril gave up before it reported any registration totals.
                 logger.warning(
-                    "Stacking %d frames for '%s' failed with %s star detection; trying %s.",
+                    "Stacking %d frames for '%s' failed with %s star detection%s; trying %s.",
                     len(frames),
                     target_id,
                     mode,
+                    _reason_in_brackets(diagnostics),
                     modes[attempt_index + 1],
                 )
 
     usable = [attempt for attempt in attempts if attempt[0]]
     if not usable:
-        return None, attempts[-1][1]
+        return None, _with_failure_reason(attempts)
     kept = max(usable, key=lambda attempt: (attempt[2], _registered_count(attempt[1])))
     if len(attempts) > 1:
         _keep_only(kept[0], [attempt[0] for attempt in attempts if attempt[0]], output_file)
@@ -457,6 +465,50 @@ def _registered_count(diagnostics: dict[str, Any]) -> int:
         The number registered, or 0 when Siril did not say.
     """
     return int(diagnostics.get("registered_frames") or 0)
+
+
+def _reason_in_brackets(diagnostics: dict[str, Any]) -> str:
+    """Give the engine's cause of a failed run as text for a log line.
+
+    Parameters
+    ----------
+    diagnostics : `dict`
+        What the engine reported for the run.
+
+    Returns
+    -------
+    text : `str`
+        ``" (cause)"``, or an empty string when the engine gave no cause.
+    """
+    cause = diagnostics.get(STACK_FAILURE_REASON_KEY)
+    return f" ({cause})" if cause else ""
+
+
+def _with_failure_reason(attempts: list[tuple[str | None, dict[str, Any], float]]) -> dict[str, Any]:
+    """Pick the diagnostics of a group no attempt could stack.
+
+    Parameters
+    ----------
+    attempts : `list` [`tuple`]
+        The path, diagnostics and registered fraction of each attempt.
+
+    Returns
+    -------
+    diagnostics : `dict`
+        The last attempt's diagnostics, with the latest cause any attempt
+        gave (``STACK_FAILURE_REASON_KEY``) so a retry that says nothing does
+        not hide it.
+    """
+    diagnostics = dict(attempts[-1][1])
+    if not diagnostics.get(STACK_FAILURE_REASON_KEY):
+        reasons = [
+            attempt[1][STACK_FAILURE_REASON_KEY]
+            for attempt in attempts
+            if attempt[1].get(STACK_FAILURE_REASON_KEY)
+        ]
+        if reasons:
+            diagnostics[STACK_FAILURE_REASON_KEY] = reasons[-1]
+    return diagnostics
 
 
 def _with_suffix(name: str | None, suffix: str) -> str | None:
@@ -810,6 +862,24 @@ def _stack_exposure_groups(
     return final_path, merged_diagnostics
 
 
+def _could_not_stack_reason(diagnostics: dict[str, Any]) -> str:
+    """Say why a group has no stack of its own.
+
+    Parameters
+    ----------
+    diagnostics : `dict`
+        What the engine reported for the group's last attempt.
+
+    Returns
+    -------
+    reason : `str`
+        ``"could not be stacked"``, with the engine's cause after a colon
+        when it gave one (for example "only 1 of 30 frames aligned").
+    """
+    cause = diagnostics.get(STACK_FAILURE_REASON_KEY)
+    return f"could not be stacked: {cause}" if cause else "could not be stacked"
+
+
 def _choose_group_normalization(group: Any, target_id: str) -> tuple[str, float | None]:
     """Pick Siril's normalization for one exposure group and log the choice.
 
@@ -891,31 +961,49 @@ def _stack_each_group(
     # Groups at one exposure length but different ISOs would share a file
     # name, so the ISO joins the name whenever the groups' ISOs differ.
     mixed_isos = len({group.gain for group in groups}) > 1
-    for group in groups:
+    for group_index, group in enumerate(groups):
         tag = f"exp{group.exposure_s:g}s".replace(".", "p")
         if mixed_isos and group.gain is not None:
             tag += f"_iso{group.gain:g}".replace(".", "p")
         if group.night is not None:
             tag += f"_{group.night}"
         normalization, sampled_zero_fraction = _choose_group_normalization(group, target_id)
-        path, diagnostics = _stack_one_batch(
-            engine,
-            group.frames,
-            target_id,
-            _with_suffix(output_file, f"_{tag}"),
-            _with_suffix(log_file, f"_{tag}"),
-            is_spectral,
-            job_id=job_id,
-            **{**stack_options, "normalization": normalization},
+        skip_reason = describe_group_too_empty_to_line_up(sampled_zero_fraction) if is_spectral else None
+        if skip_reason:
+            logger.warning(
+                "The %g s exposure group (%d frames) of '%s' %s; leaving it out.",
+                group.exposure_s,
+                len(group.frames),
+                target_id,
+                skip_reason,
+            )
+            failed_groups.append((group, {GROUP_SKIP_REASON_KEY: skip_reason}))
+            continue
+        label = WorkLabel(
+            f"Stacking exposure group {group_index + 1} of {len(groups)} ({group.exposure_s:g} s)",
+            start=group_index / len(groups),
+            span=1 / len(groups),
         )
+        with work_label(label):
+            path, diagnostics = _stack_one_batch(
+                engine,
+                group.frames,
+                target_id,
+                _with_suffix(output_file, f"_{tag}"),
+                _with_suffix(log_file, f"_{tag}"),
+                is_spectral,
+                job_id=job_id,
+                **{**stack_options, "normalization": normalization},
+            )
         diagnostics["stack_normalization"] = normalization
         diagnostics["stack_normalization_zero_fraction"] = sampled_zero_fraction
         if path is None:
             logger.warning(
-                "The %g s exposure group (%d frames) of '%s' could not be stacked; leaving it out.",
+                "The %g s exposure group (%d frames) of '%s' could not be stacked%s; leaving it out.",
                 group.exposure_s,
                 len(group.frames),
                 target_id,
+                _reason_in_brackets(diagnostics),
             )
             failed_groups.append((group, diagnostics))
             continue
@@ -1915,7 +2003,8 @@ def _describe_groups(
                 group.frames,
                 diagnostics,
                 [],
-                left_out_reason="could not be stacked",
+                left_out_reason=diagnostics.get(GROUP_SKIP_REASON_KEY)
+                or _could_not_stack_reason(diagnostics),
             )
         )
         details.append({})

@@ -8,6 +8,7 @@ sleeps) and check, with the real slot files, that the slot is free after the
 stack is given up on, and that nothing the thread does afterward is recorded.
 """
 
+import contextlib
 import os
 import sys
 import threading
@@ -160,7 +161,9 @@ def test_process_target_lets_the_give_up_error_reach_the_caller() -> None:
     """The stacker does not turn the give-up into an ordinary failure."""
     stacker = SirilImagingStacker.__new__(SirilImagingStacker)
     cleaned_up: list[bool] = []
-    fake_run = SimpleNamespace(job_logger=SimpleNamespace(exception=lambda *_: None))
+    fake_run = SimpleNamespace(
+        job_logger=SimpleNamespace(exception=lambda *_: None), run_log=contextlib.ExitStack()
+    )
 
     def refuse_to_launch(*_: object) -> None:
         """Stand in for a launch that finds the run given up on.
@@ -178,7 +181,7 @@ def test_process_target_lets_the_give_up_error_reach_the_caller() -> None:
     stacker._clean_up_run = lambda run: cleaned_up.append(True)  # type: ignore[method-assign]
 
     with pytest.raises(RunAbandonedError):
-        stacker.process_target(SimpleNamespace())
+        stacker.process_target(SimpleNamespace(id="NGC 1499", is_spectral=False))
 
     assert cleaned_up == [True]
 

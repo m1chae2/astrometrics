@@ -63,6 +63,7 @@ from astrometricslib.pipelines.spectroscopy.processing.ripple_significance impor
     POSSIBLE_FALSE_ALARM_RATE,
     WIDE_CORE_FACTOR,
     ControlDips,
+    DetectionLimits,
     false_alarm_rate,
     is_line_shaped,
     ripple_noise_significance,
@@ -1888,6 +1889,7 @@ def detect_named_features(
     resolution_profile: ResolutionProfile | None = None,
     errors: np.ndarray | None = None,
     zero_point_uncertainty_angstrom: float | None = None,
+    detection_limits: DetectionLimits | None = None,
 ) -> list[dict[str, object]]:
     """Test a spectrum for each named line, as absorption or as emission.
 
@@ -1926,6 +1928,12 @@ def detect_named_features(
         wavelengths, in Angstroms. When given, the center search narrows
         (see `center_search_tolerance_angstrom`); `None` keeps today's wider
         search.
+    detection_limits : `DetectionLimits`, optional
+        The "detected" and "possible" significances measured for this
+        spectrum's equipment setup. Without them the fixed defaults
+        (`DETECTED_SIGNIFICANCE`, `POSSIBLE_SIGNIFICANCE`) are used. The
+        inconclusive minimum is always the fixed
+        `MINIMUM_INCONCLUSIVE_SIGNIFICANCE`.
 
     Returns
     -------
@@ -2126,7 +2134,7 @@ def detect_named_features(
                 entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_TOO_FEW_CONTROLS]})
                 entries.append(entry)
                 continue
-            p_value = false_alarm_rate(ripple_noise[0], detected_goal, possible_goal)
+            p_value = false_alarm_rate(ripple_noise[0], detected_goal, possible_goal, detection_limits)
             p_value_method = RIPPLE_NOISE_P_VALUE_METHOD
             if not is_band:
                 wide_ratio = _wide_to_narrow_ratio(

@@ -225,6 +225,20 @@ class InstrumentResponseRecord(BaseModel):
         The airmass (how much air the light crossed, 1.0 straight overhead)
         of the standard star's observation. The response includes the air's
         dimming at this airmass.
+    version : `int` or `None`
+        The library version of the fixed equipment shape (issue #269), or
+        `None` for the stored JSON response and for records made before it.
+    detection_limits_version : `int` or `None`
+        The library version of the detection limits (the "detected" and
+        "possible" significances) that judged the spectrum's absorption lines,
+        or `None` when the fixed defaults were used and for records made
+        before the limits were kept.
+    is_stack_tilt_applied : `bool` or `None`
+        Whether the stack's own tilt correction was applied. `None` for a
+        record made before the correction.
+    is_stack_telluric_applied : `bool` or `None`
+        Whether the stack's air-band correction was applied. `None` for a
+        record made before the correction.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -234,6 +248,10 @@ class InstrumentResponseRecord(BaseModel):
     standard_star: str | None = None
     reference_source: str | None = None
     reference_airmass: float | None = None
+    version: int | None = None
+    detection_limits_version: int | None = None
+    is_stack_tilt_applied: bool | None = None
+    is_stack_telluric_applied: bool | None = None
 
 
 class SpectrumCalibration(BaseModel):

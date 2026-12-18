@@ -23,6 +23,7 @@ from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import build_group_summary
 from astrometricslib.pipelines.stacking.processing.group_flux_check import (
     choose_group_normalization,
+    describe_group_too_empty_to_line_up,
     judge_stack_flux_ratio,
     measure_stack_flux_ratio,
 )
@@ -246,3 +247,12 @@ def test_the_flux_warning_becomes_a_notice_row_in_the_jobs_warnings() -> None:
     assert "stacking.notice_exposure_group_left_out" in metrics
     drift = next(row for row in rows if row.metric.endswith("flux_drift"))
     assert "0.05 s exposure group was kept" in drift.reason
+
+
+def test_a_group_too_empty_to_line_up_is_skipped_with_a_plain_reason() -> None:
+    """Above 93.2% zeros a group is skipped; below it, or unread, it is not."""
+    assert describe_group_too_empty_to_line_up(None) is None
+    assert describe_group_too_empty_to_line_up(0.9309) is None
+    assert describe_group_too_empty_to_line_up(0.9335) is not None
+    reason = describe_group_too_empty_to_line_up(0.944)
+    assert reason is not None and "94.4% of its pixels are clipped at zero" in reason

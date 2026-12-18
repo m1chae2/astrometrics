@@ -14,6 +14,7 @@ import queue
 import threading
 from typing import cast
 
+from astrometricslib._internal.drivers.siril.core.progress import observe_siril_step
 from astrometricslib._internal.drivers.siril.core.session import SirilStatusQueue
 from astrometricslib._internal.drivers.siril.stacking.run_models import (
     SirilLaunch,
@@ -42,6 +43,17 @@ WEIGHT_MODES_NEEDING_REGISTRATION_DATA = frozenset({"nbstars", "wfwhm"})
 
 
 PHASE_CORRELATION_FALLBACK_WEIGHT_MODE = "noise"
+
+
+# A stack needs at least two frames: the reference frame aligns with
+# itself, so a run that aligned only one frame has nothing to combine.
+MINIMUM_ALIGNED_FRAMES_TO_STACK = 2
+
+
+# The key in the run diagnostics that holds why a run made no stack, when
+# the driver knows the cause (for example, too few frames aligned). The
+# stacking pipeline can show it in place of a generic failure message.
+STACK_FAILURE_REASON_KEY = "stack_failure_reason"
 
 
 # The name of the Siril sequence built by running `convert` over the frames
@@ -200,11 +212,17 @@ class SirilSpectralStacker(SirilStaging):
             return None
 
         aligned_directory = os.path.join(process_directory, "aligned")
+        observe_siril_step("aligning")
         aligned_paths, counts = align_frames(calibrated_paths, aligned_directory)
         self.last_run_diagnostics["registered_frames"] = counts["registered"]
         self.last_run_diagnostics["registration_failed_frames"] = counts["failed"]
-        if not aligned_paths:
-            job_logger.error("No frames could be aligned by phase correlation; nothing to stack.")
+        if len(aligned_paths) < MINIMUM_ALIGNED_FRAMES_TO_STACK:
+            # One aligned frame is the reference alone. Siril's `convert`
+            # then builds no sequence, and `stack` fails with "No sequence
+            # found", so the stack is refused here with the real cause.
+            reason = f"only {len(aligned_paths)} of {len(calibrated_paths)} frames aligned; nothing to stack"
+            job_logger.error("Phase-correlation alignment: %s.", reason)
+            self.last_run_diagnostics[STACK_FAILURE_REASON_KEY] = reason
             return None
 
         if stack_weight in WEIGHT_MODES_NEEDING_REGISTRATION_DATA:

@@ -17,8 +17,10 @@ The "detected" and "possible" limits are not chosen by hand. Each is the
 significance that a goal share of line-free positions reach (the goals are
 `DETECTED_FALSE_ALARM_RATE` and `POSSIBLE_FALSE_ALARM_RATE`), found with
 `significance_for_false_alarm_rate` on the stored spectra of one equipment
-setup. The two values below record that measurement; the function derives them
-again as the library grows.
+setup. The two values below record that measurement and are the defaults. The
+library measures them again for each setup when its equipment correction is
+rebuilt (see `detection_limit_measurement`) and a spectrum is then judged with
+those limits, carried as a `DetectionLimits`.
 
 The spread uses `astropy.stats.mad_std`, the share uses `numpy.quantile`; no
 package offers a ripple-at-the-line's-scale significance or a false-alarm
@@ -27,6 +29,7 @@ threshold, so those two steps are the code in this file.
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
@@ -47,6 +50,7 @@ __all__ = [
     "MINIMUM_INCONCLUSIVE_SIGNIFICANCE",
     "POSSIBLE_SIGNIFICANCE",
     "ControlDips",
+    "DetectionLimits",
     "false_alarm_rate",
     "is_line_shaped",
     "ripple_noise_significance",
@@ -201,6 +205,27 @@ POSSIBLE_SIGNIFICANCE = TunedParameter(
 )
 
 
+@dataclass(frozen=True)
+class DetectionLimits:
+    """The two significances that set the "detected" and "possible" verdicts.
+
+    Attributes
+    ----------
+    detected_significance : `float`
+        The ripple-and-noise significance that `DETECTED_FALSE_ALARM_RATE` of
+        line-free positions reach.
+    possible_significance : `float`
+        The same for `POSSIBLE_FALSE_ALARM_RATE`.
+    version : `int` or `None`
+        The stored version these limits have in the library, or `None` for the
+        fixed defaults.
+    """
+
+    detected_significance: float
+    possible_significance: float
+    version: int | None = None
+
+
 class ControlDips(NamedTuple):
     """The best dip at each line-free control position of one spectrum.
 
@@ -331,13 +356,15 @@ def significance_for_false_alarm_rate(
     return float(np.quantile(scores, 1.0 - rate, method="higher"))
 
 
-def false_alarm_rate(significance: float, detected_rate: float, possible_rate: float) -> float:
+def false_alarm_rate(
+    significance: float, detected_rate: float, possible_rate: float, limits: DetectionLimits | None = None
+) -> float:
     """Read a significance as the share of line-free positions that reach it.
 
-    The two measured points (`DETECTED_SIGNIFICANCE` at `detected_rate` and
-    `POSSIBLE_SIGNIFICANCE` at `possible_rate`, the goals) fix a line in
-    ``log(rate)`` against significance, used on both sides of them. It is an
-    indication, not a measured tail.
+    The two measured points (the detected limit at `detected_rate` and the
+    possible limit at `possible_rate`, the goals) fix a line in ``log(rate)``
+    against significance, used on both sides of them. It is an indication, not
+    a measured tail.
 
     Parameters
     ----------
@@ -345,12 +372,18 @@ def false_alarm_rate(significance: float, detected_rate: float, possible_rate: f
         The ripple-and-noise significance.
     detected_rate, possible_rate : `float`
         The false-alarm goals of the two limits.
+    limits : `DetectionLimits`, optional
+        The setup's measured limits. Without them the fixed
+        `DETECTED_SIGNIFICANCE` and `POSSIBLE_SIGNIFICANCE` are used.
 
     Returns
     -------
     rate : `float`
         A false-alarm rate from 1e-6 to 1.
     """
-    detected, possible = resolve(DETECTED_SIGNIFICANCE).value, resolve(POSSIBLE_SIGNIFICANCE).value
+    if limits is None:
+        detected, possible = resolve(DETECTED_SIGNIFICANCE).value, resolve(POSSIBLE_SIGNIFICANCE).value
+    else:
+        detected, possible = limits.detected_significance, limits.possible_significance
     slope = math.log(detected_rate / possible_rate) / max(detected - possible, 1e-6)
     return min(1.0, max(1e-6, possible_rate * math.exp(slope * (significance - possible))))

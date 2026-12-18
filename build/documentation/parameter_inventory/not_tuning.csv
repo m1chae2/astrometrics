@@ -897,3 +897,15 @@ astrometricslib/_internal/drivers/catalog_access.py,AbstractCatalogAccess.query_
 astrometricslib/pipelines/shared/star_catalog_queries.py,query_star_summaries.offset,Paging start of a query; zero means the first row; not tuning
 astrometricslib/pipelines/photometry/post_processing/missing_star_reasons.py,SATURATION_NOTE_MINIMUM_PIXELS,Smallest count of saturated pixels worth mentioning in a note; wording only
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,_MAXIMUM_NAMED_MISSING_STARS,Number of missing stars listed by name in a report; display limit
+astrometricslib/_internal/drivers/siril/core/progress.py,MIN_REPORT_INTERVAL_SECONDS,"Plumbing: how often a progress line is written; no effect on a result"
+astrometricslib/_internal/drivers/siril/stacking/spectral_stacker.py,MINIMUM_ALIGNED_FRAMES_TO_STACK,"Logical minimum: stacking needs at least two frames, so one frame cannot be combined"
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_FOCAL_LENGTH_STEP_MM,"Rounding step of a stored focal length so a rounding difference is not a new setup; identity, not tuning"
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,GRID_STEP_ANGSTROM,Layout of the stored shape grid; not a tuning value
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,REFERENCE_AIRMASS,Physical reference airmass (straight overhead) the library shape is stated at
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_A_BAND_ANGSTROM,Physical position of the oxygen A band
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_DEPTH_WINDOW_ANGSTROM,Physical position of the oxygen A band
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_HIGH_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_LOW_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_MAXIMUM_GAP_ANGSTROM,A gap in a spectrum wider than this is not interpolated across
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_HIGH_ANGSTROM,Range the A-star check measures over; 200 A short of the response's red end
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_LOW_ANGSTROM,Range the A-star check measures over; the response range

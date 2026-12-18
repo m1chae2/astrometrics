@@ -107,6 +107,13 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.differential_refracti
     local_dispersion_angstrom_per_px,
     mid_exposure_time,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction import (
+    StackCorrection,
+    StackSpectrum,
+    is_a_star_check_star,
+    measure_tilt_and_ripple,
+    plan_stack_corrections,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import hold_parameter_values
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
@@ -177,6 +184,7 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
 from astrometricslib.pipelines.spectroscopy.processing.line_signal_to_noise import (
     line_window_signal_to_noise,
 )
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import (
     SECOND_ORDER_MAXIMUM_PLAUSIBLE_FRACTION,
     SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS,
@@ -1145,6 +1153,9 @@ _CORRECTED_SPECTRUM_KEY = "_corrected_spectrum"
 # Where the parent leaves a star's refraction correction for a worker that
 # corrects and analyzes the spectrum (see `_StarAnalysisJob`).
 _REFRACTION_KEY = "_refraction_correction"
+# Where a result keeps its stack tilt and air-band correction (layers 2 and 3
+# of `pre_processing.equipment_correction`) until the spectrum is built.
+_STACK_CORRECTION_KEY = "_stack_correction"
 
 
 @dataclass(frozen=True)
@@ -1496,6 +1507,8 @@ class _StarAnalysisRun:
         The camera's sensitivity curve.
     instrument_response : `InstrumentResponse` or `None`
         The stored instrument response.
+    detection_limits : `DetectionLimits` or `None`
+        The setup's measured "detected" and "possible" significances.
     line_spread_profile : `ResolutionProfile` or `None`
         The camera's stored line spread.
     drops_faint_spectra : `bool`
@@ -1518,6 +1531,7 @@ class _StarAnalysisRun:
     use_measured_line_spread: bool
     quantum_efficiency_curve: Any
     instrument_response: Any
+    detection_limits: Any
     line_spread_profile: Any
     drops_faint_spectra: bool
     target_star_ids: frozenset[str]
@@ -1560,6 +1574,7 @@ def _analysis_worker_state(run_directory: str) -> tuple[SpectroscopyPipeline, An
         )
         pipeline.quantum_efficiency_curve = run_inputs.quantum_efficiency_curve
         pipeline.instrument_response = run_inputs.instrument_response
+        pipeline.detection_limits = run_inputs.detection_limits
         pipeline.line_spread_profile = run_inputs.line_spread_profile
         pipeline.drops_faint_spectra = run_inputs.drops_faint_spectra
         pipeline.target_star_ids = run_inputs.target_star_ids
@@ -1787,6 +1802,10 @@ class SpectroscopyPipeline:
         # The stored correction for this setup's grating and sensor, or
         # `None` when none has been derived. Read once here, not per star.
         self.instrument_response = load_instrument_response(config.camera.name)
+        # The setup's measured "detected" and "possible" significances for the
+        # absorption-line test, or `None` for the fixed defaults. The runner
+        # sets it with the response (see `runner._choose_equipment_response`).
+        self.detection_limits: DetectionLimits | None = None
         self.line_spread_profile = load_line_spread_profile(config.camera.name)
         # The stored blur of this camera's streaks, measured on an isolated
         # bright star, or `None` when none has been derived. It gives the
@@ -1847,6 +1866,20 @@ class SpectroscopyPipeline:
         # What the run-level checks read about each finished spectrum of the
         # latest run (see `SpectrumRunRecord`).
         self.last_run_records: list[SpectrumRunRecord] = []
+        # What the latest run's equipment correction did that the user may
+        # want to know: skipped layers and the A-star drift notice. Each is a
+        # log level (``"info"`` or ``"warning"``) and a line; the runner logs
+        # them in the job's log.
+        self.last_run_notices: list[tuple[str, str]] = []
+        # The two equipment-correction events a person must see (not only a
+        # log line): why the recent A stars drift together, and what a
+        # rebuild refused and kept the old version of. The runner reads them
+        # for the run's quality notices.
+        self.last_run_a_star_drift_reason: str | None = None
+        self.last_run_equipment_rejection_reasons: list[str] = []
+        # The A0 to A3 checks of the latest run, one dict for each spectrum
+        # (see `_record_a_star_check`); the runner stores them in the library.
+        self.last_run_a_star_checks: list[dict[str, Any]] = []
         # The header and stacking weight of each frame in that stack, in the
         # same order. They give the stack's airmass (`_image_airmass`). Left
         # empty, the stack's own header gives it; empty weights count the
@@ -2070,6 +2103,7 @@ class SpectroscopyPipeline:
         self._sky_map = sky_map
         self._star_records = dict(stars or {})
         self.last_run_records = []
+        self.last_run_a_star_checks = []
         # A trail much wider than the other stars' marks an extended object (a
         # nebula or cluster). It is measured here, before any spectrum is read,
         # and it decides the reading box. No catalog object type is read.
@@ -2682,6 +2716,7 @@ class SpectroscopyPipeline:
                 output_key="corrected",
             )
             corrected_by_index = self._apply_neighbor_zero_points(extracted, corrected_by_index)
+            stack_corrections = self._plan_stack_corrections(image, extracted, corrected_by_index)
             outcomes = self._analyze_stars_in_pool(
                 image,
                 [
@@ -2689,7 +2724,11 @@ class SpectroscopyPipeline:
                         index,
                         replace(
                             job,
-                            result={**job.result, _CORRECTED_SPECTRUM_KEY: corrected_by_index[index]},
+                            result={
+                                **job.result,
+                                _CORRECTED_SPECTRUM_KEY: corrected_by_index[index],
+                                _STACK_CORRECTION_KEY: stack_corrections.get(index),
+                            },
                             applies_feature_limit=False,
                         ),
                     )
@@ -2698,6 +2737,8 @@ class SpectroscopyPipeline:
                 ],
                 analysis_worker_count,
             )
+            for index, correction in stack_corrections.items():
+                extracted[index][2][_STACK_CORRECTION_KEY] = correction
             for index, (star, is_stellar_obj, result) in enumerate(extracted):
                 if index in corrected_by_index and corrected_by_index[index] is None:
                     self.last_run_below_feature_limit_count += 1
@@ -2722,8 +2763,12 @@ class SpectroscopyPipeline:
                             result, image
                         )
                     corrected_by_index[index] = result[_CORRECTED_SPECTRUM_KEY]
-            for index, corrected in self._apply_neighbor_zero_points(extracted, corrected_by_index).items():
+            corrected_by_index = self._apply_neighbor_zero_points(extracted, corrected_by_index)
+            for index, corrected in corrected_by_index.items():
                 extracted[index][2][_CORRECTED_SPECTRUM_KEY] = corrected
+            stack_corrections = self._plan_stack_corrections(image, extracted, corrected_by_index)
+            for index, correction in stack_corrections.items():
+                extracted[index][2][_STACK_CORRECTION_KEY] = correction
         # The Gaia XP download (`GaiaXpDriver.prefetch_spectra`) used to be
         # called here. It is turned off until the download is fixed: the
         # Gaia archive builds each spectrum slowly, so a request for a whole
@@ -3012,6 +3057,7 @@ class SpectroscopyPipeline:
             use_measured_line_spread=self.use_measured_line_spread,
             quantum_efficiency_curve=self.quantum_efficiency_curve,
             instrument_response=self.instrument_response,
+            detection_limits=self.detection_limits,
             line_spread_profile=self.line_spread_profile,
             drops_faint_spectra=self.drops_faint_spectra,
             target_star_ids=self.target_star_ids,
@@ -3477,6 +3523,16 @@ class SpectroscopyPipeline:
             if noise_summary is not None and noise_summary.median_snr_per_resolution_element is not None
             else analysis.signal_to_noise
         )
+        self._record_a_star_check(
+            placement.star_id,
+            catalog_spectral_type,
+            headline,
+            wavelengths_array,
+            flux if is_response_corrected else None,
+            analysis.is_emission_line_source,
+            None if reddening is None else float(reddening.ebv),
+        )
+        stack_correction = result.pop(_STACK_CORRECTION_KEY, None)
         quality = build_spectrum_quality(
             stage_quality,
             job_id=source.job_id,
@@ -3502,6 +3558,16 @@ class SpectroscopyPipeline:
                 standard_star=None if response is None else response.reference_type,
                 reference_source=None if response is None else response.source,
                 reference_airmass=None if response is None else response.reference_airmass,
+                version=None if response is None else response.version,
+                detection_limits_version=(
+                    None if self.detection_limits is None else self.detection_limits.version
+                ),
+                is_stack_tilt_applied=None
+                if response is None
+                else bool(stack_correction is not None and stack_correction.is_tilt_applied),
+                is_stack_telluric_applied=None
+                if response is None
+                else bool(stack_correction is not None and stack_correction.is_telluric_applied),
             ),
         )
         extraction = SpectrumExtraction(
@@ -3656,6 +3722,15 @@ class SpectroscopyPipeline:
             )
             logger.debug("Extinction correction: %s", extinction_record.as_dict())
 
+        # Layers 2 and 3 of the equipment correction (the stack's tilt and air
+        # bands), measured on the other stars of the stack. They multiply the
+        # brightness by a factor, and so the error by the same factor.
+        stack_correction = result.get(_STACK_CORRECTION_KEY)
+        stack_factor = None
+        if stack_correction is not None and response_corrected_intensity is not None:
+            stack_factor = stack_correction.factor_at(np.array(wavelengths_angstrom))
+            response_corrected_intensity = response_corrected_intensity * stack_factor
+
         # The extraction errors go through the same corrections as the
         # brightness: each one multiplies the brightness by a factor and so
         # the error by the size of that factor.
@@ -3681,6 +3756,10 @@ class SpectroscopyPipeline:
             )
         )
         response_corrected_errors = None if propagated is None else propagated.response_corrected
+        if response_corrected_errors is not None and stack_factor is not None:
+            response_corrected_errors = np.asarray(response_corrected_errors, dtype=float) * np.abs(
+                stack_factor
+            )
 
         # How wide the blur is at each wavelength, from this spectrum's own
         # trail width. Always measured and reported at checkpoint 1; it
@@ -3729,6 +3808,7 @@ class SpectroscopyPipeline:
             # A target measured as extended is glowing gas on one strong line
             # that is not hydrogen (issue #266).
             has_wide_trail=getattr(result.get("star_source"), "star_id", None) in self._extended_radii,
+            detection_limits=self.detection_limits,
             # The redshift of an emission-line source is measured with the
             # zero-point shift undone (the fit slides lines to rest).
             # A shift borrowed from the neighbors is not from this star's own
@@ -3913,6 +3993,156 @@ class SpectroscopyPipeline:
             corrected_wavelengths=corrected_wavelengths,
             quantum_efficiency_corrected_intensities=quantum_efficiency_corrected_intensities,
         )
+
+    def _plan_stack_corrections(
+        self,
+        image: AstrometricsImage,
+        extracted: list[tuple[Any, bool, dict[str, Any]]],
+        corrected_by_index: dict[int, _CorrectedSpectrum | None],
+    ) -> dict[int, StackCorrection]:
+        """Work out the stack tilt and air-band correction of every star.
+
+        These are layers 2 and 3 of `pre_processing.equipment_correction`.
+        They are measured on the stars of this stack that have a catalog
+        type, after the fixed shape (layer 1) and the air's extinction. Each
+        star's correction leaves its own spectrum out, so a star never
+        calibrates itself. A layer is skipped, with a note in
+        `last_run_notices`, when the stack has fewer than three other stars
+        for it.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The picture the spectra were read from (for its airmass).
+        extracted : `list` [`tuple`]
+            Each read star, whether it is a placement, and its result.
+        corrected_by_index : `dict` [`int`, `_CorrectedSpectrum` or `None`]
+            Each star's wavelength corrections, by its index in `extracted`.
+
+        Returns
+        -------
+        corrections : `dict` [`int`, `StackCorrection`]
+            The correction of each star that got at least one layer, by its
+            index in `extracted`. Empty without a response.
+        """
+        response = self.instrument_response
+        if response is None or self.quantum_efficiency_curve is None:
+            return {}
+        airmass = self._target_airmass(image)
+        stars: list[StackSpectrum] = []
+        for index, corrected in corrected_by_index.items():
+            if corrected is None or corrected.quantum_efficiency_corrected_intensities is None:
+                continue
+            star, _is_stellar_obj, result = extracted[index]
+            record = self._star_records.get(getattr(star, "star_id", ""))
+            catalog = record.catalog if record is not None else None
+            wavelengths = np.asarray(corrected.corrected_wavelengths, dtype=float)
+            brightness = np.asarray(corrected.quantum_efficiency_corrected_intensities, dtype=float)
+            resolution_element_angstrom, _ = resolve_resolution_element_angstrom(
+                wavelengths, result.get("trail_width_px")
+            )
+            flux, _record = apply_extinction_correction(
+                wavelengths,
+                apply_instrument_response(wavelengths, brightness, response),
+                airmass,
+                response.reference_airmass,
+            )
+            # The same headline signal-to-noise the stored spectrum will carry:
+            # from the per-sample errors when they are known, else the
+            # estimate from the brightness alone.
+            signal_to_noise = estimate_spectrum_signal_to_noise(
+                wavelengths, brightness, resolution_element_angstrom
+            )
+            raw_errors = result.get("intensity_errors")
+            if raw_errors is not None:
+                errors = propagate_calibration_errors(
+                    wavelengths,
+                    np.asarray(raw_errors, dtype=float),
+                    self.quantum_efficiency_curve,
+                    None,
+                    None,
+                ).quantum_efficiency_corrected
+                summary = summarize_spectrum_noise(
+                    wavelengths,
+                    brightness,
+                    errors,
+                    resolution_element_angstrom,
+                    signal_to_noise,
+                    self.line_spread_profile,
+                )
+                if summary is not None and summary.median_snr_per_resolution_element is not None:
+                    signal_to_noise = summary.median_snr_per_resolution_element
+            stars.append(
+                StackSpectrum(
+                    index=index,
+                    catalog_type=catalog.spectral_type if catalog is not None else None,
+                    signal_to_noise=signal_to_noise,
+                    reddening_ebv=catalog.reddening_ebv if catalog is not None else None,
+                    name=(record.name or "") if record is not None else "",
+                    wavelength_angstrom=wavelengths,
+                    flux=flux,
+                )
+            )
+        corrections, notes = plan_stack_corrections(stars, self.line_spread_profile)
+        for note in notes:
+            logger.info("Equipment correction: %s.", note)
+            self.last_run_notices.append(("info", f"Equipment correction: {note}."))
+        return corrections
+
+    def _record_a_star_check(
+        self,
+        star_id: str,
+        catalog_spectral_type: str | None,
+        signal_to_noise: float | None,
+        wavelengths_angstrom: np.ndarray,
+        flux: np.ndarray | None,
+        is_emission_source: bool,
+        reddening_ebv: float | None,
+    ) -> None:
+        """Measure how well the corrected spectrum of a catalog A star fits.
+
+        Every A0 to A3 dwarf or subgiant with a good spectrum is checked
+        against its blurred reference after all corrections. The residual
+        tilt and ripple go to `last_run_a_star_checks`; the runner stores them
+        and looks for a drift (`equipment_correction.a_star_drift`).
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id.
+        catalog_spectral_type : `str` or `None`
+            The catalog type.
+        signal_to_noise : `float` or `None`
+            The spectrum's headline signal-to-noise.
+        wavelengths_angstrom : `numpy.ndarray`
+            The spectrum's wavelengths, in Angstroms.
+        flux : `numpy.ndarray` or `None`
+            The corrected brightness, `None` when no response was applied.
+        is_emission_source : `bool`
+            Whether the spectrum shows the star's own emission lines.
+        reddening_ebv : `float` or `None`
+            Gaia's E(B-V) for the star, when known.
+        """
+        if flux is None or not is_a_star_check_star(
+            catalog_spectral_type, signal_to_noise, is_emission_source
+        ):
+            return
+        scores = measure_tilt_and_ripple(
+            wavelengths_angstrom, flux, str(catalog_spectral_type), reddening_ebv, self.line_spread_profile
+        )
+        if scores is None:
+            return
+        source = self.spectrum_source
+        self.last_run_a_star_checks.append({
+            "star_id": star_id,
+            "stack_id": ""
+            if source is None
+            else f"{source.target_id}/{source.configuration_id}/{source.filter}",
+            "response_version": getattr(self.instrument_response, "version", None),
+            "signal_to_noise": float(signal_to_noise),
+            "tilt_per_1000_angstrom": scores[0],
+            "ripple": scores[1],
+        })
 
     def _apply_neighbor_zero_points(
         self,

@@ -51,11 +51,13 @@ __all__ = [
     "FLUX_FRAMES_SAMPLED",
     "STACK_FLUX_LEFT_OUT_RANGE",
     "STACK_FLUX_WARNING_RANGE",
+    "TOO_EMPTY_TO_LINE_UP_ZERO_FRACTION",
     "ZERO_DOMINATED_FRAME_FRACTION",
     "StackFluxJudgement",
     "choose_group_normalization",
     "describe_flux_lost_group",
     "describe_flux_warning",
+    "describe_group_too_empty_to_line_up",
     "judge_stack_flux_ratio",
     "measure_bright_flux",
     "measure_stack_flux_ratio",
@@ -92,6 +94,32 @@ ZERO_DOMINATED_FRAME_FRACTION = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-D70",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=_FLUX_CHECK_MEASURED_ON,
+)
+
+# A spectral group whose frames are almost all zero cannot be lined up. On
+# the library of 2026-12-18 the groups that failed standard, relaxed and
+# phase-correlation registration (only the reference frame aligned, frame
+# correlation about 0.03) had 94.3% (Vega 0.02 s), 94.4% (Albireo 0.02 s) and
+# 93.4% (Albireo 0.05 s) of their pixels at zero. The groups that did line
+# up had at most 93.1% (Vega 0.05 s, mean 92.9%), 91.8% (Alnath 0.1 s) and
+# 91.7% (Albireo 0.1 s). Samples of six frames read the same to 0.1%. The
+# limit lies between the two sets, only 0.3% from the nearest healthy group,
+# so it is provisional: a group just above it is skipped, and the stack
+# runner's check that fewer than two frames aligned stays as the backstop.
+TOO_EMPTY_TO_LINE_UP_ZERO_FRACTION = TunedParameter(
+    name="stacking.too_empty_to_line_up_zero_fraction",
+    default=0.932,
+    unit="fraction of pixels",
+    description=(
+        "Share of a spectral group's pixels at exactly zero above which the group is skipped before "
+        "stacking, because too little of its frames is left to line them up."
+    ),
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="STK-D87",
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=_FLUX_CHECK_MEASURED_ON,
 )
@@ -231,6 +259,36 @@ def choose_group_normalization(frames: list[Any]) -> tuple[str, float | None]:
         return ADDSCALE_NORMALIZATION, None
     zero_fraction = float(np.mean(fractions))
     return (ADD_NORMALIZATION if zero_fraction > limit else ADDSCALE_NORMALIZATION), zero_fraction
+
+
+def describe_group_too_empty_to_line_up(zero_fraction: float | None) -> str | None:
+    """Say why a spectral group is skipped before stacking, if it should be.
+
+    A spectral group whose frames are almost all clipped at zero has too
+    little left in each frame to register against the others. Siril then
+    fails with three star detection settings in turn, which costs three runs
+    for no stack.
+
+    Parameters
+    ----------
+    zero_fraction : `float` or `None`
+        The average share of pixels at exactly zero in the group's sampled
+        frames (see `choose_group_normalization`), or `None` when none could
+        be read, which never skips a group.
+
+    Returns
+    -------
+    reason : `str` or `None`
+        A sentence that continues "the N s exposure group ...", or `None`
+        when the group should be stacked.
+    """
+    if zero_fraction is None or zero_fraction <= resolve(TOO_EMPTY_TO_LINE_UP_ZERO_FRACTION).value:
+        return None
+    return (
+        f"was skipped before stacking: {100 * zero_fraction:.1f}% of its pixels are clipped at zero, "
+        "so too little of each frame is left to line the frames up (a longer exposure or a higher camera "
+        "offset avoids this)"
+    )
 
 
 def measure_bright_flux(image: np.ndarray) -> float:

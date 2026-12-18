@@ -57,6 +57,16 @@ from astrometricslib.pipelines.spectroscopy.processing.equivalent_width import (
     EquivalentWidthMeasurement,
     measure_equivalent_width,
 )
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import (
+    DETECTED_FALSE_ALARM_RATE,
+    MINIMUM_INCONCLUSIVE_SIGNIFICANCE,
+    POSSIBLE_FALSE_ALARM_RATE,
+    WIDE_CORE_FACTOR,
+    ControlDips,
+    false_alarm_rate,
+    is_line_shaped,
+    ripple_noise_significance,
+)
 from astrometricslib.pipelines.spectroscopy.processing.side_band_continuum import (
     evaluate_continuum,
     fit_continuums,
@@ -251,16 +261,22 @@ ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES = TunedParameter(
 # TiO is a series of bands, so a lone dip at one head is not TiO: the dip at
 # 5167 A is also where Mg b sits. A band is reported (detected or possible)
 # only when at least this many bands are. Two is the least that makes a
-# series. A design estimate: no real M star has been used to check it.
+# series, but with the ripple-and-noise test (`ripple_significance`) two
+# bands were reported together in an F2V and an F9V star, where the broad
+# blanketing of metal lines near 5170 and 5450 A dips like a band. Measured
+# 2026-12-18 on 199 stored spectra: at two bands, 2 of 24 F stars and 0 of 23
+# G stars, 4 of 56 K and 7 of 26 M stars show a series; at three, none of the
+# A to K stars and 2 M stars do (the earlier test showed a series in 1 M star).
 MINIMUM_TIO_BANDS = TunedParameter(
     name="spectroscopy.minimum_tio_bands",
-    default=2,
+    default=3,
     unit="count",
     description="The fewest TiO bands that must be detected together.",
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
-    status=EvidenceStatus.DESIGN_ESTIMATE,
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("199 stored spectra", "realcheck239 library", "2026-12-18"),
 )
 
 # A depth or bump height is a fraction of the local continuum, so it only
@@ -1530,7 +1546,12 @@ def _one_sided_p_value(
     return float(stats.gumbel_r.sf(observed_significance, loc=location, scale=width))
 
 
-def _verdict_for(magnitude: float, p_value: float) -> str:
+def _verdict_for(
+    magnitude: float,
+    p_value: float,
+    detected_p_value: float | None = None,
+    possible_p_value: float | None = None,
+) -> str:
     """Turn a feature's size and p-value into a verdict, before the noise cap.
 
     Parameters
@@ -1541,6 +1562,10 @@ def _verdict_for(magnitude: float, p_value: float) -> str:
     p_value : `float`
         The chance of a result at least this significant in noise, after
         allowing for both directions.
+    detected_p_value, possible_p_value : `float`, optional
+        The p-values at or below which a feature is detected or possible;
+        default `DETECTED_P_VALUE` and `POSSIBLE_P_VALUE`. An absorption dip
+        passes its false-alarm goals (see `ripple_significance`).
 
     Returns
     -------
@@ -1548,9 +1573,11 @@ def _verdict_for(magnitude: float, p_value: float) -> str:
         `VERDICT_DETECTED`, `VERDICT_POSSIBLE`, `VERDICT_INCONCLUSIVE` or
         `VERDICT_NOT_DETECTED`.
     """
-    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= resolve(DETECTED_P_VALUE).value:
+    detected_p_value = resolve(DETECTED_P_VALUE).value if detected_p_value is None else detected_p_value
+    possible_p_value = resolve(POSSIBLE_P_VALUE).value if possible_p_value is None else possible_p_value
+    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= detected_p_value:
         return VERDICT_DETECTED
-    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= resolve(POSSIBLE_P_VALUE).value:
+    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= possible_p_value:
         return VERDICT_POSSIBLE
     if (
         magnitude >= resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
@@ -1633,6 +1660,128 @@ def _control_significances(
     return dip_significances, bump_significances
 
 
+# Where the air hides the star's light (oxygen B and A bands, the water band
+# near 7200 A) and where the response has fallen away (beyond 7800 A). A
+# control
+# whose window reaches one would measure the air, not the spectrum's ripple.
+# Start and end of each, in Angstroms.
+TELLURIC_WINDOWS_ANGSTROM = ((6840.0, 6950.0), (7150.0, 7350.0), (7560.0, 7720.0), (7800.0, 1.0e5))
+
+
+def control_dips(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    center_search_tolerance_angstrom: float,
+) -> ControlDips:
+    """Measure the best dip at every line-free, air-free control position.
+
+    The search is the one a named feature gets, so a control's dip carries the
+    same noise, ripple and price for trying several centers.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `np.ndarray`
+        Wavelengths, sorted, in Angstroms.
+    intensity : `np.ndarray`
+        The brightness at each wavelength.
+    half_window : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    center_search_tolerance_angstrom : `float`
+        How far either side of each control position the search reaches.
+
+    Returns
+    -------
+    controls : `ControlDips`
+        One entry for each control position that could be measured.
+    """
+    settings = _dip_settings()
+    step = _candidate_step(wavelength_angstrom)
+    reach = center_search_tolerance_angstrom + half_window
+    centers = _control_centers(
+        wavelength_angstrom, half_window, center_search_tolerance_angstrom, resolution_element_angstrom
+    )
+    for start, end in TELLURIC_WINDOWS_ANGSTROM:
+        centers = centers[(centers + reach < start) | (centers - reach > end)]
+    groups = [_candidate_centers(float(c), center_search_tolerance_angstrom, step) for c in centers]
+    measured = _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        np.concatenate(groups) if groups else np.array([]),
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    kept: list[float] = []
+    best: list[_DipMeasurement] = []
+    position = 0
+    for center, group in zip(centers, groups, strict=True):
+        found = [
+            m for m in measured[position : position + group.size] if m is not None and m.continuum_measurable
+        ]
+        position += group.size
+        if found:
+            kept.append(float(center))
+            best.append(max(found, key=lambda m: m.significance))
+    depths = np.array([m.depth for m in best])
+    ratio = _wide_to_narrow_ratio(
+        wavelength_angstrom,
+        intensity,
+        np.array([m.center_angstrom for m in best]),
+        depths,
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    return ControlDips(np.array(kept), depths, np.array([m.depth_uncertainty for m in best]), ratio)
+
+
+def _wide_to_narrow_ratio(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    centers: np.ndarray,
+    depths: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    settings: _DipSettings,
+) -> np.ndarray:
+    """Measure how much of each dip's depth stays in a wider core.
+
+    Parameters
+    ----------
+    wavelength_angstrom, intensity : `np.ndarray`
+        The spectrum, sorted by wavelength.
+    centers, depths : `np.ndarray`
+        Where each dip was found and its depth with the ordinary core.
+    half_window : `float`
+        The ordinary core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`
+        The tuned values a dip measurement reads.
+
+    Returns
+    -------
+    ratio : `np.ndarray`
+        The wider core's depth over the ordinary depth; `nan` where either is
+        not a measurable positive dip.
+    """
+    wide = _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        centers,
+        resolve(WIDE_CORE_FACTOR).value * half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    wide_depths = np.array([m.depth if m is not None and m.continuum_measurable else np.nan for m in wide])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(depths > 0.0, wide_depths / depths, np.nan)
+
+
 def center_search_tolerance_angstrom(
     wavelength_angstrom: np.ndarray, zero_point_uncertainty_angstrom: float | None = None
 ) -> float:
@@ -1674,6 +1823,7 @@ FLAG_CONTINUUM_NOT_MEASURABLE = "continuum_not_measurable"
 FLAG_NOISE_LIMITED = "noise_limited"
 FLAG_CONTINUUM_NOT_SIGNIFICANT = "continuum_not_significant"
 FLAG_LONE_BAND = "lone_band"
+FLAG_DIP_NOT_LINE_SHAPED = "dip_not_line_shaped"
 FLAG_DEPTH_OUTSIDE_RANGE = "depth_outside_0_to_1"
 FLAG_DEPTH_ON_BOUND = "depth_on_bound"
 FLAG_DEEPER_THAN_ANY_TEMPLATE = "deeper_than_any_template"
@@ -1685,6 +1835,12 @@ _DEPTH_BOUND_TOLERANCE = 1e-6
 # How the p-value was made: calibrated on this spectrum's own control windows
 # (see `_control_significances`), not from a formula.
 P_VALUE_METHOD = "control_windows"
+
+# How the p-value of an absorption dip or a band is found: against the
+# ripple and noise of the nearest control positions
+# (`ripple_noise_significance`), read as a false-alarm rate
+# (`false_alarm_rate`). An emission bump keeps `P_VALUE_METHOD`.
+RIPPLE_NOISE_P_VALUE_METHOD = "ripple_noise_controls"
 
 
 def _depth_bound_flags(depth: float, verdict: str, kind: str = KIND_ABSORPTION) -> list[str]:
@@ -1796,14 +1952,20 @@ def detect_named_features(
         ``"significance"``: the depth divided by its uncertainty, in sigma.
         ``"p_value"``: the chance that noise like this spectrum's gives a
         dip or bump at least this significant, in either direction.
-        ``"p_value_method"``: always ``"control_windows"``, the p-value is
-        calibrated on the spectrum's own control positions.
+        ``"p_value_method"``: ``"ripple_noise_controls"`` for a dip or band
+        (see `ripple_significance`: the depth is judged against the ripple
+        and noise of the nearest line-free positions, and the p-value is the
+        false-alarm rate that significance matches), ``"control_windows"``
+        for an emission bump (the p-value is calibrated on the spectrum's own
+        control positions). ``"ripple_noise_significance"`` and ``"ripple"``
+        give the significance and the ripple (`None` for a bump).
         ``"blended_with"``: the name of a nearby feature that measured the
         same dip, or the molecular band a line's dip belongs to, or `None`.
         ``"flags"``: a list of why the depth is not to be trusted
         (`FLAG_NOISE_LIMITED`, `FLAG_DEPTH_OUTSIDE_RANGE`,
         `FLAG_DEPTH_ON_BOUND`, `FLAG_DEEPER_THAN_ANY_TEMPLATE`,
-        `FLAG_DIP_INSIDE_BAND`); empty when nothing is wrong.
+        `FLAG_DIP_INSIDE_BAND`, `FLAG_DIP_NOT_LINE_SHAPED`); empty when
+        nothing is wrong.
         ``"equivalent_width_angstrom"`` (positive for a dip, negative for a
         bump) and ``"equivalent_width_error_angstrom"``: `None` when no
         `errors` were given or the equivalent width could not be measured. It
@@ -1839,6 +2001,9 @@ def detect_named_features(
 
     entries: list[dict[str, object]] = []
     control_significances_by_window: dict[float, tuple[list[float], list[float]]] = {}
+    control_dips_by_window: dict[float, ControlDips] = {}
+    detected_goal = resolve(DETECTED_FALSE_ALARM_RATE).value
+    possible_goal = resolve(POSSIBLE_FALSE_ALARM_RATE).value
     deepest_by_feature: dict[str, float] | None = None
     for feature in NAMED_FEATURES:
         name = str(feature["name"])
@@ -1934,12 +2099,68 @@ def detect_named_features(
         p_one_sided = p_bump if is_emission else p_dip
         p_value = min(1.0, 2.0 * p_one_sided)
 
-        verdict = _verdict_for(magnitude, p_value)
+        p_value_method = P_VALUE_METHOD
+        ripple_noise: tuple[float, float] | None = None
+        line_shaped = True
+        if not is_emission:
+            # An absorption dip or a band is judged against the ripple and
+            # noise of its own spectrum at the line's scale, not against the
+            # curve of control significances above (which divides every depth
+            # by the noise alone and so lets the ripple set the limit).
+            if half_window not in control_dips_by_window:
+                control_dips_by_window[half_window] = control_dips(
+                    wavelength_angstrom,
+                    intensity,
+                    half_window,
+                    resolution_element_angstrom,
+                    center_search_tolerance,
+                )
+            ripple_noise = ripple_noise_significance(
+                observed.depth,
+                observed.depth_uncertainty,
+                observed.center_angstrom,
+                control_dips_by_window[half_window],
+                resolve(MINIMUM_CONTROL_POSITIONS).value,
+            )
+            if ripple_noise is None:
+                entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_TOO_FEW_CONTROLS]})
+                entries.append(entry)
+                continue
+            p_value = false_alarm_rate(ripple_noise[0], detected_goal, possible_goal)
+            p_value_method = RIPPLE_NOISE_P_VALUE_METHOD
+            if not is_band:
+                wide_ratio = _wide_to_narrow_ratio(
+                    wavelength_angstrom,
+                    intensity,
+                    np.array([observed.center_angstrom]),
+                    np.array([observed.depth]),
+                    half_window,
+                    resolution_element_angstrom,
+                    _dip_settings(),
+                )[0]
+                line_shaped = is_line_shaped(float(wide_ratio))
+
+        verdict = (
+            _verdict_for(magnitude, p_value)
+            if is_emission
+            else _verdict_for(magnitude, p_value, detected_goal, possible_goal)
+        )
+        if (
+            ripple_noise is not None
+            and verdict == VERDICT_INCONCLUSIVE
+            and ripple_noise[0] < resolve(MINIMUM_INCONCLUSIVE_SIGNIFICANCE).value
+        ):
+            verdict = VERDICT_NOT_DETECTED
         flags = _depth_bound_flags(magnitude, verdict, kind)
         if flags:
             # An absorption depth outside 0 to 1 is not a fraction of the
             # continuum, so no line can be called from it.
             verdict = VERDICT_NOT_MEASURABLE
+        if not line_shaped and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+            # Too narrow or too broad to be a blurred line: worth a second
+            # look, not a finding.
+            flags.append(FLAG_DIP_NOT_LINE_SHAPED)
+            verdict = VERDICT_INCONCLUSIVE
         # The depth uncertainty is the continuum's error as a share of the
         # continuum, so 1 / uncertainty is how many errors the continuum is
         # above zero. A fraction of a continuum lost in noise means nothing.
@@ -1989,7 +2210,9 @@ def detect_named_features(
             "depth_uncertainty": observed.depth_uncertainty,
             "significance": magnitude / observed.depth_uncertainty,
             "p_value": p_value,
-            "p_value_method": P_VALUE_METHOD,
+            "p_value_method": p_value_method,
+            "ripple_noise_significance": None if ripple_noise is None else ripple_noise[0],
+            "ripple": None if ripple_noise is None else ripple_noise[1],
             "blended_with": None,
             "flags": flags,
             "equivalent_width_angstrom": None if width is None else width.equivalent_width_angstrom,

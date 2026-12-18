@@ -243,14 +243,29 @@ def test_a_lone_band_is_dropped_and_flagged() -> None:
     assert lone["flags"] == [FLAG_LONE_BAND]
 
 
-def test_two_reported_bands_are_kept() -> None:
-    """Two reported bands make a series and keep their verdicts."""
+def test_three_reported_bands_are_kept() -> None:
+    """Three reported bands make a series and keep their verdicts."""
+    first = _line("Titanium oxide band (5167)", VERDICT_DETECTED, 5190.0, "band")
+    second = _line("Titanium oxide band (6159)", VERDICT_POSSIBLE, 6190.0, "band")
+    third = _line("Titanium oxide band (7054)", VERDICT_POSSIBLE, 7080.0, "band")
+
+    _require_corroborated_bands([first, second, third])
+
+    assert (first["verdict"], second["verdict"], third["verdict"]) == (
+        VERDICT_DETECTED,
+        VERDICT_POSSIBLE,
+        VERDICT_POSSIBLE,
+    )
+
+
+def test_two_reported_bands_are_not_a_series() -> None:
+    """Two reported bands are not enough: F-star metal lines gave two."""
     first = _line("Titanium oxide band (5167)", VERDICT_DETECTED, 5190.0, "band")
     second = _line("Titanium oxide band (6159)", VERDICT_POSSIBLE, 6190.0, "band")
 
     _require_corroborated_bands([first, second])
 
-    assert (first["verdict"], second["verdict"]) == (VERDICT_DETECTED, VERDICT_POSSIBLE)
+    assert (first["verdict"], second["verdict"]) == ("not_detected", "not_detected")
 
 
 def _line(feature: str, verdict: str, measured: float, kind: str = "absorption") -> dict[str, object]:

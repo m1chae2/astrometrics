@@ -150,7 +150,7 @@ def test_a_line_carries_no_catalog_prior_and_no_per_line_reason() -> None:
         "equivalent_width_window_half_width_angstrom",
     ):
         assert removed not in entry
-    assert entry["p_value_method"] == "control_windows"
+    assert entry["p_value_method"] == "ripple_noise_controls"
     assert entry["significance"] == pytest.approx(entry["depth"] / entry["depth_uncertainty"])
     assert entry["flags"] == []
 
@@ -158,10 +158,10 @@ def test_a_line_carries_no_catalog_prior_and_no_per_line_reason() -> None:
 def test_a_dip_the_noise_could_hide_is_inconclusive() -> None:
     """Verify a dip too big to ignore but too weak to call is inconclusive.
 
-    A 10% dip in 6% noise (seed 2) gives a p-value between the "possible"
-    and "inconclusive" cutoffs: too weak to call, too big to ignore. (The
-    seed only fixes one draw: seeds 5 and 12 were in that range with earlier
-    versions of the detector, and many other seeds are in it now.)
+    A 10% dip in 6% noise (seed 3) gives a significance between the
+    "inconclusive" minimum (1 sigma) and the "possible" limit: too weak to
+    call, too big to ignore. (The seed only fixes one draw: 9 of seeds 1 to 24
+    are in that range with the ripple-and-noise test, 13 are below 1 sigma.)
     """
     h_alpha = next(f for f in NAMED_FEATURES if "H-alpha" in f["name"])
     wavelength, intensity = _spectrum_with_dip(
@@ -169,7 +169,7 @@ def test_a_dip_the_noise_could_hide_is_inconclusive() -> None:
         depth=0.10,
         half_width=h_alpha["window_angstrom"],
         noise_fraction=0.06,
-        seed=2,
+        seed=3,
     )
 
     entry = _entry(detect_named_features(wavelength, intensity), "H-alpha")
@@ -556,7 +556,7 @@ def test_a_p_value_is_a_probability_and_names_its_method() -> None:
     entry = _entry(detect_named_features(wavelength, intensity), "H-alpha")
 
     assert 0.0 < entry["p_value"] <= 1.0
-    assert entry["p_value_method"] == "control_windows"
+    assert entry["p_value_method"] == "ripple_noise_controls"
 
 
 def test_features_of_opposite_kinds_are_not_blended_into_one_dip() -> None:
